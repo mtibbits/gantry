@@ -62,3 +62,26 @@ def run_child(root, day, mode, *, cwd=None):
 
 def stderr_of(ran):
     return ran.stderr.decode("utf-8", "replace")
+
+
+# What the demo's pages hold when the sample actuals reached them (#25): the strategic page's coverage
+# line with the sample's two hosts, and the index's headline on the effort gap. A page whose sample
+# document devagent made without the actuals (a stale or missing copy) says NO_ACTUALS instead.
+EFFORT_COVERAGE = "actuals covering sessions from hosts: gannet, tern; "
+EFFORT_HEADLINE = "Largest share gap: quarry, intended 20%, operator-time share 0% (operator-time share, last 4 weeks)"
+NO_ACTUALS = "no data: actuals"
+
+
+def effort_problems(pages) -> list[str]:
+    """What a demo output ({name relative to the output folder: bytes}, helpers_config.written_bytes)
+    lacks of the effort figures, one line each; [] when the demo shows them."""
+    problems = []
+    texts = {name: pages.get(name, b"").decode("utf-8") for name in ("strategic.html", "index.html")}
+    if EFFORT_COVERAGE not in texts["strategic.html"]:
+        problems.append("strategic.html: no coverage line naming the sample hosts")
+    if NO_ACTUALS in texts["strategic.html"]:
+        problems.append(f"strategic.html: says `{NO_ACTUALS}`")
+    if EFFORT_HEADLINE not in texts["index.html"]:
+        problems.append("index.html: the headline does not name the effort gap")
+    return problems
+

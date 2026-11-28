@@ -1678,6 +1678,25 @@ def test_without_actuals_demo_keeps_23_lines(tmp_path, monkeypatch):
     assert "actuals.json" not in text
 
 
+def test_effort_problems_name_what_a_demo_lost(tmp_path, monkeypatch):
+    """helpers_demo.effort_problems is the guard the demo's clone runs hold their pages to: it finds
+    nothing on the demo with the sample actuals, and names each loss on the one without."""
+    from helpers_demo import EFFORT_COVERAGE, effort_problems
+
+    code, out, _, stderr = demo_build(tmp_path / "with", monkeypatch)
+    assert code == 0, stderr
+    assert effort_problems(written_bytes(out)) == []
+    assert DEMO_COVERAGE.startswith(EFFORT_COVERAGE)
+    code, out, _, stderr = demo_build(tmp_path / "without", monkeypatch,
+                                      copy=copy_samples(tmp_path / "without", actuals=False))
+    assert code == 0, stderr
+    lost = ["strategic.html: no coverage line naming the sample hosts", "strategic.html: says `no data: actuals`",
+            "index.html: the headline does not name the effort gap"]
+    assert effort_problems(written_bytes(out)) == lost
+    # A folder with neither page lacks both.
+    assert effort_problems({}) == [lost[0], lost[2]]
+
+
 def test_demo_repeatable_on_fresh_documents(tmp_path, monkeypatch):
     """Each run of the sample tool stamps the actuals copy with its own time, so two sample documents
     differ there; in sample mode no page shows the time, so the demo's pages do not."""

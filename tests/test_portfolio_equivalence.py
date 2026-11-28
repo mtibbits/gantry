@@ -331,6 +331,40 @@ def test_sample_actuals_are_copied_with_the_run_time(tmp_path, monkeypatch):
     assert sorted(p.name for p in (bare / "devagent" / "out").iterdir()) == ["config.toml", "home", "portfolio"]
 
 
+FROZEN_STAMP_SCRIPT = """
+import json, sys
+from datetime import date
+from clock import frozen_clock
+with frozen_clock(date(2026, 2, 3)):
+    import datetime, time
+    import sample_portfolio as sp
+    copied = json.loads(sp.sample_actuals(sys.argv[1]).decode("utf-8"))
+    print(json.dumps({"datetime.now(utc)": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                      "time.time": time.time(), "stamp": copied["generated_at"]}))
+"""
+
+
+def test_actuals_stamp_is_the_system_clocks_under_a_frozen_clock(tmp_path):
+    """The copy is stamped for devagent, which runs as a child process and reads the system clock. So the
+    stamp is the system clock's whatever `datetime` and `time.time` say in the tool's own process: the
+    demo's clone tests run the tool under tests/clock.py's frozen clock, and a stamp of a frozen day more
+    than seven days back would be a stale copy to devagent."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "tools"), str(ROOT / "tests")])
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    ran = subprocess.run([sys.executable, "-P", "-B", "-c", FROZEN_STAMP_SCRIPT, str(sample_tree(tmp_path))],
+                         cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr.decode("utf-8", "replace")
+    values = json.loads(ran.stdout.decode("utf-8"))
+    # The clock is frozen for the tool: both names the harness replaces give noon of the frozen day.
+    assert values["datetime.now(utc)"] == "2026-02-03T12:00:00+00:00"
+    assert values["time.time"] == datetime(2026, 2, 3, 12, tzinfo=timezone.utc).timestamp()
+    # The stamp is not that day's: it is this moment's.
+    stamped = datetime.strptime(values["stamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    assert before <= stamped <= datetime.now(timezone.utc)
+    assert before - datetime(2026, 2, 3, 12, tzinfo=timezone.utc) > timedelta(days=7)
+
+
 def test_unreadable_sample_actuals_are_refused(tmp_path, monkeypatch, capsys):
     _, version = hd.read_pin()
     checkout = fake_checkout(tmp_path / "da", version)

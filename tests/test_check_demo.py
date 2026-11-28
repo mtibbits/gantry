@@ -19,7 +19,7 @@ import check_demo
 import helpers_devagent as hd
 from gantry.stamp import BUILT_STAMP
 from helpers_config import lands, written_bytes
-from helpers_demo import ROOT, clean_clone, run_child, stderr_of
+from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
 
@@ -118,6 +118,12 @@ def demo_out(tmp_path_factory):
 @pytest.fixture
 def copy(demo_out, tmp_path):
     return Path(shutil.copytree(demo_out, tmp_path / "out"))
+
+
+def test_demo_shows_the_effort_figures(demo_out):
+    """The checked demo is the one with the sample actuals (#25): were devagent to refuse the tool's
+    copy, the pages would still build and still pass the check, with no effort figure on them."""
+    assert effort_problems(written_bytes(demo_out)) == []
 
 
 def text_of(folder, rel):

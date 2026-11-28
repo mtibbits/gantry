@@ -15,9 +15,12 @@ tracks no file in it.
 The home also gets actuals.json, a copy of the fictional
 samples/actuals/actuals.json with `generated_at` set to the run's time (#25):
 devagent takes no actuals file more than seven days older than its document,
-and with it fills each sample issue's actuals. --without-actuals leaves the
-file out, so devagent writes the document of a home with no actuals: every
-slot null and one actuals_unavailable entry per project.
+and with it fills each sample issue's actuals. That time is the system
+clock's, read apart from `datetime` (system_now): devagent is another process
+and reads the system clock, whatever a caller has made of this one's.
+--without-actuals leaves the file out, so devagent writes the document of a
+home with no actuals: every slot null and one actuals_unavailable entry per
+project.
 
 --fixtures writes tests/fixtures/portfolio/written.json, the aggregator's
 document over the WBS texts in FIXTURE_SOURCES (with FIXTURE_STEP_MODELS's
@@ -57,6 +60,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -224,13 +228,25 @@ def guard_out(samples) -> Path:
     return guard_deletable(_absolute(samples) / "devagent", "out", OUT)
 
 
+def system_now() -> datetime:
+    """This moment by the system clock, aware and in UTC, read with time.time_ns().
+
+    The actuals copy is stamped for devagent, which runs as another process and compares the stamp
+    with the system clock. So the stamp is read from that clock too, and never through
+    `datetime.now` or `time.time`: a caller may have replaced those in this process (the demo's
+    clone tests freeze them, tests/clock.py, and leave time.time_ns alone), and a copy stamped with
+    a frozen day more than seven days back would be stale to devagent."""
+    return datetime.fromtimestamp(time.time_ns() // 1_000_000_000, timezone.utc)
+
+
 def sample_actuals(samples=SAMPLES, now=None) -> bytes:
     """`<samples>/actuals/actuals.json` with `generated_at` set to `now`, in devagent's own form.
 
-    `now` is an aware datetime (default: this moment), written in UTC to the second; one with no
-    zone is a ValueError. Refused when the file cannot be read or is not a JSON object."""
+    `now` is an aware datetime (default: system_now, this moment by the system clock), written in
+    UTC to the second; one with no zone is a ValueError. Refused when the file cannot be read or is
+    not a JSON object."""
     if now is None:
-        now = datetime.now(timezone.utc)
+        now = system_now()
     elif now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("now must be an aware datetime")
     try:
@@ -251,8 +267,9 @@ def make_sample(devagent, samples=SAMPLES, *, actuals=True, now=None) -> Path:
     """Rebuild `<samples>/devagent/out/` and write the sample document there; its path.
 
     With `actuals` the home gets actuals.json before the aggregator runs: sample_actuals(samples,
-    now), the fictional sample with `generated_at` at `now` (default: the run's time, so devagent
-    never calls it stale). Without, it gets none, and devagent says so in the document."""
+    now), the fictional sample with `generated_at` at `now` (default: the run's time by the system
+    clock, so devagent never calls it stale). Without, it gets none, and devagent says so in the
+    document."""
     samples = _absolute(samples)
     home = samples / "devagent"
     out = home / "out"

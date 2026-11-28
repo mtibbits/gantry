@@ -371,12 +371,15 @@ from datetime import date, datetime, timedelta, timezone
 from html.parser import HTMLParser
 
 from helpers_config import written_bytes
-from helpers_demo import ROOT, child_env, clean_clone, run_child, stderr_of
+from helpers_demo import ROOT, child_env, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from sample_roles import NOT_BUILT
 
 PROBE_DAY = date(2031, 5, 6)
 DAY_ONE, DAY_TWO, DAY_THREE = date(2031, 5, 6), date(2032, 5, 6), date(2033, 9, 1)
+# A frozen day behind the system clock: after the samples' as-of date, and more than a week before
+# any day this suite runs (#25).
+DAY_BEHIND = date(2026, 2, 3)
 
 
 def test_frozen_clock_probe():
@@ -450,14 +453,15 @@ def stamps(data):
 
 @pytest.fixture(scope="module")
 def two_days(tmp_path_factory):
-    """The clone and the two `main` runs, a year apart; each run's aggregator writes the sample document again."""
+    """The clone and its `main` runs: two a year apart, then one on a day behind the system clock (#25);
+    each run's aggregator writes the sample document again."""
     hd.require_devagent()
     require_git()
     clone = clean_clone(tmp_path_factory.mktemp("demo"))
     config = sample_config(clone)
     out = clone / "samples" / config["output_dir"]
     runs = []
-    for day in (DAY_ONE, DAY_TWO):
+    for day in (DAY_ONE, DAY_TWO, DAY_BEHIND):
         ran = run_child(clone, day, "main")
         runs.append((ran, written_bytes(out) if out.is_dir() else {}))
     return clone, config, runs
@@ -470,12 +474,16 @@ def test_two_days_byte_identical(two_days):
     for ran, _ in runs:
         assert ran.returncode == 0, stderr_of(ran)
         assert ran.stdout.decode("utf-8").splitlines()[-1] == f"samples/{config['output_dir']}"
-    (_, first), (_, second) = runs
+    (_, first), (_, second), _ = runs
     # The identity covers the thieves' row (#29): one neglected-work figure per built panel rendered (a site
     # serving two requirements is rendered twice); each built panel opens with its linked name.
     strategic_page = first["strategic.html"]
     assert strategic_page.count(b'data-figure="thief-neglect"') == strategic_page.count(b'<a class="name"') >= 4
     assert first and first == second
+    # And the effort figures (#25): devagent took the sample actuals on both days, so the identity is
+    # not that of two demos that both lost them.
+    assert effort_problems(first) == []
+    assert strategic_page.count(b'data-figure="effort"') == strategic_page.count(b'data-figure="token"') == 5
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT
     assert set(first) == ({"index.html", "strategic.html", "week.html", "week-plan.json"}
@@ -486,6 +494,19 @@ def test_two_days_byte_identical(two_days):
             assert json.loads(data.decode("utf-8"))["as_of"] == str(as_of)
         else:
             assert stamps(data) == [f"sample data as of {as_of}"], name
+
+
+def test_frozen_day_behind_the_system_clock_builds_the_same_demo(two_days):
+    """The sample actuals are stamped from the system clock, never the frozen one (#25). devagent runs
+    as a child process on the system clock and takes no actuals file more than seven days older than
+    its document; a copy stamped with a frozen day long past would be stale, and the demo would lose
+    its effort figures. A run frozen on such a day builds the other days' demo, byte for byte."""
+    _, config, runs = two_days
+    (_, first), _, (ran, behind) = runs
+    assert DAY_BEHIND > config["as_of"] and date.today() - DAY_BEHIND > timedelta(days=7)
+    assert ran.returncode == 0, stderr_of(ran)
+    assert effort_problems(behind) == []
+    assert behind == first
 
 
 def test_runner_last_line_is_lf(two_days):
