@@ -70,6 +70,8 @@ def embed_json(obj) -> Markup:
 
 MODEL_CLASSES = {"haiku": "m-haiku", "sonnet": "m-sonnet", "opus": "m-opus", "fable": "m-fable"}
 MODEL_FALLBACK = "m-other"
+# A tier the leaf does not record (#106): its own cue, not an unknown tier's.
+MODEL_NONE = "m-none"
 STATE_CLASSES = {
     "pending": "st-pending",
     "in_progress": "st-wip",
@@ -87,6 +89,9 @@ def _lookup(table, value, fallback):
 
 
 def model_class(tier) -> str:
+    """m-none for an absent tier (None); an unknown or malformed one is m-other."""
+    if tier is None:
+        return MODEL_NONE
     return _lookup(MODEL_CLASSES, tier, MODEL_FALLBACK)
 
 
@@ -106,7 +111,7 @@ def slack_class(slack: int) -> str:
 UNESTIMATED_CLASS = "unest"
 PRIORITY_MARKS = ("pr-hi", "pr-p0")
 CLASS_TOKENS = frozenset(
-    [*MODEL_CLASSES.values(), MODEL_FALLBACK, *STATE_CLASSES.values(), STATE_FALLBACK, *SLACK_CLASSES,
+    [*MODEL_CLASSES.values(), MODEL_FALLBACK, MODEL_NONE, *STATE_CLASSES.values(), STATE_FALLBACK, *SLACK_CLASSES,
      UNESTIMATED_CLASS, *PRIORITY_MARKS]
 )
 

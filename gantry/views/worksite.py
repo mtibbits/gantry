@@ -744,6 +744,13 @@ def _script(name):
 
 
 _n = render.num  # an SVG number: one decimal, none when whole
+# A no-tier circle's slash, top-left to bottom-right, ends at this fraction of r on each axis (#106).
+NO_TIER_SLASH = 0.7
+# The cross-site corner mark (#106): a right triangle of side XMARK_BOX in a
+# box's top-right corner, clear of the hours and the outgoing link; on a
+# circle, side XMARK_DOT, its hypotenuse's midpoint on the up-right ray at
+# max(r, 3) + XMARK_GAP, outside the 4-unit req-chain stroke.
+XMARK_BOX, XMARK_DOT, XMARK_GAP = 12, 6, 4.5
 
 
 def _h(hours):
@@ -753,6 +760,20 @@ def _h(hours):
 def _text(cls, x, y, value, anchor=None):
     extra = f' text-anchor="{anchor}"' if anchor else ""
     return f'<text class="{cls}" x="{_n(x)}" y="{_n(y)}"{extra}>{esc(value)}</text>'
+
+
+def _triangle(px, py, side):
+    """The mark's path: right angle at (px, py), legs running left and down."""
+    return f'<path class="xmark" d="M{_n(px - side)},{_n(py)} L{_n(px)},{_n(py)} L{_n(px)},{_n(py + side)} Z"/>'
+
+
+def _xmark_box(x, yy):
+    return _triangle(x + BW, yy, XMARK_BOX)
+
+
+def _xmark_dot(cx, cy, r):
+    d = (max(r, 3) + XMARK_GAP) * math.sqrt(0.5)
+    return _triangle(cx + d + XMARK_DOT / 2, cy - d - XMARK_DOT / 2, XMARK_DOT)
 
 
 def _layout(nodes, es, lane_of, preds):
@@ -939,9 +960,15 @@ def _network_svg(m):
         if n in compact:
             cx, cy = centre(n)
             r = radius[n]
-            dot = "dot" + (f" {mc[0]}" if mc else "")
-            out.append(f'<g class="dot-form"><circle class="{dot}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>'
-                       + _text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle") + "</g>")
+            tier = mc[0] if mc else render.MODEL_NONE
+            form = [f'<g class="dot-form"><circle class="dot {tier}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>']
+            if tier == render.MODEL_NONE:
+                k = NO_TIER_SLASH * r
+                form.append(f'<line class="dot-none" x1="{_n(cx - k)}" y1="{_n(cy - k)}" x2="{_n(cx + k)}" y2="{_n(cy + k)}"/>')
+            form.append(_text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle"))
+            if leaf["other_site"] is not None:
+                form.append(_xmark_dot(cx, cy, r))
+            out.append("".join(form) + "</g>")
         out.append('<g class="full-form">')
         if leaf["phases"] is not None:
             # The full box's own tooltip states its row; the compact form keeps the node's.
@@ -964,6 +991,8 @@ def _network_svg(m):
                 out.append(_text(f"band-t {cls}", bx + half / 2, by + 12, text, "middle"))
             out.append(f'<line class="band-split" x1="{_n(x + half)}" y1="{_n(by)}" x2="{_n(x + half)}" y2="{_n(yy + BH)}"/>')
         out.append(f'<rect class="outline" x="{_n(x)}" y="{_n(yy)}" width="{BW}" height="{BH}" rx="3"/>')
+        if leaf["other_site"] is not None:
+            out.append(_xmark_box(x, yy))
         out += _chips(chip_ids.get(n, []), x, yy)
         out.append("</g></g>")
     for bx, by, n, (site, issue, title, href, status, text) in box_at:
@@ -1281,6 +1310,7 @@ def render_model(m, *, stamp="") -> str:
         HOURS_PER_DAY=HOURS_PER_DAY,
         LABEL=SCHEDULE_LABEL,
         FBOX_LEGEND=FBOX_LEGEND,
+        XSITE_LEGEND=FLAG,
         STUCK=_note(m["notes"]["stuck"]),
         LANE_OPTIONS=Markup(options),
         PANEL=Markup("".join(f"<li>{esc(line)}</li>" for line in panel)),

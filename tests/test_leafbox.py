@@ -45,7 +45,7 @@ def test_box_texts():
 
 
 def test_band():
-    assert leafbox.box("k", None, "t", ["opus", None]).band == (("think opus", "m-opus"), ("check none", "m-other"))
+    assert leafbox.box("k", None, "t", ["opus", None]).band == (("think opus", "m-opus"), ("check none", "m-none"))
     assert leafbox.box("k", None, "t", None).band is None
     assert leafbox.box("k", None, "t", ["sonnet-4-5", "inherit"]).band == (
         ("think sonnet-4…", "m-other"), ("check inherit", "m-other"))

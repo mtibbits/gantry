@@ -34,12 +34,13 @@
         <span><i class="ln cross"></i>link across epics</span>
         <span><i class="ln"></i>link within an epic</span>
         <span><i class="sw fb"></i>box on another site</span>
+        <span><svg class="sz" width="50" height="16" viewBox="0 0 50 16"><rect class="sk-o" x="1.5" y="1.5" width="23" height="13" rx="2"/><path class="xmark" d="M17.5,1.5 L24.5,1.5 L24.5,8.5 Z"/><circle class="dot" cx="34" cy="10" r="4"/><path class="xmark" d="M37,1 L43,1 L43,7 Z"/></svg>waits on another site</span>
       </div>
       <div class="legend">
-        <span><i class="sw st-wip"></i>in progress</span>
-        <span><i class="sw st-stuck"></i>stuck</span>
-        <span><i class="sw st-blocked"></i>blocked</span>
-        <span><i class="sw st-parked"></i>parked</span>
+        <span><svg width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-wip" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>in progress</span>
+        <span><svg width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-stuck" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>stuck</span>
+        <span><svg width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-blocked" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>blocked</span>
+        <span><svg width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-parked" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>parked</span>
       </div>
       <div class="legend">
         <span>Bottom band, left half: thinking model. Right half: checking model.</span>
@@ -48,10 +49,12 @@
         <span><i class="sw m-opus"></i>opus</span>
         <span><i class="sw m-fable"></i>fable</span>
         <span><i class="sw m-other"></i>another tier</span>
+        <span><i class="sw m-none"></i>none: no tier recorded</span>
       </div>
       <div class="legend">
         <span>Circle: a later, lower-priority leaf. Area is hours:</span>
-        <span><svg width="150" height="44" viewBox="0 0 150 44"><circle class="dot" cx="14" cy="18" r="6"/><text class="dot-k" x="14" y="42" text-anchor="middle">4 h</text><circle class="dot" cx="58" cy="18" r="12"/><text class="dot-k" x="58" y="42" text-anchor="middle">16 h</text><circle class="dot" cx="118" cy="18" r="19"/><text class="dot-k" x="118" y="42" text-anchor="middle">40 h</text></svg></span>
+        <span><svg class="sz" width="150" height="44" viewBox="0 0 150 44"><circle class="dot" cx="14" cy="18" r="6"/><text class="dot-k" x="14" y="42" text-anchor="middle">4 h</text><circle class="dot" cx="58" cy="18" r="12"/><text class="dot-k" x="58" y="42" text-anchor="middle">16 h</text><circle class="dot" cx="118" cy="18" r="19"/><text class="dot-k" x="118" y="42" text-anchor="middle">40 h</text></svg></span>
+        <span><svg width="20" height="20" viewBox="0 0 20 20"><circle class="dot m-none" cx="10" cy="10" r="7"/><line class="dot-none" x1="5.1" y1="5.1" x2="14.9" y2="14.9"/></svg>no thinking tier recorded</span>
       </div>
     </div>
     <div class="legend"><span>Workflow phase row, left to right: plan, implement, check, merge, wrap up, from each issue&#x27;s checklist.md</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-done"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><path class="ph-mark" d="M2.2,5.2 L4.3,7.4 L7.8,2.8"/></g></g></svg>done</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-current"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><circle class="ph-mark" cx="5" cy="5" r="2.6"/></g></g></svg>current</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-stuck"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><text class="ph-t" x="5" y="8.3" text-anchor="middle">!</text></g></g></svg>stuck</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-parked"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><text class="ph-t" x="5" y="8.3" text-anchor="middle">P</text></g></g></svg>parked</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-blocked"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><text class="ph-t" x="5" y="8.3" text-anchor="middle">?</text></g></g></svg>blocked outside</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-ahead"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/></g></g></svg>ahead</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-none"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><line class="ph-mark" x1="2.5" y1="5" x2="7.5" y2="5"/></g></g></svg>not in this workflow</span><span><svg class="ph-svg" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><g class="ph-row"><g class="ph-cell ph-unknown"><rect class="ph-box" x="0" y="0" width="10" height="10" rx="1.5"/><path class="ph-mark" d="M2,2 L8,8 M8,2 L2,8"/></g></g></svg>unknown</span><span>The row shows this build machine&#x27;s copy of each checklist, which may lag an issue running on another machine.</span></div>

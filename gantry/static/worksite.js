@@ -8,7 +8,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC.get(c));
   // gantry/render.py's CLASS_TOKENS; a test holds the two equal.
   const CLASS_SET = new Set([
-    "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other",
+    "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none",
     "st-pending", "st-wip", "st-stuck", "st-blocked", "st-parked", "st-other",
     "crit", "near", "free", "unest", "pr-hi", "pr-p0",
   ]);

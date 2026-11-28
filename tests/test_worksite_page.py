@@ -6,6 +6,7 @@ Every literal is hand-derived from tests/fixtures/wbs/.
 
 import dataclasses
 import fnmatch
+import functools
 import re
 import shutil
 import tomllib
@@ -242,6 +243,12 @@ STRUCTURAL = {
     "lit", "ln", "mk-end", "mode-wave", "mono", "mt-h", "mt-m", "mt-row", "mt-rule", "mt-sw",
     "mt-v", "net", "nid", "nmeta", "node", "note", "ntitle", "outline", "panel", "plate", "prose",
     "seg", "sw", "tracing", "work", "wrap", "zero",
+    # The no-tier circle's slash and the plain size key (#106).
+    "dot-none", "sz",
+    # The state legend's outline swatches (#106).
+    "sk-o",
+    # The cross-site corner mark (#106).
+    "xmark",
     # The workflow phase row (#173).
     "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current", "ph-stuck", "ph-parked",
     "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
@@ -611,7 +618,7 @@ def test_model_band_and_table():
 def test_hostile_tier_gets_fallback_class():
     t = tree(render_page("alpha", hostile_site(), default_unit_hours=6))
     (node,) = [i for i in find(t, "g", ["node"]) if t.elements[i]["attrs"]["data-item"] == HOSTILE[1]]
-    assert bands(t, node) == [{"band", "m-other"}, {"band", "m-other"}]
+    assert bands(t, node) == [{"band", "m-other"}, {"band", "m-none"}]
     used = {c for el in t.elements for c in el["classes"]}
     assert used - CLASS_TOKENS - STRUCTURAL == set()
 
@@ -1963,7 +1970,7 @@ def test_thinking_only_band(tmp_path):
     t = tree(page)
     node = node_of(t, "Issue-3")
     assert band_texts(t, node) == ["think sonnet", f"check {leafbox.NO_MODEL}"]
-    assert bands(t, node) == [{"band", "m-sonnet"}, {"band", "m-other"}]
+    assert bands(t, node) == [{"band", "m-sonnet"}, {"band", "m-none"}]
     # Its lane's check counts are the other leaves' only: Both's sonnet and Bad beside legal's fable.
     assert lane_of_key(m, "Issue-3")["models"]["check"] == [["sonnet", 1], ["fable", 1]]
 
@@ -1997,7 +2004,7 @@ def test_all_inherit_site_draws_no_empty_table():
         assert find(t, "text", ["mt-h"], within=label) == [] and find(t, "line", ["mt-rule"], within=label) == []
         assert find(t, "g", ["mt-row"], within=label) == []
     assert band_texts(t, node_of(t, "Issue-2")) == ["think inherit", "check inherit"]
-    assert bands(t, node_of(t, "Issue-3")) == [{"band", "m-other"}, {"band", "m-other"}]
+    assert bands(t, node_of(t, "Issue-3")) == [{"band", "m-other"}, {"band", "m-none"}]
 
 
 def test_count_line_keeps_all_clear(tmp_path):
@@ -2095,7 +2102,7 @@ def test_hostile_models_and_bad_model_page_is_safe():
     assert [leaf["models"] for leaf in data["leaves"]] == [[text, None] for text in HOSTILE]
     t = tree(page)
     band_classes = {c for i in find(t, "rect", ["band"]) for c in t.elements[i]["classes"]} - {"band"}
-    assert band_classes == {"m-other"}
+    assert band_classes == {"m-other", "m-none"}
     for i, text in enumerate(HOSTILE):
         assert data["panel"].count(f"devagent bad_model: WBS.md line {i + 1}: {text}") == 1, text
 
@@ -2111,4 +2118,105 @@ def test_hostile_models_under_harness(node, tmp_path):
             live.drive("schedule-detail", key)
             assert live.planted_nodes(HOSTILE) == Planted([], [], []), ("sched", key)
         classes = {c for rect in live.query("rect.band") for c in rect.classes} - {"band"}
-        assert classes == {"m-other"}
+        assert classes == {"m-other", "m-none"}
+
+
+# --- a tier the leaf does not record (#106) ------------------------------------------------
+
+
+@functools.cache
+def worksite_rules():
+    """((selector members, props), ...) of worksite.html's rules, in order."""
+    from test_requirement_path import CSS_PATH, css_rules, props  # it imports this module
+    return tuple((tuple(m.strip() for m in sel.split(",")), props(body))
+                 for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8")))
+
+
+def rules_with(member):
+    """(selector members, props) of each worksite rule whose list has `member` as a whole member."""
+    return [(members, p) for members, p in worksite_rules() if member in members]
+
+
+def dot_of(t, key):
+    (form,) = find(t, "g", ["dot-form"], within=node_of(t, key))
+    (circle,) = find(t, "circle", ["dot"], within=form)
+    return set(t.elements[circle]["classes"]), find(t, "line", ["dot-none"], within=form)
+
+
+def test_no_tier_dot_gets_m_none():
+    from helpers_state_matrix import state_matrix_page, state_matrix_site
+    classes, slash = dot_of(tree(page_for(unit=24)), "Issue-13")
+    assert classes == {"dot", "m-none"} and len(slash) == 1
+    classes, slash = dot_of(tree(page_for(data=with_tiers(fixture("page")), unit=24)), "Issue-13")
+    assert classes == {"dot", "m-opus"} and slash == []
+    t = tree(state_matrix_page())
+    classes, slash = dot_of(t, "D-check")
+    assert classes == {"dot", "m-none"} and len(slash) == 1
+    assert bands(t, node_of(t, "D-check")) == [{"band", "m-none"}, {"band", "m-opus"}]
+    m = page_model("alpha", state_matrix_site(), default_unit_hours=24)
+    assert next(leaf for leaf in m["leaves"] if leaf["key"] == "D-check")["mc"] == ["m-none", "m-opus"]
+
+
+def test_legend_no_tier_entries():
+    t = tree(page_for())
+    (tiers,) = [i for i in find(t, "div", ["legend"]) if "another tier" in text_of(t, i)]
+    spans = {text_of(t, i): [t.elements[j]["classes"] for j in find(t, "i", ["sw"], within=i)]
+             for i in find(t, "span", within=tiers)}
+    assert spans["another tier"] == [["sw", "m-other"]]
+    assert spans["none: no tier recorded"] == [["sw", "m-none"]]
+    (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
+    (none,) = [i for i in find(t, "span", within=circles) if text_of(t, i) == "no thinking tier recorded"]
+    assert len(find(t, "circle", ["dot", "m-none"], within=none)) == 1
+    assert len(find(t, "line", ["dot-none"], within=none)) == 1
+    (size,) = find(t, "svg", ["sz"], within=circles)
+    assert [set(t.elements[i]["classes"]) for i in find(t, "circle", within=size)] == [{"dot"}] * 3
+    assert find(t, "line", within=size) == []
+    for member in (".band.m-none", ".dot.m-none", ".dot-none", ".sz .dot"):
+        assert len(rules_with(member)) == 1, member
+    assert "stroke-dasharray" in rules_with(".band.m-none")[0][1]
+
+
+def test_legend_state_swatches_drawn_by_outline_rules():
+    t = tree(page_for())
+    (row,) = [i for i in find(t, "div", ["legend"]) if "in progress" in text_of(t, i) and "parked" in text_of(t, i)]
+    words = [text_of(t, i) for i in find(t, "span", within=row)]
+    assert words == ["in progress", "stuck", "blocked", "parked"]
+    swatches = [t.elements[i]["classes"] for i in find(t, "rect", ["sk-o"], within=row)]
+    assert swatches == [["sk-o", s] for s in ("st-wip", "st-stuck", "st-blocked", "st-parked")]
+    assert not [i for i in find(t, "i", ["sw"]) if any(c.startswith("st-") for c in t.elements[i]["classes"])]
+    assert not [m for members, _ in worksite_rules() for m in members if ".sw.st-" in m]
+
+
+def test_legend_xsite_entry():
+    t = tree(page_for())
+    first = find(t, "div", ["legend"])[0]
+    (span,) = [i for i in find(t, "span", within=first) if text_of(t, i) == worksite.FLAG]
+    assert len(find(t, "path", ["xmark"], within=span)) == 2
+    assert len(find(t, "rect", ["sk-o"], within=span)) == 1 and len(find(t, "circle", ["dot"], within=span)) == 1
+
+
+BAR_STATES = ("st-wip", "st-stuck", "st-blocked", "st-parked")
+
+
+def test_state_bar_rules_distinct():
+    """Each state's bar has a rule of its own, pairwise different without colour (#106)."""
+    dashes = {}
+    for state in BAR_STATES:
+        found = rules_with(f".seg.{state}")
+        assert [members for members, _ in found] == [(f".seg.{state}",)], (state, found)
+        dashes[state] = found[0][1]["stroke-dasharray"]
+    assert len(set(dashes.values())) == 4
+    req = {p["stroke-dasharray"] for members, p in worksite_rules()
+           if len(members) == 1 and re.fullmatch(r"\.seg\.req-[\w-]+", members[0]) and "stroke-dasharray" in p}
+    assert req >= {"4 2", "1 3"}
+    for state in BAR_STATES[1:]:
+        assert dashes[state] not in req, state
+
+
+def test_state_bars_on_matrix(node, tmp_path):
+    from helpers_state_matrix import state_matrix_page
+    keys = {"S-in_progress": "st-wip", "S-stuck": "st-stuck", "S-blocked_external": "st-blocked", "S-parked": "st-parked"}
+    with open_page(write(tmp_path, state_matrix_page())) as page:
+        found = {e.attrs["data-item"]: e.classes for e in page.query("rect.seg")}
+    for key, state in keys.items():
+        assert state in found[key], key

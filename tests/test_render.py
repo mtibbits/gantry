@@ -49,7 +49,7 @@ def test_embed_json_round_trip(value):
         assert bad not in text
 
 
-FALLBACKS = ["Opus", HOSTILE[3], None, ["opus"], "opus x", "done"]
+FALLBACKS = ["Opus", HOSTILE[3], "", ["opus"], "opus x", "done", "inherit"]
 
 
 def test_class_lookup_both_branches():
@@ -61,6 +61,9 @@ def test_class_lookup_both_branches():
         assert model_class(value) == "m-other"
         assert state_class(value) == "st-other"
     assert model_class("opus") == "m-opus"
+    # Only an absent tier is m-none (#106); an absent state is still st-other.
+    assert model_class(None) == "m-none"
+    assert state_class(None) == "st-other"
     assert state_class("in_progress") == "st-wip"
     assert [slack_class(s) for s in (0, 1, 3, 4)] == ["crit", "near", "near", "free"]
 
@@ -69,7 +72,7 @@ def test_class_tokens_are_safe():
     for token in CLASS_TOKENS:
         assert re.fullmatch(r"[a-z][a-z0-9-]*", token), token
     assert CLASS_TOKENS == {
-        "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other",
+        "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none",
         "st-pending", "st-wip", "st-stuck", "st-blocked", "st-parked", "st-other",
         "crit", "near", "free", "unest", "pr-hi", "pr-p0",
     }

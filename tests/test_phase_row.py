@@ -254,7 +254,7 @@ def test_phase_rules_win():
         assert all(spec > other for _, other in bare), s
     selectors = [s for s, _ in rules]
     subjects = {".node.crit .box": "box", ".node.near .box": "box", ".node.crit text.nid": "nid",
-                ".node.xsite .outline": "outline", ".dot": "dot"}
+                ".xmark": "xmark", ".dot": "dot"}
     t = tree(page)
     row_classes = {c for r in find(t, "g", ["ph-row"]) for i in [r, *find(t, within=r)]
                    for c in t.elements[i]["classes"]}
