@@ -48,6 +48,7 @@ from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import open_page
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_samples import ROOT
+from helpers_state_matrix import state_matrix_site
 from test_worksite_page import ancestors, by_key, find, model_with, text_of, tree, with_leaf
 
 
@@ -971,3 +972,44 @@ def test_rerender_keeps_rows(tmp_path, monkeypatch):
     page = result.pages["alpha"]
     assert page.count('<g class="ph-cell ph-') == 5 + 8  # the row and the legend swatches
     assert "phases: plan done; implement current; check, merge not in this workflow; wrap up ahead" in page
+
+
+# --- every cue, alone and with the flag (#106) ------------------------------------------------
+
+CUES6 = ("st-wip", "crit", "near", "st-stuck", "st-blocked", "st-parked")
+
+
+def matrix_cue(leaf):
+    """The one CUES6 cue a matrix leaf stands for: a slack class on a pending leaf, a state on a free one."""
+    if leaf["sc"] == "st-pending" and leaf["sclass"] in CUES6:
+        return leaf["sclass"]
+    if leaf["sclass"] == "free" and leaf["sc"] in CUES6:
+        return leaf["sc"]
+    return None
+
+
+def matrix_leaves():
+    return {leaf["key"]: leaf for leaf in worksite.page_model("alpha", state_matrix_site(),
+                                                               default_unit_hours=24)["leaves"]}
+
+
+def test_state_matrix_covers_every_combination():
+    leaves = matrix_leaves()
+    full = [leaf for leaf in leaves.values() if leaf["wave_full"]]
+    cells = {(matrix_cue(leaf), leaf["other_site"] is not None) for leaf in full} - {(None, False), (None, True)}
+    assert cells == {(cue, xsite) for cue in CUES6 for xsite in (False, True)}
+    assert len(cells) == 12
+    compact = {k: leaf for k, leaf in leaves.items() if not leaf["wave_full"]}
+    flagged = {leaf["hours"] for leaf in compact.values() if leaf["other_site"] is not None}
+    assert {0.25, 1.0} <= flagged and max(flagged) >= 16
+    local = [leaf for leaf in compact.values() if leaf["other_site"] is None]
+    assert any(leaf["mc"] and "m-other" not in leaf["mc"] for leaf in local)
+    assert any(leaf["mc"] is None for leaf in local)
+    assert any(leaf["models"] == [None, "opus"] for leaf in local)
+    # A full thinking-only box and the widest top line: P0 and three-digit hours.
+    assert any(leaf["wave_full"] and leaf["models"] == ["sonnet", None] for leaf in leaves.values())
+    assert any(leaf["wave_full"] and leaf["priority"] == "P0" and leaf["hours"] >= 100 for leaf in leaves.values())
+    # The bars: every state, and a short (2 h or less) stuck, blocked and parked bar.
+    assert {leaf["sc"] for leaf in leaves.values()} >= {"st-wip", "st-stuck", "st-blocked", "st-parked"}
+    assert {leaf["sc"] for leaf in leaves.values() if leaf["hours"] <= 2 and leaf["wave_full"]} >= {
+        "st-stuck", "st-blocked", "st-parked"}

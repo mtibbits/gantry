@@ -773,18 +773,30 @@ def test_week_box_css_combinations(tmp_path):
     assert {("crit", "st-wip", False), ("crit", "st-stuck", False), (None, "st-pending", True)} <= seen
 
 
-def test_week_box_css_full_matrix():
+# A thinking-only leaf beside the 48 boxes, outside `combos` (#106).
+THINK_ONLY = "Issue-49"
+
+
+def week_matrix():
+    """(page, keys, combos): a week box for every slack x state x xsite cell, plus THINK_ONLY."""
     combos = [(slack, state, xsite) for slack in (*SLACK_CLASSES, None)
               for state in (*STATE_CLASSES.values(), STATE_FALLBACK) for xsite in (False, True)]
     keys = [f"Issue-{n}" for n in range(1, len(combos) + 1)]
-    plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
-                     leaves=[leaf_record("alpha", key, state=STATE_OF[state]) for key, (_, state, _) in zip(keys, combos)],
+    plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in [*keys, THINK_ONLY]])])],
+                     leaves=[leaf_record("alpha", key, state=STATE_OF[state]) for key, (_, state, _) in zip(keys, combos)]
+                     + [leaf_record("alpha", THINK_ONLY)],
                      sites=[site_record("alpha")])
     result = make_result([("alpha", key, "T", None, {"waits_on_other_site": xsite})
-                          for key, (_, _, xsite) in zip(keys, combos)],
+                          for key, (_, _, xsite) in zip(keys, combos)]
+                         + [("alpha", THINK_ONLY, "T", None, {"models": Models("opus", None, "wbs")})],
                          page_models={"alpha": {"leaves": [{"key": key, "sclass": slack}
                                                            for key, (slack, _, _) in zip(keys, combos)]}})
-    t = tree(render_week(plan, result, STAMP))
+    return render_week(plan, result, STAMP), keys, combos
+
+
+def test_week_box_css_full_matrix():
+    html, keys, combos = week_matrix()
+    t = tree(html)
     assert len(combos) == 48
     for key, combo in zip(keys, combos):
         (i,) = leaf_lines(t, key)
