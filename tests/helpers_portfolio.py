@@ -13,7 +13,8 @@ projects with the report entries devagent always writes (auto_report), and
 site() maps one project to SiteData. Fixture-backed sites are pinned to
 devagent by test_site_builder; an inline node() is not, so it must state a
 reading devagent gives (a str, or a list for bracket text). fixture_doc() narrows written.json to one project.
-slot(), with_actuals() and unavailable() add schema 1.3's actuals to a document (#213). A
+slot(), with_actuals() and unavailable() add schema 1.3's actuals to a document (#213), and
+without_actuals() takes them out as devagent does with no actuals file (#25). A
 test reaches site data only through site_of(), the one caller of
 map_document here. Callers import this module as `hp` and never take names
 from it: conftest's `node` fixture would clash.
@@ -412,6 +413,25 @@ def unavailable(doc, message, projects=None) -> dict:
                     break
         report.insert(at, {"project": name, "source_line": None, "kind": ACTUALS_KIND, "message": message})
     return out
+
+
+def without_actuals(doc) -> dict:
+    """A copy of `doc` as devagent writes it of the same projects when its home has no actuals.json
+    (#25): every issue's slot, every project's `actuals` and the top-level `actuals` null, and one
+    actuals_unavailable entry per project (unavailable) with devagent's missing-file message, the
+    file named as a committed fixture names it (sp.ACTUALS_PLACEHOLDER). Entries of that kind the
+    document already holds are replaced, so a document with no actuals comes back equal.
+
+    The demo's document without actuals is this over the committed sample document, never a file of
+    its own: copy_samples(actuals=False) installs it."""
+    out = copy.deepcopy(doc)
+    for proj in out["projects"]:
+        for item in proj["issues"]:
+            item["actuals"] = None
+        proj["actuals"] = None
+    out["actuals"] = None
+    out["parse_report"] = [entry for entry in out["parse_report"] if entry["kind"] != ACTUALS_KIND]
+    return unavailable(out, ACTUALS_MISSING.format(path=sp.ACTUALS_PLACEHOLDER))
 
 
 # --- document-carrying sources (#195) ---------------------------------------------------------

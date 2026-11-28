@@ -38,6 +38,11 @@ def demo(tmp_path):
     return page(samples(tmp_path))
 
 
+def plans_only_demo(tmp_path):
+    """The demo on the sample document without actuals (#25): the page made from plans and estimates only."""
+    return page(samples(tmp_path, actuals=False))
+
+
 def figures(t, kind, within=None):
     return [i for i in find(t, "span", within=within) if t.elements[i]["attrs"].get("data-figure") == kind]
 
@@ -181,7 +186,8 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
     text, _ = demo(tmp_path / "demo")
     t = tree(text)
     assert "intended 50% (allocation from 2026-01-05)" in text_of(t, panel_of(t, BUSY))
-    copy = samples(tmp_path / "bare")
+    # Without actuals (#25): a page with actuals adds its two notes on what the shares count.
+    copy = samples(tmp_path / "bare", actuals=False)
     replace_bytes(copy / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
     text, _ = page(copy)
     t = tree(text)
@@ -198,7 +204,7 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
 
 
 def test_figures_found_by_kind(tmp_path):
-    text, _ = demo(tmp_path)
+    text, _ = plans_only_demo(tmp_path)
     t = tree(text)
     counts = {kind: len(figures(t, kind)) for kind in ("hours", "backlog", "intended", "gap", "total", "group-sum",
                                                        "headline", "index-share")}
@@ -215,7 +221,7 @@ def test_figures_found_by_kind(tmp_path):
     (quarry_hours,) = figures(t, "hours", panel_of(t, UNESTIMATED))
     assert t.elements[quarry_hours]["attrs"]["data-unestimated"] == "5"
     assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
-    # The sample document has no actuals (#25): the reason once under that line, and in place of each
+    # This sample document has no actuals (#25): the reason once under that line, and in place of each
     # built panel's two shares and its attention; no other effort figure.
     reason = "no data: actuals missing"
     effort = {kind: [text_of(t, i) for i in figures(t, kind)] for kind in (
@@ -230,8 +236,9 @@ def test_figures_found_by_kind(tmp_path):
 
 def test_figure_sources_and_counts(tmp_path):
     """Each kind's data-source as docs/strategic-page.md tables it, the
-    unestimated counts the total and each group sum carry, and the overlap note."""
-    text, _ = demo(tmp_path)
+    unestimated counts the total and each group sum carry, and the overlap note
+    (the only note of a page without actuals, #25)."""
+    text, _ = plans_only_demo(tmp_path)
     t = tree(text)
     allocation, computed = "the portfolio file, allocation from 2026-01-05", "computed from open work"
     for kind, wanted in (("intended", allocation), ("backlog", computed), ("gap", computed),
@@ -754,6 +761,8 @@ def test_strategic_hostile_thieves(tmp_path, monkeypatch):
 
 THIEVES_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import thieves_line; "
                      "print(thieves_line(sys.argv[1]))")
+# The demo's line on the sample document without actuals (#25): the conflicting-priorities thief acts on
+# the backlog gap and flags two sites. With complete actuals it acts on the effort gap instead.
 DEMO_THIEVES_LINE = ("4 built sites; neglect from history: 3; neglect no data: 1; flagged: wip 0, unknown-deps 2, "
                      "unplanned 2, priorities 2, neglect 1; parked not counted: 0; started with a pending glyph: 0; "
                      "parked/started no data: 1; uncommitted WBS.md: 0")
@@ -762,7 +771,7 @@ DEMO_THIEVES_LINE = ("4 built sites; neglect from history: 3; neglect no data: 1
 def test_thieves_line_counts_only(tmp_path, built_sample_history):
     from test_demo_reads import copy_with_history
 
-    copy = copy_with_history(tmp_path)
+    copy = copy_with_history(tmp_path, actuals=False)
     page(copy)
     line = thieves_line(copy / "out" / "strategic.html")
     assert line == DEMO_THIEVES_LINE
@@ -779,7 +788,7 @@ def test_thieves_line_counts_only(tmp_path, built_sample_history):
 def test_thieves_line_subprocess(tmp_path, built_sample_history):
     from test_demo_reads import copy_with_history
 
-    copy = copy_with_history(tmp_path)
+    copy = copy_with_history(tmp_path, actuals=False)
     page(copy)
     path = copy / "out" / "strategic.html"
     ran = subprocess.run([sys.executable, "-c", THIEVES_ONE_LINER, str(path)], cwd=ROOT, capture_output=True,

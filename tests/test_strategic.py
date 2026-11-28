@@ -25,9 +25,10 @@ def build(copy):
     return build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
 
 
-def samples(tmp_path, shares=None):
-    """A samples copy, its 2026-01-05 shares replaced by `shares` (TOML inline-table body)."""
-    copy = copy_samples(tmp_path)
+def samples(tmp_path, shares=None, actuals=True):
+    """A samples copy, its 2026-01-05 shares replaced by `shares` (TOML inline-table body). With
+    actuals=False its document is the sample document without actuals (copy_samples, #25)."""
+    copy = copy_samples(tmp_path, actuals=actuals)
     if shares is not None:
         replace_bytes(copy / "portfolio.md", SAMPLE_SHARES, f"shares = {{ {shares} }}")
     return copy

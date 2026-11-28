@@ -21,9 +21,10 @@ from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
-from helpers_config import lands, write_site_tree, written_bytes
+from helpers_config import copy_samples, demo_build, lands, write_site_tree, written_bytes
 from helpers_strategic import page_data
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
+from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_strategic_page import figures as page_figures
 from test_strategic_page import panel_of, thief_ps
 from test_worksite_page import by_id, find, text_of, tree
@@ -1533,3 +1534,53 @@ def test_sample_mode_leaves_the_time_out(tmp_path):
     assert result.sample_mode is False and result.document.actuals.generated_at is None
     assert texts(tree(text), "coverage") == [no_time]
     assert page_data(text)["actuals"]["generated_at"] is None and page_data(text)["actuals"]["state"] == "read"
+
+
+# --- the demo (AC9, AC11) -----------------------------------------------------------------------
+# The sample installation as of 2026-01-20. Every literal is hand-derived from samples/.
+
+OVERLAP_NOTE = "Groups overlap when a site serves several requirements, so group sums do not add up to the total."
+DEMO_BACKLOG = {BUSY: "backlog share, not effort: 31%",
+                OWN_UNIT: "backlog share, not effort: 21%, includes 5 unestimated leaves",
+                UNESTIMATED: "backlog share, not effort: 7%, includes 5 unestimated leaves",
+                SMALL: "backlog share, not effort: 41%, includes 2 unestimated leaves"}
+
+
+def demo_pages(tmp_path, monkeypatch, actuals=True):
+    """(index.html's tree, strategic.html's tree, strategic.html's text) of the demo: `gantry build`
+    in sample mode on a samples copy holding the sample document, with or without its actuals."""
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch, copy=copy_samples(tmp_path, actuals=actuals))
+    assert code == 0, stderr
+    text = (out / "strategic.html").read_bytes().decode("utf-8")
+    return tree((out / "index.html").read_bytes().decode("utf-8")), tree(text), text
+
+
+def headline_of(index):
+    """(text, attributes) of the index's headline figure."""
+    (fig,) = page_figures(index, "headline", by_id(index, "headline"))
+    return text_of(index, fig), index.elements[fig]["attrs"]
+
+
+def test_without_actuals_demo_keeps_23_lines(tmp_path, monkeypatch):
+    """The demo on the sample document without actuals is the page made from plans and estimates
+    alone: #23's lines, unchanged, beside the reason."""
+    index, page, text = demo_pages(tmp_path, monkeypatch, actuals=False)
+    reason = "no data: actuals missing"
+    assert text_of(page, by_id(page, "plans-only")) == "plans and estimates only"
+    assert texts(page, "coverage") == texts(page, "coverage", by_id(page, "coverage")) == [reason]
+    headline, attrs = headline_of(index)
+    assert headline == "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
+    assert attrs["data-unestimated"] == "0"
+    assert attrs["data-source"] == "computed from open work and the portfolio file, allocation from 2026-01-05"
+    for site, backlog in DEMO_BACKLOG.items():
+        assert texts(page, "backlog", panel_of(page, site)) == [backlog], site
+        # The reason stands for each built panel's two shares and its attention; nothing else says effort.
+        assert shown_in(page, site) == {"effort": [reason], "token": [reason], "attention": [reason]}, site
+    assert notes(page) == [OVERLAP_NOTE]
+    assert priorities(page, BUSY) == ("19 points, backlog basis", f"{BACKLOG_SOURCE}; effort share not shown "
+                                                                  "(actuals missing)")
+    data = page_data(text)["actuals"]
+    assert (data["state"], data["no_data"], data["complete"], data["hosts"], data["gap_basis"]) == (
+        "no_data", reason, False, [], "backlog")
+    # devagent's message names its home's actuals file; the committed form of that path is on no page.
+    assert "actuals.json" not in text

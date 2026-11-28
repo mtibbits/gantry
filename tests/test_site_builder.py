@@ -216,6 +216,26 @@ def test_copy_samples_installs_the_committed_document(tmp_path):
         assert outside.read_bytes() == b""
 
 
+def test_copy_samples_without_actuals(tmp_path):
+    """copy_samples(actuals=False): the copy holds the sample document as devagent writes it of a home
+    with no actuals.json (#25), derived from the committed document and never a file of its own."""
+    copy = copy_samples(tmp_path, actuals=False)
+    raw = copy.joinpath(sp.OUT, *sp.DOCUMENT).read_bytes()
+    assert raw == sp.dumps(hp.without_actuals(hp.sample_doc()))
+    doc = json.loads(raw.decode("utf-8"))
+    assert doc["actuals"] is None
+    assert all(p["actuals"] is None and all(item["actuals"] is None for item in p["issues"]) for p in doc["projects"])
+    unavailable = [(e["project"], e["source_line"], e["message"]) for e in doc["parse_report"]
+                   if e["kind"] == "actuals_unavailable"]
+    message = "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
+    assert unavailable == [(name, None, message) for name in sample_projects()]
+    # Only the document differs: the samples' own actuals file is in both copies, and no build reads it.
+    with_actuals = copy_samples(tmp_path / "with")
+    assert (copy / "actuals" / "actuals.json").read_bytes() == (with_actuals / "actuals" / "actuals.json").read_bytes()
+    # Nothing is installed without `document`, whatever `actuals` says.
+    assert not (copy_samples(tmp_path / "bare", document=False, actuals=False) / "devagent" / "out").exists()
+
+
 # --- the committed sample document (Task 3) ---------------------------------------------------
 
 
@@ -507,3 +527,34 @@ def test_actuals_builders():
     assert [(e["project"], e["source_line"], e["kind"]) for e in named["parse_report"]] == [
         ("alpha", 1, "leaf_no_issue"), ("beta", None, "actuals_unavailable"), ("beta", 1, "leaf_no_issue"),
         ("alpha", None, "bad_model"), ("gone", 3, "parser_note"), ("nowhere", None, "actuals_unavailable")]
+
+
+def test_without_actuals():
+    """hp.without_actuals: the document devagent writes of the same projects when its home has no actuals.json."""
+    doc = hp.with_actuals(hp.document(hp.project("alpha", hp.node("A", issue="Issue-1"), hp.node("B")),
+                                      hp.project("beta", hp.node("C", issue="Issue-1"))),
+                          {("alpha", "Issue-1"): hp.slot(), ("beta", "Issue-1"): hp.EMPTY_SLOT})
+    doc["projects"][0]["actuals"] = {"overhead": None}  # as devagent copies a project's row
+    before = sp.dumps(doc)
+    out = hp.without_actuals(doc)
+    assert sp.dumps(doc) == before
+    # Every slot, every project's field and the top-level object are null.
+    assert out["actuals"] is None and [p["actuals"] for p in out["projects"]] == [None, None]
+    assert [p["issues"] for p in out["projects"]] == [[{"issue": "Issue-1", "actuals": None}]] * 2
+    # One entry per project, where devagent's report order puts it, naming the file as a committed fixture does.
+    message = "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
+    assert [(e["project"], e["source_line"], e["kind"], e["message"]) for e in out["parse_report"]] == [
+        ("alpha", None, "actuals_unavailable", message), ("alpha", 2, "leaf_no_issue", "leaf 'B' has no issue"),
+        ("beta", None, "actuals_unavailable", message)]
+    # Nothing else differs from the input.
+    def rest(d):
+        kept = {key: value for key, value in d.items() if key not in ("actuals", "parse_report")}
+        kept["projects"] = [{**p, "actuals": None, "issues": [{**item, "actuals": None} for item in p["issues"]]}
+                            for p in d["projects"]]
+        return kept, [e for e in d["parse_report"] if e["kind"] != "actuals_unavailable"]
+
+    assert rest(out) == rest(doc)
+    # A document that already has no actuals comes back equal: its entries are replaced, never doubled.
+    assert hp.without_actuals(out) == out
+    other = hp.unavailable(doc, hp.ACTUALS_STALE.format(path="elsewhere/actuals.json"))
+    assert hp.without_actuals(other) == out

@@ -175,6 +175,8 @@ def test_slots_filled(tmp_path):
 
 
 # --- the strategic page's slots (#23) -----------------------------------------------------
+# The backlog headline is the demo's on the sample document without actuals (#25): with actuals
+# whose effort share is complete the headline names the effort gap instead (test_effort_headline).
 
 HEADLINE = "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
 PERCENT_RE = re.compile(r"([0-9]+)%")
@@ -183,7 +185,7 @@ PERCENT_RE = re.compile(r"([0-9]+)%")
 def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     from test_strategic_page import panel_of
 
-    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch, copy=copy_samples(tmp_path, actuals=False))
     assert code == 0, stderr
     t = tree((out / "index.html").read_bytes().decode("utf-8"))
     headline = figure_of(t, "headline", by_id(t, "headline"))
@@ -259,7 +261,8 @@ def test_headline_gives_share_as_given_and_unestimated(tmp_path):
     from test_strategic import samples
     from test_strategic_page import panel_of
 
-    copy = samples(tmp_path, "harbor = 35, orchard = 30, quarry = 20, bakery = 10, ferry = 5")
+    # Without actuals (#25): the headline on the backlog basis.
+    copy = samples(tmp_path, "harbor = 35, orchard = 30, quarry = 20, bakery = 10, ferry = 5", actuals=False)
     result, _, error = write_all(build_all(load_config(copy / "gantry.sample.toml"), samples=copy))
     assert error is None and result.strategic_error is None
     t = tree((copy / "out" / "index.html").read_bytes().decode("utf-8"))

@@ -103,25 +103,32 @@ def roots_around(*paths):
     return directory_roots([os.path.dirname(os.path.abspath(p)) for p in paths])
 
 
-def copy_samples(tmp_path, document=True):
+def copy_samples(tmp_path, document=True, actuals=True):
     """A copy of samples/ at <tmp_path>/samples, every folder named out left behind.
 
     With `document` (#195) the copy holds the committed sample document where
     devagent's aggregator writes it (install_sample_document). A caller that
     runs the aggregator on the copy passes document=False: sp.make_sample
     refuses to delete an out/ it cannot prove git ignores.
+
+    With actuals=False (#25) the document is the sample document without
+    actuals (hp.without_actuals): the demo made from plans and estimates
+    only. The copy's files are the same either way; `actuals` says nothing
+    when `document` is false.
     """
     copy = tmp_path / "samples"
     shutil.copytree(SAMPLES, copy, ignore=shutil.ignore_patterns("out"))
     if document:
-        install_sample_document(copy)
+        install_sample_document(copy, actuals=actuals)
     return copy
 
 
-def install_sample_document(samples):
+def install_sample_document(samples, actuals=True):
     """Write tests/fixtures/portfolio/samples.json to <samples>/devagent/out/portfolio/portfolio.json,
-    the aggregator's path in a samples folder (#195); the path. A link at any folder on the way
-    or at the file raises sp.Refused, before anything is written."""
+    the aggregator's path in a samples folder (#195); the path. With actuals=False (#25) the document
+    written is that one without its actuals (hp.without_actuals), which no file holds. A link at any
+    folder on the way or at the file raises sp.Refused, before anything is written."""
+    import helpers_portfolio as hp  # hp imports copy_samples from here at load
     import sample_portfolio as sp
     from helpers_links import is_link
 
@@ -131,7 +138,7 @@ def install_sample_document(samples):
         if os.path.lexists(path) and is_link(path):
             raise sp.Refused(f"{path.relative_to(samples).as_posix()} is a link; the sample document is not written")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(sp.SAMPLES_WRITTEN.read_bytes())
+    target.write_bytes(sp.SAMPLES_WRITTEN.read_bytes() if actuals else sp.dumps(hp.without_actuals(sp.sample_doc())))
     return target
 
 
