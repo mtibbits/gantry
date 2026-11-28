@@ -36,6 +36,26 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   sample document instead (`tests/fixtures/portfolio/samples.json`, which
   the tests that build the real samples write there), so a build by hand
   after a test run reads that copy, not a fresh aggregator run.
+- `actuals/actuals.json`: a fictional devagent actuals file (#25), in the
+  form `/devagent:actuals` writes (`actuals_version` 1.0, all eight
+  top-level keys, keys sorted). Its sessions come from two made-up hosts,
+  `gannet` and `tern`; every path-like value is a relative placeholder
+  (`sample-archive`, `sample-harbor`, `Issue-6/checklist.md:38`) and every
+  tracker address is on `tracker.example`. Its dates are set against
+  `as_of` 2026-01-20: the four-week effort window starts 2025-12-24 and the
+  six months of attention run 2025-08 to 2026-01. Per site: harbor's
+  finished `Issue-3`, `4`, `10` and `5` have sessions and closed in 2025-09,
+  2025-10 (two) and 2026-01, the last inside the window; its finished
+  `Issue-11` has rows and no session, and closed before the window; its
+  in-progress `Issue-6` was worked in the window, on both hosts. orchard's
+  three finished leaves closed in 2025-08, 2025-09 and 2025-10, and its
+  in-progress `Issue-4` was worked in the window. quarry's `Issue-4` and
+  `Issue-5` have sessions and only an `opened` row each, so no row says
+  when they were worked. lighthouse has one object, `Issue-9`, worked in
+  the window. Every issue worked in the window has sessions, so the demo's
+  effort share is complete. No event history is null, and each issue's
+  rows are in the milestones report's order (a date-only row sorts as
+  00:00 UTC, so a `closed` row lists before that day's timed rows).
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
