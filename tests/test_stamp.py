@@ -202,6 +202,24 @@ def test_sample_mode_stamp_has_no_data_time(tmp_path):
     assert "devagent data written" not in result.stamp
 
 
+def test_build_result_says_sample_mode(tmp_path):
+    """The result carries what its stamp was made on, for a view that leaves a time out in sample mode."""
+    from gantry.build import BuildResult
+
+    copy = copy_samples(tmp_path / "in")
+    inside = build_all(load_config(copy / "gantry.sample.toml"), now=NOW, samples=copy)
+    assert inside.sample_mode is True and inside.stamp == SAMPLE_STAMP.format(date="2026-01-20")
+    copy = copy_samples(tmp_path / "out")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    outside_it = build_all(load_config(_move_output(copy, elsewhere)), now=NOW, samples=copy)
+    assert outside_it.sample_mode is False and outside_it.stamp.endswith(DATA_LINE)
+    # write_all keeps it.
+    assert write_all(inside)[0].sample_mode is True and write_all(outside_it)[0].sample_mode is False
+    # A result made with no stamp behind it shows its times: the default is never sample mode.
+    assert BuildResult(None, (), (), {}, {}, (), "", None).sample_mode is False
+
+
 def test_portfolio_json_outside_samples_is_not_sample_mode(tmp_path):
     """The document is a root: one outside the sample directory ends sample mode, as any root does."""
     copy = copy_samples(tmp_path)

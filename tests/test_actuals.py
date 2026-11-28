@@ -370,10 +370,11 @@ def with_slots(doc, slots):
     return hp.with_actuals(doc, slots)
 
 
-def built(folder, sites, slots, edit=None):
+def built(folder, sites, slots, edit=None, **raw):
     """The build of a write_site_tree installation of `sites` in the new `folder`, its document
-    given `slots` (None: left as written, without actuals) and then `edit`'s change."""
-    path = write_site_tree(folder, sites)
+    given `slots` (None: left as written, without actuals) and then `edit`'s change. `raw` is
+    write_site_tree's: config keys as raw TOML literals."""
+    path = write_site_tree(folder, sites, **raw)
 
     def add_actuals(doc):
         doc = with_slots(doc, slots)

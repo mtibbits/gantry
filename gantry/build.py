@@ -31,7 +31,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import strategic, thieves, wbs_history
+from gantry import actuals, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -59,7 +59,7 @@ from gantry.sites import (
     load_sites,
     shown,
 )
-from gantry.stamp import public_text, stamp_text
+from gantry.stamp import public_text, sample_mode, stamp_text
 from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
@@ -170,6 +170,9 @@ class BuildResult:
     thieves_failed: dict[str, str] = field(default_factory=dict)
     # devagent's portfolio JSON as the run read it, once (#12).
     document: PortfolioInput | None = None
+    # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
+    # actuals' generation time out then, as the stamp leaves the build's and the document's out.
+    sample_mode: bool = False
 
 
 def site_list(config, roots=None):
@@ -465,6 +468,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     if now is None:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
+    sample = sample_mode(config, samples=samples, roots=roots)  # the stamp's own test, on the same roots
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
@@ -483,7 +487,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
-                         portfolio=catalog.portfolio, page_models=models, records=records, document=document)
+                         portfolio=catalog.portfolio, page_models=models, records=records, document=document,
+                         sample_mode=sample)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity))
@@ -629,6 +634,10 @@ def _write_strategic(result, roots, out):
     """Write strategic.html from one StrategicModel, made after the site
     pages are written so "built" means what the index says (#23).
 
+    The model carries the build's effort figures (#25): the effort summary
+    and the attention per finished issue, as of the model's as-of date over
+    the portfolio file's effort window. A fault in them is a model fault.
+
     Returns (the index's slots, {site: exception type name} for each site
     whose thieves were not derived, None), or ({}, {}, the error clause) when
     the model, the render or the write failed: the index then gets no headline,
@@ -639,6 +648,9 @@ def _write_strategic(result, roots, out):
     """
     try:
         model = strategic.strategic_model(result)
+        # The effort figures (#25) go on the model before the thieves are derived from it.
+        summary = actuals.effort_summary(result, model.as_of, actuals.window_weeks(result.portfolio))
+        model = strategic.attach_effort(model, summary, actuals.attention_per_finished_issue(result, model.as_of))
         limits = thieves.thresholds(result.portfolio)
         history = site_history(result, limits["neglect"])
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)

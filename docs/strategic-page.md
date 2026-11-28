@@ -436,6 +436,38 @@ tokens sum to 0, no token share is shown:
 `no data: no tokens recorded in the last {weeks} weeks`. Each reason stands
 for that one share on every built site, and the other share is still shown.
 
+## The effort gap and the gap basis
+
+A built site's **effort gap** is the distance, in points, between its
+operator-time share and its comparable intended share: the same intended
+share its gap is taken against. A site with an operator-time share and no
+comparable intended share has no effort gap, for the gap's own reason:
+`no intended share set`, or `the built sites' intended shares sum to 0`.
+A site with no operator-time share has no effort gap either, and its
+share's reason is the one that stands.
+
+Effort share is acted on, in place of backlog share, only when it is
+complete: an operator-time share is shown, and no built site has, or may
+have, time this build machine did not see. The build decides this once, as
+the **gap basis**: `effort` when effort share is complete, else `backlog`
+with the reason, the first that applies:
+
+1. No operator-time share is shown: `effort share not shown ({reason})`.
+   The reason is that share's text after `no data: `, as in
+   `effort share not shown (actuals stale)`.
+2. Some built site's time is not all seen:
+   `effort share incomplete ({parts})`. The parts count the built sites in
+   each state, in this order, joined with `, `, and a state no site is in
+   has no part: `{n} sites partial` (some of the site's issues worked in
+   the effort window have no session with its time and its tokens),
+   `{n} sites without sessions` (none of them has one),
+   `{n} sites without actuals` (no issue of the site has an actuals object)
+   and `{n} sites without event history` (devagent did not read the event
+   history of one of the site's issues, so when it was last worked is not
+   known). For one site they read `1 site partial`,
+   `1 site without sessions`, `1 site without actuals` and
+   `1 site without event history`.
+
 ## The report panel
 
 A panel headed `missing or unreadable` lists every portfolio entry the
