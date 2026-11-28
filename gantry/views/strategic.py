@@ -27,6 +27,7 @@ from gantry.links import leaf_href
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.stamp import UTC_MINUTES
+from gantry.strategic import BASIS_EFFORT
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
@@ -67,6 +68,11 @@ HEADLINE = "Largest share gap: {site}, intended {intended}, backlog share {backl
 HEADLINE_NO_SHARES = "no intended shares set"
 HEADLINE_NO_GAP = ("Largest share gap: none, no built site has both a backlog share and a comparable intended share "
                    "(backlog share, not effort)")
+# The headline on the effort basis (#25): effort share is complete, so the gap named is the effort gap.
+HEADLINE_EFFORT = ("Largest share gap: {site}, intended {intended}, operator-time share {effort} "
+                   "(operator-time share, last {weeks} weeks)")
+HEADLINE_EFFORT_NO_GAP = ("Largest share gap: none, no built site has both an operator-time share and a comparable "
+                          "intended share (operator-time share, last {weeks} weeks)")
 INDEX_SHARE = "backlog share {pct}"
 STRATEGIC_PAGE = "strategic"
 STRATEGIC_FILE = f"{STRATEGIC_PAGE}.html"
@@ -123,7 +129,8 @@ STRATEGIC_TEXTS = (
     OVERLAP_NOTE, GROUP_BR, GROUP_NO_REQUIREMENT, GROUP_NO_SHARE, GROUP_NOT_BUILT, NO_BUILT_SITE, SUM_INTENDED,
     SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF, NON_TIME_DEFAULT,
     NON_TIME_FILE, INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
-    REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
+    REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, HEADLINE_EFFORT, HEADLINE_EFFORT_NO_GAP,
+    INDEX_SHARE, SOURCE_HOURS,
     SOURCE_HOURS_NO_FILE, SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
     COVERAGE, COVERAGE_NO_TIME, NOTE_WHOLE_TIME, NOTE_TOKENS, SHARES_INCOMPLETE, SHARES_INCOMPLETE_ONE, EFFORT,
     TOKEN, EFFORT_GAP, MARK_PARTIAL, MARK_NO_WORK, MARK_INCOMPLETE, ISSUES, ISSUE_ONE, NO_SITE_ACTUALS,
@@ -626,7 +633,25 @@ def render_strategic(result, model) -> str:
 # --- the index's slots ---------------------------------------------------------------
 
 
+def _effort_headline(model) -> Markup:
+    """The headline on the effort basis, when an allocation applies: the built site with the largest
+    effort gap (the model's, never ranked again here), or that no site has one. It counts no leaf,
+    so its unestimated count is 0."""
+    weeks, h = model.effort.window_weeks, model.effort_headline
+    if h is None:
+        text = HEADLINE_EFFORT_NO_GAP.format(weeks=weeks)
+    else:
+        text = HEADLINE_EFFORT.format(site=h.site, intended=pct(h.intended), effort=pct(h.effort.effort_share),
+                                      weeks=weeks)
+    return figure("headline", text, SOURCE_EFFORT_GAP.format(date=_date(model)), 0, visible_source=False)
+
+
 def _headline(model) -> Markup:
+    """The index's headline, on the model's gap basis: the effort gap only when effort share is
+    complete, else the backlog gap, text and attributes as with no actuals. With no applying
+    allocation there is no gap on either basis, and the text is the same."""
+    if model.gap_basis.kind == BASIS_EFFORT and model.allocation is not None:
+        return _effort_headline(model)
     h = model.headline
     if h is not None:
         b = h.backlog

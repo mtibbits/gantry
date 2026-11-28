@@ -162,6 +162,17 @@ page is written from, made once per build:
   reads `no intended shares set`; when an allocation applies but no built
   site has both shares, it reads
   `Largest share gap: none, no built site has both a backlog share and a comparable intended share (backlog share, not effort)`.
+  When effort share is complete, the headline is on the effort basis
+  ([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis))
+  and names the built site with the largest effort gap, ranked the same
+  way:
+  `Largest share gap: {site}, intended {intended}, operator-time share {effort} (operator-time share, last {weeks} weeks)`.
+  It counts no leaf, so its unestimated count is 0. When an allocation
+  applies and no built site has a comparable intended share, it reads
+  `Largest share gap: none, no built site has both an operator-time share and a comparable intended share (operator-time share, last {weeks} weeks)`;
+  with no applying allocation it stays `no intended shares set`. On the
+  backlog basis, whatever the reason, the headline is the one a build
+  without actuals writes: the same text and the same attributes.
 - **Each built site's line** ends, after a ` · ` separator, with
   `backlog share {pct}`, then ` (includes M unestimated leaves)` when M is
   above 0, or `no open work` when no built site has open work. It is the
@@ -187,7 +198,7 @@ source follows each figure. The kinds:
 | `gap` | a built site's gap | `computed from open work` |
 | `total` | the totals line | `each built site's WBS.md and estimates file` |
 | `group-sum` | each group heading | its parts' sources joined with `; `, or `no intended or backlog share in this group` |
-| `headline` | the index's headline | `computed from open work and the portfolio file, allocation from {date}`; with no applying allocation, `the portfolio file`, or `no portfolio file configured` |
+| `headline` | the index's headline | `computed from open work and the portfolio file, allocation from {date}`; on the effort basis `the portfolio JSON's actuals and the portfolio file, allocation from {date}`; with no applying allocation, `the portfolio file`, or `no portfolio file configured` |
 | `index-share` | each built site's line on the index | `computed from open work` |
 | `thief-wip` | a built panel's thieves row: too much WIP | `WBS.md glyphs and committed checklists; this machine's checklists for the labelled part` |
 | `thief-unknown-deps` | the row's unknown dependencies | `WBS.md depends_on entries on open leaves` |
@@ -601,8 +612,10 @@ with the reason, the first that applies:
    `1 site without sessions`, `1 site without actuals` and
    `1 site without event history`.
 
-The conflicting-priorities thief is the figure that reads the gap basis. On
-`effort`, every built site's line is its effort gap against the
+The conflicting-priorities thief and the index's headline are the figures
+that read the gap basis. On `effort`, the headline names the largest effort
+gap ([The index](#the-index)), and every built site's thief line is its
+effort gap against the
 `share_gap_points` threshold. On `backlog`, every line keeps its value, its
 text and its flag from the backlog gap, and its source ends with `; ` and
 the reason above, as in
