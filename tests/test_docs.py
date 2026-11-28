@@ -724,6 +724,162 @@ def test_docs_state_what_29_shows():
     assert "no page shows the fires list yet" not in markdown_text(ROOT / "docs" / "fires-list.md")
 
 
+EFFORT_HEADING = "## Effort share and attention per finished issue"
+
+
+def test_strategic_doc_covers_the_actuals_points():
+    """#25's explanatory limbs (AC14), one pinned phrase each, in the page doc's effort section; then
+    each cause word with devagent's text behind it, each of the six states and each limit."""
+    doc = markdown_text(STRATEGIC_DOC)
+    part = section(doc, EFFORT_HEADING)
+    assert part is not None, EFFORT_HEADING
+    text = " ".join(part.split())
+    for phrase in (
+        "its operator time as a percent of the built sites' operator time, each site once",  # effort share
+        "Token share leaves out every token devagent charged to no issue",  # token share and what it leaves out
+        "`thresholds.effort_window_weeks`",  # the window's key
+        "7 × N whole days ending on the as-of date, both ends included",  # the window
+        "as-of − 7N + 1",  # its first day; its last is the as-of date
+        "of any kind but `opened` and `log`",  # the last work event
+        "dated by its last close",  # the finish date
+        "its latest `mr_merged` row on or before the as-of date",
+        "A row dated after the as-of date is ignored too",  # rows after the as-of date
+        "the first ten characters of its time",  # the date rule
+        "No time zone is converted",
+        "A skipped leaf (`[-]`) is not finished here, although devagent counts it as finished",
+        "one of six states, the first that applies",  # the per-site states
+        "**Effort share is complete** when operator-time shares are shown and every built site is complete or "
+        "has no recorded work",
+        "a host not seen here",  # the two causes of a missing session
+        "a session devagent did not attribute to the issue",
+        "At the release `tests/devagent.pin` names",  # the fork-key limit, at the pinned release
+        "its total is understated, and the missing part is charged to that other key",
+        "mtibbits/devagent#891",
+        "every shown share and effort gap, on every panel, a complete site's included, carries the mark "
+        "`, incomplete`",
+        "on the model the page and the index are both written from, as the **gap basis**",
+        "The effort gap is worked out once as well, on the same model",
+        '`data-unestimated="0"`',  # the headline's effort form and attributes
+        "its `data-source` names the actuals",
+        "listed too, as `no actuals here` in place of its figures",  # the details list
+        "the as-of date's month and the five before it",  # the six months
+        "The as-of date's month is partial",
+        "divided by their count, with the count shown",  # attention per finished issue
+        "The two counts never overlap",  # the two side counts
+        "its done leaves that hold no `issue:` id",
+        "its first leaf in line order, when several leaves hold its id",
+        "sorted by code point",  # the coverage line
+        "In sample mode, and when the document names no time, the line leaves the time out",
+        "devagent's report wins when both apply",  # the no-data cases and which reason wins
+        "`no data: actuals stale`",
+        "actuals reach the build machine only where session archives are gathered there",
+        "a devagent-side gap",
+    ):
+        assert phrase in text, phrase
+    # The four cause words, each with devagent's text behind it; the message is never shown.
+    for cause, message in (
+        ("invalid", "{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals"),
+        ("unreadable", "{path} could not be read: {detail}; actuals are empty"),
+        ("missing", "{path} does not exist; actuals are empty; run /devagent:actuals"),
+        ("stale", "{path} was generated at {at}, more than {days} days before this document; actuals are empty; "
+                  "run /devagent:actuals"),
+    ):
+        assert f"| `{cause}` | `{message}` |" in text, cause
+    assert "the forms tried in this order" in text and "The message itself is never shown" in text
+    assert "read `unreadable`" in text  # a message in no form, and entries that differ
+    # The six states, in the order they are tried: each after the first says so.
+    states = ("**No actuals.**", "**Event history not read**", "**No sessions in the window**", "**Partial**",
+              "**No recorded work**", "**Complete**")
+    assert [text.count(state) for state in states] == [1] * 6
+    assert [text.index(state) for state in states] == sorted(text.index(state) for state in states)
+    for state in states[1:]:
+        assert f"{state}, unless an earlier reason applies." in text, state
+    assert text.count("unless an earlier reason applies") == 5
+    # The limits: the issue's three, then what devagent's document cannot show.
+    limits = " ".join(part.split("\n### Limits\n")[1].split())
+    for number, limit in enumerate((
+        "**The count of issues worked without actuals here is a lower bound.**",
+        "**Attention per finished issue is a lower bound.**",
+        "**A late `closed` row moves an issue's whole time.**",
+        "**A tracker outage on devagent's side is not shown.**",
+        "**Seen time that no row places is in no share.**",
+        "**The actuals' age is not judged against the as-of date.**",
+        "**Fork-tracker issues are understated at the pinned release.**",
+    ), 1):
+        assert f"{number}. {limit}" in limits, limit
+    assert "so the document cannot show it" in limits and "the coverage line states the time" in limits
+    # One section: the earlier parts are folded into it, with the anchors other sections link.
+    lines = doc.split("\n")
+    assert lines.count(EFFORT_HEADING) == 1
+    for folded in ("Effort and attention figures", "When there are no actuals", "The effort gap and the gap basis"):
+        assert f"## {folded}" not in lines, folded
+    for kept in ("### When there are no actuals", "### The effort gap and the gap basis"):
+        assert part.split("\n").count(kept) == 1 and lines.count(kept) == 1, kept
+    anchors = heading_anchors(doc)
+    for anchor in ("effort-share-and-attention-per-finished-issue", "when-there-are-no-actuals",
+                   "the-effort-gap-and-the-gap-basis"):
+        assert anchors.count(anchor) == 1, anchor
+
+
+def test_no_stale_25_claim_left():
+    """#25 shows actual effort on the strategic page: nothing still says it will join later, that no
+    page uses the reader's actuals part, or that the committed fixtures hold no filled slot (#25's sweep)."""
+    stale = ("effort joins later", "no page uses the part yet", "no page uses it yet",
+             "no page says why actuals are unavailable yet", "the committed fixtures hold only null actuals slots",
+             "when the sample devagent config or a sample `wbs.md` changes",
+             "the sha256 of the devagent config and of each configured `wbs.md` it read",
+             "is devagent's own and keeps that path")
+    paths = [ROOT / "README.md", ROOT / "samples" / "README.md", *sorted((ROOT / "docs").glob("*.md")),
+             *sorted((ROOT / "gantry").rglob("*.py")), *sorted((ROOT / "tools").glob("*.py"))]
+    assert len(paths) > 40
+    for path in paths:
+        text = " ".join(markdown_text(path).split()).lower()
+        for phrase in stale:
+            assert phrase not in text, (path.name, phrase)
+
+
+def test_docs_state_what_25_shows():
+    """What #25 changed outside the page doc's effort section: each place that described the page,
+    the thief, the reader's actuals part or the sample tool before it says what they do now."""
+    def flat(*parts):
+        return " ".join(markdown_text(ROOT.joinpath(*parts)).split())
+
+    # The README's view line and the docs index name the effort figures.
+    (item,) = view_item(markdown_text(ROOT / "README.md"), "Strategic page")
+    assert "its backlog share, not effort" in item and "per finished issue" in item and "actuals" in item
+    assert "attention per finished issue" in flat("docs", "README.md")
+    # FR-14: conflicting priorities follow the gap basis.
+    (fr14,) = [block for block in markdown_text(ROOT / "docs" / "requirements.md").split("\n- ")
+               if block.startswith("FR-14:")]
+    fr14 = " ".join(fr14.split())
+    assert "effort share when it is complete" in fr14 and "backlog share otherwise" in fr14
+    assert "(intended share against backlog share)" not in fr14
+    # The page doc outside the effort section: the stale cause, the thief's source and the data block.
+    page = flat("docs", "strategic-page.md")
+    assert "more than devagent's limit of days older" not in page
+    assert page.count("when the gap basis has one") == 2  # the figure table's row and the thief's texts
+    assert "with `; {reason}` appended, the reason being the gap basis's" not in page
+    assert "#effort-and-attention-figures" not in page
+    # The reader's doc: who uses the actuals part, and what the sample tool and the fixtures do now.
+    worksite = flat("docs", "worksite-page.md")
+    for phrase in ("`--without-actuals`", "`samples/actuals/actuals.json`", "of the sample actuals file",
+                   "the run's time by the system clock", "strategic-page.md#when-there-are-no-actuals",
+                   "strategic-page.md#effort-share-and-attention-per-finished-issue",
+                   "or the sample actuals file changes", "`samples.json` is made with the sample actuals"):
+        assert phrase in worksite, phrase
+    # devagent's four message wordings are a format Gantry depends on, held by a gated test.
+    formats = flat("docs", "devagent-formats.md")
+    for phrase in ("`actuals_unavailable`", "`test_causes_match_the_pinned_aggregator`", "`ACTUALS_MISSING`",
+                   "`ACTUALS_UNREADABLE`", "`ACTUALS_UNUSABLE`", "`ACTUALS_STALE`"):
+        assert phrase in formats, phrase
+    # The sample tool: a samples folder with no actuals file is refused unless told to go without.
+    import sample_portfolio
+
+    tool = " ".join(sample_portfolio.__doc__.split())
+    assert "the sample actuals file is missing or cannot be read" in tool.split("Exit 0 done;")[1].split("; 2 ")[0]
+    samples = flat("samples", "README.md")
+    assert "`--samples`" in samples and "needs `--without-actuals`" in samples
+
 
 def test_windows_installations_are_told_how_to_make_the_portfolio_json():
     """portfolio_json is required (#12) and devagent's aggregator needs bash and GNU coreutils: the

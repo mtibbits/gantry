@@ -13,12 +13,15 @@ Every number on those pages comes from records already kept.
   worklanes. See [docs/worksite-page.md](docs/worksite-page.md).
 - **Strategic page**: across all your projects, each site's open work and
   the share of your attention your priorities give it, set against its share
-  of all open work (its backlog share, not effort), grouped under the
-  requirements it serves, with each site's five time thieves (too much
-  work in progress, unknown dependencies, unplanned work, conflicting
-  priorities, neglected work), each flagged against its threshold; the
-  index shows the largest gap. See
-  [docs/strategic-page.md](docs/strategic-page.md).
+  of all open work (its backlog share, not effort) and, from devagent's
+  per-issue actuals, against its share of your time and of the tokens over
+  the last weeks, with your hours per finished issue month by month. Sites
+  are grouped under the requirements they serve, each with its five time
+  thieves (too much work in progress, unknown dependencies, unplanned work,
+  conflicting priorities, neglected work), each flagged against its
+  threshold; the index shows the largest gap. Actuals cover only the
+  sessions that reached the build machine, and the page says which hosts
+  those are. See [docs/strategic-page.md](docs/strategic-page.md).
 - **Daily screen**: for your phone, anything on fire first, then today's
   tasks to start warming up on (planned).
 - **Week view**: the week plan as a page, laid out over the operator's

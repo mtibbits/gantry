@@ -257,7 +257,9 @@ Gantry never runs it.
   slots. The map is read-only, and empty when the document is not wired:
   there nothing under `projects[].issues` is looked at. `report` holds the
   entries the reader consumes ([Report sources](#report-sources)), in
-  document order, in every document. No page uses the part yet (#25).
+  document order, in every document. The strategic page's effort figures
+  (#25) are derived from this part, and it is all they read of the actuals
+  ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
 
 The document is never changed. The build calls `read_portfolio`, the test
 builder `map_document`.
@@ -355,8 +357,9 @@ Every entry of devagent's report gets exactly one of four outcomes. It is
 **mapped** onto a Gantry kind in the site's report, **suppressed** because a
 Gantry pass reports the same thing about the same node, **shown** as
 devagent wrote it in `devagent_report`, or **consumed**: kept in the
-reader's `actuals` part and shown nowhere. Nothing is dropped silently: a
-consumed entry goes to the reader's actuals result. The one
+reader's `actuals` part and never shown as written. Nothing is dropped
+silently: a consumed entry goes to the reader's actuals result, where the
+strategic page reads why actuals are unavailable. The one
 suppression without a Gantry pass behind it is a leaf's `thinking` or
 `checking` warning: devagent's own `bad_model` entry for that key on that
 line covers it, and that entry is shown.
@@ -372,7 +375,7 @@ line covers it, and that entry is shown.
 | `dep_cycle` | Suppressed when its members' lines are the lines of one cycle Gantry finds among the project's open leaves, and no member belongs to another project: Gantry's `cycle` reports it. |
 | `parser_warning` | Suppressed when its message is about `priority` or `h` on a node holding that key, `depends_on` on an open leaf holding it, `satisfies` or `objective` on a leaf holding it, or `thinking` or `checking` on a leaf holding it when a `bad_model` entry on the same line names that key. |
 | `bad_model` | Shown as written: a leaf's malformed `thinking:` or `checking:` key, at its line, or a bad project `step_models` value, with no line (#14). Gantry has no check of its own for either. |
-| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Its message starts with the absolute path of devagent's `actuals.json`, which is no configured root. No page says why actuals are unavailable yet (#25). |
+| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Its message starts with the absolute path of devagent's `actuals.json`, which is no configured root. The strategic page says why actuals are unavailable in one word, read from the fixed text of the message, and never shows the message (#25, [strategic-page.md](strategic-page.md#when-there-are-no-actuals)). |
 | any other kind | Shown as written. So is a kind added by a later devagent release. |
 
 An entry above whose condition does not hold is shown as written. So is an
@@ -477,15 +480,22 @@ Two tests in `tests/test_portfolio_equivalence.py` stand on them:
 `tests/test_site_builder.py` also checks the committed sample document,
 `tests/fixtures/portfolio/samples.json`, against the six sample snapshots,
 with no checkout, so the unit tests that read sample sites from it read what
-the pinned release writes. When the sample devagent config or a sample
-`WBS.md` changes, a test there fails and names the command that regenerates
-it; other changes under `samples/` reach only the gated byte check.
+the pinned release writes. When the sample devagent config, a sample
+`WBS.md` or the sample actuals file changes, a test there fails and names
+the command that regenerates it; any other change under `samples/` that
+moves the document is seen only by the gated byte check.
 
-The committed fixtures hold only null actuals slots: the fixture runs have
-no actuals file, so each project carries one `actuals_unavailable` entry
-instead. One more test that needs a checkout (#213) covers a filled slot.
-It gives the pinned aggregator a usable `actuals.json` in its throwaway
-home, built from the two example slots of devagent's own
+The two committed documents differ in their actuals. `written.json` holds
+only null actuals slots: its run has no actuals file, so each project
+carries one `actuals_unavailable` entry instead. `samples.json` is made with
+the sample actuals (#25): every issue the sample actuals file names has a
+filled slot, and the document has no `actuals_unavailable` entry. The tests
+that need the sample document without actuals derive it from `samples.json`
+and commit no third document; a test that needs a checkout holds the
+derived one equal to what the tool's `--without-actuals` writes. One more
+test that needs a checkout (#213) covers devagent's own example of a filled
+slot. It gives the pinned aggregator a usable `actuals.json` in its
+throwaway home, built from the two example slots of devagent's own
 `docs/portfolio-schema.md` (a filled one and the empty form), and reads the
 document devagent writes: both slots read with the values the file holds.
 
@@ -506,6 +516,7 @@ Two tools make the test data from a devagent checkout at the pin:
 
 ```
 python3 tools/sample_portfolio.py --devagent <checkout>
+python3 tools/sample_portfolio.py --without-actuals --devagent <checkout>
 python3 tools/sample_portfolio.py --fixtures --devagent <checkout>
 python3 tools/sample_portfolio.py --fixtures --check --devagent <checkout>
 python3 tools/update_expected_leaves.py --devagent <checkout>
@@ -518,17 +529,40 @@ flag but `--devagent` it writes the sample document,
 `samples/devagent/out/` as a devagent home holding a copy of
 `samples/devagent/config.toml`, and runs the aggregator from
 `samples/devagent/`, so devagent and Gantry resolve a relative `devdoc_dir`
-alike. `--fixtures` writes `tests/fixtures/portfolio/written.json` and its
+alike.
+
+Before the aggregator runs, the tool takes its actuals step (#25): it copies
+the fictional `samples/actuals/actuals.json` into that home as
+`actuals.json`, with `generated_at` set to the run's time by the system
+clock. devagent takes no actuals file more than seven days older than its
+document, so a copy stamped at the run is never stale to it; and devagent is
+another process, which reads the system clock, so the tool reads that clock
+too, even when a test has frozen the tool's own. With the copy in its home,
+devagent fills each sample issue's actuals slot. `--without-actuals` skips
+the step, and devagent writes the document of a home with no actuals: every
+slot null and one `actuals_unavailable` entry per project. That document is
+devagent's own, with nothing replaced, so each of those messages names the
+sample home's `actuals.json` by its absolute path; the reader consumes them
+([Report sources](#report-sources)). A samples folder whose
+`actuals/actuals.json` is missing, unreadable or not a JSON object is
+refused before anything is deleted, and the tool exits 1: with `--samples`,
+a folder that has no actuals file needs `--without-actuals`.
+
+`--fixtures` writes `tests/fixtures/portfolio/written.json` and its
 `provenance.json`, then `samples.json`, the aggregator's document over a
-copy of `samples/`, and `samples_provenance.json`, the sha256 of the devagent
-config and of each configured `WBS.md` it read. Both documents get a fixed
-`generated_at`, and a fixed text, `devagent-home/actuals.json`, for the
-path each `actuals_unavailable` message starts with: the throwaway devagent
-home's `actuals.json`, an absolute path that differs on every run (#213).
-The sample document of the first form is devagent's own and keeps that
-path; the reader consumes those entries
-([Report sources](#report-sources)). `--fixtures` is for Linux, where CI
-checks the fixtures; macOS is untested.
+copy of `samples/` made with the sample actuals, and
+`samples_provenance.json`, the sha256 of the devagent config, of each
+configured `WBS.md` it read and of the sample actuals file. Both documents
+get a fixed `generated_at`, and a fixed text, `devagent-home/actuals.json`,
+for the path each `actuals_unavailable` message starts with: the throwaway
+devagent home's `actuals.json`, an absolute path that differs on every run
+(#213). Only `written.json` holds such entries. The sample document's
+`actuals.generated_at`, the run's time, is set to the same fixed time, so
+`--check` can repeat it; and a sample document that holds an
+`actuals_unavailable` entry, or names no actuals file, is refused and never
+written, since devagent did not take the sample actuals.
+`--without-actuals` cannot be used with `--fixtures`. `--fixtures` is for
+Linux, where CI checks the fixtures; macOS is untested.
 `tools/update_expected_leaves.py` writes both snapshot
 sets; for the sample set it runs the aggregator on a temporary copy of
 `samples/`. Each `--check` writes nothing and prints one line per file that

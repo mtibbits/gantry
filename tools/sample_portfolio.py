@@ -20,7 +20,8 @@ clock's, read apart from `datetime` (system_now): devagent is another process
 and reads the system clock, whatever a caller has made of this one's.
 --without-actuals leaves the file out, so devagent writes the document of a
 home with no actuals: every slot null and one actuals_unavailable entry per
-project.
+project. Without that flag the samples folder must hold the file: a --samples
+folder with no actuals/actuals.json is refused before anything is deleted.
 
 --fixtures writes tests/fixtures/portfolio/written.json, the aggregator's
 document over the WBS texts in FIXTURE_SOURCES (with FIXTURE_STEP_MODELS's
@@ -39,9 +40,11 @@ when the pin moves. --fixtures is for Linux, where CI checks the fixtures
 (macOS is untested; not Windows): the path is replaced as this tool passed it
 to the aggregator.
 
-Exit 0 done; 1 the aggregator failed, a folder was refused, or --check found
-a difference; 2 a usage error, no bash, or --devagent is not a devagent
-checkout at the pinned release. The aggregator runs offline with five environment names (PATH,
+Exit 0 done; 1 the aggregator failed, a folder was refused, the sample
+actuals file is missing or cannot be read or is not a JSON object (unless
+--without-actuals), devagent did not take the sample actuals for --fixtures,
+or --check found a difference; 2 a usage error, no bash, or --devagent is not
+a devagent checkout at the pinned release. The aggregator runs offline with five environment names (PATH,
 HOME, DA_HOME, TZ, LC_ALL) and every path made absolute first. No absolute
 path reaches a file --fixtures writes. The sample document is devagent's own:
 made with --without-actuals, at schema 1.3 its actuals_unavailable messages

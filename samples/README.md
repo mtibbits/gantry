@@ -36,7 +36,10 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   tool's copy of `actuals/actuals.json` (below) stamped with the run's
   time, which devagent reads to fill the sample issues' actuals (#25);
   with `--without-actuals` the tool leaves it out, and devagent writes the
-  document of a home with no actuals. After a test session it may hold the committed
+  document of a home with no actuals. The tool refuses a samples folder
+  that has no readable `actuals/actuals.json`, so a run that names another
+  folder with `--samples`, one with no `actuals/`, needs `--without-actuals`.
+  After a test session `devagent/out/` may hold the committed
   sample document instead (`tests/fixtures/portfolio/samples.json`, which
   the tests that build the real samples write there), so a build by hand
   after a test run reads that copy, not a fresh aggregator run.

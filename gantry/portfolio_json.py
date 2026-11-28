@@ -15,8 +15,9 @@ gives one meta value the parsed shape the reader stores, for a test that
 builds such a leaf by hand.
 
 The result's `actuals` part (#213) holds what the reader keeps of schema 1.3's
-actuals, and devagent's actuals_unavailable entries, which it consumes: they
-reach no page. No page uses the part yet; #25 is its first caller.
+actuals, and devagent's actuals_unavailable entries, which it consumes: no
+page shows one. gantry.actuals derives the strategic page's effort figures
+from the part (#25), and reads only a cause from those entries.
 
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and
@@ -114,7 +115,8 @@ MESSAGES = {
 # devagent's report entries (its `parse_report`). Each gets one disposition:
 # mapped onto a Gantry kind, suppressed because a Gantry pass reports the same
 # thing, shown as devagent wrote it, or consumed: kept in the result's actuals
-# part and shown nowhere. MAPPED is devagent's kind -> Gantry's.
+# part and never shown as written (the strategic page shows the cause
+# gantry.actuals reads from it, #25). MAPPED is devagent's kind -> Gantry's.
 MAPPED = {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue", "near_miss_line": "skipped_line",
           "dep_unresolved": "unresolved_ref"}
 # Suppressed on every node that holds the key: gantry.attention.check_h reports each.
@@ -182,9 +184,10 @@ class IssueActuals:
 
 @dataclass(frozen=True)
 class ActualsInput:
-    """The actuals part of a document (schema 1.3, #213). No page uses it yet:
-    #25 is its first caller. `issues` is a MappingProxyType, so the part (and the
-    PortfolioInput holding it) cannot be deep-copied, pickled or passed to asdict."""
+    """The actuals part of a document (schema 1.3, #213). gantry.actuals derives
+    the strategic page's effort figures from it (#25), its first caller.
+    `issues` is a MappingProxyType, so the part (and the PortfolioInput holding
+    it) cannot be deep-copied, pickled or passed to asdict."""
     wired: bool  # the document has a top-level `actuals` key: devagent looked for its actuals file
     generated_at: datetime | None  # the actuals file's time, aware, UTC; None when that object is null
     # {(project, issue): IssueActuals}, read-only: the slots that are not null, in document order.
