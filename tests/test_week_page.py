@@ -54,7 +54,7 @@ STRUCTURAL = frozenset({"wrap", "label", "stamp", "not-working", "rule", "mappin
                         "phases", "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current",
                         "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown"})
 ALLOWED_CLASSES = (WEEK_CLASSES | STRUCTURAL | set(STATE_CLASSES.values()) | {STATE_FALLBACK} | set(SLACK_CLASSES)
-                   | set(MODEL_CLASSES.values()) | {MODEL_FALLBACK})
+                   | set(MODEL_CLASSES.values()) | {MODEL_FALLBACK, render.MODEL_NONE})
 
 
 # --- constructed plans --------------------------------------------------------------------
@@ -566,7 +566,7 @@ def test_box_literal_rules_for_unboxed_leaves(tmp_path):
         leaf = leaves[(site, key)]
         assert len(key) <= 16 and len(leaf.title) <= 25
         tiers = [leaf.models.thinking or None, leaf.models.checking or None] if leaf.models else None
-        band = [(f"{label} {tier or 'none'}", [MODEL_CLASSES.get(tier, MODEL_FALLBACK)])
+        band = [(f"{label} {tier or 'none'}", ["m-none" if tier is None else MODEL_CLASSES.get(tier, MODEL_FALLBACK)])
                 for label, tier in zip(("think", "check"), tiers)] if tiers and any(tiers) else []
         got = week_box(t, first_box(t, lines, site))
         del got["cues"]
@@ -792,6 +792,13 @@ def week_matrix():
                          page_models={"alpha": {"leaves": [{"key": key, "sclass": slack}
                                                            for key, (slack, _, _) in zip(keys, combos)]}})
     return render_week(plan, result, STAMP), keys, combos
+
+
+def test_week_box_m_none_band():
+    """A thinking-only leaf's check half is the empty m-none half, ruled once in week.html (#106)."""
+    t = tree(week_matrix()[0])
+    assert week_box(t, leaf_lines(t, THINK_ONLY)[0])["band"] == [("think opus", ["m-opus"]), ("check none", ["m-none"])]
+    assert [sel for sel, _ in week_rules() if sel == ".band.m-none"] == [".band.m-none"]
 
 
 def test_week_box_css_full_matrix():

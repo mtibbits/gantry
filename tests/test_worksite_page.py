@@ -611,7 +611,7 @@ def test_model_band_and_table():
 def test_hostile_tier_gets_fallback_class():
     t = tree(render_page("alpha", hostile_site(), default_unit_hours=6))
     (node,) = [i for i in find(t, "g", ["node"]) if t.elements[i]["attrs"]["data-item"] == HOSTILE[1]]
-    assert bands(t, node) == [{"band", "m-other"}, {"band", "m-other"}]
+    assert bands(t, node) == [{"band", "m-other"}, {"band", "m-none"}]
     used = {c for el in t.elements for c in el["classes"]}
     assert used - CLASS_TOKENS - STRUCTURAL == set()
 
@@ -1963,7 +1963,7 @@ def test_thinking_only_band(tmp_path):
     t = tree(page)
     node = node_of(t, "Issue-3")
     assert band_texts(t, node) == ["think sonnet", f"check {leafbox.NO_MODEL}"]
-    assert bands(t, node) == [{"band", "m-sonnet"}, {"band", "m-other"}]
+    assert bands(t, node) == [{"band", "m-sonnet"}, {"band", "m-none"}]
     # Its lane's check counts are the other leaves' only: Both's sonnet and Bad beside legal's fable.
     assert lane_of_key(m, "Issue-3")["models"]["check"] == [["sonnet", 1], ["fable", 1]]
 
@@ -1997,7 +1997,7 @@ def test_all_inherit_site_draws_no_empty_table():
         assert find(t, "text", ["mt-h"], within=label) == [] and find(t, "line", ["mt-rule"], within=label) == []
         assert find(t, "g", ["mt-row"], within=label) == []
     assert band_texts(t, node_of(t, "Issue-2")) == ["think inherit", "check inherit"]
-    assert bands(t, node_of(t, "Issue-3")) == [{"band", "m-other"}, {"band", "m-other"}]
+    assert bands(t, node_of(t, "Issue-3")) == [{"band", "m-other"}, {"band", "m-none"}]
 
 
 def test_count_line_keeps_all_clear(tmp_path):
@@ -2095,7 +2095,7 @@ def test_hostile_models_and_bad_model_page_is_safe():
     assert [leaf["models"] for leaf in data["leaves"]] == [[text, None] for text in HOSTILE]
     t = tree(page)
     band_classes = {c for i in find(t, "rect", ["band"]) for c in t.elements[i]["classes"]} - {"band"}
-    assert band_classes == {"m-other"}
+    assert band_classes == {"m-other", "m-none"}
     for i, text in enumerate(HOSTILE):
         assert data["panel"].count(f"devagent bad_model: WBS.md line {i + 1}: {text}") == 1, text
 
@@ -2111,4 +2111,4 @@ def test_hostile_models_under_harness(node, tmp_path):
             live.drive("schedule-detail", key)
             assert live.planted_nodes(HOSTILE) == Planted([], [], []), ("sched", key)
         classes = {c for rect in live.query("rect.band") for c in rect.classes} - {"band"}
-        assert classes == {"m-other"}
+        assert classes == {"m-other", "m-none"}
