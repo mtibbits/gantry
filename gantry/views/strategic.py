@@ -9,6 +9,13 @@ the kinds that count unestimated leaves, data-unestimated; on this page a
 visible source span follows it. Record text reaches the page only through
 esc, fill and embed_json; a not-built name goes through shown(). There is no
 page script: the one script element is the gantry-data JSON block.
+
+The effort figures (#25) are read from the model the build attached them to
+(gantry.strategic's attach_effort): the coverage line, each built panel's
+operator-time and token share, its effort gap, the issues worked in the
+effort window and its attention per finished issue. A share with no value
+shows its reason, never a 0; a mark is a suffix inside its figure's text.
+Nothing here works a share, a gap or the gap basis out again.
 docs/strategic-page.md states the page.
 """
 
@@ -16,8 +23,10 @@ import datetime
 
 from gantry import actuals, render, thieves
 from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
+from gantry.links import leaf_href
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
+from gantry.stamp import UTC_MINUTES
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
@@ -63,6 +72,41 @@ STRATEGIC_PAGE = "strategic"
 STRATEGIC_FILE = f"{STRATEGIC_PAGE}.html"
 VIEW_LINK = ("Strategic page", STRATEGIC_FILE)
 
+# The effort figures (#25). `{weeks}` is the effort window's number; `{count}` is ISSUE_ONE or ISSUES.
+COVERAGE_REST = ("covering sessions from hosts: {hosts}; only sessions whose archives reached this build machine "
+                 "are counted; only issues that are leaves of a built site count")
+COVERAGE = "actuals as of {time}, " + COVERAGE_REST
+COVERAGE_NO_TIME = "actuals " + COVERAGE_REST  # in sample mode, and when the document names no time
+NOTE_WHOLE_TIME = "each issue's whole time counts in the window holding its last work event"
+NOTE_TOKENS = "token share counts only tokens attributed to issues"
+SHARES_INCOMPLETE = "shares incomplete: {n} sites have time not seen here, so every share's total misses it"
+SHARES_INCOMPLETE_ONE = "shares incomplete: 1 site has time not seen here, so every share's total misses it"
+EFFORT = "operator time, last {weeks} weeks: {pct}"
+TOKEN = "tokens, last {weeks} weeks: {pct}"
+EFFORT_GAP = "effort gap {points} points against intended {comparable} rescaled over built sites"
+# The marks: suffixes of a shown share or effort gap, in this order.
+MARK_PARTIAL = ", partial: {count} without actuals here"
+MARK_NO_WORK = ", no recorded work in the last {weeks} weeks"  # on a share only: it follows the 0%
+MARK_INCOMPLETE = ", incomplete"
+ISSUES = "{n} issues"
+ISSUE_ONE = "1 issue"
+# Why a built site has no share though the page shows shares, by its effort state.
+NO_SITE_ACTUALS = "no data: no actuals for this site"
+NO_SITE_EVENTS = "no data: event history not read for this site"
+NO_SITE_SESSIONS = "no data: worked in the last {weeks} weeks with no sessions recorded for those issues here"
+STATE_REASONS = {actuals.NO_ACTUALS: NO_SITE_ACTUALS, actuals.NO_EVENTS: NO_SITE_EVENTS,
+                 actuals.NO_SESSIONS: NO_SITE_SESSIONS}
+ACTUALS_UNSEEN = "{count} worked in the last {weeks} weeks without actuals here"
+# A row of the list of issues worked in the window: its id, linked to its leaf, then its figures.
+ISSUE_ROW = "{issue}: {actuals}"
+ISSUE_ACTUALS = "{tokens} tokens, agent {agent} h, operator {operator} h"
+ISSUE_NO_ACTUALS = "no actuals here"
+ATTENTION = "{month}: {hours} h per finished issue ({count})"
+ATTENTION_NONE = "{month}: none"
+MONTH_TO_DATE = "{month} to {as_of}"  # the as-of date's month, which runs only to that date
+FINISHED_UNSEEN = "{n} finished without actuals"
+FINISHED_UNDATED = "{n} finished without a finish date"
+
 SOURCE_HOURS = "WBS.md and {name}"
 SOURCE_HOURS_NO_FILE = "WBS.md, no estimates file read"
 SOURCE_INTENDED = "the portfolio file, allocation from {date}"
@@ -70,6 +114,8 @@ SOURCE_COMPUTED = "computed from open work"
 SOURCE_TOTAL = "each built site's WBS.md and estimates file"
 SOURCE_HEADLINE = "computed from open work and the portfolio file, allocation from {date}"
 SOURCE_GROUP_NONE = "no intended or backlog share in this group"
+SOURCE_ACTUALS = "the portfolio JSON's actuals"
+SOURCE_EFFORT_GAP = "the portfolio JSON's actuals and the portfolio file, allocation from {date}"
 
 # Every text the page or the index can show; docs/strategic-page.md states each one.
 STRATEGIC_TEXTS = (
@@ -79,6 +125,10 @@ STRATEGIC_TEXTS = (
     NON_TIME_FILE, INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
     SOURCE_HOURS_NO_FILE, SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
+    COVERAGE, COVERAGE_NO_TIME, NOTE_WHOLE_TIME, NOTE_TOKENS, SHARES_INCOMPLETE, SHARES_INCOMPLETE_ONE, EFFORT,
+    TOKEN, EFFORT_GAP, MARK_PARTIAL, MARK_NO_WORK, MARK_INCOMPLETE, ISSUES, ISSUE_ONE, NO_SITE_ACTUALS,
+    NO_SITE_EVENTS, NO_SITE_SESSIONS, ACTUALS_UNSEEN, ISSUE_ROW, ISSUE_ACTUALS, ISSUE_NO_ACTUALS, ATTENTION,
+    ATTENTION_NONE, MONTH_TO_DATE, FINISHED_UNSEEN, FINISHED_UNDATED, SOURCE_ACTUALS, SOURCE_EFFORT_GAP,
 )
 
 # The data block's `actuals.state`: the page has actuals to show, or one reason why not.
@@ -86,8 +136,13 @@ ACTUALS_READ, ACTUALS_NO_DATA = "read", "no_data"
 # The actuals' generation time in the data block: UTC, as devagent writes it.
 DATA_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
+# The kinds of the effort figures (#25): a panel's shares and effort gap, each row of its list of window
+# issues, each month row of its attention (or the one reason in their place), its three counts, and
+# the page's coverage and shares-incomplete lines.
+EFFORT_KINDS = ("effort", "token", "effort-gap", "issue-actuals", "attention", "actuals-unseen", "finished-unseen",
+                "finished-undated", "coverage", "shares-incomplete")
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
-                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE)
+                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, *EFFORT_KINDS)
 GROUP_CLASSES = {"br": "g-br", "no_requirement": "g-no-requirement", "no_share": "g-no-share",
                  "not_built": "g-not-built"}
 GROUP_TITLES = {"no_requirement": GROUP_NO_REQUIREMENT, "no_share": GROUP_NO_SHARE, "not_built": GROUP_NOT_BUILT}
@@ -103,10 +158,12 @@ def _inc(n) -> str:
 
 
 def figure(kind, text, source, unestimated=None, *, visible_source=True) -> Markup:
-    """A figure's span, then (on this page) its visible source."""
+    """A figure's span, then (on this page) its visible source. `text` is escaped unless it is
+    Markup the caller built from escaped parts (a list row holding a link)."""
     assert kind in FIGURE_KINDS, kind
     count = "" if unestimated is None else f' data-unestimated="{int(unestimated)}"'
-    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{esc(text)}</span>'
+    shown_text = text if isinstance(text, Markup) else esc(text)
+    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{shown_text}</span>'
     if visible_source:
         out += f'<span class="source">{esc(source)}</span>'
     return Markup(out)
@@ -169,6 +226,8 @@ def _panel(model, panel) -> str:
         if panel.gap is not None:
             rows.append(_p(figure("gap", GAP.format(points=_round(panel.gap), comparable=pct(panel.comparable)),
                                   SOURCE_COMPUTED)))
+        if panel.effort is not None:
+            rows.append(_effort(model, panel))
         if panel.thieves is not None:
             rows.append(_thieves(panel.thieves))
     else:
@@ -275,6 +334,8 @@ def _notes(model) -> str:
         notes.append(NO_PORTFOLIO)
     if any(g.kind == "br" for g in model.groups):
         notes.append(OVERLAP_NOTE)
+    if has_actuals(model):
+        notes += [NOTE_WHOLE_TIME, NOTE_TOKENS]
     return "".join(f"<li>{esc(text)}</li>" for text in notes)
 
 
@@ -329,8 +390,139 @@ def shows_attention(model, site) -> bool:
     return has_actuals(model) and site.state != actuals.NO_EVENTS
 
 
+def issue_count(n) -> str:
+    return _count_line(n, ISSUES, ISSUE_ONE)
+
+
+def marks(model, site, *, share=True) -> str:
+    """The suffixes of a built site's shown share (or, with share False, its effort gap), in order:
+    that some of its window issues have no actuals here, that it has no recorded work in the
+    window (after a share's 0%) and, last, that every share's total misses time not seen here."""
+    out = ""
+    if site.state == actuals.PARTIAL:
+        out += MARK_PARTIAL.format(count=issue_count(site.unseen))
+    if share and site.state == actuals.NO_WORK:
+        out += MARK_NO_WORK.format(weeks=model.effort.window_weeks)
+    return out + MARK_INCOMPLETE if model.incomplete_sites else out
+
+
+def share_text(model, site, form, share, reason) -> str:
+    """A built site's operator-time or token share as its figure reads. `form` is EFFORT or TOKEN,
+    `share` the site's and `reason` the summary's for showing no share of that kind. A share with
+    no value shows its reason, the first that applies: the page's (no actuals to show, or a total
+    of 0), then the site's own state. Never a 0 in its place."""
+    weeks = model.effort.window_weeks
+    if reason is not None:
+        return reason
+    if site.state in STATE_REASONS:
+        return STATE_REASONS[site.state].format(weeks=weeks)
+    return form.format(weeks=weeks, pct=pct(share)) + marks(model, site)
+
+
+def effort_text(model, panel) -> str:
+    return share_text(model, panel.effort, EFFORT, panel.effort.effort_share, model.effort.effort_reason)
+
+
+def token_text(model, panel) -> str:
+    return share_text(model, panel.effort, TOKEN, panel.effort.token_share, model.effort.token_reason)
+
+
+def effort_gap_text(model, panel) -> str | None:
+    """A built site's effort gap as its figure reads, or None when the panel holds none."""
+    if panel.effort_gap is None:
+        return None
+    text = EFFORT_GAP.format(points=_round(panel.effort_gap), comparable=pct(panel.comparable))
+    return text + marks(model, panel.effort, share=False)
+
+
+def issue_text(issue) -> str:
+    """A window issue's figures: its tokens whole and comma-grouped, its hours to one decimal."""
+    if not issue.seen:
+        return ISSUE_NO_ACTUALS
+    return ISSUE_ACTUALS.format(tokens=f"{_round(issue.tokens):,}", agent=_num1(issue.agent_hours),
+                                operator=_num1(issue.operator_hours))
+
+
+def _issue_row(site, issue) -> str:
+    """A list row: the issue's id, linked to its leaf on the site's page, then its figures."""
+    link = f'<a href="{esc(leaf_href(site, issue.key, from_top=True))}">{esc(issue.issue)}</a>'
+    row = Markup(esc(ISSUE_ROW).format(issue=link, actuals=esc(issue_text(issue))))
+    return f"<li>{figure('issue-actuals', row, SOURCE_ACTUALS)}</li>"
+
+
 def _month(row) -> str:
     return f"{row.year:04d}-{row.month:02d}"
+
+
+def month_text(row, as_of) -> str:
+    """A month row of a site's attention per finished issue."""
+    month = MONTH_TO_DATE.format(month=_month(row), as_of=as_of.isoformat()) if row.partial else _month(row)
+    if not row.count:
+        return ATTENTION_NONE.format(month=month)
+    return ATTENTION.format(month=month, hours=_num1(row.hours), count=issue_count(row.count))
+
+
+def attention_reason(model) -> str:
+    """Why a built site's attention is not shown (shows_attention is false for it): the page's
+    reason for showing no actuals, else that the site's event history was not read."""
+    return model.effort.no_data if model.effort.no_data is not None else NO_SITE_EVENTS
+
+
+def _effort(model, panel) -> str:
+    """A built panel's effort figures: its two shares, its effort gap, the issues worked in the
+    window and its attention per finished issue."""
+    site, weeks = panel.effort, model.effort.window_weeks
+
+    def one(kind, text, source=SOURCE_ACTUALS):
+        return _p(figure(kind, text, source))
+
+    rows = [one("effort", effort_text(model, panel)), one("token", token_text(model, panel))]
+    gap = effort_gap_text(model, panel)
+    if gap is not None:
+        rows.append(one("effort-gap", gap, SOURCE_EFFORT_GAP.format(date=_date(model))))
+    if has_actuals(model):
+        # Only a partial site, so never a 0: a site with no sessions says so in place of its shares.
+        if site.state == actuals.PARTIAL:
+            rows.append(one("actuals-unseen", ACTUALS_UNSEEN.format(count=issue_count(site.unseen), weeks=weeks)))
+        if site.issues:
+            rows.append(f'<ul class="issues">{"".join(_issue_row(panel.site, issue) for issue in site.issues)}</ul>')
+    if shows_attention(model, site):
+        found = panel.attention
+        months = "".join(f"<li>{figure('attention', month_text(row, model.as_of), SOURCE_ACTUALS)}</li>"
+                         for row in found.months)
+        rows += [f'<ul class="attention">{months}</ul>',
+                 one("finished-unseen", FINISHED_UNSEEN.format(n=found.finished_unseen)),
+                 one("finished-undated", FINISHED_UNDATED.format(n=found.finished_undated))]
+    else:
+        rows.append(one("attention", attention_reason(model)))
+    return f'<div class="effort">{"".join(rows)}</div>'
+
+
+def coverage_text(result, model) -> str:
+    """The page's coverage line: what the actuals cover, or the page's reason for showing none.
+    The actuals' time is written as the stamp writes a time, and left out in sample mode."""
+    summary = model.effort
+    if summary.no_data is not None:
+        return summary.no_data
+    hosts, when = ", ".join(summary.coverage.hosts), summary.coverage.generated_at
+    if when is None or result.sample_mode:
+        return COVERAGE_NO_TIME.format(hosts=hosts)
+    return COVERAGE.format(time=_utc(when, UTC_MINUTES), hosts=hosts)
+
+
+def _coverage(result, model) -> Markup:
+    if model.effort is None:
+        return Markup("")
+    return figure("coverage", coverage_text(result, model), SOURCE_ACTUALS)
+
+
+def _shares_incomplete(model) -> Markup:
+    """The line that says every shown share's total misses time, when some built site has, or may
+    have, time not seen here."""
+    if not model.incomplete_sites:
+        return Markup("")
+    text = _count_line(model.incomplete_sites, SHARES_INCOMPLETE, SHARES_INCOMPLETE_ONE)
+    return figure("shares-incomplete", text, SOURCE_ACTUALS)
 
 
 def _utc(when, form) -> str:
@@ -416,8 +608,11 @@ def render_strategic(result, model) -> str:
         render.asset("templates/strategic.html"),
         TITLE=TITLE,
         STAMP=render.stamp_html(result.stamp),
-        PLANS_ONLY=PLANS_ONLY,
+        # The top line: the coverage of the actuals, or that the page is made from plans alone.
+        PLANS_ONLY="" if has_actuals(model) else PLANS_ONLY,
+        COVERAGE=_coverage(result, model),
         NOTES=Markup(_notes(model)),
+        SHARES_INCOMPLETE=_shares_incomplete(model),
         TOTALS=Markup(_totals(model)),
         OFF_PAGE=Markup(_off_page(model)),
         FIRES_NO_SITE=_fires_no_site(model),

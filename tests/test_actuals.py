@@ -2,13 +2,17 @@
 inputs. So far: an event's date, the effort window, an issue's last work and finish dates, why a
 page has no actuals to show, the effort summary of a build (each built site's state, sums and
 shares over the effort window), and each built site's attention per finished issue (six monthly
-rows and the two counts beside them)."""
+rows and the two counts beside them). Then the written strategic page: its data block and the
+figures it shows of them."""
 
+import math
+import re
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
+from commit_check import path_form_hits
 import helpers_devagent as hd
 import helpers_portfolio as hp
 import sample_portfolio as sp
@@ -17,8 +21,11 @@ from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
-from helpers_config import write_site_tree
+from helpers_config import lands, write_site_tree
 from helpers_strategic import page_data
+from test_strategic_page import figures as page_figures
+from test_strategic_page import panel_of, thief_ps
+from test_worksite_page import by_id, find, text_of, tree
 
 AS_OF = date(2026, 3, 15)
 NO_ACTUALS = "no data: no actuals in the portfolio JSON"
@@ -971,3 +978,425 @@ def test_data_block_holds_effort(tmp_path, monkeypatch):
     assert (data["actuals"]["no_data"], data["actuals"]["hosts"], data["actuals"]["generated_at"]) == (
         NO_ACTUALS, [], None)
     assert effort_of(data) == {"alpha": NOT_SHOWN}
+
+
+# --- the figures on the page (AC2 to AC5, AC7, AC8) -------------------------------------------
+
+COVERAGE = ("actuals as of 2026-01-12 09:00 UTC, covering sessions from hosts: {hosts}; only sessions whose "
+            "archives reached this build machine are counted; only issues that are leaves of a built site count")
+NOTES = ["each issue's whole time counts in the window holding its last work event",
+         "token share counts only tokens attributed to issues"]
+NONE_TO_DECEMBER = ["2025-08: none", "2025-09: none", "2025-10: none", "2025-11: none", "2025-12: none"]
+ALL_NONE = [*NONE_TO_DECEMBER, "2026-01 to 2026-01-20: none"]
+# The attention figures of a site with no finished issue.
+NOTHING_FINISHED_SHOWN = {"attention": ALL_NONE, "finished-unseen": ["0 finished without actuals"],
+                          "finished-undated": ["0 finished without a finish date"]}
+BACKLOG_SOURCE = "the panel's gap: backlog share against intended share, backlog basis"
+
+
+def texts(t, kind, within=None):
+    """The text of each figure of `kind` under `within` (the whole page when None), in page order."""
+    return [text_of(t, i) for i in page_figures(t, kind, within)]
+
+
+def shown_in(t, site):
+    """{kind: its figures' texts} in a site's panel, for each of this issue's kinds the panel has."""
+    li = panel_of(t, site)
+    return {kind: found for kind in KINDS if (found := texts(t, kind, li))}
+
+
+def priorities(t, site):
+    """(text, data-source) of a site's conflicting-priorities figure."""
+    (fig,) = page_figures(t, "thief-priorities", panel_of(t, site))
+    return text_of(t, fig), t.elements[fig]["attrs"]["data-source"]
+
+
+def notes(t):
+    return [text_of(t, li) for li in find(t, "li", within=by_id(t, "notes"))]
+
+
+def test_complete_page(tmp_path):
+    text, _ = page_of(tmp_path, "complete", shares="alpha = 70, beta = 20, gamma = 10")
+    t = tree(text)
+    # 1.5 h of 3 h and 400 of 1000 tokens, against an intended 70; beta's against 20.
+    assert shown_in(t, "alpha") == {
+        "effort": ["operator time, last 4 weeks: 50%"], "token": ["tokens, last 4 weeks: 40%"],
+        "effort-gap": ["effort gap 20 points against intended 70% rescaled over built sites"],
+        "issue-actuals": ["Issue-1: 100 tokens, agent 2 h, operator 1 h",
+                          "Issue-2: 300 tokens, agent 1 h, operator 0.5 h"],
+        **NOTHING_FINISHED_SHOWN}
+    assert shown_in(t, "beta") == {
+        "effort": ["operator time, last 4 weeks: 50%"], "token": ["tokens, last 4 weeks: 60%"],
+        "effort-gap": ["effort gap 30 points against intended 20% rescaled over built sites"],
+        "issue-actuals": ["Issue-1: 600 tokens, agent 3 h, operator 1.5 h"], **NOTHING_FINISHED_SHOWN}
+    # No work in the window is a share of 0, said so, and a gap from its intended 10.
+    assert shown_in(t, "gamma") == {
+        "effort": ["operator time, last 4 weeks: 0%, no recorded work in the last 4 weeks"],
+        "token": ["tokens, last 4 weeks: 0%, no recorded work in the last 4 weeks"],
+        "effort-gap": ["effort gap 10 points against intended 10% rescaled over built sites"],
+        **NOTHING_FINISHED_SHOWN}
+    # Complete: nothing is marked incomplete, and the page has no shares-incomplete line.
+    assert [fig for kind in KINDS for fig in texts(t, kind) if "incomplete" in fig] == []
+    assert texts(t, "shares-incomplete") == [] and text_of(t, by_id(t, "shares-incomplete")) == ""
+    # The top line is the coverage: the actuals' time and both hosts. Nothing says plans only.
+    assert texts(t, "coverage") == [COVERAGE.format(hosts="h1, h2")]
+    assert texts(t, "coverage", by_id(t, "coverage")) == texts(t, "coverage")
+    assert text_of(t, by_id(t, "plans-only")) == ""
+    assert by_id(t, "plans-only") < by_id(t, "coverage") < by_id(t, "notes") < by_id(t, "shares-incomplete")
+    assert notes(t)[-2:] == NOTES
+    # The thief acts on the effort gap the panel shows.
+    assert priorities(t, "alpha") == ("20 points, effort basis", "the panel's effort gap: operator-time share "
+                                      "against intended share, from the portfolio JSON's actuals")
+    # The window is the portfolio file's: over 5 weeks alpha's third issue, 3 h and 2000 tokens, is in it.
+    text, _ = page_of(tmp_path / "wider", "complete", shares="alpha = 70, beta = 20, gamma = 10", weeks=5)
+    t = tree(text)
+    assert shown_in(t, "alpha") == {
+        "effort": ["operator time, last 5 weeks: 75%"], "token": ["tokens, last 5 weeks: 80%"],
+        "effort-gap": ["effort gap 5 points against intended 70% rescaled over built sites"],
+        "issue-actuals": ["Issue-1: 100 tokens, agent 2 h, operator 1 h",
+                          "Issue-2: 300 tokens, agent 1 h, operator 0.5 h",
+                          "Issue-3: 2,000 tokens, agent 6 h, operator 3 h"],
+        **NOTHING_FINISHED_SHOWN}
+    assert shown_in(t, "gamma")["effort"] == ["operator time, last 5 weeks: 0%, no recorded work in the last 5 weeks"]
+
+
+def test_partial_page(tmp_path):
+    text, _ = page_of(tmp_path, "partial", shares="alpha = 60, beta = 40")
+    t = tree(text)
+    mark = ", partial: 1 issue without actuals here, incomplete"
+    # The partial site: its shares are over its seen time only, and say so; then the page-wide mark.
+    assert shown_in(t, "alpha") == {
+        "effort": ["operator time, last 4 weeks: 50%" + mark], "token": ["tokens, last 4 weeks: 25%" + mark],
+        "effort-gap": ["effort gap 10 points against intended 60% rescaled over built sites" + mark],
+        "issue-actuals": ["Issue-1: 200 tokens, agent 2 h, operator 1 h", "Issue-2: no actuals here"],
+        "actuals-unseen": ["1 issue worked in the last 4 weeks without actuals here"], **NOTHING_FINISHED_SHOWN}
+    # The complete site: every share's total misses the unseen time, so its figures are incomplete too.
+    assert shown_in(t, "beta") == {
+        "effort": ["operator time, last 4 weeks: 50%, incomplete"],
+        "token": ["tokens, last 4 weeks: 75%, incomplete"],
+        "effort-gap": ["effort gap 10 points against intended 40% rescaled over built sites, incomplete"],
+        "issue-actuals": ["Issue-1: 600 tokens, agent 2 h, operator 1 h"], **NOTHING_FINISHED_SHOWN}
+    assert texts(t, "shares-incomplete") == [
+        "shares incomplete: 1 site has time not seen here, so every share's total misses it"]
+    assert texts(t, "shares-incomplete", by_id(t, "shares-incomplete")) == texts(t, "shares-incomplete")
+    assert texts(t, "coverage") == [COVERAGE.format(hosts="h1")] and notes(t)[-2:] == NOTES
+    # Each row of the list links its issue's leaf on the site's page, the unseen issue's too.
+    rows = page_figures(t, "issue-actuals", panel_of(t, "alpha"))
+    links = [find(t, "a", within=row) for row in rows]
+    assert [(text_of(t, link), t.elements[link]["attrs"]["href"]) for (link,) in links] == [
+        ("Issue-1", "sites/alpha.html#leaf-Issue-1"), ("Issue-2", "sites/alpha.html#leaf-Issue-2")]
+    assert all(lands(tmp_path / "partial" / "out", "strategic.html", t.elements[link]["attrs"]["href"])
+               for (link,) in links)
+    # The list is a plain list: its rows are items, and the page has no element that folds.
+    assert all(t.elements[t.elements[row]["parent"]]["tag"] == "li" for row in rows)
+    assert find(t, "details") == []
+    # Effort share is not acted on: the thief keeps the backlog gap, and its source says why.
+    for site in ("alpha", "beta"):
+        assert priorities(t, site) == ("7 points, backlog basis",
+                                       BACKLOG_SOURCE + "; effort share incomplete (1 site partial)"), site
+
+    # Two unseen issues on one site, and a second site with time not seen here.
+    sites = {"alpha": wbs("Issue-1", "Issue-2", "Issue-3"), "beta": ONE, "gamma": ONE}
+    slots = {("alpha", "Issue-1"): seen_slot(3600, 200), ("alpha", "Issue-2"): unseen_slot(),
+             ("alpha", "Issue-3"): unseen_slot(), **BETA}
+    text, _ = written(tmp_path / "two", sites, slots)
+    t = tree(text)
+    mark = ", partial: 2 issues without actuals here, incomplete"
+    alpha = shown_in(t, "alpha")
+    assert (alpha["effort"], alpha["token"]) == (["operator time, last 4 weeks: 50%" + mark],
+                                                 ["tokens, last 4 weeks: 25%" + mark])
+    assert alpha["actuals-unseen"] == ["2 issues worked in the last 4 weeks without actuals here"]
+    assert "effort-gap" not in alpha  # no portfolio file, so no intended share to set it against
+    assert texts(t, "shares-incomplete") == [
+        "shares incomplete: 2 sites have time not seen here, so every share's total misses it"]
+
+
+def site_without_a_share(tmp_path, name, reason, part):
+    """The page of the fixture `name`, whose site alpha has no share for `reason` (its text): the
+    tree, after the checks the three such states share. `part` is the gap basis's part for it."""
+    text, _ = page_of(tmp_path, name, shares="alpha = 60, beta = 40")
+    t = tree(text)
+    alpha = shown_in(t, "alpha")
+    # The reason in place of each share: never a 0%, which would say the site was not worked.
+    assert (alpha["effort"], alpha["token"]) == ([reason], [reason])
+    assert "effort-gap" not in alpha and "actuals-unseen" not in alpha
+    # The other site's shares are of its own time alone, and marked: the total misses alpha's.
+    beta = shown_in(t, "beta")
+    assert (beta["effort"], beta["token"], beta["effort-gap"]) == (
+        ["operator time, last 4 weeks: 100%, incomplete"], ["tokens, last 4 weeks: 100%, incomplete"],
+        ["effort gap 60 points against intended 40% rescaled over built sites, incomplete"])
+    assert texts(t, "shares-incomplete") == [
+        "shares incomplete: 1 site has time not seen here, so every share's total misses it"]
+    # AC2: the thief keeps the backlog gap on every site, and its source states why.
+    for site in ("alpha", "beta"):
+        assert priorities(t, site) == ("7 points, backlog basis", f"{BACKLOG_SOURCE}; effort share incomplete ({part})")
+    return t
+
+
+def test_no_sessions_page(tmp_path):
+    t = site_without_a_share(
+        tmp_path, "no_sessions",
+        "no data: worked in the last 4 weeks with no sessions recorded for those issues here",
+        "1 site without sessions")
+    # Its window issues are listed, each without figures; nothing of it is finished.
+    assert shown_in(t, "alpha") == {
+        "effort": ["no data: worked in the last 4 weeks with no sessions recorded for those issues here"],
+        "token": ["no data: worked in the last 4 weeks with no sessions recorded for those issues here"],
+        "issue-actuals": ["Issue-1: no actuals here", "Issue-2: no actuals here"], **NOTHING_FINISHED_SHOWN}
+
+
+def test_no_objects_page(tmp_path):
+    t = site_without_a_share(tmp_path, "no_objects", "no data: no actuals for this site", "1 site without actuals")
+    assert shown_in(t, "alpha") == {"effort": ["no data: no actuals for this site"],
+                                    "token": ["no data: no actuals for this site"], **NOTHING_FINISHED_SHOWN}
+
+
+def test_no_events_page(tmp_path):
+    reason = "no data: event history not read for this site"
+    t = site_without_a_share(tmp_path, "no_events", reason, "1 site without event history")
+    # D14: no list, no unseen count, and its attention reads the reason: no month row, no side count.
+    assert shown_in(t, "alpha") == {"effort": [reason], "token": [reason], "attention": [reason]}
+    assert shown_in(t, "beta")["attention"] == ALL_NONE
+
+
+def test_zero_time_page(tmp_path):
+    text, _ = page_of(tmp_path, "zero_time", shares="alpha = 60, beta = 40")
+    t = tree(text)
+    reason = "no data: no operator time recorded in the last 4 weeks"
+    # Seen issues with no operator time: no share of a total of 0, on any site, and so no effort gap.
+    assert texts(t, "effort") == [reason, reason] and texts(t, "effort-gap") == []
+    # The token share is still shown, and a zero is a value in the list.
+    assert texts(t, "token") == ["tokens, last 4 weeks: 40%", "tokens, last 4 weeks: 60%"]
+    assert texts(t, "issue-actuals") == ["Issue-1: 400 tokens, agent 0 h, operator 0 h",
+                                         "Issue-1: 600 tokens, agent 0 h, operator 0 h"]
+    assert texts(t, "shares-incomplete") == [] and texts(t, "coverage") == [COVERAGE.format(hosts="h1")]
+    # One open leaf each: backlog shares of 50 against 60 and 40.
+    for site in ("alpha", "beta"):
+        assert priorities(t, site) == (
+            "10 points, backlog basis",
+            f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)")
+    # No tokens: the other share's reason, and the effort share and its gap are shown (0.5 h and 1.5 h).
+    text, _ = page_of(tmp_path, "zero_tokens", shares="alpha = 60, beta = 40")
+    t = tree(text)
+    reason = "no data: no tokens recorded in the last 4 weeks"
+    assert texts(t, "token") == [reason, reason]
+    assert texts(t, "effort") == ["operator time, last 4 weeks: 25%", "operator time, last 4 weeks: 75%"]
+    assert texts(t, "effort-gap") == ["effort gap 35 points against intended 60% rescaled over built sites",
+                                      "effort gap 35 points against intended 40% rescaled over built sites"]
+    assert priorities(t, "alpha")[0] == "35 points, effort basis"
+    # A site with time not seen here, and no operator time anywhere: the share that is not shown has
+    # no mark, and the token share, which is shown, has them; the page says shares are incomplete.
+    sites = {"alpha": TWO, "beta": ONE}
+    slots = {("alpha", "Issue-1"): seen_slot(0, 400), ("alpha", "Issue-2"): unseen_slot(),
+             ("beta", "Issue-1"): seen_slot(0, 600)}
+    text, _ = written(tmp_path / "idle", sites, slots, shares="alpha = 60, beta = 40")
+    t = tree(text)
+    reason = "no data: no operator time recorded in the last 4 weeks"
+    assert texts(t, "effort") == [reason, reason] and texts(t, "effort-gap") == []
+    assert texts(t, "token") == ["tokens, last 4 weeks: 40%, partial: 1 issue without actuals here, incomplete",
+                                 "tokens, last 4 weeks: 60%, incomplete"]
+    assert texts(t, "shares-incomplete") == [
+        "shares incomplete: 1 site has time not seen here, so every share's total misses it"]
+    assert texts(t, "actuals-unseen") == ["1 issue worked in the last 4 weeks without actuals here"]
+    assert priorities(t, "alpha")[1] == (
+        f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)")
+
+
+NO_SEEN_SLOT = {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): hp.EMPTY_SLOT,
+                ("beta", "Issue-1"): hp.slot(sessions=session("h7"), time=None, tokens=900, events=WORK)}
+
+
+@pytest.mark.parametrize("message, slots, reason", [
+    # D13's four causes, each beside seen slots: devagent's report wins.
+    (hp.ACTUALS_UNUSABLE.format(path="{path}", detail="actuals_version 2.0 is not major 1"), FIXTURES["partial"][1],
+     "no data: actuals invalid"),
+    (hp.ACTUALS_UNREADABLE.format(path="{path}", detail="Expecting value: line 1 column 1 (char 0)"),
+     FIXTURES["partial"][1], "no data: actuals unreadable"),
+    (hp.ACTUALS_MISSING, FIXTURES["partial"][1], "no data: actuals missing"),
+    (hp.ACTUALS_STALE, FIXTURES["partial"][1], "no data: actuals stale"),
+    # No slot is seen; and stale with no seen slot is stale.
+    (None, NO_SEEN_SLOT, NO_ACTUALS),
+    (hp.ACTUALS_STALE, NO_SEEN_SLOT, "no data: actuals stale"),
+], ids=["invalid", "unreadable", "missing", "stale", "no-seen-slot", "stale-no-seen-slot"])
+def test_no_data_pages(tmp_path, message, slots, reason):
+    path = actuals_path(tmp_path)
+    edit = None if message is None else (lambda doc: hp.unavailable(doc, message.format(path=path)))
+    text, result = written(tmp_path / "tree", FIXTURES["partial"][0], slots, shares="alpha = 60, beta = 40", edit=edit)
+    if message is not None:
+        # The entry's message starts with an absolute path, on the machine devagent ran on.
+        assert [entry.message.startswith(path) for entry in result.document.actuals.report] == [True, True]
+    t = tree(text)
+    # Every figure of this issue reads the page's one reason: no share, no gap, no list and no month.
+    assert {kind: texts(t, kind) for kind in KINDS} == {
+        "coverage": [reason], "effort": [reason, reason], "token": [reason, reason], "attention": [reason, reason],
+        "effort-gap": [], "issue-actuals": [], "actuals-unseen": [], "finished-unseen": [], "finished-undated": [],
+        "shares-incomplete": []}
+    assert all("%" not in fig for kind in KINDS for fig in texts(t, kind))
+    # The reason is once at the top, under the line that says what the page is made from.
+    assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
+    assert texts(t, "coverage", by_id(t, "coverage")) == [reason]
+    assert by_id(t, "coverage") == by_id(t, "plans-only") + 1
+    assert [note for note in notes(t) if note in NOTES] == []
+    # The thief says why it acts on the backlog; the message, and its path, are nowhere.
+    assert priorities(t, "alpha") == ("7 points, backlog basis",
+                                      f"{BACKLOG_SOURCE}; effort share not shown ({reason.removeprefix('no data: ')})")
+    assert path_form_hits(text) == []
+    assert "actuals.json" not in text and str(tmp_path) not in text and tmp_path.as_posix() not in text
+
+
+def test_new_figures_have_kind_and_source(tmp_path):
+    from gantry.views.strategic import FIGURE_KINDS
+
+    pages = [tree(page_of(tmp_path, name, shares="alpha = 60, beta = 40, gamma = 0")[0])
+             for name in ("complete", "partial")]
+    for kind in KINDS:
+        assert kind in FIGURE_KINDS
+        found = [(t, fig) for t in pages for fig in page_figures(t, kind)]
+        assert found, kind
+        for t, fig in found:
+            attrs = t.elements[fig]["attrs"]
+            assert attrs["data-source"] == (GAP_SOURCE if kind == "effort-gap" else ACTUALS_SOURCE), kind
+            assert "data-unestimated" not in attrs, kind
+            # Its visible source follows it, after the list row's link when it holds one.
+            after = fig + 1 + len(find(t, None, within=fig))
+            assert t.elements[after]["classes"] == ["source"], kind
+            assert text_of(t, after) == attrs["data-source"], kind
+
+
+def test_attention_on_page(tmp_path):
+    sites = {
+        "alpha": done("Issue-1", "Issue-2", "Issue-3"), "beta": done("Issue-1", "Issue-2", "Issue-3"),
+        # Three finished without actuals (rows and no session, no object, a done leaf with no id), one
+        # finished and seen with no finish row, and an open leaf.
+        "gamma": leaves(("x", "Issue-1"), ("x", "Issue-2"), ("x", "Issue-3"), ("x", None), (" ", "Issue-4")),
+    }
+    slots = {
+        # 1 h and 2 h closed in December; half an hour closed the day before it.
+        ("alpha", "Issue-1"): spent(3600, event("2025-12-01T00:00:00Z", "closed")),
+        ("alpha", "Issue-2"): spent(7200, event("2025-12-31 23:59", "closed")),
+        ("alpha", "Issue-3"): spent(1800, event("2025-11-30T23:59:59Z", "closed")),
+        # 1 h, 1 h and 2 h closed in January, the last on the as-of day.
+        ("beta", "Issue-1"): spent(3600, event("2026-01-02", "closed")),
+        ("beta", "Issue-2"): spent(3600, event("2026-01-05", "closed")),
+        ("beta", "Issue-3"): spent(7200, event("2026-01-20", "closed")),
+        ("gamma", "Issue-1"): unseen_slot(events=(IN_DECEMBER,)),
+        ("gamma", "Issue-3"): spent(3600, event(INSIDE)),
+    }
+    text, _ = written(tmp_path, sites, slots)
+    t = tree(text)
+    alpha, beta, gamma = (shown_in(t, site) for site in sites)
+    # Six rows, oldest first; the as-of month's runs to the as-of date. 3 h over two issues is 1.5.
+    assert alpha["attention"] == ["2025-08: none", "2025-09: none", "2025-10: none",
+                                  "2025-11: 0.5 h per finished issue (1 issue)",
+                                  "2025-12: 1.5 h per finished issue (2 issues)", "2026-01 to 2026-01-20: none"]
+    # 4 h over three issues, to one decimal.
+    assert beta["attention"] == [*NONE_TO_DECEMBER, "2026-01 to 2026-01-20: 1.3 h per finished issue (3 issues)"]
+    # Both counts are shown beside the rows, a 0 too.
+    for found in (alpha, beta):
+        assert (found["finished-unseen"], found["finished-undated"]) == (
+            ["0 finished without actuals"], ["0 finished without a finish date"])
+    assert gamma["attention"] == ALL_NONE
+    assert (gamma["finished-unseen"], gamma["finished-undated"]) == (
+        ["3 finished without actuals"], ["1 finished without a finish date"])
+    # The rows are a list's items.
+    rows = page_figures(t, "attention", panel_of(t, "alpha"))
+    assert len(rows) == 6 and all(t.elements[t.elements[row]["parent"]]["tag"] == "li" for row in rows)
+
+
+def half_up(x):
+    return math.floor(x + 0.5)
+
+
+def one_decimal(x):
+    """Half up to one decimal, a whole number bare: 1.5, 2, 0."""
+    return f"{half_up(x * 10) / 10:g}"
+
+
+def assert_data_matches_figures(text):
+    """Each `actuals` and `effort` field of a strategic page's data block says what the page's
+    figures show: a number where a figure shows one (rounded here as the page rounds it), None
+    where a figure reads a reason, and a row per list item."""
+    t, data = tree(text), page_data(text)
+    found = data["actuals"]
+    weeks, read = found["window_weeks"], found["state"] == "read"
+    (coverage,) = texts(t, "coverage")
+    if read:
+        assert found["no_data"] is None and f"hosts: {', '.join(found['hosts'])};" in coverage
+    else:
+        assert coverage == found["no_data"] and found["complete"] is False
+    assert texts(t, "shares-incomplete") == ([] if not found["incomplete_sites"] else [
+        f"shares incomplete: {found['incomplete_sites']} sites have time not seen here, so every share's total "
+        "misses it".replace("1 sites have", "1 site has")])
+    marked = bool(found["incomplete_sites"])
+    built = [entry for entry in data["panels"] if entry["status"] == "built"]
+    assert built and all(entry["effort"] is None for entry in data["panels"] if entry["status"] != "built")
+    for entry in built:
+        effort, shown = entry["effort"], shown_in(t, entry["site"])
+        assert (effort["state"] is None) == (not read), entry["site"]
+        for kind, field, label in (("effort", "effort_share", "operator time"), ("token", "token_share", "tokens")):
+            (fig,) = shown[kind]
+            if effort[field] is None:
+                assert fig.startswith("no data: "), fig
+            else:
+                assert fig.startswith(f"{label}, last {weeks} weeks: {half_up(effort[field])}%"), fig
+                assert fig.endswith(", incomplete") == marked, fig
+        gap = shown.get("effort-gap", [])
+        assert (effort["effort_gap"] is None) == (gap == []), entry["site"]
+        if gap:
+            assert gap[0].startswith(f"effort gap {half_up(effort['effort_gap'])} points against intended "), gap
+            assert gap[0].endswith(", incomplete") == marked
+        # The list: a row per window issue, with its figures or without.
+        rows = shown.get("issue-actuals", [])
+        assert len(rows) == len(effort["issues"]), entry["site"]
+        for row, issue in zip(rows, effort["issues"]):
+            if issue["seen"]:
+                assert row == (f"{issue['issue']}: {half_up(issue['tokens']):,} tokens, agent "
+                               f"{one_decimal(issue['agent_hours'])} h, operator {one_decimal(issue['operator_hours'])} h")
+            else:
+                assert row == f"{issue['issue']}: no actuals here"
+                assert (issue["tokens"], issue["agent_hours"], issue["operator_hours"]) == (None, None, None)
+        assert effort["unseen"] == sum(not issue["seen"] for issue in effort["issues"])
+        unseen = shown.get("actuals-unseen", [])
+        assert (unseen != []) == (effort["state"] == "partial"), entry["site"]
+        if unseen:
+            assert re.match(r"(\d+) issues? worked ", unseen[0]).group(1) == str(effort["unseen"])
+        # Attention: a row per month and both counts, or the one reason.
+        attention = effort["attention"]
+        if attention is None:
+            assert len(shown["attention"]) == 1 and shown["attention"][0].startswith("no data: ")
+            assert "finished-unseen" not in shown and "finished-undated" not in shown
+            continue
+        assert len(shown["attention"]) == len(attention["months"]) == 6
+        for row, month in zip(shown["attention"], attention["months"]):
+            assert row.startswith(month["month"]) and (" to " in row) == month["partial"]
+            if month["count"]:
+                assert row.endswith(f": {one_decimal(month['hours'])} h per finished issue "
+                                    f"({month['count']} issue{'s' if month['count'] != 1 else ''})"), row
+            else:
+                assert row.endswith(": none") and month["hours"] is None
+        assert shown["finished-unseen"] == [f"{attention['finished_unseen']} finished without actuals"]
+        assert shown["finished-undated"] == [f"{attention['finished_undated']} finished without a finish date"]
+    # The gap basis is the one the thief's figure names.
+    assert all(priorities(t, entry["site"])[0].endswith(f"{found['gap_basis']} basis") for entry in built
+               if not priorities(t, entry["site"])[0].startswith("no data: "))
+    return data
+
+
+def test_effort_data_matches_figures(tmp_path):
+    shares = "alpha = 60, beta = 40"
+    states = set()
+    for name in ("complete", "partial", "no_sessions", "no_objects", "no_events", "zero_time", "zero_tokens"):
+        data = assert_data_matches_figures(page_of(tmp_path, name, shares=shares)[0])
+        assert data["actuals"]["state"] == "read", name
+        states.update(effort["state"] for effort in effort_of(data).values())
+    assert states == set(actuals.STATES)
+    # A page with no actuals to show, and one whose figures hold months with issues.
+    stale = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
+    data = assert_data_matches_figures(
+        page_of(tmp_path, "whole", shares="alpha = 100", edit=lambda doc: hp.unavailable(doc, stale))[0])
+    assert data["actuals"]["state"] == "no_data"
+    sites = {"alpha": done("Issue-1", "Issue-2"), "beta": ONE}
+    slots = {("alpha", "Issue-1"): spent(3600, IN_DECEMBER),
+             ("alpha", "Issue-2"): spent(9000, event(INSIDE, "closed")), **BETA}
+    data = assert_data_matches_figures(written(tmp_path / "months", sites, slots, shares=shares)[0])
+    assert [m["count"] for m in effort_of(data)["alpha"]["attention"]["months"]] == [0, 0, 0, 0, 1, 1]
