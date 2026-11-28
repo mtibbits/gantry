@@ -487,6 +487,36 @@ def test_sample_fixture_refuses_unavailable_actuals(tmp_path, monkeypatch, capsy
     assert not (tmp_path / "fx").exists()
 
 
+def test_first_form_warns_when_devagent_took_no_actuals(tmp_path, monkeypatch, capsys):
+    """The first form keeps devagent's document whatever it holds, and exits 0. When the sample actuals
+    were asked for and the document holds an actuals_unavailable entry, one line on stderr says so."""
+    _, version = hd.read_pin()
+    checkout = fake_checkout(tmp_path / "pinned", version)
+    wrote = "sample_portfolio: wrote devagent/out/portfolio/portfolio.json\n"
+    homes = wired_aggregator(monkeypatch, usable=False)
+    samples = sample_tree(tmp_path / "refused")
+    assert sp.main(["--devagent", str(checkout), "--samples", str(samples)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == wrote
+    assert captured.err == ("sample_portfolio: warning: devagent did not take the sample actuals; the document "
+                            "holds none, and its parse_report says why\n")
+    # The document is devagent's own, its entry and that entry's path included; the warning names no path.
+    document = samples / "devagent" / "out" / "portfolio" / "portfolio.json"
+    report = json.loads(document.read_bytes().decode("utf-8"))["parse_report"]
+    assert [entry["kind"] for entry in report] == ["actuals_unavailable"] and homes[0] in report[0]["message"]
+    assert homes[0] not in captured.err and "actuals.json" not in captured.err
+    # --without-actuals asked for that very document: nothing to warn of.
+    assert sp.main(["--devagent", str(checkout), "--samples", str(sample_tree(tmp_path / "bare")),
+                    "--without-actuals"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (wrote, "")
+    # devagent took the copy: no warning.
+    wired_aggregator(monkeypatch)
+    assert sp.main(["--devagent", str(checkout), "--samples", str(sample_tree(tmp_path / "taken"))]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (wrote, "")
+
+
 # --- the fixtures' placeholder for devagent's home path (#213) --------------------------------
 
 def test_fixture_home_path_is_replaced(tmp_path):

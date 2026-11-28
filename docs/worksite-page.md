@@ -538,7 +538,10 @@ clock. devagent takes no actuals file more than seven days older than its
 document, so a copy stamped at the run is never stale to it; and devagent is
 another process, which reads the system clock, so the tool reads that clock
 too, even when a test has frozen the tool's own. With the copy in its home,
-devagent fills each sample issue's actuals slot. `--without-actuals` skips
+devagent fills each sample issue's actuals slot. If devagent does not take
+the copy, so that its document holds an `actuals_unavailable` entry, the
+tool still writes the document and exits 0, and warns of it in one line on
+stderr, which names no path. `--without-actuals` skips
 the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
 devagent's own, with nothing replaced, so each of those messages names the

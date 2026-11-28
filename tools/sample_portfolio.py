@@ -22,6 +22,9 @@ and reads the system clock, whatever a caller has made of this one's.
 home with no actuals: every slot null and one actuals_unavailable entry per
 project. Without that flag the samples folder must hold the file: a --samples
 folder with no actuals/actuals.json is refused before anything is deleted.
+When devagent does not take the copy, so that its document holds an
+actuals_unavailable entry, the document is still written and the exit is
+still 0: one line on stderr warns of it, and names no path.
 
 --fixtures writes tests/fixtures/portfolio/written.json, the aggregator's
 document over the WBS texts in FIXTURE_SOURCES (with FIXTURE_STEP_MODELS's
@@ -104,6 +107,10 @@ ACTUALS_KIND = "actuals_unavailable"
 ACTUALS_SAMPLE = "actuals/actuals.json"
 ACTUALS_NAME = "actuals.json"
 ACTUALS_STAMP = "%Y-%m-%dT%H:%M:%SZ"
+# The first form's warning, on stderr, when the sample actuals were copied and devagent's document
+# holds an actuals_unavailable entry all the same. devagent's own message starts with a path: not shown.
+ACTUALS_NOT_TAKEN = ("warning: devagent did not take the sample actuals; the document holds none, and its "
+                     "parse_report says why")
 NOT_CHECKOUT = "--devagent is not a devagent checkout (no .claude-plugin/plugin.json version)"
 
 # One project per WBS text, in this order: the parser tests' shape fixtures,
@@ -288,6 +295,18 @@ def make_sample(devagent, samples=SAMPLES, *, actuals=True, now=None) -> Path:
     if copied is not None:
         (out / ACTUALS_NAME).write_bytes(copied)
     return run_aggregator(devagent, home, out)
+
+
+def actuals_unavailable(document) -> bool:
+    """Whether the document at the path `document` holds an actuals_unavailable entry: devagent took
+    no actuals file. False for a file that cannot be read as such a document: this only warns."""
+    try:
+        doc = json.loads(Path(document).read_bytes().decode("utf-8"))
+    except (OSError, ValueError):
+        return False
+    report = doc.get("parse_report") if isinstance(doc, dict) else None
+    return isinstance(report, list) and any(
+        isinstance(entry, dict) and entry.get("kind") == ACTUALS_KIND for entry in report)
 
 
 def on_samples_copy(devagent, read, samples=SAMPLES):
@@ -513,6 +532,8 @@ def main(argv=None):
         samples = _absolute(args.samples) if args.samples else SAMPLES
         document = make_sample(devagent, samples, actuals=not args.without_actuals)
         print(f"sample_portfolio: wrote {document.relative_to(samples).as_posix()}")
+        if not args.without_actuals and actuals_unavailable(document):
+            print(f"sample_portfolio: {ACTUALS_NOT_TAKEN}", file=sys.stderr)
         return 0
     except Preflight as e:
         print(f"sample_portfolio: {e}", file=sys.stderr)
