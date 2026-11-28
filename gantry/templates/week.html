@@ -76,6 +76,8 @@ ul { padding-left: 1.25rem; margin: .25rem 0; }
 .leaf.st-blocked { border: 2.5px dotted var(--held); }
 .leaf.st-parked { border: 3px double var(--muted); }
 /* Waits on another site (#106): a corner mark of its own, so the fill and outline keep their cues. */
+/* Under the mark, a larger --sheet triangle: its edge shows along the hypotenuse, so the mark reads on a red fill too. */
+.leaf.xsite::before, .sw.xsite-k::before { content: ""; position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; border-width: 0 11px 11px 0; border-color: transparent var(--sheet) transparent transparent; }
 .leaf.xsite::after, .sw.xsite-k::after { content: ""; position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; border-width: 0 9px 9px 0; border-color: transparent var(--xsite) transparent transparent; }
 .sw.xsite-k { position: relative; background: var(--sheet); }
 .leaf.unest .meta { font-style: italic; }

@@ -838,6 +838,14 @@ def test_worksite_css_agrees_with_week_table():
     marks = [(sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
              if [m.strip() for m in sel.split(",")] == [".leaf.xsite::after", ".sw.xsite-k::after"]]
     assert len(marks) == 1 and re.search(r"border-color\s*:[^;]*var\(--xsite\)", marks[0][1])
+    # A sheet-coloured edge under the mark, larger than it, so the mark reads on a crit (red) fill
+    # by its edge, not by hue alone, as the worksite .xmark's --sheet stroke does.
+    edges = [(sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+             if [m.strip() for m in sel.split(",")] == [".leaf.xsite::before", ".sw.xsite-k::before"]]
+    assert len(edges) == 1 and re.search(r"border-color\s*:[^;]*var\(--sheet\)", edges[0][1])
+    size = {name: int(re.search(r"border-width\s*:\s*0 (\d+)px", body)[1]) for name, body in
+            (("mark", marks[0][1]), ("edge", edges[0][1]))}
+    assert size["edge"] > size["mark"]
 
 
 # --- AC 2: the as-of date is not a working day ---------------------------------------------
