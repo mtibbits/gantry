@@ -82,7 +82,8 @@ def effort_line(path) -> str:
     """The effort figures (#25) of a written strategic.html, counts only, from the embedded data's
     structured fields: whether actuals were read, how many hosts they cover, whether effort share
     is complete, and how many built sites are in each effort state. A page with no actuals to
-    show gives its one reason (a fixed text) in place of `read`, and no count of a state."""
+    show gives its one reason (a fixed text) in place of `read`, covers no host, and gives no
+    count of a state."""
     data = page_data(Path(path).read_bytes().decode("utf-8"))
     found = data["actuals"]
     read = found["state"] == "read"

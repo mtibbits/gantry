@@ -544,13 +544,15 @@ def _utc(when, form) -> str:
 
 def _actuals_data(result, model) -> dict | None:
     """The data block's `actuals`: what the page says of the actuals as a whole. None when the
-    build attached no effort figures."""
+    build attached no effort figures. On a page with no actuals to show it names no host and no
+    time, as that page's coverage line names none: the summary still holds them."""
     summary = model.effort
     if summary is None:
         return None
-    when = summary.coverage.generated_at
-    return {"state": ACTUALS_READ if summary.no_data is None else ACTUALS_NO_DATA, "no_data": summary.no_data,
-            "hosts": list(summary.coverage.hosts),
+    read = summary.no_data is None
+    when = summary.coverage.generated_at if read else None
+    return {"state": ACTUALS_READ if read else ACTUALS_NO_DATA, "no_data": summary.no_data,
+            "hosts": list(summary.coverage.hosts) if read else [],
             # Left out in sample mode, as the stamp leaves the build's and the document's times out.
             "generated_at": None if when is None or result.sample_mode else _utc(when, DATA_TIME),
             "window_weeks": summary.window_weeks, "complete": summary.complete,

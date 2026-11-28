@@ -852,13 +852,14 @@ def test_effort_line_counts_only(tmp_path):
     assert len(names) == 12 and [name for name in names if name in line] == []
     assert re.fullmatch(EFFORT_LINE_RE, line), line
     # A page with no actuals to show gives its reason and no count of a state: alpha is `no_actuals`
-    # in the summary there too, and one of the cases below has a seen slot, on one host.
+    # in the summary there too. One of the cases below has a seen slot, on one host, which such a
+    # page does not name: it covers no host.
     stale = hp.ACTUALS_STALE.format(path=tmp_path / "elsewhere" / "actuals.json")
     for name, slots, edit, wanted in (
         ("plain", None, None, "actuals: no data: no actuals in the portfolio JSON; hosts covered: 0; "
                               "effort share complete: no"),
         ("stale", ta.FIXTURES["whole"][1], lambda doc: hp.unavailable(doc, stale),
-         "actuals: no data: actuals stale; hosts covered: 1; effort share complete: no"),
+         "actuals: no data: actuals stale; hosts covered: 0; effort share complete: no"),
     ):
         line, names, result = line_of(name, {"alpha": ta.TWO}, slots, edit)
         assert line == wanted, name

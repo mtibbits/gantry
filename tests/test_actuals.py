@@ -967,14 +967,16 @@ def test_data_block_holds_effort(tmp_path, monkeypatch):
                      "attention": NOTHING_FINISHED}
 
     # No actuals to show: the page's reason, and no state or count of a site, though the summary has them.
+    # Nor a host or the actuals' time, which the summary has too: the page names neither.
     stale = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
     text, result = page_of(tmp_path, "whole", shares="alpha = 100", edit=lambda doc: hp.unavailable(doc, stale))
     summary = actuals.effort_summary(result, DAY, 4)
     assert per_site(summary, "state") == ["complete"] and len(summary.sites["alpha"].issues) == 2
+    assert summary.coverage == actuals.Coverage(("h1",), datetime(2026, 1, 12, 9, 0, tzinfo=timezone.utc))
     data = page_data(text)
     assert data["actuals"] == {
-        "state": "no_data", "no_data": "no data: actuals stale", "hosts": ["h1"],
-        "generated_at": "2026-01-12T09:00:00Z", "window_weeks": 4, "complete": False, "incomplete_sites": 0,
+        "state": "no_data", "no_data": "no data: actuals stale", "hosts": [], "generated_at": None,
+        "window_weeks": 4, "complete": False, "incomplete_sites": 0,
         "gap_basis": "backlog", "gap_basis_reason": "effort share not shown (actuals stale)"}
     assert effort_of(data) == {"alpha": NOT_SHOWN}
     # A document written without actuals covers no host and names no time.
@@ -1410,6 +1412,7 @@ def assert_data_matches_figures(text):
         assert found["no_data"] is None and f"hosts: {', '.join(found['hosts'])};" in coverage
     else:
         assert coverage == found["no_data"] and found["complete"] is False
+        assert (found["hosts"], found["generated_at"]) == ([], None)  # the line names no host and no time
     assert texts(t, "shares-incomplete") == ([] if not found["incomplete_sites"] else [
         f"shares incomplete: {found['incomplete_sites']} sites have time not seen here, so every share's total "
         "misses it".replace("1 sites have", "1 site has")])

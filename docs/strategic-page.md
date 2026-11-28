@@ -269,9 +269,10 @@ figure, its text being a value or its `no data: <reason>`.
 The block also holds the effort figures (#25). The top level has `actuals`
 (None when the build attached no effort figures): `state` (`read`, or
 `no_data` when the page has no actuals to show), `no_data` (that page's one
-reason, or None), `hosts` (the hosts of the sessions the document holds),
-`generated_at` (the actuals file's time in UTC, as `YYYY-MM-DDTHH:MM:SSZ`;
-None when the document names none, and always in sample mode),
+reason, or None), `hosts` (the hosts the coverage line names; empty when
+the page has no actuals to show), `generated_at` (the actuals file's time in
+UTC, as `YYYY-MM-DDTHH:MM:SSZ`; None when the document names none, when the
+page has no actuals to show, and always in sample mode),
 `window_weeks`, `complete` (whether effort share is complete),
 `incomplete_sites` (the built sites with time not seen here; 0 when no
 share is shown), `gap_basis` and `gap_basis_reason`. Each built panel's
@@ -910,7 +911,8 @@ actuals cover, and how many built sites are in each effort state
 ([A site's effort state](#a-sites-effort-state)). When the
 page has no actuals to show, the line gives that page's one reason in place
 of `read`
-([When there are no actuals](#when-there-are-no-actuals)), and stops after
+([When there are no actuals](#when-there-are-no-actuals)), reads
+`hosts covered: 0`, since such a page names no host, and stops after
 `effort share complete: no`: it counts no site's state.
 
 ## Serving
