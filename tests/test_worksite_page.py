@@ -242,6 +242,8 @@ STRUCTURAL = {
     "lit", "ln", "mk-end", "mode-wave", "mono", "mt-h", "mt-m", "mt-row", "mt-rule", "mt-sw",
     "mt-v", "net", "nid", "nmeta", "node", "note", "ntitle", "outline", "panel", "plate", "prose",
     "seg", "sw", "tracing", "work", "wrap", "zero",
+    # The no-tier circle's slash and the plain size key (#106).
+    "dot-none", "sz",
     # The workflow phase row (#173).
     "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current", "ph-stuck", "ph-parked",
     "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
@@ -2112,3 +2114,53 @@ def test_hostile_models_under_harness(node, tmp_path):
             assert live.planted_nodes(HOSTILE) == Planted([], [], []), ("sched", key)
         classes = {c for rect in live.query("rect.band") for c in rect.classes} - {"band"}
         assert classes == {"m-other", "m-none"}
+
+
+# --- a tier the leaf does not record (#106) ------------------------------------------------
+
+
+def template_rules(member):
+    """The bodies of the worksite rules whose selector list has `member` as a whole member."""
+    from test_requirement_path import CSS_PATH, css_rules
+    return [body for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8"))
+            if member in [m.strip() for m in sel.split(",")]]
+
+
+def dot_of(t, key):
+    (form,) = find(t, "g", ["dot-form"], within=node_of(t, key))
+    (circle,) = find(t, "circle", ["dot"], within=form)
+    return set(t.elements[circle]["classes"]), find(t, "line", ["dot-none"], within=form)
+
+
+def test_no_tier_dot_gets_m_none():
+    from helpers_state_matrix import state_matrix_page, state_matrix_site
+    classes, slash = dot_of(tree(page_for(unit=24)), "Issue-13")
+    assert classes == {"dot", "m-none"} and len(slash) == 1
+    classes, slash = dot_of(tree(page_for(data=with_tiers(fixture("page")), unit=24)), "Issue-13")
+    assert classes == {"dot", "m-opus"} and slash == []
+    t = tree(state_matrix_page())
+    classes, slash = dot_of(t, "D-check")
+    assert classes == {"dot", "m-none"} and len(slash) == 1
+    assert bands(t, node_of(t, "D-check")) == [{"band", "m-none"}, {"band", "m-opus"}]
+    m = page_model("alpha", state_matrix_site(), default_unit_hours=24)
+    assert next(leaf for leaf in m["leaves"] if leaf["key"] == "D-check")["mc"] == ["m-none", "m-opus"]
+
+
+def test_legend_no_tier_entries():
+    t = tree(page_for())
+    (tiers,) = [i for i in find(t, "div", ["legend"]) if "another tier" in text_of(t, i)]
+    spans = {text_of(t, i): [t.elements[j]["classes"] for j in find(t, "i", ["sw"], within=i)]
+             for i in find(t, "span", within=tiers)}
+    assert spans["another tier"] == [["sw", "m-other"]]
+    assert spans["none: no tier recorded"] == [["sw", "m-none"]]
+    (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
+    (none,) = [i for i in find(t, "span", within=circles) if text_of(t, i) == "no tier recorded"]
+    assert len(find(t, "circle", ["dot", "m-none"], within=none)) == 1
+    assert len(find(t, "line", ["dot-none"], within=none)) == 1
+    (size,) = find(t, "svg", ["sz"], within=circles)
+    assert [set(t.elements[i]["classes"]) for i in find(t, "circle", within=size)] == [{"dot"}] * 3
+    assert find(t, "line", within=size) == []
+    for member in (".band.m-none", ".dot.m-none", ".dot-none", ".sz .dot"):
+        assert len(template_rules(member)) == 1, member
+    from test_requirement_path import props
+    assert "stroke-dasharray" in props(template_rules(".band.m-none")[0])

@@ -744,6 +744,8 @@ def _script(name):
 
 
 _n = render.num  # an SVG number: one decimal, none when whole
+# A no-tier circle's slash, top-left to bottom-right, ends at this fraction of r on each axis (#106).
+NO_TIER_SLASH = 0.7
 
 
 def _h(hours):
@@ -939,9 +941,12 @@ def _network_svg(m):
         if n in compact:
             cx, cy = centre(n)
             r = radius[n]
-            dot = "dot" + (f" {mc[0]}" if mc else "")
-            out.append(f'<g class="dot-form"><circle class="{dot}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>'
-                       + _text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle") + "</g>")
+            tier = mc[0] if mc else render.MODEL_NONE
+            form = [f'<g class="dot-form"><circle class="dot {tier}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>']
+            if tier == render.MODEL_NONE:
+                k = NO_TIER_SLASH * r
+                form.append(f'<line class="dot-none" x1="{_n(cx - k)}" y1="{_n(cy - k)}" x2="{_n(cx + k)}" y2="{_n(cy + k)}"/>')
+            out.append("".join(form) + _text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle") + "</g>")
         out.append('<g class="full-form">')
         if leaf["phases"] is not None:
             # The full box's own tooltip states its row; the compact form keeps the node's.

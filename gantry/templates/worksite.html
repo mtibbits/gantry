@@ -62,6 +62,7 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .sw.m-opus { background: var(--m-opus); border-color: var(--m-opus); }
 .sw.m-fable { background: var(--m-fable); border-color: var(--m-fable); }
 .sw.m-other { background: var(--m-other); border-color: var(--m-other); }
+.sw.m-none { background: var(--sheet); border: 1px dashed var(--muted); }
 .ln { width: 30px; height: 0; border-top: 2px solid var(--muted); display: inline-block; }
 .ln.crit { border-top: 3px solid var(--crit); }
 .ln.cross { border-top: 2px dashed var(--cross); }
@@ -133,12 +134,14 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .band.m-opus { fill: var(--m-opus); }
 .band.m-fable { fill: var(--m-fable); }
 .band.m-other { fill: var(--m-other); }
+.band.m-none { fill: var(--sheet); stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
 .node text.band-t { font-family: var(--f-mono); font-size: 9.5px; }
 .node text.band-t.m-haiku { fill: var(--m-haiku-ink); }
 .node text.band-t.m-sonnet { fill: var(--m-sonnet-ink); }
 .node text.band-t.m-opus { fill: var(--m-opus-ink); }
 .node text.band-t.m-fable { fill: var(--m-fable-ink); }
 .node text.band-t.m-other { fill: var(--m-other-ink); }
+.node text.band-t.m-none { fill: var(--muted); font-style: italic; }
 .band-split { stroke: var(--sheet); stroke-width: 1.5; }
 .node:focus-visible .outline { stroke: var(--cross); stroke-width: 3; }
 /* An unestimated leaf: its hours are the default unit. */
@@ -152,6 +155,11 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .dot.m-sonnet { fill: var(--m-sonnet); }
 .dot.m-fable { fill: var(--m-fable); }
 .dot.m-other { fill: var(--m-other); }
+/* A circle with no thinking tier (#106): empty and slashed, not the bare .dot's opus fill. */
+.dot.m-none { fill: var(--sheet); }
+.dot-none { stroke: var(--muted); stroke-width: 1.25; stroke-linecap: round; }
+/* The size key: size only, no tier. */
+.sz .dot { fill: var(--sheet); stroke: var(--ink); }
 .node .dot-l { font-family: var(--f-mono); font-size: 10px; fill: var(--muted); }
 .node.near .dot { stroke: var(--crit); stroke-width: 2; }
 .node.compact:focus-visible .dot { stroke: var(--cross); stroke-width: 3; }
@@ -318,10 +326,12 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
         <span><i class="sw m-opus"></i>opus</span>
         <span><i class="sw m-fable"></i>fable</span>
         <span><i class="sw m-other"></i>another tier</span>
+        <span><i class="sw m-none"></i>none: no tier recorded</span>
       </div>
       <div class="legend">
         <span>Circle: a later, lower-priority leaf. Area is hours:</span>
-        <span><svg width="150" height="44" viewBox="0 0 150 44"><circle class="dot" cx="14" cy="18" r="6"/><text class="dot-k" x="14" y="42" text-anchor="middle">4 h</text><circle class="dot" cx="58" cy="18" r="12"/><text class="dot-k" x="58" y="42" text-anchor="middle">16 h</text><circle class="dot" cx="118" cy="18" r="19"/><text class="dot-k" x="118" y="42" text-anchor="middle">40 h</text></svg></span>
+        <span><svg class="sz" width="150" height="44" viewBox="0 0 150 44"><circle class="dot" cx="14" cy="18" r="6"/><text class="dot-k" x="14" y="42" text-anchor="middle">4 h</text><circle class="dot" cx="58" cy="18" r="12"/><text class="dot-k" x="58" y="42" text-anchor="middle">16 h</text><circle class="dot" cx="118" cy="18" r="19"/><text class="dot-k" x="118" y="42" text-anchor="middle">40 h</text></svg></span>
+        <span><svg width="20" height="20" viewBox="0 0 20 20"><circle class="dot m-none" cx="10" cy="10" r="7"/><line class="dot-none" x1="5.1" y1="5.1" x2="14.9" y2="14.9"/></svg>no tier recorded</span>
       </div>
     </div>
     {{PHASE_LEGEND}}
