@@ -6,6 +6,7 @@ Every literal is hand-derived from tests/fixtures/wbs/.
 
 import dataclasses
 import fnmatch
+import functools
 import re
 import shutil
 import tomllib
@@ -245,7 +246,7 @@ STRUCTURAL = {
     # The no-tier circle's slash and the plain size key (#106).
     "dot-none", "sz",
     # The state legend's outline swatches (#106).
-    "sk", "sk-o",
+    "sk-o",
     # The cross-site corner mark (#106).
     "xmark",
     # The workflow phase row (#173).
@@ -2123,11 +2124,17 @@ def test_hostile_models_under_harness(node, tmp_path):
 # --- a tier the leaf does not record (#106) ------------------------------------------------
 
 
-def template_rules(member):
-    """The bodies of the worksite rules whose selector list has `member` as a whole member."""
-    from test_requirement_path import CSS_PATH, css_rules
-    return [body for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8"))
-            if member in [m.strip() for m in sel.split(",")]]
+@functools.cache
+def worksite_rules():
+    """((selector members, props), ...) of worksite.html's rules, in order."""
+    from test_requirement_path import CSS_PATH, css_rules, props  # it imports this module
+    return tuple((tuple(m.strip() for m in sel.split(",")), props(body))
+                 for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8")))
+
+
+def rules_with(member):
+    """(selector members, props) of each worksite rule whose list has `member` as a whole member."""
+    return [(members, p) for members, p in worksite_rules() if member in members]
 
 
 def dot_of(t, key):
@@ -2165,9 +2172,8 @@ def test_legend_no_tier_entries():
     assert [set(t.elements[i]["classes"]) for i in find(t, "circle", within=size)] == [{"dot"}] * 3
     assert find(t, "line", within=size) == []
     for member in (".band.m-none", ".dot.m-none", ".dot-none", ".sz .dot"):
-        assert len(template_rules(member)) == 1, member
-    from test_requirement_path import props
-    assert "stroke-dasharray" in props(template_rules(".band.m-none")[0])
+        assert len(rules_with(member)) == 1, member
+    assert "stroke-dasharray" in rules_with(".band.m-none")[0][1]
 
 
 def test_legend_state_swatches_drawn_by_outline_rules():
@@ -2178,8 +2184,7 @@ def test_legend_state_swatches_drawn_by_outline_rules():
     swatches = [t.elements[i]["classes"] for i in find(t, "rect", ["sk-o"], within=row)]
     assert swatches == [["sk-o", s] for s in ("st-wip", "st-stuck", "st-blocked", "st-parked")]
     assert not [i for i in find(t, "i", ["sw"]) if any(c.startswith("st-") for c in t.elements[i]["classes"])]
-    from test_requirement_path import CSS_PATH, css_rules
-    assert not [sel for sel, _ in css_rules(CSS_PATH.read_bytes().decode("utf-8")) if ".sw.st-" in sel]
+    assert not [m for members, _ in worksite_rules() for m in members if ".sw.st-" in m]
 
 
 def test_legend_xsite_entry():
@@ -2195,22 +2200,14 @@ BAR_STATES = ("st-wip", "st-stuck", "st-blocked", "st-parked")
 
 def test_state_bar_rules_distinct():
     """Each state's bar has a rule of its own, pairwise different without colour (#106)."""
-    from test_requirement_path import CSS_PATH, css_rules, props
-    rules = css_rules(CSS_PATH.read_bytes().decode("utf-8"))
-    looks = {}
+    dashes = {}
     for state in BAR_STATES:
-        found = [props(body) for sel, body in rules if f".seg.{state}" in [m.strip() for m in sel.split(",")]]
-        assert len(found) == 1, state
-        (sel,) = [sel for sel, _ in rules if f".seg.{state}" in [m.strip() for m in sel.split(",")]]
-        assert [m.strip() for m in sel.split(",")] == [f".seg.{state}"], sel
-        looks[state] = {k: v for k, v in found[0].items() if k not in {"stroke", "fill", "color"}}
-    assert len(looks) == 4
-    pairs = [(a, b) for i, a in enumerate(BAR_STATES) for b in BAR_STATES[i + 1:]]
-    assert len(pairs) == 6 and all(looks[a] != looks[b] for a, b in pairs)
-    dashes = {state: looks[state]["stroke-dasharray"] for state in BAR_STATES}
+        found = rules_with(f".seg.{state}")
+        assert [members for members, _ in found] == [(f".seg.{state}",)], (state, found)
+        dashes[state] = found[0][1]["stroke-dasharray"]
     assert len(set(dashes.values())) == 4
-    req = {props(body)["stroke-dasharray"] for sel, body in rules
-           if re.fullmatch(r"\.seg\.req-[\w-]+", sel.strip()) and "stroke-dasharray" in props(body)}
+    req = {p["stroke-dasharray"] for members, p in worksite_rules()
+           if len(members) == 1 and re.fullmatch(r"\.seg\.req-[\w-]+", members[0]) and "stroke-dasharray" in p}
     assert req >= {"4 2", "1 3"}
     for state in BAR_STATES[1:]:
         assert dashes[state] not in req, state

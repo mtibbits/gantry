@@ -10,15 +10,15 @@ and a flagged twin in `Cross-site`.
 """
 
 import dataclasses
+import functools
 
-from gantry.model import Estimate, Models, Row, SiteData
+from gantry.model import STATE_GLYPHS, Estimate, Models, Row, SiteData
 from gantry.portfolio_json import tag
 from gantry.views.worksite import render_page
 from test_worksite_page import _leaf
 
 LOCAL, CROSS = "Issue-90", "Issue-91"
-# The glyph for each state a matrix leaf holds (gantry.model.STATE_GLYPHS).
-GLYPHS = {"pending": " ", "in_progress": "~", "stuck": "!", "blocked_external": "?", "parked": "P"}
+GLYPHS = {state: glyph for glyph, state in STATE_GLYPHS.items()}
 STATES = ("in_progress", "stuck", "blocked_external", "parked")
 
 
@@ -26,6 +26,7 @@ def _hours(h):
     return Estimate(h, h, "est", "time", None)
 
 
+@functools.cache
 def state_matrix_site() -> SiteData:
     leaves, links = [], []
     n = 0
@@ -68,5 +69,6 @@ def state_matrix_site() -> SiteData:
     return SiteData(tuple(leaves), rows, tuple(links), (), (), schema_models=True)
 
 
+@functools.cache
 def state_matrix_page() -> str:
     return render_page("alpha", state_matrix_site(), default_unit_hours=24)

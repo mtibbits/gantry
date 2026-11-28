@@ -51,7 +51,7 @@ from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMAT
 from test_samples import ROOT
 from helpers_state_matrix import state_matrix_page, state_matrix_site
 from test_requirement_path import css_rules, props
-from test_worksite_page import ancestors, by_key, find, model_with, text_of, tree, with_leaf
+from test_worksite_page import ancestors, by_key, find, model_with, rules_with, text_of, tree, with_leaf
 
 
 def test_report_kinds_registered():
@@ -527,12 +527,6 @@ def test_no_chain_text_absent_when_foreign_only(tmp_path):
         assert text.split(".")[1].strip() not in page
 
 
-def css_rule(css, selector):
-    m = re.search(re.escape(selector) + r" \{([^}]*)\}", css)
-    assert m, selector
-    return {d.split(":")[0].strip() for d in m.group(1).split(";") if d.strip()}
-
-
 XSITE_SELECTOR = re.compile(r"\.xsite(?![\w-])")
 
 
@@ -970,11 +964,9 @@ def test_fedges_keep_clear_of_other_leaves(tmp_path):
 
 
 def test_xsite_focus_ring_wins():
-    css = (ROOT / "gantry" / "templates" / "worksite.html").read_text(encoding="utf-8")
-    # The ring is as specific as the one xsite rule and after it; no xsite
-    # selector is more specific.
-    assert {"stroke", "stroke-width"} <= css_rule(css, ".node:focus-visible .outline")
-    assert not re.search(r"\.node\.xsite[.:]", css)
+    # No rule selects .xsite (test_xsite_css_keeps_state_cues), so nothing outranks the ring.
+    ((_, ring),) = rules_with(".node:focus-visible .outline")
+    assert {"stroke", "stroke-width"} <= set(ring)
 
 
 def test_rerender_keeps_rows(tmp_path, monkeypatch):
@@ -1022,7 +1014,6 @@ def test_state_matrix_covers_every_combination():
     full = [leaf for leaf in leaves.values() if leaf["wave_full"]]
     cells = {(matrix_cue(leaf), leaf["other_site"] is not None) for leaf in full} - {(None, False), (None, True)}
     assert cells == {(cue, xsite) for cue in CUES6 for xsite in (False, True)}
-    assert len(cells) == 12
     compact = {k: leaf for k, leaf in leaves.items() if not leaf["wave_full"]}
     flagged = {leaf["hours"] for leaf in compact.values() if leaf["other_site"] is not None}
     assert {0.25, 1.0} <= flagged and max(flagged) >= 16
@@ -1041,10 +1032,7 @@ def test_state_matrix_covers_every_combination():
 
 def rule_holding(member):
     """(selector members, props) of the one worksite rule whose list holds `member`."""
-    from test_requirement_path import CSS_PATH, css_rules, props
-    found = [([m.strip() for m in sel.split(",")], props(body))
-             for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8"))
-             if member in [m.strip() for m in sel.split(",")]]
+    found = rules_with(member)
     assert len(found) == 1, (member, found)
     return found[0]
 

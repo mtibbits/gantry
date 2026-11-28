@@ -26,6 +26,7 @@ from gantry.render import (MODEL_CLASSES, MODEL_FALLBACK, SLACK_CLASSES, STATE_C
                            WEEK_CLASSES)
 from gantry.views import leafbox, week
 from gantry.views.week import render_week
+from gantry.views.worksite import FLAG
 from helpers_config import copy_samples, demo_build, sample_build, written_bytes
 from page_safety import HOSTILE, RULES, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
@@ -566,7 +567,7 @@ def test_box_literal_rules_for_unboxed_leaves(tmp_path):
         leaf = leaves[(site, key)]
         assert len(key) <= 16 and len(leaf.title) <= 25
         tiers = [leaf.models.thinking or None, leaf.models.checking or None] if leaf.models else None
-        band = [(f"{label} {tier or 'none'}", ["m-none" if tier is None else MODEL_CLASSES.get(tier, MODEL_FALLBACK)])
+        band = [(f"{label} {tier or leafbox.NO_MODEL}", [render.model_class(tier)])
                 for label, tier in zip(("think", "check"), tiers)] if tiers and any(tiers) else []
         got = week_box(t, first_box(t, lines, site))
         del got["cues"]
@@ -647,7 +648,7 @@ def test_legend_texts(tmp_path):
     (legend,) = with_attr(t, "id", "legend")
     assert texts(t, "li", within=legend) == [
         "critical: slack 0 on its own site's network", "near-critical: slack 1\u20133 on its own site's network",
-        week.LEGEND_XSITE,
+        FLAG,
         "P0: in the P0 tier, because its own priority or that of a leaf it blocks, directly or not, is P0",
         "Workflow phase row, left to right: plan, implement, check, merge, wrap up, from each issue's checklist.md",
         # Each swatch's own mark (in its aria-hidden svg) leads its item's text.
@@ -742,6 +743,11 @@ def week_rules():
     return tuple(css_rules(template_css("week.html")))
 
 
+def week_decls(member):
+    """{property: value} week.html's rules outside @media give `member` by name, the later winning."""
+    return {p: v for sel, decls in week_rules() if sel == member for p, v in decls}
+
+
 def week_look(classes):
     return cascade(week_rules(), r"\.leaf(?P<classes>(?:\.[\w-]+)*)", classes, week_expand)
 
@@ -834,17 +840,15 @@ def test_worksite_css_agrees_with_week_table():
                 assert got == expected_look(slack, state, xsite), classes
     # The flag is a mark of its own on both pages (#106).
     assert len([s for s, _ in rules if s == ".xmark"]) == 1
-    css = re.sub(r"/\*.*?\*/", "", template_css("week.html"), flags=re.S)
-    marks = [(sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-             if [m.strip() for m in sel.split(",")] == [".leaf.xsite::after", ".sw.xsite-k::after"]]
-    assert len(marks) == 1 and re.search(r"border-color\s*:[^;]*var\(--xsite\)", marks[0][1])
+    mark, edge = (week_decls(".leaf.xsite::after"), week_decls(".leaf.xsite::before"))
+    # The legend swatch is drawn by the same rules.
+    assert (mark, edge) == (week_decls(".sw.xsite-k::after"), week_decls(".sw.xsite-k::before"))
+    assert "var(--xsite)" in mark["border-color"]
     # A sheet-coloured edge under the mark, larger than it, so the mark reads on a crit (red) fill
     # by its edge, not by hue alone, as the worksite .xmark's --sheet stroke does.
-    edges = [(sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
-             if [m.strip() for m in sel.split(",")] == [".leaf.xsite::before", ".sw.xsite-k::before"]]
-    assert len(edges) == 1 and re.search(r"border-color\s*:[^;]*var\(--sheet\)", edges[0][1])
-    size = {name: int(re.search(r"border-width\s*:\s*0 (\d+)px", body)[1]) for name, body in
-            (("mark", marks[0][1]), ("edge", edges[0][1]))}
+    assert "var(--sheet)" in edge["border-color"]
+    size = {name: int(re.fullmatch(r"0 (\d+)px \d+px 0", d["border-width"])[1]) for name, d in
+            (("mark", mark), ("edge", edge))}
     assert size["edge"] > size["mark"]
 
 
