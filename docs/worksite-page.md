@@ -683,8 +683,9 @@ fixed set (`st-stuck`, `st-blocked`, `st-parked`; `~` is `st-wip`), and its
 details name the state. The box outline and the schedule bar tell the states
 apart by line as well as colour: `in progress` is solid, `stuck` dashed,
 `blocked` dotted and `parked` dash-dot, and no stuck, blocked or parked bar
-uses the dash of a selection mark. The legend's state swatches are small box outlines drawn by
-the outline rules themselves, so a swatch always matches its box:
+uses the dash of a selection mark. The legend's state swatches are small box
+outlines drawn by the outline rules themselves, so a swatch always matches
+its box:
 
 | State | Glyph | Shown as |
 |---|---|---|
@@ -769,10 +770,9 @@ progress (`~`), or the schedule starts it within 10 working days
 circle whose area is its hours. "Every leaf as a box" shows them all as
 boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
 circle with no thinking tier is empty and slashed (legend `no thinking tier
-recorded`),
-and a circle for a leaf that waits on another site carries the same corner
-mark as its box, at its upper right. The legend's size-key circles are plain,
-so they show size only.
+recorded`), and a circle for a leaf that waits on another site carries the
+same corner mark as its box, at its upper right. The legend's size-key
+circles are plain, so they show size only.
 
 ### The model band and table
 
@@ -788,7 +788,8 @@ by a class from a fixed set (`m-haiku`, `m-sonnet`, `m-opus`, `m-fable`, and
 devagent does not know, which is shown as text). A class the leaf does not
 record reads `none` on an empty half with a dashed edge (`m-none`; legend
 `none: no tier recorded`), never `m-other`'s tint: a leaf with only
-`thinking:` shows `check none` on the `m-none` cue. Each lane's label carries a table of how many of its open
+`thinking:` shows `check none` on the `m-none` cue. Each lane's label
+carries a table of how many of its open
 leaves use each of haiku, sonnet, opus and fable, linked or not, from any
 source; `inherit` and other values get no row, and a lane with none of the
 four draws no table. When no leaf records a tier, there is no band and no
@@ -1534,7 +1535,8 @@ tests use that document's checkers and harness. This page applies them so:
   whole, may hold the not-read records line with its path-free reason.
 - **Fixed classes.** A class name is never built from a record value: the
   model-tier and state classes come from fixed sets with a fallback
-  (`m-other`, `st-other`) and, for a tier not recorded, `m-none`; slack gives `crit`, `near` or `free`. The
+  (`m-other`, `st-other`) and, for a tier not recorded, `m-none`; slack
+  gives `crit`, `near` or `free`. The
   page's script takes a class from the data only when its own fixed set
   holds it, and a test holds that set equal to `CLASS_TOKENS`. The phase
   row's classes (`ph-row`, `ph-cell`, `ph-{look}` and the rest) come from

@@ -1472,7 +1472,8 @@ the same build; an unlinked leaf, or a leaf whose site has no page model,
 has none. The fill is by slack and the outline by state; a leaf that waits on
 another site keeps both and adds a corner mark at the box's top-right corner.
 The legend names that mark `waits on another site`. A parked box's border is
-double, the one border style no other state uses. The colours are the worksite page's,
+double, the one border style no other state uses. The colours are the
+worksite page's,
 from the one sheet both pages insert (`gantry/templates/leaf_colours.css`).
 
 **Unplanned leaves.** Under `Unplanned leaves`, each built site lists its

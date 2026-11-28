@@ -537,8 +537,10 @@ def selector_members(css):
 
 
 def test_xsite_css_keeps_state_cues():
-    from test_week_page import cascade, css_rules as split_rules, template_css
-    css = template_css("worksite.html")
+    from test_week_page import cascade, css_rules as split_rules
+    # The rendered page's sheets, the inserted leaf_colours.css and phase CSS included.
+    css = "".join(re.findall(r"<style>(.*?)</style>", state_matrix_page(), flags=re.S))
+    assert "{{" not in css
     # No rule selects .xsite: the flag is its own mark (#106), not an override.
     assert [m for m in selector_members(css) if XSITE_SELECTOR.search(m)] == []
     rules = split_rules(css)
