@@ -2165,7 +2165,7 @@ def test_legend_no_tier_entries():
     assert spans["another tier"] == [["sw", "m-other"]]
     assert spans["none: no tier recorded"] == [["sw", "m-none"]]
     (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
-    (none,) = [i for i in find(t, "span", within=circles) if text_of(t, i) == "no tier recorded"]
+    (none,) = [i for i in find(t, "span", within=circles) if text_of(t, i) == "no thinking tier recorded"]
     assert len(find(t, "circle", ["dot", "m-none"], within=none)) == 1
     assert len(find(t, "line", ["dot-none"], within=none)) == 1
     (size,) = find(t, "svg", ["sz"], within=circles)

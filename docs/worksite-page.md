@@ -682,8 +682,8 @@ that wait on it. Its box and its schedule bar carry its state's class from a
 fixed set (`st-stuck`, `st-blocked`, `st-parked`; `~` is `st-wip`), and its
 details name the state. The box outline and the schedule bar tell the states
 apart by line as well as colour: `in progress` is solid, `stuck` dashed,
-`blocked` dotted and `parked` dash-dot, and no state's bar uses the dash of a
-selection mark. The legend's state swatches are small box outlines drawn by
+`blocked` dotted and `parked` dash-dot, and no stuck, blocked or parked bar
+uses the dash of a selection mark. The legend's state swatches are small box outlines drawn by
 the outline rules themselves, so a swatch always matches its box:
 
 | State | Glyph | Shown as |
@@ -768,7 +768,8 @@ progress (`~`), or the schedule starts it within 10 working days
 (60 agent-hours at 6 a day) at the default 4 lanes. Every other leaf is a
 circle whose area is its hours. "Every leaf as a box" shows them all as
 boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
-circle with no thinking tier is empty and slashed (legend `no tier recorded`),
+circle with no thinking tier is empty and slashed (legend `no thinking tier
+recorded`),
 and a circle for a leaf that waits on another site carries the same corner
 mark as its box, at its upper right. The legend's size-key circles are plain,
 so they show size only.
