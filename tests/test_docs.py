@@ -830,8 +830,8 @@ OFF_SITE_NEEDED = (
     "it counts when the page asks whether the document holds any actuals at all",
     "no object anywhere in it has actuals here",
     "The check is over the whole document, not over the built sites' issues",
-    "each share reads its zero-total reason",
-    "and not `no data: no actuals in the portfolio JSON`",
+    "a site none of whose issues has an object reads `no data: no actuals for this site`",
+    "No site reads `no data: no actuals in the portfolio JSON`",
 )
 OFF_SITE_FALSE = (
     "is in no figure",  # it is in the coverage figure, and can change the page's reason
@@ -852,9 +852,10 @@ def off_site_object_problems(doc):
 
 def test_strategic_doc_scopes_objects_off_the_built_sites():
     """An object on no built site's leaf is in no sum, share, list or count, but it is read: its
-    hosts are on the coverage line, and one such object with actuals moves the page from
-    `no actuals in the portfolio JSON` to the zero-total reasons. The doc says so, and never that
-    such an object is in no figure (#25, review of the docs)."""
+    hosts are on the coverage line, and one such object with actuals makes the page one with
+    actuals: no site reads `no actuals in the portfolio JSON`, and a built site with no object of
+    its own reads its state's reason. The doc says so, and never that such an object is in no
+    figure (#25, review of the docs)."""
     assert off_site_object_problems(markdown_text(STRATEGIC_DOC)) == []
 
 

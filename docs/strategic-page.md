@@ -584,7 +584,9 @@ sums to 0, no operator-time share is shown:
 `no data: no operator time recorded in the last {weeks} weeks`. When their
 tokens sum to 0, no token share is shown:
 `no data: no tokens recorded in the last {weeks} weeks`. Each reason stands
-for that one share on every built site, and the other share is still shown.
+for that one share on every built site whose state gives it no reason of
+its own ([A site's effort state](#a-sites-effort-state)), and the other
+share is still shown.
 
 ### A site's effort state
 
@@ -617,8 +619,14 @@ each share, never a 0.
    worked in the window has actuals here, and its shares carry no mark of
    their own.
 
-A share with no value shows one reason, the first that applies: the page's
-(no actuals to show, or a total of 0), then the site's state.
+A share with no value shows one reason, the first that applies: the page's,
+when it has no actuals to show
+([When there are no actuals](#when-there-are-no-actuals)); then the site's
+state, in the first three; then that share's total of 0. The site's state
+comes before the total because a site in one of the first three states adds
+to no sum. So a total can be 0 only because nothing could be summed, and
+such a site says what was not seen here, never that no time or no tokens
+were recorded.
 
 **Effort share is complete** when operator-time shares are shown and every
 built site is complete or has no recorded work, so no site is in one of the
@@ -733,9 +741,13 @@ One object with actuals here, anywhere in the document, is enough for the
 page to have actuals. So when the only such objects are on a site that is
 not built, or on ids no leaf holds, the page is not the one above. Its top
 line is the coverage line, naming their hosts. No built site has time or
-tokens to sum, so each share reads its zero-total reason,
-`no data: no operator time recorded in the last {weeks} weeks` or
-`no data: no tokens recorded in the last {weeks} weeks`, and not
+tokens to sum. A site in one of the first three states reads its state's
+reason, as on any page with actuals
+([A site's effort state](#a-sites-effort-state)): a site none of whose
+issues has an object reads `no data: no actuals for this site`. A site with
+no recorded work is summed, at 0, so each of its shares reads its zero-total
+reason, `no data: no operator time recorded in the last {weeks} weeks` or
+`no data: no tokens recorded in the last {weeks} weeks`. No site reads
 `no data: no actuals in the portfolio JSON`.
 
 ### The effort gap and the gap basis

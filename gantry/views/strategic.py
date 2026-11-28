@@ -96,7 +96,7 @@ MARK_NO_WORK = ", no recorded work in the last {weeks} weeks"  # on a share only
 MARK_INCOMPLETE = ", incomplete"
 ISSUES = "{n} issues"
 ISSUE_ONE = "1 issue"
-# Why a built site has no share though the page shows shares, by its effort state.
+# Why a built site has no share on a page that has actuals, by its effort state.
 NO_SITE_ACTUALS = "no data: no actuals for this site"
 NO_SITE_EVENTS = "no data: event history not read for this site"
 NO_SITE_SESSIONS = "no data: worked in the last {weeks} weeks with no sessions recorded for those issues here"
@@ -416,14 +416,19 @@ def marks(model, site, *, share=True) -> str:
 def share_text(model, site, form, share, reason) -> str:
     """A built site's operator-time or token share as its figure reads. `form` is EFFORT or TOKEN,
     `share` the site's and `reason` the summary's for showing no share of that kind. A share with
-    no value shows its reason, the first that applies: the page's (no actuals to show, or a total
-    of 0), then the site's own state. Never a 0 in its place."""
-    weeks = model.effort.window_weeks
+    no value shows its reason, the first that applies: the page's (no actuals to show), then the
+    site's own state, then `reason` (the built sites' total is 0). Never a 0 in its place.
+
+    The site's state comes before the total: a site whose time is not seen here adds to no sum, so
+    when every built site is such a site the total is 0 only because nothing could be summed."""
+    summary = model.effort
+    if summary.no_data is not None:
+        return summary.no_data
+    if site.state in STATE_REASONS:
+        return STATE_REASONS[site.state].format(weeks=summary.window_weeks)
     if reason is not None:
         return reason
-    if site.state in STATE_REASONS:
-        return STATE_REASONS[site.state].format(weeks=weeks)
-    return form.format(weeks=weeks, pct=pct(share)) + marks(model, site)
+    return form.format(weeks=summary.window_weeks, pct=pct(share)) + marks(model, site)
 
 
 def effort_text(model, panel) -> str:

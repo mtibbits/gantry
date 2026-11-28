@@ -1206,6 +1206,64 @@ def test_zero_time_page(tmp_path):
         f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)")
 
 
+def test_unseen_sites_under_a_zero_total(tmp_path):
+    sessions = "no data: worked in the last 4 weeks with no sessions recorded for those issues here"
+    not_shown = f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)"
+    # Both built sites were worked in the window with no session here, and the one seen slot was last
+    # worked the day before it. Each total is 0 only because nothing could be summed, so each site says
+    # what was not seen (AC2), never that no time was recorded.
+    sites = {"alpha": TWO, "beta": ONE}
+    slots = {("alpha", "Issue-1"): unseen_slot(),
+             ("alpha", "Issue-2"): seen_slot(3600, 500, events=(event(DAY_BEFORE),)),
+             ("beta", "Issue-1"): unseen_slot()}
+    text, _ = written(tmp_path / "unseen", sites, slots, shares="alpha = 60, beta = 40")
+    t = tree(text)
+    assert shown_in(t, "alpha") == {"effort": [sessions], "token": [sessions],
+                                    "issue-actuals": ["Issue-1: no actuals here"], **NOTHING_FINISHED_SHOWN}
+    assert shown_in(t, "beta") == {"effort": [sessions], "token": [sessions],
+                                   "issue-actuals": ["Issue-1: no actuals here"], **NOTHING_FINISHED_SHOWN}
+    assert "no data: no operator time recorded in the last 4 weeks" not in texts(t, "effort")
+    assert "no data: no tokens recorded in the last 4 weeks" not in texts(t, "token")
+    # The page has actuals, and no share is shown: none to mark, and no shares-incomplete line.
+    assert texts(t, "coverage") == [COVERAGE.format(hosts="h1")] and text_of(t, by_id(t, "plans-only")) == ""
+    assert texts(t, "shares-incomplete") == [] and texts(t, "effort-gap") == []
+    # The gap basis keeps the page's reason: no operator-time share is shown, whatever each site reads.
+    for site in ("alpha", "beta"):
+        assert priorities(t, site) == ("7 points, backlog basis", not_shown), site
+    assert effort_line(tmp_path / "unseen" / "out" / "strategic.html") == (
+        "actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 0, partial 0, "
+        "no sessions in the window 2, no actuals 0, no recorded work 0, event history not read 0")
+
+    # One site in each state a total of 0 can hold. The first three read their own reason; the site
+    # with no recorded work is summed, at 0, so each of its shares reads that share's total of 0.
+    sites = {"alpha": TWO, "beta": ONE, "gamma": ONE, "delta": ONE}
+    slots = {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): unseen_slot(),
+             ("gamma", "Issue-1"): seen_slot(7200, 900, events=None),
+             ("delta", "Issue-1"): seen_slot(3600, 500, events=(event(DAY_BEFORE),))}
+    text, _ = written(tmp_path / "each", sites, slots)
+    t = tree(text)
+    assert texts(t, "effort") == [sessions, "no data: no actuals for this site",
+                                  "no data: event history not read for this site",
+                                  "no data: no operator time recorded in the last 4 weeks"]
+    assert texts(t, "token") == [sessions, "no data: no actuals for this site",
+                                 "no data: event history not read for this site",
+                                 "no data: no tokens recorded in the last 4 weeks"]
+    assert effort_line(tmp_path / "each" / "out" / "strategic.html") == (
+        "actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 0, partial 0, "
+        "no sessions in the window 1, no actuals 1, no recorded work 1, event history not read 1")
+
+    # The only seen object is on an id no leaf holds. The page has actuals, its top line naming that
+    # object's host, and the built site, which has no object of its own, says so.
+    text, _ = written(tmp_path / "stray", {"alpha": TWO}, {("alpha", "Issue-77"): seen_slot(3600, 1000, host="h10")})
+    t = tree(text)
+    assert shown_in(t, "alpha") == {"effort": ["no data: no actuals for this site"],
+                                    "token": ["no data: no actuals for this site"], **NOTHING_FINISHED_SHOWN}
+    assert texts(t, "coverage") == [COVERAGE.format(hosts="h10")] and text_of(t, by_id(t, "plans-only")) == ""
+    assert effort_line(tmp_path / "stray" / "out" / "strategic.html") == (
+        "actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 0, partial 0, "
+        "no sessions in the window 0, no actuals 1, no recorded work 0, event history not read 0")
+
+
 NO_SEEN_SLOT = {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): hp.EMPTY_SLOT,
                 ("beta", "Issue-1"): hp.slot(sessions=session("h7"), time=None, tokens=900, events=WORK)}
 
