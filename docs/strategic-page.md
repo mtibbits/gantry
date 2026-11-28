@@ -516,7 +516,10 @@ session devagent did not attribute to the issue.
 A site's issues are the `issue:` ids of its leaves, each id once, at its
 first leaf in line order. An id held by a row, a line with children, is
 not a leaf's. An object for any other id, or for a leaf of a site that is
-not built, is in no figure.
+not built, is in no sum, share, list or count. It is still read: its
+sessions' hosts are named on the coverage line, and it counts when the page
+asks whether the document holds any actuals at all
+([When there are no actuals](#when-there-are-no-actuals)).
 
 ### The coverage line
 
@@ -710,11 +713,14 @@ the whole page, the first that applies:
    A message in none of those forms, and entries whose causes differ, read
    `unreadable`. The message itself is never shown, on this page or any
    other: it starts with the file's path on the machine devagent ran on.
-2. The document was written without actuals, or no issue in it has actuals
-   here: `no data: no actuals in the portfolio JSON`.
+2. The document was written without actuals, or no object anywhere in it
+   has actuals here: `no data: no actuals in the portfolio JSON`. The check
+   is over the whole document, not over the built sites' issues: an object
+   on a site that is not built, or on an id no leaf holds, counts like any
+   other.
 
 devagent's report wins when both apply: a document whose report says stale
-and in which no issue has a session reads `no data: actuals stale`.
+and in which no object has a session reads `no data: actuals stale`.
 
 On such a page the top line stays `plans and estimates only`, and the
 reason is shown once under it, as the `coverage` figure. Each built site's
@@ -722,6 +728,15 @@ panel reads the reason in place of its operator-time share, its token share
 and its attention per finished issue, and shows no effort gap, no list of
 issues and no count. No share is shown on such a page, not even a partial
 one.
+
+One object with actuals here, anywhere in the document, is enough for the
+page to have actuals. So when the only such objects are on a site that is
+not built, or on ids no leaf holds, the page is not the one above. Its top
+line is the coverage line, naming their hosts. No built site has time or
+tokens to sum, so each share reads its zero-total reason,
+`no data: no operator time recorded in the last {weeks} weeks` or
+`no data: no tokens recorded in the last {weeks} weeks`, and not
+`no data: no actuals in the portfolio JSON`.
 
 ### The effort gap and the gap basis
 

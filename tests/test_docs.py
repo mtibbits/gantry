@@ -821,6 +821,55 @@ def test_strategic_doc_covers_the_actuals_points():
         assert anchors.count(anchor) == 1, anchor
 
 
+# What the effort section must say of an actuals object that is on no built site's leaf, and what it
+# must not: the code reads such an object for the coverage hosts and for whether the document holds
+# any actuals (gantry.actuals: effort_summary's hosts, no_data_reason), and for nothing else.
+OFF_SITE_NEEDED = (
+    "is in no sum, share, list or count",
+    "its sessions' hosts are named on the coverage line",
+    "it counts when the page asks whether the document holds any actuals at all",
+    "no object anywhere in it has actuals here",
+    "The check is over the whole document, not over the built sites' issues",
+    "each share reads its zero-total reason",
+    "and not `no data: no actuals in the portfolio JSON`",
+)
+OFF_SITE_FALSE = (
+    "is in no figure",  # it is in the coverage figure, and can change the page's reason
+    "or no issue in it has actuals here",  # the check is over every object, not a built site's issues
+)
+
+
+def off_site_object_problems(doc):
+    """What the page doc's effort section gets wrong about an object off the built sites' leaves:
+    one line per needed statement it lacks and per false one it holds."""
+    part = section(doc, EFFORT_HEADING)
+    if part is None:
+        return [f"no '{EFFORT_HEADING}' section"]
+    text = " ".join(part.split())
+    return ([f"missing: {phrase}" for phrase in OFF_SITE_NEEDED if phrase not in text]
+            + [f"false: {phrase}" for phrase in OFF_SITE_FALSE if phrase in text])
+
+
+def test_strategic_doc_scopes_objects_off_the_built_sites():
+    """An object on no built site's leaf is in no sum, share, list or count, but it is read: its
+    hosts are on the coverage line, and one such object with actuals moves the page from
+    `no actuals in the portfolio JSON` to the zero-total reasons. The doc says so, and never that
+    such an object is in no figure (#25, review of the docs)."""
+    assert off_site_object_problems(markdown_text(STRATEGIC_DOC)) == []
+
+
+def test_planted_false_scope_of_an_off_site_object_fails():
+    # The two sentences as they first stood, with nothing of what is needed.
+    planted = (f"{EFFORT_HEADING}\n\nAn object for any other id, or for a leaf of a site that is\n"
+               "not built, is in no figure.\n\n2. The document was written without actuals, or no issue in it has\n"
+               "   actuals here: `no data: no actuals in the portfolio JSON`.\n\n## Next\n\nis in no sum, share, "
+               "list or count\n")
+    assert off_site_object_problems(planted) == ([f"missing: {phrase}" for phrase in OFF_SITE_NEEDED]
+                                                 + [f"false: {phrase}" for phrase in OFF_SITE_FALSE])
+    # A statement after the section does not count, and a doc without the section says so.
+    assert off_site_object_problems("# S\n") == [f"no '{EFFORT_HEADING}' section"]
+
+
 def test_no_stale_25_claim_left():
     """#25 shows actual effort on the strategic page: nothing still says it will join later, that no
     page uses the reader's actuals part, or that the committed fixtures hold no filled slot (#25's sweep)."""
