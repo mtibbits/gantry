@@ -1460,18 +1460,19 @@ pages share (`gantry/views/leafbox.py`):
   naming the plan's last day.
 - **The model band**, when the leaf records a model tier, reads
   `think` and its thinking model and `check` and its checking model, each
-  cut to 9 characters and `none` when that half is not recorded, shaded as
-  on the worksite page. A leaf with no model tiers has no band.
+  cut to 9 characters and `none` when that half is not recorded. A recorded
+  tier is shaded as on the worksite page; an unrecorded one is an empty half
+  with a dashed edge. A leaf with no model tiers has no band.
 
 The box carries the worksite box's classes: its slack class (`crit` at
 slack 0, `near` at 1 to 3, `free` above), its state class, `unest` when it
 is unestimated, and `xsite` when it waits on another site. The slack is the
 leaf's slack on its own site's network, read from that site's page model in
 the same build; an unlinked leaf, or a leaf whose site has no page model,
-has none. The fill is by slack, the outline by state, and a leaf that waits
-on another site then takes the `xsite` outline colour and width over its
-state's, keeping a held state's dash. A parked box's border is double, the one
-border style no other state uses. The colours are the worksite page's,
+has none. The fill is by slack and the outline by state; a leaf that waits on
+another site keeps both and adds a corner mark at the box's top-right corner.
+The legend names that mark `waits on another site`. A parked box's border is
+double, the one border style no other state uses. The colours are the worksite page's,
 from the one sheet both pages insert (`gantry/templates/leaf_colours.css`).
 
 **Unplanned leaves.** Under `Unplanned leaves`, each built site lists its

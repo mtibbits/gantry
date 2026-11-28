@@ -49,7 +49,7 @@ STRUCTURAL = frozenset({"wrap", "label", "stamp", "not-working", "rule", "mappin
                         "day", "later", "today", "hours", "reserved", "none", "block", "lanes", "left", "leaf", "title",
                         "unest", "state", "tier", "need", "basis", "cont", "site-unplanned", "beyond-list", "reason",
                         "held", "p0-leaf", "gone", "top", "key", "meta", "prio", "ttl", "tl", "facts", "bands", "band",
-                        "lane-site", "sw", "xsite",
+                        "lane-site", "sw", "xsite", "xsite-k",
                         # The workflow phase row (#173).
                         "phases", "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current",
                         "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown"})
@@ -647,13 +647,14 @@ def test_legend_texts(tmp_path):
     (legend,) = with_attr(t, "id", "legend")
     assert texts(t, "li", within=legend) == [
         "critical: slack 0 on its own site's network", "near-critical: slack 1\u20133 on its own site's network",
+        week.LEGEND_XSITE,
         "P0: in the P0 tier, because its own priority or that of a leaf it blocks, directly or not, is P0",
         "Workflow phase row, left to right: plan, implement, check, merge, wrap up, from each issue's checklist.md",
         # Each swatch's own mark (in its aria-hidden svg) leads its item's text.
         "done", "current", "!stuck", "Pparked", "?blocked outside", "ahead", "not in this workflow", "unknown",
         "The row shows this build machine's copy of each checklist, which may lag an issue running on another "
         "machine."]
-    assert [t.elements[i]["classes"] for i in find(t, "i", within=legend)] == [["sw", "crit"], ["sw", "near"]]
+    assert [t.elements[i]["classes"] for i in find(t, "i", within=legend)] == [["sw", "crit"], ["sw", "near"], ["sw", "xsite-k"]]
     assert len(find(t, "g", ["ph-row"], within=legend)) == 8
     # Between the lines and the day buttons.
     assert one(t, "id", "lines") < legend < one(t, "id", "days")
@@ -664,8 +665,8 @@ def test_legend_texts(tmp_path):
 TEMPLATES = Path(__file__).resolve().parents[1] / "gantry" / "templates"
 STATE_OF = {cls: state for state, cls in STATE_CLASSES.items()} | {STATE_FALLBACK: "unheard_of"}
 # What a box's fill and outline must come to, by hand from the worksite's
-# precedence: fill by slack, outline by state, then xsite's colour and width
-# over the state's, keeping a held state's dash.
+# precedence: fill by slack, outline by state. xsite changes neither: it is a
+# corner mark of its own (#106).
 SLACK_LOOK = {"crit": ("var(--crit)", "var(--crit)"), "near": ("var(--near)", "var(--crit)"),
               "free": ("var(--sheet)", "var(--rule)"), None: ("var(--sheet)", "var(--rule)")}
 STATE_LOOK = {"st-wip": ("2px", "solid", "var(--ink)"), "st-stuck": ("2.5px", "dashed", "var(--held)"),
@@ -677,8 +678,6 @@ def expected_look(slack, state, xsite):
     width, style = "1px", "solid"
     if state in STATE_LOOK:
         width, style, colour = STATE_LOOK[state]
-    if xsite:
-        colour, width = "var(--xsite)", "2.5px"
     return {"background": background, "border-color": colour, "border-style": style, "border-width": width}
 
 
@@ -833,6 +832,12 @@ def test_worksite_css_agrees_with_week_table():
                 got |= {"border-style": "solid"} | cascade(rules, r"\.node(?P<classes>(?:\.[\w-]+)*) \.outline",
                                                             classes, outline)
                 assert got == expected_look(slack, state, xsite), classes
+    # The flag is a mark of its own on both pages (#106).
+    assert len([s for s, _ in rules if s == ".xmark"]) == 1
+    css = re.sub(r"/\*.*?\*/", "", template_css("week.html"), flags=re.S)
+    marks = [(sel, body) for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+             if [m.strip() for m in sel.split(",")] == [".leaf.xsite::after", ".sw.xsite-k::after"]]
+    assert len(marks) == 1 and re.search(r"border-color\s*:[^;]*var\(--xsite\)", marks[0][1])
 
 
 # --- AC 2: the as-of date is not a working day ---------------------------------------------
@@ -1953,8 +1958,8 @@ def week_texts():
 
 
 # The box's precedence, as docs/week-plan.md must state it (#170).
-PRECEDENCE_DOC = ("The fill is by slack, the outline by state, and a leaf that waits on another site then takes "
-                  "the `xsite` outline colour and width over its state's, keeping a held state's dash.")
+PRECEDENCE_DOC = ("The fill is by slack and the outline by state; a leaf that waits on another site keeps both "
+                  "and adds a corner mark at the box's top-right corner.")
 
 
 def test_week_doc_states_precedence():
