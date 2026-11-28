@@ -405,6 +405,26 @@ Neglected work: `last state change {date}`, `no state change in {n} weeks`,
 ``uncommitted changes to `WBS.md` not counted``; source
 `WBS.md history in the planning repository`.
 
+## When there are no actuals
+
+Actual effort (#25) is read from the actuals in devagent's portfolio JSON
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)).
+When that document holds none a page can use, one reason stands for the
+whole page, the first that applies:
+
+1. devagent reported its actuals file unavailable:
+   `no data: actuals {cause}`. The cause is read from the fixed words of
+   devagent's message, in this order: `invalid` (the file is not an actuals
+   document devagent can use), `unreadable` (devagent could not read it),
+   `missing` (it does not exist) or `stale` (it is more than devagent's
+   limit of days older than the portfolio JSON). A message in none of those
+   forms, and entries whose causes differ, read `unreadable`. The message
+   itself is never shown: it starts with the file's path on the machine
+   devagent ran on.
+2. The document was written without actuals, or no issue in it has a
+   session together with its time and its tokens:
+   `no data: no actuals in the portfolio JSON`.
+
 ## The report panel
 
 A panel headed `missing or unreadable` lists every portfolio entry the

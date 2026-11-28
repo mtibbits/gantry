@@ -1,13 +1,19 @@
 """Effort and attention from devagent's actuals (#25): gantry/actuals.py's values from constructed
-inputs. So far: an event's date, the effort window and an issue's last work and finish dates."""
+inputs. So far: an event's date, the effort window, an issue's last work and finish dates, and why
+a page has no actuals to show."""
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import helpers_devagent as hd
+import helpers_portfolio as hp
+import sample_portfolio as sp
 from gantry import actuals
-from gantry.portfolio_json import EventRow
+from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
+from gantry.roots import directory_roots
 
 AS_OF = date(2026, 3, 15)
+NO_ACTUALS = "no data: no actuals in the portfolio JSON"
 
 
 def rows(*pairs):
@@ -89,3 +95,173 @@ def test_finish_date_rules():
     # Neither row: no finish date.
     assert actuals.finish_date(rows(("2026-03-01", "opened"), ("2026-03-03", "step_done")), AS_OF) is None
     assert actuals.finish_date((), AS_OF) is None
+
+
+# --- why there is no data (AC5) ---------------------------------------------------------------
+
+
+def actuals_path(tmp_path) -> str:
+    """An absolute path, as devagent starts each actuals_unavailable message with its home's actuals.json."""
+    path = tmp_path / "da" / "actuals.json"
+    assert path.is_absolute()
+    return str(path)
+
+
+def plain():
+    """A document of two projects, one issue each, built without actuals."""
+    return hp.document(hp.project("alpha", hp.node("A", issue="Issue-1")),
+                       hp.project("beta", hp.node("B", issue="Issue-1")))
+
+
+def reason(doc):
+    return actuals.no_data_reason(map_document(doc).actuals)
+
+
+def test_cause_of_each_form(tmp_path):
+    path = actuals_path(tmp_path)
+    assert actuals.cause_of(hp.ACTUALS_MISSING.format(path=path)) == "missing"
+    unreadable = hp.ACTUALS_UNREADABLE.format(path=path, detail="Expecting value: line 1 column 1 (char 0)")
+    assert actuals.cause_of(unreadable) == "unreadable"
+    unusable = hp.ACTUALS_UNUSABLE.format(path=path, detail="actuals_version 2.0 is not major 1")
+    assert actuals.cause_of(unusable) == "invalid"
+    assert actuals.cause_of(hp.ACTUALS_STALE.format(path=path)) == "stale"
+    # The days are devagent's own limit, whatever its number; the path may be a fixture's placeholder.
+    assert actuals.cause_of(f"{path} was generated at 2026-01-01T00:00:00Z, more than 14 days before this document; "
+                            "actuals are empty; run /devagent:actuals") == "stale"
+    assert actuals.cause_of(
+        "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals") == "missing"
+    # A reworded message has no cause: a new wording, a changed ending, a number that is not digits.
+    for message in (
+        "reworded by a later release",
+        "",
+        f"{path} is absent; actuals are empty; run /devagent:actuals",
+        f"{path} does not exist; actuals are empty",
+        f"{path} cannot be read: PermissionError: Permission denied; actuals are empty",
+        f"{path} is not a usable actuals document: not a JSON object; actuals are empty",
+        f"{path} was generated at 2026-01-01T00:00:00Z, more than seven days before this document; "
+        "actuals are empty; run /devagent:actuals",
+        f"{path} was made at 2026-01-01T00:00:00Z, more than 7 days before this document; "
+        "actuals are empty; run /devagent:actuals",
+    ):
+        assert actuals.cause_of(message) is None, message
+
+
+def test_detail_cannot_pose(tmp_path):
+    path = actuals_path(tmp_path)
+    # A detail is devagent's free text. In a not-usable message it can end as the missing form does ...
+    posing = hp.ACTUALS_UNUSABLE.format(path=path, detail="the file it names does not exist")
+    assert posing.endswith(" does not exist; actuals are empty; run /devagent:actuals")
+    assert actuals.cause_of(posing) == "invalid"
+    # ... or hold the stale form's words and its whole ending.
+    posing = hp.ACTUALS_UNUSABLE.format(
+        path=path, detail="it was generated at 2026-01-01T00:00:00Z, more than 7 days before this document")
+    assert posing.endswith(", more than 7 days before this document; actuals are empty; run /devagent:actuals")
+    assert actuals.cause_of(posing) == "invalid"
+    # In a could-not-be-read message it can hold the not-usable marker, with or without that form's ending.
+    for detail in ("x is not a usable actuals document: y",
+                   "x is not a usable actuals document: y; actuals are empty; run /devagent:actuals"):
+        posing = hp.ACTUALS_UNREADABLE.format(path=path, detail=detail)
+        assert " is not a usable actuals document: " in posing and posing.endswith("; actuals are empty")
+        assert actuals.cause_of(posing) == "unreadable"
+
+
+def test_entries_that_differ_are_unreadable(tmp_path):
+    path = actuals_path(tmp_path)
+    missing, stale = hp.ACTUALS_MISSING.format(path=path), hp.ACTUALS_STALE.format(path=path)
+    wired = hp.with_actuals(plain(), {}, generated_at=None)
+    # Two causes: devagent writes one message for every project, so entries that differ are not its own.
+    doc = hp.unavailable(hp.unavailable(wired, missing, projects=["alpha"]), stale, projects=["beta"])
+    assert [actuals.cause_of(e.message) for e in map_document(doc).actuals.report] == ["missing", "stale"]
+    assert reason(doc) == "no data: actuals unreadable"
+    # One entry with no cause beside one with a cause, and entries that all have none.
+    doc = hp.unavailable(hp.unavailable(wired, missing, projects=["alpha"]), "reworded", projects=["beta"])
+    assert reason(doc) == "no data: actuals unreadable"
+    assert reason(hp.unavailable(wired, "reworded by a later release")) == "no data: actuals unreadable"
+    # The same cause for every project is that cause.
+    assert reason(hp.unavailable(wired, stale)) == "no data: actuals stale"
+
+
+def test_report_wins_over_slots(tmp_path):
+    path = actuals_path(tmp_path)
+    filled = hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot()})
+    assert reason(filled) is None
+    # Entries beside a seen slot: the page has no data, and says devagent's cause.
+    stale = hp.ACTUALS_STALE.format(path=path)
+    for text, message in (
+        ("no data: actuals missing", hp.ACTUALS_MISSING.format(path=path)),
+        ("no data: actuals unreadable", hp.ACTUALS_UNREADABLE.format(path=path, detail="not valid JSON")),
+        ("no data: actuals invalid", hp.ACTUALS_UNUSABLE.format(path=path, detail="inputs is not an object")),
+        ("no data: actuals stale", stale),
+    ):
+        assert reason(hp.unavailable(filled, message)) == text
+    # Stale with no seen slot is stale, not "no actuals"; so is an entry in a document built without actuals.
+    assert reason(hp.unavailable(hp.with_actuals(plain(), {}, generated_at=None), stale)) == "no data: actuals stale"
+    bare = hp.unavailable(plain(), stale)
+    assert map_document(bare).actuals.wired is False and reason(bare) == "no data: actuals stale"
+
+
+def test_not_wired_and_no_session():
+    got = map_document(plain()).actuals
+    assert got.wired is False and got.report == ()
+    assert actuals.no_data_reason(got) == NO_ACTUALS
+    # Wired, with every slot null; with a slot that has no session; with the empty form of a slot.
+    assert reason(hp.with_actuals(plain(), {})) == NO_ACTUALS
+    assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot(sessions=())})) == NO_ACTUALS
+    assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.EMPTY_SLOT,
+                                            ("beta", "Issue-1"): hp.EMPTY_SLOT})) == NO_ACTUALS
+    # A session with no time, or with no tokens, is not seen either: unknown, never zero.
+    assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot(time=None)})) == NO_ACTUALS
+    assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot(tokens=None)})) == NO_ACTUALS
+    assert actuals.seen(IssueActuals((), 610.0, 4980.5, 2029120.0, ())) is False
+    assert actuals.seen(IssueActuals(("h1",), None, None, 2029120.0, ())) is False
+    assert actuals.seen(IssueActuals(("h1",), 610.0, 4980.5, None, ())) is False
+
+
+def test_read():
+    doc = hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot()})
+    got = map_document(doc).actuals
+    assert got.wired is True and got.report == () and list(got.issues) == [("alpha", "Issue-1")]
+    assert actuals.no_data_reason(got) is None
+    # One seen slot is enough, beside one that is not; a zero is a value; unread events do not unsee a slot.
+    assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.EMPTY_SLOT,
+                                            ("beta", "Issue-1"): hp.slot(time=(0, 0), tokens=0)})) is None
+    assert reason(hp.with_actuals(plain(), {("beta", "Issue-1"): hp.slot(events=None)})) is None
+    assert actuals.seen(IssueActuals(("h1",), 0, 0, 0, None)) is True
+    assert actuals.seen(IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, ())) is True
+
+
+def test_causes_match_the_pinned_aggregator(tmp_path):
+    """The pinned aggregator's own message for an absent, a non-JSON, a wrong-version and an 8-day-old
+    actuals.json, one run each over a scratch home: every project's entry has its cause, never None,
+    so a devagent rewording fails here instead of mislabelling a page."""
+    checkout = hd.require_devagent()
+    cwd = tmp_path / "tree"
+    for name in ("alpha", "beta"):
+        (cwd / name).mkdir(parents=True)
+        (cwd / name / "WBS.md").write_bytes(b"- [ ] One {issue: Issue-1}\n")
+    home = cwd / "da"
+    (home / "home").mkdir(parents=True)
+    (home / "config.toml").write_bytes(
+        b'[project.alpha]\ndevdoc_dir = "alpha"\n\n[project.beta]\ndevdoc_dir = "beta"\n')
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    # A file devagent calls usable, but for the one field each case changes.
+    usable = {"actuals_version": "1.0", "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "inputs": {"project": None}, "issues": [], "projects": [], "unassigned": []}
+    old = (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cases = (
+        ("missing", "no data: actuals missing", None),
+        ("unreadable", "no data: actuals unreadable", b"{not JSON"),
+        ("invalid", "no data: actuals invalid", sp.dumps({**usable, "actuals_version": "2.0"})),
+        ("stale", "no data: actuals stale", sp.dumps({**usable, "generated_at": old})),
+    )
+    file = home / "actuals.json"
+    for cause, text, content in cases:
+        if content is None:
+            assert not file.exists()
+        else:
+            file.write_bytes(content)
+        got = read_portfolio(directory_roots([cwd]), sp.run_aggregator(checkout, cwd, home)).actuals
+        assert [e.project for e in got.report] == ["alpha", "beta"], cause
+        assert [actuals.cause_of(e.message) for e in got.report] == [cause, cause]
+        assert all(e.message.startswith(f"{sp.home_text(home)}/actuals.json ") for e in got.report), cause
+        assert got.wired is True and dict(got.issues) == {} and actuals.no_data_reason(got) == text

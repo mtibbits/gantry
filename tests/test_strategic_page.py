@@ -485,13 +485,14 @@ def test_strategic_doc_states_texts():
 
     doc = (ROOT / "docs" / "strategic-page.md").read_bytes().decode("utf-8")
     assert [text for text in view.STRATEGIC_TEXTS if f"`{text}`" not in doc] == []
-    from gantry import strategic, thieves
+    from gantry import actuals, strategic, thieves
 
     def stated(text):
         return f"``{text}``" in doc if "`" in text else f"`{text}`" in doc
 
-    texts = thieves.TEXTS + (strategic.NO_GAP_NO_SHARE, strategic.NO_GAP_NO_OPEN_WORK, strategic.NO_GAP_SHARES_ZERO)
-    assert len(thieves.TEXTS) >= 50
+    texts = thieves.TEXTS + actuals.TEXTS + (
+        strategic.NO_GAP_NO_SHARE, strategic.NO_GAP_NO_OPEN_WORK, strategic.NO_GAP_SHARES_ZERO)
+    assert len(thieves.TEXTS) >= 50 and len(actuals.TEXTS) >= 2
     assert [text for text in texts if not stated(text)] == []
     assert [kind for kind in view.FIGURE_KINDS if f"`{kind}`" not in doc] == []
     for name in ("`data-figure`", "`data-source`", "`data-unestimated`", "`strategic.html`", ONE_LINER,
