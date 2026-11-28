@@ -244,6 +244,8 @@ STRUCTURAL = {
     "seg", "sw", "tracing", "work", "wrap", "zero",
     # The no-tier circle's slash and the plain size key (#106).
     "dot-none", "sz",
+    # The state legend's outline swatches (#106).
+    "sk", "sk-o",
     # The workflow phase row (#173).
     "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current", "ph-stuck", "ph-parked",
     "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
@@ -2164,3 +2166,15 @@ def test_legend_no_tier_entries():
         assert len(template_rules(member)) == 1, member
     from test_requirement_path import props
     assert "stroke-dasharray" in props(template_rules(".band.m-none")[0])
+
+
+def test_legend_state_swatches_drawn_by_outline_rules():
+    t = tree(page_for())
+    (row,) = [i for i in find(t, "div", ["legend"]) if "in progress" in text_of(t, i) and "parked" in text_of(t, i)]
+    words = [text_of(t, i) for i in find(t, "span", within=row)]
+    assert words == ["in progress", "stuck", "blocked", "parked"]
+    swatches = [t.elements[i]["classes"] for i in find(t, "rect", ["sk-o"], within=row)]
+    assert swatches == [["sk-o", s] for s in ("st-wip", "st-stuck", "st-blocked", "st-parked")]
+    assert not [i for i in find(t, "i", ["sw"]) if any(c.startswith("st-") for c in t.elements[i]["classes"])]
+    from test_requirement_path import CSS_PATH, css_rules
+    assert not [sel for sel, _ in css_rules(CSS_PATH.read_bytes().decode("utf-8")) if ".sw.st-" in sel]

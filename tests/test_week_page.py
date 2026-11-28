@@ -669,7 +669,7 @@ STATE_OF = {cls: state for state, cls in STATE_CLASSES.items()} | {STATE_FALLBAC
 SLACK_LOOK = {"crit": ("var(--crit)", "var(--crit)"), "near": ("var(--near)", "var(--crit)"),
               "free": ("var(--sheet)", "var(--rule)"), None: ("var(--sheet)", "var(--rule)")}
 STATE_LOOK = {"st-wip": ("2px", "solid", "var(--ink)"), "st-stuck": ("2.5px", "dashed", "var(--held)"),
-              "st-blocked": ("2.5px", "dotted", "var(--held)"), "st-parked": ("2.5px", "dashed", "var(--muted)")}
+              "st-blocked": ("2.5px", "dotted", "var(--held)"), "st-parked": ("3px", "double", "var(--muted)")}
 
 
 def expected_look(slack, state, xsite):
@@ -813,7 +813,8 @@ def test_week_box_css_full_matrix():
 
 
 def test_worksite_css_agrees_with_week_table():
-    dash = {None: "solid", "6 3": "dashed", "2 3": "dotted"}
+    # Dash-dot on an SVG stroke is double on a CSS border: the one style no other state uses (#106).
+    dash = {None: "solid", "6 3": "dashed", "2 3": "dotted", "8 3 2 3": "double"}
     rules = css_rules(template_css("worksite.html"))
 
     def fill(prop, value):

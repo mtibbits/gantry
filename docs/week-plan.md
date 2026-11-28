@@ -1470,7 +1470,8 @@ leaf's slack on its own site's network, read from that site's page model in
 the same build; an unlinked leaf, or a leaf whose site has no page model,
 has none. The fill is by slack, the outline by state, and a leaf that waits
 on another site then takes the `xsite` outline colour and width over its
-state's, keeping a held state's dash. The colours are the worksite page's,
+state's, keeping a held state's dash. A parked box's border is double, the one
+border style no other state uses. The colours are the worksite page's,
 from the one sheet both pages insert (`gantry/templates/leaf_colours.css`).
 
 **Unplanned leaves.** Under `Unplanned leaves`, each built site lists its

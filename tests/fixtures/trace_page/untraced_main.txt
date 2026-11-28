@@ -36,10 +36,10 @@
         <span><i class="sw fb"></i>box on another site</span>
       </div>
       <div class="legend">
-        <span><i class="sw st-wip"></i>in progress</span>
-        <span><i class="sw st-stuck"></i>stuck</span>
-        <span><i class="sw st-blocked"></i>blocked</span>
-        <span><i class="sw st-parked"></i>parked</span>
+        <span><svg class="sk" width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-wip" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>in progress</span>
+        <span><svg class="sk" width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-stuck" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>stuck</span>
+        <span><svg class="sk" width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-blocked" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>blocked</span>
+        <span><svg class="sk" width="26" height="14" viewBox="0 0 26 14"><rect class="sk-o st-parked" x="1.5" y="1.5" width="23" height="11" rx="2"/></svg>parked</span>
       </div>
       <div class="legend">
         <span>Bottom band, left half: thinking model. Right half: checking model.</span>

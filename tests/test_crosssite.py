@@ -1013,3 +1013,25 @@ def test_state_matrix_covers_every_combination():
     assert {leaf["sc"] for leaf in leaves.values()} >= {"st-wip", "st-stuck", "st-blocked", "st-parked"}
     assert {leaf["sc"] for leaf in leaves.values() if leaf["hours"] <= 2 and leaf["wave_full"]} >= {
         "st-stuck", "st-blocked", "st-parked"}
+
+
+def rule_holding(member):
+    """(selector members, props) of the one worksite rule whose list holds `member`."""
+    from test_requirement_path import CSS_PATH, css_rules, props
+    found = [([m.strip() for m in sel.split(",")], props(body))
+             for sel, body in css_rules(CSS_PATH.read_bytes().decode("utf-8"))
+             if member in [m.strip() for m in sel.split(",")]]
+    assert len(found) == 1, (member, found)
+    return found[0]
+
+
+def test_stuck_parked_differ_without_colour():
+    colour = {"stroke", "fill", "color"}
+    looks = {}
+    for state in ("st-stuck", "st-parked"):
+        members, props = rule_holding(f".node.{state} .outline")
+        # The legend swatch is drawn by the same rule.
+        assert f".sk-o.{state}" in members
+        looks[state] = {k: v for k, v in props.items() if k not in colour}
+    assert looks["st-stuck"] != looks["st-parked"]
+    assert (looks["st-stuck"]["stroke-dasharray"], looks["st-parked"]["stroke-dasharray"]) == ("6 3", "8 3 2 3")
