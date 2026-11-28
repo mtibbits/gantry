@@ -1,7 +1,8 @@
 """Effort and attention from devagent's actuals (#25): gantry/actuals.py's values from constructed
 inputs. So far: an event's date, the effort window, an issue's last work and finish dates, why a
-page has no actuals to show, and the effort summary of a build (each built site's state, sums and
-shares over the effort window)."""
+page has no actuals to show, the effort summary of a build (each built site's state, sums and
+shares over the effort window), and each built site's attention per finished issue (six monthly
+rows and the two counts beside them)."""
 
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -369,10 +370,9 @@ def with_slots(doc, slots):
     return hp.with_actuals(doc, slots)
 
 
-def summarize(folder, sites, slots, weeks=4, edit=None):
-    """effort_summary, as of DAY over `weeks`, of the build of a write_site_tree installation of
-    `sites` in the new `folder`, its document given `slots` (None: left as written, without
-    actuals) and then `edit`'s change."""
+def built(folder, sites, slots, edit=None):
+    """The build of a write_site_tree installation of `sites` in the new `folder`, its document
+    given `slots` (None: left as written, without actuals) and then `edit`'s change."""
     path = write_site_tree(folder, sites)
 
     def add_actuals(doc):
@@ -381,7 +381,12 @@ def summarize(folder, sites, slots, weeks=4, edit=None):
 
     if slots is not None:
         hp.rewrite_document(folder, add_actuals)
-    return actuals.effort_summary(build_all(load_config(path)), DAY, weeks)
+    return build_all(load_config(path))
+
+
+def summarize(folder, sites, slots, weeks=4, edit=None):
+    """effort_summary, as of DAY over `weeks`, of built(folder, sites, slots, edit)."""
+    return actuals.effort_summary(built(folder, sites, slots, edit), DAY, weeks)
 
 
 def summary_of(tmp_path, name, weeks=4):
@@ -619,3 +624,230 @@ def test_no_data_shows_no_share(tmp_path):
     assert shown(got) == (False, "no data: actuals stale", False, "no data: actuals stale")
     assert per_site(got, "effort_share") == per_site(got, "token_share") == [None]
     assert got.complete is False
+
+
+# --- attention per finished issue (AC4) -------------------------------------------------------
+# Every fixture is read as of 2026-01-20 unless a test says otherwise: the six months are 2025-08
+# to 2026-01.
+
+IN_DECEMBER = event("2025-12-09T10:00:00Z", "closed")
+# The rows of empty months, as month_rows gives them: August to November, and all six.
+EMPTY_TO_NOVEMBER = [("2025-08", None, 0), ("2025-09", None, 0), ("2025-10", None, 0), ("2025-11", None, 0)]
+ALL_EMPTY = [*EMPTY_TO_NOVEMBER, ("2025-12", None, 0), ("2026-01", None, 0)]
+
+
+def leaves(*pairs, row=None):
+    """A site of leaves, one per (glyph, issue) of `pairs` in line order (an id may repeat; None
+    is a leaf with no id), top-level or all under one row of the (glyph, issue) `row`: its WBS.md
+    text and devagent's reading of it."""
+
+    def line(glyph, issue, text):
+        return f"- [{glyph}] {text}" + ("" if issue is None else f" {{issue: {issue}}}") + "\n"
+
+    def node(glyph, issue, text, *children):
+        return hp.node(text, *children, glyph=glyph, **({} if issue is None else {"issue": issue}))
+
+    lines = [line(glyph, issue, f"Task {n}") for n, (glyph, issue) in enumerate(pairs, start=1)]
+    nodes = [node(glyph, issue, f"Task {n}") for n, (glyph, issue) in enumerate(pairs, start=1)]
+    if row is not None:
+        lines = [line(*row, "Row"), *(f"  {text}" for text in lines)]
+        nodes = [node(*row, "Row", *nodes)]
+    return hp.source("".join(lines).encode("utf-8"), *nodes)
+
+
+def done(*issues):
+    """A site of done leaves (`[x]`), one per id of `issues` in line order."""
+    return leaves(*(("x", issue) for issue in issues))
+
+
+def spent(operator_s, *events):
+    """A seen issue's slot: `operator_s` of operator time (beside twice that of agent time) and
+    the event rows `events`."""
+    return seen_slot(operator_s, 100, events=events)
+
+
+def attention(folder, sites, slots, as_of=DAY):
+    """attention_per_finished_issue, as of `as_of`, of built(folder, sites, slots)."""
+    return actuals.attention_per_finished_issue(built(folder, sites, slots), as_of)
+
+
+def month_rows(site):
+    """(`yyyy-mm`, hours, count) of each month row of a SiteAttention, in its order."""
+    return [(f"{row.year}-{row.month:02d}", row.hours, row.count) for row in site.months]
+
+
+def counts(site):
+    return (site.finished_unseen, site.finished_undated)
+
+
+def test_month_value(tmp_path):
+    sites = {"alpha": done("Issue-1", "Issue-2", "Issue-3"), "beta": done("Issue-1", "Issue-2", "Issue-3")}
+    slots = {
+        # 1 h and 2 h, closed on the first and the last day of December.
+        ("alpha", "Issue-1"): spent(3600, event("2025-12-01T00:00:00Z", "closed")),
+        ("alpha", "Issue-2"): spent(7200, event("2025-12-31 23:59", "closed")),
+        # Half an hour, closed the day before December: November's, alone.
+        ("alpha", "Issue-3"): spent(1800, event("2025-11-30T23:59:59Z", "closed")),
+        # The same ids on another site are that site's issues: 1 h, 1 h and 2 h closed in January.
+        ("beta", "Issue-1"): spent(3600, event("2026-01-02", "closed")),
+        ("beta", "Issue-2"): spent(3600, event("2026-01-05", "closed")),
+        ("beta", "Issue-3"): spent(7200, event("2026-01-20", "closed")),
+    }
+    got = attention(tmp_path, sites, slots)
+    assert list(got) == ["alpha", "beta"]
+    alpha, beta = got.values()
+    # The operator's hours over the count: 1.5, not the 3 of the agent's time beside them.
+    assert month_rows(alpha) == [("2025-08", None, 0), ("2025-09", None, 0), ("2025-10", None, 0),
+                                 ("2025-11", 0.5, 1), ("2025-12", 1.5, 2), ("2026-01", None, 0)]
+    assert counts(alpha) == (0, 0)
+    # Unrounded: 4 h over three issues.
+    assert month_rows(beta) == [*EMPTY_TO_NOVEMBER, ("2025-12", None, 0), ("2026-01", pytest.approx(1.3333333333), 3)]
+    assert counts(beta) == (0, 0)
+
+
+def test_dated_by_close_merge_and_last_close(tmp_path):
+    sites = {"alpha": done("Issue-1", "Issue-2", "Issue-3", "Issue-4")}
+    slots = {
+        # A `closed` row dates the issue, whatever a later `mr_merged` says: 1 h in October.
+        ("alpha", "Issue-1"): spent(3600, event("2025-10-05T12:00:00Z", "closed"),
+                                    event("2025-11-08T09:00:00Z", "mr_merged")),
+        # Only `mr_merged` rows: the latest one. 2 h in November.
+        ("alpha", "Issue-2"): spent(7200, event("2025-11-08T09:00:00Z", "mr_merged"),
+                                    event("2025-09-02T09:00:00Z", "mr_merged")),
+        # Closed, reopened and closed again, and once more after the as-of date: 3 h in December.
+        ("alpha", "Issue-3"): spent(10800, event("2025-09-02", "closed"), event("2025-09-04", "reopened"),
+                                    event("2025-12-09", "closed"), event("2026-01-12", "reopened"),
+                                    event("2026-01-25", "closed")),
+        # Its one close is after the as-of date, so its merge dates it: half an hour in January.
+        ("alpha", "Issue-4"): spent(1800, event("2026-01-10 08:00", "mr_merged"),
+                                    event("2026-01-21T00:00:00Z", "closed")),
+    }
+    result = built(tmp_path, sites, slots)
+    (alpha,) = actuals.attention_per_finished_issue(result, DAY).values()
+    assert month_rows(alpha) == [("2025-08", None, 0), ("2025-09", None, 0), ("2025-10", 1.0, 1),
+                                 ("2025-11", 2.0, 1), ("2025-12", 3.0, 1), ("2026-01", 0.5, 1)]
+    assert counts(alpha) == (0, 0)
+    # Read as of the month's last day, the later closes count: the third issue's 3 h moves to January.
+    (later,) = actuals.attention_per_finished_issue(result, date(2026, 1, 31)).values()
+    assert month_rows(later) == [("2025-08", None, 0), ("2025-09", None, 0), ("2025-10", 1.0, 1),
+                                 ("2025-11", 2.0, 1), ("2025-12", None, 0), ("2026-01", 1.75, 2)]
+    assert counts(later) == (0, 0)
+
+
+def test_side_counts_never_overlap(tmp_path):
+    sites = {"alpha": done(*(f"Issue-{n}" for n in range(1, 11)))}  # ten finished issues
+    slots = {
+        # Not seen, 5: event rows and no session; no object (Issue-2); no session and neither finish
+        # row; the empty form of an object; a session and 2 h with no tokens (D2).
+        ("alpha", "Issue-1"): unseen_slot(events=(IN_DECEMBER,)),
+        ("alpha", "Issue-3"): unseen_slot(),
+        ("alpha", "Issue-4"): hp.EMPTY_SLOT,
+        ("alpha", "Issue-5"): hp.slot(sessions=session("h7"), time=(7200, 7200), tokens=None, events=(IN_DECEMBER,)),
+        # Seen with no finish date, 3: neither row; `milestones: null`; a close after the as-of date.
+        ("alpha", "Issue-6"): spent(3600, event(INSIDE)),
+        ("alpha", "Issue-7"): seen_slot(3600, 100, events=None),
+        ("alpha", "Issue-8"): spent(3600, event("2026-01-21", "closed")),
+        # Seen and dated, 2: in December, and on the last day before the six months.
+        ("alpha", "Issue-9"): spent(5400, IN_DECEMBER),
+        ("alpha", "Issue-10"): spent(9000, event("2025-07-31T23:59:59Z", "closed")),
+    }
+    (alpha,) = attention(tmp_path, sites, slots).values()
+    assert counts(alpha) == (5, 3)
+    # December holds the one seen issue dated in it: no unseen issue's close, or time, is in the row.
+    assert month_rows(alpha) == [*EMPTY_TO_NOVEMBER, ("2025-12", 1.5, 1), ("2026-01", None, 0)]
+    # Each of the ten is in one place: the two counts, a row, or (the one seen issue that finished
+    # before the six months) nowhere.
+    assert alpha.finished_unseen + alpha.finished_undated + sum(row.count for row in alpha.months) + 1 == 10
+    # In a document written without actuals no issue has an object: each is unseen, once.
+    (bare,) = attention(tmp_path / "bare", {"alpha": done("Issue-1", "Issue-2")}, None).values()
+    assert counts(bare) == (2, 0) and month_rows(bare) == ALL_EMPTY
+
+
+def test_skipped_leaf_is_nowhere(tmp_path):
+    sites = {
+        "alpha": leaves(("-", "Issue-1"), ("-", "Issue-2"), ("-", "Issue-3"), ("-", None), ("x", "Issue-4")),
+        # Leaves that are not finished, one per glyph: an issue closed on the tracker with its leaf still open.
+        "beta": leaves((" ", "Issue-1"), ("~", "Issue-2"), ("!", "Issue-3"), ("?", "Issue-4"), ("P", "Issue-5")),
+    }
+    slots = {
+        # Skipped, each with what would place a finished issue: a dated close, no object (Issue-2),
+        # no finish row; and a skipped leaf with no id.
+        ("alpha", "Issue-1"): spent(7200, IN_DECEMBER),
+        ("alpha", "Issue-3"): spent(7200, event(INSIDE)),
+        ("alpha", "Issue-4"): spent(3600, IN_DECEMBER),
+        ("beta", "Issue-1"): spent(7200, IN_DECEMBER),
+        ("beta", "Issue-2"): spent(7200, event(INSIDE)),
+        ("beta", "Issue-3"): unseen_slot(events=(IN_DECEMBER,)),
+        ("beta", "Issue-4"): spent(7200, IN_DECEMBER),
+    }
+    alpha, beta = attention(tmp_path, sites, slots).values()
+    # December is the done leaf's hour alone: the skipped leaf's 2 h is not averaged in.
+    assert month_rows(alpha) == [*EMPTY_TO_NOVEMBER, ("2025-12", 1.0, 1), ("2026-01", None, 0)]
+    assert counts(alpha) == (0, 0)
+    assert month_rows(beta) == ALL_EMPTY
+    assert counts(beta) == (0, 0)
+
+
+def test_finished_issue_counts_once_per_site(tmp_path):
+    sites = {
+        # Issue-1 on two done leaves; Issue-2 open on its first leaf and done on a later one; Issue-3
+        # done on its first leaf and in progress on a later one; two done leaves with no id.
+        "alpha": leaves(("x", "Issue-1"), ("x", "Issue-1"), (" ", "Issue-2"), ("x", "Issue-2"), ("x", "Issue-3"),
+                        ("~", "Issue-3"), ("x", None), ("x", None)),
+        # A done row holding an id, over one done leaf.
+        "beta": leaves(("x", "Issue-1"), row=("x", "Issue-9")),
+    }
+    slots = {
+        ("alpha", "Issue-1"): spent(3600, IN_DECEMBER),
+        ("alpha", "Issue-2"): spent(7200, IN_DECEMBER),
+        ("alpha", "Issue-3"): spent(10800, IN_DECEMBER),
+        ("beta", "Issue-1"): spent(3600, IN_DECEMBER),
+        ("beta", "Issue-9"): spent(18000, IN_DECEMBER),
+    }
+    alpha, beta = attention(tmp_path, sites, slots).values()
+    # An issue is its first leaf (D6): the first counts once, the second is not finished, the third
+    # is. 1 h and 3 h over two issues.
+    assert month_rows(alpha) == [*EMPTY_TO_NOVEMBER, ("2025-12", 2.0, 2), ("2026-01", None, 0)]
+    # A finished leaf with no id has no issue to have actuals: each is finished without them.
+    assert counts(alpha) == (2, 0)
+    # A row's id is not a leaf's: its 5 h is in no row and it is in no count.
+    assert month_rows(beta) == [*EMPTY_TO_NOVEMBER, ("2025-12", 1.0, 1), ("2026-01", None, 0)]
+    assert counts(beta) == (0, 0)
+
+
+def test_six_rows(tmp_path, monkeypatch):
+    sites = {"alpha": done("Issue-1", "Issue-2"), "beta": wbs("Issue-1"), "delta": done("Issue-1")}
+    slots = {
+        # Closed on the first day of the six months, and on the as-of day.
+        ("alpha", "Issue-1"): spent(3600, event("2025-08-01T00:00:00Z", "closed")),
+        ("alpha", "Issue-2"): spent(7200, event("2026-01-20T23:59:59Z", "closed")),
+        ("delta", "Issue-1"): spent(3600, IN_DECEMBER),
+    }
+    not_rendered(monkeypatch, "delta")
+    result = built(tmp_path, sites, slots)
+    got = actuals.attention_per_finished_issue(result, DAY)
+    # The built sites, in config order: delta was read and is not built.
+    assert list(got) == ["alpha", "beta"]
+    row = actuals.MonthRow
+    # Oldest first, the as-of month last and partial; an empty month has count 0 and no hours.
+    assert got["alpha"] == actuals.SiteAttention(
+        (row(2025, 8, False, 1.0, 1), row(2025, 9, False, None, 0), row(2025, 10, False, None, 0),
+         row(2025, 11, False, None, 0), row(2025, 12, False, None, 0), row(2026, 1, True, 2.0, 1)), 0, 0)
+    # A site with no finished issue has the same six months, each empty.
+    assert got["beta"] == actuals.SiteAttention(
+        (row(2025, 8, False, None, 0), row(2025, 9, False, None, 0), row(2025, 10, False, None, 0),
+         row(2025, 11, False, None, 0), row(2025, 12, False, None, 0), row(2026, 1, True, None, 0)), 0, 0)
+    # The months follow the as-of date. As of a month's last day that month is still the partial
+    # one; January's close is now in the first row and August's is before the six months.
+    june = actuals.attention_per_finished_issue(result, date(2026, 6, 30))["alpha"]
+    assert june == actuals.SiteAttention(
+        (row(2026, 1, False, 2.0, 1), row(2026, 2, False, None, 0), row(2026, 3, False, None, 0),
+         row(2026, 4, False, None, 0), row(2026, 5, False, None, 0), row(2026, 6, True, None, 0)), 0, 0)
+    # A year's last month, and a count of months that is not six.
+    december = actuals.attention_per_finished_issue(result, date(2026, 12, 1))["alpha"]
+    assert [(r.year, r.month, r.partial) for r in december.months] == [
+        (2026, 7, False), (2026, 8, False), (2026, 9, False), (2026, 10, False), (2026, 11, False), (2026, 12, True)]
+    assert [r.count for r in december.months] == [0, 0, 0, 0, 0, 0]
+    three = actuals.attention_per_finished_issue(result, DAY, months=3)["alpha"]
+    assert three == actuals.SiteAttention(
+        (row(2025, 11, False, None, 0), row(2025, 12, False, None, 0), row(2026, 1, True, 2.0, 1)), 0, 0)

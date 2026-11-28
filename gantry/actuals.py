@@ -5,8 +5,10 @@ derives from the actuals part of devagent's portfolio JSON
 So far: the day an event row counts on, the whole-day effort window, an
 issue's last work date and finish date, why a page has no actuals to show
 (the cause devagent gave for an unavailable actuals file, or none in the
-document), and the effort summary of a build: each built site's state, sums
-and shares over the effort window, and the hosts the actuals cover.
+document), the effort summary of a build (each built site's state, sums and
+shares over the effort window, and the hosts the actuals cover), and each
+built site's attention per finished issue: the operator hours per issue
+finished in each of six months, and the finished issues that are in no month.
 
 Nothing here reads a file or the clock: the as-of date is passed. Nothing
 here renders.
@@ -58,6 +60,10 @@ NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL, NO_WORK, COMPLETE = STATES
 # The states of a site that has, or may have, time not seen here: one makes effort share incomplete.
 INCOMPLETE_STATES = (NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL)
 SECONDS_PER_HOUR = 3600
+# The glyph of a finished leaf, for attention per finished issue: done. A skipped leaf (`-`) is not one.
+DONE_GLYPH = "x"
+# The calendar months attention per finished issue covers: the as-of date's and the ones before it.
+ATTENTION_MONTHS = 6
 
 
 def event_date(at) -> date | None:
@@ -289,3 +295,81 @@ def effort_summary(result, as_of, window_weeks) -> EffortSummary:
         no_data=no_data, coverage=Coverage(hosts, read.generated_at), window_weeks=window_weeks, sites=sites,
         effort_shown=effort_shown, effort_reason=effort_reason, token_shown=token_shown, token_reason=token_reason,
         complete=effort_shown and incomplete == 0, incomplete_sites=incomplete)
+
+
+# --- attention per finished issue ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class MonthRow:
+    """One calendar month of a built site's attention per finished issue."""
+
+    year: int
+    month: int  # 1 to 12
+    partial: bool  # the as-of date's month, which runs only to that date
+    hours: float | None  # the operator hours of the month's issues over `count`, unrounded; None when `count` is 0
+    count: int  # the site's finished issues that are seen and whose finish date is in the month
+
+
+@dataclass(frozen=True)
+class SiteAttention:
+    """A built site's attention per finished issue. A finished issue is in one month row, in one
+    of the two counts, or (seen, and finished before the first month) in none of them."""
+
+    months: tuple[MonthRow, ...]  # oldest first; the last is the as-of date's month
+    finished_unseen: int  # the finished issues that are not seen, and the finished leaves with no issue id
+    finished_undated: int  # the finished issues that are seen and have no finish date
+
+
+def _month_number(day) -> int:
+    """The calendar month of `day` as a count of months: the next month's is one more."""
+    return day.year * 12 + day.month - 1
+
+
+def _site_attention(name, data, slots, as_of, months) -> SiteAttention:
+    """The built site `name`'s month rows and counts. `data` is its SiteData and `slots` the
+    document's {(project, issue): IssueActuals}."""
+    first = _month_number(as_of) - months + 1
+    spent = [[] for _ in range(months)]  # per month, the operator seconds of each issue finished in it
+    unseen = sum(leaf.glyph == DONE_GLYPH and leaf.issue is None for leaf in data.leaves)
+    undated = 0
+    for issue, leaf in leaf_issues(data).items():
+        if leaf.glyph != DONE_GLYPH:
+            continue
+        slot = slots.get((name, issue))
+        if slot is None or not seen(slot):
+            unseen += 1
+            continue
+        day = finish_date(slot.events, as_of) if slot.events is not None else None
+        if day is None:
+            undated += 1
+        elif _month_number(day) >= first:  # never after the as-of month: no finish date is after `as_of`
+            spent[_month_number(day) - first].append(slot.operator_s)
+    rows = []
+    for at, seconds in enumerate(spent):
+        year, month = divmod(first + at, 12)
+        hours = sum(seconds) / SECONDS_PER_HOUR / len(seconds) if seconds else None
+        rows.append(MonthRow(year, month + 1, at == months - 1, hours, len(seconds)))
+    return SiteAttention(tuple(rows), unseen, undated)
+
+
+def attention_per_finished_issue(result, as_of, months=ATTENTION_MONTHS) -> dict[str, SiteAttention]:
+    """{built site: its SiteAttention}, in config order, for a BuildResult (strategic.built_sites),
+    from the actuals of the portfolio JSON the build read: the operator's hours per finished issue
+    in each of the `months` calendar months that end with the month of `as_of`.
+
+    A site's finished issues are its issues (leaf_issues: each once, at its first leaf) whose leaf
+    is done (`[x]`); a skipped leaf (`[-]`) is not finished work, and is nowhere here. Each
+    finished issue lands in one place, the first that applies: not seen (no object, or one that
+    is not `seen`), in `finished_unseen`; seen with no finish date (finish_date gives none, or the
+    object's event history was not read: `milestones` is null), in `finished_undated`; seen and
+    finished in one of the months, in that month's row; seen and finished before them, nowhere.
+    A done leaf with no issue id has no issue to hold actuals: each counts in `finished_unseen`.
+
+    A row's `hours` is the operator time of its issues over their count. An issue's whole time
+    counts in the month it finished, whenever it was spent. Nothing here looks at a site's effort
+    state or at why a page has no actuals: every built site gets its rows and counts.
+    """
+    slots = result.document.actuals.issues
+    return {name: _site_attention(name, result.inputs[name].data, slots, as_of, months)
+            for name in strategic.built_sites(result)}
