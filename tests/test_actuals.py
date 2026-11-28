@@ -1,9 +1,9 @@
 """Effort and attention from devagent's actuals (#25): gantry/actuals.py's values from constructed
-inputs. So far: an event's date, the effort window, an issue's last work and finish dates, why a
+inputs. In order: an event's date, the effort window, an issue's last work and finish dates, why a
 page has no actuals to show, the effort summary of a build (each built site's state, sums and
 shares over the effort window), and each built site's attention per finished issue (six monthly
 rows and the two counts beside them). Then the written strategic page: its data block and the
-figures it shows of them."""
+figures it shows of them, page safety and sample mode, and the demo."""
 
 import json
 import math
@@ -27,7 +27,7 @@ from helpers_strategic import effort_line, page_data
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_strategic_page import figures as page_figures
-from test_strategic_page import panel_of, thief_ps
+from test_strategic_page import panel_of
 from test_strategic_page import panels as strategic_panels
 from test_worksite_page import by_id, find, text_of, tree
 

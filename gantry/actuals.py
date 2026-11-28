@@ -2,7 +2,7 @@
 derives from the actuals part of devagent's portfolio JSON
 (gantry.portfolio_json's ActualsInput). docs/strategic-page.md states the rules.
 
-So far: the day an event row counts on, the whole-day effort window, an
+It holds the day an event row counts on, the whole-day effort window, an
 issue's last work date and finish date, why a page has no actuals to show
 (the cause devagent gave for an unavailable actuals file, or none in the
 document), the effort summary of a build (each built site's state, sums and

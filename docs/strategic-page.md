@@ -220,7 +220,7 @@ source follows each figure. The kinds:
 | `thief-priorities` | the row's conflicting priorities | on the backlog basis `the panel's gap: backlog share against intended share, backlog basis`, then `; {reason}`, the gap basis's reason, when the gap basis has one; on the effort basis `the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
-| `coverage` | the page's top line: what the actuals cover, or the reason the page shows none | `the portfolio JSON's actuals` |
+| `coverage` | the coverage line: the page's top line, saying what the actuals cover; on a page with no actuals to show, the line under `plans and estimates only`, giving the reason | `the portfolio JSON's actuals` |
 | `shares-incomplete` | the line above the totals, when a built site has time not seen here | `the portfolio JSON's actuals` |
 | `effort` | a built panel's operator-time share | `the portfolio JSON's actuals` |
 | `token` | a built panel's token share | `the portfolio JSON's actuals` |
