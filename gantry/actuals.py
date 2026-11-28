@@ -3,17 +3,20 @@ derives from the actuals part of devagent's portfolio JSON
 (gantry.portfolio_json's ActualsInput). docs/strategic-page.md states the rules.
 
 So far: the day an event row counts on, the whole-day effort window, an
-issue's last work date and finish date, and why a page has no actuals to show
+issue's last work date and finish date, why a page has no actuals to show
 (the cause devagent gave for an unavailable actuals file, or none in the
-document).
+document), and the effort summary of a build: each built site's state, sums
+and shares over the effort window, and the hosts the actuals cover.
 
 Nothing here reads a file or the clock: the as-of date is passed. Nothing
 here renders.
 """
 
 import re
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 
+from gantry import strategic
 from gantry.portfolio_file import DEFAULTS
 
 # The start of an event's `at` that names its day (used with match): YYYY-MM-DD in ASCII digits, then the
@@ -43,8 +46,18 @@ INVALID, UNREADABLE, MISSING, STALE = "invalid", "unreadable", "missing", "stale
 # Why the page has no actuals to show: one reason for the whole page.
 NO_DATA_CAUSE = "no data: actuals {cause}"  # one of the four causes above
 NO_DATA_NONE = "no data: no actuals in the portfolio JSON"
+# Why a share is not shown though the page has actuals: the built sites' total is 0. `weeks` is the window's.
+NO_OPERATOR_TIME = "no data: no operator time recorded in the last {weeks} weeks"
+NO_TOKENS = "no data: no tokens recorded in the last {weeks} weeks"
 # Every text of this module a page can show; docs/strategic-page.md states each one.
-TEXTS = (NO_DATA_CAUSE, NO_DATA_NONE)
+TEXTS = (NO_DATA_CAUSE, NO_DATA_NONE, NO_OPERATOR_TIME, NO_TOKENS)
+
+# A built site's effort state (SiteEffort.state), in the order they are tried.
+STATES = ("no_actuals", "no_events", "no_sessions", "partial", "no_work", "complete")
+NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL, NO_WORK, COMPLETE = STATES
+# The states of a site that has, or may have, time not seen here: one makes effort share incomplete.
+INCOMPLETE_STATES = (NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL)
+SECONDS_PER_HOUR = 3600
 
 
 def event_date(at) -> date | None:
@@ -135,3 +148,144 @@ def no_data_reason(actuals) -> str | None:
     if not actuals.wired or not any(seen(issue) for issue in actuals.issues.values()):
         return NO_DATA_NONE
     return None
+
+
+# --- the effort summary -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class IssueEffort:
+    """A window issue of a built site: an issue of its leaves that has an actuals object and a last
+    work date in the effort window. Its whole time counts in that window."""
+
+    issue: str
+    key: str  # its first leaf's key, in line order: the anchor of that leaf on the site's page
+    seen: bool
+    operator_hours: float | None  # the three figures are None when not seen: unknown, never zero
+    agent_hours: float | None
+    tokens: int | float | None
+
+
+@dataclass(frozen=True)
+class SiteEffort:
+    """A built site's effort over the window. Sums run over its seen window issues; a share is the
+    site's sum as a percentage of the built sites' sum, unrounded."""
+
+    state: str  # one of STATES
+    # None, as are `tokens` and both shares, for no_actuals, no_events and no_sessions: unknown, never zero.
+    operator_hours: float | None
+    tokens: int | float | None
+    effort_share: float | None  # of operator time; None also when the summary does not show effort shares
+    token_share: float | None  # of tokens; None also when the summary does not show token shares
+    issues: tuple[IssueEffort, ...]  # the window issues, in line order; () for no_actuals and no_events
+    unseen: int  # the window issues that are not seen
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """What the actuals read cover: `hosts` is the distinct host of every session of every issue slot
+    in the document, sorted by code point, as given; `generated_at` is the actuals file's time (aware,
+    UTC), or None when the document names none."""
+
+    hosts: tuple[str, ...]
+    generated_at: datetime | None
+
+
+@dataclass(frozen=True)
+class EffortSummary:
+    no_data: str | None  # why the page has no actuals to show (no_data_reason); None when it has some
+    coverage: Coverage
+    window_weeks: int
+    sites: dict[str, SiteEffort]  # {built site: SiteEffort}, config order
+    effort_shown: bool  # whether any effort share is shown: the page has actuals and the total is not 0
+    effort_reason: str | None  # why not: `no_data`, else NO_OPERATOR_TIME's text; None when shown
+    token_shown: bool  # as effort_shown, for the token shares
+    token_reason: str | None  # why not: `no_data`, else NO_TOKENS' text; None when shown
+    complete: bool  # effort shares are shown and every built site is `complete` or `no_work`
+    incomplete_sites: int  # the built sites in an INCOMPLETE_STATES state
+
+
+def leaf_issues(data) -> dict:
+    """{issue: its first leaf in line order} over the leaves of a site (a SiteData) that hold an
+    issue id: one issue per site, however many leaves hold it. A row's id is not a leaf's."""
+    found = {}
+    for leaf in data.leaves:
+        if leaf.issue is not None:
+            found.setdefault(leaf.issue, leaf)
+    return found
+
+
+def _window_issue(issue, leaf, slot) -> IssueEffort:
+    if not seen(slot):
+        return IssueEffort(issue, leaf.key, False, None, None, None)
+    return IssueEffort(issue, leaf.key, True, slot.operator_s / SECONDS_PER_HOUR,
+                       slot.agent_wall_s / SECONDS_PER_HOUR, slot.tokens)
+
+
+def _site_effort(name, data, slots, as_of, weeks) -> SiteEffort:
+    """The built site `name`'s state, window issues and sums, its shares not yet taken. `data` is
+    its SiteData and `slots` the document's {(project, issue): IssueActuals}."""
+    held = {issue: (leaf, slots[name, issue]) for issue, leaf in leaf_issues(data).items() if (name, issue) in slots}
+    if not held:
+        return SiteEffort(NO_ACTUALS, None, None, None, None, (), 0)
+    if any(slot.events is None for _, slot in held.values()):
+        return SiteEffort(NO_EVENTS, None, None, None, None, (), 0)
+    issues = []
+    for issue, (leaf, slot) in held.items():
+        day = last_work_date(slot.events, as_of)
+        if day is not None and in_window(day, as_of, weeks):
+            issues.append(_window_issue(issue, leaf, slot))
+    counted = [issue for issue in issues if issue.seen]
+    unseen = len(issues) - len(counted)
+    if issues and not counted:
+        return SiteEffort(NO_SESSIONS, None, None, None, None, tuple(issues), unseen)
+    state = PARTIAL if unseen else COMPLETE if issues else NO_WORK
+    return SiteEffort(state, sum((issue.operator_hours for issue in counted), 0.0),
+                      sum(issue.tokens for issue in counted), None, None, tuple(issues), unseen)
+
+
+def _not_shown(no_data, total, text, weeks) -> str | None:
+    """Why a share is not shown, or None when it is: the page's reason for having no actuals, else
+    `text` when the built sites' `total` is 0."""
+    if no_data is not None:
+        return no_data
+    return None if total else text.format(weeks=weeks)
+
+
+def _share(value, total, shown) -> float | None:
+    return value / total * 100 if shown and value is not None else None
+
+
+def effort_summary(result, as_of, window_weeks) -> EffortSummary:
+    """Where the operator's time and the tokens went over the `window_weeks` weeks that end on
+    `as_of`, per built site of a BuildResult (strategic.built_sites), from the actuals of the
+    portfolio JSON the build read.
+
+    A site's issues are its leaves' (leaf_issues): an object on any other id, or on a leaf of a site
+    that is not built, is in no sum. Each site's state is the first that applies: `no_actuals` (no
+    issue of it has an object), `no_events` (an object of its issues has no event history:
+    `milestones` is null), `no_sessions` (it has window issues and none is seen), `partial` (some
+    are not seen), `no_work` (it has no window issue: its share is 0) and `complete`.
+
+    A share is shown only when the page has actuals (no_data_reason gives None) and the built
+    sites' total is not 0; else each site's is None and the summary says why.
+    """
+    read = result.document.actuals
+    no_data = no_data_reason(read)
+    sites = {name: _site_effort(name, result.inputs[name].data, read.issues, as_of, window_weeks)
+             for name in strategic.built_sites(result)}
+    summed = [site for site in sites.values() if site.operator_hours is not None]
+    operator_hours = sum(site.operator_hours for site in summed)
+    tokens = sum(site.tokens for site in summed)
+    effort_reason = _not_shown(no_data, operator_hours, NO_OPERATOR_TIME, window_weeks)
+    token_reason = _not_shown(no_data, tokens, NO_TOKENS, window_weeks)
+    effort_shown, token_shown = effort_reason is None, token_reason is None
+    sites = {name: replace(site, effort_share=_share(site.operator_hours, operator_hours, effort_shown),
+                           token_share=_share(site.tokens, tokens, token_shown))
+             for name, site in sites.items()}
+    incomplete = sum(site.state in INCOMPLETE_STATES for site in sites.values())
+    hosts = tuple(sorted({host for slot in read.issues.values() for host in slot.hosts}))
+    return EffortSummary(
+        no_data=no_data, coverage=Coverage(hosts, read.generated_at), window_weeks=window_weeks, sites=sites,
+        effort_shown=effort_shown, effort_reason=effort_reason, token_shown=token_shown, token_reason=token_reason,
+        complete=effort_shown and incomplete == 0, incomplete_sites=incomplete)

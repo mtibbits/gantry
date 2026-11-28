@@ -425,6 +425,17 @@ whole page, the first that applies:
    session together with its time and its tokens:
    `no data: no actuals in the portfolio JSON`.
 
+When the document has actuals, a share can still have no total to be a
+share of. A built site's operator time and tokens are summed over its
+issues that were last worked in the effort window (the portfolio file's
+`thresholds.effort_window_weeks`, in weeks that end on the as-of date) and
+have a session with its time and its tokens. When the built sites' operator
+time sums to 0, no operator-time share is shown:
+`no data: no operator time recorded in the last {weeks} weeks`. When their
+tokens sum to 0, no token share is shown:
+`no data: no tokens recorded in the last {weeks} weeks`. Each reason stands
+for that one share on every built site, and the other share is still shown.
+
 ## The report panel
 
 A panel headed `missing or unreadable` lists every portfolio entry the

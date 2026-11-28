@@ -1,16 +1,22 @@
 """Effort and attention from devagent's actuals (#25): gantry/actuals.py's values from constructed
-inputs. So far: an event's date, the effort window, an issue's last work and finish dates, and why
-a page has no actuals to show."""
+inputs. So far: an event's date, the effort window, an issue's last work and finish dates, why a
+page has no actuals to show, and the effort summary of a build (each built site's state, sums and
+shares over the effort window)."""
 
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
+
+import pytest
 
 import helpers_devagent as hd
 import helpers_portfolio as hp
 import sample_portfolio as sp
 from gantry import actuals
+from gantry.build import build_all
+from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
+from helpers_config import write_site_tree
 
 AS_OF = date(2026, 3, 15)
 NO_ACTUALS = "no data: no actuals in the portfolio JSON"
@@ -265,3 +271,351 @@ def test_causes_match_the_pinned_aggregator(tmp_path):
         assert [actuals.cause_of(e.message) for e in got.report] == [cause, cause]
         assert all(e.message.startswith(f"{sp.home_text(home)}/actuals.json ") for e in got.report), cause
         assert got.wired is True and dict(got.issues) == {} and actuals.no_data_reason(got) == text
+
+
+# --- the effort summary (AC1, AC2, AC3) -------------------------------------------------------
+# Every fixture is read as of 2026-01-20 over 4 weeks: the window is 2025-12-24 to 2026-01-20.
+
+DAY = date(2026, 1, 20)
+INSIDE, FIRST_DAY, DAY_BEFORE = "2026-01-10T09:00:00Z", "2025-12-24 08:00", "2025-12-23T23:59:59Z"
+NO_TIME = "no data: no operator time recorded in the last 4 weeks"
+NO_TOKENS = "no data: no tokens recorded in the last 4 weeks"
+
+
+def event(at, word="step_done"):
+    """One event row as hp.slot takes it: a work row unless `word` says otherwise."""
+    return (at, word, "Issue-1/checklist.md:31")
+
+
+WORK = (event(INSIDE),)
+
+
+def session(host):
+    """One session on `host`, as hp.slot takes its sessions."""
+    return ((host, "-work-site", "0b7c2f1e-5d1a-4c55-9a43-3f1d2e8b9c10"),)
+
+
+def seen_slot(operator_s, tokens, events=WORK, host="h1"):
+    """A seen issue's slot: one session on `host`, `operator_s` of operator time beside twice that
+    of agent time, `tokens`, and one work row inside the window unless `events` says otherwise."""
+    return hp.slot(sessions=session(host), time=(operator_s, 2 * operator_s), tokens=tokens, events=events)
+
+
+def unseen_slot(events=WORK):
+    """An object with no session: devagent made it from the issue's records, and no transcript on
+    this build machine was charged to it."""
+    return hp.slot(sessions=(), time=None, tokens=None, events=events)
+
+
+def wbs(*issues, row=None):
+    """A site of open leaves, one per id of `issues` in line order (an id may repeat), top-level or
+    all under one row holding the id `row`: its WBS.md text and devagent's reading of it."""
+    lines = [f"- [ ] Task {n} {{issue: {issue}}}\n" for n, issue in enumerate(issues, start=1)]
+    nodes = [hp.node(f"Task {n}", issue=issue) for n, issue in enumerate(issues, start=1)]
+    if row is not None:
+        lines = [f"- [ ] Row {{issue: {row}}}\n", *(f"  {line}" for line in lines)]
+        nodes = [hp.node("Row", *nodes, issue=row)]
+    return hp.source("".join(lines).encode("utf-8"), *nodes)
+
+
+ONE, TWO = wbs("Issue-1"), wbs("Issue-1", "Issue-2")
+BETA = {("beta", "Issue-1"): seen_slot(3600, 600)}  # a complete site: 1 h and 600 tokens
+COMPLETE = {
+    ("alpha", "Issue-1"): seen_slot(3600, 100),
+    ("alpha", "Issue-2"): seen_slot(1800, 300, events=(event(FIRST_DAY, "mr_merged"),), host="h2"),
+    # Last worked the day before the window: its 3 h and 2000 tokens are in no sum. Issue-4 has no object.
+    ("alpha", "Issue-3"): seen_slot(10800, 2000, events=(event(DAY_BEFORE),)),
+    ("beta", "Issue-1"): seen_slot(5400, 600),
+    # Seen time with no placing row: `opened` and `log` say nothing of when the issue was worked.
+    ("gamma", "Issue-1"): seen_slot(7200, 5000, events=(event(INSIDE, "opened"), event(INSIDE, "log"))),
+}
+# The strays: an hour and 1000 tokens each, worked inside the window, on an id only a row holds, on an
+# id no node holds, and on a leaf of a site that is not built (the tests using them fail its render).
+STRAYS = {
+    ("alpha", "Issue-9"): seen_slot(3600, 1000, host="H3"),
+    ("alpha", "Issue-77"): seen_slot(3600, 1000, host="h10"),
+    ("delta", "Issue-1"): seen_slot(3600, 1000, host="local"),
+}
+# {name: (sites, slots)}
+FIXTURES = {
+    "complete": ({"alpha": wbs("Issue-1", "Issue-2", "Issue-3", "Issue-4"), "beta": ONE, "gamma": ONE}, COMPLETE),
+    "partial": ({"alpha": TWO, "beta": ONE},
+                {("alpha", "Issue-1"): seen_slot(3600, 200), ("alpha", "Issue-2"): unseen_slot(), **BETA}),
+    "no_sessions": ({"alpha": TWO, "beta": ONE},
+                    {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): unseen_slot(), **BETA}),
+    "no_objects": ({"alpha": TWO, "beta": ONE}, BETA),
+    # Every object of alpha with `milestones: null`, one of them seen.
+    "no_events": ({"alpha": TWO, "beta": ONE},
+                  {("alpha", "Issue-1"): seen_slot(7200, 900, events=None), ("alpha", "Issue-2"): hp.EMPTY_SLOT,
+                   **BETA}),
+    "zero_time": ({"alpha": ONE, "beta": ONE},
+                  {("alpha", "Issue-1"): seen_slot(0, 400), ("beta", "Issue-1"): seen_slot(0, 600)}),
+    "zero_tokens": ({"alpha": ONE, "beta": ONE},
+                    {("alpha", "Issue-1"): seen_slot(1800, 0), ("beta", "Issue-1"): seen_slot(5400, 0)}),
+    "strays": ({"alpha": wbs("Issue-1", "Issue-2", "Issue-3", "Issue-4", row="Issue-9"), "beta": ONE, "gamma": ONE,
+                "delta": ONE}, {**COMPLETE, **STRAYS}),
+    "whole": ({"alpha": TWO}, {("alpha", "Issue-1"): seen_slot(3600, 400), ("alpha", "Issue-2"): seen_slot(1800, 600)}),
+}
+
+
+def with_slots(doc, slots):
+    """hp.with_actuals(doc, slots), each project first given devagent's `issues` list: an entry per
+    issue of its nodes, then one per id `slots` names that no node holds (an issue with records and
+    no WBS line)."""
+    for project in doc["projects"]:
+        held = [node["issue"] for node in project["nodes"] if node["issue"] is not None]
+        named = [issue for name, issue in slots if name == project["project"]]
+        project["issues"] = [{"issue": issue} for issue in dict.fromkeys(held + named)]
+    return hp.with_actuals(doc, slots)
+
+
+def summarize(folder, sites, slots, weeks=4, edit=None):
+    """effort_summary, as of DAY over `weeks`, of the build of a write_site_tree installation of
+    `sites` in the new `folder`, its document given `slots` (None: left as written, without
+    actuals) and then `edit`'s change."""
+    path = write_site_tree(folder, sites)
+
+    def add_actuals(doc):
+        doc = with_slots(doc, slots)
+        return doc if edit is None else edit(doc)
+
+    if slots is not None:
+        hp.rewrite_document(folder, add_actuals)
+    return actuals.effort_summary(build_all(load_config(path)), DAY, weeks)
+
+
+def summary_of(tmp_path, name, weeks=4):
+    """summarize over the fixture `name`, in the new folder of that name under `tmp_path`."""
+    return summarize(tmp_path / name, *FIXTURES[name], weeks=weeks)
+
+
+def not_rendered(monkeypatch, *names):
+    """Fail the render of the sites `names` in the builds that follow: each is read, leaves and
+    all, and is not built."""
+    from gantry.views import worksite
+
+    render_model = worksite.render_model
+
+    def failing(m, **kw):
+        if m["site"] in names:
+            raise ValueError("forced")
+        return render_model(m, **kw)
+
+    monkeypatch.setattr(worksite, "render_model", failing)
+
+
+def per_site(summary, field):
+    """`field` of each built site's SiteEffort, in config order."""
+    return [getattr(site, field) for site in summary.sites.values()]
+
+
+def figures(site):
+    """(issue, seen, operator hours, agent hours, tokens) of each window issue of a SiteEffort."""
+    return [(i.issue, i.seen, i.operator_hours, i.agent_hours, i.tokens) for i in site.issues]
+
+
+def shown(summary):
+    return (summary.effort_shown, summary.effort_reason, summary.token_shown, summary.token_reason)
+
+
+def test_sums_and_shares(tmp_path):
+    got = summary_of(tmp_path, "complete")
+    assert list(got.sites) == ["alpha", "beta", "gamma"]
+    assert per_site(got, "state") == ["complete", "complete", "no_work"]
+    # alpha: 1 h and 0.5 h on its two window issues. gamma's 2 h has no placing row, so it is in no share.
+    assert per_site(got, "operator_hours") == pytest.approx([1.5, 1.5, 0])
+    assert per_site(got, "effort_share") == pytest.approx([50, 50, 0])
+    assert per_site(got, "tokens") == [400, 600, 0]
+    assert per_site(got, "token_share") == pytest.approx([40, 60, 0])
+    assert per_site(got, "unseen") == [0, 0, 0]
+    alpha, beta, gamma = got.sites.values()
+    # The window issues in line order, each with its first leaf's key; the window's first day is in it.
+    assert figures(alpha) == [("Issue-1", True, 1.0, 2.0, 100), ("Issue-2", True, 0.5, 1.0, 300)]
+    assert [i.key for i in alpha.issues] == ["Issue-1", "Issue-2"]
+    assert figures(beta) == [("Issue-1", True, 1.5, 3.0, 600)] and gamma.issues == ()
+    assert shown(got) == (True, None, True, None)
+    assert got.complete is True and got.incomplete_sites == 0
+    assert got.no_data is None and got.window_weeks == 4
+    # The window is the caller's: over 5 weeks alpha's third issue, 3 h and 2000 tokens, is in it.
+    wider = summary_of(tmp_path / "wider", "complete", weeks=5)
+    assert wider.window_weeks == 5 and [i.issue for i in wider.sites["alpha"].issues] == [
+        "Issue-1", "Issue-2", "Issue-3"]
+    assert per_site(wider, "operator_hours") == pytest.approx([4.5, 1.5, 0])
+    assert per_site(wider, "effort_share") == pytest.approx([75, 25, 0])
+    assert per_site(wider, "tokens") == [2400, 600, 0]
+    assert per_site(wider, "token_share") == pytest.approx([80, 20, 0])
+
+
+def test_strays_are_in_no_total(tmp_path, monkeypatch):
+    base = summary_of(tmp_path, "complete")
+    not_rendered(monkeypatch, "delta")
+    got = summary_of(tmp_path, "strays")
+    # The strays were read (their hosts are covered) and delta is not built: nothing of them is in a sum.
+    assert {"H3", "h10", "local"} <= set(got.coverage.hosts)
+    assert list(got.sites) == ["alpha", "beta", "gamma"]
+    assert per_site(got, "operator_hours") == pytest.approx([1.5, 1.5, 0])
+    assert per_site(got, "tokens") == [400, 600, 0]
+    assert per_site(got, "effort_share") == pytest.approx([50, 50, 0])
+    assert per_site(got, "token_share") == pytest.approx([40, 60, 0])
+    assert got.sites == base.sites and got.complete is True
+
+
+def test_issue_on_two_leaves_counts_once(tmp_path):
+    sites = {"alpha": wbs("Issue-1", "Issue-1", "Issue-2"), "beta": ONE}
+    got = summarize(tmp_path, sites, {("alpha", "Issue-1"): seen_slot(3600, 400), **BETA})
+    alpha = got.sites["alpha"]
+    assert figures(alpha) == [("Issue-1", True, 1.0, 2.0, 400)] and alpha.issues[0].key == "Issue-1"
+    assert (alpha.state, alpha.operator_hours, alpha.tokens) == ("complete", 1.0, 400)
+    assert per_site(got, "effort_share") == pytest.approx([50, 50])
+    assert per_site(got, "token_share") == pytest.approx([40, 60])
+
+
+def test_no_sessions_site(tmp_path):
+    got = summary_of(tmp_path, "no_sessions")
+    alpha, beta = got.sites.values()
+    assert (alpha.state, alpha.unseen) == ("no_sessions", 2)
+    # Unknown, never zero: no share and no sum, and each issue is listed without figures.
+    assert (alpha.effort_share, alpha.token_share, alpha.operator_hours, alpha.tokens) == (None, None, None, None)
+    assert figures(alpha) == [("Issue-1", False, None, None, None), ("Issue-2", False, None, None, None)]
+    assert (beta.state, beta.unseen) == ("complete", 0)
+    assert (beta.effort_share, beta.token_share) == pytest.approx((100, 100))
+    assert shown(got) == (True, None, True, None)
+    assert got.complete is False and got.incomplete_sites == 1
+
+
+def test_partial_site(tmp_path):
+    got = summary_of(tmp_path, "partial")
+    alpha, beta = got.sites.values()
+    assert (alpha.state, alpha.unseen) == ("partial", 1)
+    assert figures(alpha) == [("Issue-1", True, 1.0, 2.0, 200), ("Issue-2", False, None, None, None)]
+    # Its shares are over its seen time only: 1 h of 2 h, 200 of 800 tokens.
+    assert (alpha.operator_hours, alpha.tokens) == (1.0, 200)
+    assert per_site(got, "effort_share") == pytest.approx([50, 50])
+    assert per_site(got, "token_share") == pytest.approx([25, 75])
+    assert beta.state == "complete"
+    assert got.complete is False and got.incomplete_sites == 1
+
+
+def test_site_without_objects(tmp_path):
+    got = summary_of(tmp_path, "no_objects")
+    alpha, beta = got.sites.values()
+    assert (alpha.state, alpha.unseen, alpha.issues) == ("no_actuals", 0, ())
+    assert (alpha.effort_share, alpha.token_share, alpha.operator_hours, alpha.tokens) == (None, None, None, None)
+    assert (beta.state, beta.effort_share, beta.token_share) == ("complete", pytest.approx(100), pytest.approx(100))
+    assert got.complete is False and got.incomplete_sites == 1
+
+
+def test_site_without_event_history(tmp_path):
+    got = summary_of(tmp_path, "no_events")
+    alpha, beta = got.sites.values()
+    # D14: alpha's first issue is seen (2 h, 900 tokens), and its events were not read.
+    assert (alpha.state, alpha.unseen, alpha.issues) == ("no_events", 0, ())
+    assert (alpha.effort_share, alpha.token_share, alpha.operator_hours, alpha.tokens) == (None, None, None, None)
+    # Its time is in no total: beta's 1 h and 600 tokens are the whole of each.
+    assert (beta.state, beta.operator_hours, beta.tokens) == ("complete", 1.0, 600)
+    assert (beta.effort_share, beta.token_share) == pytest.approx((100, 100))
+    assert got.complete is False and got.incomplete_sites == 1
+    # One object with `milestones: null` among dated ones gives the same.
+    slots = {**FIXTURES["no_events"][1], ("alpha", "Issue-1"): seen_slot(7200, 900)}
+    mixed = summarize(tmp_path / "mixed", FIXTURES["no_events"][0], slots)
+    assert mixed.sites == got.sites
+    assert mixed.complete is False and mixed.incomplete_sites == 1
+
+
+def test_every_state_is_reached(tmp_path):
+    reached = set()
+    for name in FIXTURES:
+        reached.update(per_site(summary_of(tmp_path, name), "state"))
+    assert reached == {"no_actuals", "no_events", "no_sessions", "partial", "no_work", "complete"}
+    assert reached == set(actuals.STATES)
+
+
+def test_zero_operator_time(tmp_path):
+    got = summary_of(tmp_path, "zero_time")
+    # Seen, with no operator time: a zero is a value, and no share can be taken of a total of 0.
+    assert per_site(got, "state") == ["complete", "complete"]
+    assert per_site(got, "operator_hours") == [0, 0]
+    assert (got.effort_shown, got.effort_reason) == (False, NO_TIME)
+    assert per_site(got, "effort_share") == [None, None]
+    # The token share is still shown.
+    assert (got.token_shown, got.token_reason) == (True, None)
+    assert per_site(got, "token_share") == pytest.approx([40, 60])
+    assert got.complete is False and got.incomplete_sites == 0
+    # The texts name the window: over 1 week no issue was worked, so neither total has anything.
+    week = summary_of(tmp_path / "week", "zero_time", weeks=1)
+    assert per_site(week, "state") == ["no_work", "no_work"]
+    assert shown(week) == (False, "no data: no operator time recorded in the last 1 weeks",
+                           False, "no data: no tokens recorded in the last 1 weeks")
+    assert per_site(week, "effort_share") == per_site(week, "token_share") == [None, None]
+
+
+def test_zero_tokens(tmp_path):
+    got = summary_of(tmp_path, "zero_tokens")
+    assert per_site(got, "tokens") == [0, 0]
+    assert (got.token_shown, got.token_reason) == (False, NO_TOKENS)
+    assert per_site(got, "token_share") == [None, None]
+    # The effort share is still shown: 0.5 h and 1.5 h.
+    assert (got.effort_shown, got.effort_reason) == (True, None)
+    assert per_site(got, "effort_share") == pytest.approx([25, 75])
+    assert got.complete is True and got.incomplete_sites == 0
+
+
+def test_whole_and_none(tmp_path, monkeypatch):
+    got = summary_of(tmp_path, "whole")
+    (alpha,) = got.sites.values()
+    assert (alpha.state, alpha.operator_hours, alpha.tokens) == ("complete", 1.5, 1000)
+    assert (alpha.effort_share, alpha.token_share) == pytest.approx((100, 100))
+    assert got.complete is True
+    # No built site: the document's slots are seen, and no total has anything in it.
+    not_rendered(monkeypatch, "alpha")
+    none = summary_of(tmp_path / "none", "whole")
+    assert none.sites == {} and none.no_data is None
+    assert shown(none) == (False, NO_TIME, False, NO_TOKENS)
+    assert none.complete is False and none.incomplete_sites == 0
+
+
+def test_coverage_hosts(tmp_path, monkeypatch):
+    base = summary_of(tmp_path, "complete")
+    assert base.coverage.hosts == ("h1", "h2")
+    assert base.coverage.generated_at == datetime(2026, 1, 12, 9, 0, tzinfo=timezone.utc)
+    # Sorted by code point, each host once, with the hosts seen only on a stray.
+    not_rendered(monkeypatch, "delta")
+    assert summary_of(tmp_path, "strays").coverage.hosts == ("H3", "h1", "h10", "h2", "local")
+
+
+def test_seen_needs_time_and_tokens(tmp_path):
+    sites = {"alpha": wbs("Issue-1", "Issue-2", "Issue-3"), "beta": ONE}
+    slots = {
+        ("alpha", "Issue-1"): seen_slot(3600, 400),
+        # A session with `time` null, and one with `tokens` null: neither is seen (D2).
+        ("alpha", "Issue-2"): hp.slot(sessions=session("h7"), time=None, tokens=900, events=WORK),
+        ("alpha", "Issue-3"): hp.slot(sessions=session("h8"), time=(7200, 7200), tokens=None, events=WORK),
+        **BETA,
+    }
+    got = summarize(tmp_path, sites, slots)
+    alpha = got.sites["alpha"]
+    assert (alpha.state, alpha.unseen) == ("partial", 2)
+    # Neither the 900 tokens nor the 2 h is in a sum, or shown as the issue's.
+    assert (alpha.operator_hours, alpha.tokens) == (1.0, 400)
+    assert figures(alpha) == [("Issue-1", True, 1.0, 2.0, 400), ("Issue-2", False, None, None, None),
+                              ("Issue-3", False, None, None, None)]
+    assert per_site(got, "effort_share") == pytest.approx([50, 50])
+    assert per_site(got, "token_share") == pytest.approx([40, 60])
+    # A session is covered whether or not its slot is seen.
+    assert got.coverage.hosts == ("h1", "h7", "h8")
+
+
+def test_no_data_shows_no_share(tmp_path):
+    # A document written without actuals: the page-level reason is each share's reason.
+    got = summarize(tmp_path / "plain", {"alpha": TWO}, None)
+    assert got.no_data == NO_ACTUALS and shown(got) == (False, NO_ACTUALS, False, NO_ACTUALS)
+    assert per_site(got, "state") == ["no_actuals"]
+    assert per_site(got, "effort_share") == per_site(got, "token_share") == [None]
+    assert got.complete is False and got.coverage == actuals.Coverage((), None)
+    # devagent reported its file unavailable beside seen slots: its reason wins, and no share is shown.
+    stale = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
+    got = summarize(tmp_path / "stale", *FIXTURES["whole"], edit=lambda doc: hp.unavailable(doc, stale))
+    assert got.no_data == "no data: actuals stale"
+    assert shown(got) == (False, "no data: actuals stale", False, "no data: actuals stale")
+    assert per_site(got, "effort_share") == per_site(got, "token_share") == [None]
+    assert got.complete is False
