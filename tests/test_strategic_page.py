@@ -221,7 +221,7 @@ def test_figures_found_by_kind(tmp_path):
     (quarry_hours,) = figures(t, "hours", panel_of(t, UNESTIMATED))
     assert t.elements[quarry_hours]["attrs"]["data-unestimated"] == "5"
     assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
-    # This sample document has no actuals (#25): the reason once under that line, and in place of each
+    # The sample document without actuals (#25): the reason once under that line, and in place of each
     # built panel's two shares and its attention; no other effort figure.
     reason = "no data: actuals missing"
     effort = {kind: [text_of(t, i) for i in figures(t, kind)] for kind in (
@@ -762,7 +762,7 @@ def test_strategic_hostile_thieves(tmp_path, monkeypatch):
 THIEVES_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import thieves_line; "
                      "print(thieves_line(sys.argv[1]))")
 # The demo's line on the sample document without actuals (#25): the conflicting-priorities thief acts on
-# the backlog gap and flags two sites. With complete actuals it acts on the effort gap instead.
+# the backlog gap and flags two sites. With them it acts on the effort gap and flags one.
 DEMO_THIEVES_LINE = ("4 built sites; neglect from history: 3; neglect no data: 1; flagged: wip 0, unknown-deps 2, "
                      "unplanned 2, priorities 2, neglect 1; parked not counted: 0; started with a pending glyph: 0; "
                      "parked/started no data: 1; uncommitted WBS.md: 0")
@@ -775,6 +775,13 @@ def test_thieves_line_counts_only(tmp_path, built_sample_history):
     page(copy)
     line = thieves_line(copy / "out" / "strategic.html")
     assert line == DEMO_THIEVES_LINE
+    # With the sample actuals the thief acts on the effort gap: quarry's 20 points alone is over the
+    # threshold, where the backlog gap flagged harbor's 19 and quarry's 13. Nothing else moves.
+    with_actuals = copy_with_history(tmp_path / "actuals")
+    page(with_actuals)
+    assert "priorities 2, " in DEMO_THIEVES_LINE
+    assert thieves_line(with_actuals / "out" / "strategic.html") == DEMO_THIEVES_LINE.replace(
+        "priorities 2, ", "priorities 1, ")
     assert [name for name in sample_projects() if name in line] == []
     import re
 

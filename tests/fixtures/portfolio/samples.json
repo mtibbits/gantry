@@ -670,7 +670,65 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-08-18",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/3"
+              },
+              {
+                "at": "2025-08-25T10:12+00:00",
+                "event": "step_done",
+                "source": "Issue-3/checklist.md:38"
+              },
+              {
+                "at": "2025-09-08T14:20:11Z",
+                "event": "mr_opened",
+                "source": "https://tracker.example/sample_owner/harbor/pull/17"
+              },
+              {
+                "at": "2025-09-10",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/harbor/issues/3"
+              },
+              {
+                "at": "2025-09-10T09:02:45Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/harbor/pull/17"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000002"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 18000.0,
+              "agent_wall_s": 14400.0,
+              "fallback_events": 0,
+              "operator_events": 14,
+              "operator_s": 7200.0,
+              "returns_after_absence": 3
+            },
+            "tokens": {
+              "main": 1920000.0,
+              "raw": [
+                {
+                  "cache_read": 14400000,
+                  "cache_write_1h": 300000,
+                  "cache_write_5m": 0,
+                  "input": 120000,
+                  "model": "sample-model",
+                  "output": 48000
+                }
+              ],
+              "subagents": 480000.0,
+              "total": 2400000.0
+            }
+          }
         },
         {
           "issue": "Issue-4",
@@ -681,7 +739,60 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-09-15",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/4"
+              },
+              {
+                "at": "2025-10-07T16:41:03Z",
+                "event": "mr_opened",
+                "source": "https://tracker.example/sample_owner/harbor/pull/18"
+              },
+              {
+                "at": "2025-10-09",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/harbor/issues/4"
+              },
+              {
+                "at": "2025-10-09T08:15:30Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/harbor/pull/18"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000003"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 13500.0,
+              "agent_wall_s": 10800.0,
+              "fallback_events": 0,
+              "operator_events": 9,
+              "operator_s": 5400.0,
+              "returns_after_absence": 2
+            },
+            "tokens": {
+              "main": 1280000.0,
+              "raw": [
+                {
+                  "cache_read": 9600000,
+                  "cache_write_1h": 200000,
+                  "cache_write_5m": 0,
+                  "input": 80000,
+                  "model": "sample-model",
+                  "output": 32000
+                }
+              ],
+              "subagents": 320000.0,
+              "total": 1600000.0
+            }
+          }
         },
         {
           "issue": "Issue-5",
@@ -692,7 +803,70 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-11-17",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/5"
+              },
+              {
+                "at": "2025-11-24T09:05+00:00",
+                "event": "step_done",
+                "source": "Issue-5/checklist.md:38"
+              },
+              {
+                "at": "2025-12-10T15:22:40Z",
+                "event": "mr_opened",
+                "source": "https://tracker.example/sample_owner/harbor/pull/20"
+              },
+              {
+                "at": "2025-12-12T10:11:09Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/harbor/pull/20"
+              },
+              {
+                "at": "2026-01-05",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/harbor/issues/5"
+              },
+              {
+                "at": "2026-01-05T10:40+00:00",
+                "event": "step_done",
+                "source": "Issue-5/checklist.md:61"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000004"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 40500.0,
+              "agent_wall_s": 32400.0,
+              "fallback_events": 0,
+              "operator_events": 31,
+              "operator_s": 18000.0,
+              "returns_after_absence": 6
+            },
+            "tokens": {
+              "main": 4800000.0,
+              "raw": [
+                {
+                  "cache_read": 36000000,
+                  "cache_write_1h": 750000,
+                  "cache_write_5m": 0,
+                  "input": 300000,
+                  "model": "sample-model",
+                  "output": 120000
+                }
+              ],
+              "subagents": 1200000.0,
+              "total": 6000000.0
+            }
+          }
         },
         {
           "issue": "Issue-6",
@@ -703,7 +877,60 @@
           "checklist": "open",
           "next_step": "draft",
           "next_step_number": 2,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-12-18",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/6"
+              },
+              {
+                "at": "2026-01-12T09:45+00:00",
+                "event": "step_done",
+                "source": "Issue-6/checklist.md:38"
+              },
+              {
+                "at": "2026-01-16T15:10+00:00",
+                "event": "step_note",
+                "source": "Issue-6/checklist.md:39"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000005"
+              },
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000006"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 31500.0,
+              "agent_wall_s": 25200.0,
+              "fallback_events": 0,
+              "operator_events": 22,
+              "operator_s": 14400.0,
+              "returns_after_absence": 5
+            },
+            "tokens": {
+              "main": 4000000.0,
+              "raw": [
+                {
+                  "cache_read": 30000000,
+                  "cache_write_1h": 625000,
+                  "cache_write_5m": 0,
+                  "input": 250000,
+                  "model": "sample-model",
+                  "output": 100000
+                }
+              ],
+              "subagents": 1000000.0,
+              "total": 5000000.0
+            }
+          }
         },
         {
           "issue": "Issue-7",
@@ -758,7 +985,60 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-09-29",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/10"
+              },
+              {
+                "at": "2025-10-21T13:02:56Z",
+                "event": "mr_opened",
+                "source": "https://tracker.example/sample_owner/harbor/pull/19"
+              },
+              {
+                "at": "2025-10-23",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/harbor/issues/10"
+              },
+              {
+                "at": "2025-10-23T09:30:12Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/harbor/pull/19"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-harbor",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000001"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 27000.0,
+              "agent_wall_s": 21600.0,
+              "fallback_events": 0,
+              "operator_events": 18,
+              "operator_s": 12600.0,
+              "returns_after_absence": 4
+            },
+            "tokens": {
+              "main": 2400000.0,
+              "raw": [
+                {
+                  "cache_read": 18000000,
+                  "cache_write_1h": 375000,
+                  "cache_write_5m": 0,
+                  "input": 150000,
+                  "model": "sample-model",
+                  "output": 60000
+                }
+              ],
+              "subagents": 600000.0,
+              "total": 3000000.0
+            }
+          }
         },
         {
           "issue": "Issue-11",
@@ -769,7 +1049,28 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-10-13",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/harbor/issues/11"
+              },
+              {
+                "at": "2025-11-06",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/harbor/issues/11"
+              },
+              {
+                "at": "2025-11-06T11:48:27Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/harbor/pull/22"
+              }
+            ],
+            "sessions": [],
+            "time": null,
+            "tokens": null
+          }
         },
         {
           "issue": "Issue-12",
@@ -894,7 +1195,36 @@
           "non_time": {}
         }
       },
-      "actuals": null
+      "actuals": {
+        "overhead": {
+          "rules": {
+            "cwd": 14,
+            "hint": 3
+          },
+          "sessions": [
+            {
+              "cwd_slug": "sample-harbor",
+              "host": "tern",
+              "session": "00000000-0000-4000-8000-000000000014"
+            }
+          ],
+          "tokens": {
+            "main": 320000.0,
+            "raw": [
+              {
+                "cache_read": 2400000,
+                "cache_write_1h": 50000,
+                "cache_write_5m": 0,
+                "input": 20000,
+                "model": "sample-model",
+                "output": 8000
+              }
+            ],
+            "subagents": 80000.0,
+            "total": 400000.0
+          }
+        }
+      }
     },
     {
       "project": "orchard",
@@ -1395,7 +1725,55 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-08-04",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/1"
+              },
+              {
+                "at": "2025-08-21",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/1"
+              },
+              {
+                "at": "2025-08-21T10:05:44Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/7"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000008"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 18000.0,
+              "agent_wall_s": 14400.0,
+              "fallback_events": 0,
+              "operator_events": 11,
+              "operator_s": 7200.0,
+              "returns_after_absence": 2
+            },
+            "tokens": {
+              "main": 1600000.0,
+              "raw": [
+                {
+                  "cache_read": 12000000,
+                  "cache_write_1h": 250000,
+                  "cache_write_5m": 0,
+                  "input": 100000,
+                  "model": "sample-model",
+                  "output": 40000
+                }
+              ],
+              "subagents": 400000.0,
+              "total": 2000000.0
+            }
+          }
         },
         {
           "issue": "Issue-2",
@@ -1406,7 +1784,55 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-08-25",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/2"
+              },
+              {
+                "at": "2025-09-18",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/2"
+              },
+              {
+                "at": "2025-09-18T14:37:20Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/8"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000009"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 22500.0,
+              "agent_wall_s": 18000.0,
+              "fallback_events": 0,
+              "operator_events": 16,
+              "operator_s": 10800.0,
+              "returns_after_absence": 3
+            },
+            "tokens": {
+              "main": 2080000.0,
+              "raw": [
+                {
+                  "cache_read": 15600000,
+                  "cache_write_1h": 325000,
+                  "cache_write_5m": 0,
+                  "input": 130000,
+                  "model": "sample-model",
+                  "output": 52000
+                }
+              ],
+              "subagents": 520000.0,
+              "total": 2600000.0
+            }
+          }
         },
         {
           "issue": "Issue-3",
@@ -1417,7 +1843,55 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-09-22",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/3"
+              },
+              {
+                "at": "2025-10-30",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/3"
+              },
+              {
+                "at": "2025-10-30T09:12:51Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/9"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000010"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 27000.0,
+              "agent_wall_s": 21600.0,
+              "fallback_events": 0,
+              "operator_events": 21,
+              "operator_s": 14400.0,
+              "returns_after_absence": 4
+            },
+            "tokens": {
+              "main": 2720000.0,
+              "raw": [
+                {
+                  "cache_read": 20400000,
+                  "cache_write_1h": 425000,
+                  "cache_write_5m": 0,
+                  "input": 170000,
+                  "model": "sample-model",
+                  "output": 68000
+                }
+              ],
+              "subagents": 680000.0,
+              "total": 3400000.0
+            }
+          }
         },
         {
           "issue": "Issue-4",
@@ -1428,7 +1902,65 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-09-29",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/4"
+              },
+              {
+                "at": "2025-10-02T11:20+00:00",
+                "event": "step_done",
+                "source": "Issue-4/checklist.md:38"
+              },
+              {
+                "at": "2025-11-12T16:05+00:00",
+                "event": "parked",
+                "source": "Issue-4/checklist.md:44"
+              },
+              {
+                "at": "2026-01-09T09:15+00:00",
+                "event": "resumed",
+                "source": "Issue-4/checklist.md:45"
+              },
+              {
+                "at": "2026-01-14T14:30+00:00",
+                "event": "step_done",
+                "source": "Issue-4/checklist.md:46"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000011"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 45000.0,
+              "agent_wall_s": 36000.0,
+              "fallback_events": 0,
+              "operator_events": 34,
+              "operator_s": 21600.0,
+              "returns_after_absence": 7
+            },
+            "tokens": {
+              "main": 4000000.0,
+              "raw": [
+                {
+                  "cache_read": 30000000,
+                  "cache_write_1h": 625000,
+                  "cache_write_5m": 0,
+                  "input": 250000,
+                  "model": "sample-model",
+                  "output": 100000
+                }
+              ],
+              "subagents": 1000000.0,
+              "total": 5000000.0
+            }
+          }
         },
         {
           "issue": "Issue-5",
@@ -1510,7 +2042,9 @@
           }
         }
       },
-      "actuals": null
+      "actuals": {
+        "overhead": null
+      }
     },
     {
       "project": "quarry",
@@ -1989,7 +2523,45 @@
           "checklist": "absent",
           "next_step": null,
           "next_step_number": null,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-10-20",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/quarry/issues/4"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-quarry",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000012"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 13500.0,
+              "agent_wall_s": 10800.0,
+              "fallback_events": 0,
+              "operator_events": 12,
+              "operator_s": 7200.0,
+              "returns_after_absence": 2
+            },
+            "tokens": {
+              "main": 960000.0,
+              "raw": [
+                {
+                  "cache_read": 7200000,
+                  "cache_write_1h": 150000,
+                  "cache_write_5m": 0,
+                  "input": 60000,
+                  "model": "sample-model",
+                  "output": 24000
+                }
+              ],
+              "subagents": 240000.0,
+              "total": 1200000.0
+            }
+          }
         },
         {
           "issue": "Issue-5",
@@ -2000,7 +2572,45 @@
           "checklist": "open",
           "next_step": "implement",
           "next_step_number": 9,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-12-01",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/quarry/issues/5"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-quarry",
+                "host": "tern",
+                "session": "00000000-0000-4000-8000-000000000013"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 9000.0,
+              "agent_wall_s": 7200.0,
+              "fallback_events": 0,
+              "operator_events": 6,
+              "operator_s": 3600.0,
+              "returns_after_absence": 1
+            },
+            "tokens": {
+              "main": 640000.0,
+              "raw": [
+                {
+                  "cache_read": 4800000,
+                  "cache_write_1h": 100000,
+                  "cache_write_5m": 0,
+                  "input": 40000,
+                  "model": "sample-model",
+                  "output": 16000
+                }
+              ],
+              "subagents": 160000.0,
+              "total": 800000.0
+            }
+          }
         },
         {
           "issue": "Issue-7",
@@ -2069,7 +2679,9 @@
           "non_time": {}
         }
       },
-      "actuals": null
+      "actuals": {
+        "overhead": null
+      }
     },
     {
       "project": "lighthouse",
@@ -2716,7 +3328,55 @@
           "checklist": "open",
           "next_step": "mergemr",
           "next_step_number": 20,
-          "actuals": null
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2026-01-07",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/lighthouse/issues/9"
+              },
+              {
+                "at": "2026-01-12T09:50+00:00",
+                "event": "step_done",
+                "source": "Issue-9/checklist.md:38"
+              },
+              {
+                "at": "2026-01-15T11:30:00Z",
+                "event": "mr_opened",
+                "source": "https://tracker.example/sample_owner/lighthouse/pull/14"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-lighthouse",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000007"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 36000.0,
+              "agent_wall_s": 28800.0,
+              "fallback_events": 0,
+              "operator_events": 27,
+              "operator_s": 18000.0,
+              "returns_after_absence": 4
+            },
+            "tokens": {
+              "main": 3200000.0,
+              "raw": [
+                {
+                  "cache_read": 24000000,
+                  "cache_write_1h": 500000,
+                  "cache_write_5m": 0,
+                  "input": 200000,
+                  "model": "sample-model",
+                  "output": 80000
+                }
+              ],
+              "subagents": 800000.0,
+              "total": 4000000.0
+            }
+          }
         },
         {
           "issue": "Issue-10",
@@ -2807,7 +3467,9 @@
           "non_time": {}
         }
       },
-      "actuals": null
+      "actuals": {
+        "overhead": null
+      }
     },
     {
       "project": "bakery",
@@ -2817,7 +3479,9 @@
       "nodes": [],
       "issues": [],
       "rollup": null,
-      "actuals": null
+      "actuals": {
+        "overhead": null
+      }
     },
     {
       "project": "marsh",
@@ -2827,27 +3491,17 @@
       "nodes": [],
       "issues": [],
       "rollup": null,
-      "actuals": null
+      "actuals": {
+        "overhead": null
+      }
     }
   ],
   "parse_report": [
     {
       "project": "harbor",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
-    },
-    {
-      "project": "harbor",
       "source_line": 8,
       "kind": "leaf_no_issue",
       "message": "leaf 'Brief the crane crew' has no issue"
-    },
-    {
-      "project": "orchard",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
     },
     {
       "project": "orchard",
@@ -2899,12 +3553,6 @@
     },
     {
       "project": "quarry",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
-    },
-    {
-      "project": "quarry",
       "source_line": 12,
       "kind": "dep_unresolved",
       "message": "depends_on 'Issue-99' matches no issue in this project"
@@ -2920,25 +3568,37 @@
       "source_line": 12,
       "kind": "h_malformed",
       "message": "h \"high\" is not one digit 0-4; h reads as null"
-    },
-    {
-      "project": "lighthouse",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
-    },
-    {
-      "project": "bakery",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
-    },
-    {
-      "project": "marsh",
-      "source_line": null,
-      "kind": "actuals_unavailable",
-      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
     }
   ],
-  "actuals": null
+  "actuals": {
+    "actuals_version": "1.0",
+    "generated_at": "2026-01-12T09:30:00Z",
+    "unassigned": [
+      {
+        "cwd": "(no cwd)",
+        "sessions": [
+          {
+            "cwd_slug": "sample-notes",
+            "host": "gannet",
+            "session": "00000000-0000-4000-8000-000000000015"
+          }
+        ],
+        "tokens": {
+          "main": 160000.0,
+          "raw": [
+            {
+              "cache_read": 1200000,
+              "cache_write_1h": 25000,
+              "cache_write_5m": 0,
+              "input": 10000,
+              "model": "sample-model",
+              "output": 4000
+            }
+          ],
+          "subagents": 40000.0,
+          "total": 200000.0
+        }
+      }
+    ]
+  }
 }

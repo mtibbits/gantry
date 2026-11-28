@@ -32,7 +32,11 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   `tools/sample_portfolio.py` writes it with a devagent checkout (the demo
   build runs it); it is git-ignored and never committed, and
   `gantry.sample.toml`'s `portfolio_json` names it: the build reads every
-  sample site from it (#12). After a test session it may hold the committed
+  sample site from it (#12). The home also holds `actuals.json`, the
+  tool's copy of `actuals/actuals.json` (below) stamped with the run's
+  time, which devagent reads to fill the sample issues' actuals (#25);
+  with `--without-actuals` the tool leaves it out, and devagent writes the
+  document of a home with no actuals. After a test session it may hold the committed
   sample document instead (`tests/fixtures/portfolio/samples.json`, which
   the tests that build the real samples write there), so a build by hand
   after a test run reads that copy, not a fresh aggregator run.
@@ -56,6 +60,11 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   effort share is complete. No event history is null, and each issue's
   rows are in the milestones report's order (a date-only row sorts as
   00:00 UTC, so a `closed` row lists before that day's timed rows).
+  Nothing in Gantry reads this file: `tools/sample_portfolio.py` copies it
+  into the sample devagent home with `generated_at` set to the run's time
+  (devagent takes no actuals file more than seven days older than its
+  document), and the build reads what devagent copied into the portfolio
+  JSON. The file's own `generated_at` is a placeholder.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
@@ -207,6 +216,14 @@ outside pytest adds `<repo>/tests` to `sys.path` first.
   `tests/fixtures/portfolio/samples_provenance.json` with a devagent
   checkout at the release `tests/devagent.pin` names
   (`python3 tools/sample_portfolio.py --fixtures --devagent <checkout>`).
+- The actuals rule: `actuals/actuals.json` is an input of the committed
+  sample document, so a change to it regenerates
+  `tests/fixtures/portfolio/samples.json` and `samples_provenance.json`
+  with the same command; a test fails, naming it, until then. The file
+  keeps the demo's effort share complete: every issue it shows worked in
+  the effort window has a session, its time and its tokens, and no event
+  history is null. A sample `WBS.md` change that finishes or starts an
+  issue reviews the file in the same change.
 - Reserved folder names: no site may be named `devagent`, `out`,
   `history`, `actuals` or `forecast`.
 - The history rule: the newest version of each site's sample history is

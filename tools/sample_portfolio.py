@@ -1,6 +1,6 @@
 """Make devagent's portfolio JSON with devagent's own aggregator (#83).
 
-    python3 tools/sample_portfolio.py [--devagent DIR] [--samples DIR]
+    python3 tools/sample_portfolio.py [--devagent DIR] [--samples DIR] [--without-actuals]
     python3 tools/sample_portfolio.py --fixtures [--devagent DIR] [--check]
 
 The first form writes the sample document: it rebuilds the git-ignored folder
@@ -12,6 +12,13 @@ relative devdoc_dir alike. The document is out/portfolio/portfolio.json. An
 existing out/ is deleted only when it is not a link, git ignores it and git
 tracks no file in it.
 
+The home also gets actuals.json, a copy of the fictional
+samples/actuals/actuals.json with `generated_at` set to the run's time (#25):
+devagent takes no actuals file more than seven days older than its document,
+and with it fills each sample issue's actuals. --without-actuals leaves the
+file out, so devagent writes the document of a home with no actuals: every
+slot null and one actuals_unavailable entry per project.
+
 --fixtures writes tests/fixtures/portfolio/written.json, the aggregator's
 document over the WBS texts in FIXTURE_SOURCES (with FIXTURE_STEP_MODELS's
 tables) with `generated_at` set to a fixed time, and provenance.json beside it; then samples.json, the
@@ -19,7 +26,10 @@ aggregator's document over a copy of samples/ with the same fixed time, and
 samples_provenance.json, the sha256 of each input it read (#84). In both
 documents the throwaway devagent home's actuals.json path, which each
 actuals_unavailable message starts with, is written as
-devagent-home/actuals.json (#213). --check
+devagent-home/actuals.json (#213). The sample document is made with the
+sample actuals: its `actuals.generated_at` is set to the same fixed time, and
+one that holds an actuals_unavailable entry is refused, never written (#25).
+--check
 writes nothing: it regenerates all four and prints one line per file that
 differs or is missing. Run --fixtures before tools/update_expected_leaves.py
 when the pin moves. --fixtures is for Linux, where CI checks the fixtures
@@ -31,8 +41,9 @@ a difference; 2 a usage error, no bash, or --devagent is not a devagent
 checkout at the pinned release. The aggregator runs offline with five environment names (PATH,
 HOME, DA_HOME, TZ, LC_ALL) and every path made absolute first. No absolute
 path reaches a file --fixtures writes. The sample document is devagent's own:
-at schema 1.3 its actuals_unavailable messages name the sample home's
-actuals.json by its absolute path. docs/worksite-page.md states the rules.
+made with --without-actuals, at schema 1.3 its actuals_unavailable messages
+name the sample home's actuals.json by its absolute path.
+docs/worksite-page.md states the rules.
 
 It imports nothing from gantry, so it runs before any install.
 """
@@ -47,6 +58,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,6 +92,11 @@ FIXED_TIME = "2026-01-12T09:30:00Z"
 # absolute path devagent's actuals_unavailable messages start with (#213).
 ACTUALS_PLACEHOLDER = "devagent-home/actuals.json"
 ACTUALS_KIND = "actuals_unavailable"
+# The fictional actuals file (#25), relative to the samples folder; its copy's name in the devagent
+# home, where devagent reads it; and the form of its `generated_at` (devagent's: UTC, to the second).
+ACTUALS_SAMPLE = "actuals/actuals.json"
+ACTUALS_NAME = "actuals.json"
+ACTUALS_STAMP = "%Y-%m-%dT%H:%M:%SZ"
 NOT_CHECKOUT = "--devagent is not a devagent checkout (no .claude-plugin/plugin.json version)"
 
 # One project per WBS text, in this order: the parser tests' shape fixtures,
@@ -207,8 +224,35 @@ def guard_out(samples) -> Path:
     return guard_deletable(_absolute(samples) / "devagent", "out", OUT)
 
 
-def make_sample(devagent, samples=SAMPLES) -> Path:
-    """Rebuild `<samples>/devagent/out/` and write the sample document there; its path."""
+def sample_actuals(samples=SAMPLES, now=None) -> bytes:
+    """`<samples>/actuals/actuals.json` with `generated_at` set to `now`, in devagent's own form.
+
+    `now` is an aware datetime (default: this moment), written in UTC to the second; one with no
+    zone is a ValueError. Refused when the file cannot be read or is not a JSON object."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    elif now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be an aware datetime")
+    try:
+        raw = _absolute(samples).joinpath(*ACTUALS_SAMPLE.split("/")).read_bytes()
+    except OSError as e:
+        raise Refused(f"cannot read {ACTUALS_SAMPLE} in the samples folder: {e.strerror}") from None
+    try:
+        doc = json.loads(raw.decode("utf-8"))
+        if not isinstance(doc, dict):
+            raise ValueError
+        doc["generated_at"] = now.astimezone(timezone.utc).strftime(ACTUALS_STAMP)
+        return dumps(doc)
+    except ValueError:  # not UTF-8, not JSON, not an object, or a NaN dumps refuses
+        raise Refused(f"{ACTUALS_SAMPLE} in the samples folder is not a JSON object") from None
+
+
+def make_sample(devagent, samples=SAMPLES, *, actuals=True, now=None) -> Path:
+    """Rebuild `<samples>/devagent/out/` and write the sample document there; its path.
+
+    With `actuals` the home gets actuals.json before the aggregator runs: sample_actuals(samples,
+    now), the fictional sample with `generated_at` at `now` (default: the run's time, so devagent
+    never calls it stale). Without, it gets none, and devagent says so in the document."""
     samples = _absolute(samples)
     home = samples / "devagent"
     out = home / "out"
@@ -216,17 +260,21 @@ def make_sample(devagent, samples=SAMPLES) -> Path:
         config = (home / "config.toml").read_bytes()
     except OSError as e:
         raise Refused(f"cannot read devagent/config.toml in the samples folder: {e.strerror}") from None
+    copied = sample_actuals(samples, now) if actuals else None  # read before anything is deleted
     if os.path.lexists(out):
         shutil.rmtree(guard_out(samples))
     (out / "home").mkdir(parents=True)
     (out / "config.toml").write_bytes(config)
+    if copied is not None:
+        (out / ACTUALS_NAME).write_bytes(copied)
     return run_aggregator(devagent, home, out)
 
 
 def on_samples_copy(devagent, read, samples=SAMPLES):
     """`read(copy, document)` where `copy` is a temporary copy of `samples`
     (every folder named out left behind) and `document` the sample document
-    make_sample wrote there; the copy is gone when this returns."""
+    make_sample wrote there, with the sample actuals; the copy is gone when
+    this returns."""
     with tempfile.TemporaryDirectory(prefix="sample-portfolio-copy-") as scratch:
         copy = Path(scratch) / "samples"
         shutil.copytree(_absolute(samples), copy, ignore=shutil.ignore_patterns("out"))
@@ -325,20 +373,31 @@ def provenance(devagent, document=None) -> bytes:
 
 
 def sample_fixture_document(devagent, samples=SAMPLES) -> bytes:
-    """The aggregator's document over a copy of `samples`, `generated_at` fixed
-    and devagent's home path replaced (fix_home_path)."""
+    """The aggregator's document over a copy of `samples` with the sample actuals: `generated_at`
+    and `actuals.generated_at` fixed, and devagent's home path replaced (fix_home_path).
+
+    Refused when the document holds an actuals_unavailable entry, or names no actuals file:
+    devagent did not take the sample actuals, and a fixture made of that document would show a
+    demo with none. The refusal gives devagent's reason, the file named by the placeholder."""
     def read(copy, document):
         # The copy's devagent home is where make_sample put it: <copy>/devagent/out.
         return fix_home_path(json.loads(document.read_bytes().decode("utf-8")), copy.joinpath(*OUT.split("/")))
 
     doc = on_samples_copy(devagent, read, samples)
+    why = next((entry["message"] for entry in doc["parse_report"] if entry["kind"] == ACTUALS_KIND), None)
+    if why is None and not isinstance(doc.get("actuals"), dict):
+        why = "the document names no actuals file"
+    if why is not None:
+        raise Refused(f"devagent did not take the sample actuals: {why}")
     doc["generated_at"] = FIXED_TIME
+    doc["actuals"]["generated_at"] = FIXED_TIME  # the copy's is the run's time, which --check could not repeat
     return dumps(doc)
 
 
 def sample_inputs(samples=SAMPLES) -> dict:
-    """{"samples/<path>": sha256 hex or None}: the devagent config, then each
-    configured project's WBS.md in config order (None when it has none)."""
+    """{"samples/<path>": sha256 hex or None}: the devagent config, each
+    configured project's WBS.md in config order (None when it has none), then
+    the sample actuals file (#25)."""
     samples = _absolute(samples)
     home = samples / "devagent"
     config = home / "config.toml"
@@ -350,6 +409,9 @@ def sample_inputs(samples=SAMPLES) -> dict:
         wbs = folder / "WBS.md"
         key = "samples/" + wbs.relative_to(samples).as_posix()
         inputs[key] = hashlib.sha256(wbs.read_bytes()).hexdigest() if wbs.is_file() else None
+    actuals = samples.joinpath(*ACTUALS_SAMPLE.split("/"))
+    key = f"samples/{ACTUALS_SAMPLE}"
+    inputs[key] = hashlib.sha256(actuals.read_bytes()).hexdigest() if actuals.is_file() else None
     return inputs
 
 
@@ -396,6 +458,8 @@ def build_parser():
     parser = argparse.ArgumentParser(prog="sample_portfolio", description=__doc__.split("\n\n")[0])
     parser.add_argument("--devagent", help="a devagent checkout (default: GANTRY_DEVAGENT_DIR)")
     parser.add_argument("--samples", help="the samples folder (default: this checkout's samples/)")
+    parser.add_argument("--without-actuals", action="store_true",
+                        help="give the sample devagent home no actuals.json (not with --fixtures)")
     parser.add_argument("--fixtures", action="store_true",
                         help="write the test fixtures, not the sample document (Linux; macOS untested)")
     parser.add_argument("--check", action="store_true", help="with --fixtures: compare, write nothing")
@@ -410,6 +474,8 @@ def parse_args(argv=None):
         parser.error("--check needs --fixtures")
     if args.fixtures and args.samples:
         parser.error("--samples cannot be used with --fixtures")
+    if args.fixtures and args.without_actuals:
+        parser.error("--without-actuals cannot be used with --fixtures")
     # Read here, not at import: a test or a caller may set the variable later.
     args.devagent = args.devagent or os.environ.get("GANTRY_DEVAGENT_DIR")
     return parser, args
@@ -425,7 +491,7 @@ def main(argv=None):
         if args.fixtures:
             return _fixtures(devagent, args.check)
         samples = _absolute(args.samples) if args.samples else SAMPLES
-        document = make_sample(devagent, samples)
+        document = make_sample(devagent, samples, actuals=not args.without_actuals)
         print(f"sample_portfolio: wrote {document.relative_to(samples).as_posix()}")
         return 0
     except Preflight as e:

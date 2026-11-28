@@ -1070,7 +1070,8 @@ def closed_months(doc, site):
 def sessions_of(doc):
     """Every session of the document: each issue's, each project's overhead's and each unassigned row's."""
     found = [s for row in doc["issues"] for s in row["actuals"]["sessions"]]
-    found += [s for row in doc["projects"] if row["actuals"]["overhead"] for s in row["actuals"]["overhead"]["sessions"]]
+    overheads = [row["actuals"]["overhead"] for row in doc["projects"] if row["actuals"]["overhead"] is not None]
+    found += [s for overhead in overheads for s in overhead["sessions"]]
     return found + [s for row in doc["unassigned"] for s in row["sessions"]]
 
 

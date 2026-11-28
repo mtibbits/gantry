@@ -42,7 +42,8 @@ sample_doc = sp.sample_doc
 
 def build_sample_document(tmp, env=None, os_name=None):
     """(the document's path, the samples copy): devagent's portfolio JSON over a
-    copy of samples/ under `tmp`, written by the checkout the gate admits.
+    copy of samples/ under `tmp`, written by the checkout the gate admits, with
+    the sample actuals in its devagent home (#25).
 
     The gate comes first (tests/helpers_devagent.py: skip, warn or fail), so
     nothing is copied without a checkout.
@@ -423,7 +424,9 @@ def without_actuals(doc) -> dict:
     document already holds are replaced, so a document with no actuals comes back equal.
 
     The demo's document without actuals is this over the committed sample document, never a file of
-    its own: copy_samples(actuals=False) installs it."""
+    its own: copy_samples(actuals=False) installs it, and a gated test
+    (test_without_actuals_tool_matches_derived) holds it to what tools/sample_portfolio.py writes
+    with --without-actuals."""
     out = copy.deepcopy(doc)
     for proj in out["projects"]:
         for item in proj["issues"]:

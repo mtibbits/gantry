@@ -254,6 +254,11 @@ def test_samples_fixture_staleness_is_seen(tmp_path):
     assert sp.stale_inputs(copy) == []
     append_bytes(copy / BUSY / "WBS.md", "- [ ] Late addition {issue: Issue-99}\n")
     assert sp.stale_inputs(copy) == [f"samples/{BUSY}/WBS.md"]
+    # The sample actuals are an input too (#25): a change to the file, or its loss, is seen.
+    append_bytes(copy / "actuals" / "actuals.json", "\n")
+    assert sp.stale_inputs(copy) == ["samples/actuals/actuals.json", f"samples/{BUSY}/WBS.md"]
+    (copy / "actuals" / "actuals.json").unlink()
+    assert sp.stale_inputs(copy) == ["samples/actuals/actuals.json", f"samples/{BUSY}/WBS.md"]
 
 
 def test_samples_fixture_shape():
@@ -267,7 +272,9 @@ def test_samples_fixture_shape():
     assert (status[NO_WBS], status[UNREADABLE]) == ("no_wbs", "unreadable")
     assert {status[name] for name in READABLE} == {"read"}
     assert doc["generated_at"] == sp.FIXED_TIME
-    assert len(doc["parse_report"]) == 18  # 12, and one actuals_unavailable entry per project (#213)
+    # 12 entries: made with the sample actuals (#25), the document has no actuals_unavailable entry.
+    assert len(doc["parse_report"]) == 12
+    assert doc["actuals"]["generated_at"] == sp.FIXED_TIME
     mapped = map_document(doc)
     assert sum(len(p.data.leaves) + len(p.data.rows) for p in mapped.projects) == 52
     made = json.loads(sp.SAMPLES_PROVENANCE.read_bytes().decode("utf-8"))
@@ -275,6 +282,9 @@ def test_samples_fixture_shape():
     assert (made["pin"], made["devagent_version"]) == (tag, version)
     assert (made["schema_version"], made["generated_at"]) == (doc["schema_version"], sp.FIXED_TIME)
     assert made["inputs"][f"samples/{NO_WBS}/WBS.md"] is None
+    actuals = (sp.SAMPLES / "actuals" / "actuals.json").read_bytes()
+    assert list(made["inputs"])[-1] == "samples/actuals/actuals.json"
+    assert made["inputs"]["samples/actuals/actuals.json"] == hashlib.sha256(actuals).hexdigest()
     for path in (sp.SAMPLES_WRITTEN, sp.SAMPLES_PROVENANCE):
         assert commit_check.path_form_hits(path.read_bytes().decode("utf-8")) == [], path.name
 
@@ -329,7 +339,9 @@ def test_stored_sources_leave_out_the_actuals_entries():
     part of it: it belongs to the document's actuals wiring, and a document site_document makes has no
     `actuals` key, where devagent writes no such entry (#213)."""
     assert sum(e["kind"] == "actuals_unavailable" for e in hp.written_doc()["parse_report"]) == 17
-    assert sum(e["kind"] == "actuals_unavailable" for e in hp.sample_doc()["parse_report"]) == 6
+    # The sample document is made with the sample actuals (#25): it has none, and one made without has six.
+    assert sum(e["kind"] == "actuals_unavailable" for e in hp.sample_doc()["parse_report"]) == 0
+    assert sum(e["kind"] == "actuals_unavailable" for e in hp.without_actuals(hp.sample_doc())["parse_report"]) == 6
     sources = [hp.fixture_source(name) for name in sp.FIXTURE_SOURCES if name != "not_utf8"]
     sources += [hp.sample_source(name) for name in sorted(READABLE)]
     sources.append(hp.tree_source("week_plan/two_sites", "a", b""))

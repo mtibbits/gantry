@@ -175,8 +175,8 @@ def test_slots_filled(tmp_path):
 
 
 # --- the strategic page's slots (#23) -----------------------------------------------------
-# The backlog headline is the demo's on the sample document without actuals (#25): with actuals
-# whose effort share is complete the headline names the effort gap instead (test_effort_headline).
+# The backlog headline is the demo's on the sample document without actuals (#25): with them its
+# effort share is complete and the headline names the effort gap (tests/test_actuals.py, test_demo_effort).
 
 HEADLINE = "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
 PERCENT_RE = re.compile(r"([0-9]+)%")

@@ -112,9 +112,10 @@ def copy_samples(tmp_path, document=True, actuals=True):
     refuses to delete an out/ it cannot prove git ignores.
 
     With actuals=False (#25) the document is the sample document without
-    actuals (hp.without_actuals): the demo made from plans and estimates
-    only. The copy's files are the same either way; `actuals` says nothing
-    when `document` is false.
+    actuals (hp.without_actuals), as tools/sample_portfolio.py writes it
+    with --without-actuals: the demo made from plans and estimates only.
+    The copy's files are the same either way; `actuals` says nothing when
+    `document` is false.
     """
     copy = tmp_path / "samples"
     shutil.copytree(SAMPLES, copy, ignore=shutil.ignore_patterns("out"))

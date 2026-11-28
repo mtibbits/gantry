@@ -5,6 +5,7 @@ shares over the effort window), and each built site's attention per finished iss
 rows and the two counts beside them). Then the written strategic page: its data block and the
 figures it shows of them."""
 
+import json
 import math
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -22,11 +23,12 @@ from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
 from helpers_config import copy_samples, demo_build, lands, write_site_tree, written_bytes
-from helpers_strategic import page_data
+from helpers_strategic import effort_line, page_data
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_strategic_page import figures as page_figures
 from test_strategic_page import panel_of, thief_ps
+from test_strategic_page import panels as strategic_panels
 from test_worksite_page import by_id, find, text_of, tree
 
 AS_OF = date(2026, 3, 15)
@@ -1561,9 +1563,99 @@ def headline_of(index):
     return text_of(index, fig), index.elements[fig]["attrs"]
 
 
+DEMO_COVERAGE = ("actuals covering sessions from hosts: gannet, tern; only sessions whose archives reached this "
+                 "build machine are counted; only issues that are leaves of a built site count")
+DEMO_GAP_SOURCE = "the portfolio JSON's actuals and the portfolio file, allocation from 2026-01-05"
+EFFORT_SOURCE = "the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals"
+
+
+def test_demo_effort(tmp_path, monkeypatch):
+    """The demo on the committed sample document, which holds samples/actuals/actuals.json's objects:
+    effort share is complete. Over the 28 days to 2026-01-20 the operator's 20 h went 9 to harbor,
+    6 to orchard and 5 to lighthouse, and the 20,000,000 tokens 11, 5 and 4 million."""
+    index, page, text = demo_pages(tmp_path, monkeypatch)
+    # harbor (two requirements, so two panels that read alike): two issues worked in the window,
+    # 5 h + 4 h; five finished leaves, four with sessions, closed in September (2 h), October
+    # (1.5 h and 3.5 h) and January (5 h), and one that has rows and no session.
+    harbor = {
+        "effort": ["operator time, last 4 weeks: 45%"], "token": ["tokens, last 4 weeks: 55%"],
+        "effort-gap": ["effort gap 5 points against intended 50% rescaled over built sites"],
+        "issue-actuals": ["Issue-5: 6,000,000 tokens, agent 9 h, operator 5 h",
+                          "Issue-6: 5,000,000 tokens, agent 7 h, operator 4 h"],
+        "attention": ["2025-08: none", "2025-09: 2 h per finished issue (1 issue)",
+                      "2025-10: 2.5 h per finished issue (2 issues)", "2025-11: none", "2025-12: none",
+                      "2026-01 to 2026-01-20: 5 h per finished issue (1 issue)"],
+        "finished-unseen": ["1 finished without actuals"], "finished-undated": ["0 finished without a finish date"]}
+    panels = [li for name, li in strategic_panels(page) if name == BUSY]
+    assert len(panels) == 2
+    for li in panels:
+        assert {kind: found for kind in KINDS if (found := texts(page, kind, li))} == harbor
+    # orchard (one requirement): its in-progress issue worked in the window; three finished leaves,
+    # closed in three months at 2 h, 3 h and 4 h.
+    assert shown_in(page, OWN_UNIT) == {
+        "effort": ["operator time, last 4 weeks: 30%"], "token": ["tokens, last 4 weeks: 25%"],
+        "effort-gap": ["effort gap 0 points against intended 30% rescaled over built sites"],
+        "issue-actuals": ["Issue-4: 5,000,000 tokens, agent 10 h, operator 6 h"],
+        "attention": ["2025-08: 2 h per finished issue (1 issue)", "2025-09: 3 h per finished issue (1 issue)",
+                      "2025-10: 4 h per finished issue (1 issue)", "2025-11: none", "2025-12: none",
+                      "2026-01 to 2026-01-20: none"],
+        "finished-unseen": ["0 finished without actuals"], "finished-undated": ["0 finished without a finish date"]}
+    # quarry (a share, no requirement): its objects' only rows are `opened`, so no row places their
+    # time: a share of 0, said so, and six empty months. One finished issue has sessions and no
+    # finish date; the other two have no object.
+    assert shown_in(page, UNESTIMATED) == {
+        "effort": ["operator time, last 4 weeks: 0%, no recorded work in the last 4 weeks"],
+        "token": ["tokens, last 4 weeks: 0%, no recorded work in the last 4 weeks"],
+        "effort-gap": ["effort gap 20 points against intended 20% rescaled over built sites"],
+        "attention": ALL_NONE,
+        "finished-unseen": ["2 finished without actuals"], "finished-undated": ["1 finished without a finish date"]}
+    # lighthouse (no share): one issue worked in the window, so a share and no gap; none of its four
+    # finished leaves has an object.
+    assert shown_in(page, SMALL) == {
+        "effort": ["operator time, last 4 weeks: 25%"], "token": ["tokens, last 4 weeks: 20%"],
+        "issue-actuals": ["Issue-9: 4,000,000 tokens, agent 8 h, operator 5 h"],
+        "attention": ALL_NONE,
+        "finished-unseen": ["4 finished without actuals"], "finished-undated": ["0 finished without a finish date"]}
+    # Complete: nothing is marked incomplete or partial, and no site counts issues without actuals here.
+    assert [fig for kind in KINDS for fig in texts(page, kind) if "incomplete" in fig or "partial" in fig] == []
+    assert texts(page, "shares-incomplete") == [] and texts(page, "actuals-unseen") == []
+    assert text_of(page, by_id(page, "shares-incomplete")) == ""
+    # The top line is the coverage, with both hosts and (in sample mode) no time; nothing says plans only.
+    assert texts(page, "coverage") == [DEMO_COVERAGE]
+    assert text_of(page, by_id(page, "plans-only")) == ""
+    assert notes(page) == [OVERLAP_NOTE, *NOTES]
+    # Each backlog share keeps its label beside the effort share.
+    for site, backlog in DEMO_BACKLOG.items():
+        assert texts(page, "backlog", panel_of(page, site)) == [backlog], site
+    # The headline and the thief act on the effort gap: quarry's 20 points is the largest.
+    headline, attrs = headline_of(index)
+    assert headline == ("Largest share gap: quarry, intended 20%, operator-time share 0% "
+                        "(operator-time share, last 4 weeks)")
+    assert (attrs["data-unestimated"], attrs["data-source"]) == ("0", DEMO_GAP_SOURCE)
+    assert [priorities(page, site) for site in (BUSY, OWN_UNIT, UNESTIMATED)] == [
+        ("5 points, effort basis", EFFORT_SOURCE), ("0 points, effort basis", EFFORT_SOURCE),
+        ("20 points, effort basis", EFFORT_SOURCE)]
+    # Every issue row lands on its leaf on the site's page.
+    out = tmp_path / "samples" / "out"
+    rows = [t for site in (BUSY, OWN_UNIT, SMALL) for t in page_figures(page, "issue-actuals", panel_of(page, site))]
+    hrefs = [page.elements[a]["attrs"]["href"] for row in rows for a in find(page, "a", within=row)]
+    assert hrefs == ["sites/harbor.html#leaf-Issue-5", "sites/harbor.html#leaf-Issue-6",
+                     "sites/orchard.html#leaf-Issue-4", "sites/lighthouse.html#leaf-Issue-9"]
+    assert all(lands(out, "strategic.html", href) for href in hrefs)
+    # The count line and the data block say the same of the whole page; the time is nowhere.
+    assert effort_line(out / "strategic.html") == (
+        "actuals: read; hosts covered: 2; effort share complete: yes; built sites: complete 3, partial 0, "
+        "no sessions in the window 0, no actuals 0, no recorded work 1, event history not read 0")
+    data = page_data(text)["actuals"]
+    assert [data[key] for key in ("state", "no_data", "complete", "hosts", "gap_basis", "generated_at")] == [
+        "read", None, True, ["gannet", "tern"], "effort", None]
+    assert "2026-01-12" not in text and "UTC" not in text
+    assert_data_matches_figures(text)
+
+
 def test_without_actuals_demo_keeps_23_lines(tmp_path, monkeypatch):
-    """The demo on the sample document without actuals is the page made from plans and estimates
-    alone: #23's lines, unchanged, beside the reason."""
+    """The demo on the sample document without actuals (the sample tool's --without-actuals) is the
+    page made from plans and estimates alone: #23's lines, unchanged, beside the reason."""
     index, page, text = demo_pages(tmp_path, monkeypatch, actuals=False)
     reason = "no data: actuals missing"
     assert text_of(page, by_id(page, "plans-only")) == "plans and estimates only"
@@ -1584,3 +1676,28 @@ def test_without_actuals_demo_keeps_23_lines(tmp_path, monkeypatch):
         "no_data", reason, False, [], "backlog")
     # devagent's message names its home's actuals file; the committed form of that path is on no page.
     assert "actuals.json" not in text
+
+
+def test_demo_repeatable_on_fresh_documents(tmp_path, monkeypatch):
+    """Each run of the sample tool stamps the actuals copy with its own time, so two sample documents
+    differ there; in sample mode no page shows the time, so the demo's pages do not."""
+    checkout = hd.require_devagent()
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    made = []
+    for name, at in (("earlier", now - timedelta(hours=3)), ("now", now)):
+        copy = copy_samples(tmp_path / name, document=False)
+        doc = json.loads(sp.make_sample(checkout, copy, now=at).read_bytes().decode("utf-8"))
+        assert [entry for entry in doc["parse_report"] if entry["kind"] == hp.ACTUALS_KIND] == []
+        code, out, _, stderr = demo_build(tmp_path / name, monkeypatch, copy=copy)
+        assert code == 0, stderr
+        made.append((doc["actuals"]["generated_at"], written_bytes(out)))
+    (first_at, first), (second_at, second) = made
+    assert first_at == (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert second_at == now.strftime("%Y-%m-%dT%H:%M:%SZ") and first_at != second_at
+    assert first["strategic.html"] == second["strategic.html"] and first["index.html"] == second["index.html"]
+    assert first == second and len(first) == 8
+    # The pages show the effort figures, and they are the committed document's pages, byte for byte.
+    assert texts(tree(first["strategic.html"].decode("utf-8")), "coverage") == [DEMO_COVERAGE]
+    code, out, _, stderr = demo_build(tmp_path / "committed", monkeypatch)
+    assert code == 0, stderr
+    assert written_bytes(out) == first

@@ -10,13 +10,21 @@ is made, what the check holds it to, and how the deploy is guarded (#45).
 
 - **Samples only.** Every input is under `samples/`: the sample config
   `samples/gantry.sample.toml`, the sample devagent config and planning
-  folders, the sample WBS.md history, and devagent's portfolio JSON over the
+  folders, the sample WBS.md history, the fictional actuals file
+  `samples/actuals/actuals.json`, and devagent's portfolio JSON over the
   samples, which the demo build writes there with devagent's own aggregator. The demo is never built from a real
   installation, and a copy of the samples anywhere else is not sample mode
   (docs/config.md).
 - **A pinned date.** The sample config's `as_of` fixes the planning date, and
   in sample mode every page's stamp reads `sample data as of <as_of>` with no
-  build time. Two builds on different days write the same bytes.
+  build time. Two builds on different days write the same bytes: the sample
+  actuals are stamped with each run's time, and in sample mode no page shows
+  that time.
+- **Fictional actuals.** The sample actuals give the strategic page and the
+  index their effort figures (#25): every issue worked in the effort window
+  has sessions, so the demo's effort share is complete and its headline
+  names the largest effort gap. `samples/README.md` says what each site's
+  objects show.
 
 ## How it is made
 
@@ -29,7 +37,10 @@ steps in order:
 1. **sample history**: `tools/sample_history.py`, which rebuilds the sample
    WBS.md history repository under `samples/history/out` (docs/wbs-history.md);
 2. **devagent**: devagent at the release `tests/devagent.pin` names (below);
-3. **sample portfolio**: `tools/sample_portfolio.py`, which runs that
+3. **sample portfolio**: `tools/sample_portfolio.py`, which copies the
+   sample actuals into the sample devagent home with the run's time (so
+   devagent, which takes no actuals file more than seven days older than its
+   document, never calls them stale), runs that
    devagent's own aggregator over the samples and writes the document the
    sample config's `portfolio_json` names,
    `samples/devagent/out/portfolio/portfolio.json`
@@ -40,6 +51,22 @@ The steps are the tuple `STEPS` in `tools/demo_build.py`. An issue that adds a
 preparation step inserts it into `STEPS` before `build`, and its own tests
 cover it. The demo always runs the pinned aggregator; there is no committed
 document to fall back on (#12).
+
+**The demo without actuals.** The demo build always copies the sample
+actuals. To see the pages made from plans and estimates alone, run the demo
+build once (for the sample history), then write the sample document again
+without them and build, with `GANTRY_DEVAGENT_DIR` naming a devagent
+checkout at the pin:
+
+    python3 tools/sample_portfolio.py --without-actuals
+    gantry build --config samples/gantry.sample.toml
+
+With no actuals file in its home, devagent leaves every actuals slot null
+and says so once per project; the strategic page then reads
+`plans and estimates only` and `no data: actuals missing`, and the index's
+headline names the largest backlog-share gap. The tests hold both demos:
+the committed sample document, and the same document with its actuals
+taken out.
 
 **Preconditions,** checked before anything is deleted, so a refusal leaves
 the previous demo as it was:

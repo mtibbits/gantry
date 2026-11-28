@@ -376,12 +376,14 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # The subject set cannot quietly empty: the index links 4 pages and the
     # week view (#38) and the strategic page, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
-    # twice, #23), the worksite pages link their boxes on another site (#68),
-    # and the trace links across sites (#21): lighthouse its panel's quarry
-    # leaf, quarry its lighthouse:FR-2 row.
+    # twice, #23) and the leaf of each issue worked in the effort window
+    # (#25: harbor's two in each of its two panels, orchard's one and
+    # lighthouse's one), the worksite pages link their boxes on another site
+    # (#68), and the trace links across sites (#21): lighthouse its panel's
+    # quarry leaf, quarry its lighthouse:FR-2 row.
     assert counts.pop("index.html") == 6
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 5
+    assert counts.pop("strategic.html") == 5 + 6
     assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
                       f"sites/{SMALL}.html": 1}
 
