@@ -680,7 +680,11 @@ A leaf in the `!`, `?` or `P` state is open work like any other: it is drawn
 in the network, takes lane time in the schedule, and holds back the leaves
 that wait on it. Its box and its schedule bar carry its state's class from a
 fixed set (`st-stuck`, `st-blocked`, `st-parked`; `~` is `st-wip`), and its
-details name the state:
+details name the state. The box outline and the schedule bar tell the states
+apart by line as well as colour: `in progress` is solid, `stuck` dashed,
+`blocked` dotted and `parked` dash-dot, and no state's bar uses the dash of a
+selection mark. The legend's state swatches are small box outlines drawn by
+the outline rules themselves, so a swatch always matches its box:
 
 | State | Glyph | Shown as |
 |---|---|---|
@@ -763,7 +767,11 @@ priority as written is P0 or P1 (not its effective priority), it is in
 progress (`~`), or the schedule starts it within 10 working days
 (60 agent-hours at 6 a day) at the default 4 lanes. Every other leaf is a
 circle whose area is its hours. "Every leaf as a box" shows them all as
-boxes; "Rolling wave" returns.
+boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
+circle with no thinking tier is empty and slashed (legend `no tier recorded`),
+and a circle for a leaf that waits on another site carries the same corner
+mark as its box, at its upper right. The legend's size-key circles are plain,
+so they show size only.
 
 ### The model band and table
 
@@ -773,11 +781,13 @@ shown only beside such a key on the same leaf; a leaf with none takes them
 from its estimates file's `thinking` and `checking` columns (#10, #14;
 [Which estimate a leaf uses](#which-estimate-a-leaf-uses) gives the per-leaf
 rule). A class with an unknown source is not shown. The bottom band of the
-box names its thinking tier (left) and checking tier (right), `none` for a
-class with no tier, each shaded by a class from a fixed set (`m-haiku`,
-`m-sonnet`, `m-opus`, `m-fable`, and `m-other`, a lavender tint, for any
-other value, such as `inherit` or a name devagent does not know, which is
-shown as text). Each lane's label carries a table of how many of its open
+box names its thinking tier (left) and checking tier (right), each shaded
+by a class from a fixed set (`m-haiku`, `m-sonnet`, `m-opus`, `m-fable`, and
+`m-other`, a lavender tint, for any other value, such as `inherit` or a name
+devagent does not know, which is shown as text). A class the leaf does not
+record reads `none` on an empty half with a dashed edge (`m-none`; legend
+`none: no tier recorded`), never `m-other`'s tint: a leaf with only
+`thinking:` shows `check none` on the `m-none` cue. Each lane's label carries a table of how many of its open
 leaves use each of haiku, sonnet, opus and fable, linked or not, from any
 source; `inherit` and other values get no row, and a lane with none of the
 four draws no table. When no leaf records a tier, there is no band and no
@@ -1390,9 +1400,10 @@ target's box is a link (`a.fbox.fbox-open`); the others are `g.fbox.fbox-none`. 
 dashed line with an arrow runs from the box's left side up the gap left of
 the column and into its leaf's left side, so it crosses no other box; each
 waiting leaf in a lane's column has a line of its own (up to five apart). The
-legend names the box `box on another site`. The flagged leaf's
-outline takes its own colour (`xsite`), keeping a stuck, blocked or parked
-dash, and its tooltip adds `waits on another site`.
+legend names the box `box on another site`. The flagged leaf's box
+carries a corner mark of its own (`path.xmark`) at its top-right corner and
+keeps every slack and state cue; its tooltip adds `waits on another site`, and
+the legend names the mark `waits on another site`.
 
 **The schedule does not move.** A box takes no slot and changes no column,
 slack, critical path or schedule figure. A leaf whose only open
@@ -1522,7 +1533,7 @@ tests use that document's checkers and harness. This page applies them so:
   whole, may hold the not-read records line with its path-free reason.
 - **Fixed classes.** A class name is never built from a record value: the
   model-tier and state classes come from fixed sets with a fallback
-  (`m-other`, `st-other`), and slack gives `crit`, `near` or `free`. The
+  (`m-other`, `st-other`) and, for a tier not recorded, `m-none`; slack gives `crit`, `near` or `free`. The
   page's script takes a class from the data only when its own fixed set
   holds it, and a test holds that set equal to `CLASS_TOKENS`. The phase
   row's classes (`ph-row`, `ph-cell`, `ph-{look}` and the rest) come from
