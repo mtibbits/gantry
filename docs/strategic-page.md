@@ -227,6 +227,28 @@ None when not known, and `text`).
 A thief figure carries `data-source` and its visible source like every
 figure, its text being a value or its `no data: <reason>`.
 
+The block also holds the effort figures (#25). The top level has `actuals`
+(None when the build attached no effort figures): `state` (`read`, or
+`no_data` when the page has no actuals to show), `no_data` (that page's one
+reason, or None), `hosts` (the hosts of the sessions the document holds),
+`generated_at` (the actuals file's time in UTC, as `YYYY-MM-DDTHH:MM:SSZ`;
+None when the document names none, and always in sample mode),
+`window_weeks`, `complete` (whether effort share is complete),
+`incomplete_sites` (the built sites with time not seen here; 0 when no
+share is shown), `gap_basis` and `gap_basis_reason`. Each built panel's
+entry has `effort` (None on a not-built panel, and when the build attached
+none): `state` (the site's effort state: `complete`, `partial`,
+`no_sessions`, `no_actuals`, `no_work` or `no_events`), `effort_share`,
+`token_share` and `effort_gap` (unrounded; None when the page shows none),
+`unseen` (its issues worked in the effort window with no actuals here),
+`issues` (per issue worked in the window its `issue`, the `key` of its leaf,
+`seen`, and its `tokens`, `agent_hours` and `operator_hours`, each None when
+not seen) and `attention` (`months`, each with its `month` as `YYYY-MM`,
+`partial`, `hours` and `count`, beside `finished_unseen` and
+`finished_undated`; None when the site's attention is not shown). On a page
+with no actuals to show, every panel's `effort` holds no state, no value and
+no count.
+
 ## Time thieves
 
 Each built site's panel ends with a `Time thieves` row (#29): five lines,
@@ -544,6 +566,22 @@ flagged: ...; parked not counted: p; started with a pending glyph: s;
 parked/started no data: q; uncommitted WBS.md: u`. Every built site whose
 planning repository has `WBS.md` history reads in H; z counts those that
 read no data.
+
+The effort figures (#25) have a counts-only line as well, read from the
+page's embedded data (no site name, host name, issue, share or text):
+
+```
+python3 -c "import sys; sys.path.insert(0, 'tests'); from helpers_strategic import effort_line; print(effort_line(sys.argv[1]))" <output_dir>/strategic.html
+```
+
+It reads `actuals: read; hosts covered: n; effort share complete: yes|no;
+built sites: complete a, partial b, no sessions in the window c, no actuals
+d, no recorded work e, event history not read f`: how many hosts the
+actuals cover, and how many built sites are in each effort state. When the
+page has no actuals to show, the line gives that page's one reason in place
+of `read`
+([When there are no actuals](#when-there-are-no-actuals)), and stops after
+`effort share complete: no`: it counts no site's state.
 
 ## Serving
 

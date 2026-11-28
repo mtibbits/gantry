@@ -13,11 +13,12 @@ import helpers_devagent as hd
 import helpers_portfolio as hp
 import sample_portfolio as sp
 from gantry import actuals
-from gantry.build import build_all
+from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
 from helpers_config import write_site_tree
+from helpers_strategic import page_data
 
 AS_OF = date(2026, 3, 15)
 NO_ACTUALS = "no data: no actuals in the portfolio JSON"
@@ -852,3 +853,121 @@ def test_six_rows(tmp_path, monkeypatch):
     three = actuals.attention_per_finished_issue(result, DAY, months=3)["alpha"]
     assert three == actuals.SiteAttention(
         (row(2025, 11, False, None, 0), row(2025, 12, False, None, 0), row(2026, 1, True, 2.0, 1)), 0, 0)
+
+
+# --- the strategic page, the index and the count line (AC2 to AC5, AC7, AC8, AC10, AC12) ------
+# Every page is built and written as of 2026-01-20, over 4 weeks unless a test says otherwise.
+
+ACTUALS_SOURCE = "the portfolio JSON's actuals"
+GAP_SOURCE = "the portfolio JSON's actuals and the portfolio file, allocation from 2026-01-01"
+# The ten figure kinds of the effort and attention figures.
+KINDS = ("effort", "token", "effort-gap", "issue-actuals", "attention", "actuals-unseen", "finished-unseen",
+         "finished-undated", "coverage", "shares-incomplete")
+
+
+def written(folder, sites, slots, shares=None, weeks=None, edit=None, **raw):
+    """The pages write_all writes for built(folder, sites, slots, edit), as of DAY: (strategic.html's
+    text, the BuildResult). With `shares` the installation has a portfolio file, test_strategic's
+    allocation(shares, weeks): one allocation from 2026-01-01. `raw` is write_site_tree's."""
+    from test_strategic import allocation
+
+    if shares is not None:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "portfolio.md").write_bytes(allocation(shares, weeks).encode("utf-8"))
+        raw = {"portfolio_file": '"portfolio.md"', **raw}
+    result, _, error = write_all(built(folder, sites, slots, edit, as_of="2026-01-20", **raw))
+    assert error is None and result.strategic_error is None
+    return (folder / "out" / "strategic.html").read_bytes().decode("utf-8"), result
+
+
+def page_of(tmp_path, name, shares=None, weeks=None, edit=None):
+    """written() over the fixture `name`, in the new folder of that name under `tmp_path`."""
+    return written(tmp_path / name, *FIXTURES[name], shares=shares, weeks=weeks, edit=edit)
+
+
+def effort_of(data):
+    """{site: its panel's `effort`} of a strategic page's embedded data, in panel order."""
+    return {panel["site"]: panel["effort"] for panel in data["panels"]}
+
+
+NO_MONTHS = [{"month": month, "partial": month == "2026-01", "hours": None, "count": 0}
+             for month in ("2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01")]
+NOTHING_FINISHED = {"months": NO_MONTHS, "finished_unseen": 0, "finished_undated": 0}
+# A panel's `effort` on a page with no actuals to show: no state, no value and no count.
+NOT_SHOWN = {"state": None, "effort_share": None, "token_share": None, "effort_gap": None, "unseen": 0,
+             "issues": [], "attention": None}
+
+
+def issue_entry(issue, tokens=None, agent_hours=None, operator_hours=None):
+    """A window issue in the data block: seen when it has figures."""
+    return {"issue": issue, "key": issue, "seen": tokens is not None, "tokens": tokens,
+            "agent_hours": agent_hours, "operator_hours": operator_hours}
+
+
+def test_data_block_holds_effort(tmp_path, monkeypatch):
+    # Complete, on the effort basis: alpha 1.5 h of 3 h against an intended 70, beta against 20, gamma 0 against 10.
+    not_rendered(monkeypatch, "delta")
+    text, _ = written(tmp_path / "complete", {**FIXTURES["complete"][0], "delta": ONE}, COMPLETE,
+                      shares="alpha = 70, beta = 20, gamma = 10")
+    data = page_data(text)
+    assert data["actuals"] == {
+        "state": "read", "no_data": None, "hosts": ["h1", "h2"], "generated_at": "2026-01-12T09:00:00Z",
+        "window_weeks": 4, "complete": True, "incomplete_sites": 0, "gap_basis": "effort", "gap_basis_reason": None}
+    effort = effort_of(data)
+    assert list(effort) == ["alpha", "beta", "gamma", "delta"]
+    assert effort["alpha"] == {
+        "state": "complete", "effort_share": pytest.approx(50), "token_share": pytest.approx(40),
+        "effort_gap": pytest.approx(20), "unseen": 0,
+        "issues": [issue_entry("Issue-1", 100, 2.0, 1.0), issue_entry("Issue-2", 300, 1.0, 0.5)],
+        "attention": NOTHING_FINISHED}
+    assert effort["beta"] == {
+        "state": "complete", "effort_share": pytest.approx(50), "token_share": pytest.approx(60),
+        "effort_gap": pytest.approx(30), "unseen": 0, "issues": [issue_entry("Issue-1", 600, 3.0, 1.5)],
+        "attention": NOTHING_FINISHED}
+    assert effort["gamma"] == {"state": "no_work", "effort_share": 0, "token_share": 0, "effort_gap": pytest.approx(10),
+                               "unseen": 0, "issues": [], "attention": NOTHING_FINISHED}
+    # A site that is not built has no effort.
+    assert effort["delta"] is None
+
+    # Partial, with no portfolio file: no gap, the unseen issue listed without figures, the backlog basis.
+    data = page_data(page_of(tmp_path, "partial")[0])
+    assert data["actuals"] == {
+        "state": "read", "no_data": None, "hosts": ["h1"], "generated_at": "2026-01-12T09:00:00Z",
+        "window_weeks": 4, "complete": False, "incomplete_sites": 1, "gap_basis": "backlog",
+        "gap_basis_reason": "effort share incomplete (1 site partial)"}
+    assert effort_of(data) == {
+        "alpha": {"state": "partial", "effort_share": pytest.approx(50), "token_share": pytest.approx(25),
+                  "effort_gap": None, "unseen": 1,
+                  "issues": [issue_entry("Issue-1", 200, 2.0, 1.0), issue_entry("Issue-2")],
+                  "attention": NOTHING_FINISHED},
+        "beta": {"state": "complete", "effort_share": pytest.approx(50), "token_share": pytest.approx(75),
+                 "effort_gap": None, "unseen": 0, "issues": [issue_entry("Issue-1", 600, 2.0, 1.0)],
+                 "attention": NOTHING_FINISHED}}
+
+    # A site whose event history was not read: its state, and nothing else of it (D14).
+    effort = effort_of(page_data(page_of(tmp_path, "no_events")[0]))
+    assert effort["alpha"] == {"state": "no_events", "effort_share": None, "token_share": None, "effort_gap": None,
+                               "unseen": 0, "issues": [], "attention": None}
+    assert (effort["beta"]["state"], effort["beta"]["attention"]) == ("complete", NOTHING_FINISHED)
+    # A site with no sessions lists its window issues, each without figures.
+    alpha = effort_of(page_data(page_of(tmp_path, "no_sessions")[0]))["alpha"]
+    assert alpha == {"state": "no_sessions", "effort_share": None, "token_share": None, "effort_gap": None,
+                     "unseen": 2, "issues": [issue_entry("Issue-1"), issue_entry("Issue-2")],
+                     "attention": NOTHING_FINISHED}
+
+    # No actuals to show: the page's reason, and no state or count of a site, though the summary has them.
+    stale = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
+    text, result = page_of(tmp_path, "whole", shares="alpha = 100", edit=lambda doc: hp.unavailable(doc, stale))
+    summary = actuals.effort_summary(result, DAY, 4)
+    assert per_site(summary, "state") == ["complete"] and len(summary.sites["alpha"].issues) == 2
+    data = page_data(text)
+    assert data["actuals"] == {
+        "state": "no_data", "no_data": "no data: actuals stale", "hosts": ["h1"],
+        "generated_at": "2026-01-12T09:00:00Z", "window_weeks": 4, "complete": False, "incomplete_sites": 0,
+        "gap_basis": "backlog", "gap_basis_reason": "effort share not shown (actuals stale)"}
+    assert effort_of(data) == {"alpha": NOT_SHOWN}
+    # A document written without actuals covers no host and names no time.
+    data = page_data(written(tmp_path / "plain", {"alpha": TWO}, None)[0])
+    assert (data["actuals"]["no_data"], data["actuals"]["hosts"], data["actuals"]["generated_at"]) == (
+        NO_ACTUALS, [], None)
+    assert effort_of(data) == {"alpha": NOT_SHOWN}

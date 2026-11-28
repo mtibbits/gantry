@@ -14,7 +14,7 @@ docs/strategic-page.md states the page.
 
 import datetime
 
-from gantry import render, thieves
+from gantry import actuals, render, thieves
 from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
@@ -80,6 +80,11 @@ STRATEGIC_TEXTS = (
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
     SOURCE_HOURS_NO_FILE, SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
 )
+
+# The data block's `actuals.state`: the page has actuals to show, or one reason why not.
+ACTUALS_READ, ACTUALS_NO_DATA = "read", "no_data"
+# The actuals' generation time in the data block: UTC, as devagent writes it.
+DATA_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
                 *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE)
@@ -309,6 +314,70 @@ def _report(model) -> str:
     return "".join(f"<li>{esc(report_line(e))}</li>" for e in model.report)
 
 
+# --- effort and attention (#25) --------------------------------------------------------
+
+
+def has_actuals(model) -> bool:
+    """Whether the page has actuals to show: the build attached its effort figures, and their
+    summary gives no reason for the whole page."""
+    return model.effort is not None and model.effort.no_data is None
+
+
+def shows_attention(model, site) -> bool:
+    """Whether a built site's attention per finished issue is shown: the page has actuals, and the
+    site's event history was read (D14: without it no finish date is known)."""
+    return has_actuals(model) and site.state != actuals.NO_EVENTS
+
+
+def _month(row) -> str:
+    return f"{row.year:04d}-{row.month:02d}"
+
+
+def _utc(when, form) -> str:
+    """An aware time in UTC, written as `form`."""
+    return when.astimezone(datetime.timezone.utc).strftime(form)
+
+
+def _actuals_data(result, model) -> dict | None:
+    """The data block's `actuals`: what the page says of the actuals as a whole. None when the
+    build attached no effort figures."""
+    summary = model.effort
+    if summary is None:
+        return None
+    when = summary.coverage.generated_at
+    return {"state": ACTUALS_READ if summary.no_data is None else ACTUALS_NO_DATA, "no_data": summary.no_data,
+            "hosts": list(summary.coverage.hosts),
+            # Left out in sample mode, as the stamp leaves the build's and the document's times out.
+            "generated_at": None if when is None or result.sample_mode else _utc(when, DATA_TIME),
+            "window_weeks": summary.window_weeks, "complete": summary.complete,
+            "incomplete_sites": model.incomplete_sites, "gap_basis": model.gap_basis.kind,
+            "gap_basis_reason": model.gap_basis.reason}
+
+
+def _effort_data(model, panel) -> dict | None:
+    """A panel's `effort` in the data block: what its effort figures show, unrounded. None on a
+    panel with no effort attached (a site that is not built, or a build that attached none). On a
+    page with no actuals to show it holds no state and no count: the summary still works each
+    site's out, and the page shows none of it."""
+    site = panel.effort
+    if site is None:
+        return None
+    if not has_actuals(model):
+        return {"state": None, "effort_share": None, "token_share": None, "effort_gap": None, "unseen": 0,
+                "issues": [], "attention": None}
+    attention = None
+    if shows_attention(model, site):
+        found = panel.attention
+        attention = {"months": [{"month": _month(row), "partial": row.partial, "hours": row.hours,
+                                 "count": row.count} for row in found.months],
+                     "finished_unseen": found.finished_unseen, "finished_undated": found.finished_undated}
+    return {"state": site.state, "effort_share": site.effort_share, "token_share": site.token_share,
+            "effort_gap": panel.effort_gap, "unseen": site.unseen,
+            "issues": [{"issue": i.issue, "key": i.key, "seen": i.seen, "tokens": i.tokens,
+                        "agent_hours": i.agent_hours, "operator_hours": i.operator_hours} for i in site.issues],
+            "attention": attention}
+
+
 def _data(result, model) -> dict:
     def panel(p):
         b = p.backlog
@@ -318,7 +387,8 @@ def _data(result, model) -> dict:
                 "non_time_split": b.non_time_split if b else None, "estimates": p.estimates,
                 "intended": p.intended, "backlog_share": b.share if b else None, "comparable": p.comparable,
                 "gap": p.gap, "serves": list(p.serves), "thieves": _thieves_data(p.thieves),
-                "uncommitted": p.thieves.uncommitted if p.thieves is not None else None}
+                "uncommitted": p.thieves.uncommitted if p.thieves is not None else None,
+                "effort": _effort_data(model, p)}
 
     allocation = model.allocation
     return {
@@ -336,6 +406,7 @@ def _data(result, model) -> dict:
                     "message": e.message} for e in model.report],
         "fires_no_site": None if model.fires_no_site is None else {"count": model.fires_no_site.count,
                                                                    "text": model.fires_no_site.text},
+        "actuals": _actuals_data(result, model),
     }
 
 

@@ -13,7 +13,7 @@ from gantry.config import load_config
 from gantry.portfolio_file import format_entry
 from gantry.views.strategic import pct
 from helpers_config import append_bytes, replace_bytes, sample_projects, toml_key, write_site_tree
-from helpers_strategic import page_data, placement_line, placement_problems, thieves_line
+from helpers_strategic import effort_line, page_data, placement_line, placement_problems, thieves_line
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_index_page import data_strings
@@ -496,7 +496,7 @@ def test_strategic_doc_states_texts():
     assert [text for text in texts if not stated(text)] == []
     assert [kind for kind in view.FIGURE_KINDS if f"`{kind}`" not in doc] == []
     for name in ("`data-figure`", "`data-source`", "`data-unestimated`", "`strategic.html`", ONE_LINER,
-                 THIEVES_ONE_LINER):
+                 THIEVES_ONE_LINER, EFFORT_ONE_LINER):
         assert name in doc, name
     assert SERVING in " ".join(doc.split())
 
@@ -784,3 +784,58 @@ def test_thieves_line_counts_unchecked_and_uncommitted(tmp_path, monkeypatch):
     line = thieves_line(path)
     assert "uncommitted WBS.md: 1" in line and "started with a pending glyph: 1" in line
     assert "parked/started no data: 3" in line and "neglect from history: 1; neglect no data: 3" in line
+
+
+# --- the effort count line (#25) ----------------------------------------------------------------
+
+EFFORT_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import effort_line; "
+                    "print(effort_line(sys.argv[1]))")
+EFFORT_LINE_RE = (r"actuals: read; hosts covered: \d+; effort share complete: (yes|no); built sites: complete \d+, "
+                  r"partial \d+, no sessions in the window \d+, no actuals \d+, no recorded work \d+, "
+                  r"event history not read \d+")
+
+
+def test_effort_line_counts_only(tmp_path):
+    import re
+
+    import test_actuals as ta
+    from test_strategic import in_states
+
+    def line_of(name, sites, slots, edit=None):
+        """(the count line of the written page, the names it must not hold: the sites and the hosts)."""
+        text, result = ta.written(tmp_path / name, sites, slots, edit=edit)
+        hosts = page_data(text)["actuals"]["hosts"]
+        return effort_line(tmp_path / name / "out" / "strategic.html"), [*sites, *hosts], result
+
+    # Two complete sites and one with no recorded work, on two hosts.
+    line, names, _ = line_of("complete", *ta.FIXTURES["complete"])
+    assert line == ("actuals: read; hosts covered: 2; effort share complete: yes; built sites: complete 2, partial 0, "
+                    "no sessions in the window 0, no actuals 0, no recorded work 1, event history not read 0")
+    assert names == ["alpha", "beta", "gamma", "h1", "h2"] and [name for name in names if name in line] == []
+    assert re.fullmatch(EFFORT_LINE_RE, line), line
+    # The one-liner the doc gives prints the same line.
+    path = tmp_path / "complete" / "out" / "strategic.html"
+    ran = subprocess.run([sys.executable, "-c", EFFORT_ONE_LINER, str(path)], cwd=ROOT, capture_output=True, check=True)
+    assert ran.stdout.decode("utf-8").splitlines() == [line]
+    # Every other state, each a different number of sites than in the page above.
+    sites, slots = in_states("complete", "partial", "partial", "no_sessions", "no_sessions", "no_sessions",
+                             "no_actuals", "no_events", "no_events", "no_events", "no_events")
+    line, names, _ = line_of("mixed", sites, slots)
+    assert line == ("actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 1, partial 2, "
+                    "no sessions in the window 3, no actuals 1, no recorded work 0, event history not read 4")
+    assert len(names) == 12 and [name for name in names if name in line] == []
+    assert re.fullmatch(EFFORT_LINE_RE, line), line
+    # A page with no actuals to show gives its reason and no count of a state: alpha is `no_actuals`
+    # in the summary there too, and one of the cases below has a seen slot, on one host.
+    stale = hp.ACTUALS_STALE.format(path=tmp_path / "elsewhere" / "actuals.json")
+    for name, slots, edit, wanted in (
+        ("plain", None, None, "actuals: no data: no actuals in the portfolio JSON; hosts covered: 0; "
+                              "effort share complete: no"),
+        ("stale", ta.FIXTURES["whole"][1], lambda doc: hp.unavailable(doc, stale),
+         "actuals: no data: actuals stale; hosts covered: 1; effort share complete: no"),
+    ):
+        line, names, result = line_of(name, {"alpha": ta.TWO}, slots, edit)
+        assert line == wanted, name
+        assert [site.state for site in ta.actuals.effort_summary(result, ta.DAY, 4).sites.values()] == [
+            "no_actuals" if slots is None else "complete"]
+        assert "elsewhere" not in line and str(tmp_path) not in line
