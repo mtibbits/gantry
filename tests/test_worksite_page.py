@@ -2188,3 +2188,38 @@ def test_legend_xsite_entry():
     (span,) = [i for i in find(t, "span", within=first) if text_of(t, i) == worksite.FLAG]
     assert len(find(t, "path", ["xmark"], within=span)) == 2
     assert len(find(t, "rect", ["sk-o"], within=span)) == 1 and len(find(t, "circle", ["dot"], within=span)) == 1
+
+
+BAR_STATES = ("st-wip", "st-stuck", "st-blocked", "st-parked")
+
+
+def test_state_bar_rules_distinct():
+    """Each state's bar has a rule of its own, pairwise different without colour (#106)."""
+    from test_requirement_path import CSS_PATH, css_rules, props
+    rules = css_rules(CSS_PATH.read_bytes().decode("utf-8"))
+    looks = {}
+    for state in BAR_STATES:
+        found = [props(body) for sel, body in rules if f".seg.{state}" in [m.strip() for m in sel.split(",")]]
+        assert len(found) == 1, state
+        (sel,) = [sel for sel, _ in rules if f".seg.{state}" in [m.strip() for m in sel.split(",")]]
+        assert [m.strip() for m in sel.split(",")] == [f".seg.{state}"], sel
+        looks[state] = {k: v for k, v in found[0].items() if k not in {"stroke", "fill", "color"}}
+    assert len(looks) == 4
+    pairs = [(a, b) for i, a in enumerate(BAR_STATES) for b in BAR_STATES[i + 1:]]
+    assert len(pairs) == 6 and all(looks[a] != looks[b] for a, b in pairs)
+    dashes = {state: looks[state]["stroke-dasharray"] for state in BAR_STATES}
+    assert len(set(dashes.values())) == 4
+    req = {props(body)["stroke-dasharray"] for sel, body in rules
+           if re.fullmatch(r"\.seg\.req-[\w-]+", sel.strip()) and "stroke-dasharray" in props(body)}
+    assert req >= {"4 2", "1 3"}
+    for state in BAR_STATES[1:]:
+        assert dashes[state] not in req, state
+
+
+def test_state_bars_on_matrix(node, tmp_path):
+    from helpers_state_matrix import state_matrix_page
+    keys = {"S-in_progress": "st-wip", "S-stuck": "st-stuck", "S-blocked_external": "st-blocked", "S-parked": "st-parked"}
+    with open_page(write(tmp_path, state_matrix_page())) as page:
+        found = {e.attrs["data-item"]: e.classes for e in page.query("rect.seg")}
+    for key, state in keys.items():
+        assert state in found[key], key

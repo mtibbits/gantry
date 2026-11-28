@@ -202,7 +202,11 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .seg.m-fable { fill: var(--m-fable); }
 .seg.m-other { fill: var(--m-other); }
 .seg.crit { fill: var(--crit); }
-.seg.st-stuck, .seg.st-blocked, .seg.st-parked { stroke: var(--held); stroke-width: 2; stroke-dasharray: 4 2; }
+/* Each state's bar by its own line (#106), none of them a .seg.req-* dash. */
+.seg.st-wip { stroke: var(--ink); stroke-width: 2; stroke-dasharray: none; }
+.seg.st-stuck { stroke: var(--held); stroke-width: 2; stroke-dasharray: 6 2; }
+.seg.st-blocked { stroke: var(--held); stroke-width: 2; stroke-dasharray: 1 2; }
+.seg.st-parked { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 2 1 2; }
 .seg.hot { stroke: var(--cross); stroke-width: 2; }
 .mk-end { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .mk-crit { stroke: var(--crit); stroke-width: 1.5; stroke-dasharray: 4 3; }
