@@ -6,8 +6,11 @@ neglected work, each with its value, threshold, flag and source, or
 Derived from what the build already holds (the resolved inputs, the fire
 report, the devagent records and the strategic model) plus each site's
 WBS.md history (gantry.wbs_history, #28). Every git read goes through that
-module's attributes, so a test can spy on it. Nothing here reads the clock:
-the as-of date is passed. Nothing here renders: the view
+module's attributes, so a test can spy on it. Conflicting priorities reads
+the model's gap basis (#25): each panel's effort gap when effort share is
+complete, else its backlog gap. The model decides the basis and holds both
+gaps: nothing here reads the actuals or works a gap out. Nothing here reads
+the clock: the as-of date is passed. Nothing here renders: the view
 (gantry.views.strategic) does, escaping every text once.
 """
 
@@ -21,7 +24,7 @@ from gantry.deps import open_sources
 from gantry.devagent_records import CHECKLIST_FILE, PRESENT, READ, UNREADABLE, read_checklist
 from gantry.fires import RECORDS_NOT_READ
 from gantry.portfolio_file import DEFAULTS
-from gantry.strategic import replace_panels
+from gantry.strategic import BASIS_EFFORT, replace_panels
 
 KINDS = ("wip", "unknown_deps", "unplanned", "priorities", "neglect")
 FIGURES = {"wip": "thief-wip", "unknown_deps": "thief-unknown-deps", "unplanned": "thief-unplanned",
@@ -76,9 +79,14 @@ FIRES_LIST_NOT_CONFIGURED = "; fires list not configured"  # appended to SOURCE_
 FIRES_NO_SITE = "Fires with no site: {text}"      # {text}: the count, INCOMPLETE or NO_FIRES_LIST
 NO_FIRES_LIST = "no data: no fires list configured"
 SOURCE_FIRES_NO_SITE = "the fires list"
-# conflicting priorities
+# conflicting priorities, on the backlog basis and on the effort basis
 GAP_TEXT = "{points} points, backlog basis"
 SOURCE_PRIORITIES = "the panel's gap: backlog share against intended share, backlog basis"
+BASIS_REASON = "; {reason}"                       # appended to SOURCE_PRIORITIES: the gap basis's reason
+EFFORT_GAP_TEXT = "{points} points, effort basis"
+SOURCE_PRIORITIES_EFFORT = ("the panel's effort gap: operator-time share against intended share, "
+                            "from the portfolio JSON's actuals")
+NO_EFFORT_SHARE = "no operator-time share for this site"
 # neglected work
 NEGLECT_DATE = "last state change {date}"
 NEGLECT_NONE = "no state change in {n} weeks"
@@ -92,8 +100,9 @@ TEXTS = (ROW_TITLE, NO_DATA, MACHINE, UNCOMMITTED, NOT_CHECKED, FLAGGED, NOT_FLA
          HERE_STARTED_UNCHECKED, HERE_UNREADABLE, HERE_NONE, HERE_NOT_READ, LANES, SOURCE_WIP, BY_KIND,
          CROSS_SITE_NONE, CROSS_SITE_RESOLVED, SOURCE_DEPS, STUCK_PART, STUCK_NOT_READ, INCOMPLETE,
          INCOMPLETE_COUNT, *SOURCE_NAMES.values(), SOURCE_UNPLANNED, FIRES_LIST_NOT_CONFIGURED, FIRES_NO_SITE,
-         NO_FIRES_LIST, SOURCE_FIRES_NO_SITE, GAP_TEXT, SOURCE_PRIORITIES, NEGLECT_DATE, NEGLECT_NONE,
-         NEGLECT_SINCE, NEGLECT_UNCOMMITTED, SOURCE_NEGLECT, *TITLES.values())
+         NO_FIRES_LIST, SOURCE_FIRES_NO_SITE, GAP_TEXT, SOURCE_PRIORITIES, BASIS_REASON, EFFORT_GAP_TEXT,
+         SOURCE_PRIORITIES_EFFORT, NO_EFFORT_SHARE, NEGLECT_DATE, NEGLECT_NONE, NEGLECT_SINCE,
+         NEGLECT_UNCOMMITTED, SOURCE_NEGLECT, *TITLES.values())
 
 STARTED_GLYPHS = frozenset("~!?")
 UNREAD_STATUSES = frozenset({"not_read", "read_with_problems"})  # a source that could not be read in full (D5)
@@ -400,54 +409,79 @@ def points(gap) -> int:
     return math.floor(gap + 0.5)
 
 
-def priorities_thief(panel, threshold) -> Thief:
-    gap = panel.gap
+def priorities_source(basis) -> str:
+    """The conflicting-priorities figure's source on the gap basis `basis` (a strategic.GapBasis):
+    the effort gap's, or the backlog gap's, ending with why effort share is not acted on when the
+    basis gives a reason."""
+    if basis.kind == BASIS_EFFORT:
+        return SOURCE_PRIORITIES_EFFORT
+    return SOURCE_PRIORITIES + (BASIS_REASON.format(reason=basis.reason) if basis.reason is not None else "")
+
+
+def priorities_thief(panel, threshold, basis) -> Thief:
+    """The panel's gap on the model's gap basis `basis`, read from the panel and never worked out
+    here: its effort gap on the effort basis, else its backlog gap, with that gap's text and source.
+    The threshold and the flag rule are the same for both, and a panel with no gap on the basis
+    says why; it is never read on the other basis."""
+    if basis.kind == BASIS_EFFORT:
+        # A panel with no effort share has no reason of the gap's. No build puts one on the effort
+        # basis, which needs a share on every built site; one made otherwise still says why.
+        gap, text = panel.effort_gap, EFFORT_GAP_TEXT
+        reason = panel.effort_gap_reason if panel.effort_gap_reason is not None else NO_EFFORT_SHARE
+    else:
+        gap, text, reason = panel.gap, GAP_TEXT, panel.gap_reason
+    source = priorities_source(basis)
     if gap is None:
-        return no_data_thief("priorities", panel.gap_reason, threshold, SOURCE_PRIORITIES)
+        return no_data_thief("priorities", reason, threshold, source)
     flagged = gap > threshold and not math.isclose(gap, threshold, rel_tol=1e-9, abs_tol=1e-9)
-    return Thief("priorities", gap, GAP_TEXT.format(points=points(gap)), threshold, flagged, SOURCE_PRIORITIES)
+    return Thief("priorities", gap, text.format(points=points(gap)), threshold, flagged, source)
 
 
 # --- every site --------------------------------------------------------------------------------
 
 
-SOURCES = {"wip": SOURCE_WIP, "unknown_deps": SOURCE_DEPS, "unplanned": SOURCE_UNPLANNED,
-           "priorities": SOURCE_PRIORITIES, "neglect": SOURCE_NEGLECT}
+# The sources of a site whose derivation raised (failed_site), but conflicting priorities': that one
+# follows the gap basis (priorities_source).
+SOURCES = {"wip": SOURCE_WIP, "unknown_deps": SOURCE_DEPS, "unplanned": SOURCE_UNPLANNED, "neglect": SOURCE_NEGLECT}
 
 
-def derive_site(name, result, panel, limits, fires, records, history, as_of) -> Thieves:
+def derive_site(name, result, panel, limits, fires, records, history, as_of, basis) -> Thieves:
     data = result.inputs[name].data
     return Thieves(
         wip=wip_thief(data, history, records, limits["wip"]),
         unknown_deps=deps_thief(name, data, result.foreign, history, limits["unknown_deps"]),
         unplanned=unplanned_thief(name, fires, limits["unplanned"]),
-        priorities=priorities_thief(panel, limits["priorities"]),
+        priorities=priorities_thief(panel, limits["priorities"], basis),
         neglect=neglect_thief(history, limits["neglect"], as_of),
         uncommitted=history.uncommitted,
     )
 
 
-def failed_site(e: Exception, limits) -> Thieves:
-    """Five no-data thieves for a site whose derivation raised (D8)."""
+def failed_site(e: Exception, limits, basis) -> Thieves:
+    """Five no-data thieves for a site whose derivation raised (D8), conflicting priorities' source
+    on the gap basis `basis`, as on every other site of the page."""
     name = type(e).__name__
     reason = THIEVES_FAILED.format(type=name)
-    return Thieves(*(no_data_thief(kind, reason, limits[kind], SOURCES[kind]) for kind in KINDS), failed=name)
+    sources = {**SOURCES, "priorities": priorities_source(basis)}
+    return Thieves(*(no_data_thief(kind, reason, limits[kind], sources[kind]) for kind in KINDS), failed=name)
 
 
 def derive_thieves(result, model, limits, fires, records, history, as_of) -> dict[str, "Thieves"]:
     """{built site: Thieves}, in the model's panel order, against `limits`
-    (thresholds()). A site missing from `history` or `records` reads as not
-    read (fail closed)."""
+    (thresholds()), conflicting priorities on the model's gap basis. A site
+    missing from `history` or `records` reads as not read (fail closed)."""
     missing = wbs_history.NoData(HISTORY_NOT_READ)
+    basis = model.gap_basis
     out = {}
     for name, panel in model.panels.items():
         if not panel.built:
             continue
         try:
             site_history = history.get(name) or wbs_history.no_data_result(missing, missing)
-            out[name] = derive_site(name, result, panel, limits, fires, records.get(name), site_history, as_of)
+            out[name] = derive_site(name, result, panel, limits, fires, records.get(name), site_history, as_of,
+                                    basis)
         except Exception as e:  # one site's fault never fails the page (D8)
-            out[name] = failed_site(e, limits)
+            out[name] = failed_site(e, limits, basis)
     return out
 
 

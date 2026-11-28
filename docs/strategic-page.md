@@ -190,7 +190,7 @@ source follows each figure. The kinds:
 | `thief-wip` | a built panel's thieves row: too much WIP | `WBS.md glyphs and committed checklists; this machine's checklists for the labelled part` |
 | `thief-unknown-deps` | the row's unknown dependencies | `WBS.md depends_on entries on open leaves` |
 | `thief-unplanned` | the row's unplanned work | `the fire collector: fires list, open P0 leaves and STUCK markers`, ending `; fires list not configured` when none is |
-| `thief-priorities` | the row's conflicting priorities | `the panel's gap: backlog share against intended share, backlog basis` |
+| `thief-priorities` | the row's conflicting priorities | on the backlog basis `the panel's gap: backlog share against intended share, backlog basis`, then `; {reason}`, the gap basis's reason; on the effort basis `the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
 
@@ -335,12 +335,19 @@ panel.
 
 ### Conflicting priorities (`share_gap_points`, default 10)
 
-The value is the panel's gap, read from the panel and never recomputed: the
-backlog share against the intended share, on the backlog basis. The points
-shown are the gap figure's, rounded half up; the flag is on the unrounded
-gap, so a 10.4-point gap shows `10 points` and is flagged above 10 (a gap a
-float hair from the threshold is not above it). With no gap the line says
-why.
+The value is a gap the panel holds, read from the panel and never
+recomputed, on the build's gap basis
+([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis)):
+one basis for every site of the page. On the backlog basis it is the
+panel's gap, the backlog share against the intended share, and the line
+reads `backlog basis`. On the effort basis it is the panel's effort gap,
+the operator-time share against the intended share, and the line reads
+`effort basis`. The threshold and the flag rule are the same on both. The
+points shown are the gap's, rounded half up as the gap figure's are; the
+flag is on the unrounded gap, so a 10.4-point gap shows `10 points` and is
+flagged above 10 (a gap a float hair from the threshold is not above it).
+With no gap on the page's basis the line says why; it never falls back to
+the gap of the other basis.
 
 ### Neglected work (`neglect_weeks`, default 4)
 
@@ -394,11 +401,19 @@ Above the groups: `Fires with no site: {text}`, its text a count, an
 incomplete count or `no data: no fires list configured`; source
 `the fires list`.
 
-Conflicting priorities: `{points} points, backlog basis`; source
-`the panel's gap: backlog share against intended share, backlog basis`.
-With no gap the reason is `no intended share set`,
-`no open work across built sites` or
-`the built sites' intended shares sum to 0`, the first that applies.
+Conflicting priorities, on the backlog basis:
+`{points} points, backlog basis`; source
+`the panel's gap: backlog share against intended share, backlog basis`,
+with `; {reason}` appended, the reason being the gap basis's. With no gap
+the reason is `no intended share set`, `no open work across built sites` or
+`the built sites' intended shares sum to 0`, the first that applies. On the
+effort basis: `{points} points, effort basis`; source
+`the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals`.
+With no effort gap the reason is `no intended share set` or
+`the built sites' intended shares sum to 0`, the first that applies; a
+panel with no operator-time share would read
+`no operator-time share for this site`, which no build shows: the basis is
+effort only when every built site has that share.
 
 Neglected work: `last state change {date}`, `no state change in {n} weeks`,
 `no state change since history began {date}`,
@@ -467,6 +482,16 @@ with the reason, the first that applies:
    known). For one site they read `1 site partial`,
    `1 site without sessions`, `1 site without actuals` and
    `1 site without event history`.
+
+The conflicting-priorities thief is the figure that reads the gap basis. On
+`effort`, every built site's line is its effort gap against the
+`share_gap_points` threshold. On `backlog`, every line keeps its value, its
+text and its flag from the backlog gap, and its source ends with `; ` and
+the reason above, as in
+`the panel's gap: backlog share against intended share, backlog basis; effort share incomplete (1 site partial)`.
+So a page that cannot act on effort share says why on each site's line, and
+no line mixes the two: a site with no effort gap on the effort basis says
+why it has none.
 
 ## The report panel
 
