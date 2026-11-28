@@ -21,8 +21,9 @@ from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
-from helpers_config import lands, write_site_tree
+from helpers_config import lands, write_site_tree, written_bytes
 from helpers_strategic import page_data
+from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from test_strategic_page import figures as page_figures
 from test_strategic_page import panel_of, thief_ps
 from test_worksite_page import by_id, find, text_of, tree
@@ -1303,6 +1304,30 @@ def test_attention_on_page(tmp_path):
     assert len(rows) == 6 and all(t.elements[t.elements[row]["parent"]]["tag"] == "li" for row in rows)
 
 
+def test_nothing_attached_shows_no_effort(tmp_path):
+    """A model the build attached no effort to (the model's fail-safe default) renders as a page
+    made from plans alone: no figure of this issue, and nothing of them in the data block."""
+    from gantry.strategic import strategic_model
+    from gantry.views.strategic import index_slots, render_strategic
+    from test_strategic import allocation
+
+    folder = tmp_path / "complete"
+    folder.mkdir()
+    (folder / "portfolio.md").write_bytes(allocation("alpha = 70, beta = 20, gamma = 10").encode("utf-8"))
+    result = built(folder, *FIXTURES["complete"], as_of="2026-01-20", portfolio_file='"portfolio.md"')
+    model = strategic_model(result)
+    text = render_strategic(result, model)
+    t = tree(text)
+    assert {kind: texts(t, kind) for kind in KINDS} == {kind: [] for kind in KINDS}
+    assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
+    assert text_of(t, by_id(t, "coverage")) == "" and [note for note in notes(t) if note in NOTES] == []
+    data = assert_page_safe(text, [])
+    assert data["actuals"] is None and effort_of(data) == {"alpha": None, "beta": None, "gamma": None}
+    # The headline is the backlog one, though the document's actuals would make effort share complete.
+    assert actuals.effort_summary(result, DAY, 4).complete is True
+    assert "backlog share 17%, includes 1 unestimated leaf (backlog share, not effort)" in index_slots(model)["headline"]
+
+
 def half_up(x):
     return math.floor(x + 0.5)
 
@@ -1400,3 +1425,111 @@ def test_effort_data_matches_figures(tmp_path):
              ("alpha", "Issue-2"): spent(9000, event(INSIDE, "closed")), **BETA}
     data = assert_data_matches_figures(written(tmp_path / "months", sites, slots, shares=shares)[0])
     assert [m["count"] for m in effort_of(data)["alpha"]["attention"]["months"]] == [0, 0, 0, 0, 1, 1]
+
+
+# --- page safety and sample mode (AC10, AC12) -------------------------------------------------
+
+
+def written_pages(folder):
+    """{page path under `folder`/out: its text} of every page written there."""
+    pages = {path: data.decode("utf-8") for path, data in written_bytes(folder / "out").items()
+             if path.endswith(".html")}
+    assert {"strategic.html", "index.html", "sites/alpha.html"} <= set(pages)
+    return pages
+
+
+def test_actuals_hostile(tmp_path):
+    h = HOSTILE
+    # Hostile ids on two leaves worked in the window, one seen: each reaches a list row's link, its
+    # href and the data block. The hosts are shown; a session's cwd_slug and an event's source are not
+    # kept by the reader, and an issue id only the actuals hold is no leaf's.
+    sites = {"alpha": wbs(h[1], h[6], "Issue-3"), "beta": ONE}
+    slots = {
+        ("alpha", h[1]): hp.slot(sessions=((h[0], h[2], "0b7c2f1e-5d1a-4c55-9a43-3f1d2e8b9c10"),),
+                                 time=(3600, 7200), tokens=1234567.5, events=((INSIDE, "step_done", h[4]),)),
+        ("alpha", h[6]): unseen_slot(events=((INSIDE, "step_done", h[4]),)),
+        ("alpha", h[10]): seen_slot(3600, 1000, host=h[3]),
+        **BETA,
+    }
+    shown, hidden = [h[0], h[3], h[1], h[6]], ["gantrypwn(3)", "gantrypwn(5)", "gantrypwn(8)"]
+    text, result = written(tmp_path / "hostile", sites, slots, shares="alpha = 60, beta = 40")
+    # The document holds each planted value: the reader read them, and kept only what a page may use.
+    document = (tmp_path / "hostile" / "portfolio.json").read_bytes().decode("utf-8")
+    assert all(marker in document for marker in hidden)
+    assert [issue for _, issue in result.document.actuals.issues] == [h[1], h[6], h[10], "Issue-1"]
+    data = assert_page_safe(text, shown)
+    assert_no_external_resources(text)
+    t = tree(text)
+    # The hosts, sorted by code point, as text: escaped where the page writes them.
+    assert texts(t, "coverage") == [COVERAGE.format(hosts=f"{h[3]}, {h[0]}, h1")]
+    assert data["actuals"]["hosts"] == [h[3], h[0], "h1"]
+    # The list: the ids as the link's text, each href percent-encoded and landing on the leaf.
+    assert shown_in(t, "alpha")["issue-actuals"] == [f"{h[1]}: 1,234,568 tokens, agent 2 h, operator 1 h",
+                                                     f"{h[6]}: no actuals here"]
+    links = [link for row in page_figures(t, "issue-actuals", panel_of(t, "alpha")) for link in find(t, "a", within=row)]
+    hrefs = [t.elements[link]["attrs"]["href"] for link in links]
+    assert [text_of(t, link) for link in links] == [h[1], h[6]]
+    assert hrefs == ["sites/alpha.html#leaf-%3C%2Fscript%3E%3Cscript%3Egantrypwn%282%29%3C%2Fscript%3E",
+                     "sites/alpha.html#leaf-a%E2%80%A8b%E2%80%A9gantrypwn%287%29"]
+    assert all(lands(tmp_path / "hostile" / "out", "strategic.html", href) for href in hrefs)
+    assert [(i["issue"], i["key"], i["seen"]) for i in effort_of(data)["alpha"]["issues"]] == [
+        (h[1], h[1], True), (h[6], h[6], False)]
+    # What the reader drops, and the id no leaf holds, are on no page of the build and in no data block.
+    for name, page in written_pages(tmp_path / "hostile").items():
+        assert [marker for marker in hidden if marker in page] == [], name
+        assert_page_safe(page, [])
+
+    # devagent's message: the actuals file's absolute path, then free text. It makes the page's one
+    # reason and is nowhere, in either of the forms a message with no cause can take.
+    path = actuals_path(tmp_path)
+    for name, message, reason in (
+        ("reworded", f"{path} {h[5]} gantrypwn(9)", "no data: actuals unreadable"),
+        ("detail", hp.ACTUALS_UNUSABLE.format(path=path, detail=f"{h[0]} gantrypwn(9)"), "no data: actuals invalid"),
+    ):
+        text, result = written(tmp_path / name, sites, slots, shares="alpha = 60, beta = 40",
+                               edit=lambda doc: hp.unavailable(doc, message))
+        assert [entry.message for entry in result.document.actuals.report] == [message, message]
+        assert_page_safe(text, [])
+        assert_no_external_resources(text)
+        assert texts(tree(text), "coverage") == [reason]
+        for file, page in written_pages(tmp_path / name).items():
+            assert "gantrypwn(9)" not in page and "actuals.json" not in page and str(tmp_path) not in page, file
+            assert [marker for marker in hidden if marker in page] == [], file
+            assert path_form_hits(page) == [], file
+
+
+def test_sample_mode_leaves_the_time_out(tmp_path):
+    from sample_roles import BUSY
+    from test_strategic import samples
+
+    def with_a_seen_issue(doc):
+        """The sample document as devagent writes it with a usable actuals file: one issue seen, the
+        in-progress leaf of the busy site, and no entry about the file."""
+        doc["parse_report"] = [entry for entry in doc["parse_report"] if entry["kind"] != hp.ACTUALS_KIND]
+        return hp.with_actuals(doc, {(BUSY, "Issue-6"): seen_slot(3600, 400)})
+
+    def coverage_and_time(copy, **kwargs):
+        """(the coverage text, the data block's time, whether the run was in sample mode, the page) of
+        a build of `copy`; `kwargs` are build_all's."""
+        result, _, error = write_all(build_all(load_config(copy / "gantry.sample.toml"), **kwargs))
+        assert error is None and result.strategic_error is None
+        text = (copy / "out" / "strategic.html").read_bytes().decode("utf-8")
+        (coverage,) = texts(tree(text), "coverage")
+        return coverage, page_data(text)["actuals"]["generated_at"], result.sample_mode, text
+
+    copy = samples(tmp_path)
+    hp.rewrite_document(copy, with_a_seen_issue)
+    no_time = ("actuals covering sessions from hosts: h1; only sessions whose archives reached this build machine "
+               "are counted; only issues that are leaves of a built site count")
+    # In sample mode the time is in neither the coverage text nor the data block, nor anywhere on the page.
+    coverage, time, sample, text = coverage_and_time(copy, samples=copy)
+    assert (coverage, time, sample) == (no_time, None, True)
+    assert "2026-01-12" not in text
+    # The same copy outside sample mode names it, as the stamp names the document's.
+    coverage, time, sample, text = coverage_and_time(copy)
+    assert (coverage, time, sample) == (COVERAGE.format(hosts="h1"), "2026-01-12T09:00:00Z", False)
+    # Seen slots in a document that names no actuals time: the same text as in sample mode, and no refusal.
+    text, result = page_of(tmp_path, "whole", edit=lambda doc: {**doc, "actuals": None})
+    assert result.sample_mode is False and result.document.actuals.generated_at is None
+    assert texts(tree(text), "coverage") == [no_time]
+    assert page_data(text)["actuals"]["generated_at"] is None and page_data(text)["actuals"]["state"] == "read"

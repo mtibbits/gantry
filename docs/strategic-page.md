@@ -494,8 +494,9 @@ and `token share counts only tokens attributed to issues`.
 - its effort gap, when it has one:
   `effort gap {points} points against intended {comparable} rescaled over built sites`
   ([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis));
-- on a site where some of the issues worked in the window have no actuals
-  here, `{count} worked in the last {weeks} weeks without actuals here`.
+- on a site where some of the issues worked in the window have actuals here
+  and some have none,
+  `{count} worked in the last {weeks} weeks without actuals here`.
   `{count}` is `1 issue` or `{n} issues`. It is never shown at 0;
 - a list of the issues worked in the window, one row each, `{issue}: {actuals}`:
   the issue's id, linked to its leaf on the site's page, then
@@ -513,8 +514,8 @@ and `token share counts only tokens attributed to issues`.
   and `{n} finished without a finish date`.
 
 A shown share or effort gap carries **marks**, suffixes inside the figure's
-text, in this order: `, partial: {count} without actuals here` on a site
-some of whose issues worked in the window have no actuals here;
+text, in this order: `, partial: {count} without actuals here` on such a
+site, whose shares are of its seen time alone;
 `, no recorded work in the last {weeks} weeks` after the `0%` of a site with
 no issue worked in the window (on its shares, not on its effort gap); and,
 last, `, incomplete` on every site's shown shares and effort gap when some
@@ -562,8 +563,8 @@ tokens sum to 0, no token share is shown:
 `no data: no tokens recorded in the last {weeks} weeks`. Each reason stands
 for that one share on every built site, and the other share is still shown.
 
-When a share is shown, a built site can still have none, for its own
-reason, which stands for both its shares:
+When a share is shown, a built site can still have none of it, for its own
+reason:
 
 - `no data: no actuals for this site`: no issue of the site has an actuals
   object;

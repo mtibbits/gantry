@@ -22,8 +22,8 @@ docs/strategic-page.md states the page.
 import datetime
 
 from gantry import actuals, render, thieves
-from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.links import leaf_href
+from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.stamp import UTC_MINUTES
@@ -393,7 +393,7 @@ def has_actuals(model) -> bool:
 
 def shows_attention(model, site) -> bool:
     """Whether a built site's attention per finished issue is shown: the page has actuals, and the
-    site's event history was read (D14: without it no finish date is known)."""
+    site's event history was read (without it no finish date is known)."""
     return has_actuals(model) and site.state != actuals.NO_EVENTS
 
 

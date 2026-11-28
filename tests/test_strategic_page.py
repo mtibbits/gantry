@@ -215,6 +215,16 @@ def test_figures_found_by_kind(tmp_path):
     (quarry_hours,) = figures(t, "hours", panel_of(t, UNESTIMATED))
     assert t.elements[quarry_hours]["attrs"]["data-unestimated"] == "5"
     assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
+    # The sample document has no actuals (#25): the reason once under that line, and in place of each
+    # built panel's two shares and its attention; no other effort figure.
+    reason = "no data: actuals missing"
+    effort = {kind: [text_of(t, i) for i in figures(t, kind)] for kind in (
+        "coverage", "effort", "token", "attention", "effort-gap", "issue-actuals", "actuals-unseen",
+        "finished-unseen", "finished-undated", "shares-incomplete")}
+    assert effort == {"coverage": [reason], "effort": [reason] * 5, "token": [reason] * 5, "attention": [reason] * 5,
+                      "effort-gap": [], "issue-actuals": [], "actuals-unseen": [], "finished-unseen": [],
+                      "finished-undated": [], "shares-incomplete": []}
+    assert figures(t, "coverage", by_id(t, "coverage")) == figures(t, "coverage")
 
 
 
