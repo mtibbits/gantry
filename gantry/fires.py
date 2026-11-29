@@ -150,7 +150,9 @@ UNREAD_LINE_KINDS = ("bad_priority", "skipped_line", "no_nodes")
 DEVAGENT_UNREAD_KINDS = ("meta_unreadable", "unknown_meta_key")  # devagent's kinds, shown as written, never mapped
 # the metadata keys the P0 and STUCK sources read; a hit on either counts for both sources (one per-site count)
 FIRE_META_KEYS = ("priority", "issue")
-UNKNOWN_META_KEY_RE = re.compile(r"unknown metadata key '(?P<key>.*)'")  # devagent's message, used with fullmatch
+# devagent's message, used with fullmatch. The key holds no `'`, so a rewording that keeps the prefix and ends on a
+# quote does not parse, and counts (fail closed); so does a key that holds one.
+UNKNOWN_META_KEY_RE = re.compile(r"unknown metadata key '(?P<key>[^']*)'")
 
 
 def devagent_unread(entry) -> bool:

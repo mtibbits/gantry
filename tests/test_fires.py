@@ -325,7 +325,7 @@ def with_shown(harbor, *entries):
 def test_devagent_unread_vocabulary():
     assert fires.DEVAGENT_UNREAD_KINDS == ("meta_unreadable", "unknown_meta_key")
     assert fires.FIRE_META_KEYS == ("priority", "issue")
-    assert fires.UNKNOWN_META_KEY_RE.pattern == r"unknown metadata key '(?P<key>.*)'"
+    assert fires.UNKNOWN_META_KEY_RE.pattern == r"unknown metadata key '(?P<key>[^']*)'"
     # A reader change that mapped or suppressed either kind would drop it from the shown entries the
     # fires count (fail open), so the kinds stay out of every other disposition.
     kinds = set(fires.DEVAGENT_UNREAD_KINDS)
@@ -428,7 +428,8 @@ def test_unknown_meta_key_skips_other_keys(key):
 # A message Gantry cannot read a key from counts: a miss there would fail open on a hidden P0.
 @pytest.mark.parametrize("message", ["metadata key 'ext_depends' is unknown", "unknown metadata key ext_depends",
                                      "unknown metadata key 'ext_depends' (dropped)",
-                                     "unknown metadata key 'ext_depends'\nand more"])
+                                     "unknown metadata key 'ext_depends'\nand more",
+                                     "unknown metadata key 'ext_depends' on node 'n3'"])
 def test_unparseable_unknown_meta_key_fails_closed(message):
     entry = pj.DevagentEntry("harbor", 2, "unknown_meta_key", message)
     report = p0(fake_result(with_shown(fires_harbor(1), entry)))
