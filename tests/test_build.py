@@ -34,7 +34,8 @@ from helpers_config import (
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_samples import ROOT
-from test_week_page import placed_nodes
+from test_week_page import list_lines, placed_nodes
+from test_worksite_page import panel_items, tree
 
 
 # --- anchors and hrefs ------------------------------------------------------------
@@ -2073,21 +2074,8 @@ def report_kinds(result, site) -> list[str]:
     return [e.kind for e in result.inputs[site].data.report]
 
 
-def _list_items(html_text, list_id) -> list[str]:
-    """The text of each <li> in the <ul> with id `list_id`: never the JSON data block's copy."""
-    import html as html_lib
-
-    found = re.search(rf'<ul[^>]*\bid="{list_id}"[^>]*>(.*?)</ul>', html_text, re.S)
-    assert found is not None, f"no <ul id={list_id!r}>"
-    return [html_lib.unescape(item) for item in re.findall(r"<li>(.*?)</li>", found.group(1), re.S)]
-
-
-def panel_items(html_text) -> list[str]:
-    return _list_items(html_text, "panel")
-
-
 def index_warnings(html_text) -> list[str]:
-    return _list_items(html_text, "warnings")
+    return list_lines(tree(html_text), "warnings")
 
 
 def _two_sites(tmp_path, alpha_offset_ns=None, gamma=False):
@@ -2110,7 +2098,7 @@ def _page(tmp_path, name):
     return (tmp_path / "out" / "sites" / f"{name}.html").read_bytes().decode("utf-8")
 
 
-def _wbs_warnings(result):
+def wbs_warnings(result):
     return [w for w in result.warnings if w.key == "WBS.md"]
 
 
@@ -2143,29 +2131,22 @@ def test_wbs_newer_boundary(tmp_path, offset):
     reported = offset >= 10**9
     assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
     assert "wbs_newer" not in report_kinds(result, "beta")
-    assert len(_wbs_warnings(result)) == int(reported)
+    assert len(wbs_warnings(result)) == int(reported)
     counts = {s.name: s.report_count for s in result.summaries}
     assert counts["alpha"] == counts["beta"] + int(reported)
 
 
 def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
     """A WBS.md whose time cannot be read gets no report and stops nothing."""
-    from gantry.build import wbs_newer
-    from gantry.sites import load_sites
-
     config = _two_sites(tmp_path, 10**9)
 
     def refuse(*args, **kwargs):
         raise OSError("no stat")
 
-    loaded = load_config(config)
-    roots = build.config_roots(loaded)
-    sites = load_sites(loaded, roots)[0]
     monkeypatch.setattr(build, "stat_confined", refuse)
-    result = build_all(loaded)
+    result = build_all(load_config(config))
     assert "wbs_newer" not in report_kinds(result, "alpha")
-    assert _wbs_warnings(result) == []
-    assert wbs_newer(roots, sites, result.document.generated_at) == frozenset()
+    assert wbs_warnings(result) == []
 
 
 def test_site_build_reports_wbs_newer(tmp_path):

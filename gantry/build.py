@@ -289,11 +289,14 @@ def site_data(roots, site, project):
     return project.data, None
 
 
-def wbs_newer(roots, sites, generated_at) -> frozenset[str]:
+def wbs_newer(config, roots, sites, generated_at, *, samples=None) -> frozenset[str]:
     """The names of the sites whose WBS.md was modified in a later whole second than the
     document's `generated_at` (#205): devagent writes it in whole seconds (a fraction is
-    floored), so a file written in the second it stamps is not reported. The file is stat'ed, never opened; a site with a problem
-    or no planning directory, and a stat that fails, are skipped. Sample mode is the callers'."""
+    floored), so a file written in the second it stamps is not reported. The file is stat'ed,
+    never opened; a site with a problem or no planning directory, and a stat that fails, are
+    skipped. Sample mode (stamp.sample_mode, `samples` as there) makes no stat and finds none."""
+    if sample_mode(config, samples=samples, roots=roots):
+        return frozenset()
     doc_s = (generated_at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
     found = set()
     for site in sites:
@@ -306,6 +309,11 @@ def wbs_newer(roots, sites, generated_at) -> frozenset[str]:
         if st.st_mtime_ns // 10**9 > doc_s:
             found.add(site.name)
     return frozenset(found)
+
+
+def wbs_newer_warnings(sites, newer) -> list[SiteWarning]:
+    """One build warning for each of `sites` named in `newer` (wbs_newer's set), in their order."""
+    return [SiteWarning("WBS.md", WBS_NEWER_WARNING.format(name=shown(s.name))) for s in sites if s.name in newer]
 
 
 def read_site(site, config, earlier, *, roots, project, newer):
@@ -503,9 +511,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     if now is None:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
-    # A WBS.md modified after the document (#205); sample mode makes no stat.
-    newer = (frozenset() if sample_mode(config, samples=samples, roots=roots)
-             else wbs_newer(roots, sites, document.generated_at))
+    newer = wbs_newer(config, roots, sites, document.generated_at, samples=samples)
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
@@ -523,8 +529,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
                                         records=records, devagent=devagent, traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)
-    warnings = [*warnings, *(SiteWarning("WBS.md", WBS_NEWER_WARNING.format(name=shown(s.name)))
-                             for s in sites if s.name in pages and s.name in newer)]
+    warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document)
     result = replace(result, portfolio_entries=_portfolio_entries(result))

@@ -19,6 +19,8 @@ from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
 from sample_roles import BUSY, SMALL
+from helpers_docs import section
+from test_build import report_kinds, wbs_warnings
 from test_samples import ROOT
 
 NOW = datetime(2026, 11, 7, 14, 3, tzinfo=timezone.utc)
@@ -258,22 +260,22 @@ def test_wbs_newer_never_in_sample_mode(tmp_path, monkeypatch):
     with monkeypatch.context() as patched:
         patched.setattr(build, "stat_confined", no_stat)
         result = build_all(load_config(copy / "gantry.sample.toml"), now=NOW, samples=copy)
-    assert not [n for n, i in result.inputs.items() if any(e.kind == "wbs_newer" for e in i.data.report)]
-    assert [w for w in result.warnings if w.key == "WBS.md"] == []
+    assert not [n for n in result.inputs if "wbs_newer" in report_kinds(result, n)]
+    assert wbs_warnings(result) == []
 
     elsewhere = tmp_path / "elsewhere"
     result = build_all(load_config(_move_output(copy, elsewhere)), now=NOW, samples=copy)
     built = {s.name for s in result.summaries if s.status == "built"}
-    reported = {n for n, i in result.inputs.items() if any(e.kind == "wbs_newer" for e in i.data.report)}
+    reported = {n for n in result.inputs if "wbs_newer" in report_kinds(result, n)}
     assert len(built) == 4 and reported == built
-    assert len([w for w in result.warnings if w.key == "WBS.md"]) == 4
+    assert len(wbs_warnings(result)) == 4
 
 
 def _doc_section(doc, heading):
-    """The whitespace-collapsed text from `heading`'s line to the next level-2 heading."""
-    start = doc.index("\n" + heading + "\n")
-    end = doc.find("\n## ", start + 1)
-    return " ".join(doc[start:end if end != -1 else len(doc)].split())
+    """helpers_docs.section, whitespace-collapsed."""
+    found = section(doc, heading)
+    assert found is not None, heading
+    return " ".join(found.split())
 
 
 def test_stamp_doc_states_the_wbs_check():
