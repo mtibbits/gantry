@@ -345,12 +345,13 @@ on fail. An installation depends on:
 
 - its installation config: a change that bumps `config_version` is a break
   ([the version rule](docs/config.md#the-version-rule));
-- the private files that config names, in formats Gantry defines: today the
-  [requirements file](docs/requirements-format.md), the
-  [portfolio file](docs/portfolio-file.md) and the
-  [fires list](docs/fires-list.md). Files in devagent's formats,
-  such as `WBS.md` and the estimates file, follow devagent's
-  compatibility, not this rule;
+- the private files that config names or finds, in formats Gantry defines:
+  today the [requirements file](docs/requirements-format.md), the
+  [portfolio file](docs/portfolio-file.md), the
+  [fires list](docs/fires-list.md) and the
+  [estimates file](docs/worksite-page.md#the-estimates-file). Files in
+  devagent's formats, such as `WBS.md`, follow devagent's compatibility,
+  not this rule;
 - the output folder: its page paths (`index.html`, `strategic.html`,
   `sites/<name>.html`, `week.html`), and
   `week-plan.json`, where a change that bumps `plan_version` is a break
@@ -568,6 +569,11 @@ supported. That moves with each upstream release and is not a break.
 Stating an oldest version widens support; raising a stated one is a break.
 A failure on a tool's latest release is a defect, fixed in a release under
 the version rule.
+
+Python needs one more rule. Gantry drops a Python version only after
+Python's own support for it has ended, and only in a release that says so,
+as a break. Python 3.11's support is scheduled to end in October 2027
+([PEP 664](https://peps.python.org/pep-0664/)).
 
 devagent needs one more rule. Gantry's full function needs devagent's
 latest release. With an older supported devagent, every page still builds,
