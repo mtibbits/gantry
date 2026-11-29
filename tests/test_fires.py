@@ -1112,9 +1112,9 @@ def test_doc_names_every_token():
 
 # Lines that hide a P0 while every status reads `read` (#12, at the pin's devagent): devagent's parser
 # neither reads their priority nor reports a kind the fires count (analysis/fires-shape-grid.md in the
-# issue's notes). The doc names them as examples, not as a complete list. fires.md's line for each.
-BLIND_P0_LINES = {12: "- [ ] Fix the crane {priority: P0} today", 13: "- [ ] Fix the crane {Priority: P0}",
-                  15: "1. [ ] Fix the crane {priority: P0}", 16: "- [ ] Fix the crane {priority: P0"}
+# issue's notes). The doc names them as examples, not as a complete list. fires.md's line for each. Lines
+# 12, 13 and 16 left this list in #204: devagent reports them, and the fires count those entries.
+BLIND_P0_LINES = {15: "1. [ ] Fix the crane {priority: P0}"}
 # The three that moved from fail-closed (the stopgap reported them) to blind: indented with no-break
 # spaces, which devagent's near-miss rule does not count as indentation. The doc names them in words.
 NBSP_LINES = (17, 18, 19)
