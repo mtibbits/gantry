@@ -88,7 +88,7 @@ def test_not_read_samples(real_sample_document):
     config = load_config(GANTRY_SAMPLE)
     roots = config_roots(config)
     entries, projects = matched_sites(config, roots)
-    _, reasons = build.read_sites(config, entries, roots=roots, projects=projects)
+    _, reasons = build.read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
     assert NO_WBS in reasons
     assert sites_not_read(entries, reasons) == (UNREADABLE,)
 
@@ -267,7 +267,7 @@ def sample_installation(config_path=GANTRY_SAMPLE):
     roots = config_roots(config)
     entries, projects = matched_sites(config, roots)
     cat = load_catalog(roots, config, entries)
-    inputs, reasons = build.read_sites(config, entries, roots=roots, projects=projects)
+    inputs, reasons = build.read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
     traces = {name: build_site_trace(name, i.data.leaves, cat) for name, i in inputs.items()}
     wide = build_installation_trace(entries, inputs, traces, reasons, cat)
     pages = {name: page_trace(t, cat, inputs[name].data, built=frozenset(inputs)) for name, t in wide.items()}

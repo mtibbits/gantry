@@ -18,7 +18,8 @@ from gantry.sites import config_roots, shown
 
 SAMPLE_STAMP = "sample data as of {date}"
 BUILT_STAMP = "built {when}; data as of {date}"
-# Appended to BUILT_STAMP (#12): a stale document builds with exit 0, and this line is what shows it.
+# Appended to BUILT_STAMP (#12): a stale document still builds with exit 0; this line shows the data time,
+# and build.wbs_newer reports a WBS.md modified after it (#205).
 DATA_WRITTEN = "; devagent data written {when}"
 UTC_MINUTES = "%Y-%m-%d %H:%M UTC"
 

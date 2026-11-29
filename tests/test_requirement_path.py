@@ -46,7 +46,7 @@ def site_read(config_path, site):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects)
+    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     data = inputs[site].data
     return page_trace(build_site_trace(site, data.leaves, catalog), catalog, data), data
@@ -463,7 +463,7 @@ def test_path_keys_exact_and_argument_unchanged(real_sample_document):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0][SMALL]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][SMALL]
     trace = page_trace(build_site_trace(SMALL, inputs.data.leaves, catalog), catalog, inputs.data)
     before = copy.deepcopy(trace)
     m = page_model(SMALL, inputs.data, default_unit_hours=6, inputs=inputs, trace=trace)

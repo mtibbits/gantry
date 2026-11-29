@@ -234,3 +234,37 @@ def test_site_build_stamp_matches_the_full_build(tmp_path, monkeypatch):
     assert run_main("--config", str(config), "--site", SMALL)[0] == 0
     site = (Path(out) / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
     assert DATA_LINE in full and DATA_LINE in site
+
+
+# --- the WBS.md time check never runs in sample mode (#205) -----------------------------------
+
+
+def test_wbs_newer_never_in_sample_mode(tmp_path, monkeypatch):
+    """Sample mode makes no stat for the check and reports nothing; the same tree outside sample
+    mode (its output moved out) reports every built site."""
+    from gantry import build
+    from helpers_config import DOCUMENT_TIME_NS
+
+    copy = copy_samples(tmp_path)
+    when = DOCUMENT_TIME_NS + 86400 * 10**9
+    touched = [p for p in copy.rglob("WBS.md") if not p.is_symlink()]
+    for path in touched:
+        os.utime(path, ns=(when, when))
+    assert len(touched) >= 4
+
+    def no_stat(*args, **kwargs):
+        raise AssertionError("stat in sample mode")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(build, "stat_confined", no_stat)
+        result = build_all(load_config(copy / "gantry.sample.toml"), now=NOW, samples=copy)
+    assert not [n for n, i in result.inputs.items() if any(e.kind == "wbs_newer" for e in i.data.report)]
+    assert [w for w in result.warnings if w.key == "WBS.md"] == []
+
+    elsewhere = tmp_path / "elsewhere"
+    result = build_all(load_config(_move_output(copy, elsewhere)), now=NOW, samples=copy)
+    built = {s.name for s in result.summaries if s.status == "built"}
+    reported = {n for n, i in result.inputs.items() if any(e.kind == "wbs_newer" for e in i.data.report)}
+    assert len(built) == 4 and reported == built
+    assert len([w for w in result.warnings if w.key == "WBS.md"]) == 4
+

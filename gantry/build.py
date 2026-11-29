@@ -20,6 +20,11 @@ line writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an
 absolute path. docs/worksite-page.md states the build.
 
+Outside sample mode, a built site whose WBS.md was modified in a later
+second than the document's generated_at gets a report line on its page and a
+build warning (wbs_newer, #205); the file is stat'ed, never read, and the exit
+code is unchanged.
+
 With `gantry build --output-dir`, the command line writes build.json, the
 completion marker, last (#35): marker_bytes writes it and marker_exit reads
 it back for `gantry refresh`.
@@ -40,7 +45,7 @@ from gantry.devagent_records import NOT_READ, SiteRecords, read_site_records
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
-from gantry.model import ForeignOutcome
+from gantry.model import ForeignOutcome, ReportEntry, report_order
 from gantry.planner import WeekPlan, plan_week
 from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
 from gantry.portfolio_json import PortfolioInput, read_portfolio
@@ -58,8 +63,9 @@ from gantry.sites import (
     config_roots,
     load_sites,
     shown,
+    wbs_path,
 )
-from gantry.stamp import public_text, stamp_text
+from gantry.stamp import public_text, sample_mode, stamp_text
 from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
@@ -77,6 +83,12 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
+# A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
+# page and a build warning, outside sample mode; the exit code is unchanged.
+WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
+             "page until devagent runs its aggregator again")
+WBS_NEWER_WARNING = ("site {name}: WBS.md was modified after the portfolio JSON was written: later "
+                     "edits are not on its page until devagent runs its aggregator again")
 
 # A site devagent's config and the portfolio JSON do not agree on (#12): not built, listed with why.
 OUT_OF_DATE = "portfolio JSON out of date with devagent's config"
@@ -277,11 +289,31 @@ def site_data(roots, site, project):
     return project.data, None
 
 
-def read_site(site, config, earlier, *, roots, project):
+def wbs_newer(roots, sites, generated_at) -> frozenset[str]:
+    """The names of the sites whose WBS.md was modified in a later whole second than the
+    document's `generated_at` (#205): devagent writes it in whole seconds, so a file written in
+    the second it stamps is not reported. The file is stat'ed, never opened; a site with a problem
+    or no planning directory, and a stat that fails, are skipped. Sample mode is the callers'."""
+    doc_s = (generated_at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
+    found = set()
+    for site in sites:
+        if site.problem is not None or site.planning_dir is None:
+            continue
+        try:
+            st = stat_confined(roots, wbs_path(site.planning_dir), key="WBS.md", site=site.name)
+        except (OSError, ValueError, OutsideRoots):
+            continue
+        if st.st_mtime_ns // 10**9 > doc_s:
+            found.add(site.name)
+    return frozenset(found)
+
+
+def read_site(site, config, earlier, *, roots, project, newer):
     """(inputs, None) for a site that can be rendered, else (None, reason).
 
     Its data is the portfolio JSON's (`project`, #12), given its inputs, then checked for bad `h:`
-    values (#36).
+    values (#36). `newer` (required: wbs_newer's verdict for this site, #205) adds the whole-file
+    wbs_newer entry.
     """
     if earlier is not None:
         return None, CLASH.format(earlier=earlier)
@@ -291,7 +323,11 @@ def read_site(site, config, earlier, *, roots, project):
         if problem is not None:
             return None, public_text(problem, roots)
         inputs = apply_inputs(roots, site, data, config)
-        return replace(inputs, data=check_h(inputs.data, site.name)), None
+        data = check_h(inputs.data, site.name)
+        if newer:
+            entry = ReportEntry(site.name, None, "wbs_newer", WBS_NEWER)
+            data = replace(data, report=tuple(sorted(data.report + (entry,), key=report_order)))
+        return replace(inputs, data=data), None
     except Exception as e:
         return None, render_reason(e, roots)
 
@@ -326,12 +362,14 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trac
     return worksite.render_model(m, stamp=stamp), m
 
 
-def read_sites(config, sites, *, roots, projects):
-    """({name: inputs}, {name: reason}) over every site, in config order; `projects` is match_sites'."""
+def read_sites(config, sites, *, roots, projects, newer):
+    """({name: inputs}, {name: reason}) over every site, in config order; `projects` is match_sites',
+    `newer` wbs_newer's set (required, #205: frozenset() in sample mode)."""
     earlier = clashes(sites)
     inputs, reasons = {}, {}
     for site in sites:
-        found, reason = read_site(site, config, earlier.get(site.name), roots=roots, project=projects.get(site.name))
+        found, reason = read_site(site, config, earlier.get(site.name), roots=roots, project=projects.get(site.name),
+                                  newer=site.name in newer)
         if found is not None:
             inputs[site.name] = found
         else:
@@ -465,7 +503,10 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     if now is None:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
-    raw, reasons = read_sites(config, sites, roots=roots, projects=projects)
+    # A WBS.md modified after the document (#205); sample mode makes no stat.
+    newer = (frozenset() if sample_mode(config, samples=samples, roots=roots)
+             else wbs_newer(roots, sites, document.generated_at))
+    raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
     records = read_records(roots, sites)
@@ -482,6 +523,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
                                         records=records, devagent=devagent, traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)
+    warnings = [*warnings, *(SiteWarning("WBS.md", WBS_NEWER_WARNING.format(name=shown(s.name)))
+                             for s in sites if s.name in pages and s.name in newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document)
     result = replace(result, portfolio_entries=_portfolio_entries(result))

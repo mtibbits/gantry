@@ -63,6 +63,7 @@ from gantry.build import (
     FIRES_STEP,
     MARKER_FILE,
     RECORDS_MISSING,
+    WBS_NEWER_WARNING,
     build_all,
     clashes,
     devagent_by_project,
@@ -72,6 +73,7 @@ from gantry.build import (
     render_reason,
     render_site,
     site_list,
+    wbs_newer,
     write_all,
     write_marker,
     write_page,
@@ -84,7 +86,7 @@ from gantry.portfolio_file import PORTFOLIO_LABEL, SECTIONS, format_entry, read_
 from gantry.portfolio_json import PortfolioLoadError
 from gantry.roots import OutsideRoots
 from gantry.sites import config_roots, one_line, shown
-from gantry.stamp import stamp_text
+from gantry.stamp import sample_mode, stamp_text
 from gantry.trace import counts_line, load_catalog
 from gantry.views.index import devagent_unplaced
 
@@ -179,9 +181,12 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     site = next((s for s in sites if s.name == name), None)
     if site is None:
         return fail(f"no such site in {config.devagent_config}")
+    # The full build's rule for a WBS.md modified after the document (#205), with this path's
+    # sample-mode default (stamp_text's): sample mode makes no stat.
+    newer = not sample_mode(config, roots=roots) and site.name in wbs_newer(roots, [site], document.generated_at)
     # The full build's read: its case-clash rule, and a fault stops only this site.
     inputs, problem = read_site(site, config, clashes(sites).get(site.name), roots=roots,
-                                project=projects.get(site.name))
+                                project=projects.get(site.name), newer=newer)
     if problem is not None:
         return fail(f"cannot build: {problem}")
     # The trace reads every requirements file and the portfolio file (#20).
@@ -207,6 +212,8 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     line = counts_line(site.name, m["trace"])
     if line is not None:
         print(line)
+    if newer:
+        print(f"gantry: warning: {WBS_NEWER_WARNING.format(name=shown(site.name))}", file=sys.stderr)
     return 0
 
 

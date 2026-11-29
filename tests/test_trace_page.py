@@ -122,7 +122,7 @@ def traced(config_path, site):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects)
+    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     trace = build_site_trace(site, inputs[site].data.leaves, catalog)
     return page_trace(trace, catalog, inputs[site].data), trace
@@ -528,7 +528,7 @@ def render_traced(config_path, site, trace=True):
     config = load_config(config_path)
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0][site]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][site]
     if trace:
         return build.render_site(site, inputs, config, "", catalog=load_catalog(roots, config, sites),
                                  records=NO_RECORDS, devagent=())

@@ -1506,7 +1506,7 @@ def test_render_sites_missing_key_fails_closed(tmp_path):
     config = load_config(copy / "gantry.sample.toml")
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0]
     _, models, failed = build.render_sites(config, {BUSY: inputs[BUSY]}, "", roots=roots,
                                            catalog=load_catalog(roots, config, sites), records={}, devagent={})
     assert failed == {}
@@ -2063,3 +2063,116 @@ def test_settle_wbs_sets_each_wbs_before_the_document(tmp_path):
     symlink(outside, tmp_path / "2" / "WBS.md")
     assert settle_wbs(tmp_path) == 2
     assert outside.stat().st_mtime_ns == before
+
+
+# --- a WBS.md newer than the document (#205) --------------------------------------------------
+
+
+def report_kinds(result, site) -> list[str]:
+    """The kind of each report entry of a read site."""
+    return [e.kind for e in result.inputs[site].data.report]
+
+
+def _list_items(html_text, list_id) -> list[str]:
+    """The text of each <li> in the <ul> with id `list_id`: never the JSON data block's copy."""
+    import html as html_lib
+
+    found = re.search(rf'<ul[^>]*\bid="{list_id}"[^>]*>(.*?)</ul>', html_text, re.S)
+    assert found is not None, f"no <ul id={list_id!r}>"
+    return [html_lib.unescape(item) for item in re.findall(r"<li>(.*?)</li>", found.group(1), re.S)]
+
+
+def panel_items(html_text) -> list[str]:
+    return _list_items(html_text, "panel")
+
+
+def index_warnings(html_text) -> list[str]:
+    return _list_items(html_text, "warnings")
+
+
+def _two_sites(tmp_path, alpha_offset_ns=None):
+    """A two-site installation (alpha in folder 0, beta in 1), every WBS.md settled before the
+    document; alpha's WBS.md then dated `alpha_offset_ns` after the document's generated_at."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = write_site_tree(tmp_path, {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")})
+    if alpha_offset_ns is not None:
+        when = DOCUMENT_TIME_NS + alpha_offset_ns
+        os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    return config
+
+
+def _page(tmp_path, name):
+    return (tmp_path / "out" / "sites" / f"{name}.html").read_bytes().decode("utf-8")
+
+
+def _wbs_warnings(result):
+    return [w for w in result.warnings if w.key == "WBS.md"]
+
+
+def test_wbs_newer_than_document_is_reported(tmp_path):
+    """AC 1: a WBS.md modified after the document's generated_at gets one report line on its page
+    and one build warning; the exit code is unchanged."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9)
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    lines = stderr.splitlines()
+    warning = "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha")
+    assert lines.count(warning) == 1
+    assert not [line for line in lines if "beta" in line and "WBS.md was modified" in line]
+    not_built = [i for i, line in enumerate(lines) if "is not built" in line]
+    assert all(lines.index(warning) < i for i in not_built)
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
+    index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
+    assert index_warnings(index).count(WBS_NEWER_WARNING.format(name="alpha")) == 1
+    assert not [w for w in index_warnings(index) if w.startswith("gantry: warning: ")]
+
+
+@pytest.mark.parametrize("offset", [-10**9, 0, 5 * 10**8, 10**9], ids=["-1s", "0s", "+0.5s", "+1s"])
+def test_wbs_newer_boundary(tmp_path, offset):
+    """Reported only when the WBS.md's time falls in a later whole second than generated_at."""
+    config = _two_sites(tmp_path, offset)
+    result = build_all(load_config(config))
+    reported = offset >= 10**9
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+    assert "wbs_newer" not in report_kinds(result, "beta")
+    assert len(_wbs_warnings(result)) == int(reported)
+    counts = {s.name: s.report_count for s in result.summaries}
+    assert counts["alpha"] == counts["beta"] + int(reported)
+
+
+def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
+    """A WBS.md whose time cannot be read gets no report and stops nothing."""
+    from gantry.build import wbs_newer
+    from gantry.sites import load_sites
+
+    config = _two_sites(tmp_path, 10**9)
+
+    def refuse(*args, **kwargs):
+        raise OSError("no stat")
+
+    loaded = load_config(config)
+    roots = build.config_roots(loaded)
+    sites = load_sites(loaded, roots)[0]
+    monkeypatch.setattr(build, "stat_confined", refuse)
+    result = build_all(loaded)
+    assert "wbs_newer" not in report_kinds(result, "alpha")
+    assert _wbs_warnings(result) == []
+    assert wbs_newer(roots, sites, result.document.generated_at) == frozenset()
+
+
+def test_site_build_reports_wbs_newer(tmp_path):
+    """A --site build applies the same rule: the page's report line and the warning."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9)
+    code, _, stderr = run_main("--config", str(config), "--site", "alpha")
+    assert code == 0, stderr
+    assert stderr == "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha") + "\n"
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    code, _, stderr = run_main("--config", str(config), "--site", "beta")
+    assert (code, stderr) == (0, "")
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
