@@ -175,8 +175,9 @@ Upgrade Gantry the way it was installed:
   The flag runs whatever the clone has checked out.
 
 A refresh job installed from a clone pinned at a release, as
-[Scheduling](docs/refresh-and-serve.md#scheduling) installs it, upgrades the
-same way: check out the new release's tag, delete the clone's `build`
+[Scheduling](docs/refresh-and-serve.md#scheduling) installs it, upgrades in
+four steps: fetch the new release's tag with `git -C <clone> fetch --tags`,
+check it out with Scheduling's checkout line, delete the clone's `build`
 folder, then run Scheduling's pip line again.
 <!-- upgrade:end -->
 
@@ -217,10 +218,12 @@ and the config itself may sit inside the clone. What stays:
   clones the refresh job's update commands keep current. Gantry creates
   none of them.
 - devagent's files, which are devagent's.
-- The refresh job, if one was set up: stop it first. Disable and remove
-  `gantry-refresh.timer` and `gantry-refresh.service`, and turn linger off
-  if it was enabled only for the job, or delete the "Gantry refresh" Task
-  Scheduler task; then delete the job's own virtual environment.
+- The refresh job, if one was set up: stop and remove it before deleting
+  the refresh folder, or its next run would create it again.
+  Disable and remove `gantry-refresh.timer` and `gantry-refresh.service`,
+  and turn linger off if it was enabled only for the job, or delete the
+  "Gantry refresh" Task Scheduler task; then delete the job's own virtual
+  environment.
   [Scheduling](docs/refresh-and-serve.md#scheduling) shows how each was
   created.
 - The two folders Gantry writes, which are deleted by hand: the output
