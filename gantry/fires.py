@@ -185,7 +185,9 @@ def site_views(result) -> dict[str, SiteView]:
     whole as one not_read status. That fails closed; a guard reading None as "no
     entries" would fail open. build_all always sets the document."""
     summaries = {s.name: s for s in result.summaries}
-    shown = {}  # devagent's shown entries devagent_unread accepts, per project (#204)
+    # devagent's shown entries devagent_unread accepts, per project (#204): the same grouping as
+    # build.devagent_by_project, not imported since build imports fires.
+    shown = {}
     for e in result.document.devagent_report:
         if devagent_unread(e):
             shown[e.project] = shown.get(e.project, 0) + 1

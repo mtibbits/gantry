@@ -16,8 +16,8 @@ from test_samples import ROOT as ROOT_DIR
 
 from gantry import devagent_records as dr
 from gantry import fires, model
-from gantry import portfolio_json as pj
 from gantry import fires_list as fl
+from gantry import portfolio_json as pj
 from gantry.fires import (
     FAIL_CLOSED,
     KINDS,

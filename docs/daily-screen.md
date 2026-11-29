@@ -175,7 +175,8 @@ it, and so does a report with no status at all. For each source:
   `-[ ] ...` and `- [xx] ...` are now reported and fail closed. It reports
   only some mistyped lines, so a P0 can still be missed with every status
   `read`: on a line it neither reads as a node nor reports, or in metadata
-  it reads with the P0 under another key. Examples, not a complete list:
+  it reads with the P0 under another key or overwritten by a repeated one.
+  Examples, not a complete list:
   `1. [ ] Fix the crane {priority: P0}` (not a list marker devagent reads),
   a misspelled key (`{prioirty: P0}`, an `unknown_meta_key` entry that is
   not counted), a repeated key (`{priority: P0, priority: P2}`, a
