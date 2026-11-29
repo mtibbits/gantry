@@ -22,7 +22,7 @@ from gantry.config import load_config
 from gantry.model import STATE_GLYPHS
 from gantry.planner import NO_PLAN, plan_week
 from gantry.portfolio_file import intended_shares, read_portfolio_file
-from helpers_config import run_main, sample_build
+from helpers_config import run_main, sample_build, settle_wbs
 from test_capacity import CONFIGS, EXPECTED as EXPECTED_LINES, FIXTURES as CAPACITY
 from test_samples import ROOT
 
@@ -77,6 +77,7 @@ def install(tmp_path, base, wbs=None, portfolio=None, config=None, devagent=None
         lines += [f"{key} = {value}" for key, value in config.items() if value is not None]
         path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
     write_document(copy, base, wbs or {})
+    settle_wbs(copy)
     return copy
 
 

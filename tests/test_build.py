@@ -2041,3 +2041,25 @@ def test_check_schedulers_reads_the_document(tmp_path, monkeypatch):
     assert check_schedulers.main(["--config", str(copy / "gantry.sample.toml"), "--out", str(out)]) == 0
     assert seen == [load_config(copy / "gantry.sample.toml").portfolio_json]
     assert {p.stem for p in (out / "sites").glob("*.html")} == READABLE
+
+
+# --- settled fixture WBS.md times (#205) ------------------------------------------------------
+
+
+def test_settle_wbs_sets_each_wbs_before_the_document(tmp_path):
+    """settle_wbs dates every WBS.md under a folder before the fixture document's generated_at,
+    and leaves a WBS.md that is a link (and its target) alone."""
+    from helpers_config import DOCUMENT_TIME_NS, settle_wbs
+    from helpers_links import symlink
+
+    write_site_tree(tmp_path, {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")})
+    assert settle_wbs(tmp_path) == 2
+    for index in ("0", "1"):
+        assert (tmp_path / index / "WBS.md").stat().st_mtime_ns < DOCUMENT_TIME_NS
+    outside = tmp_path.parent / (tmp_path.name + "-outside.md")
+    outside.write_bytes(b"")
+    before = outside.stat().st_mtime_ns
+    (tmp_path / "2").mkdir()
+    symlink(outside, tmp_path / "2" / "WBS.md")
+    assert settle_wbs(tmp_path) == 2
+    assert outside.stat().st_mtime_ns == before
