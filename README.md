@@ -150,9 +150,11 @@ Upgrade Gantry the way it was installed:
   pip install --upgrade .
   ```
 
-  The last install left the `build` folder in the clone; without deleting
-  it, a module that `main` has removed is installed again. On Windows,
-  delete the `build` folder by hand in place of `rm -rf build`.
+  As with the clone way, `git pull` brings the clone to `main`'s latest
+  commit, which may be ahead of the latest release. The last install left
+  the `build` folder in the clone; without deleting it, a module that
+  `main` has removed stays installed. On Windows, delete the `build` folder
+  by hand in place of `rm -rf build`.
 - **As a marketplace plugin:** run
 
   ```
@@ -175,10 +177,12 @@ Upgrade Gantry the way it was installed:
   The flag runs whatever the clone has checked out.
 
 A refresh job installed from a clone pinned at a release, as
-[Scheduling](docs/refresh-and-serve.md#scheduling) installs it, upgrades in
-four steps: fetch the new release's tag with `git -C <clone> fetch --tags`,
-check it out with Scheduling's checkout line, delete the clone's `build`
-folder, then run Scheduling's pip line again.
+[Scheduling](docs/refresh-and-serve.md#scheduling) installs it, upgrades
+while it is stopped (its timer or task disabled), so that no run starts
+while pip replaces the package: fetch the new release's tag with
+`git -C <clone> fetch --tags`, check it out with Scheduling's checkout
+line, delete the clone's `build` folder, run Scheduling's pip line again,
+then start the job again.
 <!-- upgrade:end -->
 
 ### Uninstall
@@ -188,8 +192,9 @@ Before deleting a clone or a folder, move out any file the installation
 config names that sits inside it: such a file may sit inside the output
 folder
 ([where a build may write](docs/config.md#where-a-build-may-read-and-write)),
-and the config itself may sit inside the clone. Then uninstall Gantry the
-way it was installed:
+and so may a config kept inside the clone against the advice under
+[Your data stays private](#your-data-stays-private). Then uninstall Gantry
+the way it was installed:
 
 - **From a clone, in place:** delete the clone.
 - **With pip, in a virtual environment:** with the virtual environment
@@ -199,7 +204,8 @@ way it was installed:
   pip uninstall gantry
   ```
 
-  or delete the virtual environment's folder.
+  or delete the virtual environment's folder; then delete the clone if it
+  is no longer wanted.
 - **As a marketplace plugin:** run
 
   ```
@@ -216,11 +222,12 @@ way it was installed:
 
 Uninstalling removes only the program. What stays:
 
-- The installation config and the private files it names (requirements
-  files, the portfolio file, the fires list, estimates files), and the data
-  clones the refresh job's update commands keep current. Gantry creates
-  none of them.
-- devagent's files, which are devagent's.
+- The installation config and the private files it names or finds
+  (requirements files, the portfolio file, the fires list, estimates
+  files), and the data clones the refresh job's update commands keep
+  current. Gantry creates none of them.
+- devagent's own files: its config, its `WBS.md` files, its portfolio JSON
+  and the records it writes.
 - The refresh job, if one was set up: stop and remove it before deleting
   the refresh folder, or its next run would create it again.
   Disable and remove `gantry-refresh.timer` and `gantry-refresh.service`,
