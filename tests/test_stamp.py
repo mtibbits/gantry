@@ -268,3 +268,29 @@ def test_wbs_newer_never_in_sample_mode(tmp_path, monkeypatch):
     assert len(built) == 4 and reported == built
     assert len([w for w in result.warnings if w.key == "WBS.md"]) == 4
 
+
+def _doc_section(doc, heading):
+    """The whitespace-collapsed text from `heading`'s line to the next level-2 heading."""
+    start = doc.index("\n" + heading + "\n")
+    end = doc.find("\n## ", start + 1)
+    return " ".join(doc[start:end if end != -1 else len(doc)].split())
+
+
+def test_stamp_doc_states_the_wbs_check():
+    """AC 2: the stamp section states the #205 check instead of the gap, and each other home of
+    the fact carries it."""
+    from gantry.build import WBS_NEWER
+
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    stamp_section = _doc_section(doc, "### The build stamp and sample mode")
+    for phrase in (f"`{WBS_NEWER}`", "in a later second than", "`generated_at`", "may not be the one devagent read"):
+        assert phrase in stamp_section, phrase
+    assert "mtibbits/gantry#205" not in stamp_section and "the only sign" not in stamp_section
+    assert "| `wbs_newer` |" in doc
+    assert "WBS.md was modified after the portfolio JSON was written" in _doc_section(doc, "## Every site and the index")
+    assert "WBS.md was modified" in _doc_section(doc, "### One site: `--site`")
+    assert "`WBS.md`" in _doc_section(doc, "## The index")
+    config = " ".join((ROOT / "docs" / "config.md").read_bytes().decode("utf-8").split())
+    devdoc = config[config.index("**Use an absolute `devdoc_dir`.**"):]
+    devdoc = devdoc[:devdoc.index("A `[site.<name>]` table")]
+    assert "may not be the one devagent read" in devdoc
