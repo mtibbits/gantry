@@ -28,6 +28,7 @@ from helpers_docs import (
     view_item,
     view_line_problems,
 )
+from test_own_requirements import own_set
 from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -756,24 +757,19 @@ def _subsection(text, heading):
     return "\n".join(lines[:end])
 
 
-def _requirement(text, rid):
-    """The requirement item that starts `- <rid>:`, or ""."""
-    return next((p for p in text.split("\n- ") if p.startswith(f"{rid}:")), "")
-
-
 PYTHON_RULE = "only after Python's own support for it has ended"
 
 
 def test_python_end_of_life_rule_in_both_homes():
-    readme = _flat(section(markdown_text(ROOT / "README.md"), "### Supported versions") or "")
-    qa7 = _flat(_requirement(markdown_text(ROOT / "docs" / "requirements.md"), "QA-7"))
+    readme = _flat(_subsection(markdown_text(ROOT / "README.md"), "### Supported versions"))
+    qa7 = own_set().requirements["gantry:QA-7"].text
     for name, text in (("README.md", readme), ("QA-7", qa7)):
         assert PYTHON_RULE in text, name
         assert "in a release that says so, as a break" in text, name
     assert "October 2027" in readme
     assert "https://peps.python.org/pep-0664/" in readme
     # The date's one home is the README.
-    assert qa7 and "2027" not in qa7
+    assert "2027" not in qa7
 
 
 def test_version_rules_require_a_migration_note():
@@ -788,6 +784,6 @@ def test_estimates_file_is_a_format_gantry_defines():
     assert "names or finds" in release
     assert "](docs/worksite-page.md#the-estimates-file)" in release
     assert "such as `WBS.md` and the estimates file" not in release
-    ei3 = _flat(_requirement(markdown_text(ROOT / "docs" / "requirements.md"), "EI-3"))
+    ei3 = own_set().requirements["gantry:EI-3"].text
     assert "format Gantry defines" in ei3
     assert "devagent's estimates file" not in ei3

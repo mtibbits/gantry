@@ -482,9 +482,9 @@ def fenced_commands(block):
 
 def way_problems(text):
     """The upgrade and uninstall blocks: each way's item and its literals."""
-    problems = []
+    problems, blocks = [], {}
     for name, begin, end, ways, lines in BLOCKS:
-        block = marked_block(text, begin, end)
+        block = blocks[name] = marked_block(text, begin, end)
         if block is None:
             problems.append(f"README.md: no {name} block between '{begin}' and '{end}' "
                             f"under '{INSTALL_SECTION}'")
@@ -504,9 +504,8 @@ def way_problems(text):
         for literal in lines:
             if literal not in block:
                 problems.append(f"README.md: the {name} block lacks {literal!r}")
-    upgrade = marked_block(text, UPGRADE_BEGIN, UPGRADE_END) or ""
     release = section(text, RELEASE_SECTION) or ""
-    if OLD_CAVEAT in (upgrade + "\n" + release).lower():
+    if OLD_CAVEAT in ((blocks["upgrade"] or "") + "\n" + release).lower():
         problems.append(f"README.md: still says the plugin's update path is {OLD_CAVEAT}")
     return problems
 
@@ -659,14 +658,28 @@ def test_planted_readme_way_literal_dropped(readme, name, begin, end, label, lit
     assert readme_problems(planted) == [f"README.md: the {name} block's {label!r} item lacks {literal!r}"]
 
 
+def _fenced_line_at(lines, command):
+    (at,) = [i for i, line in enumerate(lines) if line.strip() == command]
+    return at
+
+
 def _drop_fenced_line(item, command):
     lines = item.split("\n")
-    (at,) = [i for i, line in enumerate(lines) if line.strip() == command]
+    at = _fenced_line_at(lines, command)
     return "\n".join(lines[:at] + lines[at + 1:])
 
 
 def _runs(name, label, got, want):
     return f"README.md: the {name} block's {label!r} item runs {tuple(got)!r}, not {tuple(want)!r}"
+
+
+# Where a dropped command still stands outside its way's fence: the item's
+# prose, another way's item, or the release section.
+STILL_HELD = {
+    ("upgrade", PIP_WAY, "rm -rf build"): lambda text: marked_block(text, UPGRADE_BEGIN, UPGRADE_END),
+    ("upgrade", CLONE_WAY, "git pull"): lambda text: marked_block(text, UPGRADE_BEGIN, UPGRADE_END),
+    ("upgrade", PLUGIN_WAY, "claude plugin update gantry@gantry"): lambda text: section(text, RELEASE_SECTION),
+}
 
 
 @pytest.mark.parametrize("name,begin,end,label,commands,i", COMMAND_CASES,
@@ -675,29 +688,28 @@ def test_planted_readme_way_command_dropped(readme, name, begin, end, label, com
     """A command dropped from its way's fence is reported, even when the item's
     prose, another way's item or the release section still holds it."""
     planted = _in_item(readme, begin, end, label, lambda item: _drop_fenced_line(item, commands[i]))
+    held = STILL_HELD.get((name, label, commands[i]))
+    if held is not None:
+        assert commands[i] in held(planted)
     want = commands[:i] + commands[i + 1:]
     assert readme_problems(planted) == [_runs(name, label, want, commands)]
 
 
-def test_planted_readme_pip_rm_build_prose_cannot_stand_in(readme):
-    planted = _in_item(readme, UPGRADE_BEGIN, UPGRADE_END, PIP_WAY,
-                       lambda item: _drop_fenced_line(item, "rm -rf build"))
-    assert "rm -rf build" in marked_block(planted, UPGRADE_BEGIN, UPGRADE_END)
-    assert readme_problems(planted) == [
-        _runs("upgrade", PIP_WAY, ("git pull", "pip install --upgrade ."), UPGRADE_WAYS[1][1])]
+def test_still_held_cases_are_command_cases():
+    assert set(STILL_HELD) <= {(c[0], c[3], c[4][c[5]]) for c in COMMAND_CASES}
 
 
-@pytest.mark.parametrize("name,begin,end,label,commands",
-                         [(n, b, e, label, cmds) for n, b, e, ways, _ in BLOCKS
-                          for label, cmds, _ in ways if len(cmds) > 1],
-                         ids=lambda v: v if isinstance(v, str) and not v.startswith("<!--") else None)
+ORDER_CASES = [(name, begin, end, label, commands) for name, begin, end, ways, _ in BLOCKS
+               for label, commands, _ in ways if len(commands) > 1]
+
+
+@pytest.mark.parametrize("name,begin,end,label,commands", ORDER_CASES,
+                         ids=[f"{c[0]}:{c[3]}" for c in ORDER_CASES])
 def test_planted_readme_way_commands_reordered(readme, name, begin, end, label, commands):
     """`pip install --upgrade .` before `rm -rf build` keeps a deleted module installed."""
     def swap(item):
-        a, b = commands[-2], commands[-1]
         lines = item.split("\n")
-        ia = next(i for i, line in enumerate(lines) if line.strip() == a)
-        ib = next(i for i, line in enumerate(lines) if line.strip() == b)
+        ia, ib = _fenced_line_at(lines, commands[-2]), _fenced_line_at(lines, commands[-1])
         lines[ia], lines[ib] = lines[ib], lines[ia]
         return "\n".join(lines)
     planted = _in_item(readme, begin, end, label, swap)
@@ -715,31 +727,14 @@ def test_planted_readme_command_moved_to_another_way(readme):
         _runs("upgrade", PIP_WAY, ("git pull", "pip install --upgrade ."), UPGRADE_WAYS[1][1])]
 
 
-def test_planted_readme_git_pull_of_another_way_cannot_stand_in(readme):
-    planted = _in_item(readme, UPGRADE_BEGIN, UPGRADE_END, CLONE_WAY,
-                       lambda item: _drop_fenced_line(item, "git pull"))
-    assert "git pull" in marked_block(planted, UPGRADE_BEGIN, UPGRADE_END)
-    assert readme_problems(planted) == [_runs("upgrade", CLONE_WAY, (), ("git pull",))]
+BLOCK_LINE_CASES = [(name, begin, end, literal) for name, begin, end, _, lines in BLOCKS for literal in lines]
 
 
-@pytest.mark.parametrize("literal", UPGRADE_LINES)
-def test_planted_readme_upgrade_literal_dropped(readme, literal):
-    planted = _in_block(readme, UPGRADE_BEGIN, UPGRADE_END, lambda block: block.replace(literal, ""))
-    assert readme_problems(planted) == [f"README.md: the upgrade block lacks {literal!r}"]
-
-
-@pytest.mark.parametrize("literal", UNINSTALL_LINES)
-def test_planted_readme_uninstall_literal_dropped(readme, literal):
-    planted = _in_block(readme, UNINSTALL_BEGIN, UNINSTALL_END, lambda block: block.replace(literal, ""))
-    assert readme_problems(planted) == [f"README.md: the uninstall block lacks {literal!r}"]
-
-
-def test_planted_readme_release_copy_cannot_stand_in(readme):
-    literal = "claude plugin update gantry@gantry"
-    planted = _in_item(readme, UPGRADE_BEGIN, UPGRADE_END, PLUGIN_WAY, lambda item: _drop_fenced_line(item, literal))
-    assert literal in section(planted, RELEASE_SECTION)
-    assert readme_problems(planted) == [
-        _runs("upgrade", PLUGIN_WAY, ("claude plugin marketplace update gantry",), UPGRADE_WAYS[2][1])]
+@pytest.mark.parametrize("name,begin,end,literal", BLOCK_LINE_CASES,
+                         ids=[f"{c[0]}:{c[3]}" for c in BLOCK_LINE_CASES])
+def test_planted_readme_block_literal_dropped(readme, name, begin, end, literal):
+    planted = _in_block(readme, begin, end, lambda block: block.replace(literal, ""))
+    assert readme_problems(planted) == [f"README.md: the {name} block lacks {literal!r}"]
 
 
 @pytest.mark.parametrize("name,begin,end", [(b[0], b[1], b[2]) for b in BLOCKS], ids=[b[0] for b in BLOCKS])
@@ -768,11 +763,9 @@ def test_planted_readme_caveat_restored(readme, where):
     assert readme_problems(planted) == [f"README.md: still says the plugin's update path is {OLD_CAVEAT}"]
 
 
-@pytest.mark.parametrize("begin,end", [(UPGRADE_BEGIN, UPGRADE_END), (UNINSTALL_BEGIN, UNINSTALL_END)],
-                         ids=["upgrade", "uninstall"])
-def test_way_block_fenced_commands_are_the_checked_ones(readme, begin, end):
+@pytest.mark.parametrize("begin,end,ways", [(b[1], b[2], b[3]) for b in BLOCKS], ids=[b[0] for b in BLOCKS])
+def test_way_block_fenced_commands_are_the_checked_ones(readme, begin, end, ways):
     """No fenced command sits in a block outside every way's item."""
     block = marked_block(readme, begin, end)
-    in_items = [c for _, b, _, ways, _ in BLOCKS if b == begin
-                for label, _, _ in ways for c in fenced_commands(way_items(block, label)[0])]
+    in_items = [c for label, _, _ in ways for c in fenced_commands(way_items(block, label)[0])]
     assert sorted(fenced_commands(block)) == sorted(in_items)

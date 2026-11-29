@@ -79,7 +79,7 @@ gantry build --config <file>
 On Windows, `py -3 -m venv .venv` and `.venv\Scripts\activate` take the place
 of the first two lines.
 
-<!-- Editor note: tests/test_plugin_versioning.py pins the plugin install lines between the two markers below, the upgrade and uninstall steps under Upgrade and Uninstall, and the commands under Versioning & releases. -->
+<!-- Editor note: tests/test_plugin_versioning.py pins the plugin install lines between the two markers below, and the commands under Versioning & releases. -->
 <!-- plugin-install:begin -->
 As a Claude Code plugin, Gantry installs from this repository's marketplace
 and needs no pip install. Its `/gantry:build` runs the command `python`, or
@@ -127,7 +127,7 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
-<!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below; each fenced command was checked against its tool's --help when it was written. -->
+<!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below. -->
 ### Upgrade
 
 <!-- upgrade:begin -->
@@ -311,7 +311,7 @@ fresh clone.
 
 ## Versioning & releases
 
-<!-- Editor note: tests/test_plugin_versioning.py pins the commands in this section and the plugin install, upgrade and uninstall lines under Install, and tests/test_changelog.py parses each tools/changelog.py command in this section. -->
+<!-- Editor note: tests/test_plugin_versioning.py pins the commands in this section and the plugin install lines under Install, and tests/test_changelog.py parses each tools/changelog.py command in this section. -->
 
 Gantry follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html),
 with plain `X.Y.Z` versions (no pre-release or build suffix), so one version
