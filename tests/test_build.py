@@ -2090,12 +2090,16 @@ def index_warnings(html_text) -> list[str]:
     return _list_items(html_text, "warnings")
 
 
-def _two_sites(tmp_path, alpha_offset_ns=None):
+def _two_sites(tmp_path, alpha_offset_ns=None, gamma=False):
     """A two-site installation (alpha in folder 0, beta in 1), every WBS.md settled before the
-    document; alpha's WBS.md then dated `alpha_offset_ns` after the document's generated_at."""
+    document; alpha's WBS.md then dated `alpha_offset_ns` after the document's generated_at. With
+    `gamma`, a third site with no WBS.md, which is not built."""
     from helpers_config import DOCUMENT_TIME_NS
 
-    config = write_site_tree(tmp_path, {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")})
+    sites = {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")}
+    if gamma:
+        sites["gamma"] = None
+    config = write_site_tree(tmp_path, sites)
     if alpha_offset_ns is not None:
         when = DOCUMENT_TIME_NS + alpha_offset_ns
         os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
@@ -2115,7 +2119,7 @@ def test_wbs_newer_than_document_is_reported(tmp_path):
     and one build warning; the exit code is unchanged."""
     from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
 
-    config = _two_sites(tmp_path, 10**9)
+    config = _two_sites(tmp_path, 10**9, gamma=True)
     code, _, stderr = run_main("--config", str(config))
     assert code == 0, stderr
     lines = stderr.splitlines()
@@ -2123,7 +2127,7 @@ def test_wbs_newer_than_document_is_reported(tmp_path):
     assert lines.count(warning) == 1
     assert not [line for line in lines if "beta" in line and "WBS.md was modified" in line]
     not_built = [i for i, line in enumerate(lines) if "is not built" in line]
-    assert all(lines.index(warning) < i for i in not_built)
+    assert not_built and all(lines.index(warning) < i for i in not_built)
     assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
     assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
     index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")

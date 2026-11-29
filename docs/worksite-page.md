@@ -1505,9 +1505,13 @@ the same. The file is `WBS.md` in the planning directory `devdoc_dir`
 names, resolved as [config.md](config.md#sites) states; with a relative
 `devdoc_dir` that devagent resolves elsewhere, the `WBS.md` compared may
 not be the one devagent read. A `WBS.md` whose time cannot be read gets no
-report; a missing one is already a status disagreement
+report; a missing one already keeps the site from being built
 ([Statuses](#statuses)). Sample mode never reports it, because a
-checkout's files are newer than the sample document.
+checkout's files are newer than the sample document. A copy of the samples
+built outside sample mode, such as the release check's build with the
+installed plugin (README.md), reports it on every built site: the sample
+document's `generated_at` is fixed (`2026-01-12 09:30 UTC`), so running the
+aggregator again does not clear it there.
 
 Sample mode holds when every root the config names resolves inside the
 sample directory: the Gantry config itself, the devagent config, the

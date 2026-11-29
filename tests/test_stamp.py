@@ -294,3 +294,15 @@ def test_stamp_doc_states_the_wbs_check():
     devdoc = config[config.index("**Use an absolute `devdoc_dir`.**"):]
     devdoc = devdoc[:devdoc.index("A `[site.<name>]` table")]
     assert "may not be the one devagent read" in devdoc
+
+
+def test_docs_expect_the_wbs_warning_for_a_samples_copy():
+    """A samples copy built outside sample mode (the release check's installed-plugin build) reports
+    every built site: the sample document's generated_at is fixed, and the docs say so."""
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    assert "the sample document's `generated_at` is fixed" in _doc_section(doc, "### The build stamp and sample mode")
+    readme = " ".join((ROOT / "README.md").read_bytes().decode("utf-8").split())
+    step5 = readme[readme.index("5. Check that every page written carries"):]
+    step5 = step5[:step5.index("- What is posted about a release")]
+    assert "WBS.md was modified after the portfolio JSON was written" in step5
+    assert "expected" in step5

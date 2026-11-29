@@ -291,8 +291,8 @@ def site_data(roots, site, project):
 
 def wbs_newer(roots, sites, generated_at) -> frozenset[str]:
     """The names of the sites whose WBS.md was modified in a later whole second than the
-    document's `generated_at` (#205): devagent writes it in whole seconds, so a file written in
-    the second it stamps is not reported. The file is stat'ed, never opened; a site with a problem
+    document's `generated_at` (#205): devagent writes it in whole seconds (a fraction is
+    floored), so a file written in the second it stamps is not reported. The file is stat'ed, never opened; a site with a problem
     or no planning directory, and a stat that fails, are skipped. Sample mode is the callers'."""
     doc_s = (generated_at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
     found = set()
