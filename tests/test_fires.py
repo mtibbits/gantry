@@ -293,6 +293,180 @@ def test_p0_report_problems_fail_closed(line):
     assert report.confirmed_none is False
 
 
+# --- devagent's shown entries that may hide a P0 or an issue (#204) ---------------------------------
+
+# The issue's three fires.md lines and the kind devagent's parser reports on each at the pin. The
+# reader shows both kinds as written (never mapped or suppressed), and the fires count them.
+DEVAGENT_UNREAD_LINES = {12: ("- [ ] Fix the crane {priority: P0} today", "meta_unreadable"),
+                         13: ("- [ ] Fix the crane {Priority: P0}", "unknown_meta_key"),
+                         16: ("- [ ] Fix the crane {priority: P0", "meta_unreadable")}
+P0_UNREAD_1 = [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 1")]
+STUCK_UNREAD_1 = [("harbor", "read_with_problems", "markers with no open leaf while WBS.md lines were not read: 1")]
+
+
+def unknown_key(key, line=2):
+    """devagent's unknown_meta_key entry for `key` on harbor, worded as the pin writes it
+    (scripts/lib/portfolio.py:1118)."""
+    return pj.DevagentEntry("harbor", line, "unknown_meta_key", f"unknown metadata key '{key}'")
+
+
+def with_shown(harbor, *entries):
+    """Site harbor with `entries` added to devagent's shown entries."""
+    return site("harbor", data=harbor.data, shown=(*harbor.shown, *entries))
+
+
+def test_devagent_unread_vocabulary():
+    assert fires.DEVAGENT_UNREAD_KINDS == ("meta_unreadable", "unknown_meta_key")
+    assert fires.FIRE_META_KEYS == ("priority", "issue")
+    assert fires.UNKNOWN_META_KEY_RE.pattern == r"unknown metadata key '(?P<key>.*)'"
+    # A reader change that mapped or suppressed either kind would drop it from the shown entries the
+    # fires count (fail open), so the kinds stay out of every other disposition.
+    kinds = set(fires.DEVAGENT_UNREAD_KINDS)
+    for taken in (pj.MAPPED, pj.SUPPRESSED_ALWAYS, pj.SUPPRESSED_BY_RULE, pj.CONSUMED, fires.UNREAD_LINE_KINDS):
+        assert kinds.isdisjoint(taken), taken
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_p0_devagent_unread_lines_fail_closed(line):
+    text, kind = DEVAGENT_UNREAD_LINES[line]
+    assert FIRES[line] == text
+    harbor = fires_harbor(1, line)
+    # A pin move that starts reading the shape reddens here rather than greening vacuously.
+    assert [(e.line, e.kind) for e in harbor.shown] == [(line, kind)]
+    assert by_source(p0(fake_result(harbor)), "p0_leaf") == P0_UNREAD_1
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_p0_devagent_unread_lines_not_confirmed_none(line):
+    report = collect(fake_result(fires_harbor(1, line)), {"harbor": site_records()})
+    assert report.confirmed_none is False
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_p0_devagent_unread_lines_not_blind(line):
+    assert not _blind(line)
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_stuck_marker_behind_a_devagent_unread_line_fails_closed(line):
+    report = stuck(fake_result(fires_harbor(1, line)), {"harbor": site_records(folder("Issue-7"))})
+    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
+    assert by_source(report, "stuck") == STUCK_UNREAD_1
+
+
+def test_stuck_marker_behind_a_blind_line_stays_read():
+    """Control: line 15 hides the leaf too, but devagent shows no entry for it, so the shown entry
+    drives the rule, not the leaf's shape."""
+    assert FIRES[15] == "1. [ ] Fix the crane {priority: P0}"
+    harbor = fires_harbor(1, 15)
+    assert harbor.shown == ()
+    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
+    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
+    assert by_source(report, "stuck") == [("harbor", "read", None)]
+
+
+# The shape grid beyond fires.md: devagent at the pin reads each of these lines without the capitalised key
+# and reports unknown_meta_key on the line (and leaf_no_issue). Probed at devagent--v3.5.0 with the child
+# indented 2 and 4 spaces under its row (the same document either way) and with the key second in the
+# braces (`{est: 1d, Priority: P0}`); these documents copy that output.
+GRID = {
+    "nested": (hp.node("Rebuild the quay", hp.node("Fix the crane"), issue="Issue-5"), 2),
+    "second key": (hp.node("Fix the crane", est="1d"), 1),
+}
+
+
+def grid_harbor(shape, key):
+    """Site harbor of one grid shape whose capitalised `key` devagent did not read."""
+    top, line = GRID[shape]
+    doc = pj.map_document(hp.document(hp.project("harbor", top), report=[
+        ("harbor", line, "unknown_meta_key", f"unknown metadata key '{key}'")]))
+    (project,) = doc.projects
+    return site("harbor", data=project.data, shown=doc.devagent_report)
+
+
+@pytest.mark.parametrize("shape", list(GRID))
+def test_p0_grid_unknown_priority_key_fails_closed(shape):
+    harbor = grid_harbor(shape, "Priority")
+    assert [(e.kind, e.message) for e in harbor.shown] == [("unknown_meta_key", "unknown metadata key 'Priority'")]
+    assert by_source(p0(fake_result(harbor)), "p0_leaf") == P0_UNREAD_1
+
+
+@pytest.mark.parametrize("shape", list(GRID))
+def test_stuck_grid_unknown_issue_key_fails_closed(shape):
+    report = stuck(fake_result(grid_harbor(shape, "Issue")), {"harbor": site_records(folder("Issue-7"))})
+    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
+    assert by_source(report, "stuck") == STUCK_UNREAD_1
+
+
+def test_stuck_unknown_issue_key_fails_closed():
+    harbor = with_shown(fires_harbor(1), unknown_key("Issue"))
+    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
+    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
+    assert by_source(report, "stuck") == STUCK_UNREAD_1
+
+
+# The operator's narrowing (intent.md, round 1): an unknown key counts only when it case-folds to a key
+# the fires read. blazeahead's live `ext_depends` entries must not flip its status.
+@pytest.mark.parametrize("key", ["Priority", "PRIORITY", "Issue"])
+def test_unknown_meta_key_counts_fire_keys(key):
+    report = p0(fake_result(with_shown(fires_harbor(1), unknown_key(key))))
+    assert by_source(report, "p0_leaf") == P0_UNREAD_1
+
+
+@pytest.mark.parametrize("key", ["ext_depends", "prioirty"])  # a misspelling is not a case variant
+def test_unknown_meta_key_skips_other_keys(key):
+    report = p0(fake_result(with_shown(fires_harbor(1), unknown_key(key))))
+    assert by_source(report, "p0_leaf") == [("harbor", "read", None)]
+    assert report.confirmed_none is True
+
+
+# A message Gantry cannot read a key from counts: a miss there would fail open on a hidden P0.
+@pytest.mark.parametrize("message", ["metadata key 'ext_depends' is unknown", "unknown metadata key ext_depends",
+                                     "unknown metadata key 'ext_depends' (dropped)",
+                                     "unknown metadata key 'ext_depends'\nand more"])
+def test_unparseable_unknown_meta_key_fails_closed(message):
+    entry = pj.DevagentEntry("harbor", 2, "unknown_meta_key", message)
+    report = p0(fake_result(with_shown(fires_harbor(1), entry)))
+    assert by_source(report, "p0_leaf") == P0_UNREAD_1
+
+
+def test_real_unrelated_unknown_key_stays_read():
+    """devagent's real output (written.json's nesting, line 10 `{a: …}`): an unrelated key stays read. A
+    format drift at a fixture regeneration stops the message parsing, so the entry counts and this reddens."""
+    harbor = fires_harbor(8, 10, fixture="nesting")
+    assert [(e.line, e.kind, e.message) for e in harbor.shown] == [(10, "unknown_meta_key", "unknown metadata key 'a'")]
+    assert by_source(p0(fake_result(harbor)), "p0_leaf") == [("harbor", "read", None)]
+
+
+def test_devagent_unread_lines_count_per_site():
+    result = fake_result(fires_harbor(1, 13), site("quarry", [leaf("Issue-2")]))
+    assert by_source(p0(result), "p0_leaf") == [*P0_UNREAD_1, ("quarry", "read", None)]
+
+
+def test_devagent_entry_of_another_site_does_not_count():
+    other = pj.DevagentEntry("quarry", 2, "meta_unreadable", "'{' with no closing '}'")
+    result = fake_result(with_shown(fires_harbor(1), other))
+    assert by_source(p0(result), "p0_leaf") == [("harbor", "read", None)]
+
+
+def test_other_shown_kinds_do_not_count():
+    """Negative control: the kind is read, not the message."""
+    entry = pj.DevagentEntry("harbor", 1, "parser_warning", "unknown metadata key 'Priority'")
+    report = p0(fake_result(with_shown(fires_harbor(1), entry)))
+    assert by_source(report, "p0_leaf") == [("harbor", "read", None)]
+
+
+def test_missing_document_fails_closed():
+    """No document: the P0 and STUCK sources fail whole, one not_read each (no production path builds this)."""
+    result = fake_result(site("harbor", [leaf("Issue-1")]))
+    result.document = None
+    report = collect(result, {"harbor": site_records()})
+    failed = (None, "not_read", "source failed: AttributeError")
+    assert by_source(report, "p0_leaf") == [failed]
+    assert by_source(report, "stuck") == [failed]
+    assert report.confirmed_none is False
+
+
 # --- the fires-list source --------------------------------------------------------------
 
 FIRES_TEXT = """\

@@ -998,6 +998,16 @@ def test_demo_build_prints_fires_line(tmp_path, monkeypatch):
     assert written(first[1]) == written(second[1])
 
 
+def test_full_build_counts_devagent_unread_lines(tmp_path):
+    """The production door (#204): build_all over fires.md carries devagent's shown entries to the fires."""
+    result = build_all(load_config(write_site_tree(tmp_path, {"harbor": hp.fixture_source("fires")})))
+    assert [(e.line, e.kind) for e in result.document.devagent_report] == [
+        (12, "meta_unreadable"), (13, "unknown_meta_key"), (16, "meta_unreadable")]
+    p0 = [(s.status, s.reason) for s in result.fires.sources if s.source == "p0_leaf" and s.site == "harbor"]
+    # 9 Gantry-kind entries plus the 3 shown ones; line 13's key is 'Priority', so the narrowing keeps it.
+    assert p0 == [("read_with_problems", "WBS.md lines not read as leaves: 12")]
+
+
 def test_bare_build_result_has_no_fires():
     bare = build.BuildResult(None, (), (), {}, {}, (), "", None)
     assert (bare.fires_list, bare.fires, bare.records) == (None, None, {})

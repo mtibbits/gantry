@@ -210,6 +210,7 @@ CITES = (
     ("scripts/lib/log.sh", 60, 60, "chmod --reference="),
     ("scripts/lib/wbs-tracker.py", 172, 172, 'PROGRESS_GLYPHS = {"x", "~"}'),
     ("scripts/lib/wbs-tracker.py", 201, 201, "if any(g in PROGRESS_GLYPHS for g in glyphs):"),
+    ("scripts/lib/portfolio.py", 1118, 1118, "f\"unknown metadata key '{key}'\""),
     ("scripts/status.sh", 28, 51, 'state_get "$project" active_issue'),
     ("templates/imPlan_template.md", 1, 2, "(context:/model:)"),
     ("templates/imPlan_template.md", 30, 33, "## Tasks"),
