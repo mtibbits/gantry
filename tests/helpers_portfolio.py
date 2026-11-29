@@ -30,7 +30,7 @@ import sample_portfolio as sp
 from gantry import deps
 from gantry.model import STATE_GLYPHS
 from gantry.portfolio_json import MODEL_KEYS, map_document
-from helpers_config import copy_samples
+from helpers_config import copy_samples, settle_wbs
 
 DOC_NAME = "portfolio.json"
 
@@ -638,6 +638,7 @@ def rewrite_document(copy, fn):
     after = sp.dumps(new)
     assert after != before, "rewrite_document: the document did not change"
     path.write_bytes(after)
+    settle_wbs(copy)  # the aggregator re-ran after the test's edit (#205)
 
 
 def append_not_read(doc, name, status, reason) -> dict:

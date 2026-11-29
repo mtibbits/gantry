@@ -406,7 +406,11 @@ Run these while `main` is still at the tag.
 
   5. Check that every page written carries `built <time>; data as of
      <date>`, not `sample data as of <date>`: that shows the installed
-     plugin wrote them.
+     plugin wrote them. Each built site's
+     `WBS.md was modified after the portfolio JSON was written` line and
+     warning are expected here: the clone's files are newer than the sample
+     document's fixed `generated_at`
+     (docs/worksite-page.md#the-build-stamp-and-sample-mode).
 
 - What is posted about a release (the issue comment, and the PR's record of
   the manifest checks) writes every local path as `<start>`, `<clone>` or

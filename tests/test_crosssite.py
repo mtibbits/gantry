@@ -81,7 +81,7 @@ def read_tree(tmp_path, sites):
     config = load_config(write_site_tree(tmp_path, sites))
     roots = config_roots(config)
     entries, projects = matched_sites(config, roots, site_list(config, roots)[0])
-    inputs, reasons = read_sites(config, entries, roots=roots, projects=projects)
+    inputs, reasons = read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
     return entries, inputs, reasons
 
 

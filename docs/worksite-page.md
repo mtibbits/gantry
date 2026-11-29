@@ -206,6 +206,7 @@ in this table's order.
 | `no_model_tiers` | no scheduled leaf has a model tier | shows "no per-leaf model tiers recorded"; when the portfolio document's schema carries no model tiers (a minor below 1.2), the report line reads `no per-leaf model tiers recorded; the portfolio document's schema version carries no model tiers (they arrive in 1.2)`, and the page's note stays the short form |
 | `models_from_estimates_file` | at least one open leaf with no model tier in the portfolio JSON takes its tiers from its estimates-file row (one entry for the file, #14) | lists `model tiers from the estimates file: {n} leaves`, or `model tiers from the estimates file: 1 leaf`; `{n}` counts the open leaves whose tiers came from a row, held-out leaves included. The line informs and warns of nothing: the panel's `Nothing is missing or unreadable.` still shows beside it ([Missing or unreadable](#missing-or-unreadable)), though the index still counts it among the site's report lines |
 | `bad_h` | a node's `h:` is not one digit from 0 to 4 written as a scalar, or is on a row with children; any state, finished leaves included | lists the value; the leaf's attention need comes from its next source ([week-plan.md](week-plan.md#attention-need)) |
+| `wbs_newer` | outside sample mode, the site's `WBS.md` was modified in a later second than the portfolio JSON's `generated_at` (one entry for the file, #205) | lists `WBS.md was modified after the portfolio JSON was written: later edits are not on this page until devagent runs its aggregator again` under Missing or unreadable, because the page is missing the file's later edits; the build also warns ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)), and the exit code is unchanged |
 
 ## Reading devagent's portfolio JSON
 
@@ -1489,11 +1490,31 @@ reads `sample data as of {date}` and carries no build time and no data
 time, so two builds of the same sample data on the same as-of date write
 byte-identical files, whenever the aggregator wrote the sample document.
 
-**A stale document still builds.** Gantry never runs the aggregator: a
-`WBS.md` edited after the document was written is not on the pages until
-the aggregator runs again, and the build exits 0. The data-time line is
-the only sign; a check that compares each `WBS.md` with `generated_at` is
-mtibbits/gantry#205.
+**A `WBS.md` edited after the document is reported.** Gantry never runs
+the aggregator: a `WBS.md` edited after the document was written is not on
+the pages until the aggregator runs again. Outside sample mode, the build
+compares each built site's `WBS.md` modification time with `generated_at`,
+without reading the file. When the file's time falls in a later second than
+`generated_at`, the page lists `WBS.md was modified after the portfolio JSON
+was written: later edits are not on this page until devagent runs its
+aggregator again` in its report (`wbs_newer`, [The report](#the-report)).
+Stderr then carries `gantry: warning: site <name>: WBS.md was modified
+after the portfolio JSON was written: …`, the index lists the same warning
+as `site <name>: …`, and the exit code is unchanged. A `--site` build does
+the same. The file is `WBS.md` in the planning directory `devdoc_dir`
+names, resolved as [config.md](config.md#sites) states; with a relative
+`devdoc_dir` that devagent resolves elsewhere, the `WBS.md` compared may
+not be the one devagent read. The check trusts modification times: a
+checkout or `touch` can report a file whose content did not change, and a
+file clock behind the aggregator's, or a time kept or set into the past
+(`cp -p`, `touch -d`), can hide an edit. A `WBS.md` whose time cannot be
+read gets no report; a missing one already keeps the site from being built
+([Statuses](#statuses)). Sample mode never reports it, because a
+checkout's files are newer than the sample document. A copy of the samples
+built outside sample mode, such as the release check's build with the
+installed plugin (README.md), reports it on every built site: the sample
+document's `generated_at` is fixed (`2026-01-12 09:30 UTC`), so running the
+aggregator again does not clear it there.
 
 Sample mode holds when every root the config names resolves inside the
 sample directory: the Gantry config itself, the devagent config, the
@@ -1593,7 +1614,9 @@ gives, joined by ` · `:
   `includes {n} unestimated leaves` when it has any, or
   `nothing is scheduled` when no leaf is;
 - its report count, the panel's line count: `{n} missing or unreadable`, or
-  `nothing missing or unreadable`.
+  `nothing missing or unreadable`. It counts the line for a `WBS.md`
+  modified after the portfolio JSON was written
+  ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)).
 
 The finish day is the working day the plan ends in
 ([Day numbers](#day-numbers)): a plan that needs 8 agent-hours at 6 a day
@@ -1669,6 +1692,15 @@ tells a build that finished from one that did not. A marker that cannot be
 written is `gantry: error: cannot write build.json: <why>`, exit 1. An empty
 DIR is a usage error (exit 2).
 
+Outside sample mode, a built site whose `WBS.md` was modified in a later
+second than the portfolio JSON's `generated_at` gets one line on stderr,
+`gantry: warning: site <name>: WBS.md was modified after the portfolio JSON
+was written: later edits are not on its page until devagent runs its
+aggregator again` ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)).
+It prints first, with the site list's and the portfolio JSON's other
+warnings, before the not-built lines; a site whose page then fails to write
+also gets its not-built line. The exit code is unchanged.
+
 A site that cannot be built does not stop the others. It is listed on the
 index with its reason and on stderr as
 `gantry: warning: site <name> is not built: <reason>`. The reasons are:
@@ -1736,7 +1768,11 @@ path. Seven more lines can follow on stderr:
 `gantry build --config FILE --site NAME` writes only that site's page to
 `<output_dir>/sites/<NAME>.html`, and no index and no plan, and prints the page's
 absolute path, then that site's `trace <site>:` line when the full build
-would print one. It reads the portfolio JSON (that site's project), that
+would print one. Outside sample mode, when the site's `WBS.md` was modified
+in a later second than the portfolio JSON's `generated_at`, the page carries
+the full build's report line and stderr then has the full build's
+`gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON
+was written: …` line; the exit code is unchanged. It reads the portfolio JSON (that site's project), that
 site's inputs and devagent records (the site list still checks each
 planning directory), every
 requirements file and the portfolio file, which the trace needs. Its

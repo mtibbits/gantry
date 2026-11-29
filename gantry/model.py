@@ -28,6 +28,8 @@ REPORT_KINDS = (
     "no_model_tiers", "models_from_estimates_file",
     # Attention need (#36): gantry/attention.py.
     "bad_h",
+    # The build's WBS.md time check (#205): gantry/build.py.
+    "wbs_newer",
 )
 
 

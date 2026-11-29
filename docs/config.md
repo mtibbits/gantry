@@ -298,7 +298,10 @@ against the folder it runs in. The two agree only when the aggregator runs
 from that folder (as `tools/sample_portfolio.py` does for the samples), so a
 real installation should give every `devdoc_dir` as an absolute path. When
 they disagree, the site is listed as out of date with both statuses and not
-built (#12).
+built (#12). With a relative `devdoc_dir` that devagent resolves elsewhere,
+the `WBS.md` whose time the build compares with the portfolio JSON's
+`generated_at` (#205, [worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode))
+may not be the one devagent read.
 
 A `[site.<name>]` table naming no devagent project is a **warning**: it is
 printed on stderr and also returned as data with the sites, for later pages

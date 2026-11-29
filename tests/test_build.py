@@ -34,7 +34,8 @@ from helpers_config import (
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_samples import ROOT
-from test_week_page import placed_nodes
+from test_week_page import list_lines, placed_nodes
+from test_worksite_page import panel_items, tree
 
 
 # --- anchors and hrefs ------------------------------------------------------------
@@ -1506,7 +1507,7 @@ def test_render_sites_missing_key_fails_closed(tmp_path):
     config = load_config(copy / "gantry.sample.toml")
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0]
     _, models, failed = build.render_sites(config, {BUSY: inputs[BUSY]}, "", roots=roots,
                                            catalog=load_catalog(roots, config, sites), records={}, devagent={})
     assert failed == {}
@@ -2041,3 +2042,158 @@ def test_check_schedulers_reads_the_document(tmp_path, monkeypatch):
     assert check_schedulers.main(["--config", str(copy / "gantry.sample.toml"), "--out", str(out)]) == 0
     assert seen == [load_config(copy / "gantry.sample.toml").portfolio_json]
     assert {p.stem for p in (out / "sites").glob("*.html")} == READABLE
+
+
+# --- settled fixture WBS.md times (#205) ------------------------------------------------------
+
+
+def test_settle_wbs_sets_each_wbs_before_the_document(tmp_path):
+    """settle_wbs dates every WBS.md under a folder before the fixture document's generated_at,
+    and leaves a WBS.md that is a link (and its target) alone."""
+    from helpers_config import DOCUMENT_TIME_NS, settle_wbs
+    from helpers_links import symlink
+
+    write_site_tree(tmp_path, {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")})
+    assert settle_wbs(tmp_path) == 2
+    for index in ("0", "1"):
+        assert (tmp_path / index / "WBS.md").stat().st_mtime_ns < DOCUMENT_TIME_NS
+    outside = tmp_path.parent / (tmp_path.name + "-outside.md")
+    outside.write_bytes(b"")
+    before = outside.stat().st_mtime_ns
+    (tmp_path / "2").mkdir()
+    symlink(outside, tmp_path / "2" / "WBS.md")
+    assert settle_wbs(tmp_path) == 2
+    assert outside.stat().st_mtime_ns == before
+
+
+# --- a WBS.md newer than the document (#205) --------------------------------------------------
+
+
+def report_kinds(result, site) -> list[str]:
+    """The kind of each report entry of a read site."""
+    return [e.kind for e in result.inputs[site].data.report]
+
+
+def index_warnings(html_text) -> list[str]:
+    return list_lines(tree(html_text), "warnings")
+
+
+def _two_sites(tmp_path, alpha_offset_ns=None, gamma=False):
+    """A two-site installation (alpha in folder 0, beta in 1), every WBS.md settled before the
+    document; alpha's WBS.md then dated `alpha_offset_ns` after the document's generated_at. With
+    `gamma`, a third site with no WBS.md, which is not built."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    sites = {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")}
+    if gamma:
+        sites["gamma"] = None
+    config = write_site_tree(tmp_path, sites)
+    if alpha_offset_ns is not None:
+        when = DOCUMENT_TIME_NS + alpha_offset_ns
+        os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    return config
+
+
+def _page(tmp_path, name):
+    return (tmp_path / "out" / "sites" / f"{name}.html").read_bytes().decode("utf-8")
+
+
+def wbs_warnings(result):
+    return [w for w in result.warnings if w.key == "WBS.md"]
+
+
+def test_wbs_newer_than_document_is_reported(tmp_path):
+    """AC 1: a WBS.md modified after the document's generated_at gets one report line on its page
+    and one build warning; the exit code is unchanged."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9, gamma=True)
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    lines = stderr.splitlines()
+    warning = "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha")
+    assert lines.count(warning) == 1
+    assert not [line for line in lines if "beta" in line and "WBS.md was modified" in line]
+    not_built = [i for i, line in enumerate(lines) if "is not built" in line]
+    assert not_built and all(lines.index(warning) < i for i in not_built)
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
+    index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
+    assert index_warnings(index).count(WBS_NEWER_WARNING.format(name="alpha")) == 1
+    assert not [w for w in index_warnings(index) if w.startswith("gantry: warning: ")]
+
+
+@pytest.mark.parametrize("offset", [-10**9, 0, 5 * 10**8, 10**9], ids=["-1s", "0s", "+0.5s", "+1s"])
+def test_wbs_newer_boundary(tmp_path, offset):
+    """Reported only when the WBS.md's time falls in a later whole second than generated_at."""
+    config = _two_sites(tmp_path, offset)
+    result = build_all(load_config(config))
+    reported = offset >= 10**9
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+    assert "wbs_newer" not in report_kinds(result, "beta")
+    assert len(wbs_warnings(result)) == int(reported)
+    counts = {s.name: s.report_count for s in result.summaries}
+    assert counts["alpha"] == counts["beta"] + int(reported)
+
+
+@pytest.mark.parametrize("offset, reported", [(95 * 10**7, False), (10**9, True)], ids=["+0.95s", "+1s"])
+def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
+    """A generated_at with a fraction (.900) is floored to its whole second, never rounded up."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = _two_sites(tmp_path)
+
+    def fractional(doc):
+        assert doc["generated_at"].endswith(":00Z"), doc["generated_at"]
+        return {**doc, "generated_at": doc["generated_at"][:-1] + ".900Z"}
+
+    hp.rewrite_document(tmp_path, fractional)
+    when = DOCUMENT_TIME_NS + offset
+    os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    result = build_all(load_config(config))
+    assert result.document.generated_at.microsecond == 900000
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+
+
+def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
+    """A WBS.md whose time cannot be read gets no report and stops nothing."""
+    config = _two_sites(tmp_path, 10**9)
+
+    def refuse(*args, **kwargs):
+        raise OSError("no stat")
+
+    monkeypatch.setattr(build, "stat_confined", refuse)
+    result = build_all(load_config(config))
+    assert "wbs_newer" not in report_kinds(result, "alpha")
+    assert wbs_warnings(result) == []
+
+
+def test_wbs_newer_never_warns_for_a_site_not_built(tmp_path, monkeypatch):
+    """A newer WBS.md on a site that is not built adds no warning: its not-built reason stands."""
+    config = _two_sites(tmp_path, 10**9)
+    apply_inputs = build.apply_inputs
+
+    def fail_alpha(roots, site, data, config):
+        if site.name == "alpha":
+            raise ValueError("refused")
+        return apply_inputs(roots, site, data, config)
+
+    monkeypatch.setattr(build, "apply_inputs", fail_alpha)
+    result = build_all(load_config(config))
+    assert {s.name: s.status for s in result.summaries}["alpha"] != "built"
+    assert "beta" in result.pages
+    assert wbs_warnings(result) == []
+
+
+def test_site_build_reports_wbs_newer(tmp_path):
+    """A --site build applies the same rule: the page's report line and the warning."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9)
+    code, _, stderr = run_main("--config", str(config), "--site", "alpha")
+    assert code == 0, stderr
+    assert stderr == "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha") + "\n"
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    code, _, stderr = run_main("--config", str(config), "--site", "beta")
+    assert (code, stderr) == (0, "")
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
