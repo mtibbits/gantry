@@ -158,12 +158,12 @@ def devagent_unread(entry) -> bool:
     meta_unreadable, and an unknown_meta_key whose key case-folds to one of FIRE_META_KEYS
     (`{Priority: P0}`). An unknown_meta_key message that does not parse counts too (fail
     closed: the wording is devagent's, not a schema field)."""
+    if entry.kind not in DEVAGENT_UNREAD_KINDS:
+        return False
     if entry.kind == "meta_unreadable":
         return True
-    if entry.kind == "unknown_meta_key":
-        m = UNKNOWN_META_KEY_RE.fullmatch(entry.message)
-        return m is None or m["key"].casefold() in FIRE_META_KEYS
-    return False
+    m = UNKNOWN_META_KEY_RE.fullmatch(entry.message)
+    return m is None or m["key"].casefold() in FIRE_META_KEYS
 
 
 @dataclass(frozen=True)
@@ -185,9 +185,7 @@ def site_views(result) -> dict[str, SiteView]:
     whole as one not_read status. That fails closed; a guard reading None as "no
     entries" would fail open. build_all always sets the document."""
     summaries = {s.name: s for s in result.summaries}
-    # devagent's shown entries per project, once per call; the same grouping as build.devagent_by_project
-    # (not imported: build imports fires).
-    shown = {}
+    shown = {}  # devagent's shown entries devagent_unread accepts, per project (#204)
     for e in result.document.devagent_report:
         if devagent_unread(e):
             shown[e.project] = shown.get(e.project, 0) + 1

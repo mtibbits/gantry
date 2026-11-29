@@ -272,10 +272,18 @@ def fires_doc(*lines, fixture="fires"):
 def fires_harbor(*lines, fixture="fires"):
     """Site harbor as build_all leaves it from fires_doc: its one project's SiteData and devagent's
     shown entries (#204). Every fixture-built fires test goes through this one door."""
-    doc = fires_doc(*lines, fixture=fixture)
+    return harbor_of(fires_doc(*lines, fixture=fixture))
+
+
+def harbor_of(doc):
+    """Site harbor from a mapped one-project document: its SiteData and devagent's shown entries."""
     (project,) = doc.projects
     assert project.status == "read"
     return site("harbor", data=project.data, shown=doc.devagent_report)
+
+
+P0_UNREAD_1 = [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 1")]
+STUCK_UNREAD_1 = [("harbor", "read_with_problems", "markers with no open leaf while WBS.md lines were not read: 1")]
 
 
 # p0 and PO are read as nodes and reported bad_priority; the rest are devagent's near misses (skipped_line),
@@ -289,7 +297,7 @@ def test_p0_report_problems_fail_closed(line):
     assert control.confirmed_none is True
 
     report = p0(fake_result(fires_harbor(1, line)))
-    assert by_source(report, "p0_leaf") == [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 1")]
+    assert by_source(report, "p0_leaf") == P0_UNREAD_1
     assert report.confirmed_none is False
 
 
@@ -300,14 +308,13 @@ def test_p0_report_problems_fail_closed(line):
 DEVAGENT_UNREAD_LINES = {12: ("- [ ] Fix the crane {priority: P0} today", "meta_unreadable"),
                          13: ("- [ ] Fix the crane {Priority: P0}", "unknown_meta_key"),
                          16: ("- [ ] Fix the crane {priority: P0", "meta_unreadable")}
-P0_UNREAD_1 = [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 1")]
-STUCK_UNREAD_1 = [("harbor", "read_with_problems", "markers with no open leaf while WBS.md lines were not read: 1")]
+# devagent's unknown_meta_key message, worded as the pin writes it (scripts/lib/portfolio.py:1118).
+UNKNOWN_KEY_MESSAGE = "unknown metadata key '{}'"
 
 
 def unknown_key(key, line=2):
-    """devagent's unknown_meta_key entry for `key` on harbor, worded as the pin writes it
-    (scripts/lib/portfolio.py:1118)."""
-    return pj.DevagentEntry("harbor", line, "unknown_meta_key", f"unknown metadata key '{key}'")
+    """devagent's unknown_meta_key entry for `key` on harbor."""
+    return pj.DevagentEntry("harbor", line, "unknown_meta_key", UNKNOWN_KEY_MESSAGE.format(key))
 
 
 def with_shown(harbor, *entries):
@@ -347,11 +354,16 @@ def test_p0_devagent_unread_lines_not_blind(line):
     assert not _blind(line)
 
 
-@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
-def test_stuck_marker_behind_a_devagent_unread_line_fails_closed(line):
-    report = stuck(fake_result(fires_harbor(1, line)), {"harbor": site_records(folder("Issue-7"))})
+def assert_stuck_unread(harbor):
+    """A STUCK marker for Issue-7 has no open leaf on harbor, and the stuck status fails closed on one line."""
+    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
     assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
     assert by_source(report, "stuck") == STUCK_UNREAD_1
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_stuck_marker_behind_a_devagent_unread_line_fails_closed(line):
+    assert_stuck_unread(fires_harbor(1, line))
 
 
 def test_stuck_marker_behind_a_blind_line_stays_read():
@@ -378,10 +390,8 @@ GRID = {
 def grid_harbor(shape, key):
     """Site harbor of one grid shape whose capitalised `key` devagent did not read."""
     top, line = GRID[shape]
-    doc = pj.map_document(hp.document(hp.project("harbor", top), report=[
-        ("harbor", line, "unknown_meta_key", f"unknown metadata key '{key}'")]))
-    (project,) = doc.projects
-    return site("harbor", data=project.data, shown=doc.devagent_report)
+    return harbor_of(pj.map_document(hp.document(hp.project("harbor", top), report=[
+        ("harbor", line, "unknown_meta_key", UNKNOWN_KEY_MESSAGE.format(key))])))
 
 
 @pytest.mark.parametrize("shape", list(GRID))
@@ -393,16 +403,11 @@ def test_p0_grid_unknown_priority_key_fails_closed(shape):
 
 @pytest.mark.parametrize("shape", list(GRID))
 def test_stuck_grid_unknown_issue_key_fails_closed(shape):
-    report = stuck(fake_result(grid_harbor(shape, "Issue")), {"harbor": site_records(folder("Issue-7"))})
-    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
-    assert by_source(report, "stuck") == STUCK_UNREAD_1
+    assert_stuck_unread(grid_harbor(shape, "Issue"))
 
 
 def test_stuck_unknown_issue_key_fails_closed():
-    harbor = with_shown(fires_harbor(1), unknown_key("Issue"))
-    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
-    assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
-    assert by_source(report, "stuck") == STUCK_UNREAD_1
+    assert_stuck_unread(with_shown(fires_harbor(1), unknown_key("Issue")))
 
 
 # The operator's narrowing (intent.md, round 1): an unknown key counts only when it case-folds to a key
@@ -1120,6 +1125,11 @@ BLIND_P0_LINES = {15: "1. [ ] Fix the crane {priority: P0}"}
 NBSP_LINES = (17, 18, 19)
 
 
+def daily_screen_text():
+    """docs/daily-screen.md with its whitespace runs joined to single spaces."""
+    return " ".join((ROOT_DIR / "docs" / "daily-screen.md").read_bytes().decode("utf-8").split())
+
+
 def _blind(line):
     report = collect(fake_result(fires_harbor(1, line)), {"harbor": site_records()})
     return (report.fires, report.confirmed_none) == ((), True)
@@ -1127,19 +1137,11 @@ def _blind(line):
 
 @pytest.mark.parametrize("line", list(BLIND_P0_LINES))
 def test_doc_p0_blind_shapes_are_examples(line):
-    from test_samples import ROOT
-
     assert FIRES[line] == BLIND_P0_LINES[line]
     assert _blind(line)
-    text = " ".join((ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8").split())
+    text = daily_screen_text()
     assert f"`{BLIND_P0_LINES[line]}`" in text
     assert "One P0 shape is still not seen" not in text
-
-
-def daily_screen_text():
-    from test_samples import ROOT
-
-    return " ".join((ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8").split())
 
 
 @pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
@@ -1162,9 +1164,7 @@ def test_doc_states_narrowed_rule():
 
 @pytest.mark.parametrize("line", NBSP_LINES)
 def test_no_break_space_indent_hides_a_p0(line):
-    from test_samples import ROOT
-
     assert FIRES[line].startswith("\u00a0\u00a0- [") and "P0" in FIRES[line]
     assert _blind(line)
-    text = " ".join((ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8").split())
+    text = daily_screen_text()
     assert "indented with no-break spaces" in text
