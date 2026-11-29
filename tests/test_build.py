@@ -2136,6 +2136,25 @@ def test_wbs_newer_boundary(tmp_path, offset):
     assert counts["alpha"] == counts["beta"] + int(reported)
 
 
+@pytest.mark.parametrize("offset, reported", [(95 * 10**7, False), (10**9, True)], ids=["+0.95s", "+1s"])
+def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
+    """A generated_at with a fraction (.900) is floored to its whole second, never rounded up."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = _two_sites(tmp_path)
+
+    def fractional(doc):
+        assert doc["generated_at"].endswith(":00Z"), doc["generated_at"]
+        return {**doc, "generated_at": doc["generated_at"][:-1] + ".900Z"}
+
+    hp.rewrite_document(tmp_path, fractional)
+    when = DOCUMENT_TIME_NS + offset
+    os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    result = build_all(load_config(config))
+    assert result.document.generated_at.microsecond == 900000
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+
+
 def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
     """A WBS.md whose time cannot be read gets no report and stops nothing."""
     config = _two_sites(tmp_path, 10**9)

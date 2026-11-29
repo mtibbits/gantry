@@ -33,7 +33,8 @@ def settle_wbs(root) -> int:
     """Date every WBS.md under `root` a minute before the fixture document's generated_at, as if
     devagent's aggregator ran after the last edit, so the build's #205 time check stays quiet; how
     many files were set. A WBS.md that is a link, or that resolves outside `root` through a linked
-    folder, is skipped, so nothing outside `root` changes."""
+    folder, is skipped, so nothing outside `root` changes. A test that writes a WBS.md after its fixture
+    is made, then builds outside sample mode, calls this again (or edits through rewrite_document)."""
     when = DOCUMENT_TIME_NS - 60 * 10**9
     top = Path(root).resolve()
     count = 0

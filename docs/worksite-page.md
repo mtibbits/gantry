@@ -1504,8 +1504,11 @@ as `site <name>: …`, and the exit code is unchanged. A `--site` build does
 the same. The file is `WBS.md` in the planning directory `devdoc_dir`
 names, resolved as [config.md](config.md#sites) states; with a relative
 `devdoc_dir` that devagent resolves elsewhere, the `WBS.md` compared may
-not be the one devagent read. A `WBS.md` whose time cannot be read gets no
-report; a missing one already keeps the site from being built
+not be the one devagent read. The check trusts modification times: a
+checkout or `touch` can report a file whose content did not change, and a
+file clock behind the aggregator's, or a time kept or set into the past
+(`cp -p`, `touch -d`), can hide an edit. A `WBS.md` whose time cannot be
+read gets no report; a missing one already keeps the site from being built
 ([Statuses](#statuses)). Sample mode never reports it, because a
 checkout's files are newer than the sample document. A copy of the samples
 built outside sample mode, such as the release check's build with the
