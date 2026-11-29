@@ -184,6 +184,13 @@ folder, then run Scheduling's pip line again.
 ### Uninstall
 
 <!-- uninstall:begin -->
+Before deleting a clone or a folder, move out any file the installation
+config names that sits inside it: such a file may sit inside the output
+folder
+([where a build may write](docs/config.md#where-a-build-may-read-and-write)),
+and the config itself may sit inside the clone. Then uninstall Gantry the
+way it was installed:
+
 - **From a clone, in place:** delete the clone.
 - **With pip, in a virtual environment:** with the virtual environment
   active, run
@@ -207,11 +214,7 @@ folder, then run Scheduling's pip line again.
 - **As a clone loaded with `--plugin-dir`:** stop passing `--plugin-dir`,
   then delete the clone if it is no longer wanted.
 
-Uninstalling removes only the program. Before deleting a clone or a folder,
-move out any file the installation config names that sits inside it: such
-a file may sit inside the output folder
-([where a build may write](docs/config.md#where-a-build-may-read-and-write)),
-and the config itself may sit inside the clone. What stays:
+Uninstalling removes only the program. What stays:
 
 - The installation config and the private files it names (requirements
   files, the portfolio file, the fires list, estimates files), and the data
@@ -223,7 +226,7 @@ and the config itself may sit inside the clone. What stays:
   Disable and remove `gantry-refresh.timer` and `gantry-refresh.service`,
   and turn linger off if it was enabled only for the job, or delete the
   "Gantry refresh" Task Scheduler task; then delete the job's own virtual
-  environment.
+  environment, and its clone if it is a separate one.
   [Scheduling](docs/refresh-and-serve.md#scheduling) shows how each was
   created.
 - The two folders Gantry writes, which are deleted by hand: the output
