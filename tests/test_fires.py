@@ -1136,6 +1136,30 @@ def test_doc_p0_blind_shapes_are_examples(line):
     assert "One P0 shape is still not seen" not in text
 
 
+def daily_screen_text():
+    from test_samples import ROOT
+
+    return " ".join((ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8").split())
+
+
+@pytest.mark.parametrize("line", list(DEVAGENT_UNREAD_LINES))
+def test_doc_blind_list_drops_devagent_shapes(line):
+    """#204: devagent reports these lines and the fires count them, so the doc no longer names them blind."""
+    assert f"`{FIRES[line]}`" not in daily_screen_text()
+
+
+def test_doc_drops_stale_204_sentence():
+    text = daily_screen_text()
+    assert "the fires do not read those kinds yet" not in text
+    assert "gantry#204" not in text
+
+
+def test_doc_states_narrowed_rule():
+    text = daily_screen_text()
+    for needle in ("`meta_unreadable`", "`unknown_meta_key`", "`{Priority: P0}`", "`{note: x}`", "counted for both"):
+        assert needle in text, needle
+
+
 @pytest.mark.parametrize("line", NBSP_LINES)
 def test_no_break_space_indent_hides_a_p0(line):
     from test_samples import ROOT
