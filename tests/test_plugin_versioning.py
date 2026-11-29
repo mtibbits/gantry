@@ -423,7 +423,7 @@ UNINSTALL_WAYS = (
     (PIP_WAY, ("pip uninstall gantry",)),
     (PLUGIN_WAY, ("claude plugin uninstall gantry@gantry",
                   "claude plugin marketplace remove gantry --scope user", "Claude Code 2.1.332")),
-    (PLUGIN_DIR_WAY, ("--plugin-dir",)),
+    (PLUGIN_DIR_WAY, ("stop passing `--plugin-dir`",)),
 )
 # What uninstalling leaves behind: the folders Gantry writes.
 UNINSTALL_LINES = ("`output_dir`", "`[refresh] dir`")
