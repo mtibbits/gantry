@@ -2149,6 +2149,23 @@ def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
     assert wbs_warnings(result) == []
 
 
+def test_wbs_newer_never_warns_for_a_site_not_built(tmp_path, monkeypatch):
+    """A newer WBS.md on a site that is not built adds no warning: its not-built reason stands."""
+    config = _two_sites(tmp_path, 10**9)
+    apply_inputs = build.apply_inputs
+
+    def fail_alpha(roots, site, data, config):
+        if site.name == "alpha":
+            raise ValueError("refused")
+        return apply_inputs(roots, site, data, config)
+
+    monkeypatch.setattr(build, "apply_inputs", fail_alpha)
+    result = build_all(load_config(config))
+    assert {s.name: s.status for s in result.summaries}["alpha"] != "built"
+    assert "beta" in result.pages
+    assert wbs_warnings(result) == []
+
+
 def test_site_build_reports_wbs_newer(tmp_path):
     """A --site build applies the same rule: the page's report line and the warning."""
     from gantry.build import WBS_NEWER, WBS_NEWER_WARNING

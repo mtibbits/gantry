@@ -18,8 +18,8 @@ from gantry.config import load_config
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
-from sample_roles import BUSY, SMALL
 from helpers_docs import section
+from sample_roles import BUSY, SMALL
 from test_build import report_kinds, wbs_warnings
 from test_samples import ROOT
 
