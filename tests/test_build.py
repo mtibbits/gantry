@@ -1955,11 +1955,11 @@ def test_agreeing_not_read_site_keeps_its_problem(tmp_path):
     assert NO_WBS not in sites_not_read(result.sites, {NO_WBS: NO_WBS_REASON, UNREADABLE: UNREADABLE_REASON})
 
 
-def test_sample_statuses_agree_with_site_resolution():
+def test_sample_statuses_agree_with_site_resolution(tmp_path):
     """On the samples, devagent's statuses match Gantry's own site resolution: no site is out of date."""
     from gantry.sites import config_roots, load_sites
 
-    config = load_config(ROOT / "samples" / "gantry.sample.toml")
+    config = load_config(copy_samples(tmp_path) / "gantry.sample.toml")
     roots = config_roots(config)
     sites = load_sites(config, roots)[0]
     document = json.loads(sp.SAMPLES_WRITTEN.read_bytes())
