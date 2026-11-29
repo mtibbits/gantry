@@ -16,6 +16,7 @@ from test_samples import ROOT as ROOT_DIR
 
 from gantry import devagent_records as dr
 from gantry import fires, model
+from gantry import portfolio_json as pj
 from gantry import fires_list as fl
 from gantry.fires import (
     FAIL_CLOSED,
@@ -136,11 +137,12 @@ def leaf(key, state="pending", priority=None, *, issue=None, glyph="", title=Non
                       priority, (), {}, None, line)
 
 
-def site(name, leaves=(), *, read=True, problem=None, reason=None, report=(), planning=True, data=None):
+def site(name, leaves=(), *, read=True, problem=None, reason=None, report=(), planning=True, data=None, shown=()):
     """A site as build_all leaves it: read (its WBS.md in `inputs`) or not, with
-    its SiteEntry problem and its index reason."""
+    its SiteEntry problem and its index reason. `shown` is devagent's shown report
+    entries for it (portfolio_json.DevagentEntry), as BuildResult.document holds them."""
     return SimpleNamespace(name=name, leaves=tuple(leaves), read=read, problem=problem, reason=reason,
-                           report=tuple(report), planning=planning, data=data)
+                           report=tuple(report), planning=planning, data=data, shown=tuple(shown))
 
 
 def fake_result(*specs):
@@ -158,8 +160,9 @@ def fake_result(*specs):
             summaries.append(SiteSummary(s.name, "built"))
         else:
             summaries.append(SiteSummary(s.name, "not_built", s.reason or s.problem))
+    document = SimpleNamespace(devagent_report=tuple(e for s in specs for e in s.shown))
     return SimpleNamespace(sites=tuple(entries), inputs=inputs, summaries=tuple(summaries),
-                           roots=SimpleNamespace(roots=()))
+                           roots=SimpleNamespace(roots=()), document=document)
 
 
 NO_FIRES_LIST = fl.FiresList((), "read", None, (), 0, 0)
@@ -261,9 +264,18 @@ def test_p0_statuses():
 FIRES = [None, *(ROOT_DIR / "tests" / "fixtures" / "portfolio" / "fires.md").read_bytes().decode("utf-8").splitlines()]
 
 
-def fires_site(*lines):
-    """devagent's reading of fires.md narrowed to `lines`, as site harbor's SiteData."""
-    return hp.site_of(hp.keep_lines(hp.fixture_doc("fires", "harbor"), *lines))
+def fires_doc(*lines, fixture="fires"):
+    """devagent's reading of written.json's project `fixture` narrowed to `lines`, mapped, as site harbor."""
+    return pj.map_document(hp.keep_lines(hp.fixture_doc(fixture, "harbor"), *lines))
+
+
+def fires_harbor(*lines, fixture="fires"):
+    """Site harbor as build_all leaves it from fires_doc: its one project's SiteData and devagent's
+    shown entries (#204). Every fixture-built fires test goes through this one door."""
+    doc = fires_doc(*lines, fixture=fixture)
+    (project,) = doc.projects
+    assert project.status == "read"
+    return site("harbor", data=project.data, shown=doc.devagent_report)
 
 
 # p0 and PO are read as nodes and reported bad_priority; the rest are devagent's near misses (skipped_line),
@@ -272,12 +284,11 @@ def fires_site(*lines):
 def test_p0_report_problems_fail_closed(line):
     assert FIRES[1] == "- [ ] Pour the slab {issue: Issue-1}"
     assert "P0" in FIRES[line].upper().replace("PO", "P0")
-    control = p0(fake_result(site("harbor", data=fires_site(1))))
+    control = p0(fake_result(fires_harbor(1)))
     assert by_source(control, "p0_leaf") == [("harbor", "read", None)]
     assert control.confirmed_none is True
 
-    data = fires_site(1, line)
-    report = p0(fake_result(site("harbor", data=data)))
+    report = p0(fake_result(fires_harbor(1, line)))
     assert by_source(report, "p0_leaf") == [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 1")]
     assert report.confirmed_none is False
 
@@ -456,9 +467,9 @@ def test_every_marker_has_exactly_one_outcome():
 def test_wbs_with_no_node_lines_fails_closed():
     """A WBS.md whose one line is not a node: no_nodes, and devagent's near miss for the line itself."""
     assert FIRES[6] == "* [ ] Fix the crane {issue: Issue-7}"
-    data = fires_site(6)
-    assert [e.kind for e in data.report] == ["no_nodes", "skipped_line"]
-    report = all_sources(fake_result(site("harbor", data=data)), {"harbor": site_records(folder("Issue-7"))})
+    harbor = fires_harbor(6)
+    assert [e.kind for e in harbor.data.report] == ["no_nodes", "skipped_line"]
+    report = all_sources(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
     assert report.fires == ()
     assert by_source(report, "p0_leaf") == [("harbor", "read_with_problems", "WBS.md lines not read as leaves: 2")]
     assert by_source(report, "stuck") == [
@@ -469,9 +480,9 @@ def test_wbs_with_no_node_lines_fails_closed():
 @pytest.mark.parametrize("line", [7, 8])
 def test_stuck_marker_behind_an_unread_line_fails_closed(line):
     assert FIRES[line].endswith("Fix the crane {issue: Issue-7}")
-    data = fires_site(1, line)
-    assert [e.kind for e in data.report] == ["skipped_line"]
-    report = stuck(fake_result(site("harbor", data=data)), {"harbor": site_records(folder("Issue-7"))})
+    harbor = fires_harbor(1, line)
+    assert [e.kind for e in harbor.data.report] == ["skipped_line"]
+    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-7"))})
     assert report.stuck_no_open_leaf == {"harbor": ("Issue-7",)}
     assert by_source(report, "stuck") == [
         ("harbor", "read_with_problems", "markers with no open leaf while WBS.md lines were not read: 1")]
@@ -479,16 +490,15 @@ def test_stuck_marker_behind_an_unread_line_fails_closed(line):
 
 def test_unread_line_without_a_stray_marker_keeps_stuck_read():
     assert FIRES[9] == "- [ ]Fix the crane"
-    data = fires_site(1, 9)
-    report = stuck(fake_result(site("harbor", data=data)), {"harbor": site_records(folder("Issue-1"))})
+    report = stuck(fake_result(fires_harbor(1, 9)), {"harbor": site_records(folder("Issue-1"))})
     assert len(report.fires) == 1 and by_source(report, "stuck") == [("harbor", "read", None)]
 
 
 def test_stuck_marker_on_a_parent_row_has_no_open_leaf():
     assert FIRES[10:12] == ["- [ ] Rebuild the quay {issue: Issue-5}", "  - [ ] Pour the slab {issue: Issue-6}"]
-    data = fires_site(10, 11)
-    assert [lf.issue for lf in data.leaves] == ["Issue-6"]
-    report = stuck(fake_result(site("harbor", data=data)), {"harbor": site_records(folder("Issue-5"))})
+    harbor = fires_harbor(10, 11)
+    assert [lf.issue for lf in harbor.data.leaves] == ["Issue-6"]
+    report = stuck(fake_result(harbor), {"harbor": site_records(folder("Issue-5"))})
     assert report.fires == () and report.stuck_no_open_leaf == {"harbor": ("Issue-5",)}
     assert by_source(report, "stuck") == [("harbor", "read", None)]
 
@@ -937,7 +947,7 @@ NBSP_LINES = (17, 18, 19)
 
 
 def _blind(line):
-    report = collect(fake_result(site("harbor", data=fires_site(1, line))), {"harbor": site_records()})
+    report = collect(fake_result(fires_harbor(1, line)), {"harbor": site_records()})
     return (report.fires, report.confirmed_none) == ((), True)
 
 
