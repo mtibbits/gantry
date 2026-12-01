@@ -1304,6 +1304,7 @@ def test_portfolio_doc_states_rules():
         "as-of date", "allocation[2].shares.beta", "capacity.attention_mapping", MILESTONE_NOTE_TEXT,
         "a finite number", "advisory", "DEFAULTS", "its capacity settings and allocations, for the week plan",
         "`block_min_hours` when that is larger",
+        "always quoted, with control and non-ASCII characters escaped",
     ]
     assert [w for w in wanted if w not in doc] == []
 
