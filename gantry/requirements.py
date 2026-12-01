@@ -762,7 +762,7 @@ class _Reader:
             self.add(line, "malformed_link", f"{key}: {value!r} is not a requirement ID")
             return None
         if t.namespace == self.br_namespace and self.namespace != self.br_namespace:
-            self.add(line, "misplaced", f"{key}: {t} is in the installation namespace {self.br_namespace!r}, "
+            self.add(line, "misplaced", f"{key}: {t} is in the installation namespace {ascii(self.br_namespace)}, "
                                         "which only the portfolio file may link to; it is not read")
             return None
         return t
@@ -938,7 +938,7 @@ def in_trace_sites(config, sites):
         if not ID_TOKEN_RE.fullmatch(site.name):
             why = f"{prefix}'s name does not match {ID_TOKEN_RE.pattern}, so it cannot be in the trace"
         elif site.name == br:
-            why = (f"{prefix} has the name of the installation namespace (br_namespace = {br!r}), "
+            why = (f"{prefix} has the name of the installation namespace (br_namespace = {ascii(br)}), "
                    "so it cannot be in the trace")
         else:
             traced[site.name] = path
