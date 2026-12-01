@@ -300,6 +300,14 @@ def test_status_element_never_rebuilt(node, tmp_path):
         assert page.same("st") and status(page) == UNPINNED
 
 
+def test_status_fills_title_once_without_double_stop(node, tmp_path):
+    # A title's own full stop is not doubled, and braces in it are not fill slots.
+    page_text = page_for(data=hp.site(hp.node("Fix {key} in the {title} slot.", issue="Issue-1")))
+    with opened(tmp_path, page_text) as page:
+        page.click(bar("Issue-1"))
+        assert status(page) == "Issue-1: Fix {key} in the {title} slot."
+
+
 def test_only_live_regions_on_untraced_page(node, tmp_path):
     with opened(tmp_path) as page:
         assert {e.attrs.get("id") for e in page.query("[aria-live]")} == {"g-limit", "pin-status"}
@@ -557,6 +565,30 @@ def test_escape_cancels_pending_rest(node, tmp_path):
         page.pointer("pointerover", bar(A))
         page.advance(0.3)
         assert pinned_key(page) == A
+
+
+def test_redraw_cancels_rest_on_detached_item(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", bar(A))
+        page.advance(0.1)
+        # The redraw replaces the bar, so no pointerout from it will come.
+        page.drive("group", "lane")
+        page.advance(1.0)
+        assert pinned_key(page) is None
+        page.pointer("pointerover", bar(A))
+        page.advance(0.3)
+        assert pinned_key(page) == A
+
+
+def test_pin_moves_focus_from_old_unpin_to_new(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(bar(A))
+        page.focus(UNPIN)
+        page.pointer("pointerover", bar(B))
+        page.advance(0.3)
+        assert pinned_key(page) == B
+        found = page.active()
+        assert found is not None and found.attrs.get("data-control") == "unpin"
 
 
 @pytest.mark.parametrize("how", ["click", "focus"])

@@ -1389,7 +1389,7 @@ PAGE_TEXTS = [getattr(worksite, name) for name in (
     # The workflow phase row (#173).
     "RECORDS_LINE",
     # The docked leaf details pane (#80).
-    "PANE_LABEL", "PANE_REST", "PINNED", "UNPIN", "UNPINNED",
+    "PANE_LABEL", "PANE_REST", "PINNED", "PIN_STATUS", "UNPIN", "UNPINNED",
     # Critical leaves off the named chain and the index's finish day (#107).
     "CHAIN_OTHERS", "CRIT_ON_PATH", "CRIT_OFF_PATH", "INDEX_DAY")] + list(worksite.STATE_MARKS.values()) + list(worksite.FBOX_LINE.values()) + [
     *(getattr(leafbox, name) for name in ("PHASE_LEGEND", "PHASE_LIMIT", "PHASE_TEXT", "PHASE_TEXT_UNKNOWN")),

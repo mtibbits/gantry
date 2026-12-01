@@ -910,11 +910,13 @@ reads `Hover over a leaf, tap it or tab to it to see its details here.`
 - **What pins.** A mouse or pen resting 300 ms on a box or a bar, a click or
   tap on one, or focus moving to one. A touch never rests; moving within one
   item, or from a bar onto its priority dot, keeps the rest, and leaving the
-  item, pinning another way or `Escape` cancels it. A chip is not its leaf:
+  item, pinning another way, `Escape`, or a redraw that replaces the item
+  cancels it. A chip is not its leaf:
   focusing or clicking a chip pins nothing, and moving onto a chip leaves
   the box. Two focus moves pin nothing: focus returning to the element that
   last had it (as when the window comes back), and the page's own focus
-  when it unpins. Leaving a pinned leaf changes nothing.
+  when it pins or unpins. Pinning a new leaf while focus is inside the pane
+  moves focus to the new `Unpin`. Leaving a pinned leaf changes nothing.
 - **Unpinning.** The pane's `Unpin` button, or `Escape` when no requirement
   is selected. If focus was inside the pane, it goes to the item that last
   pinned the leaf, else to the leaf's first drawn item in that item's view,

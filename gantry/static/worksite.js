@@ -329,6 +329,8 @@
     draw();
     applyMarks();
     lightBars();
+    // A redraw that detached a resting item leaves no pointerout to cancel its rest.
+    if (rest !== null && !rest.item.isConnected) cancelRest();
   }
 
   function draw() {
@@ -741,12 +743,17 @@
     pinnedBy = item;
     // The same leaf again: only where focus returns to on unpin changes.
     if (key === pinned) return;
+    // Read before the rebuild, as unpin does: focus inside the pane moves to the new Unpin.
+    const active = document.activeElement;
+    const inPane = active !== pane && active !== null && pane.contains(active);
     pinned = key;
     fillPane(key);
     pane.scrollTop = 0;
     sheet.classList.add("pinned");
     light();
-    pinStatus.textContent = key + ": " + leaves.get(key).title + ".";
+    const words = { key, title: leaves.get(key).title.replace(/\.$/, "") };
+    pinStatus.textContent = DATA.texts.pin_status.replace(/\{(key|title)\}/g, (_, name) => words[name]);
+    if (inPane) quietFocus(pane.querySelector('[data-control="unpin"]'));
   }
 
   // The first drawn item of the key in one view, else in the other; the view
@@ -777,16 +784,20 @@
     if (inPane) {
       // Focus goes back to the item that last pinned the leaf, else to the leaf's
       // drawn item, else to the pane; a script's focus pins nothing.
-      let target = pinnedBy !== null && pinnedBy.isConnected ? pinnedBy : drawnItem(key, pinnedBy);
-      if (target === null) target = pane;
-      scriptFocus = true;
-      try {
-        target.focus({ preventScroll: true });
-      } finally {
-        scriptFocus = false;
-      }
+      const target = pinnedBy !== null && pinnedBy.isConnected ? pinnedBy : drawnItem(key, pinnedBy);
+      quietFocus(target === null ? pane : target);
     }
     pinnedBy = null;
+  }
+
+  // Focus moved by the page itself: it pins nothing and scrolls nothing.
+  function quietFocus(target) {
+    scriptFocus = true;
+    try {
+      target.focus({ preventScroll: true });
+    } finally {
+      scriptFocus = false;
+    }
   }
 
   // The pinned leaf's highlights: its trace in the network, its bars in the schedule.
