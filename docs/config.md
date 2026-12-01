@@ -127,6 +127,10 @@ refused, naming both numbers.
   first release as after it. Gantry then refuses a file with the older number,
   naming both numbers, and the history below records what changed.
 
+A release that bumps `config_version` carries a migration note in its
+CHANGELOG section: each key added, removed or changed, and what to write
+instead.
+
 ### Version history
 
 | Version | Change |

@@ -96,8 +96,9 @@ Then, in a Claude Code session:
 /gantry:build <installation config>
 ```
 
-For how a marketplace install gets a new version, see
-[Versioning & releases](#versioning--releases).
+To upgrade or remove it, see [Upgrade](#upgrade) and
+[Uninstall](#uninstall); for how a marketplace install gets a new version,
+see [Versioning & releases](#versioning--releases).
 
 Or load a clone in place, which runs whatever the clone has checked out:
 
@@ -125,6 +126,120 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   pages and swaps it in whole
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
+
+<!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below. -->
+### Upgrade
+
+<!-- upgrade:begin -->
+Upgrade Gantry the way it was installed:
+
+- **From a clone, in place:** in the clone, run
+
+  ```sh
+  git pull
+  ```
+
+  This brings the clone to `main`'s latest commit, which may be ahead of
+  the latest release.
+- **With pip, in a virtual environment:** in the clone, with the virtual
+  environment active, run
+
+  ```sh
+  git pull
+  rm -rf build
+  pip install --upgrade .
+  ```
+
+  As with the clone way, `git pull` brings the clone to `main`'s latest
+  commit, which may be ahead of the latest release. The last install left
+  the `build` folder in the clone; without deleting it, a module that
+  `main` has removed stays installed. On Windows, delete the `build` folder
+  by hand in place of `rm -rf build`.
+- **As a marketplace plugin:** run
+
+  ```
+  claude plugin marketplace update gantry
+  claude plugin update gantry@gantry
+  ```
+
+  then restart Claude Code, which `claude plugin update` says the update
+  needs. The version string changes only at a release
+  ([Versioning & releases](#versioning--releases)). Each release runs this
+  update from an install of the previous release; it first ran at 0.1.1,
+  where it moved an install of 0.1.0 to 0.1.1 (the record is on #174; see
+  [Checks every release runs](#checks-every-release-runs)).
+- **As a clone loaded with `--plugin-dir`:** in the clone, run
+
+  ```
+  git pull
+  ```
+
+  The flag runs whatever the clone has checked out.
+
+A refresh job installed from a clone pinned at a release, as
+[Scheduling](docs/refresh-and-serve.md#scheduling) installs it, upgrades
+while it is stopped (its timer or task disabled), so that no run starts
+while pip replaces the package: fetch the new release's tag with
+`git -C <clone> fetch --tags`, check it out with Scheduling's checkout
+line, delete the clone's `build` folder, run Scheduling's pip line again,
+then start the job again.
+<!-- upgrade:end -->
+
+### Uninstall
+
+<!-- uninstall:begin -->
+Before deleting a clone or a folder, move out any file the installation
+config names that sits inside it: such a file may sit inside the output
+folder
+([where a build may write](docs/config.md#where-a-build-may-read-and-write)),
+and so may a config kept inside the clone against the advice under
+[Your data stays private](#your-data-stays-private). Then uninstall Gantry
+the way it was installed:
+
+- **From a clone, in place:** delete the clone.
+- **With pip, in a virtual environment:** with the virtual environment
+  active, run
+
+  ```sh
+  pip uninstall gantry
+  ```
+
+  or delete the virtual environment's folder; then delete the clone if it
+  is no longer wanted.
+- **As a marketplace plugin:** run
+
+  ```
+  claude plugin uninstall gantry@gantry
+  claude plugin marketplace remove gantry --scope user
+  ```
+
+  The install above declares the marketplace in the user settings, and
+  `--scope user` removes it from there only; without `--scope`, the command
+  removes it from every settings scope, a project's included. These steps
+  were run end to end on Claude Code 2.1.332.
+- **As a clone loaded with `--plugin-dir`:** stop passing `--plugin-dir`,
+  then delete the clone if it is no longer wanted.
+
+Uninstalling removes only the program. What stays:
+
+- The installation config and the private files it names or finds
+  (requirements files, the portfolio file, the fires list, estimates
+  files), and the data clones the refresh job's update commands keep
+  current. Gantry creates none of them.
+- devagent's own files: its config, its `WBS.md` files, its portfolio JSON
+  and the records it writes.
+- The refresh job, if one was set up: stop and remove it before deleting
+  the refresh folder, or its next run would create it again.
+  Disable and remove `gantry-refresh.timer` and `gantry-refresh.service`,
+  and turn linger off if it was enabled only for the job, or delete the
+  "Gantry refresh" Task Scheduler task; then delete the job's own virtual
+  environment, and its clone if it is a separate one.
+  [Scheduling](docs/refresh-and-serve.md#scheduling) shows how each was
+  created.
+- The two folders Gantry writes, which are deleted by hand: the output
+  folder (`output_dir`) and the refresh job's refresh folder
+  (`[refresh] dir`).
+<!-- uninstall:end -->
 
 ## Your data stays private
 
@@ -243,12 +358,13 @@ on fail. An installation depends on:
 
 - its installation config: a change that bumps `config_version` is a break
   ([the version rule](docs/config.md#the-version-rule));
-- the private files that config names, in formats Gantry defines: today the
-  [requirements file](docs/requirements-format.md), the
-  [portfolio file](docs/portfolio-file.md) and the
-  [fires list](docs/fires-list.md). Files in devagent's formats,
-  such as `WBS.md` and the estimates file, follow devagent's
-  compatibility, not this rule;
+- the private files that config names or finds, in formats Gantry defines:
+  today the [requirements file](docs/requirements-format.md), the
+  [portfolio file](docs/portfolio-file.md), the
+  [fires list](docs/fires-list.md) and the
+  [estimates file](docs/worksite-page.md#the-estimates-file). Files in
+  devagent's formats, such as `WBS.md`, follow devagent's compatibility,
+  not this rule;
 - the output folder: its page paths (`index.html`, `strategic.html`,
   `sites/<name>.html`, `week.html`), and
   `week-plan.json`, where a change that bumps `plan_version` is a break
@@ -466,6 +582,11 @@ supported. That moves with each upstream release and is not a break.
 Stating an oldest version widens support; raising a stated one is a break.
 A failure on a tool's latest release is a defect, fixed in a release under
 the version rule.
+
+Python needs one more rule. Gantry drops a Python version only after
+Python's own support for it has ended, and only in a release that says so,
+as a break. Python 3.11's support is scheduled to end in October 2027
+([PEP 664](https://peps.python.org/pep-0664/)).
 
 devagent needs one more rule. Gantry's full function needs devagent's
 latest release. With an older supported devagent, every page still builds,

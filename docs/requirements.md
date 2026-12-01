@@ -272,7 +272,10 @@ acknowledging a security report within seven days (BRule-6).
   the README states its oldest supported version, or that none is stated
   yet, and how each end is checked. Until an oldest version is stated, only
   the latest release is supported; that moves with each upstream release
-  and is not a break. Once stated, raising it is a break. A failure on a
+  and is not a break. Once stated, raising it is a break. Gantry drops a
+  Python version only after Python's own support for it has ended, and only
+  in a release that says so, as a break; the README names the date the
+  oldest supported Python's support is scheduled to end. A failure on a
   tool's latest release is a defect, fixed in a release under the version
   rule. Gantry's full function needs devagent's latest release: on an older
   supported devagent, every page builds, and what needs a newer devagent
@@ -284,8 +287,10 @@ acknowledging a security report within seven days (BRule-6).
 - EI-1: devagent's `WBS.md` files and its config.
 - EI-2: devagent's versioned portfolio JSON. An unknown major version is an
   error.
-- EI-3: devagent's estimates file, a dated snapshot of effort, hours and
-  model tiers.
+- EI-3: The estimates file, a dated snapshot of effort, hours and model
+  tiers, in a format Gantry defines
+  ([the rules](worksite-page.md#the-estimates-file)), so a change to that
+  format follows Gantry's version rule.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
   step and the plan's next task, read through one named adapter. Each is
   read as the build machine can read it; how per-machine state reaches that

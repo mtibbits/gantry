@@ -1287,7 +1287,9 @@ binding pool is null, on the two pool names and on the values it knows of
 `kind` (#39). It shows nothing for a value of those three that it does not
 know, and any other value it does not know as text. A new `status` value
 changes `plan_version`, and so does removing or renaming a field or
-changing its type or meaning.
+changing its type or meaning. A release that bumps `plan_version` carries a
+migration note in its CHANGELOG section: each field added, removed or
+changed, and what a reader of the file does instead.
 A file written before a field was added lacks it: a reader takes a missing
 `report` as empty and a missing `unresolved_local` as 0, and a missing
 `notes`, `shares`, `shareless_days` or `p0` as empty and a missing
