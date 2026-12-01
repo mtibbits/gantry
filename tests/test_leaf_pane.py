@@ -145,7 +145,7 @@ def test_pane_css_breakpoint_and_sizes():
 
 def test_hot_bar_shows_over_selection_unlike_a_serving_bar():
     # A pinned bar is outlined apart from the bar, a look no .seg.req-* rule uses, and sets
-    # no stroke: a state's or a selection's dash and the chain's width show through (#80).
+    # no stroke: a state's or a selection's dash and the chain's rails show through (#80).
     top = blocks(css_text())
     hot = rule(top, ".seg.hot")
     assert not {"stroke", "stroke-width", "stroke-dasharray"} & set(hot)

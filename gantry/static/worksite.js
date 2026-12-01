@@ -211,6 +211,8 @@
   const TOP = 34;
   const LH = 19;
   const TRK = 16;
+  // A chain rail's stroke width: .rail.req-chain's in worksite.html, held equal by a test (#139).
+  const RAIL = 3;
   const WLH = 40;
   const open = new Set();
   let k = select === undefined ? DATA.lanes_default : Number(select.value);
@@ -316,6 +318,15 @@
     return out;
   }
 
+  // A bar's rails (#139): one stroke just above its top edge and one just below its bottom edge,
+  // each as wide as the bar. Painted only on a chain leaf, so its heavier mark lies over no other
+  // bar and shows through no fill. No data-item: an item lookup still finds the bar.
+  function rail(r, y, h) {
+    const [x, w] = extent(r);
+    return '<path class="rail" data-leaf="' + esc(r.leaf.key) + '" aria-hidden="true" d="M' + num(x) + " " +
+      num(y - RAIL / 2) + "h" + num(w) + "M" + num(x) + " " + num(y + h + RAIL / 2) + "h" + num(w) + '"/>';
+  }
+
   function laneRect(i, y, h) {
     return '<rect class="lane' + (i % 2 ? " alt" : "") + '" x="0" y="' + y + '" width="' + W + '" height="' + h + '"/>';
   }
@@ -369,6 +380,7 @@
             " h \u00b7 days " + num(first) + "\u2013" + num(last) + (unest ? " \u00b7 " + includes(unest) : "")) +
           "</g>");
         const top = y + (GH - st.n * TRK) / 2;
+        list.forEach((r, j) => out.push(rail(r, top + st.at[j] * TRK + 5, TRK - 5)));
         list.forEach((r, j) => out.push(bar(r, top + st.at[j] * TRK + 5, TRK - 5)));
         if (isOpen) {
           list.forEach((r, j) => {
@@ -376,6 +388,7 @@
             const [x, w] = extent(r);
             out.push(text("g-leaf", 28, ry, cut(r.leaf.key + " " + r.leaf.title, 44)));
             if (r.leaf.priority !== null) out.push(text("g-prio", LABW - 12, ry, cut(r.leaf.priority, 8), "end"));
+            out.push(rail(r, ry - 9, 11));
             out.push(bar(r, ry - 9, 11));
             out.push(text("g-hrs", x + w + 5, ry, num(r.leaf.hours) + " h" + (r.leaf.unestimated ? ", unestimated" : "")));
             if (r.leaf.mark !== null) out.push(text("g-mark", x + w + 90, ry, r.leaf.mark));
@@ -391,6 +404,7 @@
         out.push(text("g-name", 14, y + 17, "Lane " + (wl + 1)));
         out.push(text("g-sub", 14, y + 32, list.length + (list.length === 1 ? " leaf" : " leaves") + " \u00b7 busy " +
           Math.round((busy / end) * 100) + "% of the plan"));
+        list.forEach((r) => out.push(rail(r, y + 12, 20)));
         list.forEach((r) => out.push(bar(r, y + 12, 20)));
         y += WLH;
       }
@@ -463,7 +477,7 @@
 
   // One mark per leaf: how it serves the selection, else "upstream"; the chain and objective marks compose with it.
   function mark(el, m, upstream, chain, objective) {
-    const key = el.getAttribute("data-item");
+    const key = el.getAttribute("data-item") ?? el.getAttribute("data-leaf");
     const how = m.leaves.has(key) ? m.leaves.get(key) : upstream.has(key) ? "upstream" : undefined;
     for (const c of HOW_CLASS.values()) el.classList.remove(c);
     if (how !== undefined) el.classList.add(HOW_CLASS.get(how));
@@ -605,6 +619,7 @@
     if (host !== null) {
       host.classList.toggle("selecting", m.selecting);
       for (const s of host.querySelectorAll(".seg")) mark(s, m, upstream, chain, objective);
+      for (const r of host.querySelectorAll(".rail")) mark(r, m, upstream, chain, objective);
       const lit = new Map(m.lanes);
       for (const g of host.querySelectorAll(".g-toggle")) {
         for (const old of g.querySelectorAll(".g-lit")) old.remove();

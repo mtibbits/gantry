@@ -544,7 +544,7 @@ def test_split_box_reasons_by_section(node, tmp_path):
 def test_objective_css():
     rules = [(s, props(b)) for s, b in css_rules(CSS_PATH.read_bytes().decode("utf-8")) if "req-objective" in s]
     assert [s for s, _ in rules] == [".net.selecting:not(.tracing) .node.req-objective",
-                                     "#gantt.selecting .seg.req-objective"]
+                                     "#gantt.selecting .seg.req-objective, #gantt.selecting .rail.req-objective"]
     assert all(list(p) == ["opacity"] and 0.3 < float(p["opacity"]) < 1 for _, p in rules)
 
 
