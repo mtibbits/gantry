@@ -120,7 +120,7 @@ acknowledging a security report within seven days (BRule-6).
 
 - UC-1: An operator opens a site's planning page to see its dependency
   network, its critical path, the zoom, each leaf's models and the schedule.
-  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, QA-5, QA-6]}
+  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, FR-28, QA-5, QA-6]}
 - UC-2: An operator opens the strategic page to see, across sites, where
   agent capacity and their own attention are going against their intended
   shares, each site's time thieves, the autonomy milestone and the binding
@@ -252,6 +252,9 @@ acknowledging a security report within seven days (BRule-6).
 - FR-27: A requirement may state a threshold and an objective, and a leaf
   may serve a requirement at objective only; a selection shows the path
   and end day of each. {refines: SR-4}
+- FR-28: A leaf's details can be read and kept in view from either the
+  network or the schedule, by pointer, keyboard and touch, at desktop and
+  phone width. {refines: SR-2}
 
 ## Quality attributes
 

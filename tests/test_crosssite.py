@@ -572,9 +572,9 @@ def test_page_details_for_foreign_only(node, tmp_path):
         assert SLACK_NONE in detail.text
         assert "Waits on: none" not in detail.text
         live.drive("schedule-detail", "Issue-1")
-        (gdetail,) = live.query("#pane")
-        assert FLAG in gdetail.text
-        assert "no links: could move anywhere" not in gdetail.text
+        (pane,) = live.query("#pane")
+        assert FLAG in pane.text
+        assert "no links: could move anywhere" not in pane.text
         (summary,) = live.query("#g-sum")
         assert "No open leaf waits on another" not in summary.text
 

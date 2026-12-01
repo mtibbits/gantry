@@ -1011,11 +1011,11 @@ def test_detail_lists_satisfies(node, sample_page):
         (detail,) = page.query("#pane")
         assert "Satisfies: FR-1" in detail.text
         page.drive("schedule-detail", "Issue-11")
-        (gdetail,) = page.query("#pane")
-        assert "Satisfies: SR-1" in gdetail.text
+        (pane,) = page.query("#pane")
+        assert "Satisfies: SR-1" in pane.text
         page.drive("schedule-detail", "Issue-4")
-        (gdetail,) = page.query("#pane")
-        assert "Satisfies:" not in gdetail.text and "Issue-4" in gdetail.text
+        (pane,) = page.query("#pane")
+        assert "Satisfies:" not in pane.text and "Issue-4" in pane.text
 
 
 def test_row_detail_toggles(node, sample_page):

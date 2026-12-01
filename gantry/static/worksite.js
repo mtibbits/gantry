@@ -1,5 +1,5 @@
 "use strict";
-// The worksite page's own script (#9): the network's detail, trace and zoom,
+// The worksite page's own script (#9): the leaf details pane (#80), the trace and zoom,
 // and the lane schedule drawn from gantrySchedule.plan. Every record value is
 // inserted as text, or through esc; a class comes from CLASS_SET only; a
 // lookup by key is a Map. Listeners are delegated on document.
@@ -17,7 +17,8 @@
   globalThis.gantryPage = Object.freeze({ esc, classTokens });
 
   // --- the trace selection (#20): a reducer and its marks, with no DOM ---------
-  // state: {selected: string|null, hover: string|null}. Rows and lanes are
+  // state: {selected: string|null, hover: string|null}; the page feeds the
+  // pinned leaf (#80) in as the hover. Rows and lanes are
   // looked up in Maps built from the data's arrays: no key indexes an object.
 
   const isText = (v) => typeof v === "string";
@@ -120,7 +121,7 @@
     ? " (from the estimates file" + (leaf.effort === null ? "" : ", effort " + leaf.effort) + ")"
     : SOURCES.get(leaf.source) || "");
 
-  // --- the detail panels, built as text --------------------------------------
+  // --- the leaf details, built as text ---------------------------------------
 
   function line(parent, parts) {
     const div = document.createElement("div");
@@ -636,7 +637,7 @@
   function choose(event) {
     const was = sel;
     sel = gantryTrace.step(sel, event);
-    // Only the tracing class follows the hover; a new selection redraws every mark.
+    // Only the tracing class follows the hover, the pinned leaf (#80); a new selection redraws every mark.
     // The hover branch mirrors marks().tracing: change both together.
     if (sel.selected !== was.selected) applyMarks();
     else if (svg !== null) svg.classList.toggle("tracing", sel.hover !== null);
@@ -819,9 +820,9 @@
     if (item !== null) pin(item);
   });
   // A mouse or pen resting REST_MS on an item pins it; a touch never rests.
-  const resting = (e) => e.pointerType === "mouse" || e.pointerType === "pen";
+  const restsBy = (e) => e.pointerType === "mouse" || e.pointerType === "pen";
   document.addEventListener("pointerover", (e) => {
-    if (!resting(e)) return;
+    if (!restsBy(e)) return;
     const item = itemOf(e.target);
     // Moving within one item keeps its rest.
     if (item === null || inside(e.relatedTarget, item)) return;
@@ -834,7 +835,7 @@
     rest = { item, timer };
   });
   document.addEventListener("pointerout", (e) => {
-    if (!resting(e)) return;
+    if (!restsBy(e)) return;
     if (rest !== null && itemOf(e.target) === rest.item && !inside(e.relatedTarget, rest.item)) cancelRest();
   });
   document.addEventListener("change", (e) => {

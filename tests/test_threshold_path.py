@@ -460,7 +460,7 @@ def test_waits_line_and_upstream_objective_row(node, tmp_path):
         assert len(page.query("#req-path ul.path-list")) == 1 and page.query("#req-path .path-divider") == []
 
 
-def test_objective_mark_on_page(node, tmp_path):
+def test_objective_mark_on_page_through_pin_and_unpin(node, tmp_path):
     def marks(page):
         return marked(page, "g.node", "req-objective"), marked(page, "rect.seg", "req-objective")
 
@@ -468,8 +468,11 @@ def test_objective_mark_on_page(node, tmp_path):
     with open_page(path) as page:
         page.drive("requirement", "alpha:FR-1")
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
+        # A pin and its unpin (#80): the marks stay set throughout.
         page.drive("network-detail", "Issue-2")
-        page.leave("network-detail", "Issue-2")
+        assert marks(page) == ({"Issue-3"}, {"Issue-3"})
+        page.click('[data-control="unpin"]')
+        assert page.query("svg.net.tracing") == []
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
         page.drive("lanes", "1")
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
