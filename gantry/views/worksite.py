@@ -111,8 +111,8 @@ CHIP_MORE = "+{n}"
 REQUIREMENTS_HEADING = "Requirements"
 SELECT_NOTE = ("Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline "
                "serves it directly, a dashed one through refinement or a use case's needs. Select it again, or "
-               "press Escape, to clear. While a leaf is pinned, its trace hides the selection's marks in "
-               "the network until it is unpinned.")
+               "press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's "
+               "marks in the network until it is unpinned.")
 LAYER_HEADINGS = {"BR": "Business requirements", "BRule": "Business rules", "UC": "Use cases",
                   "SR": "System requirements", "FR": "Functional requirements", "QA": "Quality attributes",
                   "EI": "External interfaces", "CON": "Constraints"}

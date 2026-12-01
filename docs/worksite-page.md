@@ -752,7 +752,7 @@ summary, Two limits, the finish marks and the gantt's `aria-label`. When
 other leaves are critical too, the critical path line adds
 `(one of the chains with slack 0; also critical: {keys})`
 naming them in the network's topological order, ties in WBS order. A
-schedule bar's detail reads
+schedule bar's lines in the leaf details pane read
 `critical (slack 0), on the critical path`
 for a leaf on the named chain and
 `critical (slack 0), off the named critical path`
@@ -1100,13 +1100,13 @@ requirements panel and no trace report.
   10 or more characters is cut plainly, and two namespaces that share a
   prefix can read alike. The full ID is always in the chip's tooltip, and the row stays inside the box's width: what does
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
-  its detail, on a `Satisfies:` line. A business requirement (the
+  the leaf details pane, on a `Satisfies:` line. A business requirement (the
   installation's `br_namespace`) is a chip and a row only: its text is
   never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed
   `Requirements`). Shown on a site in the trace, and on any site whose
   leaves name an ID that resolves. Under the heading, the line
-  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear. While a leaf is pinned, its trace hides the selection's marks in the network until it is unpinned.`
+  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's marks in the network until it is unpinned.`
   and then the line
   `A selection also marks the open leaves its serving leaves wait on, with a dotted outline, and the chain with the most hours with a heavier one. A leaf that serves it at objective only is faded.`
   The panel lists the site's own requirements (when it is in the trace)
@@ -1178,9 +1178,9 @@ requirements panel and no trace report.
   wins while the leaf is pinned. Unpinning, not leaving the leaf, restores
   the selection. One `Escape` clears the selection if there is one, and
   otherwise unpins. A chip is not its leaf: focusing or clicking a chip pins
-  nothing. While a leaf is pinned, the network shows its trace and not the
-  selection's marks, so selecting a requirement shows in the network only
-  after `Unpin` or `Escape`.
+  nothing. While a leaf in the network is pinned, the network shows its
+  trace and not the selection's marks, so a selection shows in the network
+  only after `Unpin`: with a selection showing, `Escape` clears it instead.
 - **Trace report** (element id `trace`, headed `Trace report`). Shown on
   any site whose report has an item, in the trace or not; a site in the
   trace with nothing to report has no `trace` element, though the build
@@ -1459,7 +1459,7 @@ dependencies are on another site (no open local link either way) is drawn
 in the network's first column: earliest slot 1, slack
 `none: waits only on another site`. The count sentence counts it among the
 leaves that "have an open link and appear in the network", its lane's
-`+N unlinked` no longer counts it, and its schedule details say
+`+N unlinked` no longer counts it, and its schedule lines in the pane say
 `waits on another site` rather than that it could move anywhere. The week
 plan holds the leaf until the other site's leaf finishes
 ([week-plan.md](week-plan.md#dependencies-across-sites)).
