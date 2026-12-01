@@ -1011,7 +1011,7 @@ def test_every_entry_has_one_disposition():
     assert partition(names) == (92, 31, 28, 16, 17)
     assert partition(["edges"]) == (11, 6, 0, 4, 1)
     # With `fires` (#12): five issue-less leaves and seven near misses mapped; two meta_unreadable and an
-    # unknown_meta_key shown (the kinds the fires do not read yet).
+    # unknown_meta_key shown (the fires count all three as unread lines, #204).
     assert partition(["fires"]) == (16, 12, 0, 3, 1)
     assert [(e.line, e.kind) for e in got.devagent_report if e.project == "fires"] == [
         (12, "meta_unreadable"), (13, "unknown_meta_key"), (16, "meta_unreadable")]

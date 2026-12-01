@@ -17,6 +17,7 @@ this module binds to them. Record and fires-list text is kept verbatim:
 escaping happens once, where a page renders it.
 """
 
+import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
@@ -143,8 +144,28 @@ def _age(since, reference):
 # --- sites --------------------------------------------------------------------------------
 
 # WBS.md lines the parser did not read as leaves: a mistyped P0, or the leaf a STUCK marker names, may hide
-# there (fail closed). no_nodes is a WBS.md with no node line at all.
+# there (fail closed). no_nodes is a WBS.md with no node line at all. devagent's shown entries for lines whose
+# metadata it could not read as written count the same way (#204): see devagent_unread.
 UNREAD_LINE_KINDS = ("bad_priority", "skipped_line", "no_nodes")
+DEVAGENT_UNREAD_KINDS = ("meta_unreadable", "unknown_meta_key")  # devagent's kinds, shown as written, never mapped
+# the metadata keys the P0 and STUCK sources read; a hit on either counts for both sources (one per-site count)
+FIRE_META_KEYS = ("priority", "issue")
+# devagent's message, used with fullmatch. The key holds no `'`, so a rewording that keeps the prefix and ends on a
+# quote does not parse, and counts (fail closed); so does a key that holds one.
+UNKNOWN_META_KEY_RE = re.compile(r"unknown metadata key '(?P<key>[^']*)'")
+
+
+def devagent_unread(entry) -> bool:
+    """Whether a shown devagent entry may hide a P0 or an `issue:` on its line: every
+    meta_unreadable, and an unknown_meta_key whose key case-folds to one of FIRE_META_KEYS
+    (`{Priority: P0}`). An unknown_meta_key message that does not parse counts too (fail
+    closed: the wording is devagent's, not a schema field)."""
+    if entry.kind not in DEVAGENT_UNREAD_KINDS:
+        return False
+    if entry.kind == "meta_unreadable":
+        return True
+    m = UNKNOWN_META_KEY_RE.fullmatch(entry.message)
+    return m is None or m["key"].casefold() in FIRE_META_KEYS
 
 
 @dataclass(frozen=True)
@@ -153,20 +174,31 @@ class SiteView:
     wbs: str  # "read", "absent" or "not_read"
     reason: str | None
     leaves: tuple
-    unread_lines: int = 0  # report entries of an UNREAD_LINE_KINDS kind
+    unread_lines: int = 0  # report entries of an UNREAD_LINE_KINDS kind, and devagent's shown entries devagent_unread accepts
 
 
 def site_views(result) -> dict[str, SiteView]:
     """{site: SiteView}, every site in config order: the one definition of
     "was this site's WBS.md read" that every per-site source reads. A site
-    whose trace or render failed after its read stays read."""
+    whose trace or render failed after its read stays read.
+
+    No `None` guard on result.document (#204): a missing document raises here,
+    outside PerSiteSource's per-site `try`, so the P0 and STUCK sources each fail
+    whole as one not_read status. That fails closed; a guard reading None as "no
+    entries" would fail open. build_all always sets the document."""
     summaries = {s.name: s for s in result.summaries}
+    # devagent's shown entries devagent_unread accepts, per project (#204): the same grouping as
+    # build.devagent_by_project, not imported since build imports fires.
+    shown = {}
+    for e in result.document.devagent_report:
+        if devagent_unread(e):
+            shown[e.project] = shown.get(e.project, 0) + 1
     views = {}
     for entry in result.sites:
         name = entry.name
         if name in result.inputs:
             data = result.inputs[name].data
-            unread = sum(e.kind in UNREAD_LINE_KINDS for e in data.report)
+            unread = sum(e.kind in UNREAD_LINE_KINDS for e in data.report) + shown.get(name, 0)
             views[name] = SiteView(name, "read", None, tuple(data.leaves), unread)
         elif entry.problem == NO_WBS:
             views[name] = SiteView(name, "absent", entry.problem, ())
