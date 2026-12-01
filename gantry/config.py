@@ -11,7 +11,7 @@ import os
 import re
 import tomllib
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal
 
@@ -222,6 +222,8 @@ def describe(value) -> str:
         return "a date-time"
     if isinstance(value, date):
         return "a date"
+    if isinstance(value, time):
+        return "a time"
     if isinstance(value, dict):
         return "a table"
     if isinstance(value, list):
