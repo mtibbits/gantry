@@ -164,16 +164,9 @@
     if (leaf.foreign.length) line(box, [["Waits on:", leaf.foreign.join("; ")]]);
   }
 
-  function resting(box) {
-    const saved = Array.from(box.childNodes, (n) => n.cloneNode(true));
-    return () => box.replaceChildren(...saved.map((n) => n.cloneNode(true)));
-  }
-
   // --- the network ----------------------------------------------------------
 
   const svg = document.querySelector("svg.net");
-  const detail = document.getElementById("detail");
-  const clearNet = detail === null ? () => {} : resting(detail);
 
   function walk(start, side) {
     const seen = new Set();
@@ -187,37 +180,15 @@
     return seen;
   }
 
-  function showNet(key) {
-    const leaf = leaves.get(key);
-    // mouseover fires again for each child of the node the pointer crosses.
-    if (leaf === undefined || svg === null || detail === null || key === sel.hover) return;
-    // The hovered leaf is the selection state's; applyMarks sets the tracing class from it.
-    choose({ type: "hover", leaf: key });
-    const up = walk(key, "preds");
-    const down = walk(key, "succs");
-    const inUp = (k) => k === key || up.has(k);
-    const inDown = (k) => k === key || down.has(k);
-    for (const g of svg.querySelectorAll(".node")) {
-      const k = g.getAttribute("data-item");
-      g.classList.toggle("lit", inUp(k) || inDown(k));
-    }
-    for (const e of svg.querySelectorAll(".edge")) {
-      const u = e.getAttribute("data-u");
-      const v = e.getAttribute("data-v");
-      e.classList.toggle("lit", (inUp(u) && inUp(v)) || (inDown(u) && inDown(v)));
-    }
-    detail.replaceChildren();
-    leafLines(detail, leaf);
-    line(detail, [["Earliest slot:", leaf.es + 1], ["slack", leaf.slack === null ? DATA.texts.slack_none : leaf.slack]]);
+  // A leaf's network lines in the pane: its slot, slack, neighbours and trace size.
+  function netLines(box, leaf) {
+    const up = walk(leaf.key, "preds");
+    const down = walk(leaf.key, "succs");
+    line(box, [["Earliest slot:", leaf.es + 1], ["slack", leaf.slack === null ? DATA.texts.slack_none : leaf.slack]]);
     // A leaf with boxes on another site has its waits-on line already; "none" would contradict it.
     const waits = leaf.preds.length || !leaf.fboxes.length ? [["Waits on:", leaf.preds.join(", ") || "none"]] : [];
-    line(detail, waits.concat([["unblocks", leaf.succs.join(", ") || "none"],
+    line(box, waits.concat([["unblocks", leaf.succs.join(", ") || "none"],
       [null, up.size + " upstream, " + down.size + " downstream"]]));
-  }
-
-  function leaveNet() {
-    choose({ type: "leave" });
-    clearNet();
   }
 
   function setZoom(mode) {
@@ -228,13 +199,11 @@
   // --- the schedule ---------------------------------------------------------
 
   const host = document.getElementById("gantt");
-  const gdetail = document.getElementById("gdetail");
   const limitLine = document.getElementById("g-limit");
   const datesLine = document.getElementById("g-dates");
   const summaryLine = document.getElementById("g-sum");
   const select = Array.from(document.querySelectorAll("select[data-control]"))
     .find((s) => s.getAttribute("data-control") === "lanes");
-  const clearSched = gdetail === null ? () => {} : resting(gdetail);
   const LABW = 320;
   const TW = 860;
   const PADR = 70;
@@ -250,7 +219,6 @@
   let end = 0;
   let critEnd = 0;
   let span = 20;
-  let hot = null;
   let planNow = new Map();
   const W = LABW + TW + PADR;
   const px = (d) => LABW + (d / span) * TW;
@@ -359,11 +327,11 @@
   function render() {
     draw();
     applyMarks();
+    light();
   }
 
   function draw() {
     for (const b of controls("expand")) b.disabled = group !== "epic";
-    hot = null;
     if (datesLine !== null) {
       // Every drawn date depends on the whole schedule: the site's N.
       const n = DATA.unestimated.site;
@@ -449,14 +417,11 @@
       '" role="img" aria-label="' + esc(label) + '">' + axis.join("") + out.join("") + marks + "</svg>";
   }
 
-  function showSched(key) {
+  // A leaf's schedule line in the pane, from the current plan.
+  function schedLines(box, key) {
     const r = byKey.get(key);
-    if (r === undefined || gdetail === null || host === null || key === hot) return;
-    hot = key;
-    for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", s.getAttribute("data-item") === key);
-    gdetail.replaceChildren();
-    leafLines(gdetail, r.leaf);
-    line(gdetail, [["Scheduled:", "lane " + (r.wl + 1) + ", days " + num(r.a) + "\u2013" + num(r.b)],
+    if (r === undefined) return;
+    line(box, [["Scheduled:", "lane " + (r.wl + 1) + ", days " + num(r.a) + "\u2013" + num(r.b)],
       [null, schedRole(r.leaf)]]);
   }
 
@@ -464,12 +429,6 @@
     if (leaf.sclass === "crit") return onPath.has(leaf.key) ? DATA.texts.crit_path : DATA.texts.crit_other;
     if (leaf.linked) return "linked in the network";
     return leaf.other_site !== null ? leaf.other_site : "no links: could move anywhere";
-  }
-
-  function leaveSched() {
-    hot = null;
-    if (host !== null) for (const s of host.querySelectorAll(".seg.hot")) s.classList.remove("hot");
-    clearSched();
   }
 
   function setGroup(g) {
@@ -691,43 +650,180 @@
     button.setAttribute("aria-expanded", String(shown));
   }
 
+  // --- the leaf details pane (#80) ---------------------------------------------
+  // One pinned leaf, kept until another is pinned or it is unpinned. Its
+  // details fill the pane, its trace feeds the selection state as its hover,
+  // and each change is announced on one status element that is never rebuilt.
+
+  const REST_MS = 300;
+  const pane = document.getElementById("pane");
+  const pinStatus = document.getElementById("pin-status");
+  const sheet = pane === null ? null : pane.closest(".sheet");
+  let pinned = null; // the pinned leaf's key
+  let pinnedBy = null; // the item that last pinned it
+  let rest = null; // a pending rest: {item, timer}
+  let lastFocusin = null;
+  let scriptFocus = false;
+
+  // The drawn item holding node: a network box or a schedule bar of a leaf
+  // this page knows. A priority dot belongs to its bar. A chip is not its
+  // leaf (#20), and a box on another site is no item.
+  function itemOf(node) {
+    if (!(node instanceof Element) || node.closest(".chip") !== null) return null;
+    let el = node.closest(".node, .seg, .pmark");
+    if (el !== null && el.classList.contains("pmark")) {
+      const prev = el.previousElementSibling;
+      const key = el.getAttribute("data-item");
+      el = prev !== null && prev.classList.contains("seg") && key !== null && prev.getAttribute("data-item") === key
+        ? prev : null;
+    }
+    if (el === null) return null;
+    const key = el.getAttribute("data-item");
+    return key !== null && leaves.has(key) ? el : null;
+  }
+
+  // Whether the leaf has a box in the network: the data sets es exactly for drawn boxes.
+  function inNet(key) {
+    return key !== null && svg !== null && leaves.get(key).es !== null;
+  }
+
+  function cancelRest() {
+    if (rest !== null) {
+      clearTimeout(rest.timer);
+      rest = null;
+    }
+  }
+
+  function fillPane(key) {
+    const leaf = leaves.get(key);
+    const head = document.createElement("div");
+    head.className = "pin";
+    const label = document.createElement("span");
+    label.className = "k";
+    label.textContent = DATA.texts.pinned;
+    const id = document.createElement("span");
+    id.className = "mono";
+    id.textContent = key;
+    const button = document.createElement("button");
+    button.setAttribute("type", "button");
+    button.setAttribute("data-control", "unpin");
+    button.textContent = DATA.texts.unpin;
+    head.append(label, " ", id, button);
+    pane.replaceChildren(head);
+    leafLines(pane, leaf);
+    if (inNet(key)) netLines(pane, leaf);
+    const sched = document.createElement("div");
+    sched.className = "pane-sched";
+    schedLines(sched, key);
+    pane.append(sched);
+  }
+
+  function pin(item) {
+    cancelRest();
+    if (pane === null) return;
+    const key = item.getAttribute("data-item");
+    pinnedBy = item;
+    // The same leaf again: only where focus returns to on unpin changes.
+    if (key === pinned) return;
+    pinned = key;
+    fillPane(key);
+    pane.scrollTop = 0;
+    if (sheet !== null) sheet.classList.add("pinned");
+    light();
+    if (pinStatus !== null) pinStatus.textContent = key + ": " + leaves.get(key).title + ".";
+  }
+
+  // The first drawn item of the key in one view, else in the other; the view
+  // is the one `by` was drawn in, read from its class, since a redraw may have
+  // detached it.
+  function drawnItem(key, by) {
+    const views = by !== null && by.classList.contains("seg") ? [host, svg] : [svg, host];
+    for (const view of views) {
+      if (view === null) continue;
+      const found = Array.from(view.querySelectorAll(".node, .seg")).find((el) => el.getAttribute("data-item") === key);
+      if (found !== undefined) return found;
+    }
+    return null;
+  }
+
+  function unpin() {
+    cancelRest();
+    if (pinned === null) return;
+    // Read before the rebuild: the aside itself stays, and focus on it stays.
+    const active = document.activeElement;
+    const inPane = active !== pane && active !== null && pane.contains(active);
+    const key = pinned;
+    pinned = null;
+    const restLine = document.createElement("div");
+    const k0 = document.createElement("span");
+    k0.className = "k";
+    k0.textContent = DATA.texts.pane_rest;
+    restLine.append(k0);
+    pane.replaceChildren(restLine);
+    if (sheet !== null) sheet.classList.remove("pinned");
+    light();
+    if (pinStatus !== null) pinStatus.textContent = DATA.texts.unpinned;
+    if (inPane) {
+      // Focus goes back to the item that last pinned the leaf, else to the leaf's
+      // drawn item, else to the pane; a script's focus pins nothing.
+      let target = pinnedBy !== null && pinnedBy.isConnected ? pinnedBy : drawnItem(key, pinnedBy);
+      if (target === null) target = pane;
+      scriptFocus = true;
+      try {
+        target.focus({ preventScroll: true });
+      } finally {
+        scriptFocus = false;
+      }
+    }
+    pinnedBy = null;
+  }
+
+  // The pinned leaf's highlights: its trace in the network, its bars in the schedule.
+  function light() {
+    const on = inNet(pinned);
+    choose(on ? { type: "hover", leaf: pinned } : { type: "leave" });
+    if (svg !== null) {
+      const up = on ? walk(pinned, "preds") : new Set();
+      const down = on ? walk(pinned, "succs") : new Set();
+      const inUp = (x) => on && (x === pinned || up.has(x));
+      const inDown = (x) => on && (x === pinned || down.has(x));
+      for (const g of svg.querySelectorAll(".node")) {
+        const x = g.getAttribute("data-item");
+        g.classList.toggle("lit", inUp(x) || inDown(x));
+      }
+      for (const e of svg.querySelectorAll(".edge")) {
+        const u = e.getAttribute("data-u");
+        const v = e.getAttribute("data-v");
+        e.classList.toggle("lit", (inUp(u) && inUp(v)) || (inDown(u) && inDown(v)));
+      }
+    }
+    if (host !== null) {
+      for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", pinned !== null && s.getAttribute("data-item") === pinned);
+    }
+  }
+
   // --- delegated listeners ----------------------------------------------------
 
-  function itemOf(target, cls) {
-    const el = target instanceof Element ? target.closest("." + cls) : null;
-    return el !== null && el.hasAttribute("data-item") ? el.getAttribute("data-item") : null;
-  }
-
-  function enter(e) {
-    // A chip is not its leaf: over or on a chip, the selection shows, not the dependency trace.
-    if (e.target instanceof Element && e.target.closest(".chip") !== null) {
-      if (sel.hover !== null) leaveNet();
-      return;
-    }
-    const node = itemOf(e.target, "node");
-    if (node !== null) showNet(node);
-    const seg = itemOf(e.target, "seg");
-    if (seg !== null) showSched(seg);
-  }
-
-  function leave(e) {
-    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-    for (const [cls, clear] of [["node", leaveNet], ["seg", leaveSched]]) {
-      const from = itemOf(e.target, cls);
-      if (from !== null && (to === null || itemOf(to, cls) !== from)) clear();
-    }
-  }
-
-  document.addEventListener("focusin", enter);
-  document.addEventListener("mouseover", enter);
-  document.addEventListener("focusout", leave);
-  document.addEventListener("mouseout", leave);
+  document.addEventListener("focusin", (e) => {
+    const prev = lastFocusin;
+    lastFocusin = e.target;
+    // A script's own focus, and focus coming back to the same element (a
+    // return to the window), pin nothing.
+    if (scriptFocus || e.target === prev) return;
+    const item = itemOf(e.target);
+    if (item !== null) pin(item);
+  });
   document.addEventListener("change", (e) => {
     if (e.target === select) {
       k = Number(select.value);
       compute();
       render();
-      leaveSched();
+      // Only the pane's schedule lines follow the new plan, so Unpin and the scroll stay.
+      const sched = pinned === null || pane === null ? null : pane.querySelector(".pane-sched");
+      if (sched !== null) {
+        sched.replaceChildren();
+        schedLines(sched, pinned);
+      }
     }
   });
   document.addEventListener("click", (e) => {
@@ -741,6 +837,7 @@
       if (control === "group") setGroup(value);
       if (control === "requirement") choose({ type: "select", id: value });
       if (control === "requirement-detail") toggleDetail(button);
+      if (control === "unpin") unpin();
       if (control === "expand") {
         if (value === "all") lanes.forEach((_, i) => open.add(i));
         else open.clear();
@@ -753,13 +850,21 @@
       choose({ type: "select", id: chip.getAttribute("data-req") });
       return;
     }
+    const item = itemOf(target);
+    if (item !== null) {
+      pin(item);
+      return;
+    }
     const row = target.closest(".g-toggle");
     if (row !== null) toggle(Number(row.getAttribute("data-lane")));
   });
   document.addEventListener("keydown", (e) => {
     const target = e.target instanceof Element ? e.target : null;
+    // One Escape clears the requirement selection if there is one, else unpins (#80).
     if (e.key === "Escape") {
-      choose({ type: "key", key: "Escape", id: null });
+      cancelRest();
+      if (sel.selected !== null) choose({ type: "key", key: "Escape", id: null });
+      else unpin();
       return;
     }
     // A button already turns Enter and Space into a click: a row must not toggle twice.

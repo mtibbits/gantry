@@ -1216,7 +1216,7 @@ def test_no_epic_row_in_schedule(node, tmp_path):
 def test_foreign_entry_in_detail(node, tmp_path):
     with open_page(write(tmp_path, page_for())) as page:
         page.drive("schedule-detail", "Issue-15")
-        (detail,) = page.query("#gdetail")
+        (detail,) = page.query("#pane")
         assert "beta:Issue-3 (on another site)" in detail.text
         assert "gamma:Issue-1 (on another site)" in detail.text
 
@@ -1246,23 +1246,19 @@ def test_cycle_page_renders(node, tmp_path):
 def test_hostile_page_under_harness(node, tmp_path):
     path = write(tmp_path, render_page("alpha", hostile_site(), default_unit_hours=6))
     keys = [HOSTILE[7], HOSTILE[1], HOSTILE[2], "Issue-4"]
-    shown = {"net": None, "sched": None}
+    # The pinned leaf (#80): either item control pins it, and a lane change keeps it.
+    shown = None
     drives = 0
 
     def check(page):
-        subset = ALWAYS + DETAIL.get(shown["net"], []) + DETAIL.get(shown["sched"], [])
-        assert page.planted_nodes(subset) == Planted([], [], [])
+        assert page.planted_nodes(ALWAYS + DETAIL.get(shown, [])) == Planted([], [], [])
 
     def drive(page, control, value):
-        nonlocal drives
+        nonlocal drives, shown
         page.drive(control, value)
         drives += 1
-        if control == "network-detail":
-            shown["net"] = value
-        elif control == "schedule-detail":
-            shown["sched"] = value
-        elif control == "lanes":
-            shown["sched"] = None
+        if control in ("network-detail", "schedule-detail"):
+            shown = value
         check(page)
 
     with open_page(path) as page:
@@ -1334,22 +1330,21 @@ def test_detail_shows_source_and_effort(node, tmp_path):
     key = next(k for k, leaf in leaves.items() if leaf["source"] == "estimates_file" and leaf["linked"])
     effort = leaves[key]["effort"]
     with open_page(write(tmp_path, page_with(inputs, BUSY))) as page:
-        page.drive("network-detail", key)
-        page.drive("schedule-detail", key)
-        for panel in ("#detail", "#gdetail"):
-            (detail,) = page.query(panel)
-            assert f"(from the estimates file, effort {effort})" in detail.text, panel
+        for control in ("network-detail", "schedule-detail"):
+            page.drive(control, key)
+            (pane,) = page.query("#pane")
+            assert f"(from the estimates file, effort {effort})" in pane.text, control
 
 
 def test_detail_shows_est_default_and_non_time(node, tmp_path):
     inputs = est_inputs(tmp_path)
     with open_page(write(tmp_path, page_with(inputs))) as page:
         page.drive("schedule-detail", "Issue-2")
-        text = page.query("#gdetail")[0].text
+        text = page.query("#pane")[0].text
         # Its hours come from est:, its effort bucket still from its row (final review).
         assert "(from its est: value)" in text and "effort M" in text
         page.drive("schedule-detail", "Issue-10")
-        text = page.query("#gdetail")[0].text
+        text = page.query("#pane")[0].text
         assert "(unestimated: the default unit)" in text and "Not in the hours: 48 pr" in text
 
 
@@ -1367,7 +1362,7 @@ def test_hostile_inputs_under_harness(node, tmp_path):
                 page.drive("schedule-detail", key)
                 assert page.planted_nodes(ALWAYS + INPUT_DETAIL.get(key, [])) == Planted([], [], []), ("sched", key)
         page.drive("schedule-detail", "Issue-4")
-        (detail,) = page.query("#gdetail")
+        (detail,) = page.query("#pane")
         assert f"(from the estimates file, effort {HOSTILE[8]})" in detail.text
 
 
@@ -1520,10 +1515,10 @@ def chain_line(t):
 def test_schedule_detail_off_chain_critical_leaf(node, tmp_path):
     with open_page(write(tmp_path, page_for(data=hp.site(*FOUR)))) as page:
         page.drive("schedule-detail", "Issue-1")
-        assert worksite.CRIT_ON_PATH in page.query("#gdetail")[0].text
+        assert worksite.CRIT_ON_PATH in page.query("#pane")[0].text
         for key in ("Issue-2", "Issue-3"):
             page.drive("schedule-detail", key)
-            off = page.query("#gdetail")[0].text
+            off = page.query("#pane")[0].text
             assert "on the critical path" not in off, key
             assert worksite.CRIT_OFF_PATH in off, key
 

@@ -7,10 +7,16 @@ tests drive the page's script under jsdom.
 import json
 import re
 
+import pytest
+
 import helpers_portfolio as hp
-from gantry.views.worksite import PANE_LABEL, PANE_REST
+from gantry.model import HOURS_PER_DAY
+from gantry.views import worksite
+from gantry.views.worksite import PANE_LABEL, PANE_REST, PINNED, UNPINNED
+from page_script.harness import open_page
+from test_page_harness_time import T0
 from test_samples import ROOT
-from test_worksite_page import ancestors, find, page_for, text_of, tree
+from test_worksite_page import ancestors, find, model, page_for, planned, text_of, tree, write
 
 TEMPLATE = ROOT / "gantry" / "templates" / "worksite.html"
 RULES = json.loads((ROOT / "tests" / "page_script" / "page_rules.json").read_bytes())
@@ -151,3 +157,310 @@ def test_hot_bar_wins_over_selection_keeps_dash():
 
 def test_page_rules_allow_aside():
     assert "aside" in RULES["allowed_tags"]
+
+
+# --- the page script, under the harness -------------------------------------------------
+
+# On page_for()'s fixture: A and B have no path between them; P is in both views
+# with a priority and a priority dot; S is in the schedule only.
+A, B, P, S = "Issue-2", "Issue-11", "Issue-7", "Issue-20"
+TITLES = {leaf["key"]: leaf["title"] for leaf in model("page", unit=6)["leaves"]}
+
+
+UNPIN = '[data-control="unpin"]'
+
+
+def box(key):
+    return f'g.node[data-item="{key}"]'
+
+
+def bar(key, index=0):
+    return (f'rect.seg[data-item="{key}"]', index)
+
+
+def opened(tmp_path, page=None, clock=T0, name="page.html"):
+    return open_page(write(tmp_path, page_for() if page is None else page, name=name), clock=clock)
+
+
+def pane_text(page):
+    return page.query("#pane")[0].text
+
+
+def pinned_key(page):
+    found = page.query("#pane .pin .mono")
+    return found[0].text if found else None
+
+
+def status(page):
+    return page.query("#pin-status")[0].text
+
+
+def hot(page):
+    return sorted(e.attrs["data-item"] for e in page.query("rect.seg.hot"))
+
+
+def lit(page):
+    return sorted(e.attrs["data-item"] for e in page.query("g.node.lit"))
+
+
+def tracing(page):
+    return "tracing" in page.query("svg.net")[0].classes
+
+
+def bars_of(page, key):
+    return [e for e in page.query("rect.seg") if e.attrs["data-item"] == key]
+
+
+def after_pin_line(page):
+    return pane_text(page)[len(page.query("#pane .pin")[0].text):]
+
+
+def test_click_box_pins_at_once(node, tmp_path):
+    with opened(tmp_path) as page:
+        key = next(e.attrs["data-item"] for e in page.query("g.node") if "compact" not in e.classes)
+        page.click(box(key))
+        assert pane_text(page).startswith(f"{PINNED} {key}")
+        assert status(page) == f"{key}: {TITLES[key]}."
+        assert tracing(page)
+        assert key in lit(page)
+        assert hot(page) and set(hot(page)) == {key}
+
+
+def test_focus_bar_pins_and_leaving_changes_nothing(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.focus(bar(A))
+        assert pinned_key(page) == A
+        before = (pane_text(page), hot(page), tracing(page))
+        page.blur(bar(A))
+        page.pointer("pointerout", bar(A))
+        assert (pane_text(page), hot(page), tracing(page)) == before
+
+
+def test_refocus_same_item_does_not_pin_click_variant(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.focus(bar(A))
+        page.click(box(B))
+        assert pinned_key(page) == B
+        page.focus_event("focusout", bar(A))
+        page.focus_event("focusin", bar(A))
+        assert pinned_key(page) == B
+        page.focus("#g-lanes")
+        page.focus(bar(A))
+        assert pinned_key(page) == A
+
+
+def test_same_content_from_box_and_bar(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(P))
+        from_box = after_pin_line(page)
+    with opened(tmp_path, name="again.html") as page:
+        page.click(bar(P))
+        from_bar = after_pin_line(page)
+    assert from_box == from_bar
+    assert "priority P1" in from_box
+    assert "Earliest slot:" in from_box and "Scheduled:" in from_box
+
+
+def test_schedule_only_leaf_shows_no_network_lines(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        assert tracing(page) and lit(page)
+        page.click(bar(S))
+        assert pinned_key(page) == S
+        text = pane_text(page)
+        assert "Scheduled:" in text and "Earliest slot:" not in text
+        assert not tracing(page)
+        assert lit(page) == [] and page.query(".edge.lit") == []
+        assert hot(page) == [S]
+
+
+def test_moving_pin_relights(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        assert A in lit(page) and set(hot(page)) == {A}
+        page.click(bar(B))
+        assert pinned_key(page) == B
+        assert B in lit(page) and A not in lit(page)
+        assert set(hot(page)) == {B}
+
+
+def test_status_element_never_rebuilt(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.remember("st", "#pin-status")
+        page.click(box(A))
+        assert page.same("st") and status(page) == f"{A}: {TITLES[A]}."
+        page.click(bar(B))
+        assert page.same("st") and status(page) == f"{B}: {TITLES[B]}."
+        page.drive("lanes", "2")
+        assert page.same("st") and status(page) == f"{B}: {TITLES[B]}."
+        page.drive("group", "lane")
+        assert page.same("st") and status(page) == f"{B}: {TITLES[B]}."
+        page.click(UNPIN)
+        assert page.same("st") and status(page) == UNPINNED
+
+
+def test_only_live_regions_on_untraced_page(node, tmp_path):
+    with opened(tmp_path) as page:
+        assert {e.attrs.get("id") for e in page.query("[aria-live]")} == {"g-limit", "pin-status"}
+        assert page.query("#gdetail") == []
+        (detail,) = page.query("#detail")
+        assert "aria-live" not in detail.attrs
+        for target in (box(A), bar(B), bar(S)):
+            page.click(target)
+        assert page.query("#detail")[0].text == detail.text
+
+
+def _num(x):
+    return worksite._num1(x)
+
+
+def sched_line(at):
+    a, b, lane = at
+    return f"Scheduled: lane {lane + 1}, days {_num(a / HOURS_PER_DAY)}\u2013{_num(b / HOURS_PER_DAY)}"
+
+
+def test_lane_change_rebuilds_schedule_line(node, tmp_path):
+    m = model("page", unit=6)
+    four, one = planned(m, 4), planned(m, 1)
+    moved = [k for k in four if sched_line(four[k]) != sched_line(one[k])]
+    assert moved
+    key = moved[0]
+    with opened(tmp_path) as page:
+        page.click(bar(key))
+        assert sched_line(four[key]) in pane_text(page)
+        page.remember("unpin", '[data-control="unpin"]')
+        page.drive("lanes", "1")
+        assert pinned_key(page) == key
+        assert sched_line(one[key]) in pane_text(page)
+        assert sched_line(four[key]) not in pane_text(page)
+        # Only the schedule lines were rebuilt: the pin line and its button stay.
+        assert page.same("unpin")
+
+
+def test_grouping_and_expand_keep_pin(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(bar(P))
+        for control, value in (("group", "lane"), ("group", "epic"), ("expand", "all")):
+            page.drive(control, value)
+            assert hot(page) == [P] * len(bars_of(page, P)), (control, value)
+        assert len(bars_of(page, P)) == 2
+
+
+@pytest.mark.parametrize("name", ["empty", "page"])
+def test_hidden_work_page_script_survives(node, tmp_path, name):
+    # "page" is the control: the same steps on a page whose work section shows.
+    with opened(tmp_path, page_for(name)) as page:
+        page.key("Escape")
+        page.key_at("body", "Escape")
+        assert bool(page.query("#pane")) is (name == "page")
+
+
+def sheet_classes(page):
+    return page.query("div.sheet")[0].classes
+
+
+def active_item(page):
+    found = page.active()
+    return None if found is None else (found.tag, found.attrs.get("data-item"), found.attrs.get("id"))
+
+
+def assert_resting(page):
+    assert pane_text(page) == PANE_REST
+    assert pinned_key(page) is None
+    assert hot(page) == [] and lit(page) == [] and not tracing(page)
+    assert "pinned" not in sheet_classes(page)
+
+
+def test_unpin_click_restores_resting_line(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        assert "pinned" in sheet_classes(page) and hot(page) and lit(page) and tracing(page)
+        page.click(UNPIN)
+        assert_resting(page)
+
+
+@pytest.mark.parametrize("focus", [None, bar(A), "#g-lanes", "#pane"])
+def test_escape_unpins_and_focus_stays(node, tmp_path, focus):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        if focus is not None:
+            page.focus(focus)
+        assert pinned_key(page) == A
+        before = active_item(page)
+        page.key("Escape")
+        assert_resting(page)
+        assert active_item(page) == before
+
+
+@pytest.mark.parametrize("how", ["escape", "click"])
+def test_unpin_from_pane_returns_focus(node, tmp_path, how):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        page.focus(UNPIN)
+        if how == "escape":
+            page.key("Escape")
+        else:
+            page.click(UNPIN)
+        assert active_item(page) == ("g", A, page.query(box(A))[0].attrs["id"])
+        assert pinned_key(page) is None and hot(page) == []
+        assert status(page) == UNPINNED
+
+
+def test_unpin_focus_prefers_same_view(node, tmp_path):
+    with opened(tmp_path) as page:
+        assert page.query(box(P)) and bars_of(page, P)
+        page.drive("expand", "all")
+        assert len(bars_of(page, P)) == 2
+        page.click(bar(P, 1))
+        page.drive("expand", "none")
+        page.focus(UNPIN)
+        page.key("Escape")
+        assert active_item(page)[:2] == ("rect", P)
+
+
+DROP = "\n".join([
+    '<button data-control="drop" data-value="now">drop</button>',
+    "<script>",
+    'document.querySelector(\'[data-control="drop"]\').addEventListener("click", function () {',
+    '  const key = document.querySelector("#pane .pin .mono").textContent;',
+    '  for (const el of document.querySelectorAll("[data-item]")) {',
+    '    if (el.getAttribute("data-item") === key) el.remove();',
+    "  }",
+    "});",
+    "</script>",
+])
+
+
+def test_unpin_focus_falls_back_to_pane(node, tmp_path):
+    page_text = page_for()
+    assert page_text.count("</body>") == 1
+    with opened(tmp_path, page_text.replace("</body>", DROP + "\n</body>")) as page:
+        page.click(bar(S))
+        page.focus(UNPIN)
+        page.drive("drop", "now")
+        assert bars_of(page, S) == []
+        page.key("Escape")
+        assert active_item(page) == ("aside", None, "pane")
+        assert pinned_key(page) is None
+
+
+def test_escape_with_nothing_pinned_writes_nothing(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.key("Escape")
+        assert status(page) == ""
+        page.click(box(A))
+        page.click(UNPIN)
+        assert status(page) == UNPINNED
+        page.key("Escape")
+        assert status(page) == UNPINNED
+
+
+def test_same_key_pin_updates_return_target(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(P))
+        said = status(page)
+        page.click(bar(P))
+        assert status(page) == said
+        page.focus(UNPIN)
+        page.key("Escape")
+        assert active_item(page)[:2] == ("rect", P)

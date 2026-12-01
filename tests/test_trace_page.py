@@ -935,7 +935,7 @@ def lit_counts(page):
     return {int(e.attrs["data-lane"]): e.text for e in page.query(".g-toggle .g-lit")}
 
 
-def test_selection_survives_hover_and_leave(node, sample_page):
+def test_selection_survives_pin_and_returns_on_unpin(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
         page.drive("requirement", "lighthouse:SR-1")
@@ -943,11 +943,32 @@ def test_selection_survives_hover_and_leave(node, sample_page):
         page.drive("network-detail", "Issue-9")
         (net,) = page.query("svg.net")
         assert "tracing" in net.classes
+        # Leaving the leaf does not unpin it (#80).
         page.leave("network-detail", "Issue-9")
+        (net,) = page.query("svg.net")
+        assert "tracing" in net.classes
+        page.click('[data-control="unpin"]')
         assert_sr1_marks(page)
         (net,) = page.query("svg.net")
         assert "tracing" not in net.classes and "selecting" in net.classes
         assert pressed(page, "lighthouse:SR-1") == "true"
+
+
+def test_escape_clears_selection_before_unpin(node, sample_page):
+    path, _, _ = sample_page
+    with open_page(path) as page:
+        page.drive("requirement", "lighthouse:SR-1")
+        page.drive("network-detail", "Issue-9")
+        # On another item, so no pin moves.
+        page.key_at('g.node[data-item="Issue-8"]', "Escape")
+        assert pressed(page, "lighthouse:SR-1") == "false"
+        assert page.query("#pane .pin") != []
+        (net,) = page.query("svg.net")
+        assert "tracing" in net.classes
+        page.key_at('g.node[data-item="Issue-8"]', "Escape")
+        assert page.query("#pane .pin") == []
+        (net,) = page.query("svg.net")
+        assert "tracing" not in net.classes
 
 
 def test_collapsed_lane_shows_lit_count(node, sample_page):
@@ -987,13 +1008,13 @@ def test_detail_lists_satisfies(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
         page.drive("network-detail", "Issue-10")
-        (detail,) = page.query("#detail")
+        (detail,) = page.query("#pane")
         assert "Satisfies: FR-1" in detail.text
         page.drive("schedule-detail", "Issue-11")
-        (gdetail,) = page.query("#gdetail")
+        (gdetail,) = page.query("#pane")
         assert "Satisfies: SR-1" in gdetail.text
         page.drive("schedule-detail", "Issue-4")
-        (gdetail,) = page.query("#gdetail")
+        (gdetail,) = page.query("#pane")
         assert "Satisfies:" not in gdetail.text and "Issue-4" in gdetail.text
 
 

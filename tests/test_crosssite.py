@@ -567,12 +567,12 @@ def test_page_details_for_foreign_only(node, tmp_path):
     path.write_bytes(page.encode("utf-8"))
     with open_page(path) as live:
         live.drive("network-detail", "Issue-1")
-        (detail,) = live.query("#detail")
+        (detail,) = live.query("#pane")
         assert FLAG in detail.text and "beta:Issue-1: Pour the base (open on beta)" in detail.text
         assert SLACK_NONE in detail.text
         assert "Waits on: none" not in detail.text
         live.drive("schedule-detail", "Issue-1")
-        (gdetail,) = live.query("#gdetail")
+        (gdetail,) = live.query("#pane")
         assert FLAG in gdetail.text
         assert "no links: could move anywhere" not in gdetail.text
         (summary,) = live.query("#g-sum")
