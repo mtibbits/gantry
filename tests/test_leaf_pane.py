@@ -145,15 +145,15 @@ def test_pane_css_breakpoint_and_sizes():
     assert not any("env(" in body for body in pane_rules)
 
 
-def test_hot_bar_wins_over_selection_keeps_dash():
+def test_hot_bar_shows_over_selection_unlike_a_serving_bar():
+    # A pinned bar is outlined apart from the bar, a look no .seg.req-* rule uses, and sets
+    # no stroke: a state's or a selection's dash and the chain's width show through (#80).
     top = blocks(css_text())
     hot = rule(top, ".seg.hot")
-    assert "stroke-dasharray" not in hot
-    assert hot["stroke"] == "var(--cross)"
-    at = [i for i, (prelude, _) in enumerate(top) if ".seg.hot" in selectors(prelude)][0]
-    req = [i for i, (prelude, _) in enumerate(top) if any(s.startswith(".seg.req-") for s in selectors(prelude))]
-    assert req
-    assert at > max(req)
+    assert not {"stroke", "stroke-width", "stroke-dasharray"} & set(hot)
+    assert "var(--cross)" in hot["outline"] and hot["outline-offset"] == "2px"
+    serving = [decls(body) for prelude, body in top if any(s.startswith(".seg.req-") for s in selectors(prelude))]
+    assert serving and not any("outline" in d for d in serving)
     (fade,) = [s for prelude, _ in top for s in selectors(prelude) if s.startswith("#gantt.selecting .seg:not(")]
     assert ":not(.hot)" in fade
 

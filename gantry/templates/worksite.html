@@ -271,9 +271,10 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
    half of a bar's stroke still lies over the bar drawn before it in its row (docs). */
 .net:not(.tracing) .node.req-chain .dot { stroke-width: 8; paint-order: stroke; }
 .seg.req-chain { stroke-width: 6; paint-order: stroke; }
-/* A pinned leaf's bars (#80): after every .seg.req-* rule, so its stroke wins over a
-   selection's; no dasharray, so a state's or a selection's dash shows through. */
-.seg.hot { stroke: var(--cross); stroke-width: 2; }
+/* A pinned leaf's bars (#80): an outline set off from the bar, a look no .seg.req-* rule
+   uses, so a pinned bar never reads as serving a selection; no stroke, so a state's or a
+   selection's dash and the chain's width show through. The selection fade skips it. */
+.seg.hot { outline: 2px solid var(--cross); outline-offset: 2px; }
 /* An objective-only serving leaf (#79): faded, between a marked leaf and a dimmed one. */
 .net.selecting:not(.tracing) .node.req-objective { opacity: .6; }
 #gantt.selecting .seg.req-objective { opacity: .6; }
