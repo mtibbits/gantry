@@ -715,10 +715,11 @@ listed.
 
 A box shows the leaf's key, its priority as written and its hours, then its
 title cut to 40 characters; the full key, title and priority are in the
-box's tooltip and in the leaf's details. Hover, select or tab to a leaf to
-open its details (state, epic, priority, effective priority, hours, model
-tiers, flags, metadata and foreign entries, earliest slot, slack, what it
-waits on and unblocks) and to trace everything upstream and downstream.
+box's tooltip and in the leaf's details. Rest the pointer on a leaf, tap it
+or tab to it to pin it in the [leaf details pane](#the-leaf-details-pane),
+which shows its details (state, epic, priority, effective priority, hours,
+model tiers, flags, metadata and foreign entries, earliest slot, slack, what
+it waits on and unblocks), and to trace everything upstream and downstream.
 Below the critical path, the hours note reads `No open leaf waits on another.`
 when the network draws nothing. The week view draws each placement as this
 same box ([docs/week-plan.md](week-plan.md#the-week-view-page)), and the
@@ -751,7 +752,7 @@ summary, Two limits, the finish marks and the gantt's `aria-label`. When
 other leaves are critical too, the critical path line adds
 `(one of the chains with slack 0; also critical: {keys})`
 naming them in the network's topological order, ties in WBS order. A
-schedule bar's detail reads
+schedule bar's lines in the leaf details pane read
 `critical (slack 0), on the critical path`
 for a leaf on the named chain and
 `critical (slack 0), off the named critical path`
@@ -888,6 +889,9 @@ the plan ends no later than the heaviest chain of waits, else
 `With {lanes}, capacity sets the finish.`; `{lanes}` reads `1 lane` or
 `4 lanes`. The schedule is labelled
 `agent capacity only; ignores operator attention; the week view is the plan`.
+Resting on a bar, tapping it or tabbing to it pins its leaf in the
+[leaf details pane](#the-leaf-details-pane), which adds the leaf's lane and
+days in the current plan and its role in the schedule.
 
 The scheduler is `gantry/schedule.py`, a plain function over leaf data with
 no page or site code in it. Its line-for-line twin `gantry/static/schedule.js`
@@ -896,6 +900,46 @@ two to the same start, end and lane for every leaf, calling the page's copy
 through the page-script harness. `tools/check_schedulers.py --config FILE
 --out DIR` runs the same comparison on real sites; it refuses a `DIR` inside
 the repository and prints only counts.
+
+### The leaf details pane
+
+One pane, named `Leaf details`, keeps one pinned leaf's details in view,
+from either the network or the schedule (#80). Until a leaf is pinned it
+reads `Hover over a leaf, tap it or tab to it to see its details here.`
+
+- **What pins.** A mouse or pen resting 300 ms on a box or a bar, a click or
+  tap on one, or focus moving to one. A touch never rests; moving within one
+  item, or from a bar onto its priority dot, keeps the rest, and leaving the
+  item, pinning another way, `Escape`, or a redraw that replaces the item
+  cancels it. A chip is not its leaf:
+  focusing or clicking a chip pins nothing, and moving onto a chip leaves
+  the box. Two focus moves pin nothing: focus returning to the element that
+  last had it (as when the window comes back), and the page's own focus
+  when it pins or unpins. Pinning a new leaf while focus is inside the pane
+  moves focus to the new `Unpin`. Leaving a pinned leaf changes nothing.
+- **Unpinning.** The pane's `Unpin` button, or `Escape` when no requirement
+  is selected. If focus was inside the pane, it goes to the item that last
+  pinned the leaf, else to the leaf's first drawn item in that item's view,
+  then in the other view, else to the pane itself; focus anywhere else
+  stays where it is, and the page does not scroll.
+- **Content.** In order: the pin line, `Pinned:` with the key and the
+  `Unpin` button; the leaf's own lines; when the leaf has a network box, its
+  earliest slot, slack, what it waits on and unblocks, and its trace size;
+  and its schedule line in the current plan, which a lane change rebuilds
+  without moving the pin. The pinned leaf's trace lights in the network and
+  its bars are outlined in the schedule, through any regrouping or
+  expanding.
+- **Status.** One status element (`#pin-status`, polite, visually hidden)
+  is never rebuilt. It reads `{key}: {title}.` on each new pin and
+  `Unpinned.` on each unpin; pinning the same leaf again, or `Escape` with
+  nothing pinned, writes nothing.
+- **Layout.** From 900 px wide the pane is a sticky right-hand column 320 px
+  wide beside the page, scrolling on its own when it is taller than the
+  window. Below 900 px it is a bar fixed to the bottom of the window, at
+  most 45% of its height, shown only while a leaf is pinned, and the page
+  gains as much padding at its foot so its last lines scroll clear.
+- **Hidden work.** A page whose work section is hidden (`This site has no
+  leaves.` and the other status lines) has no pane and no status element.
 
 ### Two limits, the summary and the marks
 
@@ -1058,13 +1102,13 @@ requirements panel and no trace report.
   10 or more characters is cut plainly, and two namespaces that share a
   prefix can read alike. The full ID is always in the chip's tooltip, and the row stays inside the box's width: what does
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
-  its detail, on a `Satisfies:` line. A business requirement (the
+  the leaf details pane, on a `Satisfies:` line. A business requirement (the
   installation's `br_namespace`) is a chip and a row only: its text is
   never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed
   `Requirements`). Shown on a site in the trace, and on any site whose
   leaves name an ID that resolves. Under the heading, the line
-  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear.`
+  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's marks in the network until it is unpinned.`
   and then the line
   `A selection also marks the open leaves its serving leaves wait on, with a dotted outline, and the chain with the most hours with a heavier one. A leaf that serves it at objective only is faded.`
   The panel lists the site's own requirements (when it is in the trace)
@@ -1131,11 +1175,14 @@ requirements panel and no trace report.
   that name it (direct) and every leaf serving a requirement it needs,
   directly or through refinement (indirect). So a leaf naming an `FR`
   that refines an `SR` the use case needs is lit, marked indirect.
-- **Selection and hover.** A selection persists through hover and blur.
-  Hovering or focusing a leaf still traces its dependencies while a
-  selection is shown, and the trace's look wins while it lasts; leaving
-  the leaf restores the selection. A chip is not its leaf: over or on a
-  chip, the selection shows, not the dependency trace.
+- **Selection and the pin.** A selection persists while a leaf is pinned.
+  The pinned leaf's dependency trace shows over the selection, and its look
+  wins while the leaf is pinned. Unpinning, not leaving the leaf, restores
+  the selection. One `Escape` clears the selection if there is one, and
+  otherwise unpins. A chip is not its leaf: focusing or clicking a chip pins
+  nothing. While a leaf in the network is pinned, the network shows its
+  trace and not the selection's marks, so a selection shows in the network
+  only after `Unpin`: with a selection showing, `Escape` clears it instead.
 - **Trace report** (element id `trace`, headed `Trace report`). Shown on
   any site whose report has an item, in the trace or not; a site in the
   trace with nothing to report has no `trace` element, though the build
@@ -1213,9 +1260,9 @@ it in each trace row's `path`; the page's script only draws it.
   fill is see-through, so the outline shows through it; and a bar's
   outline lies 3 px over the bar drawn before it in the same row, so a
   bar that narrow, directly before a chain bar, is covered. The path box
-  still lists every leaf. Upstream leaves are not dimmed. A hover's
-  dependency trace still wins while it lasts, and the marks return when
-  it ends.
+  still lists every leaf. Upstream leaves are not dimmed. A pinned
+  leaf's dependency trace wins while it is pinned, and the marks return
+  when it is unpinned.
 - **The box** (element id `req-path`, after the layer lists, so selecting
   never moves a row). Hidden with no selection and for a constraint. In
   order: the schedule label (`agent capacity only; ...`) when the path has
@@ -1414,7 +1461,7 @@ dependencies are on another site (no open local link either way) is drawn
 in the network's first column: earliest slot 1, slack
 `none: waits only on another site`. The count sentence counts it among the
 leaves that "have an open link and appear in the network", its lane's
-`+N unlinked` no longer counts it, and its schedule details say
+`+N unlinked` no longer counts it, and its schedule lines in the pane say
 `waits on another site` rather than that it could move anywhere. The week
 plan holds the leaf until the other site's leaf finishes
 ([week-plan.md](week-plan.md#dependencies-across-sites)).
@@ -1573,8 +1620,9 @@ tests use that document's checkers and harness. This page applies them so:
   `data-control="zoom"` (`wave`, `all`), `group` (`epic`, `lane`) and
   `expand` (`all`, `none`, disabled when grouped by lane); and two item
   containers, `network-detail` (the network's `g.node` items) and
-  `schedule-detail` (the schedule's `rect.seg` items), whose details open
-  on `focusin`. The trace (#20) adds buttons `data-control="requirement"`
+  `schedule-detail` (the schedule's `rect.seg` items), whose leaf is pinned
+  on `focusin`; the pane's `button[data-control="unpin"]` has no
+  `data-value` and is pressed with `page.click`. The trace (#20) adds buttons `data-control="requirement"`
   and `requirement-detail`, one per requirements-panel row, valued by the
   requirement's ID, and the chips (`g.chip`, keyed by `data-req`, read with
   `getAttribute`). A selection sets only fixed classes: `req-direct`,
@@ -1587,8 +1635,8 @@ tests use that document's checkers and harness. This page applies them so:
   Fonts are system font stacks, and no `url()` other than `url(#id)`
   appears. The CSP guards against loads only: inline script is allowed, so
   escaping stays the defence against injected markup.
-- **Limits the harness sets.** The page uses no timer, no storage and no
-  layout read; an `svg` holds no `script` or `style` of its own; the
+- **Limits the harness sets.** The page uses one timer, the 300 ms rest,
+  and no storage and no layout read; an `svg` holds no `script` or `style` of its own; the
   scripts come last in `body` (`gantry-data`, then `gantry-schedule`, then
   `gantry-page`). `render_page` refuses a script asset that holds
   `</script` or `<!--`, and `leafbox.colours()` refuses a cue colour sheet

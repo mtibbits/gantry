@@ -750,7 +750,7 @@ def test_box_hidden_without_selection(node, sample_page):
         assert page.query(".req-upstream, .req-chain") == []
 
 
-def test_upstream_marks_survive_hover_and_redraw(node, sample_page):
+def test_upstream_marks_survive_pin_unpin_and_redraw(node, sample_page):
     path, _, _ = sample_page
 
     def sets(page):
@@ -760,8 +760,11 @@ def test_upstream_marks_survive_hover_and_redraw(node, sample_page):
         page.drive("requirement", "lighthouse:FR-1")
         first = sets(page)
         assert first[0] == {"Issue-12"}
+        # A pin and its unpin (#80): the marks stay set throughout.
         page.drive("network-detail", "Issue-9")
-        page.leave("network-detail", "Issue-9")
+        assert sets(page) == first
+        page.click('[data-control="unpin"]')
+        assert page.query("svg.net.tracing") == []
         assert sets(page) == first
         page.drive("lanes", "2")
         assert sets(page) == first

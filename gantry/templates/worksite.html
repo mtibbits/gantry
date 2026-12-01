@@ -207,7 +207,6 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .seg.st-stuck { stroke: var(--held); stroke-width: 2; stroke-dasharray: 6 2; }
 .seg.st-blocked { stroke: var(--held); stroke-width: 2; stroke-dasharray: 1 2; }
 .seg.st-parked { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 2 1 2; }
-.seg.hot { stroke: var(--cross); stroke-width: 2; }
 .mk-end { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .mk-crit { stroke: var(--crit); stroke-width: 1.5; stroke-dasharray: 4 3; }
 .summary { margin: 0; font-size: 15px; max-width: 76ch; }
@@ -218,6 +217,20 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .detail { background: var(--sheet); border: 1px solid var(--rule); border-radius: 4px; padding: 14px 16px; font-size: 14px; min-height: 96px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .detail .k { color: var(--muted); }
 .panel { margin: 0; padding-left: 20px; display: grid; gap: 8px; max-width: 72ch; overflow-wrap: anywhere; }
+/* The leaf details pane (#80): a right-hand column from 900 px, a bottom bar below it. */
+.sheet.docked { display: grid; grid-template-columns: minmax(0, 1180px) 320px; gap: 24px; max-width: 1524px; margin: 0 auto; align-items: start; }
+.sheet.docked > .wrap { max-width: none; margin: 0; min-width: 0; }
+.pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; align-content: start; }
+.pane-sched { display: grid; gap: 4px; }
+.pane button { font: 500 13px var(--f-body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 2px 10px; margin-left: 8px; cursor: pointer; }
+.pane button:focus-visible, .pane:focus-visible { outline: 2px solid var(--cross); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 899.98px) {
+  .sheet.docked { display: block; }
+  .pane { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-height: 45vh; border-radius: 0; z-index: 2; }
+  .sheet:not(.pinned) .pane { display: none; }
+  .sheet.pinned { padding-bottom: 45vh; }
+}
 
 /* the trace (#20): chips under a box, the requirements panel and the trace report */
 #requirements h3 { font-family: var(--f-display); font-size: 17px; font-weight: 600; margin: 0; }
@@ -242,7 +255,7 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .net.selecting:not(.tracing) .edge { opacity: .2; }
 .net:not(.tracing) .node.req-direct .outline, .net:not(.tracing) .node.req-direct .dot { stroke: var(--cross); stroke-width: 3; stroke-dasharray: none; }
 .net:not(.tracing) .node.req-indirect .outline, .net:not(.tracing) .node.req-indirect .dot { stroke: var(--cross); stroke-width: 3; stroke-dasharray: 5 3; }
-#gantt.selecting .seg:not(.req-direct):not(.req-indirect):not(.req-upstream), #gantt.selecting .pmark { opacity: .3; }
+#gantt.selecting .seg:not(.req-direct):not(.req-indirect):not(.req-upstream):not(.hot), #gantt.selecting .pmark { opacity: .3; }
 .seg.req-direct { stroke: var(--cross); stroke-width: 2.5; stroke-dasharray: none; }
 .seg.req-indirect { stroke: var(--cross); stroke-width: 2.5; stroke-dasharray: 4 2; }
 /* A lit leaf on another site (#21): its outline, solid or dashed, never colour alone. */
@@ -258,6 +271,10 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
    half of a bar's stroke still lies over the bar drawn before it in its row (docs). */
 .net:not(.tracing) .node.req-chain .dot { stroke-width: 8; paint-order: stroke; }
 .seg.req-chain { stroke-width: 6; paint-order: stroke; }
+/* A pinned leaf's bars (#80): an outline set off from the bar, a look no .seg.req-* rule
+   uses, so a pinned bar never reads as serving a selection; no stroke, so a state's or a
+   selection's dash and the chain's width show through. The selection fade skips it. */
+.seg.hot { outline: 2px solid var(--cross); outline-offset: 2px; }
 /* An objective-only serving leaf (#79): faded, between a marked leaf and a dimmed one. */
 .net.selecting:not(.tracing) .node.req-objective { opacity: .6; }
 #gantt.selecting .seg.req-objective { opacity: .6; }
@@ -277,6 +294,7 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 </style>
 </head>
 <body>
+<div class="{{SHEET_CLASS}}">
 <main class="wrap">
   <header class="prose">
     <div class="eyebrow">{{SITE}} &#183; WBS.md</div>
@@ -342,9 +360,9 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
       <div class="plate">
 {{SVG}}
       </div>
-      <figcaption>Top line of each box: the leaf, its priority as written, and its hours. Slack is how many slots a leaf can slip before it pushes out the end of the longest chain. Hover, select or tab to a leaf to trace everything upstream and downstream of it.</figcaption>
+      <figcaption>Top line of each box: the leaf, its priority as written, and its hours. Slack is how many slots a leaf can slip before it pushes out the end of the longest chain. Rest the pointer on a leaf, tap it or tab to it to pin its details in the Leaf details pane and trace everything upstream and downstream of it; Unpin or Escape clears the pin.</figcaption>
     </figure>
-    <div class="detail" id="detail" aria-live="polite">
+    <div class="detail" id="detail">
       <div><span class="k">Critical path ({{LENGTH}} slots):</span> {{CHAIN}}</div>
       <div><span class="k">Near-critical:</span> {{NEAR}}</div>
       <div id="hours-note" data-unestimated="{{HOURS_UNEST}}">{{HOURS_NOTE}}</div>
@@ -380,11 +398,8 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
     <figure>
       <p id="g-dates" class="label" data-unestimated="{{SITE_UNEST}}">{{DATES}}</p>
       <div class="plate" id="gantt" data-control="schedule-detail" data-control-items></div>
-      <figcaption>Each bar's width is its hours. By epic, leaves that run at the same time stack inside the epic's row; select an epic's name to list its leaves. By lane, gaps in a lane are time it sat idle waiting on a dependency.</figcaption>
+      <figcaption>Each bar's width is its hours. By epic, leaves that run at the same time stack inside the epic's row; select an epic's name to list its leaves. By lane, gaps in a lane are time it sat idle waiting on a dependency. Rest the pointer on a bar, tap it or tab to it to pin its leaf in the Leaf details pane.</figcaption>
     </figure>
-    <div class="detail" id="gdetail" aria-live="polite">
-      <div><span class="k">Hover, select or tab to a bar to see the leaf.</span></div>
-    </div>
   </section>
   </div>{{REQUIREMENTS}}{{FOREIGN}}
 
@@ -398,6 +413,8 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
     {{FINISHED}}
   </section>
 </main>
+{{PANE}}
+</div>
 <script type="application/json" id="gantry-data">{{DATA}}</script>
 <script id="gantry-schedule">{{SCHEDULE_JS}}</script>
 <script id="gantry-page">{{PAGE_JS}}</script>

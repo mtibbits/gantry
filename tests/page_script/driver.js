@@ -667,6 +667,77 @@ async function key(page, name) {
   await finish(page);
 }
 
+// --- events on a target (#80) ------------------------------------------------------
+
+// A target is {selector, index}: the selector's index-th match, 0-based.
+function targetOf(page, op, target) {
+  if (target === null) return null;
+  const el = matchAll(page, target.selector)[target.index];
+  if (el === undefined) {
+    throw new PageError(op + ": " + JSON.stringify(target.selector) + " has no match at index " + target.index);
+  }
+  return el;
+}
+
+// A click and nothing else: jsdom gives SVG elements no click(), and a
+// dispatched click moves no focus and fires no mousedown.
+async function click(page, target) {
+  const el = targetOf(page, "click", target);
+  el.dispatchEvent(new page.window.MouseEvent("click", { bubbles: true, cancelable: true, view: page.window }));
+  await finish(page);
+}
+
+// One pointerover or pointerout: no enter, leave or move, no compatibility mouse events.
+async function pointer(page, request) {
+  const el = targetOf(page, "pointer", request.target);
+  const relatedTarget = targetOf(page, "pointer", request.related);
+  el.dispatchEvent(new page.window.PointerEvent(request.event, {
+    bubbles: true, cancelable: true, composed: true, pointerType: request.pointer_type, relatedTarget,
+  }));
+  await finish(page);
+}
+
+// focus() as a page script calls it; the refusal comes after the step's settle.
+async function focus(page, target) {
+  const el = targetOf(page, "focus", target);
+  el.focus();
+  const took = page.document.activeElement === el;
+  await finish(page);
+  if (!took) throw new PageError("focus: " + JSON.stringify(target.selector) + " cannot take focus");
+}
+
+async function blur(page, target) {
+  targetOf(page, "blur", target).blur();
+  await finish(page);
+}
+
+// A focusin or focusout alone: no focus moves.
+async function focusEvent(page, request) {
+  const el = targetOf(page, "focus_event", request.target);
+  const relatedTarget = targetOf(page, "focus_event", request.related);
+  el.dispatchEvent(new page.window.FocusEvent(request.event, { bubbles: true, relatedTarget }));
+  await finish(page);
+}
+
+// A keydown on the target, wherever the focus is; no focus moves.
+async function keyAt(page, target, name) {
+  const el = targetOf(page, "key_at", target);
+  el.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  await finish(page);
+}
+
+// The focused element in query's shape, or null for none or the body.
+function active(page) {
+  const el = page.document.activeElement;
+  if (el === null || el === page.document.body) return null;
+  return {
+    tag: tagOf(el),
+    attrs: Array.from(el.attributes, (a) => [a.name, a.value]),
+    classes: Array.from(el.classList),
+    text: el.textContent,
+  };
+}
+
 // A change of visibility fires visibilitychange on the document; the same
 // value fires nothing.
 async function setVisible(page, visible) {
@@ -799,6 +870,26 @@ async function handle(request, state) {
     case "key":
       await key(needPage(state), request.key);
       return null;
+    case "key_at":
+      await keyAt(needPage(state), request.target, request.key);
+      return null;
+    case "click":
+      await click(needPage(state), request.target);
+      return null;
+    case "pointer":
+      await pointer(needPage(state), request);
+      return null;
+    case "focus":
+      await focus(needPage(state), request.target);
+      return null;
+    case "blur":
+      await blur(needPage(state), request.target);
+      return null;
+    case "focus_event":
+      await focusEvent(needPage(state), request);
+      return null;
+    case "active":
+      return active(needPage(state));
     case "advance":
       await advance(needClock(state, "advance"), request.ms);
       return null;

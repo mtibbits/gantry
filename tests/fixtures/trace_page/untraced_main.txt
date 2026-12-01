@@ -217,9 +217,9 @@
 </g></g>
 </svg>
       </div>
-      <figcaption>Top line of each box: the leaf, its priority as written, and its hours. Slack is how many slots a leaf can slip before it pushes out the end of the longest chain. Hover, select or tab to a leaf to trace everything upstream and downstream of it.</figcaption>
+      <figcaption>Top line of each box: the leaf, its priority as written, and its hours. Slack is how many slots a leaf can slip before it pushes out the end of the longest chain. Rest the pointer on a leaf, tap it or tab to it to pin its details in the Leaf details pane and trace everything upstream and downstream of it; Unpin or Escape clears the pin.</figcaption>
     </figure>
-    <div class="detail" id="detail" aria-live="polite">
+    <div class="detail" id="detail">
       <div><span class="k">Critical path (6 slots):</span> <span class="mono">Issue-2</span> → <span class="mono">Issue-3</span> → <span class="mono">Issue-4</span> → <span class="mono">Issue-5</span> → <span class="mono">Issue-9</span> → <span class="mono">1.7</span></div>
       <div><span class="k">Near-critical:</span> slack 1: <span class="mono">Issue-13</span>, <span class="mono">Issue-7</span>, <span class="mono">Issue-14</span></div>
       <div id="hours-note" data-unestimated="6">Weighting each leaf by its hours picks the same chain, 36 h end to end; includes 6 unestimated leaves.</div>
@@ -255,11 +255,8 @@
     <figure>
       <p id="g-dates" class="label" data-unestimated="14">dates include 14 unestimated leaves</p>
       <div class="plate" id="gantt" data-control="schedule-detail" data-control-items></div>
-      <figcaption>Each bar's width is its hours. By epic, leaves that run at the same time stack inside the epic's row; select an epic's name to list its leaves. By lane, gaps in a lane are time it sat idle waiting on a dependency.</figcaption>
+      <figcaption>Each bar's width is its hours. By epic, leaves that run at the same time stack inside the epic's row; select an epic's name to list its leaves. By lane, gaps in a lane are time it sat idle waiting on a dependency. Rest the pointer on a bar, tap it or tab to it to pin its leaf in the Leaf details pane.</figcaption>
     </figure>
-    <div class="detail" id="gdetail" aria-live="polite">
-      <div><span class="k">Hover, select or tab to a bar to see the leaf.</span></div>
-    </div>
   </section>
   </div>
 
