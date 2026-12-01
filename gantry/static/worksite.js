@@ -328,7 +328,7 @@
   function render() {
     draw();
     applyMarks();
-    light();
+    lightBars();
   }
 
   function draw() {
@@ -660,6 +660,8 @@
   const pane = document.getElementById("pane");
   const pinStatus = document.getElementById("pin-status");
   const sheet = pane === null ? null : pane.closest(".sheet");
+  // The pane's resting content, saved as the server rendered it.
+  const restPane = pane === null ? null : Array.from(pane.childNodes, (n) => n.cloneNode(true));
   let pinned = null; // the pinned leaf's key
   let pinnedBy = null; // the item that last pinned it
   let rest = null; // a pending rest: {item, timer}
@@ -690,7 +692,7 @@
 
   // Whether node lies in item: a chip inside a box is outside it, a bar's priority dot inside its bar.
   function inside(node, item) {
-    return node instanceof Element && itemOf(node) === item;
+    return itemOf(node) === item;
   }
 
   function cancelRest() {
@@ -720,8 +722,16 @@
     if (inNet(key)) netLines(pane, leaf);
     const sched = document.createElement("div");
     sched.className = "pane-sched";
-    schedLines(sched, key);
     pane.append(sched);
+    refreshSched();
+  }
+
+  // The pane's schedule lines, from the current plan.
+  function refreshSched() {
+    const sched = pinned === null ? null : pane.querySelector(".pane-sched");
+    if (sched === null) return;
+    sched.replaceChildren();
+    schedLines(sched, pinned);
   }
 
   function pin(item) {
@@ -734,9 +744,9 @@
     pinned = key;
     fillPane(key);
     pane.scrollTop = 0;
-    if (sheet !== null) sheet.classList.add("pinned");
+    sheet.classList.add("pinned");
     light();
-    if (pinStatus !== null) pinStatus.textContent = key + ": " + leaves.get(key).title + ".";
+    pinStatus.textContent = key + ": " + leaves.get(key).title + ".";
   }
 
   // The first drawn item of the key in one view, else in the other; the view
@@ -760,15 +770,10 @@
     const inPane = active !== pane && active !== null && pane.contains(active);
     const key = pinned;
     pinned = null;
-    const restLine = document.createElement("div");
-    const k0 = document.createElement("span");
-    k0.className = "k";
-    k0.textContent = DATA.texts.pane_rest;
-    restLine.append(k0);
-    pane.replaceChildren(restLine);
-    if (sheet !== null) sheet.classList.remove("pinned");
+    pane.replaceChildren(...restPane.map((n) => n.cloneNode(true)));
+    sheet.classList.remove("pinned");
     light();
-    if (pinStatus !== null) pinStatus.textContent = DATA.texts.unpinned;
+    pinStatus.textContent = DATA.texts.unpinned;
     if (inPane) {
       // Focus goes back to the item that last pinned the leaf, else to the leaf's
       // drawn item, else to the pane; a script's focus pins nothing.
@@ -803,9 +808,13 @@
         e.classList.toggle("lit", (inUp(u) && inUp(v)) || (inDown(u) && inDown(v)));
       }
     }
-    if (host !== null) {
-      for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", pinned !== null && s.getAttribute("data-item") === pinned);
-    }
+    lightBars();
+  }
+
+  // The pinned leaf's bars; a redraw of the schedule alone needs only these.
+  function lightBars() {
+    if (host === null) return;
+    for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", pinned !== null && s.getAttribute("data-item") === pinned);
   }
 
   // --- delegated listeners ----------------------------------------------------
@@ -844,11 +853,7 @@
       compute();
       render();
       // Only the pane's schedule lines follow the new plan, so Unpin and the scroll stay.
-      const sched = pinned === null || pane === null ? null : pane.querySelector(".pane-sched");
-      if (sched !== null) {
-        sched.replaceChildren();
-        schedLines(sched, pinned);
-      }
+      refreshSched();
     }
   });
   document.addEventListener("click", (e) => {

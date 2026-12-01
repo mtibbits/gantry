@@ -706,7 +706,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
                   "path_end_t": PATH_T_END, "section_t": PATH_SECTION_T, "section_o": PATH_SECTION_O,
                   "mark_objective": PATH_MARK_OBJECTIVE,
                   "no_issue_id": NO_ISSUE_ID, "crit_path": CRIT_ON_PATH, "crit_other": CRIT_OFF_PATH,
-                  "pane_rest": PANE_REST, "pinned": PINNED, "unpin": UNPIN, "unpinned": UNPINNED},
+                  "pinned": PINNED, "unpin": UNPIN, "unpinned": UNPINNED},
         "trace": traced,
         # [[row id, href], ...]: the requirements rows that link to another built site's page (#21).
         "req_links": [[r["id"], href] for r in (trace or {}).get("requirements", ())

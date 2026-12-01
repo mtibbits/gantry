@@ -4,7 +4,6 @@ The static tests read the rendered page and the template's CSS; the harness
 tests drive the page's script under jsdom.
 """
 
-import json
 import re
 
 import pytest
@@ -15,14 +14,13 @@ from gantry.views import worksite
 from gantry.views.worksite import PANE_LABEL, PANE_REST, PINNED, UNPINNED
 from page_script.harness import PageScriptError, open_page
 from test_page_harness_time import T0
-from page_safety import assert_page_safe
+from page_safety import RULES, assert_page_safe
 from sample_roles import READABLE
 from test_samples import ROOT
 from test_trace_page import sample_page  # noqa: F401  (a fixture)
-from test_worksite_page import ancestors, find, inputs_page, model, page_for, planned, text_of, tree, write
+from test_worksite_page import ancestors, by_id, find, inputs_page, model, page_for, planned, text_of, tree, write
 
 TEMPLATE = ROOT / "gantry" / "templates" / "worksite.html"
-RULES = json.loads((ROOT / "tests" / "page_script" / "page_rules.json").read_bytes())
 BREAKPOINT = "@media (max-width: 899.98px)"
 
 
@@ -99,7 +97,7 @@ def test_work_page_has_pane_and_status():
     assert attrs["aria-label"] == PANE_LABEL
     assert attrs["tabindex"] == "-1"
     assert text_of(t, aside) == PANE_REST
-    (status,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "pin-status"]
+    status = by_id(t, "pin-status")
     el = t.elements[status]
     assert el["tag"] == "p"
     assert el["attrs"]["class"] == "sr-only"
@@ -313,13 +311,9 @@ def test_only_live_regions_on_untraced_page(node, tmp_path):
         assert page.query("#detail")[0].text == detail.text
 
 
-def _num(x):
-    return worksite._num1(x)
-
-
 def sched_line(at):
     a, b, lane = at
-    return f"Scheduled: lane {lane + 1}, days {_num(a / HOURS_PER_DAY)}\u2013{_num(b / HOURS_PER_DAY)}"
+    return f"Scheduled: lane {lane + 1}, days {worksite._num1(a / HOURS_PER_DAY)}\u2013{worksite._num1(b / HOURS_PER_DAY)}"
 
 
 def test_lane_change_rebuilds_schedule_line(node, tmp_path):
@@ -331,7 +325,7 @@ def test_lane_change_rebuilds_schedule_line(node, tmp_path):
     with opened(tmp_path) as page:
         page.click(bar(key))
         assert sched_line(four[key]) in pane_text(page)
-        page.remember("unpin", '[data-control="unpin"]')
+        page.remember("unpin", UNPIN)
         page.drive("lanes", "1")
         assert pinned_key(page) == key
         assert sched_line(one[key]) in pane_text(page)
