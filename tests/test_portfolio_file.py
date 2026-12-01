@@ -26,8 +26,7 @@ from gantry.portfolio_file import (
     read_portfolio_file,
     report_entries,
 )
-from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT
-from gantry.cli import main
+from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT, main
 from gantry.requirements import FENCE_RE, ReqId, fence_spans
 from gantry.roots import directory_roots
 from gantry.sites import config_roots
