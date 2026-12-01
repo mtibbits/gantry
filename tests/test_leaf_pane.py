@@ -15,9 +15,11 @@ from gantry.views import worksite
 from gantry.views.worksite import PANE_LABEL, PANE_REST, PINNED, UNPINNED
 from page_script.harness import PageScriptError, open_page
 from test_page_harness_time import T0
+from page_safety import assert_page_safe
+from sample_roles import READABLE
 from test_samples import ROOT
 from test_trace_page import sample_page  # noqa: F401  (a fixture)
-from test_worksite_page import ancestors, find, model, page_for, planned, text_of, tree, write
+from test_worksite_page import ancestors, find, inputs_page, model, page_for, planned, text_of, tree, write
 
 TEMPLATE = ROOT / "gantry" / "templates" / "worksite.html"
 RULES = json.loads((ROOT / "tests" / "page_script" / "page_rules.json").read_bytes())
@@ -603,3 +605,30 @@ def test_without_clock_items_need_no_timer(node, tmp_path):
         assert pinned_key(page) == A
         with pytest.raises(PageScriptError, match="runs no timer: setTimeout"):
             page.pointer("pointerover", bar(B))
+
+
+# --- page safety on every sample, and QA-4 ----------------------------------------------
+
+
+def test_every_sample_page_pane_safe_under_harness(node, tmp_path, real_sample_document):
+    checked = 0
+    for site in sorted(READABLE):
+        _, page_text = inputs_page(site)
+        assert len(find(tree(page_text), "aside")) == 1, site
+        assert_page_safe(page_text, [])
+        with open_page(write(tmp_path, page_text, name=f"{site}.html")) as page:
+            assert page.planted_nodes([]).violations == [], site
+            page.click("rect.seg")
+            assert page.query(UNPIN), site
+            assert page.planted_nodes([]).violations == [], site
+        checked += 1
+    assert checked >= 1
+
+
+def test_pane_page_byte_identical():
+    work, again = page_for(), page_for()
+    assert work == again
+    assert "<aside" in work and 'id="pin-status"' in work
+    empty, again = page_for("empty"), page_for("empty")
+    assert empty == again
+    assert "<aside" not in empty and 'id="pin-status"' not in empty
