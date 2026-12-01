@@ -687,6 +687,11 @@
     return key !== null && svg !== null && leaves.get(key).es !== null;
   }
 
+  // Whether node lies in item: a chip inside a box is outside it, a bar's priority dot inside its bar.
+  function inside(node, item) {
+    return node instanceof Element && itemOf(node) === item;
+  }
+
   function cancelRest() {
     if (rest !== null) {
       clearTimeout(rest.timer);
@@ -812,6 +817,25 @@
     if (scriptFocus || e.target === prev) return;
     const item = itemOf(e.target);
     if (item !== null) pin(item);
+  });
+  // A mouse or pen resting REST_MS on an item pins it; a touch never rests.
+  const resting = (e) => e.pointerType === "mouse" || e.pointerType === "pen";
+  document.addEventListener("pointerover", (e) => {
+    if (!resting(e)) return;
+    const item = itemOf(e.target);
+    // Moving within one item keeps its rest.
+    if (item === null || inside(e.relatedTarget, item)) return;
+    cancelRest();
+    // Set before rest is assigned: without a clock the call throws, and nothing is left pending.
+    const timer = setTimeout(() => {
+      rest = null;
+      pin(item);
+    }, REST_MS);
+    rest = { item, timer };
+  });
+  document.addEventListener("pointerout", (e) => {
+    if (!resting(e)) return;
+    if (rest !== null && itemOf(e.target) === rest.item && !inside(e.relatedTarget, rest.item)) cancelRest();
   });
   document.addEventListener("change", (e) => {
     if (e.target === select) {

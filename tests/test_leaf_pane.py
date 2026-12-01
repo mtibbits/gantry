@@ -13,9 +13,10 @@ import helpers_portfolio as hp
 from gantry.model import HOURS_PER_DAY
 from gantry.views import worksite
 from gantry.views.worksite import PANE_LABEL, PANE_REST, PINNED, UNPINNED
-from page_script.harness import open_page
+from page_script.harness import PageScriptError, open_page
 from test_page_harness_time import T0
 from test_samples import ROOT
+from test_trace_page import sample_page  # noqa: F401  (a fixture)
 from test_worksite_page import ancestors, find, model, page_for, planned, text_of, tree, write
 
 TEMPLATE = ROOT / "gantry" / "templates" / "worksite.html"
@@ -464,3 +465,141 @@ def test_same_key_pin_updates_return_target(node, tmp_path):
         page.focus(UNPIN)
         page.key("Escape")
         assert active_item(page)[:2] == ("rect", P)
+
+
+# --- the rest timer (#80): every negative leg has a positive control on the same page --------
+
+
+def dot(key):
+    return f'circle.pmark[data-item="{key}"]'
+
+
+def test_touch_never_rests(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", bar(A), "touch")
+        page.advance(1.0)
+        assert pinned_key(page) is None
+        page.pointer("pointerover", bar(B), "mouse")
+        page.advance(1.0)
+        assert pinned_key(page) == B
+        page.click(bar(A))
+        assert pinned_key(page) == A
+
+
+@pytest.mark.parametrize("kind", ["mouse", "pen"])
+def test_rest_pins_at_300_ms(node, tmp_path, kind):
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", bar(A), kind)
+        page.advance(0.299)
+        assert pinned_key(page) is None
+        page.advance(0.001)
+        assert pinned_key(page) == A
+        before = (pane_text(page), hot(page))
+        page.pointer("pointerout", bar(A), kind)
+        assert (pane_text(page), hot(page)) == before
+
+
+def test_crossing_keeps_pin(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.click(box(A))
+        for key in (B, S):
+            page.pointer("pointerover", bar(key))
+            page.advance(0.1)
+            page.pointer("pointerout", bar(key))
+        page.advance(1.0)
+        assert pinned_key(page) == A
+        assert A in lit(page) and set(hot(page)) == {A}
+        page.pointer("pointerover", bar(B))
+        page.advance(0.3)
+        assert pinned_key(page) == B
+
+
+def test_moving_onto_priority_dot_keeps_rest(node, tmp_path):
+    with opened(tmp_path) as page:
+        assert page.query(dot(P))
+        page.pointer("pointerover", bar(P))
+        page.advance(0.2)
+        page.pointer("pointerout", bar(P), related=dot(P))
+        page.pointer("pointerover", dot(P), related=bar(P))
+        page.advance(0.1)
+        assert pinned_key(page) == P
+
+
+def test_moving_within_one_box_keeps_rest(node, tmp_path):
+    nid, frame = box(P) + " text.nid", box(P) + " rect.box"
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", nid)
+        page.advance(0.2)
+        page.pointer("pointerout", nid, related=frame)
+        page.pointer("pointerover", frame, related=nid)
+        page.advance(0.1)
+        assert pinned_key(page) == P
+
+
+def test_refocus_after_rest_keeps_rest_pin(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.focus(bar(A))
+        assert pinned_key(page) == A
+        page.pointer("pointerover", box(B))
+        page.advance(0.3)
+        assert pinned_key(page) == B
+        page.focus_event("focusout", bar(A))
+        page.focus_event("focusin", bar(A))
+        assert pinned_key(page) == B
+        page.focus("#g-lanes")
+        page.focus(bar(A))
+        assert pinned_key(page) == A
+
+
+def test_escape_cancels_pending_rest(node, tmp_path):
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", bar(A))
+        page.advance(0.1)
+        page.key("Escape")
+        page.advance(1.0)
+        assert pinned_key(page) is None
+        page.pointer("pointerover", bar(A))
+        page.advance(0.3)
+        assert pinned_key(page) == A
+
+
+@pytest.mark.parametrize("how", ["click", "focus"])
+def test_other_pins_cancel_pending_rest(node, tmp_path, how):
+    with opened(tmp_path) as page:
+        page.pointer("pointerover", bar(A))
+        page.advance(0.1)
+        if how == "click":
+            page.click(box(B))
+        else:
+            page.focus(bar(B))
+        assert pinned_key(page) == B
+        page.advance(1.0)
+        assert pinned_key(page) == B
+        page.pointer("pointerover", bar(S))
+        page.advance(1.0)
+        assert pinned_key(page) == S
+
+
+def test_chip_is_not_its_leaf(node, sample_page):
+    path, _, _ = sample_page
+    leaf, req = "Issue-8", "lighthouse:SR-1"
+    chip, frame = f'{box(leaf)} g.chip[data-req="{req}"]', box(leaf) + " rect.box"
+    with open_page(path, clock=T0) as page:
+        page.chip(leaf, req, "focus")
+        assert pinned_key(page) is None
+        page.pointer("pointerover", frame)
+        page.pointer("pointerout", frame, related=chip)
+        page.pointer("pointerover", chip, related=frame)
+        page.advance(1.0)
+        assert pinned_key(page) is None
+        page.pointer("pointerover", frame, related=chip)
+        page.advance(1.0)
+        assert pinned_key(page) == leaf
+
+
+def test_without_clock_items_need_no_timer(node, tmp_path):
+    with opened(tmp_path, clock=None) as page:
+        page.drive("schedule-detail", A)
+        assert pinned_key(page) == A
+        with pytest.raises(PageScriptError, match="runs no timer: setTimeout"):
+            page.pointer("pointerover", bar(B))
