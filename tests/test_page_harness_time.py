@@ -679,6 +679,7 @@ def _listen(target, event):
 
 
 # op -> (markup, listener taking a body, the step)
+TARGET = '<button id="t" type="button">t</button>'
 TRIGGERS = {
     "drive": (buttons("go"), lambda body: on_click("go", body), lambda page: page.drive("go", "now")),
     "leave": (ITEMS, _listen('document.querySelector("[data-control-items]")', "focusout"),
@@ -687,6 +688,13 @@ TRIGGERS = {
     "key": ("", _listen("document", "keydown"), lambda page: page.key("Enter")),
     "set_visible": ("", _listen("document", "visibilitychange"), lambda page: page.set_visible(False)),
     "advance": ("", lambda body: "setTimeout(function () { " + body + " }, 1000);", lambda page: page.advance(1)),
+    # The event operations (#80).
+    "click": (TARGET, _listen('document.getElementById("t")', "click"), lambda page: page.click("#t")),
+    "pointer": (TARGET, _listen("document", "pointerover"), lambda page: page.pointer("pointerover", "#t")),
+    "focus": (TARGET, _listen("document", "focusin"), lambda page: page.focus("#t")),
+    "blur": (TARGET, _listen("document", "focusout"), lambda page: (page.focus("#t"), page.blur("#t"))),
+    "focus_event": (TARGET, _listen("document", "focusin"), lambda page: page.focus_event("focusin", "#t")),
+    "key_at": (TARGET, _listen("document", "keydown"), lambda page: page.key_at("#t", "Escape")),
 }
 
 

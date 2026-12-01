@@ -555,6 +555,8 @@ def test_page_safety_doc_states_contract():
         "open_page", "drive", "query", "planted_nodes", "run_function", "require_node",
         "PageScriptError", "HarnessError", "select[data-control]", "button[data-control][data-value]",
         "data-control-items", "data-item", "focusin", "npm ci --prefix tests/page_script",
+        # The event operations (#80).
+        "click", "pointer", "focus", "blur", "focus_event", "active", "key_at",
     ]
     assert [n for n in names if f"`{n}`" not in doc] == []
     assert "\n## Limits" in doc

@@ -234,6 +234,28 @@ class _Driver:
                 pass
 
 
+POINTER_EVENTS = ("pointerover", "pointerout")
+POINTER_TYPES = ("mouse", "pen", "touch")
+FOCUS_EVENTS = ("focusin", "focusout")
+
+
+def _target(call, target):
+    """A target as the wire carries it: a selector's first match, or its index-th (0-based)."""
+    if isinstance(target, str):
+        return {"selector": target, "index": 0}
+    if (isinstance(target, tuple) and len(target) == 2 and isinstance(target[0], str)
+            and isinstance(target[1], int) and not isinstance(target[1], bool)):
+        if target[1] < 0:
+            raise ValueError(f"{call}: the index must not be negative")
+        return {"selector": target[0], "index": target[1]}
+    raise TypeError(f"{call}: a target is a selector string or a (selector, index) tuple")
+
+
+def _one_of(call, value, allowed):
+    if value not in allowed:
+        raise ValueError(f"{call}: {value!r} must be {', '.join(allowed[:-1])} or {allowed[-1]}")
+
+
 def _instant_ms(name, value):
     """A timezone-aware datetime as whole milliseconds since the epoch."""
     if not isinstance(value, datetime) or value.utcoffset() is None:
@@ -292,6 +314,47 @@ class Page(_Driver):
         """Press a key where the focus is: a bubbling keydown on the active element, else on the body."""
         _strings((name,), f"key({name!r}): the key name must be a string")
         self._request({"op": "key", "key": name})
+
+    def key_at(self, target, name):
+        """Press a key on the target: a bubbling keydown there; no focus moves."""
+        call = f"key_at({target!r}, {name!r})"
+        wire = _target(call, target)
+        _strings((name,), f"{call}: the key name must be a string")
+        self._request({"op": "key_at", "target": wire, "key": name})
+
+    def click(self, target):
+        """A bubbling, cancelable click on the target, and nothing else: no mousedown, no focus move."""
+        self._request({"op": "click", "target": _target(f"click({target!r})", target)})
+
+    def pointer(self, event, target, pointer_type="mouse", related=None):
+        """One pointerover or pointerout on the target, with its pointerType and relatedTarget."""
+        call = f"pointer({event!r}, {target!r}, {pointer_type!r}, related={related!r})"
+        wire = _target(call, target)
+        _one_of(call, event, POINTER_EVENTS)
+        _one_of(call, pointer_type, POINTER_TYPES)
+        rel = None if related is None else _target(call, related)
+        self._request({"op": "pointer", "event": event, "target": wire, "pointer_type": pointer_type, "related": rel})
+
+    def focus(self, target):
+        """Focus the target as a script would; PageScriptError if it cannot take focus."""
+        self._request({"op": "focus", "target": _target(f"focus({target!r})", target)})
+
+    def blur(self, target):
+        """Blur the target as a script would."""
+        self._request({"op": "blur", "target": _target(f"blur({target!r})", target)})
+
+    def focus_event(self, event, target, related=None):
+        """A bubbling focusin or focusout on the target; no focus moves."""
+        call = f"focus_event({event!r}, {target!r}, related={related!r})"
+        wire = _target(call, target)
+        _one_of(call, event, FOCUS_EVENTS)
+        rel = None if related is None else _target(call, related)
+        self._request({"op": "focus_event", "event": event, "target": wire, "related": rel})
+
+    def active(self):
+        """The focused element, or None when nothing (or the body) has focus."""
+        found = self._request({"op": "active"})
+        return None if found is None else Element(found["tag"], dict(found["attrs"]), found["classes"], found["text"])
 
     def remember(self, name, selector):
         """Keep, under `name`, the elements the selector matches now; return how many."""
