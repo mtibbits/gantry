@@ -884,6 +884,8 @@ def test_marks_doc_states_rails_and_sliver():
     assert "a pair of rails just above and below the bar" in text
     assert "under about 2 px" in text
     assert "before or after it" in text
+    # Measured (#139 render): a 1.5 px or 1.2 px bar before a chain bar keeps no colour.
+    assert "can be mostly or entirely covered by it" in text
     # Measured (#139 render): a 2.6 px bar between two marked bars keeps no colour.
     assert "under about 3 px wide between two marked bars" in text
     assert "lies 3 px over" not in text

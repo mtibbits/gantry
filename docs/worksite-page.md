@@ -1262,11 +1262,11 @@ it in each trace row's `path`; the page's script only draws it.
   solid, dashed or dotted outline, drawn under its fill, so a bar a pixel
   wide keeps its model colour. Like any marked bar's, that outline
   reaches about 1 px past the bar's ends, so a bar under about 2 px wide
-  beside a marked bar, before or after it, can be mostly covered by it,
-  and a bar under about 3 px wide between two marked bars can be covered
-  entirely. The path box still lists every leaf. Upstream leaves are not
-  dimmed. A pinned leaf's dependency trace wins while it is pinned, and
-  the marks return when it is unpinned.
+  beside a marked bar, before or after it, can be mostly or entirely
+  covered by it, and a bar under about 3 px wide between two marked bars
+  can be covered entirely. The path box still lists every leaf. Upstream
+  leaves are not dimmed. A pinned leaf's dependency trace wins while it
+  is pinned, and the marks return when it is unpinned.
 - **The box** (element id `req-path`, after the layer lists, so selecting
   never moves a row). Hidden with no selection and for a constraint. In
   order: the schedule label (`agent capacity only; ...`) when the path has
