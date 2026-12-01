@@ -208,7 +208,7 @@ _KIND_TEXT = {
 
 
 def quoted(text: str) -> str:
-    """An operator-written string as a settings message names it (#129): always quoted,
+    """An operator-written string as a report or warning message names it (#129): always quoted,
     so '' and 'BR 1' stay visible, with control and non-ASCII characters escaped, so the
     message stays one line and a look-alike name shows. A key path segment keeps its own form."""
     return ascii(text)
