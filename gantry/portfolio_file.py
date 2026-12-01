@@ -861,7 +861,8 @@ def check_portfolio(portfolio, site_names, issues_by_site=None) -> list:
             add("milestone_no_leaf", ("milestone", "issue"),
                 f"site {quoted(m.project)} could not be read, so the milestone leaf cannot be found")
         elif m.issue not in issues:
-            add("milestone_no_leaf", ("milestone", "issue"), f"no leaf on {quoted(m.project)} has issue {quoted(m.issue)}")
+            add("milestone_no_leaf", ("milestone", "issue"),
+                f"no leaf on {quoted(m.project)} has issue {quoted(m.issue)}")
     return sorted(out, key=_sort_key)
 
 
