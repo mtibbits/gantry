@@ -270,6 +270,8 @@ STRUCTURAL = {
     "arrow-foreign", "fbox", "fb", "fid", "ftitle", "fedge", "xsite", "fbox-open", "fbox-none",
     # The "Served from other sites" panel: its list (xsite, shared with #68) and its items (#21).
     "xleaf",
+    # The leaf details pane (#80).
+    "sheet", "docked", "pane", "pinned", "sr-only", "pin", "pane-sched",
 }
 VOID = {"meta", "br", "img", "input", "link", "hr"}
 

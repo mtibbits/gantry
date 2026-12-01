@@ -131,6 +131,13 @@ UNSERVED_NOT_COUNTED = "not counted: {sites}"  # a full build's sites not read (
 TRACE_COUNT = "{label}: {n}"
 TRACE_NONE = "none"
 ENTRY_LINE, ENTRY_WHOLE = "{source} line {line}: {message}", "{source}: {message}"
+# The docked leaf details pane (#80): its name, its resting line, and the
+# pin line, button and status texts the page script writes.
+PANE_LABEL = "Leaf details"
+PANE_REST = "Hover over a leaf, tap it or tab to it to see its details here."
+PINNED = "Pinned:"
+UNPIN = "Unpin"
+UNPINNED = "Unpinned."
 # The page script's selection texts (#20), through the page's texts.
 SATISFIES = "Satisfies:"
 LIT = "{n} lit"
@@ -697,7 +704,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
                   "path_upstream": PATH_MARKS["upstream"], "mark_chain": PATH_MARK_CHAIN,
                   "path_end_t": PATH_T_END, "section_t": PATH_SECTION_T, "section_o": PATH_SECTION_O,
                   "mark_objective": PATH_MARK_OBJECTIVE,
-                  "no_issue_id": NO_ISSUE_ID, "crit_path": CRIT_ON_PATH, "crit_other": CRIT_OFF_PATH},
+                  "no_issue_id": NO_ISSUE_ID, "crit_path": CRIT_ON_PATH, "crit_other": CRIT_OFF_PATH,
+                  "pane_rest": PANE_REST, "pinned": PINNED, "unpin": UNPIN, "unpinned": UNPINNED},
         "trace": traced,
         # [[row id, href], ...]: the requirements rows that link to another built site's page (#21).
         "req_links": [[r["id"], href] for r in (trace or {}).get("requirements", ())
@@ -1254,6 +1262,13 @@ def _embedded(m):
             "leaves": [{k: v for k, v in leaf.items() if k != "phases_why"} for leaf in m["leaves"]]}
 
 
+def _pane():
+    """The docked leaf details pane and its status element, which the page script fills (#80)."""
+    return Markup(f'<aside class="pane detail" id="pane" aria-label="{esc(PANE_LABEL)}" tabindex="-1">'
+                  f'<div><span class="k">{esc(PANE_REST)}</span></div></aside>\n'
+                  '<p class="sr-only" id="pin-status" aria-live="polite"></p>')
+
+
 def render_model(m, *, stamp="") -> str:
     """The worksite page for a page_model result, as one HTML text; `stamp` is the build stamp, if any."""
     site = m["site"]
@@ -1288,6 +1303,8 @@ def render_model(m, *, stamp="") -> str:
         ESTIMATES=Markup(f'<p class="label">{esc(m["notes"]["estimates"])}</p>') if m["notes"]["estimates"] else "",
         NON_TIME=_note(m["notes"]["non_time"]),
         WORK_CLASS="work gone" if status else "work",
+        SHEET_CLASS="sheet" if status else "sheet docked",
+        PANE="" if status else _pane(),
         HORIZON=HORIZON_DAYS,
         LANES=LANES_DEFAULT,
         NO_TIERS=_note(m["notes"]["no_tiers"]),
