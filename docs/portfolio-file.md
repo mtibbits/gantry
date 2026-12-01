@@ -232,6 +232,16 @@ problem is one entry naming its kind, its section (`business requirements`,
 `settings`, or none for the whole file), the file line where it is known, and
 the key path where it applies. No entry holds a path.
 
+A settings message names a value you wrote (a project name, an `issue`, a
+`serves` item, the namespace) always quoted, with control and non-ASCII
+characters escaped, as Python's `ascii()` prints it: an empty value reads
+`''`, `BR 1` reads `'BR 1'`, a tab reads `'a\tb'` and `café` reads
+`'caf\xe9'`. Gantry's site-name warnings escape the same characters. A
+requirement ID is written in its full form (`life:BR-7`). The key path before
+the message keeps its own form ([Key paths](#key-paths)). A carried
+business-requirements entry keeps the requirements reader's message
+([the format](requirements-format.md)).
+
 | Kind | Section | Meaning |
 |---|---|---|
 | `portfolio_unreadable` | none | the configured path does not exist, is not a file, cannot be read or is not valid UTF-8; nothing else is read |

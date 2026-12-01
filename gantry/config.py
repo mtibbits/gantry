@@ -11,7 +11,7 @@ import os
 import re
 import tomllib
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal
 
@@ -207,6 +207,13 @@ _KIND_TEXT = {
 }
 
 
+def quoted(text: str) -> str:
+    """An operator-written string quoted for a message (#129): always quoted,
+    so '' and 'BR 1' stay visible, with control and non-ASCII characters escaped, so the
+    message stays one line and a look-alike name shows. A key path segment keeps its own form."""
+    return ascii(text)
+
+
 def describe(value) -> str:
     """A value as a report names it: its text for a small number, else its kind."""
     if isinstance(value, bool):
@@ -222,6 +229,8 @@ def describe(value) -> str:
         return "a date-time"
     if isinstance(value, date):
         return "a date"
+    if isinstance(value, time):
+        return "a time"
     if isinstance(value, dict):
         return "a table"
     if isinstance(value, list):

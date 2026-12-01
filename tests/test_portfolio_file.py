@@ -26,13 +26,13 @@ from gantry.portfolio_file import (
     read_portfolio_file,
     report_entries,
 )
-from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT
+from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT, main
 from gantry.requirements import FENCE_RE, ReqId, fence_spans
 from gantry.roots import directory_roots
 from gantry.sites import config_roots
 from sample_roles import BUSY, NOT_BUILT, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_samples import GANTRY_SAMPLE, ROOT, decode_bytes, git, git_work_tree, issue_leaves, md_tables, needs_git, wbs
-from helpers_config import roots_around
+from helpers_config import copy_samples, replace_bytes, roots_around
 
 FIXTURES = Path(__file__).parent / "fixtures" / "portfolio_file"
 NOT_UTF8 = FIXTURES / "not_utf8.md"
@@ -824,9 +824,9 @@ def test_bad_allocation(tmp_path):
     ]
     assert [e.message for e in p.report] == [
         "the shares sum to 99, not 100; this allocation is not used",
-        f"share {OWN_UNIT} must be a number, 0 or more, not -10; this allocation is not used",
-        f"share {UNESTIMATED} must be a number, 0 or more, not a string; this allocation is not used",
-        f"share {BUSY} must be a number, 0 or more, not a boolean; this allocation is not used",
+        f"share '{OWN_UNIT}' must be a number, 0 or more, not -10; this allocation is not used",
+        f"share '{UNESTIMATED}' must be a number, 0 or more, not a string; this allocation is not used",
+        f"share '{BUSY}' must be a number, 0 or more, not a boolean; this allocation is not used",
     ]
     assert p.allocations == []
     # A 400-digit share is not finite (#117): reported as that share, never
@@ -837,7 +837,7 @@ def test_bad_allocation(tmp_path):
     p = write(tmp_path, text)
     assert [(e.line, e.key_path, e.message) for e in p.report][0] == (
         20, "allocation[1].shares.orchard",
-        "share orchard must be a number, 0 or more, not a very large integer; this allocation is not used")
+        "share 'orchard' must be a number, 0 or more, not a very large integer; this allocation is not used")
     assert [(e.line, e.key_path, e.message) for e in p.report][-1] == (
         35, "allocation[4].shares", "no shares table; this allocation is not used")
     # A 21-digit share converts to a float, so it is a valid number: the sum
@@ -947,9 +947,9 @@ def test_report_entries_merge_in_line_order(tmp_path):
 @pytest.mark.parametrize(
     ("issues", "message"),
     [
-        ({BUSY: {"Issue-1", "Issue-2"}}, "no leaf on harbor has issue 'Issue-99'"),
-        ({BUSY: None}, "site harbor could not be read, so the milestone leaf cannot be found"),
-        ({}, "site harbor could not be read, so the milestone leaf cannot be found"),
+        ({BUSY: {"Issue-1", "Issue-2"}}, "no leaf on 'harbor' has issue 'Issue-99'"),
+        ({BUSY: None}, "site 'harbor' could not be read, so the milestone leaf cannot be found"),
+        ({}, "site 'harbor' could not be read, so the milestone leaf cannot be found"),
     ],
 )
 def test_milestone_no_leaf(issues, message):
@@ -959,6 +959,110 @@ def test_milestone_no_leaf(issues, message):
         ("milestone_no_leaf", SETTINGS, 21, "milestone.issue", message)]
     assert check_portfolio(p, SITES) == []
     assert check_portfolio(p, SITES, {BUSY: {"Issue-99"}}) == []
+
+
+# --- one rule for an echoed operator value (#129) ---------------------------------
+# Every expected token below is a hand-written literal, never computed with repr()
+# or ascii(), so a check and its subject never share a source.
+
+SHARE_TAIL = "; its share still counts toward the allocation's 100"
+
+
+def with_share_and_milestone(toml):
+    """milestone_no_leaf.md with an allocation whose one share is `toml` = -1, and
+    the milestone on project `toml`."""
+    return fixture_with("milestone_no_leaf.md", '[milestone]\nproject = "harbor"\n',
+                        f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {toml} = -1 }}\n\n"
+                        f"[milestone]\nproject = {toml}\n")
+
+
+@pytest.mark.parametrize(
+    ("name", "toml", "token"),
+    [("harbor", '"harbor"', "'harbor'"), ("a\tb", '"a\\tb"', "'a\\tb'"), ("café", '"café"', "'caf\\xe9'")],
+    ids=["harbor", "tab", "café"],
+)
+def test_project_name_reads_one_way(tmp_path, name, toml, token):
+    p = write(tmp_path, with_share_and_milestone(toml))
+    share = ("bad_allocation", f"share {token} must be a number, 0 or more, not -1; this allocation is not used")
+    assert [(e.kind, e.message) for e in report_entries(p, [])] == [
+        share,
+        ("unknown_project", f"{token} is not a site in the devagent config{SHARE_TAIL}"),
+        ("unknown_project", f"{token} is not a site in the devagent config"),
+    ]
+    assert [(e.kind, e.message) for e in report_entries(p, [name], {name: None})] == [
+        share,
+        ("milestone_no_leaf", f"site {token} could not be read, so the milestone leaf cannot be found"),
+    ]
+    assert [(e.kind, e.message) for e in report_entries(p, [name], {name: frozenset({"Issue-1"})})] == [
+        share,
+        ("milestone_no_leaf", f"no leaf on {token} has issue 'Issue-99'"),
+    ]
+
+
+def test_echoed_values_escape_control_characters(tmp_path):
+    # Kinds that cannot echo a control character, so are not checked here:
+    # misplaced_priority's namespace (br_namespace must match ID_TOKEN_RE, checked in
+    # requirements._check_args); milestone_no_leaf's issue (a non-id issue is
+    # bad_milestone and sets no milestone); an outline position (OUTLINE_RE holds
+    # digits and dots only).
+    name, name_toml, name_token = "a\tb\n\x1bc", '"a\\tb\\n\\u001bc"', "'a\\tb\\n\\x1bc'"
+    issue_toml, issue_token = '"Issue\\t\\n\\u001b1"', "'Issue\\t\\n\\x1b1'"
+    item_toml, item_token = '"BR\\t\\n\\u001b1"', "'BR\\t\\n\\x1b1'"
+    rlo_toml, rlo_token = '"a\\u202Eb"', "'a\\u202eb'"  # U+202E, right-to-left override
+    p1 = write(tmp_path, fixture_with("milestone_no_leaf.md", '[milestone]\nproject = "harbor"\n',
+                                      f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {name_toml} = -1 }}\n\n"
+                                      f"[site.{name_toml}]\nserves = [{item_toml}]\n\n"
+                                      f"[milestone]\nproject = {name_toml}\n"), "p1.md")
+    p2 = write(tmp_path, fixture_with("bad_milestone.md", 'issue = "3.2.1"', f"issue = {issue_toml}"), "p2.md")
+    p3 = write(tmp_path, fixture_with("milestone_no_leaf.md", "[milestone]\n",
+                                      f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {rlo_toml} = 100 }}\n\n"
+                                      "[milestone]\n"), "p3.md")
+    item = {"bad_value": item_token}  # the reader's entry, in every report_entries call on p1
+    runs = [
+        (report_entries(p1, []), item, name_token),
+        (report_entries(p1, [name], {name: None}), item, name_token),
+        (report_entries(p1, [name], {name: frozenset()}), item, name_token),
+        (report_entries(p2, ["lighthouse"]), {}, issue_token),  # its project is a site: bad_milestone only
+        (report_entries(p3, ["harbor"]), {}, rlo_token),  # the milestone's project is a site: the share only
+    ]
+    checked = set()
+    for got, by_kind, token in runs:
+        for e in got:
+            assert all(ch.isprintable() for ch in e.message), e.message
+            assert by_kind.get(e.kind, token) in e.message, (e.kind, e.message)
+            checked.add(e.kind)
+    assert checked == {"bad_allocation", "unknown_project", "milestone_no_leaf", "bad_milestone", "bad_value"}
+
+
+def test_empty_and_spaced_values_stay_delimited(tmp_path):
+    p = write(tmp_path, fixture_with("misplaced_priority.md", '"other:BR-1", "FR-2", "BR-1"', '"", "BR 1"'))
+    assert bad_values(p) == {
+        "site.harbor.serves[1]": (20, "must be a business requirement ID, not ''; it is not read"),
+        "site.harbor.serves[2]": (20, "must be a business requirement ID, not 'BR 1'; it is not read"),
+    }
+    p = write(tmp_path, fixture_with("bad_milestone.md", 'issue = "3.2.1"', 'issue = "Issue 1"'))
+    assert [(e.kind, e.message) for e in p.report] == [
+        ("bad_milestone", "'Issue 1' is not an issue id (it must match [A-Za-z0-9][A-Za-z0-9_.-]*)")]
+
+
+def test_issue_129_reproduction(tmp_path, capsys):
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", "shares = { harbor = 30, orchard = 30, quarry = 40 }",
+                  'shares = { harbor = 30, orchard = 30, quarry = 40, "a\\tb" = -1, alpha = 10:30:00 }')
+    replace_bytes(copy / "portfolio.md", 'project = "lighthouse"', 'project = "a\\tb"')
+    assert main(["portfolio", "--config", str(copy / "gantry.sample.toml")]) == 1
+    expected = [
+        "  line 29: bad_allocation: allocation[3].shares.\"a\\tb\": share 'a\\tb' must be a number, 0 or more, "
+        "not -1; this allocation is not used",
+        "  line 29: bad_allocation: allocation[3].shares.alpha: share 'alpha' must be a number, 0 or more, "
+        "not a time; this allocation is not used",
+        "  line 29: unknown_project: allocation[3].shares.\"a\\tb\": 'a\\tb' is not a site in the devagent config"
+        + SHARE_TAIL,
+        "  line 29: unknown_project: allocation[3].shares.alpha: 'alpha' is not a site in the devagent config"
+        + SHARE_TAIL,
+        "  line 52: unknown_project: milestone.project: 'a\\tb' is not a site in the devagent config",
+    ]
+    assert "\n".join(expected) in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("name", ["no_settings.md", "settings_invalid.md", "bad_version.md"])
@@ -1199,6 +1303,8 @@ def test_portfolio_doc_states_rules():
         "as-of date", "allocation[2].shares.beta", "capacity.attention_mapping", MILESTONE_NOTE_TEXT,
         "a finite number", "advisory", "DEFAULTS", "its capacity settings and allocations, for the week plan",
         "`block_min_hours` when that is larger",
+        "always quoted, with control and non-ASCII characters escaped",
+        "A carried business-requirements entry keeps the requirements reader's message",
     ]
     assert [w for w in wanted if w not in doc] == []
 

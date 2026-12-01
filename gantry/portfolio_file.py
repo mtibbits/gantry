@@ -27,11 +27,10 @@ from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from gantry import requirements
-from gantry.config import ID_TOKEN_RE, describe, error_reason, finite_number
+from gantry.config import ID_TOKEN_RE, describe, error_reason, finite_number, quoted
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
                                  read_utf8, split_lines)
 from gantry.roots import OutsideRoots, stat_confined
-from gantry.sites import shown
 
 PORTFOLIO_LABEL = "the portfolio file"
 SECTIONS = ("business requirements", "settings")  # section None: the whole file (portfolio_unreadable, or a comment)
@@ -674,7 +673,7 @@ class _Settings:
             self.refs.append((name, parts + (name,), "share"))
             if not (finite_number(share) and share >= 0):
                 self.add("bad_allocation", parts + (name,),
-                         f"share {_seg(name)} must be a number, 0 or more, not {describe(share)}; "
+                         f"share {quoted(name)} must be a number, 0 or more, not {describe(share)}; "
                          "this allocation is not used")
                 ok = False
         if not ok:
@@ -785,11 +784,11 @@ class _Settings:
         if isinstance(issue, str) and issue:
             if not ID_TOKEN_RE.fullmatch(issue):
                 self.add("bad_milestone", p + ("issue",),
-                         f"{issue!r} is not an issue id (it must match {ID_TOKEN_RE.pattern})")
+                         f"{quoted(issue)} is not an issue id (it must match {ID_TOKEN_RE.pattern})")
                 ok = False
             elif OUTLINE_RE.fullmatch(issue):
                 self.add("bad_milestone", p + ("issue",),
-                         f"{issue!r} is an outline position: name the leaf by its issue id; "
+                         f"{quoted(issue)} is an outline position: name the leaf by its issue id; "
                          "outline positions move at wbs update")
                 ok = False
         label = self.value(table, p + ("label",), "milestone.label")
@@ -813,13 +812,13 @@ class _Settings:
             at = parts + (n,)
             rid = parse_id(item, self.br_namespace) if isinstance(item, str) else None
             if rid is None:
-                got = repr(item) if isinstance(item, str) else describe(item)
+                got = quoted(item) if isinstance(item, str) else describe(item)
                 self.add("bad_value", at, f"must be {_SERVES_ITEM_RULE}, not {got}; it is not read")
             elif not self.has_brs:
                 continue  # one cause, one entry: no_br_section
             elif rid.namespace != self.br_namespace:
                 self.add("misplaced_priority", at,
-                         f"{rid} is not in the installation namespace {self.br_namespace!r}; it is not read")
+                         f"{rid} is not in the installation namespace {quoted(self.br_namespace)}; it is not read")
             elif rid.code != "BR":
                 self.add("misplaced_priority", at, f"{rid} is a {rid.code} ID; serves names business requirements (BR)")
             elif str(rid) not in self.brs.requirements:
@@ -854,15 +853,16 @@ def check_portfolio(portfolio, site_names, issues_by_site=None) -> list:
     for name, parts, what in portfolio.project_refs:
         if name not in names:
             tail = "; its share still counts toward the allocation's 100" if what == "share" else ""
-            add("unknown_project", parts, f"{name!r} is not a site in the devagent config{tail}")
+            add("unknown_project", parts, f"{quoted(name)} is not a site in the devagent config{tail}")
     m = portfolio.milestone
     if issues_by_site is not None and m is not None and m.project in names:
         issues = issues_by_site.get(m.project)
         if issues is None:
             add("milestone_no_leaf", ("milestone", "issue"),
-                f"site {shown(m.project)} could not be read, so the milestone leaf cannot be found")
+                f"site {quoted(m.project)} could not be read, so the milestone leaf cannot be found")
         elif m.issue not in issues:
-            add("milestone_no_leaf", ("milestone", "issue"), f"no leaf on {shown(m.project)} has issue {m.issue!r}")
+            add("milestone_no_leaf", ("milestone", "issue"),
+                f"no leaf on {quoted(m.project)} has issue {quoted(m.issue)}")
     return sorted(out, key=_sort_key)
 
 

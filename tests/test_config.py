@@ -7,7 +7,7 @@ by concatenation, so this source holds none of those forms.
 import dataclasses
 import os
 import tomllib
-from datetime import date
+from datetime import date, time
 from pathlib import Path, PurePath
 
 import pytest
@@ -243,6 +243,18 @@ def test_huge_unit_hours_is_refused(tmp_path):
     with pytest.raises(cfg.ConfigError) as e:
         cfg.load_config(p)
     assert str(e.value) == f"{p}: key 'default_unit_hours' must be a positive number, not a very large integer"
+
+
+def test_local_time_config_value_is_a_time(tmp_path):
+    # A TOML local time is named "a time", like "a date" and "a date-time" (#129).
+    p = write_config(tmp_path, as_of="10:30:00")
+    with pytest.raises(cfg.ConfigError) as e:
+        cfg.load_config(p)
+    assert str(e.value) == f"{p}: key 'as_of' must be a TOML date (YYYY-MM-DD), not a time"
+
+
+def test_describe_names_a_local_time():
+    assert cfg.describe(time(10, 30)) == "a time"
 
 
 def test_deeply_nested_toml_is_refused(tmp_path):

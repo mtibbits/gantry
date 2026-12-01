@@ -638,7 +638,7 @@ def test_portfolio_entries_on_result(tmp_path, monkeypatch):
     replace_bytes(copy / "portfolio.md", 'issue = "Issue-5"', 'issue = "Issue-99"')
     result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
     assert [(e.kind, e.message) for e in result.portfolio_entries] == [
-        ("milestone_no_leaf", "no leaf on lighthouse has issue 'Issue-99'")]
+        ("milestone_no_leaf", "no leaf on 'lighthouse' has issue 'Issue-99'")]
     bare = plan_install(tmp_path, config={"portfolio_file": None})
     result = build_all(load_config(bare / "gantry.toml"))
     assert result.portfolio is None and result.portfolio_entries == ()
@@ -653,7 +653,19 @@ def test_portfolio_entries_on_result(tmp_path, monkeypatch):
     monkeypatch.setattr(worksite, "render_model", failing)
     result = sample_build(tmp_path / "failed")
     assert [(e.kind, e.message) for e in result.portfolio_entries] == [
-        ("milestone_no_leaf", f"site {SMALL} could not be read, so the milestone leaf cannot be found")]
+        ("milestone_no_leaf", f"site '{SMALL}' could not be read, so the milestone leaf cannot be found")]
+
+
+def test_portfolio_entries_quote_a_hostile_milestone_project(tmp_path):
+    # The strategic page's path names an operator value by the one rule too (#129).
+    from helpers_config import copy_samples, replace_bytes
+
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", 'project = "lighthouse"', 'project = "a\\tb"')
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    messages = [e.message for e in result.portfolio_entries]
+    assert "'a\\tb' is not a site in the devagent config" in messages
+    assert all(ch.isprintable() for m in messages for ch in m)
 
 
 # --- the strategic page (#23) -------------------------------------------------------------
