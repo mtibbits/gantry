@@ -1305,6 +1305,7 @@ def test_portfolio_doc_states_rules():
         "a finite number", "advisory", "DEFAULTS", "its capacity settings and allocations, for the week plan",
         "`block_min_hours` when that is larger",
         "always quoted, with control and non-ASCII characters escaped",
+        "A carried business-requirements entry keeps the requirements reader's message",
     ]
     assert [w for w in wanted if w not in doc] == []
 
