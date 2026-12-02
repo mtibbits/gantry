@@ -74,6 +74,11 @@ class SettingKey:
 
 _INT_0 = "an integer, 0 or more"
 _INT_1 = "an integer above 0"
+# The least block_min_hours (#156): half an hour, compared as written, before the
+# week plan's int(hours * 60 + 0.5). 0.5 * 60 is exact, so a value that passes
+# always rounds to 30 minutes or more; shorter blocks multiply until the plan is
+# all start costs and takes the planner tens of seconds.
+BLOCK_FLOOR_HOURS = 0.5
 SETTINGS_KEYS = (
     SettingKey("portfolio_version", "the integer 1", REQUIRED, "#22"),
     SettingKey("allocation", "an array of tables ([[allocation]])", (), "#23, Epic #5"),
@@ -88,9 +93,10 @@ SETTINGS_KEYS = (
     SettingKey("capacity.reserved[].start", 'a time "HH:MM" from 00:00 to 23:59', REQUIRED, "Epic #5"),
     SettingKey("capacity.reserved[].hours", "a finite number above 0", REQUIRED, "Epic #5"),
     SettingKey("capacity.reserved[].label", "a string", None, "Epic #5"),
-    SettingKey("capacity.block_min_hours", "a finite number above 0", 1, "Epic #5"),
+    SettingKey("capacity.block_min_hours", f"a finite number, at least {BLOCK_FLOOR_HOURS:g}", 1, "Epic #5"),
     SettingKey("capacity.block_default_hours", "a finite number, at least block_min_hours", 2, "Epic #5"),
-    SettingKey("capacity.block_start_cost_hours", "a finite number, 0 or more", 0.25, "Epic #5"),
+    SettingKey("capacity.block_start_cost_hours", "a finite number, 0 or more, below block_default_hours", 0.25,
+               "Epic #5"),
     SettingKey("capacity.attention_mapping", "an array of exactly five numbers, each 0 or more, not decreasing",
                None, "#36"),
     SettingKey("milestone.project", "a non-empty string", None, "#24"),
@@ -150,7 +156,7 @@ _CHECKS = {
     "capacity.reserved[].start": lambda v: isinstance(v, str) and HHMM_RE.fullmatch(v) is not None,
     "capacity.reserved[].hours": _positive,
     "capacity.reserved[].label": _str,
-    "capacity.block_min_hours": _positive,
+    "capacity.block_min_hours": lambda v: finite_number(v) and v >= BLOCK_FLOOR_HOURS,
     "capacity.block_start_cost_hours": lambda v: finite_number(v) and v >= 0,
     "capacity.attention_mapping": _mapping_shape,
     "milestone.project": _nonempty_str,
@@ -701,6 +707,12 @@ class _Settings:
                      f"the default {_num(in_use)} is used")
             default = in_use
         cost = self.value(table, p + ("block_start_cost_hours",), "capacity.block_start_cost_hours")
+        # Below the block_default_hours in use, compared as written (#156). Its default
+        # is below every such value, so this never reports the key twice.
+        if not cost < default:
+            self.bad(p + ("block_start_cost_hours",), _KEYS["capacity.block_start_cost_hours"].rule, cost,
+                     _fallback(DEFAULTS["capacity.block_start_cost_hours"]))
+            cost = DEFAULTS["capacity.block_start_cost_hours"]
         mapping = self.value(table, p + ("attention_mapping",), "capacity.attention_mapping")
         capacity = Capacity(hours, lanes, reserved, minimum, default, cost,
                             tuple(mapping) if mapping is not None else None)
