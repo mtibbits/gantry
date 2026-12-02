@@ -17,7 +17,7 @@ from pathlib import PurePath
 from gantry.config import error_reason
 from gantry.est_rules import NUM
 from gantry.model import ReportEntry
-from gantry.roots import OutsideRoots, list_confined, read_bytes_confined, stat_confined
+from gantry.roots import OutsideRoots, list_confined, read_utf8_confined, stat_confined
 
 DATED_RE = re.compile(r"estimates-(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}).*\.md", re.DOTALL)
 ANY_RE = re.compile(r"estimates-.*\.md", re.DOTALL)
@@ -105,7 +105,7 @@ def find_estimates_file(roots, site, config) -> Found:
             return Found(None, None, None, (
                 _entry(site.name, "estimates_unreadable", MESSAGES["missing"].format(site=site.name)),))
         except (OSError, ValueError, OutsideRoots):
-            pass  # read_estimates_file reports why it cannot be opened
+            pass  # read_estimates_file reports why it cannot be read
         d, bad = _name_date(path.name)
         return Found(path, path.name, d, (), key, bad)
     if site.planning_dir is None:
@@ -161,18 +161,15 @@ def _hours(cell):
 def read_estimates_file(roots, path, site: str, name: str, *, key="estimates file") -> EstimatesFile:
     """The rows of the file at `path` under `roots`, called `name` in every
     message; `key` names it in a refusal."""
-    try:
-        # A configured file's key (site.<name>.estimates) names the site already.
-        data = read_bytes_confined(roots, path, key=key, site=None if key.startswith("site.") else site)
-    except (OSError, ValueError, OutsideRoots) as e:
-        reason = error_reason(e) or "unknown error"
-        return EstimatesFile({}, (_entry(site, "estimates_unreadable",
-                                         MESSAGES["cannot_read"].format(name=name, reason=reason)),), False)
-    try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as e:
-        return EstimatesFile({}, (_entry(site, "estimates_unreadable",
-                                         MESSAGES["not_utf8"].format(name=name, at=e.start)),), False)
+    # A configured file's key (site.<name>.estimates) names the site already.
+    text, unread = read_utf8_confined(roots, path, key=key, site=None if key.startswith("site.") else site)
+    if unread is not None:
+        if unread.kind == "not_utf8":
+            message = MESSAGES["not_utf8"].format(name=name, at=unread.detail)
+        else:
+            reason = "not a file" if unread.kind == "not_file" else unread.detail or "unknown error"
+            message = MESSAGES["cannot_read"].format(name=name, reason=reason)
+        return EstimatesFile({}, (_entry(site, "estimates_unreadable", message),), False)
     text = text.removeprefix("\ufeff")
     rows, report, missing = {}, [], set()
     columns = None  # {column: index} while inside a # table

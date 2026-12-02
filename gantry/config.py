@@ -15,7 +15,7 @@ from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal
 
-from gantry.roots import CONFIG_KEY, OutsideRoots, bootstrap_roots, read_bytes_confined
+from gantry.roots import CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: ten modules import it from gantry.config
 
 CONFIG_VERSION = 2
@@ -308,7 +308,7 @@ def _table_problem(table, registry, prefix) -> str | None:
 
 # --- the loader ------------------------------------------------------------------
 
-_BOM = b"\xef\xbb\xbf"
+_BOM = "\N{BYTE ORDER MARK}"
 
 
 def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
@@ -318,18 +318,18 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
     other messages ("" or "the devagent config "); `key` names it in a refusal.
     """
     file = str(path)
-    try:
-        data = read_bytes_confined(roots, path, key=key)
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        raise ConfigError(f"{file}: cannot read {name}: {error_reason(e)}") from None
-    if data.startswith(_BOM):
+    text, unread = read_utf8_confined(roots, path, key=key)
+    if unread is not None:
+        if unread.kind == "not_utf8":
+            raise ConfigError(f"{file}: {subject}is not valid UTF-8 at byte {unread.detail}")
+        reason = "not a file" if unread.kind == "not_file" else unread.detail
+        raise ConfigError(f"{file}: cannot read {name}: {reason}")
+    if text.startswith(_BOM):
         raise ConfigError(f"{file}: {subject}starts with a UTF-8 byte-order mark; save it without one")
     try:
-        return tomllib.loads(data.decode("utf-8"))
+        return tomllib.loads(text)
     except (ValueError, RecursionError) as e:
-        # ValueError: TOMLDecodeError, UnicodeDecodeError and the integer-digit
-        # limit. RecursionError: valid TOML nested deeply enough to exhaust the
+        # ValueError: TOMLDecodeError and the integer-digit limit. RecursionError: valid TOML nested deeply enough to exhaust the
         # recursion limit while parsing (a few hundred levels, not the limit's
         # number), which portfolio_file._load_settings also catches.
         raise ConfigError(f"{file}: {subject}is not valid TOML: {e}") from None

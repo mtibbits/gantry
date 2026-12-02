@@ -14,14 +14,13 @@ with gantry/model.py or a WBS.md reader. docs/requirements-format.md states the 
 """
 
 import re
-import stat
 from dataclasses import dataclass
 from itertools import chain
 from typing import NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
-from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, error_reason, quoted
-from gantry.roots import OutsideRoots, read_bytes_confined, stat_confined
+from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
+from gantry.roots import read_utf8_confined
 from gantry.sites import SiteWarning, shown
 
 # After Wiegers & Beatty: business requirement, business rule, use case,
@@ -824,19 +823,24 @@ def split_lines(text):
     return [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
 
 
+# The sentence for each roots.Unread kind, the same for every {label} reader.
+UNREAD_REASONS = {
+    "missing": "{label} does not exist",
+    "error": "cannot read {label}: {detail}",
+    "not_file": "{label} is not a file",
+    "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+}
+
+
 def read_utf8(roots, path, label, *, key, site=None):
     """(text, None), or (None, reason) when the file at `path` cannot be read
     under `roots` or is not UTF-8. `label` names the file in the reason ("the
-    requirements file"); `key` names it in a refusal."""
-    try:
-        data = read_bytes_confined(roots, path, key=key, site=site)
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return None, f"cannot read {label}: {error_reason(e)}"
-    try:
-        return data.decode("utf-8"), None
-    except UnicodeDecodeError as e:
-        return None, f"{label} is not valid UTF-8 at byte {e.start}"
+    requirements file"); `key` names it in a refusal. The read is
+    roots.read_utf8_confined's (#128); only the sentence is here."""
+    text, unread = read_utf8_confined(roots, path, key=key, site=site)
+    if unread is None:
+        return text, None
+    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
 
 
 def parse_requirements(text, namespace, *, source, first_line=1, layers, br_namespace) -> RequirementSet:
@@ -897,18 +901,6 @@ def read_requirements(roots, path, namespace, *, layers, br_namespace) -> Requir
     def unreadable(reason):
         return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)])
 
-    # stat first, so each cause reads alike on every operating system: the
-    # OS's text for a directory is "Permission denied" on Windows, and a path
-    # under a file is ENOTDIR on Linux but "not found" on Windows.
-    try:
-        st = stat_confined(roots, path, key=key)
-    except (FileNotFoundError, NotADirectoryError):
-        return unreadable("the requirements file does not exist")
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return unreadable(f"cannot read the requirements file: {error_reason(e)}")
-    if not stat.S_ISREG(st.st_mode):
-        return unreadable("the requirements file is not a file")
     text, reason = read_utf8(roots, path, "the requirements file", key=key)
     if text is None:
         return unreadable(reason)

@@ -21,16 +21,14 @@ import functools
 import json
 import math
 import re
-import stat
 import tomllib
 from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from gantry import requirements
-from gantry.config import ID_TOKEN_RE, describe, error_reason, finite_number, quoted
+from gantry.config import ID_TOKEN_RE, describe, finite_number, quoted
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
                                  read_utf8, split_lines)
-from gantry.roots import OutsideRoots, stat_confined
 
 PORTFOLIO_LABEL = "the portfolio file"
 SECTIONS = ("business requirements", "settings")  # section None: the whole file (portfolio_unreadable, or a comment)
@@ -428,16 +426,6 @@ def read_portfolio_file(roots, path, *, br_namespace) -> Portfolio:
     def unreadable(message):
         return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)])
 
-    # stat first, so a directory reads alike on every operating system.
-    try:
-        st = stat_confined(roots, path, key="portfolio_file")
-    except FileNotFoundError:
-        return unreadable("the portfolio file does not exist")
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return unreadable(f"cannot read the portfolio file: {error_reason(e)}")
-    if not stat.S_ISREG(st.st_mode):
-        return unreadable("the portfolio file is not a file")
     text, reason = read_utf8(roots, path, PORTFOLIO_LABEL, key="portfolio_file")
     if text is None:
         return unreadable(reason)
