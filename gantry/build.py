@@ -36,7 +36,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import strategic, thieves, wbs_history
+from gantry import milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -594,13 +594,12 @@ def _portfolio_entries(result) -> tuple[PortfolioEntry, ...]:
 
     Each built site maps to its leaves' issue: values, finished leaves
     included; every other site, one read but not rendered too, maps to None
-    ("could not be read").
+    ("could not be read"). The sets come from the one leaf scan the
+    milestone's state takes its leaf from (#24).
     """
     if result.portfolio is None:
         return ()
-    built = set(strategic.built_sites(result))
-    issues = {s.name: frozenset(leaf.issue for leaf in result.inputs[s.name].data.leaves if leaf.issue is not None)
-              if s.name in built else None for s in result.sites}
+    issues = milestone.issues_by_site(milestone.site_leaves(result))
     return tuple(report_entries(result.portfolio, [s.name for s in result.sites], issues))
 
 
