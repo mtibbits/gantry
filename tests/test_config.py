@@ -411,7 +411,6 @@ def test_devagent_config_errors_exit_1(tmp_path, capsys, case):
         assert "not valid TOML" not in err, err
 
 
-
 def _config_missing(folder):
     return _missing(folder), _missing(folder), "cannot read the config: "
 

@@ -15,6 +15,8 @@ from pathlib import Path, PurePath
 
 import pytest
 
+import gantry.config
+import gantry.roots
 import helpers_links
 import helpers_portfolio as hp
 from gantry.roots import (
@@ -346,7 +348,7 @@ def test_follow_links_false_refuses_a_link_before_dotdot(tmp_path):
 def test_read_utf8_confined_keeps_the_bom(tmp_path):
     (tmp_path / "f.md").write_bytes(b"\xef\xbb\xbfx\r\n")
     got = read_utf8_confined(directory_roots([tmp_path]), tmp_path / "f.md", key="x")
-    assert got == ("﻿x\r\n", None)
+    assert got == ("\ufeffx\r\n", None)
 
 
 def _unread_directory(tmp_path):
@@ -440,9 +442,6 @@ def test_read_utf8_confined_stat_failure_is_left_to_the_open(tmp_path, monkeypat
 
 
 def test_error_reason_has_one_home():
-    import gantry.config
-    import gantry.roots
-
     assert gantry.config.error_reason is gantry.roots.error_reason
 
 

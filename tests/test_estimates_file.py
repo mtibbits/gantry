@@ -183,7 +183,6 @@ def test_configured_directory_is_not_a_file(tmp_path):
     assert str(tmp_path) not in got.report[0].message
 
 
-
 def test_configured_under_file_keeps_the_os_reason(tmp_path):
     # Q1 (a) changes only the {label} readers: estimates keeps the open's text (#128).
     folder = site_dir(tmp_path, "f.md")

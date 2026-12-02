@@ -389,9 +389,9 @@ def read_utf8_confined(roots, path, *, key, site=None) -> tuple[str, None] | tup
     text for an opened directory differs per platform ("Is a directory" on
     Linux, "Permission denied" on Windows), and an opened FIFO can block. A
     stat that fails is left to the open, so a missing file names the open's
-    reason, as every caller did. A path under a file is missing on every
-    operating system (ENOTDIR on Linux, not found on Windows). Each caller
-    turns the Unread into its own sentence.
+    reason, as the config and estimates readers did. A path under a file is
+    missing on every operating system (ENOTDIR on Linux, not found on
+    Windows). Each caller turns the Unread into its own sentence.
     """
     try:
         st = stat_confined(roots, path, key=key, site=site)
