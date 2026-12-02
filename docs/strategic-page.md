@@ -72,13 +72,15 @@ used, as a foreign entry naming a duplicated issue is, and the line adds
 
 The leaf's state is its `WBS.md` glyph as devagent's aggregator read it
 into the portfolio JSON (#12), the same read every page of the build uses;
-no history is read, so the line shows the current state only. A full build
-scans each built site's leaves once: the portfolio report's
-`milestone_no_leaf` check and this line both take them from that scan, so on
-a built site `names no leaf` shows exactly when the report lists
-`milestone_no_leaf`. On a site that was not built, the report lists
+no history is read, so the line shows the current state only. The
+portfolio report's `milestone_no_leaf` check and this line take each built
+site's leaves from the same scan, so on a site built when both ran,
+`names no leaf` shows exactly when the report lists `milestone_no_leaf`. On
+a site that was not read or not rendered, the report lists
 `milestone_no_leaf` too (the site could not be read), and the line keeps
-the earlier state, `site not built`.
+the earlier state, `site not built`. A site whose page could not be written
+was still built when the report was made, so the report may list nothing
+or `no leaf on …` for it, while the line shows `site not built`.
 
 ### The binding resource
 

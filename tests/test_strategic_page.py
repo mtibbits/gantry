@@ -530,6 +530,11 @@ def test_strategic_doc_states_the_band():
     for text in ("week plan basis", "`[milestones]`", "week-plan.json", view.BINDING_NONE, view.BINDING_NO_DATA,
                  view.BINDING_NO_DATA_REASON, view.MILESTONE_DUPLICATES):
         assert text in band, text
+    # The report and the band agree only on a site built when both ran: a page that could not be written was
+    # built when the report was made (test_milestone's test_site_write_failure_shows_site_not_built).
+    prose = " ".join(band.split())
+    assert "scans each built site's leaves once" not in prose
+    assert "A site whose page could not be written was still built when the report was made" in prose
 
 
 def test_render_failed_site_counts_as_not_built(tmp_path, monkeypatch):
