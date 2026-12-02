@@ -6,6 +6,8 @@ import math
 import subprocess
 import sys
 
+import pytest
+
 from commit_check import path_form_hits
 import helpers_portfolio as hp
 from gantry.build import build_all, write_all
@@ -379,6 +381,10 @@ def test_no_page_script(tmp_path):
 def test_strategic_repeatable(tmp_path):
     first, _ = demo(tmp_path / "one")
     second, _ = demo(tmp_path / "two")
+    # The identity covers the band (#24): both builds hold it with both figures.
+    for text in (first, second):
+        t = tree(text)
+        assert band_figure(t, "milestone") is not None and band_figure(t, "binding") is not None
     assert first.encode("utf-8") == second.encode("utf-8")
     t = tree(first)
     (stamp,) = find(t, "p", ("stamp",))
@@ -783,3 +789,248 @@ def test_thieves_line_counts_unchecked_and_uncommitted(tmp_path, monkeypatch):
     line = thieves_line(path)
     assert "uncommitted WBS.md: 1" in line and "started with a pending glyph: 1" in line
     assert "parked/started no data: 3" in line and "neglect from history: 1; neglect no data: 3" in line
+
+
+# --- the band (#24) ----------------------------------------------------------------------------
+
+
+def band_figure(t, kind):
+    """The band's one figure of `kind` (milestone or binding)."""
+    (fig,) = figures(t, kind, by_id(t, "band"))
+    return fig
+
+
+def band_texts(text):
+    """(milestone figure text, binding figure text) on a written page."""
+    t = tree(text)
+    return text_of(t, band_figure(t, "milestone")), text_of(t, band_figure(t, "binding"))
+
+
+def band_links(t):
+    return [(text_of(t, i), t.elements[i]["attrs"]["href"]) for i in find(t, "a", within=by_id(t, "band"))]
+
+
+def plan_page(tmp_path, base, **changes):
+    """(strategic.html's text, the BuildResult) of a week-plan fixture installation."""
+    from test_planner import install
+
+    copy = install(tmp_path, base, **changes)
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None
+    return (copy / "out" / "strategic.html").read_bytes().decode("utf-8"), result
+
+
+def test_demo_band(tmp_path):
+    from helpers_config import lands
+
+    copy = samples(tmp_path)
+    text, _ = page(copy)
+    t = tree(text)
+    milestone_fig, binding_fig = band_figure(t, "milestone"), band_figure(t, "binding")
+    assert text_of(t, milestone_fig) == f"keeper's door repainted ({SMALL} Issue-5): not reached: pending"
+    assert t.elements[milestone_fig]["attrs"]["data-source"] == f"WBS.md of {SMALL} and the portfolio file"
+    (link,) = find(t, "a", within=milestone_fig)
+    assert text_of(t, link) == f"keeper's door repainted ({SMALL} Issue-5)"
+    assert lands(copy / "out", "strategic.html", t.elements[link]["attrs"]["href"])
+    assert text_of(t, by_id(t, "band-milestone")).startswith("Autonomy milestone: keeper's door repainted")
+    assert text_of(t, binding_fig) == "binding resource: operator attention hours (week plan basis)"
+    assert t.elements[binding_fig]["attrs"]["data-source"] == "week plan as of 2026-01-20"
+    assert ("Week view", "week.html") in band_links(t)
+    band = page_data(text)["band"]
+    assert band["milestone"]["state"] == "not_reached" and band["binding"]["pool"] == "operator attention hours"
+    assert band["milestone"]["text"] == text_of(t, milestone_fig) and band["binding"]["week_link"] is True
+
+
+def no_portfolio_copy(tmp_path):
+    copy = samples(tmp_path)
+    replace_bytes(copy / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
+    return copy
+
+
+def test_band_figures_carry_their_source(tmp_path):
+    for copy in (samples(tmp_path / "demo"), no_portfolio_copy(tmp_path / "bare")):
+        text, _ = page(copy)
+        t = tree(text)
+        for kind, p in (("milestone", "band-milestone"), ("binding", "band-binding")):
+            fig = band_figure(t, kind)
+            source = t.elements[fig]["attrs"]["data-source"]
+            assert source, kind
+            sources = find(t, "span", ("source",), by_id(t, p))
+            assert [text_of(t, i) for i in sources] == [source], kind
+
+
+def test_no_portfolio_file_band(tmp_path):
+    text, _ = page(no_portfolio_copy(tmp_path))
+    assert band_texts(text) == ("no portfolio file configured",
+                                "binding resource: no data: no portfolio_file is configured")
+    t = tree(text)
+    assert t.elements[band_figure(t, "milestone")]["attrs"]["data-source"] == "no portfolio file configured"
+
+
+@pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
+                                       ("binds_lanes", "agent lanes")])
+def test_band_names_the_plans_pool(tmp_path, base, pool):
+    text, result = plan_page(tmp_path, base)
+    assert result.plan.binding["pool"] == pool
+    _, binding = band_texts(text)
+    assert binding == f"binding resource: {pool} (week plan basis)"
+    assert binding.endswith("(week plan basis)")
+    assert page_data(text)["band"]["binding"]["pool"] == result.plan.binding["pool"]
+
+
+def test_band_none_ran_out(tmp_path):
+    from test_planner import portfolio_md
+
+    text, result = plan_page(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
+    assert result.plan.status == "planned" and result.plan.binding["pool"] is None
+    assert band_texts(text)[1] == "binding resource: none ran out in the planned week (week plan basis)"
+
+
+def test_week_link_follows_the_view_links(tmp_path, monkeypatch):
+    from gantry.views import week
+
+    text, _ = plan_page(tmp_path / "normal", "binds_lanes")
+    assert band_links(tree(text)) == [("Week view", "week.html")]
+
+    def fail(*args, **kwargs):
+        raise ValueError("x")
+
+    monkeypatch.setattr(week, "render_week", fail)
+    text, result = plan_page(tmp_path / "no_week", "binds_lanes")
+    assert result.week_error is not None
+    t = tree(text)
+    assert band_links(t) == []
+    assert text_of(t, band_figure(t, "binding")) == "binding resource: agent lanes (week plan basis)"
+    assert page_data(text)["band"]["binding"]["week_link"] is False
+
+
+def test_stale_plan_file_is_never_shown(tmp_path):
+    from helpers_config import run_main
+    from test_planner import install
+
+    copy = install(tmp_path, "binds_lanes")
+    code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
+    assert code == 0, stderr
+    plan_file = copy / "out" / "week-plan.json"
+    assert '"agent lanes"' in plan_file.read_bytes().decode("utf-8")
+    replace_bytes(copy / "gantry.toml", 'portfolio_file = "portfolio.md"\n', "")
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.plan.status == "no_plan"
+    # The earlier build's file is still there while this build's band is rendered.
+    assert '"agent lanes"' in plan_file.read_bytes().decode("utf-8")
+    text = (copy / "out" / "strategic.html").read_bytes().decode("utf-8")
+    t = tree(text)
+    assert text_of(t, band_figure(t, "binding")) == "binding resource: no data: no portfolio_file is configured"
+    assert "agent lanes" not in text_of(t, by_id(t, "band"))
+
+
+NAMED = {"label": "door", "site": "alpha", "issue": "Issue-1"}
+STATE_CASES = [
+    ("no_portfolio_file", {}, "no portfolio file configured", False),
+    ("not_known", {}, "milestone not known: the portfolio file's settings were not read", False),
+    ("not_configured", {}, "no milestone configured", False),
+    ("not_readable", {}, "milestone not readable: see the portfolio report", False),
+    ("unknown_project", NAMED, "door (alpha Issue-1): names a project not in this installation", False),
+    ("site_not_built", {**NAMED, "reason": "no WBS.md: x"}, "door (alpha Issue-1): site not built: no WBS.md: x",
+     False),
+    ("no_leaf", NAMED, "door (alpha Issue-1): names no leaf", False),
+    ("reached", {**NAMED, "leaf_state": "done", "leaves": 1}, "door (alpha Issue-1): reached", True),
+    ("not_reached", {**NAMED, "leaf_state": "blocked_external", "leaves": 1},
+     "door (alpha Issue-1): not reached: blocked externally", True),
+    ("not_reached", {**NAMED, "leaf_state": "pending", "leaves": 2},
+     "door (alpha Issue-1): not reached: pending; names 2 leaves; the first is shown", True),
+    ("skipped", {**NAMED, "leaf_state": "skipped", "leaves": 1}, "door (alpha Issue-1): skipped", True),
+]
+
+
+@pytest.fixture(scope="module")
+def demo_model(tmp_path_factory):
+    from gantry.strategic import strategic_model
+
+    copy = samples(tmp_path_factory.mktemp("band"))
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    return result, strategic_model(result)
+
+
+def render_band(result, model, milestone=None, binding=None):
+    """The strategic page of `model` with `milestone` and `binding` attached (the build's own when None)."""
+    from dataclasses import replace
+
+    from gantry import milestone as milestone_module
+    from gantry.binding import binding_from_plan
+    from gantry.views import week
+    from gantry.views.strategic import render_strategic
+
+    if milestone is None:
+        milestone = milestone_module.milestone_status(result.portfolio, result.portfolio_entries, result)
+    if binding is None:
+        binding = binding_from_plan(result.plan)
+    return render_strategic(result, replace(model, milestone=milestone, binding=binding), week_link=week.LINK)
+
+
+def test_milestone_state_cases_cover_the_states():
+    from gantry.milestone import STATES
+
+    assert sorted({state for state, *_ in STATE_CASES}) == sorted(STATES)
+
+
+@pytest.mark.parametrize("state,fields,expected,linked", STATE_CASES,
+                         ids=[f"{case[0]}-{i}" for i, case in enumerate(STATE_CASES)])
+def test_milestone_state_texts(demo_model, state, fields, expected, linked):
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    href = leaf_href("alpha", "Issue-1", from_top=True) if linked else None
+    text = render_band(*demo_model, milestone=MilestoneStatus(state, href=href, **fields))
+    t = tree(text)
+    fig = band_figure(t, "milestone")
+    assert text_of(t, fig) == expected
+    links = find(t, "a", within=fig)
+    assert [t.elements[i]["attrs"]["href"] for i in links] == ([href] if linked else [])
+    if linked:
+        assert text_of(t, links[0]) == "door (alpha Issue-1)"
+    assert page_data(text)["band"]["milestone"]["text"] == expected
+
+
+def test_band_names_no_leaf_on_the_page(tmp_path):
+    copy = samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", 'issue = "Issue-5"', 'issue = "Issue-99"')
+    text, result = page(copy)
+    assert [e.kind for e in result.portfolio_entries] == ["milestone_no_leaf"]
+    milestone, _ = band_texts(text)
+    assert milestone.endswith(": names no leaf")
+    assert milestone == f"keeper's door repainted ({SMALL} Issue-99): names no leaf"
+
+
+def test_strategic_hostile_band(tmp_path, demo_model):
+    import json
+    from dataclasses import replace
+
+    from gantry.binding import binding_from_plan
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    # (a) a hostile not-built project and label, through the reader and the build.
+    copy = samples(tmp_path)
+    append_bytes(copy / "devagent" / "config.toml", f'\n[project.{toml_key(HOSTILE[3])}]\ndevdoc_dir = "../ghost"\n')
+    hp.rewrite_document(copy, lambda doc: hp.append_not_read(doc, HOSTILE[3], "no_devdoc_dir", hp.ABSENT_REASON))
+    replace_bytes(copy / "portfolio.md", f'project = "{SMALL}"', f"project = {json.dumps(HOSTILE[3])}")
+    replace_bytes(copy / "portfolio.md", "label = \"keeper's door repainted\"", f"label = {json.dumps(HOSTILE[10])}")
+    text, _ = page(copy)
+    data = assert_page_safe(text, [HOSTILE[3], HOSTILE[10]])
+    assert_no_external_resources(text)
+    assert data["band"]["milestone"]["state"] == "site_not_built"
+    # (b) a constructed milestone and pool: label, site, issue and pool are hostile.
+    result, model = demo_model
+    plan = result.plan
+    hostile = MilestoneStatus("not_reached", label=HOSTILE[0], site=HOSTILE[3], issue=HOSTILE[2],
+                              href=leaf_href(HOSTILE[3], HOSTILE[2], from_top=True), leaf_state="pending", leaves=1)
+    pool = binding_from_plan(replace(plan, binding={"pool": HOSTILE[4], "first_day": None, "text": HOSTILE[4]}))
+    text = render_band(result, model, milestone=hostile, binding=pool)
+    assert_page_safe(text, [HOSTILE[0], HOSTILE[3], HOSTILE[2], HOSTILE[4]])
+    assert_no_external_resources(text)
+    # (c) a hostile planner reason.
+    reason = binding_from_plan(replace(plan, status="no_plan", reason=HOSTILE[1]))
+    text = render_band(result, model, binding=reason)
+    assert_page_safe(text, [HOSTILE[1]])
+    assert_no_external_resources(text)

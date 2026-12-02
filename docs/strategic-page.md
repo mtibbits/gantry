@@ -21,6 +21,87 @@ configured, the page renders with one note, `no portfolio file configured`,
 every panel shows `no intended share set`, and there are no requirement
 groups.
 
+## The band
+
+A band above the groups answers two questions before any panel: whether
+the autonomy milestone is reached, and which resource binds in the planned
+week. The page computes neither answer: the milestone is one leaf's state,
+and the binding resource is the week planner's
+([week-plan.md](week-plan.md#the-binding-pool)).
+
+### The autonomy milestone
+
+The first line reads `Autonomy milestone`, a colon, and the milestone's
+state. The milestone is the leaf the portfolio file's `[milestone]` table
+names by project and issue id
+([portfolio-file.md](portfolio-file.md#settings-keys)). Its state is the
+first of these that applies:
+
+1. `no portfolio file configured`: `portfolio_file` is not set.
+2. `milestone not known: the portfolio file's settings were not read`: the
+   file or its settings block could not be read, or the block's version is
+   not one Gantry knows.
+3. `no milestone configured`: the settings were read and hold no
+   `[milestone]` table. A misspelt table, such as `[milestones]`, reads the
+   same, and the portfolio report names its unknown key.
+4. `milestone not readable: see the portfolio report`: a `[milestone]` table
+   is there but cannot be used, for example a missing `project` or an
+   outline position for its `issue`; the report says why.
+5. `names a project not in this installation`: its project is not a site in
+   the devagent config.
+6. `site not built: {reason}`: its site has no page in this build, with the
+   reason the index gives.
+7. `names no leaf`: no leaf on its site has the issue id.
+8. `reached`: the leaf is done (`x`).
+9. `not reached: {state}`: the leaf is open, `{state}` being `pending`,
+   `in progress`, `stuck`, `blocked externally` or `parked`.
+10. `skipped`: the leaf is skipped (`-`).
+
+From the fifth state on, the state follows `{label} ({site} {issue})` and a
+colon: the milestone's label (`autonomy milestone` unless the table gives
+one), its project and its issue id. On `reached`, `not reached` and
+`skipped`, that part links the leaf on its site page
+(`sites/<name>.html#leaf-<key>`, [worksite-page.md](worksite-page.md)).
+When several leaves carry the issue id, the first in `WBS.md` order is
+used, as a foreign entry naming a duplicated issue is, and the line adds
+`; names {n} leaves; the first is shown`.
+
+The leaf's state is its `WBS.md` glyph as devagent's aggregator read it
+into the portfolio JSON (#12), the same read every page of the build uses;
+no history is read, so the line shows the current state only. A full build
+scans each built site's leaves once: the portfolio report's
+`milestone_no_leaf` check and this line both take them from that scan, so on
+a built site `names no leaf` shows exactly when the report lists
+`milestone_no_leaf`. On a site that was not built, the report lists
+`milestone_no_leaf` too (the site could not be read), and the line keeps
+the earlier state, `site not built`.
+
+### The binding resource
+
+The second line names the pool that the week plan of the same build reports
+running out first in the planned week:
+`binding resource: {pool} (week plan basis)`. `{pool}` is the plan's own
+name for it, shown as text (`operator attention hours` or `agent lanes`
+today), so a pool the planner adds later needs no change here. The other
+forms:
+
+- `binding resource: none ran out in the planned week (week plan basis)`
+  when the plan says no pool ran out;
+- `binding resource: no data: {reason}` when the planner could not plan,
+  with its reason ([week-plan.md](week-plan.md#when-there-is-no-plan)), or
+  `binding resource: no data` when the plan gives none;
+- `binding resource: no data: {reason}` with the reason
+  `week plan version {version} not known` for a plan of a version this
+  Gantry does not know, of which nothing else is read;
+- `binding resource: no data: {reason}` with the reason
+  `this build made no week plan` when the build made none.
+
+The pool comes from the plan this build made, in memory: the line never
+reads `week-plan.json`, so a plan file an earlier build left in the output
+folder is never shown, and it never takes the pool from a schedule or from
+devagent directly. When the build wrote the week view, the line ends with a
+link to it, `Week view`.
+
 ## The groups
 
 A site is **built** when the build wrote its worksite page: its line on the
@@ -193,6 +274,8 @@ source follows each figure. The kinds:
 | `thief-priorities` | the row's conflicting priorities | `the panel's gap: backlog share against intended share, backlog basis` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
+| `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names a project not in this installation` on; `the portfolio file` for the not known, not configured and not readable states; `no portfolio file configured` |
+| `binding` | the band's binding line | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
 A figure element exists only where a value is shown, except that the
 headline, every index share and every group heading's `group-sum` are
@@ -223,7 +306,12 @@ and `counts` (WIP's `parked` and `started`, each None when not checked).
 Each panel's entry also has `uncommitted` (whether the site's working-tree
 `WBS.md` differs from its commit; None when not checked or not built). The
 top level has `fires_no_site` (`count`,
-None when not known, and `text`).
+None when not known, and `text`), and `band`: its `milestone` (`state`, one
+of the ten above by code, `text`, `source`, `label`, `site`, `issue`,
+`leaf_state`, `href`, `leaves` and `reason`) and its `binding` (`pool`,
+`none_ran_out`, `no_data`, `reason`, `as_of`, `text`, `source` and
+`week_link`, whether the line links the week view). Every full build sets
+it; it is None only on a page rendered without the band.
 A thief figure carries `data-source` and its visible source like every
 figure, its text being a value or its `no data: <reason>`.
 

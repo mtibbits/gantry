@@ -377,12 +377,13 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # The subject set cannot quietly empty: the index links 4 pages and the
     # week view (#38) and the strategic page, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
-    # twice, #23), the worksite pages link their boxes on another site (#68),
+    # twice, #23) and, in its band, the milestone leaf and the week view (#24),
+    # the worksite pages link their boxes on another site (#68),
     # and the trace links across sites (#21): lighthouse its panel's quarry
     # leaf, quarry its lighthouse:FR-2 row.
     assert counts.pop("index.html") == 6
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 5
+    assert counts.pop("strategic.html") == 7
     assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
                       f"sites/{SMALL}.html": 1}
 
@@ -788,6 +789,23 @@ def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
     assert model.binding.pool == "agent lanes"
     assert model.milestone.state == "not_configured"
     assert kwargs == {"week_link": ("Week view", "week.html")}
+
+
+@pytest.mark.parametrize("base", ["demo", "binds_attention", "binds_lanes"])
+def test_every_full_build_writes_the_band(tmp_path, base):
+    # The production path attaches both answers on every full build (Imp B4): no default hides one.
+    from helpers_config import copy_samples
+
+    if base == "demo":
+        copy = copy_samples(tmp_path)
+        config = load_config(copy / "gantry.sample.toml")
+        result, _, error = build.write_all(build_all(config, samples=copy))
+    else:
+        copy = plan_install(tmp_path, base)
+        result, _, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None
+    page = (copy / "out" / "strategic.html").read_bytes()
+    assert page.count(b'data-figure="milestone"') == page.count(b'data-figure="binding"') == 1
 
 
 def test_band_fault_is_a_render_fault(tmp_path, monkeypatch):
