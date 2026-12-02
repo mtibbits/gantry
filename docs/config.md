@@ -148,7 +148,8 @@ decoding failed: `is not valid UTF-8 at byte N`. A path that is not a regular
 file, a folder for example, is refused before it is opened, the same on every
 operating system: `cannot read the config: not a file`, or
 `cannot read the devagent config: not a file`. Any other failure to read names
-the operating system's reason.
+the operating system's reason, or the refusal of a path outside the configured
+roots.
 
 ## Unknown keys
 
