@@ -20,7 +20,7 @@ from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.views import week
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
-from gantry.views.worksite import DOT, STATE_MARKS, _count_line, _includes, _num1, _round
+from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
 TITLE = "Strategic page"
 PLANS_ONLY = "plans and estimates only"
@@ -97,9 +97,10 @@ INDEX_CLAUSE = "; "  # between the share-gap headline and the binding clause
 SOURCE_MILESTONE_LEAF = "WBS.md of {site} and the portfolio file"
 SOURCE_BINDING = week.SOURCE  # one constant: the week view's binding line and the band name one source
 SOURCE_BINDING_UNDATED = "the week plan of this build"
-# An open leaf's state as the band names it: the site page's word, blocked_external spelled out;
-# a state not here (pending) shows as its own text.
-LEAF_STATE_WORDS = {**STATE_MARKS, "blocked_external": "blocked externally"}
+# An open leaf's state in the issue's words, the band's own (the site page says "blocked");
+# a state not here shows as its own text.
+LEAF_STATE_WORDS = {"pending": "pending", "in_progress": "in progress", "stuck": "stuck",
+                    "blocked_external": "blocked externally", "parked": "parked"}
 # The milestone states that read no Milestone, with their text and source.
 MILESTONE_BARE = {"no_portfolio_file": (NO_PORTFOLIO, NO_PORTFOLIO),
                   "not_known": (MILESTONE_NOT_KNOWN, PORTFOLIO_LABEL),
