@@ -413,7 +413,8 @@
     }
     const H = y + 8;
     const axis = [];
-    const step = span > 120 ? 20 : span > 40 ? 10 : 5;
+    // At most about 40 ticks past 800 days: a leaf's hours come from an untrusted document (#13).
+    const step = span > 120 ? Math.max(20, Math.ceil(span / 800) * 20) : span > 40 ? 10 : 5;
     for (let d = 0; d <= span; d += step) {
       axis.push('<line class="g-grid" x1="' + num(px(d)) + '" y1="' + (TOP - 6) + '" x2="' + num(px(d)) + '" y2="' + H + '"/>');
       axis.push(text("g-axis", px(d), TOP - 12, d === 0 ? "day 0" : String(d), "middle"));

@@ -2321,3 +2321,15 @@ def test_state_bars_on_matrix(node, tmp_path):
         found = {e.attrs["data-item"]: e.classes for e in page.query("rect.seg")}
     for key, state in keys.items():
         assert state in found[key], key
+
+
+def test_axis_ticks_bounded_at_max_hours(node, tmp_path):
+    # Project pothole Issue-37 in the page script (#13): a leaf at the reader's largest bound must not make
+    # the schedule axis loop over its days, so the axis has a bounded number of ticks.
+    from gantry.portfolio_json import MAX_HOURS
+
+    huge = hp.est("time", lo=MAX_HOURS, hi=MAX_HOURS, raw="999999999.999999w")
+    data = hp.site(hp.node("Huge", issue="Issue-1", est_json=huge), hp.node("Small", issue="Issue-2", est="3h"))
+    with open_page(write(tmp_path, page_with(inputs_for(tmp_path / "huge", data)))) as page:
+        grid = page.query("line.g-grid")
+        assert 2 <= len(grid) <= 42
