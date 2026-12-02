@@ -213,7 +213,6 @@ KEPT = frozenset({
     "gantry/cli.py",
     "gantry/config.py",
     "gantry/deps.py",
-    "gantry/est_rules.py",
     "gantry/estimates_file.py",
     "gantry/fires_list.py",
     "gantry/inputs.py",
@@ -937,7 +936,7 @@ def test_one_missing_module_fails_the_kept_list(tmp_path):
 # The kept list at 39f4afa, spelled out a second time: KEPT may grow, never shrink.
 BASELINE = frozenset({
     "gantry/__init__.py", "gantry/__main__.py", "gantry/attention.py", "gantry/build.py",
-    "gantry/cli.py", "gantry/config.py", "gantry/deps.py", "gantry/est_rules.py",
+    "gantry/cli.py", "gantry/config.py", "gantry/deps.py",
     "gantry/estimates_file.py", "gantry/inputs.py", "gantry/links.py", "gantry/model.py",
     "gantry/network.py", "gantry/portfolio_file.py", "gantry/priority.py", "gantry/render.py",
     "gantry/requirements.py", "gantry/roots.py", "gantry/schedule.py", "gantry/sites.py",
@@ -947,7 +946,7 @@ BASELINE = frozenset({
 
 
 def test_kept_list_holds_the_39f4afa_modules():
-    assert len(BASELINE) == 26  # 27 at 39f4afa; #12 deleted the stopgap parser
+    assert len(BASELINE) == 25  # 27 at 39f4afa; #12 deleted the stopgap parser; #13 deleted est_rules
     assert KEPT >= BASELINE
     for file in KEPT:
         assert (ROOT / file).is_file(), file

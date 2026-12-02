@@ -566,7 +566,7 @@ def test_snapshot_records_what_each_consumer_reads():
         "priority": None, "epic": "1", "parent": None,
         "meta": {"issue": "Issue-9", "h": "4", "depends_on": ["harbor:Issue-7"]},
         "depends_on": [["harbor:Issue-7", "foreign", "harbor", "Issue-7"]],
-        "rank": 3, "est": ["absent", None, None, None, None], "h": 4, "satisfies": [], "objective": [],
+        "rank": 3, "est": ["absent", None, None, None, None, None], "h": 4, "satisfies": [], "objective": [],
         "models": None}
     assert list(node["meta"]) == ["issue", "h", "depends_on"]
     # A row: what only a leaf has is null.
@@ -583,8 +583,10 @@ def test_snapshot_records_what_each_consumer_reads():
     lighthouse = committed("lighthouse")["nodes"]
     assert sum(bool(n["satisfies"]) for n in lighthouse) == SATISFYING and any(n["objective"] for n in lighthouse)
     est = {n["line"]: n["est"] for n in committed("est", fixture=True)["nodes"]}
-    assert est[4] == ["time", 3.0, 3.0, 3.0, "h"] and est[6] == ["non_time", None, None, 2.5, "pr"]
-    assert est[7] == ["unparseable", None, None, None, None] and est[20] == ["placeholder", None, None, None, None]
+    # [kind, lo_h, hi_h, quantity, unit, src] from devagent's typed est (#13): 2-3d is a time range.
+    assert est[4] == ["time", 3, 3, None, None, None] and est[6] == ["non_time", None, None, 2.5, "pr", None]
+    assert est[7] == ["time", 16, 24, None, None, None] and est[20] == ["placeholder", None, None, None, None, None]
+    assert est[16] == ["unparseable", None, None, None, None, None]
     # A leaf's tiers (#14): [thinking, checking, source, each class's source]; a row of models.md has none.
     models = {n["line"]: n["models"] for n in committed("models_project", fixture=True)["nodes"]}
     assert models[1] is None and models[4] is None and models[8] is None

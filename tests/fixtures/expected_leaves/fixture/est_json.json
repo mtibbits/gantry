@@ -52,10 +52,11 @@
       "rank": 3,
       "est": [
         "time",
-        3.0,
-        3.0,
-        3.0,
-        "h"
+        3,
+        3,
+        null,
+        null,
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -84,10 +85,11 @@
       "rank": 3,
       "est": [
         "time",
-        6.0,
-        6.0,
-        1.0,
-        "d"
+        8,
+        8,
+        null,
+        null,
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -114,8 +116,9 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        2,
+        4,
         null,
         null,
         null
@@ -147,10 +150,11 @@
       "rank": 3,
       "est": [
         "time",
-        30.0,
-        30.0,
-        1.0,
-        "w"
+        40,
+        40,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -178,6 +182,7 @@
       "rank": 3,
       "est": [
         "placeholder",
+        null,
         null,
         null,
         null,
@@ -213,7 +218,8 @@
         null,
         null,
         null,
-        null
+        null,
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -241,6 +247,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -274,8 +281,9 @@
         "non_time",
         null,
         null,
-        5.0,
-        "pt"
+        5,
+        "pt",
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -303,6 +311,7 @@
       "rank": 3,
       "est": [
         "unparseable",
+        null,
         null,
         null,
         null,
@@ -334,11 +343,12 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
+        "time",
+        8,
+        16,
         null,
         null,
-        null,
-        null
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -390,6 +400,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,

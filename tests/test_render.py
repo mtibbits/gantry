@@ -18,6 +18,7 @@ from gantry.render import (
     slack_class,
     state_class,
 )
+from gantry.model import EST_ABSENT, EstValue
 from page_safety import HOSTILE
 
 
@@ -112,12 +113,14 @@ def test_decimals_rounds_once_half_up():
 
 
 def test_unestimated_text():
-    assert render.unestimated_text("3pr") == "unestimated (3 pr)"
-    assert render.unestimated_text("2.50pr") == "unestimated (2.5 pr)"
-    for raw in ("?w", None, "3 pr", "2h"):
-        assert render.unestimated_text(raw) == "unestimated", raw
-    assert render.non_time_text("3pr") == "3 pr"
-    assert render.non_time_text("2h") is None
+    # From the leaf's typed est (#13), never its text.
+    assert render.unestimated_text(EstValue("non_time", quantity=3, unit="pr")) == "unestimated (3 pr)"
+    assert render.unestimated_text(EstValue("non_time", quantity=2.5, unit="pr")) == "unestimated (2.5 pr)"
+    assert render.unestimated_text(EstValue("non_time", quantity=0, unit="pr")) == "unestimated (0 pr)"
+    for est in (EstValue("time", 2, 2), None, EST_ABSENT, EstValue("placeholder"), EstValue("unparseable", raw="3pr")):
+        assert render.unestimated_text(est) == "unestimated", est
+    assert render.non_time_text(EstValue("non_time", quantity=3, unit="pr")) == "3 pr"
+    assert render.non_time_text(EstValue("time", 2, 2)) is None and render.non_time_text(None) is None
 
 
 def test_week_class_tables():

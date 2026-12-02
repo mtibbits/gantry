@@ -53,6 +53,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -80,6 +81,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -111,6 +113,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -155,11 +158,12 @@
       ],
       "rank": 1,
       "est": [
-        "unparseable",
+        "time",
+        24,
+        40,
         null,
         null,
-        null,
-        null
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -195,10 +199,11 @@
       "rank": 1,
       "est": [
         "time",
-        1.0,
-        1.0,
-        1.0,
-        "h"
+        1,
+        1,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -241,6 +246,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -277,8 +283,9 @@
       "depends_on": [],
       "rank": 4,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        8,
+        16,
         null,
         null,
         null
@@ -308,6 +315,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -366,6 +374,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -393,6 +402,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -435,11 +445,12 @@
       ],
       "rank": 1,
       "est": [
-        "unparseable",
+        "time",
+        24,
+        40,
         null,
         null,
-        null,
-        null
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -468,11 +479,12 @@
       "depends_on": [],
       "rank": 2,
       "est": [
-        "unparseable",
+        "time",
+        10,
+        20,
         null,
         null,
-        null,
-        null
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -502,11 +514,12 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
+        "time",
+        1,
+        3,
         null,
         null,
-        null,
-        null
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -542,8 +555,9 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        8,
+        16,
         null,
         null,
         null
@@ -591,8 +605,9 @@
       ],
       "rank": 4,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        4,
+        8,
         null,
         null,
         null

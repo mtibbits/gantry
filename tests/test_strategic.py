@@ -9,6 +9,7 @@ import helpers_portfolio as hp
 from gantry.build import build_all
 from gantry.config import load_config
 from gantry.strategic import backlog_shares, strategic_model
+from gantry.views.strategic import non_time_texts
 from helpers_config import add_top_level, copy_samples, replace_bytes, write_site_tree
 from sample_roles import BUSY, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE
 
@@ -69,9 +70,13 @@ def test_unestimated_site_at_default_unit(tmp_path):
 def test_own_unit_at_default_unit(tmp_path):
     orchard = backlog_shares(build(samples(tmp_path)))[OWN_UNIT]
     assert orchard.non_time == {"pt": {"quantity": 13.0, "leaves": 2}}
-    assert orchard.non_time_split == {"pt": {"default": 2, "estimates_file": 0}}
+    assert not hasattr(orchard, "non_time_split")
+    assert non_time_texts(orchard) == [ORCHARD_PT]
 
 
+# orchard's site-only unit line, from the sample: 5pt and 8pt, each at the default unit (#13).
+ORCHARD_PT = ("also 13 pt in this site's own unit, left out of totals across sites; 2 leaves, 2 of them at the "
+              "default unit (counted as unestimated)")
 ESTIMATES_ROW = "| # | title | effort | hours |\n|---|---|---|---|\n| #6 | Lay the drip lines | M | 8-16 |\n"
 
 
@@ -86,7 +91,7 @@ def test_non_time_leaf_with_estimates_row(tmp_path):
     # The row's hours are not read (#13): the non-time leaf stays at the default unit.
     orchard = backlog_shares(build(with_estimates_row(tmp_path)))[OWN_UNIT]
     assert orchard.non_time == {"pt": {"quantity": 13.0, "leaves": 2}}
-    assert orchard.non_time_split == {"pt": {"default": 2, "estimates_file": 0}}
+    assert non_time_texts(orchard) == [ORCHARD_PT]
     assert orchard.unestimated_count == 5
 
 

@@ -225,7 +225,7 @@ def test_figure_sources_and_counts(tmp_path):
     t = tree(text)
     allocation, computed = "the portfolio file, allocation from 2026-01-05", "computed from open work"
     for kind, wanted in (("intended", allocation), ("backlog", computed), ("gap", computed),
-                         ("total", "each built site's WBS.md and estimates file")):
+                         ("total", "each built site's WBS.md")):
         assert {t.elements[i]["attrs"]["data-source"] for i in figures(t, kind)} == {wanted}, kind
     hours = {name: int(t.elements[figures(t, "hours", li)[0]]["attrs"]["data-unestimated"])
              for name, li in panels(t) if figures(t, "hours", li)}
@@ -305,8 +305,8 @@ def test_data_block_matches_model(tmp_path):
         assert same(entry["comparable"], p.comparable) and same(entry["gap"], p.gap), entry["site"]
         assert same(entry["backlog_share"], b.share if b else None), entry["site"]
         if b is not None:
-            assert (entry["unestimated_count"], entry["non_time"], entry["non_time_split"]) == (
-                b.unestimated_count, b.non_time, b.non_time_split)
+            assert (entry["unestimated_count"], entry["non_time"]) == (b.unestimated_count, b.non_time)
+            assert "non_time_split" not in entry
     # Literals, so a value the block and the model both lost would still fail.
     harbor = next(e for e in data["panels"] if e["site"] == BUSY)
     assert math.isclose(harbor["comparable"], 35 / 85 * 100)
@@ -367,7 +367,7 @@ def test_strategic_hostile(tmp_path):
     if ODD_ESTIMATES in planted_values:
         t = tree(text)
         (hours,) = figures(t, "hours", panel_of(t, OWN_UNIT))
-        assert t.elements[hours]["attrs"]["data-source"] == f"WBS.md and {ODD_ESTIMATES}"
+        assert t.elements[hours]["attrs"]["data-source"] == "WBS.md"  # hours come from WBS.md alone (#13)
 
 
 def test_no_page_script(tmp_path):
@@ -463,15 +463,15 @@ def test_rendered_texts(tmp_path):
             "unit (counted as unestimated)") in [text_of(t, p) for p in find(t, "p", within=li)]
 
 
-def test_hours_source_no_file_read(tmp_path):
+def test_hours_source_is_wbs(tmp_path):
+    # A leaf's hours come from its WBS.md est: (devagent's reading, #13), whatever estimates file is read.
     copy = samples(tmp_path)
     (copy / OWN_UNIT / "estimates-2026-01-15-x.md").write_bytes(b"| # | hours |\n| #6 | \xff |\n")
     text, _ = page(copy)
     t = tree(text)
-    (orchard,) = figures(t, "hours", panel_of(t, OWN_UNIT))
-    assert t.elements[orchard]["attrs"]["data-source"] == "WBS.md, no estimates file read"
-    harbor = figures(t, "hours", panel_of(t, BUSY))[0]
-    assert t.elements[harbor]["attrs"]["data-source"] == "WBS.md and estimates-2026-01-15-effort-and-model-tiers.md"
+    for site in (OWN_UNIT, BUSY):
+        (hours,) = figures(t, "hours", panel_of(t, site))
+        assert t.elements[hours]["attrs"]["data-source"] == "WBS.md", site
 
 
 # --- the doc (AC12) ----------------------------------------------------------------------

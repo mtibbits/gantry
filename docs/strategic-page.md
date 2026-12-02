@@ -75,11 +75,10 @@ A built site's panel links its page and shows:
   time, such as points:
   `also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {parts}`.
   `{count}` is `{n} leaves` or `1 leaf`. `{parts}` says how those leaves are
-  already in the hours: `at the default unit (counted as unestimated)` for
-  the ones with no estimates-file hours, `at estimates-file hours` for the
-  rest. A part that is 0 is left out; the first part kept reads
-  `N of them …`, the next `M …`, so
-  `2 leaves, 1 of them at the default unit (counted as unestimated), 1 at estimates-file hours`.
+  already in the hours: a leaf sized only in a site-only unit has no time
+  value, so every one is `at the default unit (counted as unestimated)`
+  (#13), and `{parts}` reads `N of them at the default unit (counted as unestimated)`:
+  `2 leaves, 2 of them at the default unit (counted as unestimated)`.
 - **Intended share**: `intended {pct} (allocation from {date})`, the share
   the allocation that applies on the as-of date gives the site, as the
   operator gave it, naming that allocation's date. A site with no share in
@@ -105,8 +104,8 @@ it appears in. It says where the open work is, not where time went, so it is
 labelled `backlog share, not effort` everywhere it appears.
 
 A site's hours are the worksite page's totals: the midpoint of each open
-leaf's estimate, over the leaves its schedule plans. A leaf with neither a
-time `est:` nor an estimates-file row counts at the default unit
+leaf's estimate, over the leaves its schedule plans. A leaf with no time
+value in devagent's reading of its `est:` counts at the default unit
 (`default_unit_hours`, 6 unless the config says otherwise) and is
 unestimated. A leaf sized only in a site-only unit counts the same way, and
 its unit's quantity is shown on its own line, left out of every total
@@ -179,11 +178,11 @@ source follows each figure. The kinds:
 
 | `data-figure` | Where | `data-source` |
 |---|---|---|
-| `hours` | a built site's open work | `WBS.md and {name}`, naming the estimates file read, or `WBS.md, no estimates file read` when none was found or it could not be read |
+| `hours` | a built site's open work | `WBS.md`: a leaf's hours come from its own `est:` (#13); the estimates file gives none |
 | `intended` | a panel's intended share | `the portfolio file, allocation from {date}` |
 | `backlog` | a built site's backlog share | `computed from open work` |
 | `gap` | a built site's gap | `computed from open work` |
-| `total` | the totals line | `each built site's WBS.md and estimates file` |
+| `total` | the totals line | `each built site's WBS.md` |
 | `group-sum` | each group heading | its parts' sources joined with `; `, or `no intended or backlog share in this group` |
 | `headline` | the index's headline | `computed from open work and the portfolio file, allocation from {date}`; with no applying allocation, `the portfolio file`, or `no portfolio file configured` |
 | `index-share` | each built site's line on the index | `computed from open work` |

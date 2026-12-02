@@ -17,7 +17,6 @@ import math
 from dataclasses import dataclass, replace
 from datetime import date
 
-from gantry.est_rules import classify_est
 from gantry.inputs import scheduled
 from gantry.links import page_href
 from gantry.portfolio_file import Allocation, PortfolioEntry, intended_shares
@@ -43,7 +42,6 @@ class SiteBacklog:
     share: float | None
     unestimated_count: int
     non_time: dict  # as Totals.non_time: {unit: {"quantity", "leaves"}}
-    non_time_split: dict  # {unit: {"default": n, "estimates_file": m}}, n + m == non_time[unit]["leaves"]
 
 
 @dataclass(frozen=True)
@@ -107,19 +105,6 @@ def replace_panels(model, panels, **changes) -> StrategicModel:
     return replace(model, panels=panels, headline=headline, **changes)
 
 
-def _split(data) -> dict:
-    """{unit: {"default": n, "estimates_file": m}} over the scheduled leaves
-    whose est: is a quantity in the site's own unit."""
-    split = {}
-    for leaf in scheduled(data):
-        if leaf.estimate is None or leaf.estimate.est_kind != "non_time":
-            continue
-        unit = classify_est(leaf.meta.get("est")).unit
-        counts = split.setdefault(unit, {"default": 0, "estimates_file": 0})
-        counts["default" if leaf.estimate.source == "default" else "estimates_file"] += 1
-    return split
-
-
 def backlog_shares(result) -> dict[str, SiteBacklog]:
     """{built site: SiteBacklog}, in config order, from the same totals the
     site's summary took its hours from."""
@@ -130,7 +115,7 @@ def backlog_shares(result) -> dict[str, SiteBacklog]:
         inputs = result.inputs[name]
         totals = inputs.totals
         out[name] = SiteBacklog(totals.hours, totals.hours / total * 100 if total else None,
-                                totals.unestimated_count, totals.non_time, _split(inputs.data))
+                                totals.unestimated_count, totals.non_time)
     return out
 
 

@@ -4,7 +4,8 @@
 
 A snapshot records what the portfolio reader returns for one site and what
 each consumer reads from it: every node's fields, its metadata through
-gantry.model's accessors, its classified depends_on, rank, est: class, h:
+gantry.model's accessors, its classified depends_on, rank, typed est
+(devagent's class, bounds, quantity, unit and src, #13; null on a row), h:
 score and satisfies:/objective: IDs, then the site's links, held-out keys,
 report and the devagent report entries shown for it.
 
@@ -39,7 +40,7 @@ import sample_portfolio  # noqa: E402
 from gantry import trace  # noqa: E402
 from gantry.attention import read_h  # noqa: E402
 from gantry.deps import refs  # noqa: E402
-from gantry.est_rules import classify_est  # noqa: E402
+from gantry.model import EST_ABSENT  # noqa: E402
 from gantry.model import Row  # noqa: E402
 from gantry.portfolio_json import PortfolioLoadError, map_document, read_portfolio  # noqa: E402
 from gantry.priority import rank  # noqa: E402
@@ -77,10 +78,11 @@ def _node(node, site, namespaces):
     if is_row:
         out.update(rank=None, est=None, h=None, satisfies=[], objective=[], models=None)
         return out
-    est = classify_est(node.meta.get("est"))
+    est = node.est or EST_ABSENT
     satisfied, _ = trace.satisfies_ids(node, namespaces)
     objective, _ = trace.objective_ids(node, satisfied, namespaces)
-    out.update(rank=rank(node.priority), est=[est.kind, est.lo_h, est.hi_h, est.number, est.unit], h=read_h(node),
+    out.update(rank=rank(node.priority), est=[est.kind, est.lo_h, est.hi_h, est.quantity, est.unit, est.src],
+               h=read_h(node),
                satisfies=[str(rid) for rid in satisfied], objective=[str(rid) for rid in objective],
                models=_models(node.models))
     return out

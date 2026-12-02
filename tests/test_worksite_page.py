@@ -831,6 +831,18 @@ def test_panel_groups_unestimated_by_class(tmp_path):
     assert not [line for line in panel if "scheduled at the default unit" in line]
 
 
+def test_provenance_in_leaf_records(tmp_path):
+    from gantry.inputs import PROVENANCE_LABELS
+
+    inputs = inputs_for(tmp_path / "ej", hp.fixture_site("est_json"))
+    leaves = model_with(inputs)["leaves"]
+    assert {leaf["source"] for leaf in leaves} == {"est", "default"}
+    for leaf in leaves:
+        assert (leaf["provenance"] is not None) is (leaf["source"] == "est"), leaf["key"]
+        assert leaf["provenance"] is None or leaf["provenance"] in PROVENANCE_LABELS.values()
+    assert {leaf["key"]: leaf["non_time"] for leaf in leaves}["Issue-9"] == "5 pt"
+
+
 def test_unestimated_panel_wording(tmp_path):
     inputs = est_inputs(tmp_path)
     panel = model_with(inputs)["panel"]

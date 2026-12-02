@@ -28,7 +28,7 @@ from gantry.sites import SiteWarning, shown
 # interface, constraint.
 LAYERS = ("BR", "BRule", "UC", "SR", "FR", "QA", "EI", "CON")
 PROJECT_LAYERS = frozenset(LAYERS) - {"BR"}  # how project files are read
-MAX_DIGITS = 9  # operator decision Q1; as est_rules.NUM
+MAX_DIGITS = 9  # operator decision Q1
 _CODES = "|".join(sorted(LAYERS, key=len, reverse=True))
 ID_RE = re.compile(
     rf"(?:(?P<namespace>{ID_TOKEN_RE.pattern}):)?"

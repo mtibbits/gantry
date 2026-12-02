@@ -221,7 +221,7 @@ def _box(page, entry, cont):
     ttl = f'<p class="ttl">{page.link(site, key, Markup("".join(_span("tl", line) for line in b.title_lines)))}</p>'
     parts = []
     if record["unestimated"]:
-        parts.append(_span("unest", unestimated_text(leaf.meta.get("est") if leaf is not None else None)))
+        parts.append(_span("unest", unestimated_text(leaf.est if leaf is not None else None)))
     if state != "pending":
         parts.append(_span("state", STATE_TEXTS.get(state, state)))
     if tier == planner.TIER_P0:

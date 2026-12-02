@@ -42,7 +42,6 @@ def report_order(entry):
 # convert with it. A leaf's hours are devagent's (its `est` bounds, #13), which
 # use their own factors; this is not one of them.
 HOURS_PER_DAY = 6
-DAYS_PER_WEEK = 5
 # devagent's STATE_GLYPHS (scripts/lib/wbs-parser.py).
 STATE_GLYPHS = {" ": "pending", "x": "done", "-": "skipped", "!": "stuck",
                 "~": "in_progress", "?": "blocked_external", "P": "parked"}

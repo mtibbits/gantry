@@ -579,6 +579,26 @@ def test_shapes_devagent_accepts(tmp_path, text, quantity, unit):
     assert entries(got, "est_unparseable") == []
 
 
+def test_no_est_classifier_left():
+    import re
+    import subprocess
+
+    assert not (ROOT / "gantry" / "est_rules.py").exists()
+    listed = subprocess.run(["git", "ls-files", "gantry/*.py", "tools/*.py"], cwd=ROOT, capture_output=True,
+                            text=True, check=True).stdout.split()
+    assert len(listed) >= 40  # so the scan cannot pass over nothing
+    for name in listed:
+        path = ROOT / name
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for word in ("est_rules", "HOURS_PER_UNIT", "DAYS_PER_WEEK"):
+            assert word not in text, (name, word)
+        assert not re.search(r"\bclassify_est\b", text), name
+    from gantry import estimates_file
+    assert "hours" not in estimates_file.READ_COLUMNS
+
+
 def test_unparseable_listed_once(tmp_path):
     got = est_json_run(tmp_path)
     assert [e.line for e in entries(got, "est_unparseable")] == [12]
