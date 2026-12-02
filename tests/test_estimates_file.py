@@ -1,13 +1,15 @@
 """The estimates file: found per site and read (#10)."""
 
 import shutil
+from dataclasses import fields
 from datetime import date
 from types import SimpleNamespace
 
 import pytest
 
 from gantry.config import SiteOverride
-from gantry.estimates_file import find_estimates_file, read_estimates_file
+from gantry.estimates_file import READ_COLUMNS, EstimatesRow, find_estimates_file, read_estimates_file
+from gantry.model import REPORT_KINDS
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry
 from sample_roles import BUSY
@@ -199,12 +201,6 @@ def test_row_joins_issue():
     assert "#2" not in rows and "2" not in rows
 
 
-def test_range_and_single_number_hours():
-    rows = read(ESTIMATES).rows
-    assert (rows["Issue-5"].lo_h, rows["Issue-5"].hi_h) == (2, 4)
-    assert (rows["Issue-20"].lo_h, rows["Issue-20"].hi_h) == (5, 5)
-
-
 def test_p_and_tier_columns_not_read():
     rows = read(ESTIMATES).rows
     assert (rows["Issue-20"].thinking, rows["Issue-20"].checking) == ("opus", "opus")
@@ -216,7 +212,7 @@ def test_p_and_tier_columns_not_read():
 
 def test_duplicate_row_reported_first_used():
     got = read(ESTIMATES)
-    assert (got.rows["Issue-2"].lo_h, got.rows["Issue-2"].effort) == (10, "M")
+    assert (got.rows["Issue-2"].effort, got.rows["Issue-2"].thinking) == ("M", "opus")
     dup = [e for e in got.report if e.kind == "estimates_row_duplicate"]
     lines = ESTIMATES.read_text(encoding="utf-8").split("\n")
     first, second = [i for i, line in enumerate(lines, 1) if line.startswith("| #2 |")]
@@ -226,29 +222,42 @@ def test_duplicate_row_reported_first_used():
     assert kinds(got.report) == ["estimates_row_duplicate"]
 
 
-def test_missing_column_and_bad_cell_reported():
+def test_missing_column_reported():
+    # Its #2 row's hours cell, `abc`, is not read (#13), so the column is the only entry.
     path = INPUTS / "estimates-missing-column.md"
     got = read(path)
-    assert kinds(got.report) == ["estimates_column_missing", "estimates_cell_bad"]
+    assert kinds(got.report) == ["estimates_column_missing"]
     assert got.report[0].message == (
         "estimates file 'estimates-missing-column.md': a table has no 'checking' column (first on line 3)"
     )
-    assert got.report[1].message == (
-        "estimates file 'estimates-missing-column.md' line 5: hours 'abc' is not a number or a range "
-        "above 0; #2 gives no hours"
-    )
-    assert (got.rows["Issue-2"].lo_h, got.rows["Issue-2"].thinking) == (None, "opus")
+    assert got.rows["Issue-2"].thinking == "opus"
     assert got.rows["Issue-4"].checking is None
-    assert (got.rows["Issue-5"].lo_h, got.rows["Issue-5"].hi_h) == (2, 4)
+    assert got.rows["Issue-5"].effort == "M"
 
 
-@pytest.mark.parametrize("cell", ["", "0", "0-2", "4-2", "2-", "-2", "1e3", "2 - 4", "9" * 12, "nan"])
-def test_bad_hours_cells(tmp_path, cell):
+def test_file_without_hours_column_raises_nothing(tmp_path):
     path = tmp_path / "e.md"
-    path.write_bytes(f"| # | effort | hours | thinking | checking | flags |\n| #3 | S | {cell} | | | |\n".encode())
+    path.write_bytes(b"| # | effort | thinking | checking | flags |\n| #3 | S | opus | | |\n")
     got = read(path)
-    assert kinds(got.report) == ["estimates_cell_bad"]
-    assert got.rows["Issue-3"].lo_h is None
+    assert got.report == ()
+    assert (got.rows["Issue-3"].effort, got.rows["Issue-3"].thinking) == ("S", "opus")
+
+
+def test_hours_column_not_read(tmp_path):
+    path = tmp_path / "e.md"
+    path.write_bytes(b"| # | effort | hours | thinking | checking | flags |\n| #3 | S | abc | | | |\n")
+    got = read(path)
+    assert got.report == ()
+    assert {f.name for f in fields(EstimatesRow)} == {"line", "effort", "thinking", "checking", "flags"}
+    assert "hours" not in READ_COLUMNS
+
+
+def test_cell_bad_kind_retired():
+    assert "estimates_cell_bad" not in REPORT_KINDS
+    assert "estimates_cell_bad" not in (ROOT / "docs" / "worksite-page.md").read_text(encoding="utf-8")
+    holders = [p.name for p in (ROOT / "tests").glob("*.py")
+               if "estimates_cell_bad" in p.read_text(encoding="utf-8") and p.name != "test_estimates_file.py"]
+    assert holders == []
 
 
 def test_bom_crlf_and_short_row(tmp_path):
@@ -256,7 +265,7 @@ def test_bom_crlf_and_short_row(tmp_path):
     path.write_bytes(b"\xef\xbb\xbf| # | effort | hours | thinking | checking | flags |\r\n| #3 | S | 1.5-2.5 |\r\n")
     got = read(path)
     row = got.rows["Issue-3"]
-    assert (row.lo_h, row.hi_h, row.effort, row.thinking, row.line) == (1.5, 2.5, "S", None, 2)
+    assert (row.effort, row.thinking, row.line) == ("S", None, 2)
     assert got.report == ()
 
 

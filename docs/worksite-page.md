@@ -197,11 +197,10 @@ in this table's order.
 | `estimates_unreadable` | the configured file does not exist, or the file is not a file, cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
 | `estimates_no_table` | no line of the file read starts a table whose first header cell is `#` (prose only, other tables only, empty, or a `#` table that is indented or quoted) | reads no rows and continues as if the site had no estimates file; the header names no file |
 | `estimates_column_missing` | an estimates table has no `#`-table column Gantry reads (once per file and column) | reads the rest of the table |
-| `estimates_cell_bad` | a row's `hours` cell is empty or not a number or range above 0 | the row gives no hours; its other cells are still read |
 | `estimates_row_unmatched` | a row `#N` names no `WBS.md` line | lists the row; a `#N` with a leading zero is read with the zero kept, and its message says so |
 | `estimates_row_duplicate` | a second row names the same `#N` | uses the first row |
 | `est_unparseable` | an open leaf's `est:` is in none of the other classes | lists it; the leaf may still get hours from its estimates-file row |
-| `unestimated` | a scheduled leaf has no time `est:` and no estimates-file hours | schedules it at the default unit and labels every figure that counts it |
+| `unestimated` | a scheduled leaf has no time value | schedules it at the default unit and labels every figure that counts it |
 | `no_priority` | open leaves have no `priority:` (one entry for the file) | counts them as P3 |
 | `no_model_tiers` | no scheduled leaf has a model tier | shows "no per-leaf model tiers recorded"; when the portfolio document's schema carries no model tiers (a minor below 1.2), the report line reads `no per-leaf model tiers recorded; the portfolio document's schema version carries no model tiers (they arrive in 1.2)`, and the page's note stays the short form |
 | `models_from_estimates_file` | at least one open leaf with no model tier in the portfolio JSON takes its tiers from its estimates-file row (one entry for the file, #14) | lists `model tiers from the estimates file: {n} leaves`, or `model tiers from the estimates file: 1 leaf`; `{n}` counts the open leaves whose tiers came from a row, held-out leaves included. The line informs and warns of nothing: the panel's `Nothing is missing or unreadable.` still shows beside it ([Missing or unreadable](#missing-or-unreadable)), though the index still counts it among the site's report lines |
@@ -638,9 +637,7 @@ the leaf whose key is `Issue-N`:
 - a second row for the same `#N` is `estimates_row_duplicate`, and the
   first is used;
 - a read column missing from a table is `estimates_column_missing`, once
-  per file and column;
-- an `hours` cell that is empty or not a number or a `lo-hi` range above 0
-  is `estimates_cell_bad`; that row gives no hours.
+  per file and column.
 
 `effort` and `flags` are kept as written.
 
@@ -1050,8 +1047,8 @@ two changes:
   `1 leaf has no issue: id and is named by outline position`;
 - each leaf held out by a cycle reads `WBS.md line {line}: {key!r} waits on a cycle`.
 - the unestimated leaves are one line per `est:` class, at the first of
-  them: `{n} leaves with {what} and no estimates-file hours are unestimated: {keys}`,
-  or `1 leaf with {what} and no estimates-file hours is unestimated: {keys}`,
+  them: `{n} leaves with {what} are unestimated: {keys}`,
+  or `1 leaf with {what} is unestimated: {keys}`,
   where `{what}` is `no est:`, `a placeholder est:`, `a non-time est:` or
   `an unparseable est:`. `{keys}` lists at most 20 keys, in report order.
   A longer list is written `{keys} and {more} more`, where that `{keys}` is

@@ -38,8 +38,8 @@ ESTIMATES_LINE = "Estimates read from {name}, dated {date}."
 ESTIMATES_UNDATED = "Estimates read from {name} (no date)."
 ESTIMATES_BAD_DATE = "Estimates read from {name} (its name's date {date} is not a valid date)."
 NON_TIME_LINE = "Not in any hour figure: {parts}"
-UNESTIMATED_LINE = "{n} leaves with {what} and no estimates-file hours are unestimated: {keys}"
-UNESTIMATED_LINE_ONE = "1 leaf with {what} and no estimates-file hours is unestimated: {keys}"
+UNESTIMATED_LINE = "{n} leaves with {what} are unestimated: {keys}"
+UNESTIMATED_LINE_ONE = "1 leaf with {what} is unestimated: {keys}"
 UNESTIMATED_CAP = 20  # the most keys an unestimated line names (#108)
 UNESTIMATED_MORE = "{keys} and {more} more"
 SUMMARY = ("With {lanes}, all open work ends around working day {end} and the critical chain around day {crit}. "
@@ -192,8 +192,9 @@ PATH_NOTE = ("A selection also marks the open leaves its serving leaves wait on,
 def _span(leaf, unit):
     """(lo, hi, unestimated): the leaf's Estimate, else the default unit.
 
-    apply_inputs is the one validator of a range; any container but an
-    Estimate is a caller's bug.
+    The portfolio reader (gantry/portfolio_json.py) validates a leaf's hour
+    bounds and Estimate refuses a bad range; any container but an Estimate is
+    a caller's bug.
     """
     est = leaf.estimate
     if est is None:

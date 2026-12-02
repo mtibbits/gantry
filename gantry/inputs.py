@@ -3,8 +3,9 @@
 apply_inputs gives every open leaf an estimate, model tiers and flags from
 what the site records, and computes the site's totals:
 
-- hours: a time est: on the leaf, then its estimates-file row's hours, then
-  the default unit (`unestimated`);
+- hours: the leaf's time value from devagent's typed `est` (its bounds, a
+  range at its midpoint; gantry/portfolio_json.py, #13), else the default
+  unit (`unestimated`). An estimates-file row's hours are never read;
 - model tiers: the portfolio JSON's, for a leaf with a `wbs` class
   (gantry/portfolio_json.py, #14); for any other leaf its estimates-file
   row's, if a tier cell is filled. Each leaf has one source: a class the
@@ -21,20 +22,26 @@ docs/worksite-page.md states the rules and the totals contract.
 from dataclasses import dataclass, replace
 from datetime import date
 
-from gantry.est_rules import classify_est
 from gantry.estimates_file import find_estimates_file, read_estimates_file
-from gantry.model import Estimate, Leaf, Models, ReportEntry, SiteData, Totals, report_order
+from gantry.model import EST_ABSENT, Estimate, Leaf, Models, ReportEntry, SiteData, Totals, report_order
 
 NO_TIERS = "no per-leaf model tiers recorded"
 # The report's no_model_tiers text when the document's schema carries no `models` (#14).
 NO_TIERS_SCHEMA = NO_TIERS + "; the portfolio document's schema version carries no model tiers (they arrive in 1.2)"
 UNEST_WHAT = {"absent": "no est:", "placeholder": "a placeholder est:", "non_time": "a non-time est:",
-              "unparseable": "an unparseable est:"}
+              "unparseable": "an unparseable est:", "zero_hour": "a zero-hour est:"}
+# The label of an `est` estimate's provenance, by devagent's `est.src` (#13). Fixed texts: a src
+# outside the contract already reads as None, so no value from the document becomes a label.
+PROVENANCE_LABELS = {"confirmed": "confirmed estimate", "derived": "derived from history", None: "set by the operator"}
 MESSAGES = {
-    "est_unparseable": "WBS.md line {line}: est {raw!r} on {key!r} is not a time, a placeholder or a quantity "
+    # `{raw}` is the est as devagent wrote it, quoted, or `(none)` (_raw_text).
+    "est_unparseable": "WBS.md line {line}: est {raw} on {key!r} is not a time, a placeholder or a quantity "
                        "with a unit; it is not used",
-    "unestimated": "WBS.md line {line}: {key!r} has {what} and no estimates-file hours; it is scheduled at the "
-                   "default unit",
+    "est_unparseable_class": "WBS.md line {line}: est {raw} on {key!r} has a class this reader does not know; "
+                             "it is not used",
+    "est_unparseable_bound": "WBS.md line {line}: est {raw} on {key!r} has an hour bound that is negative, "
+                             "inverted or too large; it is not used",
+    "unestimated": "WBS.md line {line}: {key!r} has {what}; it is scheduled at the default unit",
     "no_priority": "{n} open leaves have no priority and count as P3",
     "no_priority_one": "1 open leaf has no priority and counts as P3",
     "models_from_estimates_file": "model tiers from the estimates file: {n} leaves",
@@ -68,8 +75,24 @@ def has_tiers(leaves) -> bool:
     return any(leaf.models is not None and (leaf.models.thinking or leaf.models.checking) for leaf in leaves)
 
 
+def _raw_text(raw):
+    """An est's raw text for a message: quoted, a bracket list as a list, None as `(none)`."""
+    if raw is None:
+        return "(none)"
+    return repr(list(raw)) if isinstance(raw, tuple) else repr(raw)
+
+
+def _estimate(e, unit, effort):
+    """A leaf's Estimate from its EstValue: a time value with hours, else the default unit.
+    A time value whose high bound is 0 is unestimated (`zero_hour`): the schedule plans no 0-hour leaf."""
+    if e.kind == "time" and e.hi_h > 0:
+        return Estimate(e.lo_h, e.hi_h, "est", "time", effort, PROVENANCE_LABELS[e.src])
+    return Estimate(unit, unit, "default", "zero_hour" if e.kind == "time" else e.kind, effort, None)
+
+
 def site_totals(leaves, unit) -> Totals:
-    """The totals over `leaves`; a leaf with no estimate counts at `unit`."""
+    """The totals over `leaves`; a leaf with no estimate counts at `unit`. A
+    non-time value is summed per unit; rows are never summed."""
     hours = lo = hi = 0
     unestimated = 0
     non_time = {}
@@ -81,10 +104,10 @@ def site_totals(leaves, unit) -> Totals:
         hours += (a + b) / 2
         lo += a
         hi += b
-        value = classify_est(leaf.meta.get("est"))
+        value = leaf.est or EST_ABSENT
         if value.kind == "non_time":
             entry = non_time.setdefault(value.unit, {"quantity": 0, "leaves": 0})
-            entry["quantity"] += value.number
+            entry["quantity"] += value.quantity
             entry["leaves"] += 1
     return Totals(hours, lo, hi, unestimated, non_time)
 
@@ -119,27 +142,22 @@ def apply_inputs(roots, site, data, config) -> Inputs:
         if not leaf.open:
             leaves.append(leaf)
             continue
-        raw = leaf.meta.get("est")
-        value = classify_est(raw)
+        value = leaf.est or EST_ABSENT
         row = rows.get(leaf.key)
         effort = row.effort if row is not None else None
-        if value.kind == "time":
-            estimate = Estimate(value.lo_h, value.hi_h, "est", value.kind, effort)
-        elif row is not None and row.lo_h is not None:
-            estimate = Estimate(row.lo_h, row.hi_h, "estimates_file", value.kind, effort)
-        else:
-            estimate = Estimate(unit, unit, "default", value.kind, effort)
+        estimate = _estimate(value, unit, effort)
         models = leaf.models if leaf.models is not None and leaf.models.source == "wbs" else None
         if models is None and row is not None and (row.thinking or row.checking):
             models = Models(row.thinking, row.checking, "estimates_file")
             from_file += 1
         leaves.append(replace(leaf, estimate=estimate, models=models, flags=row.flags if row else None))
         if value.kind == "unparseable":
-            report.append(ReportEntry(site.name, leaf.line, "est_unparseable", MESSAGES["est_unparseable"].format(
-                line=leaf.line, raw=raw, key=leaf.key)))
+            text = MESSAGES["est_unparseable" + ("_" + value.why if value.why else "")]
+            report.append(ReportEntry(site.name, leaf.line, "est_unparseable", text.format(
+                line=leaf.line, raw=_raw_text(value.raw), key=leaf.key)))
         if estimate.source == "default" and leaf.key not in held:
             report.append(ReportEntry(site.name, leaf.line, "unestimated", MESSAGES["unestimated"].format(
-                line=leaf.line, key=leaf.key, what=UNEST_WHAT[value.kind])))
+                line=leaf.line, key=leaf.key, what=UNEST_WHAT[estimate.est_kind])))
 
     no_priority = sum(leaf.open and leaf.priority is None for leaf in leaves)
     if no_priority:

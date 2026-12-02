@@ -25,7 +25,7 @@ from gantry.config import load_config as load_installation
 from gantry.inputs import MESSAGES as INPUT_MESSAGES
 from gantry.inputs import NO_TIERS_SCHEMA, EstimatesSource, apply_inputs
 from gantry.links import leaf_anchor
-from gantry.model import Estimate, Leaf, Models, Row, SiteData
+from gantry.model import Estimate, EstValue, Leaf, Models, Row, SiteData
 from gantry.estimates_file import find_estimates_file, read_estimates_file
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry, config_roots
@@ -378,7 +378,9 @@ def hostile_site():
               flags=[h[9]]),
         _leaf(h[1], h[1], "1.2", h[8], EPIC, 3, models=Models(h[3], None, "estimates_file")),
         _leaf(h[2], None, "1.3", h[10], EPIC, 4),
-        _leaf("Issue-4", "Issue-4", "2", "Plain", None, 5, meta={"est": tag(h[2])}),
+        # devagent reads a hostile est as unparseable, its raw kept (#13).
+        _leaf("Issue-4", "Issue-4", "2", "Plain", None, 5, meta={"est": tag(h[2])},
+              est=EstValue("unparseable", raw=h[2])),
     )
     rows = (Row(EPIC, EPIC, "1", h[4], " ", "pending", 1, None, {}),)
     links = ((h[7], h[1]), (h[1], h[2]), (h[2], "Issue-4"))
@@ -764,11 +766,12 @@ def test_all_estimated_fixture_labels_zero(tmp_path):
 def test_mixed_epics_fixture(tmp_path):
     inputs = est_inputs(tmp_path)
     m = model_with(inputs)
-    assert [(lane["key"], lane["unestimated"]) for lane in m["lanes"]] == [("Issue-1", 0), ("Issue-6", 6)]
+    # Issue-1's lane: its non-time leaf and six with no est (their rows' hours are not read, #13).
+    assert [(lane["key"], lane["unestimated"]) for lane in m["lanes"]] == [("Issue-1", 7), ("Issue-6", 6)]
     t = tree(page_with(inputs))
     found = assert_labels_follow_n(t)
-    assert [found[i] for i in find(t, "g", ["lane-label"])] == [0, 6]
-    assert found[by_id(t, "g-dates")] == 6 == inputs.totals.unestimated_count
+    assert [found[i] for i in find(t, "g", ["lane-label"])] == [7, 6]
+    assert found[by_id(t, "g-dates")] == 13 == inputs.totals.unestimated_count
 
 
 def test_estimates_line_names_file_and_date(tmp_path):
@@ -816,15 +819,29 @@ def test_non_time_line(tmp_path):
 
 
 def test_panel_groups_unestimated_by_class(tmp_path):
+    # Grouped in the order each class first appears; a row's hours never estimate a leaf (#13).
     panel = model_with(est_inputs(tmp_path))["panel"]
-    tail = " and no estimates-file hours "
-    assert [line for line in panel if tail in line] == [
-        "3 leaves with an unparseable est:" + tail + "are unestimated: Issue-7, Issue-8, Issue-9",
-        "1 leaf with a non-time est:" + tail + "is unestimated: Issue-10",
-        "1 leaf with a placeholder est:" + tail + "is unestimated: Issue-11",
-        "1 leaf with no est:" + tail + "is unestimated: Issue-12",
+    assert [line for line in panel if " unestimated: " in line] == [
+        "3 leaves with a non-time est: are unestimated: Issue-4, Issue-9, Issue-10",
+        "7 leaves with no est: are unestimated: Issue-20, Issue-21, Issue-22, Issue-23, Issue-24, Issue-25, Issue-12",
+        "1 leaf with an unparseable est: is unestimated: Issue-7",
+        "1 leaf with a zero-hour est: is unestimated: Issue-8",
+        "1 leaf with a placeholder est: is unestimated: Issue-11",
     ]
     assert not [line for line in panel if "scheduled at the default unit" in line]
+
+
+def test_unestimated_panel_wording(tmp_path):
+    inputs = est_inputs(tmp_path)
+    panel = model_with(inputs)["panel"]
+    assert "1 leaf with a zero-hour est: is unestimated: Issue-8" in panel
+    assert not [line for line in panel if "estimates-file hours" in line]
+    assert not [e for e in inputs.data.report if "estimates-file hours" in e.message]
+    assert worksite.UNESTIMATED_LINE == "{n} leaves with {what} are unestimated: {keys}"
+    assert worksite.UNESTIMATED_LINE_ONE == "1 leaf with {what} is unestimated: {keys}"
+    assert INPUT_MESSAGES["unestimated"] == ("WBS.md line {line}: {key!r} has {what}; it is scheduled at the "
+                                             "default unit")
+    assert "a zero-hour est:" in visible_text(page_with(inputs))  # the 0h leaf renders without the 0-hour refusal
 
 
 @pytest.mark.parametrize("n", [20, 21, 160])
@@ -834,7 +851,7 @@ def test_unestimated_line_capped(tmp_path, n):
     cap = worksite.UNESTIMATED_CAP
     data = hp.site(*[hp.node(f"L{i}", issue=f"Issue-{i}") for i in range(1, n + 1)])
     inputs = inputs_for(tmp_path / "many", data)
-    (line,) = [line for line in model_with(inputs)["panel"] if " and no estimates-file hours " in line]
+    (line,) = [line for line in model_with(inputs)["panel"] if " unestimated: " in line]
     tails = {20: "Issue-19, Issue-20", 21: "Issue-19, Issue-20 and 1 more", 160: "Issue-20 and 140 more"}
     assert line.endswith(tails[n])
     keys = ", ".join(f"Issue-{i}" for i in range(1, min(n, cap) + 1))
@@ -1108,7 +1125,8 @@ def inputs_page(site):
 def test_non_time_sample_site(real_sample_document):
     inputs, page = inputs_page(OWN_UNIT)
     assert "Not in any hour figure: 13 pt (2 leaves)" in visible_text(page)
-    assert (inputs.totals.hours, inputs.totals.unestimated_count) == (90, 5)
+    # Issue-5's 2w is 80 agent hours at devagent's factors (#13); the other four count at 6.
+    assert (inputs.totals.hours, inputs.totals.unestimated_count) == (110, 5)
     assert inputs.totals.non_time == {"pt": {"quantity": 13, "leaves": 2}}
     m = model_with(inputs, OWN_UNIT)
     pt = [leaf for leaf in m["leaves"] if leaf["non_time"] is not None]
@@ -1285,7 +1303,11 @@ def test_hostile_page_under_harness(node, tmp_path):
 
 
 def test_caption_and_epic_rows_after_redraw(node, tmp_path):
-    inputs = est_inputs(tmp_path)
+    # One epic fully estimated by its leaves' time values, one not.
+    data = hp.site(hp.node("Timed", hp.node("A", issue="Issue-2", est="3h"), hp.node("B", issue="Issue-3", est="2h"),
+                           issue="Issue-1"),
+                   hp.node("Open", hp.node("C", issue="Issue-5"), hp.node("D", issue="Issue-6"), issue="Issue-4"))
+    inputs = inputs_for(tmp_path / "two", data)
     m = model_with(inputs)
     site = m["unestimated"]["site"]
     with open_page(write(tmp_path, page_with(inputs))) as page:
@@ -1329,13 +1351,15 @@ def test_unest_bars_marked(node, tmp_path):
 def test_detail_shows_source_and_effort(node, tmp_path):
     inputs = sample_inputs(BUSY)
     leaves = by_key(model_with(inputs, BUSY))
-    key = next(k for k, leaf in leaves.items() if leaf["source"] == "estimates_file" and leaf["linked"])
+    # A row gives effort whatever gives the hours (#13: never the row's hours).
+    key = next(k for k, leaf in leaves.items() if leaf["effort"] is not None and leaf["linked"])
     effort = leaves[key]["effort"]
+    assert leaves[key]["source"] in ("est", "default")
     with open_page(write(tmp_path, page_with(inputs, BUSY))) as page:
         for control in ("network-detail", "schedule-detail"):
             page.drive(control, key)
             (pane,) = page.query("#pane")
-            assert f"(from the estimates file, effort {effort})" in pane.text, control
+            assert f"effort {effort}" in pane.text and "estimates file" not in pane.text, control
 
 
 def test_detail_shows_est_default_and_non_time(node, tmp_path):
@@ -1365,7 +1389,7 @@ def test_hostile_inputs_under_harness(node, tmp_path):
                 assert page.planted_nodes(ALWAYS + INPUT_DETAIL.get(key, [])) == Planted([], [], []), ("sched", key)
         page.drive("schedule-detail", "Issue-4")
         (detail,) = page.query("#pane")
-        assert f"(from the estimates file, effort {HOSTILE[8]})" in detail.text
+        assert f"effort {HOSTILE[8]}" in detail.text and "estimates file" not in detail.text
 
 
 def test_js_class_tokens_match_render(node, tmp_path):
@@ -2014,7 +2038,7 @@ def test_count_line_keeps_all_clear(tmp_path):
     (folder / "estimates-2026-01-01.md").write_bytes(
         b"| # | effort | hours | thinking | checking | flags |\n|---|---|---|---|---|---|\n"
         b"| #1 | S | 2 | opus | opus | |\n")
-    data = hp.site(hp.node("A", issue="Issue-1", priority="P1"))
+    data = hp.site(hp.node("A", issue="Issue-1", priority="P1", est="2h"))
     inputs = inputs_for(folder, data)
     count = INPUT_MESSAGES["models_from_estimates_file_one"]
     assert [e.kind for e in inputs.data.report] == ["models_from_estimates_file"]

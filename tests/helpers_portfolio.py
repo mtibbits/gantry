@@ -110,6 +110,12 @@ EST_READINGS = {
     "2-3d": ("time", 16, 24, None, None),
     "48pr": ("non-time", None, None, 48, "pr"),
     "3pt": ("non-time", None, None, 3, "pt"),
+    # Shapes the stopgap called unparseable, which devagent reads as non-time (#13).
+    "3H": ("non-time", None, None, 3, "H"),
+    "3D": ("non-time", None, None, 3, "D"),
+    "3W": ("non-time", None, None, 3, "W"),
+    "2k": ("non-time", None, None, 2, "k"),
+    "0pr": ("non-time", None, None, 0, "pr"),
 }
 # devagent's EST_SRC_VALUES: any other est_src reads as null (its est_src()).
 EST_SRC_VALUES = ("confirmed", "derived")
