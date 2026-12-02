@@ -74,11 +74,11 @@ class SettingKey:
 
 _INT_0 = "an integer, 0 or more"
 _INT_1 = "an integer above 0"
-# The least block_min_hours (#156): half an hour, compared as written, before the
-# week plan's int(hours * 60 + 0.5). 0.5 * 60 is exact, so a value that passes
-# always rounds to 30 minutes or more; shorter blocks multiply into one-minute
-# slivers and take the planner tens of seconds.
-BLOCK_FLOOR_HOURS = 0.5
+# The least block_min_hours (#156): a quarter hour, compared as written, before the
+# week plan's int(hours * 60 + 0.5). 0.25 * 60 is exact, so a value that passes
+# always rounds to 15 minutes or more. Shorter blocks multiply: at 0.01 hours the
+# planner placed about 1,000 one-minute blocks a day and took tens of seconds.
+BLOCK_FLOOR_HOURS = 0.25
 SETTINGS_KEYS = (
     SettingKey("portfolio_version", "the integer 1", REQUIRED, "#22"),
     SettingKey("allocation", "an array of tables ([[allocation]])", (), "#23, Epic #5"),
@@ -707,14 +707,18 @@ class _Settings:
             self.bad(p + ("block_default_hours",), _KEYS["capacity.block_default_hours"].rule, default,
                      f"the default {_num(in_use)} is used")
             default = in_use
-        cost = self.value(table, p + ("block_start_cost_hours",), "capacity.block_start_cost_hours")
-        # Below the block_default_hours in use, compared as written (#156). Its default
-        # is below every such value, so this never reports the key twice.
-        if not cost < default:
-            fallback = DEFAULTS["capacity.block_start_cost_hours"]
+        # block_start_cost_hours is below the block_default_hours in use, compared as
+        # written (#156); so is its default, 0 when 0.25 is not below it.
+        cost_in_use = DEFAULTS["capacity.block_start_cost_hours"]
+        if not cost_in_use < default:
+            cost_in_use = 0
+        cost = table.get("block_start_cost_hours", _ABSENT)
+        if cost is _ABSENT:
+            cost = cost_in_use
+        elif not (_CHECKS["capacity.block_start_cost_hours"](cost) and cost < default):
             self.bad(p + ("block_start_cost_hours",), _KEYS["capacity.block_start_cost_hours"].rule, cost,
-                     _fallback(fallback))
-            cost = fallback
+                     f"the default {_num(cost_in_use)} is used")
+            cost = cost_in_use
         mapping = self.value(table, p + ("attention_mapping",), "capacity.attention_mapping")
         capacity = Capacity(hours, lanes, reserved, minimum, default, cost,
                             tuple(mapping) if mapping is not None else None)

@@ -560,7 +560,7 @@ def test_bad_value_type():
         "site.harbor.serves": (16, "an array of business requirement IDs, not a string; it is empty"),
         "capacity.attention_hours": (19, "a table of weekday (mon to sun) to hours, not a string; it is not set"),
         "capacity.agent_lanes": (20, "an integer, 0 or more, not a boolean; it is not set"),
-        "capacity.block_min_hours": (21, "a finite number, at least 0.5, not a boolean; the default 1 is used"),
+        "capacity.block_min_hours": (21, "a finite number, at least 0.25, not a boolean; the default 1 is used"),
         "capacity.block_default_hours": (22, "a finite number, at least block_min_hours, not a boolean; "
                                              "the default 2 is used"),
         "capacity.block_start_cost_hours": (23, "a finite number, 0 or more, below block_default_hours, not a boolean; "
@@ -597,7 +597,7 @@ def test_bad_value_range(tmp_path):
     expected = {
         "capacity.attention_hours.mon": (16, "a finite number from 0 to 24, not 25; the day reads 0"),
         "capacity.agent_lanes": (17, "an integer, 0 or more, not -1; it is not set"),
-        "capacity.block_min_hours": (18, "a finite number, at least 0.5, not 0; the default 1 is used"),
+        "capacity.block_min_hours": (18, "a finite number, at least 0.25, not 0; the default 1 is used"),
         "capacity.block_default_hours": (19, "a finite number, at least block_min_hours, not 0.5; the default 2 is used"),
         "capacity.block_start_cost_hours": (20, "a finite number, 0 or more, below block_default_hours, not -0.5; "
                                                  "the default 0.25 is used"),
@@ -645,7 +645,7 @@ def test_block_default_follows_a_larger_minimum(tmp_path):
 # --- the block keys against degenerate blocks (#156) -----------------------------
 
 BLOCKS = "## Settings\n\n```toml\nportfolio_version = 1\n[capacity]\n{}```\n"  # first key on line 6
-MIN_RULE = "must be a finite number, at least 0.5, not "
+MIN_RULE = "must be a finite number, at least 0.25, not "
 DEFAULT_RULE = "must be a finite number, at least block_min_hours, not "
 COST_RULE = "must be a finite number, 0 or more, below block_default_hours, not "
 
@@ -659,21 +659,21 @@ def block_capacity(p):
     ("value", "expected", "capacity"),
     [
         ("0.01", {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used")}, (1, 2, 0.25)),
-        # Compared as written, before the week plan rounds it: 0.4999 rounds to 30 minutes.
-        ("0.4999", {"capacity.block_min_hours": (6, MIN_RULE + "0.4999; the default 1 is used")}, (1, 2, 0.25)),
-        ("0.5", {}, (0.5, 2, 0.25)),
+        # Compared as written, before the week plan rounds it: 0.2499 rounds to 15 minutes.
+        ("0.2499", {"capacity.block_min_hours": (6, MIN_RULE + "0.2499; the default 1 is used")}, (1, 2, 0.25)),
+        ("0.25", {}, (0.25, 2, 0.25)),
     ],
 )
-def test_block_min_floor_is_half_an_hour(tmp_path, value, expected, capacity):
+def test_block_min_floor_is_a_quarter_hour(tmp_path, value, expected, capacity):
     p = write(tmp_path, BLOCKS.format(f"block_min_hours = {value}\n"))
     assert bad_values(p) == expected
     assert block_capacity(p) == capacity
 
 
 def test_block_floor_meets_the_planners_rounding():
-    # The floor is half an hour in the week plan's whole minutes, and the rule compares
-    # before that rounding: 0.4999 is refused though it rounds to the same 30 minutes.
-    assert to_minutes(0.5) == to_minutes(0.4999) == 30
+    # The floor is a quarter hour in the week plan's whole minutes, and the rule compares
+    # before that rounding: 0.2499 is refused though it rounds to the same 15 minutes.
+    assert to_minutes(0.25) == to_minutes(0.2499) == 15
 
 
 @pytest.mark.parametrize(
@@ -684,11 +684,12 @@ def test_block_floor_meets_the_planners_rounding():
         ("block_min_hours = 0.01\nblock_default_hours = 0.01\n",
          {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used"),
           "capacity.block_default_hours": (7, DEFAULT_RULE + "0.01; the default 2 is used")}, (1, 2, 0.25)),
-        ("block_min_hours = 0.5\nblock_default_hours = 0.5\n", {}, (0.5, 0.5, 0.25)),
+        # At the floor the start cost's default, 0.25, is not below block_default_hours: 0 is used.
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\n", {}, (0.25, 0.25, 0)),
         # A block_default_hours legal before #156 falls back too when block_min_hours does:
         # it must be at least the block_min_hours in use, 1.
-        ("block_min_hours = 0.25\nblock_default_hours = 0.5\n",
-         {"capacity.block_min_hours": (6, MIN_RULE + "0.25; the default 1 is used"),
+        ("block_min_hours = 0.2\nblock_default_hours = 0.5\n",
+         {"capacity.block_min_hours": (6, MIN_RULE + "0.2; the default 1 is used"),
           "capacity.block_default_hours": (7, DEFAULT_RULE + "0.5; the default 2 is used")}, (1, 2, 0.25)),
     ],
 )
@@ -717,6 +718,13 @@ def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capa
         ("block_start_cost_hours = 99999999999999999999\n",
          {"capacity.block_start_cost_hours": (6, COST_RULE + "a very large integer; the default 0.25 is used")},
          (1, 2, 0.25)),
+        # The start cost's default is 0.25, or 0 when that is not below the block_default_hours in use.
+        ("block_min_hours = 0.25\nblock_default_hours = 0.3\n", {}, (0.25, 0.3, 0.25)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.1\n", {}, (0.25, 0.25, 0.1)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.25\n",
+         {"capacity.block_start_cost_hours": (8, COST_RULE + "0.25; the default 0 is used")}, (0.25, 0.25, 0)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = true\n",
+         {"capacity.block_start_cost_hours": (8, COST_RULE + "a boolean; the default 0 is used")}, (0.25, 0.25, 0)),
     ],
 )
 def test_start_cost_below_block_default_in_use(tmp_path, lines, expected, capacity):
@@ -745,7 +753,7 @@ HUGE = "1" * 400
 @pytest.mark.parametrize(
     ("key", "rule", "default"),
     [
-        ("capacity.block_min_hours", "a finite number, at least 0.5", 1),
+        ("capacity.block_min_hours", "a finite number, at least 0.25", 1),
         ("capacity.block_start_cost_hours", "a finite number, 0 or more, below block_default_hours", 0.25),
         ("thresholds.share_gap_points", "a finite number above 0", 10),
         ("capacity.block_default_hours", "a finite number, at least block_min_hours", 2),
@@ -1391,9 +1399,9 @@ def test_block_rows_state_the_rules():
     # The block keys' rules against degenerate blocks (#156), stated in the registry rows.
     (table,) = [t for t in md_tables(doc_text(PORTFOLIO_DOC)) if t.heading == "Settings keys"]
     rule = {row[0].strip("`"): row[1] for row in table.rows}
-    assert "at least 0.5" in rule["capacity.block_min_hours"]
+    assert "at least 0.25" in rule["capacity.block_min_hours"]
     assert "at least the `block_min_hours` in use" in rule["capacity.block_default_hours"]
-    assert "so at least 0.5" in rule["capacity.block_default_hours"]
+    assert "so at least 0.25" in rule["capacity.block_default_hours"]
     assert "below the `block_default_hours` in use" in rule["capacity.block_start_cost_hours"]
 
 
@@ -1416,12 +1424,14 @@ def test_portfolio_doc_states_rules():
         "`block_min_hours` when that is larger",
         "always quoted, with control and non-ASCII characters escaped",
         "A carried business-requirements entry keeps the requirements reader's message",
-        "compare the numbers as written, before the week plan rounds them", "is below every `block_default_hours` in use",
+        "compare the numbers as written, before the week plan rounds them",
         # The version rule's compatible tightening and its record (#156).
         "## Rule changes",
         "tightening a key's rule so that a value that made a view degenerate is reported and its default used",
         "or its rule in any other way",
-        "#156: `capacity.block_min_hours` must be at least 0.5",
+        "#156: `capacity.block_min_hours` must be at least 0.25",
+        "or `0` when that is not below the `block_default_hours` in use",
+        "3.6 s at 0.1 hours", "8 s at 0.05 hours", "the week plan counts as 24",
         "#156: `capacity.block_start_cost_hours` must be below the `block_default_hours` in use",
         'its entry under "Rule changes" records what made the value degenerate',
         "with these differences",

@@ -142,9 +142,9 @@ Default and its Read by. Change both together. -->
 | `capacity.reserved[].start` | time `"HH:MM"`, 00:00 to 23:59 | required | Epic #5 |
 | `capacity.reserved[].hours` | a finite number above 0 | required | Epic #5 |
 | `capacity.reserved[].label` | text | not set | Epic #5 |
-| `capacity.block_min_hours` | a finite number, at least 0.5 (half an hour) | `1` | Epic #5 |
-| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use, so at least 0.5 | `2`, or `block_min_hours` when that is larger | Epic #5 |
-| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25` | Epic #5 |
+| `capacity.block_min_hours` | a finite number, at least 0.25 (a quarter hour) | `1` | Epic #5 |
+| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use, so at least 0.25 | `2`, or `block_min_hours` when that is larger | Epic #5 |
+| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25`, or `0` when that is not below the `block_default_hours` in use | Epic #5 |
 | `capacity.attention_mapping` | array of exactly five numbers, each 0 or more, not decreasing: operator hours per agent hour for attention need 0 to 4. Only its shape is checked here; [week-plan.md](week-plan.md#attention-need) gives its meaning, Gantry's default and the limits that send it back to that default | not set | #36 |
 | `milestone.project` | non-empty text: a project name | not set | #24 |
 | `milestone.issue` | non-empty text: the milestone leaf's `issue:` value | not set | #24 |
@@ -177,13 +177,13 @@ not finite). A date-time is never accepted where a date is wanted.
 - The block keys keep the week plan's blocks from shrinking to minutes, where
   they multiply and the plan is mostly start costs and padding, or one-minute
   slivers.
-  `block_min_hours` is at least 0.5, so `block_default_hours`, at least the
+  `block_min_hours` is at least 0.25, so `block_default_hours`, at least the
   `block_min_hours` in use, is too. `block_start_cost_hours` is below the
   `block_default_hours` in use, which is that key's own default when it is
   wrong. Both rules compare the numbers as written, before the week plan
   rounds them to whole minutes ([week-plan.md](week-plan.md#what-each-leaf-costs)).
-  The start cost's default, `0.25`, is below every `block_default_hours` in
-  use, so it is always a legal fallback.
+  The start cost's default is `0.25`, or `0` when that is not below the
+  `block_default_hours` in use, so it is always a legal fallback.
 - Every project name is a devagent `[project.<name>]` table name, matched
   exactly and case-sensitively. The portfolio file is keyed by project name
   but is not a site registry: the sites come only from devagent's config.
@@ -234,9 +234,10 @@ None yet.
 
 ## Rule changes
 
-- #156: `capacity.block_min_hours` must be at least 0.5; it was any finite
-  number above 0. At 0.01 hours the week plan placed about 1,000 one-minute
-  blocks a day, and planning 8 sites of 100 leaves took about 35 s. A
+- #156: `capacity.block_min_hours` must be at least 0.25; it was any finite
+  number above 0. Planning 8 sites of 100 leaves with 24-hour days, blocks of
+  0.01 hours placed about 1,000 one-minute blocks a day and took about 35 s,
+  against 8 s at 0.05 hours, 3.6 s at 0.1 hours and 1.6 s at 0.25. A
   `block_default_hours` under 1 then falls back too, since it must be at
   least the `block_min_hours` in use.
 - #156: `capacity.block_start_cost_hours` must be below the
@@ -245,7 +246,8 @@ None yet.
   `block_default_hours` spent about 43% of block hours on start costs,
   against 6% at the default `0.25`. The rule compares as written, so a start
   cost less than half a minute below `block_default_hours` rounds to the same
-  minutes and plans the same.
+  minutes and plans the same, as does a pair of values both 24 hours or more,
+  which the week plan counts as 24.
 
 ## The allocation on a day
 

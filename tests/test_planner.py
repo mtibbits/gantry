@@ -3349,8 +3349,8 @@ def many_sites(tmp_path, block_min, block_default, start_cost):
         pytest.param((0.01, 0.01, 0), {"capacity.block_min_hours", "capacity.block_default_hours"}, (1, 2, 0), 1, 24,
                      id="degenerate falls back"),
         # The extreme legal values: guarded by block count only, so suite load cannot flake them.
-        pytest.param((0.5, 0.5, 0), set(), (0.5, 0.5, 0), None, 48, id="at the floor"),
-        pytest.param((0.5, 0.5, 0.4999), set(), (0.5, 0.5, 0.4999), None, 48, id="at the floor, top start cost"),
+        pytest.param((0.25, 0.25, 0), set(), (0.25, 0.25, 0), None, 96, id="at the floor"),
+        pytest.param((0.25, 0.25, 0.2499), set(), (0.25, 0.25, 0.2499), None, 96, id="at the floor, top start cost"),
     ],
 )
 def test_degenerate_block_keys_plan_fast(tmp_path, keys, bad, in_use, bound, per_day):
