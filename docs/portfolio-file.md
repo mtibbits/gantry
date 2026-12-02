@@ -142,9 +142,9 @@ Default and its Read by. Change both together. -->
 | `capacity.reserved[].start` | time `"HH:MM"`, 00:00 to 23:59 | required | Epic #5 |
 | `capacity.reserved[].hours` | a finite number above 0 | required | Epic #5 |
 | `capacity.reserved[].label` | text | not set | Epic #5 |
-| `capacity.block_min_hours` | a finite number above 0 | `1` | Epic #5 |
-| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use | `2`, or `block_min_hours` when that is larger | Epic #5 |
-| `capacity.block_start_cost_hours` | a finite number, 0 or more: operator hours charged per block | `0.25` | Epic #5 |
+| `capacity.block_min_hours` | a finite number, at least 0.5 (half an hour) | `1` | Epic #5 |
+| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use, so at least 0.5 | `2`, or `block_min_hours` when that is larger | Epic #5 |
+| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25` | Epic #5 |
 | `capacity.attention_mapping` | array of exactly five numbers, each 0 or more, not decreasing: operator hours per agent hour for attention need 0 to 4. Only its shape is checked here; [week-plan.md](week-plan.md#attention-need) gives its meaning, Gantry's default and the limits that send it back to that default | not set | #36 |
 | `milestone.project` | non-empty text: a project name | not set | #24 |
 | `milestone.issue` | non-empty text: the milestone leaf's `issue:` value | not set | #24 |
@@ -174,6 +174,15 @@ not finite). A date-time is never accepted where a date is wanted.
   is an issue id.
 - A `[[capacity.reserved]]` block with a missing or wrong field is reported
   once per field and set aside.
+- The block keys keep the week plan's blocks from shrinking to minutes, where
+  they multiply and the plan is all start costs and padding.
+  `block_min_hours` is at least 0.5, so `block_default_hours`, at least the
+  `block_min_hours` in use, is too. `block_start_cost_hours` is below the
+  `block_default_hours` in use, which is that key's own default when it is
+  wrong. Both rules compare the numbers as written, before the week plan
+  rounds them to whole minutes ([week-plan.md](week-plan.md#what-each-leaf-costs)).
+  The start cost's default, `0.25`, is below every `block_default_hours` in
+  use, so it always applies.
 - Every project name is a devagent `[project.<name>]` table name, matched
   exactly and case-sensitively. The portfolio file is keyed by project name
   but is not a site registry: the sites come only from devagent's config.

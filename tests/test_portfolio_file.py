@@ -1375,6 +1375,16 @@ def test_doc_rows_match_registry():
         assert rows[k.path][3] == k.read_by, k.path
 
 
+def test_block_rows_state_the_rules():
+    # The block keys' rules against degenerate blocks (#156), stated in the registry rows.
+    (table,) = [t for t in md_tables(doc_text(PORTFOLIO_DOC)) if t.heading == "Settings keys"]
+    rule = {row[0].strip("`"): row[1] for row in table.rows}
+    assert "at least 0.5" in rule["capacity.block_min_hours"]
+    assert "at least the `block_min_hours` in use" in rule["capacity.block_default_hours"]
+    assert "so at least 0.5" in rule["capacity.block_default_hours"]
+    assert "below the `block_default_hours` in use" in rule["capacity.block_start_cost_hours"]
+
+
 def test_attention_mapping_row_points_to_week_plan():
     (table,) = [t for t in md_tables(doc_text(PORTFOLIO_DOC)) if t.heading == "Settings keys"]
     (row,) = [row for row in table.rows if row[0] == "`capacity.attention_mapping`"]
@@ -1394,6 +1404,7 @@ def test_portfolio_doc_states_rules():
         "`block_min_hours` when that is larger",
         "always quoted, with control and non-ASCII characters escaped",
         "A carried business-requirements entry keeps the requirements reader's message",
+        "compare the numbers as written, before the week plan rounds them", "is below every `block_default_hours` in use",
     ]
     assert [w for w in wanted if w not in doc] == []
 
