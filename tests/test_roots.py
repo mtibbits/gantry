@@ -31,7 +31,6 @@ from gantry.roots import (
     outside,
     package_roots,
     read_bytes_confined,
-    read_text_confined,
     remove_confined,
     replace_confined,
     resolve_confined,
@@ -278,7 +277,7 @@ def test_follow_links_false_refuses_a_symlink(tree):
     symlink(copy / "harbor" / "WBS.md", link)
     assert read_bytes_confined(roots, link, key="WBS.md") == (copy / "harbor" / "WBS.md").read_bytes()
     with pytest.raises(LinkRefused) as e:
-        read_text_confined(roots, link, key="WBS.md", site="harbor", follow_links=False)
+        read_bytes_confined(roots, link, key="WBS.md", site="harbor", follow_links=False)
     assert str(e.value) == "WBS.md for site harbor is a link"
     assert isinstance(e.value, OutsideRoots)
 
@@ -290,10 +289,10 @@ def test_follow_links_false_refuses_a_junction(tree):
     sub.mkdir()
     (sub / "x.md").write_bytes(b"inside")
     junction(sub, copy / "harbor" / "j")
-    assert read_text_confined(roots, copy / "harbor" / "j" / "x.md", key="x") == "inside"
+    assert read_bytes_confined(roots, copy / "harbor" / "j" / "x.md", key="x") == b"inside"
     with recording() as record:
         with pytest.raises(LinkRefused):
-            read_text_confined(roots, copy / "harbor" / "j" / "x.md", key="x", follow_links=False)
+            read_bytes_confined(roots, copy / "harbor" / "j" / "x.md", key="x", follow_links=False)
         opened = [p for e, p in record if e == "open"]
     assert opened == []
 
@@ -304,7 +303,7 @@ def test_follow_links_false_allows_a_link_at_the_root(tmp_path):
     (target / "x.md").write_bytes(b"inside")
     link_dir(target, tmp_path / "linked")
     roots = directory_roots([tmp_path / "linked"])
-    assert read_text_confined(roots, tmp_path / "linked" / "x.md", key="x", follow_links=False) == "inside"
+    assert read_bytes_confined(roots, tmp_path / "linked" / "x.md", key="x", follow_links=False) == b"inside"
 
 
 def _two_roots(tmp_path):
@@ -319,14 +318,14 @@ def test_follow_links_false_refuses_a_link_to_its_own_root(tmp_path):
     a, _, roots = _two_roots(tmp_path)
     link_dir(a, a / "loop")
     with pytest.raises(LinkRefused):
-        read_text_confined(roots, a / "loop" / "secret.md", key="x", follow_links=False)
+        read_bytes_confined(roots, a / "loop" / "secret.md", key="x", follow_links=False)
 
 
 def test_follow_links_false_refuses_a_link_to_a_sibling_root(tmp_path):
     a, b, roots = _two_roots(tmp_path)
     link_dir(b, a / "to_b")
     with pytest.raises(LinkRefused):
-        read_text_confined(roots, a / "to_b" / "secret.md", key="x", follow_links=False)
+        read_bytes_confined(roots, a / "to_b" / "secret.md", key="x", follow_links=False)
 
 
 def test_follow_links_false_refuses_a_link_before_dotdot(tmp_path):
@@ -336,7 +335,134 @@ def test_follow_links_false_refuses_a_link_before_dotdot(tmp_path):
     (a / "x.md").write_bytes(b"top")
     link_dir(a / "deep" / "inner", a / "dj")
     with pytest.raises(LinkRefused):
-        read_text_confined(roots, str(a / "dj") + os.sep + ".." + os.sep + "x.md", key="x", follow_links=False)
+        read_bytes_confined(roots, str(a / "dj") + os.sep + ".." + os.sep + "x.md", key="x", follow_links=False)
+
+
+# --- #128: the one UTF-8 reader -------------------------------------------------------
+# Each test reaches roots.read_utf8_confined / roots.Unread inside its body, so
+# each reddens on its own before the reader exists.
+
+
+def _open_strerror(path):
+    """The strerror a builtin open() gives for `path` (the open-side probe, U1)."""
+    try:
+        open(path, "rb").close()
+    except OSError as e:
+        return e.strerror
+    raise AssertionError(f"{path} opened")
+
+
+def test_read_utf8_confined_keeps_the_bom(tmp_path):
+    from gantry import roots as r
+
+    (tmp_path / "f.md").write_bytes(b"\xef\xbb\xbfx\r\n")
+    got = r.read_utf8_confined(directory_roots([tmp_path]), tmp_path / "f.md", key="x")
+    assert got == ("﻿x\r\n", None)
+
+
+def _unread_directory(tmp_path):
+    (tmp_path / "d").mkdir()
+    return directory_roots([tmp_path]), tmp_path / "d", ("not_file", None)
+
+
+def _unread_not_utf8(tmp_path):
+    (tmp_path / "f.md").write_bytes(b"ab\xffc")
+    return directory_roots([tmp_path]), tmp_path / "f.md", ("not_utf8", 2)
+
+
+def _unread_outside(tmp_path):
+    (tmp_path / "inside").mkdir()
+    (tmp_path / "f.md").write_bytes(b"x")
+    return directory_roots([tmp_path / "inside"]), tmp_path / "f.md", ("error", "x is outside the configured roots")
+
+
+def _unread_nul(tmp_path):
+    return directory_roots([tmp_path]), tmp_path / "a\x00b", ("error", NUL_MESSAGE)
+
+
+def _unread_missing(tmp_path):
+    path = tmp_path / "absent.md"
+    return directory_roots([tmp_path]), path, ("missing", _open_strerror(path))
+
+
+def _unread_under_file(tmp_path):
+    (tmp_path / "f.md").write_bytes(b"x")
+    path = tmp_path / "f.md" / "x"
+    return directory_roots([tmp_path]), path, ("missing", _open_strerror(path))
+
+
+@pytest.mark.parametrize("make", [_unread_directory, _unread_not_utf8, _unread_outside, _unread_nul,
+                                  _unread_missing, _unread_under_file],
+                         ids=["directory", "not_utf8", "outside", "nul", "missing", "under_file"])
+def test_read_utf8_confined_unread(tmp_path, make):
+    from gantry import roots as r
+
+    roots, path, (kind, detail) = make(tmp_path)
+    assert r.read_utf8_confined(roots, path, key="x") == (None, r.Unread(kind, detail))
+
+
+def _non_file_directory(tmp_path):
+    path = tmp_path / "d"
+    path.mkdir()
+    return path
+
+
+def _non_file_fifo(tmp_path):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("a FIFO needs POSIX os.mkfifo")
+    path = tmp_path / "fifo"
+    os.mkfifo(path)  # only here: an unguarded open of a writer-less FIFO blocks forever
+    return path
+
+
+@pytest.mark.parametrize("make", [_non_file_directory, _non_file_fifo], ids=["directory", "fifo"])
+def test_read_utf8_confined_never_opens_a_non_file(tmp_path, monkeypatch, make):
+    from gantry import roots as r
+
+    path = make(tmp_path)
+
+    def breaker(*args, **kwargs):
+        raise AssertionError("opened")
+
+    monkeypatch.setattr(r, "read_bytes_confined", breaker)
+    with recording() as record:
+        got = r.read_utf8_confined(directory_roots([tmp_path]), path, key="x")
+        opened = [p for e, p in touched(record, path) if e == "open"]
+    assert got == (None, r.Unread("not_file", None))
+    assert opened == []
+
+
+def test_read_utf8_confined_open_failure_is_error(tmp_path, monkeypatch):
+    from gantry import roots as r
+
+    (tmp_path / "f.md").write_bytes(b"x")
+
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(r, "read_bytes_confined", denied)
+    got = r.read_utf8_confined(directory_roots([tmp_path]), tmp_path / "f.md", key="x")
+    assert got == (None, r.Unread("error", "Permission denied"))
+
+
+def test_read_utf8_confined_stat_failure_is_left_to_the_open(tmp_path, monkeypatch):
+    from gantry import roots as r
+
+    (tmp_path / "f.md").write_bytes(b"readable")
+
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "x")
+
+    monkeypatch.setattr(r, "stat_confined", denied)
+    got = r.read_utf8_confined(directory_roots([tmp_path]), tmp_path / "f.md", key="x")
+    assert got == ("readable", None)
+
+
+def test_error_reason_has_one_home():
+    import gantry.config
+    import gantry.roots
+
+    assert gantry.config.error_reason is gantry.roots.error_reason
 
 
 def test_outside_lists_by_key_and_skips_package(tmp_path):
