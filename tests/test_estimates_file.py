@@ -163,7 +163,7 @@ def test_not_utf8_is_unreadable(tmp_path):
     ]
 
 
-def test_cannot_open_is_unreadable(tmp_path):
+def test_discovered_directory_is_not_a_file(tmp_path):
     got = read(tmp_path, "estimates-2026-01-01.md")  # a directory
     assert got.rows == {}
     assert [e.kind for e in got.report] == ["estimates_unreadable"]
