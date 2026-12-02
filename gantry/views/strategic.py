@@ -339,8 +339,11 @@ def milestone_text(m) -> str:
 
 
 def milestone_source(m) -> str:
+    """The site's WBS.md is named only when its leaves were looked up."""
     if m.state in MILESTONE_BARE:
         return MILESTONE_BARE[m.state][1]
+    if m.state in ("unknown_project", "site_not_built"):
+        return PORTFOLIO_LABEL
     return SOURCE_MILESTONE_LEAF.format(site=shown(m.site))
 
 

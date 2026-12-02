@@ -287,7 +287,7 @@ source follows each figure. The kinds:
 | `thief-priorities` | the row's conflicting priorities | `the panel's gap: backlog share against intended share, backlog basis` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
-| `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names a project not in this installation` on; `the portfolio file` for the not known, not configured and not readable states; `no portfolio file configured` |
+| `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names no leaf` on; `the portfolio file` for the not known, not configured and not readable states and for `names a project not in this installation` and `site not built`, where no WBS.md was read; `no portfolio file configured` |
 | `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
 A figure element exists only where a value is shown, except that the

@@ -1060,6 +1060,24 @@ def test_milestone_state_texts(demo_model, state, fields, expected, linked):
     assert page_data(text)["band"]["milestone"]["text"] == expected
 
 
+@pytest.mark.parametrize("state,fields,source", [
+    ("unknown_project", NAMED, "the portfolio file"),
+    ("site_not_built", {**NAMED, "reason": "no WBS.md: x"}, "the portfolio file"),
+    ("no_leaf", NAMED, "WBS.md of alpha and the portfolio file"),
+    ("reached", {**NAMED, "leaf_state": "done", "leaves": 1}, "WBS.md of alpha and the portfolio file"),
+])
+def test_milestone_source_names_only_what_was_read(demo_model, state, fields, source):
+    # No WBS.md is read for an unknown project or a site not built: the source names the portfolio file alone.
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    href = leaf_href("alpha", "Issue-1", from_top=True) if state == "reached" else None
+    text = render_band(*demo_model, milestone=MilestoneStatus(state, href=href, **fields))
+    t = tree(text)
+    assert t.elements[band_figure(t, "milestone")]["attrs"]["data-source"] == source
+    assert page_data(text)["band"]["milestone"]["source"] == source
+
+
 def test_band_names_no_leaf_on_the_page(tmp_path):
     copy = samples(tmp_path)
     replace_bytes(copy / "portfolio.md", 'issue = "Issue-5"', 'issue = "Issue-99"')

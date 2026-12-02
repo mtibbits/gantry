@@ -796,10 +796,11 @@ def test_every_full_build_writes_the_band(tmp_path, base):
     assert page.count(b'data-figure="milestone"') == page.count(b'data-figure="binding"') == 1
 
 
-def test_band_fault_is_a_render_fault(tmp_path, monkeypatch):
+@pytest.mark.parametrize("module_name,name", [("binding", "binding_from_plan"), ("milestone", "milestone_status")])
+def test_band_fault_is_a_render_fault(tmp_path, monkeypatch, module_name, name):
     # The band reads only what the build validated, in memory: a fault there is a code bug, and it
     # fails the page loudly like any render fault rather than showing a plausible band (#24).
-    from gantry import binding
+    import importlib
 
     from test_index_page import headline_and_links
 
@@ -807,7 +808,7 @@ def test_band_fault_is_a_render_fault(tmp_path, monkeypatch):
         raise ValueError("x")
 
     copy = plan_install(tmp_path)
-    monkeypatch.setattr(binding, "binding_from_plan", broken)
+    monkeypatch.setattr(importlib.import_module(f"gantry.{module_name}"), name, broken)
     result, written, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
     assert copy / "out" / "strategic.html" not in written and not (copy / "out" / "strategic.html").exists()
