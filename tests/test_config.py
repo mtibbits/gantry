@@ -15,7 +15,7 @@ import pytest
 from gantry import config as cfg
 from gantry.cli import main
 from gantry.sites import load_sites
-from helpers_config import write_config
+from helpers_config import open_strerror, write_config
 from helpers_docs import markdown_text, section
 from test_samples import GANTRY_SAMPLE, ROOT, SAMPLES, git, git_work_tree, md_tables, needs_git
 
@@ -411,14 +411,6 @@ def test_devagent_config_errors_exit_1(tmp_path, capsys, case):
         assert "not valid TOML" not in err, err
 
 
-def _open_strerror(path):
-    """The strerror a builtin open() gives for `path` (U1's config-side probe)."""
-    try:
-        open(path, "rb").close()
-    except OSError as e:
-        return e.strerror
-    raise AssertionError(f"{path} opened")
-
 
 def _config_missing(folder):
     return _missing(folder), _missing(folder), "cannot read the config: "
@@ -442,7 +434,7 @@ def test_missing_config_keeps_the_open_reason(tmp_path, capsys, make):
     p, dfile, prefix = make(tmp_path)
     assert main(["build", "--config", str(p)]) == 1
     err = capsys.readouterr().err
-    assert f"{dfile}: {prefix}{_open_strerror(dfile)}" in err, err
+    assert f"{dfile}: {prefix}{open_strerror(dfile)}" in err, err
 
 
 def test_config_doc_states_read_reasons():

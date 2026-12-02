@@ -25,6 +25,7 @@ import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import PurePath
+from typing import Literal
 
 CONFIG_KEY = "--config"
 PACKAGE_KEY = "the gantry package"
@@ -362,17 +363,17 @@ def read_bytes_confined(roots, path, *, key, site=None, follow_links=True) -> by
         return handle.read()
 
 
-UNREAD_KINDS = ("missing", "error", "not_file", "not_utf8")
+BOM = "\N{BYTE ORDER MARK}"
 
 
 @dataclass(frozen=True)
 class Unread:
     """Why read_utf8_confined gave no text."""
 
-    kind: str  # one of UNREAD_KINDS
+    kind: Literal["missing", "error", "not_file", "not_utf8"]
     # missing, error: error_reason(e) of the open (or of the refusal);
-    # not_utf8: UnicodeDecodeError.start; not_file: None.
-    detail: str | int | None
+    # not_file: "not a file"; not_utf8: UnicodeDecodeError.start.
+    detail: str | int
 
 
 def error_reason(e: Exception) -> str:
@@ -395,9 +396,10 @@ def read_utf8_confined(roots, path, *, key, site=None) -> tuple[str, None] | tup
     try:
         st = stat_confined(roots, path, key=key, site=site)
     except (OSError, ValueError, OutsideRoots):
-        st = None
-    if st is not None and not stat.S_ISREG(st.st_mode):
-        return None, Unread("not_file", None)
+        pass
+    else:
+        if not stat.S_ISREG(st.st_mode):
+            return None, Unread("not_file", "not a file")
     try:
         data = read_bytes_confined(roots, path, key=key, site=site)
     except (FileNotFoundError, NotADirectoryError) as e:

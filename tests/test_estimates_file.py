@@ -12,7 +12,7 @@ from gantry.roots import directory_roots
 from gantry.sites import SiteEntry
 from sample_roles import BUSY
 from test_samples import ROOT, SAMPLES, decode_bytes, git, git_work_tree, needs_git
-from helpers_config import roots_around
+from helpers_config import open_strerror, roots_around
 
 INPUTS = ROOT / "tests" / "fixtures" / "inputs"
 NOT_UTF8 = INPUTS / "estimates-not-utf8.md"
@@ -183,13 +183,6 @@ def test_configured_directory_is_not_a_file(tmp_path):
     assert str(tmp_path) not in got.report[0].message
 
 
-def _open_strerror(path):
-    try:
-        open(path, "rb").close()
-    except OSError as e:
-        return e.strerror
-    raise AssertionError(f"{path} opened")
-
 
 def test_configured_under_file_keeps_the_os_reason(tmp_path):
     # Q1 (a) changes only the {label} readers: estimates keeps the open's text (#128).
@@ -197,7 +190,7 @@ def test_configured_under_file_keeps_the_os_reason(tmp_path):
     path = folder / "f.md" / "x.md"
     got = read_estimates_file(directory_roots([folder]), path, "alpha", "x.md", key="site.alpha.estimates")
     assert [(e.kind, e.message) for e in got.report] == [
-        ("estimates_unreadable", f"estimates file 'x.md' cannot be read: {_open_strerror(path)}"),
+        ("estimates_unreadable", f"estimates file 'x.md' cannot be read: {open_strerror(path)}"),
     ]
 
 

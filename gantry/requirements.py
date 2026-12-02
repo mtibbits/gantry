@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
-from gantry.roots import read_utf8_confined
+from gantry.roots import BOM, read_utf8_confined
 from gantry.sites import SiteWarning, shown
 
 # After Wiegers & Beatty: business requirement, business rule, use case,
@@ -59,7 +59,6 @@ NEAR_RE = re.compile(r"^[ \t]*(?:>|[^\S \t\r\n])", re.M)  # .search: a line near
 BLOCK_RE = re.compile(r"\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*:[^{}]*\}")  # finditer
 _OPENER_RE = re.compile(r"\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*:")  # a block's start, closed or not
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_BOM = "\N{BYTE ORDER MARK}"
 
 # Comment messages: never "the rest of the file", since a portfolio BR section is a slice.
 UNCLOSED = "an HTML comment with no closing '-->' hides every line after it"
@@ -819,7 +818,7 @@ def split_lines(text):
     """A text's lines, split at each LF with a trailing CR removed: never
     splitlines(), which also breaks at U+2028 and others. A leading byte-order
     mark is skipped, also when a caller passes a file's first section."""
-    text = text.removeprefix(_BOM)
+    text = text.removeprefix(BOM)
     return [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
 
 
@@ -864,7 +863,7 @@ def parse_requirements(text, namespace, *, source, first_line=1, layers, br_name
         reader.add(first_line + comment[0], "malformed_comment", comment[1])
     # near_item looks for a line led by a '>' or whitespace other than a space or tab: when no
     # line is, the per-line check is skipped.
-    reader.near = NEAR_RE.search(text.removeprefix(_BOM)) is not None
+    reader.near = NEAR_RE.search(text.removeprefix(BOM)) is not None
     i = 0
     while i < len(lines):
         m = None if hidden[i] else ITEM_RE.fullmatch(lines[i])

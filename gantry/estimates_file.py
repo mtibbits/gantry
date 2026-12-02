@@ -14,10 +14,9 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePath
 
-from gantry.config import error_reason
 from gantry.est_rules import NUM
 from gantry.model import ReportEntry
-from gantry.roots import OutsideRoots, list_confined, read_utf8_confined, stat_confined
+from gantry.roots import BOM, OutsideRoots, error_reason, list_confined, read_utf8_confined, stat_confined
 
 DATED_RE = re.compile(r"estimates-(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}).*\.md", re.DOTALL)
 ANY_RE = re.compile(r"estimates-.*\.md", re.DOTALL)
@@ -167,10 +166,9 @@ def read_estimates_file(roots, path, site: str, name: str, *, key="estimates fil
         if unread.kind == "not_utf8":
             message = MESSAGES["not_utf8"].format(name=name, at=unread.detail)
         else:
-            reason = "not a file" if unread.kind == "not_file" else unread.detail or "unknown error"
-            message = MESSAGES["cannot_read"].format(name=name, reason=reason)
+            message = MESSAGES["cannot_read"].format(name=name, reason=unread.detail or "unknown error")
         return EstimatesFile({}, (_entry(site, "estimates_unreadable", message),), False)
-    text = text.removeprefix("\ufeff")
+    text = text.removeprefix(BOM)
     rows, report, missing = {}, [], set()
     columns = None  # {column: index} while inside a # table
     seen_table = False  # whether any line started a # table
