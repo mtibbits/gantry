@@ -3213,6 +3213,7 @@ def test_week_plan_doc_states_planner():
         *(f"`{reason}`" for reason in planner.UNPLANNED_REASONS),
         "hours_after_horizon", planner.PLAN_FILE, "plan_version", "shape-v1.json", planner.CAPACITY_SOURCE,
         "never belongs in a repository", "deliberate reading", "start cost plus one agent minute",
+        "keeps blocks from shrinking to minutes",
         "`WBS.md` states only", "int(hours * 60 + 0.5)", "parts per million", "no build time",
         "gantry: error: cannot write week-plan.json: <reason>",
         "`unresolved_local`", *(f"`{kind}`" for kind in planner.PLAN_REPORT_KINDS),

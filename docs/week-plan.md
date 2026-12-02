@@ -416,6 +416,12 @@ lane, is held to 24 hours too, and a declared total too small to give any
 weekday a minute gives no plan
 ([When there is no plan](#when-there-is-no-plan)).
 
+The portfolio file's check keeps blocks from shrinking to minutes: it holds
+`block_min_hours`, and so `block_default_hours`, to at least half an hour,
+and the start cost below `block_default_hours`. A value that breaks either
+rule is reported and its default used
+([portfolio-file.md](portfolio-file.md#settings-keys)).
+
 ### Blocks
 
 Leaves with a rate above 0 run inside a **block** on their own site: a span
