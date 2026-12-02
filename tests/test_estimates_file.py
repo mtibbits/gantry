@@ -167,9 +167,38 @@ def test_cannot_open_is_unreadable(tmp_path):
     got = read(tmp_path, "estimates-2026-01-01.md")  # a directory
     assert got.rows == {}
     assert [e.kind for e in got.report] == ["estimates_unreadable"]
-    message = got.report[0].message
-    assert message.startswith("estimates file 'estimates-2026-01-01.md' cannot be read: ")
-    assert str(tmp_path) not in message
+    assert got.report[0].message == "estimates file 'estimates-2026-01-01.md' cannot be read: not a file"
+
+
+def test_configured_directory_is_not_a_file(tmp_path):
+    # A configured site.<name>.estimates folder reads alike on every OS (#128, AC 3).
+    folder = site_dir(tmp_path)
+    (folder / "dir.md").mkdir()
+    found = find(folder, folder / "dir.md")
+    assert (found.path, found.key, found.report) == (folder / "dir.md", "site.alpha.estimates", ())
+    got = read_estimates_file(directory_roots([folder]), found.path, "alpha", found.name, key=found.key)
+    assert [(e.kind, e.message) for e in got.report] == [
+        ("estimates_unreadable", "estimates file 'dir.md' cannot be read: not a file"),
+    ]
+    assert str(tmp_path) not in got.report[0].message
+
+
+def _open_strerror(path):
+    try:
+        open(path, "rb").close()
+    except OSError as e:
+        return e.strerror
+    raise AssertionError(f"{path} opened")
+
+
+def test_configured_under_file_keeps_the_os_reason(tmp_path):
+    # Q1 (a) changes only the {label} readers: estimates keeps the open's text (#128).
+    folder = site_dir(tmp_path, "f.md")
+    path = folder / "f.md" / "x.md"
+    got = read_estimates_file(directory_roots([folder]), path, "alpha", "x.md", key="site.alpha.estimates")
+    assert [(e.kind, e.message) for e in got.report] == [
+        ("estimates_unreadable", f"estimates file 'x.md' cannot be read: {_open_strerror(path)}"),
+    ]
 
 
 def test_row_joins_issue():
@@ -237,6 +266,16 @@ def test_bom_crlf_and_short_row(tmp_path):
     row = got.rows["Issue-3"]
     assert (row.lo_h, row.hi_h, row.effort, row.thinking, row.line) == (1.5, 2.5, "S", None, 2)
     assert got.report == ()
+
+
+def test_bom_reads_as_without(tmp_path):
+    # A leading byte-order mark is dropped, as before #128 (AC 4).
+    table = b"| # | effort | hours | thinking | checking | flags |\n| #3 | S | 1.5-2.5 |\n"
+    (tmp_path / "with.md").write_bytes(b"\xef\xbb\xbf" + table)
+    (tmp_path / "without.md").write_bytes(table)
+    with_bom, without = read(tmp_path / "with.md", "e.md"), read(tmp_path / "without.md", "e.md")
+    assert (with_bom.rows, with_bom.report) == (without.rows, without.report)
+    assert "Issue-3" in with_bom.rows
 
 
 def test_header_ends_at_a_non_table_line(tmp_path):

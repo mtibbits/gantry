@@ -297,6 +297,9 @@ def _unreadable(tmp_path, case):
         folder = tmp_path / "folder.md"
         folder.mkdir()
         return folder
+    if case == "under_file":
+        (tmp_path / "f.md").write_bytes(b"x")
+        return tmp_path / "f.md" / "x.md"
     copy = tmp_path / "bad.md"
     shutil.copyfile(NOT_UTF8, copy)
     return copy
@@ -307,6 +310,7 @@ def _unreadable(tmp_path, case):
     [
         ("missing", "the portfolio file does not exist"),
         ("directory", "the portfolio file is not a file"),
+        ("under_file", "the portfolio file does not exist"),  # Q1 (a), #128
         ("not_utf8", f"the portfolio file is not valid UTF-8 at byte {NOT_UTF8_AT}"),
     ],
 )
