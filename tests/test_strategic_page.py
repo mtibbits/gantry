@@ -15,7 +15,7 @@ from gantry.config import load_config
 from gantry.portfolio_file import format_entry
 from gantry.views.strategic import pct
 from helpers_config import append_bytes, replace_bytes, sample_projects, toml_key, write_site_tree
-from helpers_strategic import page_data, placement_line, placement_problems, thieves_line
+from helpers_strategic import band_line, page_data, placement_line, placement_problems, thieves_line
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_index_page import data_strings
@@ -501,9 +501,35 @@ def test_strategic_doc_states_texts():
     assert [text for text in texts if not stated(text)] == []
     assert [kind for kind in view.FIGURE_KINDS if f"`{kind}`" not in doc] == []
     for name in ("`data-figure`", "`data-source`", "`data-unestimated`", "`strategic.html`", ONE_LINER,
-                 THIEVES_ONE_LINER):
+                 THIEVES_ONE_LINER, BAND_ONE_LINER):
         assert name in doc, name
     assert SERVING in " ".join(doc.split())
+
+
+def test_strategic_doc_states_the_band():
+    """The ten milestone states, each its own backticked list item, in STATES order (Imp B3: `reached`
+    is matched at an item's start, never inside `not reached`)."""
+    import re
+
+    from gantry.milestone import STATES
+    from gantry.views import strategic as view
+    from helpers_docs import markdown_text, section
+
+    band = section(markdown_text(ROOT / "docs" / "strategic-page.md"), "## The band")
+    assert band is not None
+    texts = [view.NO_PORTFOLIO, view.MILESTONE_NOT_KNOWN, view.MILESTONE_NOT_CONFIGURED, view.MILESTONE_NOT_READABLE,
+             view.MILESTONE_UNKNOWN_PROJECT, view.MILESTONE_NOT_BUILT, view.MILESTONE_NO_LEAF, view.MILESTONE_REACHED,
+             view.MILESTONE_NOT_REACHED, view.MILESTONE_SKIPPED]
+    assert len(texts) == len(STATES)
+    at = []
+    for n, text in enumerate(texts, 1):
+        found = list(re.finditer(rf"^{n}\. `{re.escape(text)}`", band, re.MULTILINE))
+        assert len(found) == 1, text
+        at.append(found[0].start())
+    assert at == sorted(at)
+    for text in ("week plan basis", "`[milestones]`", "week-plan.json", view.BINDING_NONE, view.BINDING_NO_DATA,
+                 view.BINDING_NO_DATA_REASON, view.MILESTONE_DUPLICATES):
+        assert text in band, text
 
 
 def test_render_failed_site_counts_as_not_built(tmp_path, monkeypatch):
@@ -1058,3 +1084,49 @@ def test_strategic_hostile_band(tmp_path, demo_model):
     text = render_band(result, model, binding=reason)
     assert_page_safe(text, [HOSTILE[1]])
     assert_no_external_resources(text)
+
+
+# --- the band's one-liner (AC10) ---------------------------------------------------------------
+
+BAND_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import band_line; "
+                  "print(band_line(sys.argv[1]))")
+DEMO_BAND_LINE = "milestone: not reached; binding: operator attention hours"
+
+
+def written_page_path(copy):
+    page(copy)
+    return copy / "out" / "strategic.html"
+
+
+def test_band_line_words_only(tmp_path):
+    from test_milestone import REACHED
+
+    demo_path = written_page_path(samples(tmp_path / "demo"))
+    reached = samples(tmp_path / "reached")
+    (reached / "portfolio.md").write_bytes(REACHED.read_bytes())
+    lines = [band_line(demo_path), band_line(written_page_path(reached)),
+             band_line(written_page_path(no_portfolio_copy(tmp_path / "bare")))]
+    assert lines == [DEMO_BAND_LINE, "milestone: reached; binding: operator attention hours",
+                     "milestone: no portfolio file configured; binding: no data"]
+    for line in lines:
+        for needle in ("Issue-", SMALL, "keeper", "old paint", "no portfolio_file is configured", "week plan as of"):
+            assert needle not in line, (needle, line)
+
+
+def test_band_line_rejects_a_rendered_mismatch(tmp_path):
+    path = written_page_path(samples(tmp_path))
+    text = path.read_bytes().decode("utf-8")
+    for old, new in (("not reached: pending</span>", "reached</span>"),
+                     ("(week plan basis)</span>", "(week plan basis) edited</span>")):
+        assert text.count(old) == 1
+        edited = tmp_path / "edited.html"
+        edited.write_bytes(text.replace(old, new).encode("utf-8"))
+        with pytest.raises(AssertionError, match="differs from the page's data"):
+            band_line(edited)
+    assert band_line(path) == DEMO_BAND_LINE
+
+
+def test_band_line_subprocess(tmp_path):
+    path = written_page_path(samples(tmp_path))
+    ran = subprocess.run([sys.executable, "-c", BAND_ONE_LINER, str(path)], cwd=ROOT, capture_output=True, check=True)
+    assert ran.stdout.decode("utf-8").splitlines() == [DEMO_BAND_LINE]

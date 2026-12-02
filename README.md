@@ -16,8 +16,10 @@ Every number on those pages comes from records already kept.
   of all open work (its backlog share, not effort), grouped under the
   requirements it serves, with each site's five time thieves (too much
   work in progress, unknown dependencies, unplanned work, conflicting
-  priorities, neglected work), each flagged against its threshold; the
-  index shows the largest gap. See
+  priorities, neglected work), each flagged against its threshold, under a
+  band showing whether your autonomy milestone is reached and which
+  resource binds the planned week; the index shows the largest gap and the
+  binding resource. See
   [docs/strategic-page.md](docs/strategic-page.md).
 - **Daily screen**: for your phone, anything on fire first, then today's
   tasks to start warming up on (planned).

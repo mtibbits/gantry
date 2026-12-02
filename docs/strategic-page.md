@@ -4,8 +4,10 @@ The **strategic page** asks whether the operator's attention is going to the
 sites their priorities say it should. It shows one panel per configured
 project, grouped under the business requirements each built site serves,
 and sets each site's open work and intended share against its backlog
-share. The index carries its answer without opening it: one headline, and
-each built site's backlog share on its line.
+share. Above the panels, a band shows whether the autonomy milestone is
+reached and which resource binds the planned week. The index carries its
+answer without opening it: one headline, the largest share gap and then the
+binding resource, and each built site's backlog share on its line.
 
 Every full `gantry build` writes it to `<output_dir>/strategic.html`, after
 the site pages and the week view and before the index ([worksite-page.md](worksite-page.md#every-site-and-the-index)).
@@ -13,10 +15,12 @@ A `--site` build does not. The page is titled `Strategic page`. A line at
 the top says `plans and estimates only`: every figure comes from the plans
 and their estimates, and actual effort joins later (#25).
 
-The page reads two things, both once per build: each site's open work, from
-the same totals its worksite page uses ([worksite-page.md](worksite-page.md)),
-and the portfolio file, from the build's one read of it
-([portfolio-file.md](portfolio-file.md)). With no `portfolio_file`
+The page reads three things, each once per build: each site's open work,
+from the same totals its worksite page uses
+([worksite-page.md](worksite-page.md)), the portfolio file, from the
+build's one read of it ([portfolio-file.md](portfolio-file.md)), and the
+week plan the same build made, in memory, never its file
+([week-plan.md](week-plan.md)). With no `portfolio_file`
 configured, the page renders with one note, `no portfolio file configured`,
 every panel shows `no intended share set`, and there are no requirement
 groups.
@@ -287,9 +291,11 @@ source follows each figure. The kinds:
 A figure element exists only where a value is shown, except that the
 headline, every index share and every group heading's `group-sum` are
 always figures, including `no intended shares set`, the no-gap headline,
-`no open work` and `nothing to sum`, and that every `thief-*` figure and
+`no open work` and `nothing to sum`, that every `thief-*` figure and
 `fires-no-site` is a figure whether its text is a value or its
-`no data: <reason>`.
+`no data: <reason>`, and that the band's `milestone` and `binding` figures
+and the index headline's binding clause are figures in every state,
+`no milestone configured` and `binding: no data` included.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
 share has an `intended` figure and no `gap`.
@@ -297,9 +303,9 @@ share has an `intended` figure and no `gap`.
 `data-unestimated` (`data-unestimated="N"`, N the unestimated leaves it includes) is
 on every `hours`, `backlog`, `total`, `headline`
 and `index-share` figure, including when N is 0, and on `group-sum` (the
-summed N of its built members); it is never on `intended` or `gap`. On the
-index, the headline and index shares carry `data-source` with no visible
-source. Later views use the same attributes for the figures they add.
+summed N of its built members); it is never on `intended`, `gap`,
+`milestone` or `binding`. On the index, the headline, its binding clause
+and the index shares carry `data-source` with no visible source. Later views use the same attributes for the figures they add.
 
 The page has no script. Its one `script` element is the embedded data
 block (`gantry-data`): the stamp, the as-of date, whether a portfolio file
@@ -525,6 +531,12 @@ exits 1
 `strategic.html` from an earlier run stays in the output folder, unlinked,
 with its old stamp, until the next build that writes the page replaces it.
 
+The band is part of that one step, on purpose: a fault while working out
+the milestone's state or the binding resource fails the page like any
+render fault. The band reads only what the build already read and checked,
+in memory, so such a fault is a bug in Gantry, and the page says so loudly
+rather than showing a band that only looks right.
+
 ## Checking placement on an installation
 
 From a checkout, after a build, this prints how many configured projects
@@ -551,6 +563,23 @@ flagged: ...; parked not counted: p; started with a pending glyph: s;
 parked/started no data: q; uncommitted WBS.md: u`. Every built site whose
 planning repository has `WBS.md` history reads in H; z counts those that
 read no data.
+
+The band has a line of its own, with the milestone's state as a fixed word
+and the binding pool's name, never the milestone's label, site or issue id,
+or the planner's reason:
+
+```
+python3 -c "import sys; sys.path.insert(0, 'tests'); from helpers_strategic import band_line; print(band_line(sys.argv[1]))" <output_dir>/strategic.html
+```
+
+It reads `milestone: <state>; binding: <pool>`, `<state>` being one of
+`no portfolio file configured`, `milestone not known`,
+`no milestone configured`, `milestone not readable`,
+`names a project not in this installation`, `site not built`,
+`names no leaf`, `reached`, `not reached` or `skipped`, and `<pool>` the
+pool's name, `none ran out` or `no data`. It first checks that the band's
+rendered figures show what the page's embedded data says, and fails if
+they differ.
 
 ## Serving
 

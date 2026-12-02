@@ -1336,5 +1336,6 @@ def test_config_doc_portfolio_row():
     assert "its capacity settings and allocations, for the week plan" in row and "#23 adds the rest" not in row
     assert "its allocations, `serves` lists and checks, for the strategic page (#23)" in row
     assert "its `[thresholds]`, for the strategic page's time thieves (#29)" in row
+    assert "its `[milestone]`, for the strategic page's band (#24)" in row
     assert "#23 or " + "#61" not in doc and "only its business " + "requirements" not in doc
     assert "gantry portfolio --config <file>" in doc

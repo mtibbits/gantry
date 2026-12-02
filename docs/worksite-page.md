@@ -1681,7 +1681,8 @@ finishes on Thursday 2026-01-22.
 A site that was not built shows its name and `not built: {reason}` instead,
 and has no link. The index has three slots. The strategic page fills two
 ([strategic-page.md](strategic-page.md#the-index)): a headline at the top
-(`#headline`) and one `span.extra` on each site's line, after a ` · `
+(`#headline`), the largest share gap ending with the binding resource, and
+one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
 (`#view-links`) holds "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), and "Strategic
