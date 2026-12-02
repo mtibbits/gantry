@@ -679,6 +679,11 @@ def test_block_min_floor_is_half_an_hour(tmp_path, value, expected, capacity):
          {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used"),
           "capacity.block_default_hours": (7, DEFAULT_RULE + "0.01; the default 2 is used")}, (1, 2, 0.25)),
         ("block_min_hours = 0.5\nblock_default_hours = 0.5\n", {}, (0.5, 0.5, 0.25)),
+        # A block_default_hours legal before #156 falls back too when block_min_hours does:
+        # it must be at least the block_min_hours in use, 1.
+        ("block_min_hours = 0.25\nblock_default_hours = 0.5\n",
+         {"capacity.block_min_hours": (6, MIN_RULE + "0.25; the default 1 is used"),
+          "capacity.block_default_hours": (7, DEFAULT_RULE + "0.5; the default 2 is used")}, (1, 2, 0.25)),
     ],
 )
 def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capacity):
@@ -1413,6 +1418,9 @@ def test_portfolio_doc_states_rules():
         "#156: `capacity.block_start_cost_hours` must be below the `block_default_hours` in use",
         'its entry under "Rule changes" records what made the value degenerate',
         "with these differences",
+        "only the offending key falls back, with any key whose rule names it",
+        "A `block_default_hours` under 1 then falls back too",
+        "as little as one agent minute of work",
     ]
     assert [w for w in wanted if w not in doc] == []
 
@@ -1430,6 +1438,7 @@ def test_readme_portfolio_tightening_is_not_a_break():
 
     readme = " ".join(doc_section(markdown_text(ROOT / "README.md"), "## Versioning & releases").split())
     assert "tightening a rule against degenerate values is not a break" in readme
+    assert "the key's default is used, with any key whose rule names it" in readme
     assert "docs/portfolio-file.md#the-version-rule" in readme
 
 

@@ -216,8 +216,9 @@ tightening a rule against degenerate values, needs no version bump here.
   degenerate is reported and its default used. Such a tightening qualifies
   only when its entry under "Rule changes" records what made the value
   degenerate, as measured. A file written for the older rule still reads:
-  only the offending key falls back, and `gantry portfolio` names it. A
-  changed default is recorded under "Default changes" below.
+  only the offending key falls back, with any key whose rule names it, and
+  `gantry portfolio` names each one. A changed default is recorded under
+  "Default changes" below.
 - **Incompatible (bumps `portfolio_version`):** removing a key, or changing a
   key's type, the meaning of its value, or its rule in any other way.
 
@@ -234,10 +235,13 @@ None yet.
 
 - #156: `capacity.block_min_hours` must be at least 0.5; it was any finite
   number above 0. At 0.01 hours the week plan placed about 1,000 one-minute
-  blocks a day, and planning 8 sites of 100 leaves took about 35 s.
+  blocks a day, and planning 8 sites of 100 leaves took about 35 s. A
+  `block_default_hours` under 1 then falls back too, since it must be at
+  least the `block_min_hours` in use.
 - #156: `capacity.block_start_cost_hours` must be below the
   `block_default_hours` in use; it was any finite number, 0 or more. At or
-  above it, every block is all start cost.
+  above it, a block opened at its bound holds its start cost and as little
+  as one agent minute of work.
 
 ## The allocation on a day
 
