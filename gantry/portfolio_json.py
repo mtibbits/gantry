@@ -413,9 +413,9 @@ def _is_number(value):
 
 
 def _check_est(est, where):
-    """A node's `est` (#13): its shape and types only. Bounds are read for a
-    time class, quantity and unit for a non-time one; their range is
-    _leaf_est's to judge, so a bad bound never refuses the document."""
+    """A node's `est` (#13): its shape and types, plus a non-time quantity's
+    range (0..MAX_AMOUNT, as every amount). A time class's hour bounds are
+    _leaf_est's to judge, so a bad hour bound never refuses the document."""
     _need(isinstance(est, dict), where, "not an object")
     raw = est.get("raw", _ABSENT)
     _need(raw is None or _is_text(raw), f"{where}.raw", "not a string, a list of strings or null")
