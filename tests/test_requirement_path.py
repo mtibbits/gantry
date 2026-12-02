@@ -857,9 +857,11 @@ def test_rail_css():
     assert by[".rail.req-chain"]["stroke"] == "var(--cross)"
     width = float(by[".rail.req-chain"]["stroke-width"])
     # Heavier than a direct bar's outline, and no wider than the gap between two epic tracks:
-    # worksite.js stacks tracks TRK apart and draws each bar TRK - 5 high, so the gap is 5 px.
+    # worksite.js stacks tracks TRK apart and draws each epic bar TRK - gap high.
     # Two chain bars in adjacent tracks may share rail ink: one colour, no bar loses its own.
-    assert float(by[".seg.req-direct"]["stroke-width"]) < width <= TRK - (TRK - 5)
+    (gap,) = re.findall(r"bar\(r, top \+ st\.at\[j\] \* TRK \+ \d+, TRK - (\d+)\)",
+                        JS_PATH.read_bytes().decode("utf-8"))
+    assert float(by[".seg.req-direct"]["stroke-width"]) < width <= int(gap)
     assert js_const("RAIL") == width
     # A rail's dash is its bar's.
     assert by[".rail.req-chain.req-indirect"]["stroke-dasharray"] == by[".seg.req-indirect"]["stroke-dasharray"]
@@ -1040,7 +1042,7 @@ def rails_page(tmp_path, long_days=50):
 
 
 # The 1-hour bar's width at each Long, lo <= w < hi, or exactly lo when lo == hi: 1 h is about
-# 2.9 px, under 2 px, and at the 1.2 px clamp.
+# 2.6 px, under 2 px, and at the 1.2 px clamp.
 ONE_HOUR = {50: (2, 4), 90: (1.3, 2), 130: (1.2, 1.2)}
 CHAIN = {"Issue-2", "Issue-3", "Issue-4"}
 

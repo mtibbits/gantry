@@ -1617,8 +1617,8 @@ tests use that document's checkers and harness. This page applies them so:
 - **The page's script.** It writes details with `textContent`; where it
   writes markup (the schedule), every record value goes through its own
   `esc`, which escapes the same five characters. Lookups by key are `Map`s.
-  A leaf element carries `data-item`, read with `getAttribute`; no selector
-  is ever built from a record value.
+  A leaf element carries `data-item` (a schedule bar's rails, `data-leaf`),
+  read with `getAttribute`; no selector is ever built from a record value.
 - **Controls.** The page follows the harness's control convention: a
   `select[data-control="lanes"]` (1 to 8, default 4); buttons
   `data-control="zoom"` (`wave`, `all`), `group` (`epic`, `lane`) and
