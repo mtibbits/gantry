@@ -572,7 +572,7 @@ def constructed_page(tmp_path, monkeypatch):
     by_site = thieves.derive_thieves(result, model, thieves.thresholds(result.portfolio), fires, records, history,
                                      model.as_of)
     model = thieves.attach(model, by_site, thieves.fires_without_site(fires))
-    return render_strategic(result, model), model
+    return render_strategic(result, model, week_link=None), model
 
 
 def test_shows_flag_only_with_something_to_judge():
@@ -669,7 +669,7 @@ def test_no_thieves_no_row(tmp_path):
 
     copy = samples(tmp_path)
     result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
-    text = render_strategic(result, strategic_model(result))
+    text = render_strategic(result, strategic_model(result), week_link=None)
     t = tree(text)
     assert find(t, "div", ("thieves",)) == [] and text_of(t, by_id(t, "fires-no-site")) == ""
     assert all(p["thieves"] is None for p in page_data(text)["panels"])

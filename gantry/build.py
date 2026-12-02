@@ -36,7 +36,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import milestone, strategic, thieves, wbs_history
+from gantry import binding, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -660,7 +660,8 @@ def write_all(result):
         if path is not None:
             written.append(path)
             view_links.append(week.LINK)
-    slots, thieves_failed, strategic_error = _write_strategic(result, roots, out)
+    week_link = week.LINK if week.LINK in view_links else None
+    slots, thieves_failed, strategic_error = _write_strategic(result, roots, out, week_link=week_link)
     if strategic_error is None:
         written.append(out / views_strategic.STRATEGIC_FILE)
     result = replace(result, strategic_error=strategic_error, thieves_failed=thieves_failed)
@@ -672,9 +673,14 @@ def write_all(result):
     return result, written + [out / "index.html"], None
 
 
-def _write_strategic(result, roots, out):
+def _write_strategic(result, roots, out, *, week_link):
     """Write strategic.html from one StrategicModel, made after the site
     pages are written so "built" means what the index says (#23).
+
+    The band (#24) is attached inside the same `try`: the milestone's state
+    and the binding resource of this build's plan, in memory, the week view's
+    link when `week_link` is given. A fault there fails the page like any
+    render fault, on purpose: the band reads only what the build validated.
 
     Returns (the index's slots, {site: exception type name} for each site
     whose thieves were not derived, None), or ({}, {}, the error clause) when
@@ -686,11 +692,13 @@ def _write_strategic(result, roots, out):
     """
     try:
         model = strategic.strategic_model(result)
+        model = replace(model, binding=binding.binding_from_plan(result.plan),
+                        milestone=milestone.milestone_status(result.portfolio, result.portfolio_entries, result))
         limits = thieves.thresholds(result.portfolio)
         history = site_history(result, limits["neglect"])
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)
         model = thieves.attach(model, by_site, thieves.fires_without_site(result.fires))
-        text = views_strategic.render_strategic(result, model)
+        text = views_strategic.render_strategic(result, model, week_link=week_link)
         slots = views_strategic.index_slots(model)
         failed = {name: got.failed for name, got in by_site.items() if got.failed is not None}
     except Exception as e:

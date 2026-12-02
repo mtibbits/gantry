@@ -339,8 +339,10 @@ def _data(result, model) -> dict:
     }
 
 
-def render_strategic(result, model) -> str:
-    """The strategic page for a BuildResult and its StrategicModel, as one HTML text."""
+def render_strategic(result, model, *, week_link) -> str:
+    """The strategic page for a BuildResult and its StrategicModel, as one HTML text.
+
+    `week_link` is the week view's (label, href) when this build wrote it, else None."""
     return fill(
         render.asset("templates/strategic.html"),
         TITLE=TITLE,
