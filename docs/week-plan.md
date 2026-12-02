@@ -367,8 +367,8 @@ on stderr, `gantry: warning: devagent's capacity declaration is invalid (<count>
 drops the declaration's pauses: a paused site is planned again. The exit
 code is unchanged.
 
-A devagent config that cannot be read, or is not valid TOML, is a config
-error, as it is when the site list is read from it: the build exits 1 and
+A devagent config that cannot be read (including one that is not a file or
+not valid UTF-8), or is not valid TOML, is a config error, as it is when the site list is read from it: the build exits 1 and
 writes nothing. It is never a violation.
 
 The portfolio file's own check reads that file alone, so a file with no

@@ -244,7 +244,7 @@ business-requirements entry keeps the requirements reader's message
 
 | Kind | Section | Meaning |
 |---|---|---|
-| `portfolio_unreadable` | none | the configured path does not exist, is not a file, cannot be read or is not valid UTF-8; nothing else is read |
+| `portfolio_unreadable` | none | the configured path does not exist (including a path under a file), is not a file, cannot be read or is not valid UTF-8; nothing else is read |
 | `no_br_section` | business requirements | no `## Business requirements` heading |
 | `no_settings` | settings | no `toml` block under a `## Settings` heading; every setting is not set |
 | `duplicate_section` | either | a second heading, or a second `toml` block; the first is read |

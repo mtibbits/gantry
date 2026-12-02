@@ -142,7 +142,13 @@ instead.
 
 Both files are read as UTF-8. A file that starts with a byte-order mark (which
 some Windows editors and PowerShell 5.1 write) is refused with a message
-saying so: save it without one.
+saying so: save it without one. A file that is not valid UTF-8, including one
+that also starts with a byte-order mark, is refused naming the byte where
+decoding failed: `is not valid UTF-8 at byte N`. A path that is not a regular
+file, a folder for example, is refused before it is opened, the same on every
+operating system: `cannot read the config: not a file`, or
+`cannot read the devagent config: not a file`. Any other failure to read names
+the operating system's reason.
 
 ## Unknown keys
 
