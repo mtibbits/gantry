@@ -418,8 +418,8 @@ weekday a minute gives no plan
 
 The portfolio file's check keeps blocks from shrinking to minutes: it holds
 `block_min_hours`, and so `block_default_hours`, to at least half an hour,
-and the start cost below `block_default_hours`. A value that breaks either
-rule is reported and its default used
+and the start cost below the `block_default_hours` in use. A value that
+breaks either rule is reported and its default used
 ([portfolio-file.md](portfolio-file.md#settings-keys)).
 
 ### Blocks

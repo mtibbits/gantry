@@ -3332,7 +3332,7 @@ def test_attention_not_recorded_for_a_leaf_with_no_lane_free(tmp_path):
 
 def many_sites(tmp_path, block_min, block_default, start_cost):
     """The issue's degenerate case: 8 sites of 100 leaves, 24-hour days, 8 lanes,
-    equal shares. Written, not built: the build makes a plan (#156)."""
+    equal shares. Returns the folder unbuilt, since building it makes a plan (#156)."""
     folder = tmp_path / "many"
     write_site_tree(folder, {f"s{i}": wbs_md(*(leaf(n, est="3w", h=4) for n in range(1, 101))) for i in range(8)},
                     portfolio_file='"portfolio.md"', as_of="2026-01-19")

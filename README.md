@@ -389,9 +389,8 @@ tightened against degenerate values, under the portfolio file's
 [version rule](docs/portfolio-file.md#the-version-rule). A file that passed
 may then report the offending key, and `gantry portfolio` exits 1, but the
 key's default is used, with any key whose rule names it, and every other
-setting still reads. That is how the
-portfolio file fails closed, so tightening a rule against degenerate values
-is not a break.
+setting still reads. That is how the portfolio file fails closed, so
+tightening a rule against degenerate values is not a break.
 
 A release with a break says, in its CHANGELOG section, what broke and what
 an operator changes.

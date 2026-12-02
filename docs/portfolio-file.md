@@ -215,7 +215,7 @@ tightening a rule against degenerate values, needs no version bump here.
   default, and tightening a key's rule so that a value that made a view
   degenerate is reported and its default used. Such a tightening qualifies
   only when its entry under "Rule changes" records what made the value
-  degenerate, as measured. A file written for the older rule still reads:
+  degenerate. A file written for the older rule still reads:
   only the offending key falls back, with any key whose rule names it, and
   `gantry portfolio` names each one. A changed default is recorded under
   "Default changes" below.
