@@ -307,9 +307,10 @@
 
   function bar(r, y, h) {
     const [x, w] = extent(r);
-    let out = '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
+    // Its rails first: they carry no data-item, so a data-item lookup still finds the bar before its mark.
+    let out = rail(r.leaf.key, x, w, y, h) +
+      '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
       '" x="' + num(x) + '" y="' + num(y) + '" width="' + num(w) + '" height="' + h + '" tabindex="0"/>';
-    // The bar comes first: a data-item lookup finds it before its mark.
     const mark = tok(r.leaf.prio_mark);
     if (mark !== "") {
       out += '<circle class="pmark ' + mark + '" data-item="' + esc(r.leaf.key) + '" cx="' + num(x + Math.min(w / 2, 5)) +
@@ -320,10 +321,9 @@
 
   // A bar's rails (#139): one stroke just above its top edge and one just below its bottom edge,
   // each as wide as the bar. Painted only on a chain leaf, so its heavier mark lies over no other
-  // bar and shows through no fill. No data-item: an item lookup still finds the bar.
-  function rail(r, y, h) {
-    const [x, w] = extent(r);
-    return '<path class="rail" data-leaf="' + esc(r.leaf.key) + '" aria-hidden="true" d="M' + num(x) + " " +
+  // bar and shows through no fill.
+  function rail(key, x, w, y, h) {
+    return '<path class="rail" data-leaf="' + esc(key) + '" aria-hidden="true" d="M' + num(x) + " " +
       num(y - RAIL / 2) + "h" + num(w) + "M" + num(x) + " " + num(y + h + RAIL / 2) + "h" + num(w) + '"/>';
   }
 
@@ -380,7 +380,6 @@
             " h \u00b7 days " + num(first) + "\u2013" + num(last) + (unest ? " \u00b7 " + includes(unest) : "")) +
           "</g>");
         const top = y + (GH - st.n * TRK) / 2;
-        list.forEach((r, j) => out.push(rail(r, top + st.at[j] * TRK + 5, TRK - 5)));
         list.forEach((r, j) => out.push(bar(r, top + st.at[j] * TRK + 5, TRK - 5)));
         if (isOpen) {
           list.forEach((r, j) => {
@@ -388,7 +387,6 @@
             const [x, w] = extent(r);
             out.push(text("g-leaf", 28, ry, cut(r.leaf.key + " " + r.leaf.title, 44)));
             if (r.leaf.priority !== null) out.push(text("g-prio", LABW - 12, ry, cut(r.leaf.priority, 8), "end"));
-            out.push(rail(r, ry - 9, 11));
             out.push(bar(r, ry - 9, 11));
             out.push(text("g-hrs", x + w + 5, ry, num(r.leaf.hours) + " h" + (r.leaf.unestimated ? ", unestimated" : "")));
             if (r.leaf.mark !== null) out.push(text("g-mark", x + w + 90, ry, r.leaf.mark));
@@ -404,7 +402,6 @@
         out.push(text("g-name", 14, y + 17, "Lane " + (wl + 1)));
         out.push(text("g-sub", 14, y + 32, list.length + (list.length === 1 ? " leaf" : " leaves") + " \u00b7 busy " +
           Math.round((busy / end) * 100) + "% of the plan"));
-        list.forEach((r) => out.push(rail(r, y + 12, 20)));
         list.forEach((r) => out.push(bar(r, y + 12, 20)));
         y += WLH;
       }
@@ -618,8 +615,7 @@
     }
     if (host !== null) {
       host.classList.toggle("selecting", m.selecting);
-      for (const s of host.querySelectorAll(".seg")) mark(s, m, upstream, chain, objective);
-      for (const r of host.querySelectorAll(".rail")) mark(r, m, upstream, chain, objective);
+      for (const s of host.querySelectorAll(".seg, .rail")) mark(s, m, upstream, chain, objective);
       const lit = new Map(m.lanes);
       for (const g of host.querySelectorAll(".g-toggle")) {
         for (const old of g.querySelectorAll(".g-lit")) old.remove();

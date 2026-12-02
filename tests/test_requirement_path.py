@@ -820,6 +820,9 @@ def props(body):
     return {p.split(":")[0].strip(): p.split(":", 1)[1].strip() for p in body.split(";") if ":" in p}
 
 
+HOW = ("req-direct", "req-indirect", "req-upstream")
+
+
 def test_upstream_and_chain_css():
     rules = css_rules(CSS_PATH.read_bytes().decode("utf-8"))
     # The marks' own rules: the #139 rails (.rail) are pinned in test_rail_css.
@@ -852,13 +855,12 @@ def test_rail_css():
     # Only a chain leaf's rails paint.
     assert [s for s, p in rules if ".rail" in s and p.get("stroke", "none") != "none" and ".req-chain" not in s] == []
     assert by[".rail.req-chain"]["stroke"] == "var(--cross)"
-    width = rail_width()
+    width = float(by[".rail.req-chain"]["stroke-width"])
     # Heavier than a direct bar's outline, and no wider than the gap between two epic tracks:
     # worksite.js stacks tracks TRK apart and draws each bar TRK - 5 high, so the gap is 5 px.
     # Two chain bars in adjacent tracks may share rail ink: one colour, no bar loses its own.
     assert float(by[".seg.req-direct"]["stroke-width"]) < width <= TRK - (TRK - 5)
-    js = JS_PATH.read_bytes().decode("utf-8")
-    assert re.findall(r"const RAIL = ([\d.]+);", js) == [f"{width:g}"]
+    assert js_const("RAIL") == width
     # A rail's dash is its bar's.
     assert by[".rail.req-chain.req-indirect"]["stroke-dasharray"] == by[".seg.req-indirect"]["stroke-dasharray"]
     assert by[".rail.req-chain.req-upstream"]["stroke-dasharray"] == by[".seg.req-upstream"]["stroke-dasharray"]
@@ -987,11 +989,18 @@ def test_doc_states_path_texts():
     assert "`req-upstream`" in classes and "`req-chain`" in classes
 
 
-
 # --- #139: the chain's rails ---------------------------------------------------------
 
 JS_PATH = ROOT / "gantry" / "static" / "worksite.js"
-(TRK,) = [int(v) for v in re.findall(r"const TRK = (\d+);", JS_PATH.read_bytes().decode("utf-8"))]
+
+
+def js_const(name):
+    """The number a `const NAME = n;` line in worksite.js sets; exactly one such line."""
+    (value,) = re.findall(r"const " + name + r" = ([\d.]+);", JS_PATH.read_bytes().decode("utf-8"))
+    return float(value)
+
+
+TRK = int(js_const("TRK"))
 
 
 def rails_source(long_days):
@@ -1030,10 +1039,10 @@ def rails_page(tmp_path, long_days=50):
     return path
 
 
-# The 1-hour bar's width band at each Long: 1 h is about 2.9 px, under 2 px, and at the 1.2 px clamp.
+# The 1-hour bar's width at each Long, lo <= w < hi, or exactly lo when lo == hi: 1 h is about
+# 2.9 px, under 2 px, and at the 1.2 px clamp.
 ONE_HOUR = {50: (2, 4), 90: (1.3, 2), 130: (1.2, 1.2)}
 CHAIN = {"Issue-2", "Issue-3", "Issue-4"}
-HOW = ("req-direct", "req-indirect", "req-upstream")
 
 
 def three_views(page):
@@ -1044,10 +1053,6 @@ def three_views(page):
     page.drive("lanes", "1")
     page.drive("group", "lane")
     yield "lanes-1"
-
-
-def bars_and_rails(page):
-    return page.query("#gantt rect.seg, #gantt path.rail")
 
 
 def rail_segments(d):
@@ -1076,12 +1081,17 @@ def box_of(e):
 
 
 def pairs(page):
-    """(bar, rail) for every schedule bar, its rail matched by order; the counts and keys asserted equal."""
-    found = bars_and_rails(page)
-    bars = [e for e in found if e.tag.lower() == "rect"]
-    rails = [e for e in found if e.tag.lower() == "path"]
+    """(bar, rail) for every schedule bar, each bar's rail drawn just before it with the bar's
+    key; an aria-hidden rail no lookup or tab stop finds."""
+    found = page.query("#gantt rect.seg, #gantt path.rail")
+    rails, bars = found[0::2], found[1::2]
     assert len(rails) == len(bars) > 0
+    assert [e.tag.lower() for e in rails] == ["path"] * len(rails)
+    assert [e.tag.lower() for e in bars] == ["rect"] * len(bars)
     assert [r.attrs.get("data-leaf") for r in rails] == [b.attrs["data-item"] for b in bars]
+    for r in rails:
+        assert r.attrs.get("aria-hidden") == "true", r.attrs
+        assert not {"tabindex", "role", "data-item"} & set(r.attrs), r.attrs
     return list(zip(bars, rails))
 
 
@@ -1097,45 +1107,23 @@ def touching(page, before, after):
                for a in bars if after(a) for ax, ay, _, _ in [box_of(a)])
 
 
-def test_rails_mirror_bars(node, tmp_path):
-    with open_page(rails_page(tmp_path)) as page:
-        for view in three_views(page):
-            found = bars_and_rails(page)
-            bars = [e for e in found if e.tag.lower() == "rect"]
-            rails = [e for e in found if e.tag.lower() == "path"]
-            assert len(rails) == len(bars) > 0, view
-            assert [r.attrs.get("data-leaf") for r in rails] == [b.attrs["data-item"] for b in bars], view
-            at = {id(e): i for i, e in enumerate(found)}
-            assert all(at[id(r)] < at[id(b)] for b, r in zip(bars, rails)), view
-            for r in rails:
-                assert r.attrs.get("aria-hidden") == "true", view
-                assert not {"tabindex", "role", "data-item"} & set(r.attrs), (view, r.attrs)
-
-
 @pytest.mark.parametrize("long_days", sorted(ONE_HOUR))
-def test_rail_geometry(node, tmp_path, long_days):
-    with open_page(rails_page(tmp_path, long_days)) as page:
-        width = rail_width()
-        for view in three_views(page):
-            for bar_el, rail_el in pairs(page):
-                x, y, w, h = box_of(bar_el)
-                top, bottom = rail_segments(rail_el.attrs["d"])
-                for sx, _, sw in (top, bottom):
-                    assert near(sx, x) and near(sw, w), (view, bar_el.attrs, rail_el.attrs)
-                assert near(top[1], y - width / 2) and near(bottom[1], y + h + width / 2), (view, rail_el.attrs)
-
-
-@pytest.mark.parametrize("long_days", sorted(ONE_HOUR))
-def test_rails_never_cover_a_bar(node, tmp_path, long_days):
+def test_rails_mirror_bars_and_never_cover_one(node, tmp_path, long_days):
     eps = 0.05
     with open_page(rails_page(tmp_path, long_days)) as page:
         page.drive("requirement", "alpha:FR-1")
         width = rail_width()
         for view in three_views(page):
-            bars = [box_of(b) for b, _ in pairs(page)]
+            found = pairs(page)
+            bars = [box_of(b) for b, _ in found]
             bands = []
-            for bar_el, rail_el in pairs(page):
+            for bar_el, rail_el in found:
+                x, y, w, h = box_of(bar_el)
                 top, bottom = rail_segments(rail_el.attrs["d"])
+                # Each stroke as wide as its bar, centred half a rail width off its edge.
+                for sx, _, sw in (top, bottom):
+                    assert near(sx, x) and near(sw, w), (view, bar_el.attrs, rail_el.attrs)
+                assert near(top[1], y - width / 2) and near(bottom[1], y + h + width / 2), (view, rail_el.attrs)
                 lit = "req-chain" in rail_el.classes
                 bands += [(box_of(bar_el), "top", top, lit), (box_of(bar_el), "bottom", bottom, lit)]
             for _, _, (sx, sy, sw), _ in bands:
@@ -1166,7 +1154,8 @@ def test_chain_rails_lit_with_selection(node, tmp_path, long_days):
                 assert how and {c for c in rail_el.classes if c in HOW} == how, rail_el.attrs
         (one_hour,) = [b for b in page.query("#gantt rect.seg") if b.attrs["data-item"] == "Issue-2"]
         lo, hi = ONE_HOUR[long_days]
-        assert lo <= float(one_hour.attrs["width"]) <= hi and (hi == lo or float(one_hour.attrs["width"]) < hi)
+        w = float(one_hour.attrs["width"])
+        assert w == lo if lo == hi else lo <= w < hi, w
         # Floor (U3): a bar under 4 px ends where a solid-outlined chain bar starts, in one epic track.
         assert touching(page, lambda b: box_of(b)[2] < 4,
                         lambda a: {"req-direct", "req-chain"} <= set(a.classes))
