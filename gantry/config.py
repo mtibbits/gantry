@@ -16,6 +16,7 @@ from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal
 
 from gantry.roots import CONFIG_KEY, OutsideRoots, bootstrap_roots, read_bytes_confined
+from gantry.roots import error_reason  # noqa: F401  # re-exported: ten modules import it from gantry.config
 
 CONFIG_VERSION = 2
 DEFAULT_BR_NAMESPACE = "life"
@@ -308,11 +309,6 @@ def _table_problem(table, registry, prefix) -> str | None:
 # --- the loader ------------------------------------------------------------------
 
 _BOM = b"\xef\xbb\xbf"
-
-
-def error_reason(e: Exception) -> str:
-    """An OSError's own text, or any other error's message."""
-    return getattr(e, "strerror", None) or str(e)
 
 
 def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
