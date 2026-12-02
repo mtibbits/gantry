@@ -24,6 +24,8 @@ h2 { font: 600 1.15rem/1.3 var(--f-display); margin: 0 0 .5rem; }
 p { margin: .2rem 0; }
 .label { color: var(--muted); font-size: .85rem; margin: .25rem 0; }
 ul { padding-left: 1.25rem; }
+#band { border: 1px solid var(--rule); padding: .4rem .75rem; margin: .5rem 0 1rem; }
+#band:empty { display: none; }
 #notes li { color: var(--muted); }
 .group { border-top: 1px solid var(--rule); padding: .75rem 0; }
 .group h2 [data-figure] { font: 400 .9rem/1.3 var(--f-body); color: var(--muted); margin-left: .5rem; }
@@ -46,6 +48,7 @@ ul { padding-left: 1.25rem; }
   {{STAMP}}
   <h1>{{TITLE}}</h1>
   <p class="label" id="plans-only">{{PLANS_ONLY}}</p>
+  <section id="band">{{BAND}}</section>
   <ul id="notes">{{NOTES}}</ul>
   <p id="totals">{{TOTALS}}</p>
   <p id="off-page">{{OFF_PAGE}}</p>

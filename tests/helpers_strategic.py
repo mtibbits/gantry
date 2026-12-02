@@ -4,9 +4,12 @@ and the operator's run on a real installation (AC11).
 It imports only the standard library and page_safety, so the one-liner in
 docs/strategic-page.md runs it from a checkout with tests/ on sys.path.
 placement_line and thieves_line print counts only: no project name, group,
-share, issue, reason or text.
+share, issue, reason or text. band_line (#24) prints the milestone's state
+word and the binding pool's name, or `no data`: never the milestone's
+label, site or issue id, or the planner's reason.
 """
 
+from html.parser import HTMLParser
 from pathlib import Path
 
 from page_safety import assert_page_safe
@@ -52,6 +55,66 @@ def placement_line(path) -> str:
 
 def _count(values):
     return sum(v for v in values if v is not None)
+
+
+BAND_KINDS = ("milestone", "binding")
+# The milestone's state codes as band_line words them: fixed words, never a label, site, issue or reason.
+BAND_WORDS = {"no_portfolio_file": "no portfolio file configured", "not_known": "milestone not known",
+              "not_configured": "no milestone configured", "not_readable": "milestone not readable",
+              "unknown_project": "names a project not in this installation", "site_not_built": "site not built",
+              "no_leaf": "names no leaf", "reached": "reached", "not_reached": "not reached", "skipped": "skipped"}
+VOID_TAGS = frozenset({"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
+                       "wbr"})
+
+
+class _BandFigures(HTMLParser):
+    """The rendered text of each band figure under the element with id `band`, nested text included."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.stack, self.texts = [], {}  # stack: (tag, "band", a band figure kind, or None)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in VOID_TAGS:
+            return
+        attrs = dict(attrs)
+        mark = None
+        if attrs.get("id") == "band":
+            mark = "band"
+        elif attrs.get("data-figure") in BAND_KINDS and any(m == "band" for _, m in self.stack):
+            mark = attrs["data-figure"]
+            if mark in self.texts:
+                raise AssertionError(f"the band has more than one {mark} figure")
+            self.texts[mark] = ""
+        self.stack.append((tag, mark))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, -1, -1):
+            if self.stack[i][0] == tag:
+                del self.stack[i:]
+                return
+
+    def handle_data(self, data):
+        for _, mark in self.stack:
+            if mark in BAND_KINDS:
+                self.texts[mark] += data
+
+
+def band_line(path) -> str:
+    """`milestone: <state word>; binding: <pool | none ran out | no data>` for a written
+    strategic.html, from the embedded data's structured fields, after checking that the band's
+    rendered figures show the data's texts (AssertionError when either differs)."""
+    text = Path(path).read_bytes().decode("utf-8")
+    band = page_data(text)["band"]
+    parser = _BandFigures()
+    parser.feed(text)
+    parser.close()
+    for kind in BAND_KINDS:
+        if parser.texts.get(kind) != band[kind]["text"]:
+            raise AssertionError(f"the band's rendered {kind} figure differs from the page's data")
+    milestone, binding = band["milestone"], band["binding"]
+    pool = "no data" if binding["no_data"] else "none ran out" if binding["none_ran_out"] else binding["pool"]
+    return f"milestone: {BAND_WORDS[milestone['state']]}; binding: {pool}"
 
 
 def thieves_line(path) -> str:

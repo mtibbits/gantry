@@ -171,7 +171,8 @@ not finite). A date-time is never accepted where a date is wanted.
   or that is an outline position (two or more dot-separated integers, such
   as `3.2` or `3.2.1`), is `bad_milestone`: outline positions move at
   `wbs update`, so name the leaf by its issue id. A bare number such as `3`
-  is an issue id.
+  is an issue id. The strategic page's band shows the milestone's state
+  ([strategic-page.md](strategic-page.md#the-band)).
 - A `[[capacity.reserved]]` block with a missing or wrong field is reported
   once per field and set aside.
 - Every project name is a devagent `[project.<name>]` table name, matched
