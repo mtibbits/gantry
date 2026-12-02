@@ -211,6 +211,8 @@
   const TOP = 34;
   const LH = 19;
   const TRK = 16;
+  // A chain rail's stroke width: .rail.req-chain's in worksite.html, held equal by a test (#139).
+  const RAIL = 3;
   const WLH = 40;
   const open = new Set();
   let k = select === undefined ? DATA.lanes_default : Number(select.value);
@@ -305,15 +307,24 @@
 
   function bar(r, y, h) {
     const [x, w] = extent(r);
-    let out = '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
+    // Its rails first: they carry no data-item, so a data-item lookup still finds the bar before its mark.
+    let out = rail(r.leaf.key, x, w, y, h) +
+      '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
       '" x="' + num(x) + '" y="' + num(y) + '" width="' + num(w) + '" height="' + h + '" tabindex="0"/>';
-    // The bar comes first: a data-item lookup finds it before its mark.
     const mark = tok(r.leaf.prio_mark);
     if (mark !== "") {
       out += '<circle class="pmark ' + mark + '" data-item="' + esc(r.leaf.key) + '" cx="' + num(x + Math.min(w / 2, 5)) +
         '" cy="' + num(y - 3) + '" r="2.2"/>';
     }
     return out;
+  }
+
+  // A bar's rails (#139): one stroke just above its top edge and one just below its bottom edge,
+  // each as wide as the bar. Painted only on a chain leaf, so its heavier mark lies over no other
+  // bar and shows through no fill.
+  function rail(key, x, w, y, h) {
+    return '<path class="rail" data-leaf="' + esc(key) + '" aria-hidden="true" d="M' + num(x) + " " +
+      num(y - RAIL / 2) + "h" + num(w) + "M" + num(x) + " " + num(y + h + RAIL / 2) + "h" + num(w) + '"/>';
   }
 
   function laneRect(i, y, h) {
@@ -463,7 +474,7 @@
 
   // One mark per leaf: how it serves the selection, else "upstream"; the chain and objective marks compose with it.
   function mark(el, m, upstream, chain, objective) {
-    const key = el.getAttribute("data-item");
+    const key = el.getAttribute("data-item") ?? el.getAttribute("data-leaf");
     const how = m.leaves.has(key) ? m.leaves.get(key) : upstream.has(key) ? "upstream" : undefined;
     for (const c of HOW_CLASS.values()) el.classList.remove(c);
     if (how !== undefined) el.classList.add(HOW_CLASS.get(how));
@@ -604,7 +615,7 @@
     }
     if (host !== null) {
       host.classList.toggle("selecting", m.selecting);
-      for (const s of host.querySelectorAll(".seg")) mark(s, m, upstream, chain, objective);
+      for (const s of host.querySelectorAll(".seg, .rail")) mark(s, m, upstream, chain, objective);
       const lit = new Map(m.lanes);
       for (const g of host.querySelectorAll(".g-toggle")) {
         for (const old of g.querySelectorAll(".g-lit")) old.remove();

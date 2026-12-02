@@ -261,23 +261,29 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 /* A lit leaf on another site (#21): its outline, solid or dashed, never colour alone. */
 .xleaf.req-direct { outline: 2px solid var(--cross); outline-offset: 2px; }
 .xleaf.req-indirect { outline: 2px dashed var(--cross); outline-offset: 2px; }
-/* The path (#77): an upstream leaf is dotted; the heaviest chain is heavier, its width
-   only, after every how-rule, so it composes with direct, indirect and upstream. */
+/* The path (#77): an upstream leaf is dotted; the heaviest chain is heavier (a wider
+   outline on a box or dot, rails on a bar, #139), after every how-rule, so it composes
+   with direct, indirect and upstream. */
 .net:not(.tracing) .node.req-upstream .outline, .net:not(.tracing) .node.req-upstream .dot { stroke: var(--cross); stroke-width: 3; stroke-dasharray: 1 4; }
 .seg.req-upstream { stroke: var(--cross); stroke-width: 2.5; stroke-dasharray: 1 3; }
 .net:not(.tracing) .node.req-chain .outline { stroke-width: 5; }
-/* A 1-hour dot has r = 3 and a bar can be 1 px wide: the stroke paints first and the
-   fill over it, so only the outer half shows and the model colour stays whole. The outer
-   half of a bar's stroke still lies over the bar drawn before it in its row (docs). */
+/* A 1-hour dot has r = 3: its heavier stroke paints first and the fill over it, so only
+   the outer half shows and the model colour stays whole. A bar's heavier mark is its rails
+   twin (#139), 3 px just above and below the bar and only as wide as it, so it lies over no
+   other bar and shows through no fill; the bar keeps its own outline under its fill. */
 .net:not(.tracing) .node.req-chain .dot { stroke-width: 8; paint-order: stroke; }
-.seg.req-chain { stroke-width: 6; paint-order: stroke; }
+.seg.req-chain { paint-order: stroke; }
+.rail { fill: none; stroke: none; pointer-events: none; }
+.rail.req-chain { stroke: var(--cross); stroke-width: 3; }
+.rail.req-chain.req-indirect { stroke-dasharray: 4 2; }
+.rail.req-chain.req-upstream { stroke-dasharray: 1 3; }
 /* A pinned leaf's bars (#80): an outline set off from the bar, a look no .seg.req-* rule
    uses, so a pinned bar never reads as serving a selection; no stroke, so a state's or a
-   selection's dash and the chain's width show through. The selection fade skips it. */
+   selection's dash and the chain's rails show through. The selection fade skips it. */
 .seg.hot { outline: 2px solid var(--cross); outline-offset: 2px; }
 /* An objective-only serving leaf (#79): faded, between a marked leaf and a dimmed one. */
 .net.selecting:not(.tracing) .node.req-objective { opacity: .6; }
-#gantt.selecting .seg.req-objective { opacity: .6; }
+#gantt.selecting .seg.req-objective, #gantt.selecting .rail.req-objective { opacity: .6; }
 /* No display here: .gone alone hides the box. */
 .req-path { margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 3px; }
 .req-path p { margin: 0 0 4px; }

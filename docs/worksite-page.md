@@ -1254,15 +1254,19 @@ it in each trace row's `path`; the page's script only draws it.
 - **The marks.** In the network (boxes and circles) and the schedule, an
   upstream leaf has a dotted outline (`req-upstream`) and each chain leaf a
   heavier one (`req-chain`), beside direct (solid) and indirect (dashed);
-  the heavier outline composes with the other three. On a circle or a
-  schedule bar it is drawn outside the shape, so a 1-hour dot or a bar a
-  pixel wide keeps its model colour. Two limits: an unestimated bar's
-  fill is see-through, so the outline shows through it; and a bar's
-  outline lies 3 px over the bar drawn before it in the same row, so a
-  bar that narrow, directly before a chain bar, is covered. The path box
-  still lists every leaf. Upstream leaves are not dimmed. A pinned
-  leaf's dependency trace wins while it is pinned, and the marks return
-  when it is unpinned.
+  the heavier outline composes with the other three. On a circle it is
+  drawn outside the shape, so a 1-hour dot keeps its model colour. On a
+  schedule bar it is a pair of rails just above and below the bar, as
+  wide as the bar, so it lies over no other bar and does not show
+  through an unestimated bar's see-through fill. The bar keeps its
+  solid, dashed or dotted outline, drawn under its fill, so a bar a pixel
+  wide keeps its model colour. Like any marked bar's, that outline
+  reaches about 1 px past the bar's ends, so a bar under about 2 px wide
+  beside a marked bar, before or after it, can be mostly or entirely
+  covered by it, and a bar under about 3 px wide between two marked bars
+  can be covered entirely. The path box still lists every leaf. Upstream
+  leaves are not dimmed. A pinned leaf's dependency trace wins while it
+  is pinned, and the marks return when it is unpinned.
 - **The box** (element id `req-path`, after the layer lists, so selecting
   never moves a row). Hidden with no selection and for a constraint. In
   order: the schedule label (`agent capacity only; ...`) when the path has
@@ -1613,8 +1617,8 @@ tests use that document's checkers and harness. This page applies them so:
 - **The page's script.** It writes details with `textContent`; where it
   writes markup (the schedule), every record value goes through its own
   `esc`, which escapes the same five characters. Lookups by key are `Map`s.
-  A leaf element carries `data-item`, read with `getAttribute`; no selector
-  is ever built from a record value.
+  A leaf element carries `data-item` (a schedule bar's rails, `data-leaf`),
+  read with `getAttribute`; no selector is ever built from a record value.
 - **Controls.** The page follows the harness's control convention: a
   `select[data-control="lanes"]` (1 to 8, default 4); buttons
   `data-control="zoom"` (`wave`, `all`), `group` (`epic`, `lane`) and

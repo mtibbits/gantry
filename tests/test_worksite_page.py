@@ -243,6 +243,8 @@ STRUCTURAL = {
     "lit", "ln", "mk-end", "mode-wave", "mono", "mt-h", "mt-m", "mt-row", "mt-rule", "mt-sw",
     "mt-v", "net", "nid", "nmeta", "node", "note", "ntitle", "outline", "panel", "plate", "prose",
     "seg", "sw", "tracing", "work", "wrap", "zero",
+    # The chain's rails under a schedule bar (#139).
+    "rail",
     # The no-tier circle's slash and the plain size key (#106).
     "dot-none", "sz",
     # The state legend's outline swatches (#106).
