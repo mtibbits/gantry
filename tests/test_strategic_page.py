@@ -920,6 +920,7 @@ def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
     import re
 
     from test_planner import install
+    from test_week_page import one
 
     copy = install(tmp_path, base)
     result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
@@ -927,7 +928,7 @@ def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
     assert result.plan.binding["pool"] == pool
     for name, pattern in BINDING_PARSE.items():
         t = tree((copy / "out" / name).read_bytes().decode("utf-8"))
-        (fig,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("data-figure") == "binding"]
+        fig = one(t, "data-figure", "binding")
         assert t.elements[fig]["attrs"]["data-source"] == "week plan as of 2026-01-19", name
         found = re.search(pattern, text_of(t, fig))
         assert found is not None and found.group(1) == pool, (name, text_of(t, fig))
@@ -1027,6 +1028,14 @@ def test_milestone_state_cases_cover_the_states():
     from gantry.milestone import STATES
 
     assert sorted({state for state, *_ in STATE_CASES}) == sorted(STATES)
+
+
+def test_band_line_words_cover_the_states():
+    # band_line words every state; a state added to STATES without a word would raise KeyError there.
+    from gantry.milestone import STATES
+    from helpers_strategic import BAND_WORDS
+
+    assert sorted(BAND_WORDS) == sorted(STATES)
 
 
 @pytest.mark.parametrize("state,fields,expected,linked", STATE_CASES,

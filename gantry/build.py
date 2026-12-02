@@ -594,8 +594,8 @@ def _portfolio_entries(result) -> tuple[PortfolioEntry, ...]:
 
     Each built site maps to its leaves' issue: values, finished leaves
     included; every other site, one read but not rendered too, maps to None
-    ("could not be read"). The sets come from the one leaf scan the
-    milestone's state takes its leaf from (#24).
+    ("could not be read"). The sets come from milestone.site_leaves, the
+    scan the milestone's state takes its leaf from (#24).
     """
     if result.portfolio is None:
         return ()

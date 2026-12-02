@@ -755,37 +755,25 @@ def test_strategic_render_failure_without_message(tmp_path, monkeypatch):
 # --- the band (#24) -----------------------------------------------------------------------
 
 
-def band_spies(monkeypatch):
-    """Wrap binding_from_plan, milestone_status and render_strategic: {name: [(args, kwargs), ...]}."""
+def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
     from gantry import binding, milestone, views
 
-    calls = {}
-    for module, name in ((binding, "binding_from_plan"), (milestone, "milestone_status"),
-                         (views.strategic, "render_strategic")):
-        real = getattr(module, name)
-        calls[name] = []
-
-        def spy(*args, _real=real, _name=name, **kwargs):
-            calls[_name].append((args, kwargs))
-            return _real(*args, **kwargs)
-
-        monkeypatch.setattr(module, name, spy)
-    return calls
-
-
-def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
-    calls = band_spies(monkeypatch)
+    bindings = spy_on(monkeypatch, binding, "binding_from_plan")
+    statuses = spy_on(monkeypatch, milestone, "milestone_status")
+    renders = []
+    spy_on(monkeypatch, views.strategic, "render_strategic",
+           before=lambda *args, **kwargs: renders.append((args, kwargs)))
     copy = plan_install(tmp_path, "binds_lanes")
     built = build_all(load_config(copy / "gantry.toml"))
     result, _, error = build.write_all(built)
     assert error is None and result.strategic_error is None
-    ((plan,), _), = calls["binding_from_plan"]
+    ((plan,), _), = bindings
     assert plan is built.plan is result.plan  # the build's own plan, never re-planned or read back
-    ((portfolio, entries, given), _), = calls["milestone_status"]
+    ((portfolio, entries, given), _), = statuses
     # The result the pages were written from (write_all returns a later copy of it).
     assert portfolio is result.portfolio and entries == result.portfolio_entries
     assert given.summaries == result.summaries and given.plan is result.plan
-    ((_, model), kwargs), = calls["render_strategic"]
+    ((_, model), kwargs), = renders
     assert model.binding.pool == "agent lanes"
     assert model.milestone.state == "not_configured"
     assert kwargs == {"week_link": ("Week view", "week.html")}

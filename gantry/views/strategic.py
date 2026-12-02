@@ -20,7 +20,7 @@ from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.views import week
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
-from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
+from gantry.views.worksite import DOT, STATE_MARKS, _count_line, _includes, _num1, _round
 
 TITLE = "Strategic page"
 PLANS_ONLY = "plans and estimates only"
@@ -80,7 +80,7 @@ MILESTONE_NOT_READABLE = "milestone not readable: see the portfolio report"
 MILESTONE_NAMED = "{label} ({site} {issue})"  # the prefix of every state from unknown_project on
 MILESTONE_STATE = "{named}: {state}"
 MILESTONE_UNKNOWN_PROJECT = "names a project not in this installation"
-MILESTONE_NOT_BUILT = "site not built: {reason}"
+MILESTONE_NOT_BUILT = "site " + NOT_BUILT
 MILESTONE_NO_LEAF = "names no leaf"
 MILESTONE_REACHED = "reached"
 MILESTONE_SKIPPED = "skipped"
@@ -97,15 +97,14 @@ INDEX_CLAUSE = "; "  # between the share-gap headline and the binding clause
 SOURCE_MILESTONE_LEAF = "WBS.md of {site} and the portfolio file"
 SOURCE_BINDING = week.SOURCE  # one constant: the week view's binding line and the band name one source
 SOURCE_BINDING_UNDATED = "the week plan of this build"
-# An open leaf's state as the band names it; a state not here shows as its own text.
-LEAF_STATE_WORDS = {"pending": "pending", "in_progress": "in progress", "stuck": "stuck",
-                    "blocked_external": "blocked externally", "parked": "parked"}
+# An open leaf's state as the band names it: the site page's word, blocked_external spelled out;
+# a state not here (pending) shows as its own text.
+LEAF_STATE_WORDS = {**STATE_MARKS, "blocked_external": "blocked externally"}
 # The milestone states that read no Milestone, with their text and source.
 MILESTONE_BARE = {"no_portfolio_file": (NO_PORTFOLIO, NO_PORTFOLIO),
                   "not_known": (MILESTONE_NOT_KNOWN, PORTFOLIO_LABEL),
                   "not_configured": (MILESTONE_NOT_CONFIGURED, PORTFOLIO_LABEL),
                   "not_readable": (MILESTONE_NOT_READABLE, PORTFOLIO_LABEL)}
-MILESTONE_LINKED = ("reached", "not_reached", "skipped")
 
 # Every text the page or the index can show; docs/strategic-page.md states each one.
 STRATEGIC_TEXTS = (
@@ -346,7 +345,7 @@ def milestone_source(m) -> str:
 
 def _milestone_body(m) -> Markup | str:
     """The figure's content: on a found leaf, the named part links the leaf on its site page."""
-    if m.state not in MILESTONE_LINKED:
+    if m.href is None:
         return milestone_text(m)
     named = f'<a href="{esc(m.href)}">{esc(_named(m))}</a>'
     return Markup(MILESTONE_STATE.format(named=named, state=esc(_milestone_state_text(m))))

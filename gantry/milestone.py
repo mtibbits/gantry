@@ -1,12 +1,13 @@
 """The autonomy milestone's state (#24): one leaf's state, as this build read it.
 
-site_leaves is the one scan of each built site's leaves. check_portfolio
-takes its issue sets from it (issues_by_site) and milestone_status takes its
-leaf from it, so on a site built when both ran, "names no leaf" holds exactly
-when check_portfolio reports milestone_no_leaf. Nothing here reads a file or
-the clock: milestone_status is made from the portfolio file the build read
-once, its report entries and the BuildResult. docs/strategic-page.md states
-the states and their order.
+site_leaves is the one function that scans each built site's leaves.
+check_portfolio takes its issue sets from it (issues_by_site) and
+milestone_status takes its leaf from it, each in its own call, so on a site
+built when both ran, "names no leaf" holds exactly when check_portfolio
+reports milestone_no_leaf. Nothing here reads a file or the clock:
+milestone_status is made from the portfolio file the build read once, its
+report entries and the BuildResult. docs/strategic-page.md states the states
+and their order.
 """
 
 from dataclasses import dataclass

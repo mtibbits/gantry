@@ -217,11 +217,16 @@ def test_index_line_with_share(tmp_path, monkeypatch):
     assert filled[NO_WBS][1] == f"{NO_WBS}{worksite.DOT}not built: {NO_WBS_REASON}"
 
 
+def written_index(config, **kw):
+    """The written index of a full build of `config`: its tree."""
+    result, _, error = write_all(build_all(config, **kw))
+    assert error is None and result.strategic_error is None
+    return tree(Path(result.config.output_dir, "index.html").read_bytes().decode("utf-8"))
+
+
 def written_headline_and_source(config):
     """(the written index's headline text, its data-source) for a full build of `config`."""
-    result, _, error = write_all(build_all(config))
-    assert error is None and result.strategic_error is None
-    t = tree(Path(result.config.output_dir, "index.html").read_bytes().decode("utf-8"))
+    t = written_index(config)
     headline = figure_of(t, "headline", by_id(t, "headline"))
     return text_of(t, headline), t.elements[headline]["attrs"]["data-source"]
 
@@ -276,16 +281,9 @@ def test_headline_gives_share_as_given_and_unestimated(tmp_path):
 # --- the headline's binding clause (#24) -----------------------------------------------------
 
 
-def written_index(copy, config_name="gantry.toml", **kw):
-    """The written index of a full build of `copy`: its tree."""
-    result, _, error = write_all(build_all(load_config(copy / config_name), **kw))
-    assert error is None and result.strategic_error is None
-    return tree((copy / "out" / "index.html").read_bytes().decode("utf-8"))
-
-
 def test_index_headline_binding_clause(tmp_path):
     copy = copy_samples(tmp_path)
-    t = written_index(copy, "gantry.sample.toml", samples=copy)
+    t = written_index(load_config(copy / "gantry.sample.toml"), samples=copy)
     assert text_of(t, by_id(t, "headline")) == HEADLINE + "; binding: operator attention hours (week plan basis)"
     binding = figure_of(t, "binding", by_id(t, "headline"))
     assert text_of(t, binding) == "binding: operator attention hours (week plan basis)"
@@ -301,14 +299,15 @@ def test_index_headline_binding_clause(tmp_path):
 def test_index_clause_none_ran_out(tmp_path):
     from test_planner import install, portfolio_md
 
-    t = written_index(install(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5)))
+    copy = install(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
+    t = written_index(load_config(copy / "gantry.toml"))
     assert text_of(t, by_id(t, "headline")).endswith("; binding: none ran out (week plan basis)")
 
 
 def test_index_clause_no_data_has_no_reason(tmp_path):
     bare = copy_samples(tmp_path)
     replace_bytes(bare / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
-    t = written_index(bare, "gantry.sample.toml", samples=bare)
+    t = written_index(load_config(bare / "gantry.sample.toml"), samples=bare)
     assert text_of(t, by_id(t, "headline")) == "no intended shares set; binding: no data"
     page = (bare / "out" / "index.html").read_bytes().decode("utf-8")
     assert "no portfolio_file is configured" not in page
