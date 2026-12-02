@@ -241,6 +241,13 @@ page is written from, made once per build:
   reads `no intended shares set`; when an allocation applies but no built
   site has both shares, it reads
   `Largest share gap: none, no built site has both a backlog share and a comparable intended share (backlog share, not effort)`.
+  After it, `; ` and the **binding clause**, the band's binding resource
+  in short: `binding: {pool} (week plan basis)`,
+  `binding: none ran out (week plan basis)`, or `binding: no data`. The
+  no-data reason is never on the index: the strategic page's band gives it.
+  The clause is a `binding` figure with the band's `data-source`, so the
+  index, the band and the week view's binding line name one pool from one
+  plan.
 - **Each built site's line** ends, after a ` · ` separator, with
   `backlog share {pct}`, then ` (includes M unestimated leaves)` when M is
   above 0, or `no open work` when no built site has open work. It is the
@@ -275,7 +282,7 @@ source follows each figure. The kinds:
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
 | `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names a project not in this installation` on; `the portfolio file` for the not known, not configured and not readable states; `no portfolio file configured` |
-| `binding` | the band's binding line | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
+| `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
 A figure element exists only where a value is shown, except that the
 headline, every index share and every group heading's `group-sum` are

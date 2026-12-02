@@ -90,6 +90,10 @@ BINDING_POOL = "binding resource: {pool} (week plan basis)"
 BINDING_NONE = "binding resource: none ran out in the planned week (week plan basis)"
 BINDING_NO_DATA = "binding resource: no data"
 BINDING_NO_DATA_REASON = "binding resource: no data: {reason}"
+INDEX_BINDING_POOL = "binding: {pool} (week plan basis)"
+INDEX_BINDING_NONE = "binding: none ran out (week plan basis)"
+INDEX_BINDING_NO_DATA = "binding: no data"  # never with the reason: the strategic page gives it
+INDEX_CLAUSE = "; "  # between the share-gap headline and the binding clause
 SOURCE_MILESTONE_LEAF = "WBS.md of {site} and the portfolio file"
 SOURCE_BINDING = week.SOURCE  # one constant: the week view's binding line and the band name one source
 SOURCE_BINDING_UNDATED = "the week plan of this build"
@@ -115,7 +119,8 @@ STRATEGIC_TEXTS = (
     MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
     MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
     BINDING_NO_DATA_REASON, SOURCE_MILESTONE_LEAF, SOURCE_BINDING, SOURCE_BINDING_UNDATED,
-    binding.UNKNOWN_VERSION, binding.NO_PLAN_IN_BUILD,
+    binding.UNKNOWN_VERSION, binding.NO_PLAN_IN_BUILD, INDEX_BINDING_POOL, INDEX_BINDING_NONE,
+    INDEX_BINDING_NO_DATA,
 )
 
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
@@ -493,7 +498,25 @@ def render_strategic(result, model, *, week_link) -> str:
 # --- the index's slots ---------------------------------------------------------------
 
 
+def index_binding_text(b) -> str:
+    if b.no_data:
+        return INDEX_BINDING_NO_DATA
+    if b.none_ran_out:
+        return INDEX_BINDING_NONE
+    return INDEX_BINDING_POOL.format(pool=b.pool)
+
+
 def _headline(model) -> Markup:
+    """The share-gap headline (#23), then the binding clause (#24) when the model carries the binding."""
+    head = _share_gap(model)
+    if model.binding is None:
+        return head
+    clause = figure("binding", index_binding_text(model.binding), binding_source(model.binding),
+                    visible_source=False)
+    return Markup(f"{head}{esc(INDEX_CLAUSE)}{clause}")
+
+
+def _share_gap(model) -> Markup:
     h = model.headline
     if h is not None:
         b = h.backlog

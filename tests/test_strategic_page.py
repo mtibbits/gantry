@@ -878,6 +878,30 @@ def test_band_names_the_plans_pool(tmp_path, base, pool):
     assert page_data(text)["band"]["binding"]["pool"] == result.plan.binding["pool"]
 
 
+BINDING_PARSE = {"week.html": r"^binding: (.+) \(ran out first on ", "strategic.html": r"^binding resource: (.+) "
+                 r"\(week plan basis\)$", "index.html": r"^binding: (.+) \(week plan basis\)$"}
+
+
+@pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
+                                       ("binds_lanes", "agent lanes")])
+def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
+    # One build: #38's week view, the band and the index headline name one pool from one source.
+    import re
+
+    from test_planner import install
+
+    copy = install(tmp_path, base)
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None and result.week_error is None
+    assert result.plan.binding["pool"] == pool
+    for name, pattern in BINDING_PARSE.items():
+        t = tree((copy / "out" / name).read_bytes().decode("utf-8"))
+        (fig,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("data-figure") == "binding"]
+        assert t.elements[fig]["attrs"]["data-source"] == "week plan as of 2026-01-19", name
+        found = re.search(pattern, text_of(t, fig))
+        assert found is not None and found.group(1) == pool, (name, text_of(t, fig))
+
+
 def test_band_none_ran_out(tmp_path):
     from test_planner import portfolio_md
 
