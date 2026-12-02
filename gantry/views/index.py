@@ -23,6 +23,8 @@ FINISH_LABEL = "Finishes at {lanes} agent lanes: {label}"
 OPEN_LEAVES = "{n} open leaves"
 OPEN_LEAVES_ONE = "1 open leaf"
 FINISH = "finishes working day {day}, {date}"
+# A finish day past the last calendar date (#13): a leaf's hours came from an untrusted document.
+FINISH_NO_DATE = "finishes working day {day}, past the last calendar date"
 NO_FINISH = "nothing is scheduled"
 REPORT = "{n} missing or unreadable"
 REPORT_NONE = "nothing missing or unreadable"
@@ -51,7 +53,10 @@ def _extra(value):
 def _finish(s):
     if s.finish_day is None:
         return NO_FINISH
-    text = FINISH.format(day=s.finish_day, date=s.finish_date.isoformat())
+    if s.finish_date is None:
+        text = FINISH_NO_DATE.format(day=s.finish_day)
+    else:
+        text = FINISH.format(day=s.finish_day, date=s.finish_date.isoformat())
     return f"{text}; {_includes(s.unestimated_count)}" if s.unestimated_count else text
 
 

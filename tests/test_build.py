@@ -4,8 +4,9 @@ writing the pages and the index (#11)."""
 import json
 import os
 import re
+import time
 from pathlib import Path
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -17,6 +18,9 @@ from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
 from gantry.links import leaf_anchor, leaf_href, page_href
 from gantry.views import worksite
+from gantry.views.index import FINISH_NO_DATE
+from gantry.build import write_all
+from helpers_config import write_site_tree
 from helpers_config import (
     append_bytes,
     copy_samples,
@@ -77,6 +81,49 @@ def test_working_day():
     assert working_day(sat, 0) == sat
     assert working_day(sat, 1) == sat
     assert working_day(sat, 2) == date(2026, 1, 26)
+
+
+def _stepped(as_of, n):
+    """working_day as a day-by-day count: the reference the arithmetic must equal."""
+    day, left = as_of, max(n - 1, 0)
+    while left:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            left -= 1
+    return day
+
+
+def test_working_day_is_arithmetic_and_bounded():
+    # Every weekday start and day count up to three weeks agree with the stepped count (#13, U3).
+    for start in (date(2026, 1, 19) + timedelta(days=k) for k in range(7)):
+        for n in range(0, 22):
+            assert working_day(start, n) == _stepped(start, n), (start, n)
+    # A day count past the last calendar date has no date, and costs no loop over the days.
+    huge = 4 * 10**10
+    t0 = time.perf_counter()
+    assert working_day(date(2026, 1, 20), huge) is None
+    assert time.perf_counter() - t0 < 0.1
+    assert working_day(date(9999, 12, 31), 1) == date(9999, 12, 31)
+    assert working_day(date(9999, 12, 31), 2) is None
+
+
+def test_build_at_max_hours_is_fast(tmp_path):
+    # Project pothole Issue-37: the document is untrusted, so no step may loop over a leaf's hours.
+    from gantry.portfolio_json import MAX_HOURS
+
+    huge = hp.est("time", lo=MAX_HOURS, hi=MAX_HOURS, raw="999999999.999999w")
+    wbs = hp.source(b"# A\n\n- [ ] Huge {issue: Issue-1, est: 999999999.999999w}\n"
+                    b"- [ ] Small {issue: Issue-2, est: 3h, depends_on: [Issue-1]}\n",
+                    hp.node("Huge", issue="Issue-1", est_json=huge),
+                    hp.node("Small", issue="Issue-2", est="3h", depends_on=["Issue-1"]), start=3)
+    config = load_config(write_site_tree(tmp_path, {"alpha": wbs}))
+    t0 = time.perf_counter()
+    result, _, error = write_all(build_all(config))
+    assert time.perf_counter() - t0 < 2 and error is None
+    (summary,) = result.summaries
+    assert summary.status == "built" and summary.finish_date is None and summary.finish_day > 10**9
+    index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
+    assert FINISH_NO_DATE.format(day=summary.finish_day) in index
 
 
 def test_summaries_on_samples(tmp_path):
