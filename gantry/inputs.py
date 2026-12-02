@@ -23,7 +23,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from gantry.estimates_file import find_estimates_file, read_estimates_file
-from gantry.model import EST_ABSENT, Estimate, Leaf, Models, ReportEntry, SiteData, Totals, report_order
+from gantry.model import Estimate, Leaf, Models, ReportEntry, SiteData, Totals, report_order
 
 NO_TIERS = "no per-leaf model tiers recorded"
 # The report's no_model_tiers text when the document's schema carries no `models` (#14).
@@ -104,7 +104,7 @@ def site_totals(leaves, unit) -> Totals:
         hours += (a + b) / 2
         lo += a
         hi += b
-        value = leaf.est or EST_ABSENT
+        value = leaf.est
         if value.kind == "non_time":
             entry = non_time.setdefault(value.unit, {"quantity": 0, "leaves": 0})
             entry["quantity"] += value.quantity
@@ -142,7 +142,7 @@ def apply_inputs(roots, site, data, config) -> Inputs:
         if not leaf.open:
             leaves.append(leaf)
             continue
-        value = leaf.est or EST_ABSENT
+        value = leaf.est
         row = rows.get(leaf.key)
         effort = row.effort if row is not None else None
         estimate = _estimate(value, unit, effort)

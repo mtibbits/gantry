@@ -80,6 +80,30 @@ class ForeignOutcome:
     reason: str | None = None
 
 
+# devagent's est classes (schema `Est.class`), `non-time` spelled `non_time` (#13).
+EST_KINDS = ("absent", "placeholder", "time", "non_time", "unparseable")
+
+
+@dataclass(frozen=True)
+class EstValue:
+    """A leaf's `est` as devagent classed it (#13). Bounds (agent hours, devagent's
+    factors) are set only for `time`, quantity and unit only for `non_time`; `src`
+    is "confirmed", "derived" or None; `raw` is devagent's `est.raw`. `why` is set
+    only on `unparseable`: "class" (a class this reader does not know), "bound" (an
+    hour bound it refuses) or None (devagent's own unparseable)."""
+    kind: str  # one of EST_KINDS
+    lo_h: float | None = None
+    hi_h: float | None = None
+    quantity: float | None = None
+    unit: str | None = None
+    src: str | None = None
+    raw: str | tuple[str, ...] | None = None  # a tuple: a bracket list's est
+    why: str | None = None
+
+
+EST_ABSENT = EstValue("absent")
+
+
 @dataclass(frozen=True)
 class Leaf:
     key: str
@@ -104,33 +128,9 @@ class Leaf:
     # leaf); (): resolved, nothing on another site.
     waits_on_other_site: bool = False
     foreign_targets: tuple[ForeignOutcome, ...] | None = None
-    # devagent's typed `est` (gantry/portfolio_json.py, #13). None (a hand-built
-    # leaf) reads as EST_ABSENT: unestimated and unlabelled, never time.
-    est: "EstValue | None" = None
-
-
-# devagent's est classes (schema `Est.class`), `non-time` spelled `non_time` (#13).
-EST_KINDS = ("absent", "placeholder", "time", "non_time", "unparseable")
-
-
-@dataclass(frozen=True)
-class EstValue:
-    """A leaf's `est` as devagent classed it (#13). Bounds (agent hours, devagent's
-    factors) are set only for `time`, quantity and unit only for `non_time`; `src`
-    is "confirmed", "derived" or None; `raw` is devagent's `est.raw`. `why` is set
-    only on `unparseable`: "class" (a class this reader does not know), "bound" (an
-    hour bound it refuses) or None (devagent's own unparseable)."""
-    kind: str  # one of EST_KINDS
-    lo_h: float | None = None
-    hi_h: float | None = None
-    quantity: float | None = None
-    unit: str | None = None
-    src: str | None = None
-    raw: str | tuple[str, ...] | None = None  # a tuple: a bracket list's est
-    why: str | None = None
-
-
-EST_ABSENT = EstValue("absent")
+    # devagent's typed `est` (gantry/portfolio_json.py, #13); a hand-built leaf's
+    # is EST_ABSENT: unestimated and unlabelled, never time.
+    est: EstValue = EST_ABSENT
 
 
 @dataclass(frozen=True)

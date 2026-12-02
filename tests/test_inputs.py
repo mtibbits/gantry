@@ -52,7 +52,7 @@ def test_value_type_fields():
     assert [f.name for f in fields(EstValue)] == ["kind", "lo_h", "hi_h", "quantity", "unit", "src", "raw", "why"]
     assert EST_KINDS == ("absent", "placeholder", "time", "non_time", "unparseable")
     assert EST_ABSENT == EstValue("absent") and EST_ABSENT.lo_h is None and EST_ABSENT.src is None
-    assert [f.name for f in fields(Leaf)][-1] == "est" and next(f for f in fields(Leaf) if f.name == "est").default is None
+    assert [f.name for f in fields(Leaf)][-1] == "est" and next(f for f in fields(Leaf) if f.name == "est").default is EST_ABSENT
     assert [f.name for f in fields(Models)] == ["thinking", "checking", "source", "classes"]
     assert [f.name for f in fields(Totals)] == ["hours", "hours_lo", "hours_hi", "unestimated_count", "non_time"]
 

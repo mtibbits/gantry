@@ -40,7 +40,6 @@ import sample_portfolio  # noqa: E402
 from gantry import trace  # noqa: E402
 from gantry.attention import read_h  # noqa: E402
 from gantry.deps import refs  # noqa: E402
-from gantry.model import EST_ABSENT  # noqa: E402
 from gantry.model import Row  # noqa: E402
 from gantry.portfolio_json import PortfolioLoadError, map_document, read_portfolio  # noqa: E402
 from gantry.priority import rank  # noqa: E402
@@ -78,7 +77,7 @@ def _node(node, site, namespaces):
     if is_row:
         out.update(rank=None, est=None, h=None, satisfies=[], objective=[], models=None)
         return out
-    est = node.est or EST_ABSENT
+    est = node.est
     satisfied, _ = trace.satisfies_ids(node, namespaces)
     objective, _ = trace.objective_ids(node, satisfied, namespaces)
     out.update(rank=rank(node.priority), est=[est.kind, est.lo_h, est.hi_h, est.quantity, est.unit, est.src],

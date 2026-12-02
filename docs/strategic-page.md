@@ -73,12 +73,10 @@ A built site's panel links its page and shows:
   `; {n} held out by a cycle, not in hours`.
 - **Site-only units**: one line per unit a site sizes leaves in that is not
   time, such as points:
-  `also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {parts}`.
-  `{count}` is `{n} leaves` or `1 leaf`. `{parts}` says how those leaves are
-  already in the hours: a leaf sized only in a site-only unit has no time
-  value, so every one is `at the default unit (counted as unestimated)`
-  (#13), and `{parts}` reads `N of them at the default unit (counted as unestimated)`:
-  `2 leaves, 2 of them at the default unit (counted as unestimated)`.
+  `also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {n} of them at the default unit (counted as unestimated)`.
+  `{count}` is `{n} leaves` or `1 leaf`. A leaf sized only in a site-only
+  unit has no time value, so every one is already in the hours at the
+  default unit (#13): `2 leaves, 2 of them at the default unit (counted as unestimated)`.
 - **Intended share**: `intended {pct} (allocation from {date})`, the share
   the allocation that applies on the as-of date gives the site, as the
   operator gave it, naming that allocation's date. A site with no share in

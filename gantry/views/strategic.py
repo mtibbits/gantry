@@ -41,10 +41,10 @@ SUM_BACKLOG = "backlog share {pct}"
 NOTHING_TO_SUM = "nothing to sum"
 OPEN_WORK = "{leaves}, {hours} h{inc}"
 HELD_OUT = "; {n} held out by a cycle, not in hours"
-NON_TIME = "also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {parts}"
+NON_TIME = ("also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, "
+            "{n} of them at the default unit (counted as unestimated)")
 NON_TIME_LEAVES = "{n} leaves"
 NON_TIME_LEAF = "1 leaf"
-NON_TIME_DEFAULT = "at the default unit (counted as unestimated)"
 INTENDED = "intended {pct} (allocation from {date})"
 INTENDED_NONE = "no intended share set"
 BACKLOG = "backlog share, not effort: {pct}{inc}"
@@ -74,7 +74,7 @@ SOURCE_GROUP_NONE = "no intended or backlog share in this group"
 STRATEGIC_TEXTS = (
     TITLE, PLANS_ONLY, NO_PORTFOLIO, TOTAL, SITE_ONLY_NOTE, OFF_PAGE, OFF_NOT_BUILT, OFF_NOT_IN_CONFIG, GAPS_NOTE,
     OVERLAP_NOTE, GROUP_BR, GROUP_NO_REQUIREMENT, GROUP_NO_SHARE, GROUP_NOT_BUILT, NO_BUILT_SITE, SUM_INTENDED,
-    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF, NON_TIME_DEFAULT,
+    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF,
     INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
     SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
@@ -126,8 +126,7 @@ def non_time_texts(backlog) -> list[str]:
     out = []
     for unit, entry in backlog.non_time.items():
         count = _count_line(entry["leaves"], NON_TIME_LEAVES, NON_TIME_LEAF)
-        parts = f"{entry['leaves']} of them {NON_TIME_DEFAULT}"
-        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, parts=parts))
+        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, n=entry["leaves"]))
     return out
 
 
@@ -146,9 +145,8 @@ def _panel(model, panel) -> str:
     rows = []
     if panel.built:
         b = panel.backlog
-        source = SOURCE_HOURS
         rows.append(f'<a class="name" href="{esc(panel.href)}">{esc(panel.site)}</a>')
-        rows.append(_p(figure("hours", open_work_text(panel), source, b.unestimated_count)))
+        rows.append(_p(figure("hours", open_work_text(panel), SOURCE_HOURS, b.unestimated_count)))
         rows += [_p(text) for text in non_time_texts(b)]
         rows.append(_p(_intended(model, panel)))
         if b.share is None:

@@ -34,7 +34,6 @@ from gantry.config import error_reason
 from gantry.deps import MESSAGES as DEPS_MESSAGES
 from gantry.deps import classify, find_cycles, refs, resolve
 from gantry.model import (
-    EST_KINDS,
     FINISHED_GLYPHS,
     STATE_GLYPHS,
     EstValue,
@@ -82,8 +81,8 @@ MAX_AMOUNT = 1e18
 # value outside 0..MAX_HOURS, inverted or not finite reads unparseable.
 MAX_HOURS = 4e10
 # devagent's est classes (schema `Est.class`) and the kind each reads as.
-EST_CLASS_KINDS = {cls: kind for cls, kind in zip(("absent", "placeholder", "time", "non-time", "unparseable"),
-                                                   EST_KINDS)}
+EST_CLASS_KINDS = {"absent": "absent", "placeholder": "placeholder", "time": "time", "non-time": "non_time",
+                   "unparseable": "unparseable"}
 # devagent's `est.src` values; any other reads as None (operator-owned).
 EST_SRC_VALUES = ("confirmed", "derived")
 
@@ -352,6 +351,11 @@ def _is_filled(value):
     return isinstance(value, str) and value != ""
 
 
+def _is_text(value):
+    """A string, or a list of strings: devagent's parsed value shape."""
+    return isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
+
+
 def _need(ok, where, problem):
     if not ok:
         raise _Problem(where, problem)
@@ -392,18 +396,16 @@ def _check_node(node, where, ids, lines, models_ok):
     meta = node.get("meta")
     _need(isinstance(meta, dict), f"{where}.meta", "not an object")
     for key, value in meta.items():
-        ok = isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
-        _need(ok, f"{where}.meta.{key}", "not a string or a list of strings")
+        _need(_is_text(value), f"{where}.meta.{key}", "not a string or a list of strings")
     if models_ok and "models" in node:
         _check_models(node["models"], f"{where}.models")
     _check_est(node.get("est", _ABSENT), f"{where}.est")
 
 
 def est_kind(cls):
-    """devagent's est class as one of EST_KINDS (#13): `non-time` is `non_time`,
-    and a class this reader does not know is `unparseable`. The one class
-    mapping: Leaf.est and _dispose both read it."""
-    return EST_CLASS_KINDS.get(cls, "unparseable") if isinstance(cls, str) else "unparseable"
+    """devagent's est class (a checked string) as one of EST_KINDS (#13): `non-time`
+    is `non_time`, and a class this reader does not know is `unparseable`."""
+    return EST_CLASS_KINDS.get(cls, "unparseable")
 
 
 def _is_number(value):
@@ -416,8 +418,7 @@ def _check_est(est, where):
     _leaf_est's to judge, so a bad bound never refuses the document."""
     _need(isinstance(est, dict), where, "not an object")
     raw = est.get("raw", _ABSENT)
-    ok = raw is None or isinstance(raw, str) or (isinstance(raw, list) and all(isinstance(v, str) for v in raw))
-    _need(ok, f"{where}.raw", "not a string, a list of strings or null")
+    _need(raw is None or _is_text(raw), f"{where}.raw", "not a string, a list of strings or null")
     _need(isinstance(est.get("class"), str), f"{where}.class", "not a string")
     src = est.get("src", _ABSENT)
     _need(src is None or isinstance(src, str), f"{where}.src", "not a string or null")
@@ -434,7 +435,7 @@ def _is_amount(value):
     """A number the reader keeps: an int or float, not a bool, from 0 to
     MAX_AMOUNT. The comparison is False, and raises nothing, for an infinity,
     for NaN and for an integer of any length."""
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= MAX_AMOUNT
+    return _is_number(value) and 0 <= value <= MAX_AMOUNT
 
 
 def _check_slot(slot, where):
