@@ -194,7 +194,7 @@ in this table's order.
 | `site_unreadable` | devagent's portfolio JSON gives the project status `unreadable` (its `WBS.md` could not be read or decoded as UTF-8, or is not a file) | not built: the index shows `WBS.md unreadable: ` and devagent's reason |
 | `no_estimates_file` | the site has no estimates file, or its `estimates` key is `false` | reads hours from `est:` and the default unit only, and model tiers from the portfolio JSON only |
 | `estimates_ignored` | a discovered `estimates-*.md` file is not the one read: an earlier date, the same date and an earlier name, no date, or a date that is not a valid date | lists the file and why |
-| `estimates_unreadable` | the configured file does not exist, or the file cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
+| `estimates_unreadable` | the configured file does not exist, or the file is not a file, cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
 | `estimates_no_table` | no line of the file read starts a table whose first header cell is `#` (prose only, other tables only, empty, or a `#` table that is indented or quoted) | reads no rows and continues as if the site had no estimates file; the header names no file |
 | `estimates_column_missing` | an estimates table has no `#`-table column Gantry reads (once per file and column) | reads the rest of the table |
 | `estimates_cell_bad` | a row's `hours` cell is empty or not a number or range above 0 | the row gives no hours; its other cells are still read |
@@ -609,10 +609,11 @@ that is not a valid date such as `estimates-2026-02-30.md`,
 `its name's date {date} is not a valid date`. With none, the panel says
 `no estimates file`.
 
-A configured path that does not exist, a file that cannot be opened, and one
-that is not valid UTF-8 are each `estimates_unreadable`, naming the config
-key or the file's name, never a path; the site then continues as if it had
-no file.
+A configured path that does not exist, a path that is not a file (a folder,
+for example, which reads `cannot be read: not a file` on every operating
+system), a file that cannot be opened, and one that is not valid UTF-8 are
+each `estimates_unreadable`, naming the config key or the file's name, never
+a path; the site then continues as if it had no file.
 
 The file is read as bytes, decoded as strict UTF-8 (one leading byte-order
 mark dropped) and split on line feeds only. A line starting with `|` is a

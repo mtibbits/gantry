@@ -287,7 +287,7 @@ Reading the file gives one of four statuses:
 |---|---|
 | `read` | read, with no report entry; an empty file, or one of only well-formed ended entries, is `read` |
 | `read_with_problems` | read, with at least one report entry |
-| `not_read` | the configured file does not exist, is not a file, cannot be opened or is not valid UTF-8; no entry is read, and one `fires_list_unreadable` entry names the `fires_list` key, never a path |
+| `not_read` | the configured file does not exist (including a path under a file), is not a file, cannot be opened or is not valid UTF-8; no entry is read, and one `fires_list_unreadable` entry names the `fires_list` key, never a path |
 | `not_configured` | `fires_list` is not set |
 
 The report kinds are `fires_list_unreadable`, `fires_bad_entry`,

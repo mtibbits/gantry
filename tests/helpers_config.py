@@ -311,3 +311,12 @@ def lands(out_dir, page_rel, href):
     if not file.is_file():
         return False
     return not fragment or fragment in page_ids(file.read_bytes().decode("utf-8"))
+
+
+def open_strerror(path):
+    """The strerror a builtin open() gives for `path` (#128's open-side probe)."""
+    try:
+        open(path, "rb").close()
+    except OSError as e:
+        return e.strerror
+    raise AssertionError(f"{path} opened")

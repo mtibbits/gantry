@@ -15,7 +15,8 @@ import pytest
 from gantry import config as cfg
 from gantry.cli import main
 from gantry.sites import load_sites
-from helpers_config import write_config
+from helpers_config import open_strerror, write_config
+from helpers_docs import markdown_text, section
 from test_samples import GANTRY_SAMPLE, ROOT, SAMPLES, git, git_work_tree, md_tables, needs_git
 
 BS = "\\"
@@ -61,12 +62,13 @@ FROM_1_TO_1440 = "an integer from 1 to 1440"
 COMMANDS = "a list of commands, each a non-empty list of strings"
 
 ERROR_CASES = {
-    "missing": (_missing, ["cannot read the config"]),
-    "unreadable": (_directory, ["cannot read the config"]),
+    "missing": (_missing, ["cannot read the config: "]),
+    "unreadable": (_directory, ["cannot read the config: not a file"]),
     "invalid-toml": (_bytes(b"config_version = \n"), ["not valid TOML"]),
-    "invalid-utf8": (_bytes(b"config_version = 1\nx = \"\xff\"\n"), ["not valid TOML"]),
+    "invalid-utf8": (_bytes(b"config_version = 1\nx = \"\xff\"\n"), ["is not valid UTF-8 at byte 24"]),
+    "bom-invalid-utf8": (_bytes(b"\xef\xbb\xbfconfig_version = 1\nx = \"\xff\"\n"), ["is not valid UTF-8 at byte 27"]),
     "huge-int": (_bytes(b"config_version = " + b"9" * 5000 + b"\n"), ["not valid TOML"]),
-    "bom": (_bytes(b"\xef\xbb\xbfconfig_version = 1\n"), ["byte-order mark"]),
+    "bom": (_bytes(b"\xef\xbb\xbfconfig_version = 1\n"), ["starts with a UTF-8 byte-order mark; save it without one"]),
     "no-version": (_raw(config_version=None), ["config_version", "config_version 2"]),
     "newer": (_raw(config_version="3"), ["config_version 3", "config_version 2"]),
     "older": (_raw(config_version="0"), ["config_version 0", "config_version 2"]),
@@ -124,6 +126,8 @@ def test_config_errors_exit_1(tmp_path, capsys, case):
     err = capsys.readouterr().err
     assert str(p) in err
     assert [f for f in fragments if f not in err] == [], err
+    if any("UTF-8 at byte" in f for f in fragments):
+        assert "not valid TOML" not in err, err
 
 
 # --- the path predicate --------------------------------------------------------
@@ -366,13 +370,16 @@ def _devagent_text(text):
 
 
 DEVAGENT_ERRORS = {
-    "missing": (_devagent_missing, ["cannot read the devagent config"]),
-    "directory": (_devagent_dir, ["cannot read the devagent config"]),
+    "missing": (_devagent_missing, ["cannot read the devagent config: "]),
+    "directory": (_devagent_dir, ["cannot read the devagent config: not a file"]),
+    "invalid-utf8": (_devagent_text(b'[project.p]\ndevdoc_dir = "\xff"\n'),
+                     ["the devagent config is not valid UTF-8 at byte 26"]),
     "invalid-toml": (_devagent_text(b"[project\n"), ["not valid TOML"]),
     "no-project-table": (_devagent_text(b"[defaults]\nx = 1\n"), ["[project]"]),
     "project-not-table": (_devagent_text(b"project = 3\n"), ["[project]"]),
     "empty-project": (_devagent_text(b"[project]\n"), ["[project]"]),
-    "bom": (_devagent_text(b"\xef\xbb\xbf[project.p]\ndevdoc_dir = \"p\"\n"), ["byte-order mark"]),
+    "bom": (_devagent_text(b"\xef\xbb\xbf[project.p]\ndevdoc_dir = \"p\"\n"),
+            ["starts with a UTF-8 byte-order mark; save it without one"]),
     "deep-nesting": (_devagent_text(b"x = " + b"[" * 3000 + b"]" * 3000 + b"\n"), ["not valid TOML"]),
 }
 
@@ -400,6 +407,42 @@ def test_devagent_config_errors_exit_1(tmp_path, capsys, case):
     err = capsys.readouterr().err
     assert str(dfile) in err, err
     assert [f for f in fragments if f not in err] == [], err
+    if any("UTF-8 at byte" in f for f in fragments):
+        assert "not valid TOML" not in err, err
+
+
+def _config_missing(folder):
+    return _missing(folder), _missing(folder), "cannot read the config: "
+
+
+def _devagent_missing_reason(folder):
+    p, dfile = _devagent_missing(folder)
+    return p, dfile, "cannot read the devagent config: "
+
+
+def _devagent_under_file(folder):
+    (folder / "f").write_bytes(b"x")
+    return write_config(folder, devagent_config='"f/x.toml"'), folder / "f" / "x.toml", "cannot read the devagent config: "
+
+
+@pytest.mark.parametrize("make", [_config_missing, _devagent_missing_reason, _devagent_under_file],
+                         ids=["config-missing", "devagent-missing", "devagent-under-file"])
+def test_missing_config_keeps_the_open_reason(tmp_path, capsys, make):
+    """A missing config names the open's own reason, unchanged by #128 (Q1 (a)
+    changes only the {label} readers)."""
+    p, dfile, prefix = make(tmp_path)
+    assert main(["build", "--config", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert f"{dfile}: {prefix}{open_strerror(dfile)}" in err, err
+
+
+def test_config_doc_states_read_reasons():
+    """docs/config.md "Encoding" states each read reason (#128, AC 8)."""
+    text = section(markdown_text(ROOT / "docs" / "config.md"), "## Encoding")
+    assert text is not None
+    flat = " ".join(text.split())
+    missing = [s for s in ("not a file", "not valid UTF-8 at byte", "save it without one") if s not in flat]
+    assert missing == [], flat
 
 
 def _devagent_site(tmp_path, devdoc_literal):
