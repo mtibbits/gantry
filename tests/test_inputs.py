@@ -57,7 +57,7 @@ def test_value_type_fields():
     assert [f.name for f in fields(Totals)] == ["hours", "hours_lo", "hours_hi", "unestimated_count", "non_time"]
 
 
-def test_time_est_beats_row_beats_default(tmp_path):
+def test_time_est_else_default_row_hours_unread(tmp_path):
     # A leaf's time value, else the default unit (#13): a row's hours are never read.
     got = run(tmp_path, est_data())
     a, d, j = leaf(got, "Issue-2").estimate, leaf(got, "Issue-5").estimate, leaf(got, "Issue-12").estimate
@@ -93,7 +93,7 @@ def test_unparseable_is_listed(tmp_path):
     )
 
 
-def test_ranged_row_adds_midpoint_and_ends(tmp_path):
+def test_ranged_est_adds_midpoint_and_ends(tmp_path):
     got = run(tmp_path, hp.site(hp.node("D", issue="Issue-5", est="2-3d")))
     assert got.totals == Totals(20, 16, 24, 0, {})
 
@@ -423,7 +423,7 @@ def test_no_model_tiers_message_by_schema(tmp_path):
     assert sum(x.models is not None for x in got.data.leaves) == 5
 
 
-def test_hours_still_read_for_json_tier_leaves(tmp_path):
+def test_row_hours_unread_for_json_tier_leaves(tmp_path):
     # The row still gives effort and flags; its hours are not read (#13).
     think = leaf(models_run(tmp_path), "Issue-3")
     assert think.models.source == "wbs"

@@ -195,13 +195,13 @@ def test_default_unit_hours_drive_durations():
 
 
 def test_estimate_midpoint():
-    data = with_leaf(fixture("page"), "Issue-2", estimate=Estimate(2, 5, "estimates_file", "absent", "S"))
+    data = with_leaf(fixture("page"), "Issue-2", estimate=Estimate(2, 5, "est", "time", "S", "confirmed estimate"))
     m = model(data=data)
     leaf = by_key(m)["Issue-2"]
     assert (leaf["hours"], leaf["lo"], leaf["hi"], leaf["unestimated"]) == (3.5, 2, 5, False)
-    assert (leaf["source"], leaf["effort"]) == ("estimates_file", "S")
+    assert (leaf["source"], leaf["effort"], leaf["provenance"]) == ("est", "S", "confirmed estimate")
     assert m["unestimated"]["site"] == len(m["schedule"]["items"]) - 1
-    # apply_inputs is the one validator of an hours range (tests/test_estimates_file.py).
+    # The reader validates an hours range (gantry/portfolio_json.py); Estimate refuses a bad one.
     default = model(data=with_leaf(fixture("page"), "Issue-2", estimate=Estimate(24, 24, "default", "absent", None)))
     assert by_key(default)["Issue-2"]["unestimated"] is True
 
@@ -972,7 +972,7 @@ def limits(t):
 def test_two_limits_figure():
     data = fixture("page")
     path = model(data=data, unit=6)["network"]["path"]
-    data = with_leaf(data, path[0], estimate=Estimate(2, 10, "estimates_file", "absent", None))
+    data = with_leaf(data, path[0], estimate=Estimate(2, 10, "est", "time", None, "set by the operator"))
     m = model(data=data, unit=6)
     t = tree(page_for(data=data))
     chain, total, caption = limits(t)
