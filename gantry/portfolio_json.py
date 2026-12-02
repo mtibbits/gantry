@@ -33,10 +33,11 @@ from types import MappingProxyType
 from gantry.config import error_reason
 from gantry.deps import MESSAGES as DEPS_MESSAGES
 from gantry.deps import classify, find_cycles, refs, resolve
-from gantry.est_rules import classify_est
 from gantry.model import (
+    EST_KINDS,
     FINISHED_GLYPHS,
     STATE_GLYPHS,
+    EstValue,
     Leaf,
     Models,
     ParsedValue,
@@ -76,6 +77,15 @@ TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:
 ACTUALS_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
 # The largest number the reader keeps from a slot (seconds, tokens), so no sum of them overflows.
 MAX_AMOUNT = 1e18
+# The largest hour bound a leaf's `est` may carry (#13): devagent's largest
+# product, 999999999.999999 in its largest factor (`w`, 40 agent hours). A time
+# value outside 0..MAX_HOURS, inverted or not finite reads unparseable.
+MAX_HOURS = 4e10
+# devagent's est classes (schema `Est.class`) and the kind each reads as.
+EST_CLASS_KINDS = {cls: kind for cls, kind in zip(("absent", "placeholder", "time", "non-time", "unparseable"),
+                                                   EST_KINDS)}
+# devagent's `est.src` values; any other reads as None (operator-owned).
+EST_SRC_VALUES = ("confirmed", "derived")
 
 ROOTS_KEY = "portfolio_json"
 DEFAULT_SOURCE = "the portfolio document"
@@ -386,6 +396,37 @@ def _check_node(node, where, ids, lines, models_ok):
         _need(ok, f"{where}.meta.{key}", "not a string or a list of strings")
     if models_ok and "models" in node:
         _check_models(node["models"], f"{where}.models")
+    _check_est(node.get("est", _ABSENT), f"{where}.est")
+
+
+def est_kind(cls):
+    """devagent's est class as one of EST_KINDS (#13): `non-time` is `non_time`,
+    and a class this reader does not know is `unparseable`. The one class
+    mapping: Leaf.est and _dispose both read it."""
+    return EST_CLASS_KINDS.get(cls, "unparseable") if isinstance(cls, str) else "unparseable"
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_est(est, where):
+    """A node's `est` (#13): its shape and types only. Bounds are read for a
+    time class, quantity and unit for a non-time one; their range is
+    _leaf_est's to judge, so a bad bound never refuses the document."""
+    _need(isinstance(est, dict), where, "not an object")
+    raw = est.get("raw", _ABSENT)
+    _need(raw is None or isinstance(raw, str), f"{where}.raw", "not a string or null")
+    _need(isinstance(est.get("class"), str), f"{where}.class", "not a string")
+    src = est.get("src", _ABSENT)
+    _need(src is None or isinstance(src, str), f"{where}.src", "not a string or null")
+    kind = est_kind(est["class"])
+    if kind == "time":
+        for key in ("low_hours", "high_hours"):
+            _need(_is_number(est.get(key)), f"{where}.{key}", "not a number")
+    elif kind == "non_time":
+        _need(_is_amount(est.get("quantity")), f"{where}.quantity", "not a number")
+        _need(_is_filled(est.get("unit")), f"{where}.unit", "not a non-empty string")
 
 
 def _is_amount(value):
@@ -548,11 +589,12 @@ class _Node:
     """One node of a read project while it is named and built."""
 
     __slots__ = ("line", "glyph", "title", "meta", "issue", "parent", "outline", "children", "key", "dep_index",
-                 "models")
+                 "models", "est")
 
     def __init__(self, raw, parent, outline):
         self.line, self.glyph, self.title = raw["source_line"], raw["glyph"], raw["text"]
         self.models = raw.get("models")
+        self.est = _leaf_est(raw["est"])
         self.issue, self.parent, self.outline = raw["issue"], parent, outline
         # New containers: the document is never changed. Key order is the document's.
         self.meta = {key: tag(value) for key, value in raw["meta"].items()}
@@ -639,6 +681,26 @@ def _leaf_models(raw):
     return Models(values[0], values[1], "wbs", tuple(None if c is None else c["source"] for c in kept))
 
 
+def _leaf_est(raw):
+    """A checked `est` as an EstValue (#13). Bounds are kept for time only, and
+    quantity and unit for non_time only; strings are never keys or class names.
+    A class this reader does not know reads unparseable (`why` "class"), and so
+    does a time value that is negative, inverted, not finite or above MAX_HOURS
+    (`why` "bound")."""
+    kind, text = est_kind(raw["class"]), raw["raw"]
+    src = raw["src"] if raw["src"] in EST_SRC_VALUES else None
+    if kind == "unparseable":
+        return EstValue(kind, src=src, raw=text, why=None if raw["class"] == "unparseable" else "class")
+    if kind == "time":
+        lo, hi = raw["low_hours"], raw["high_hours"]
+        if not 0 <= lo <= hi <= MAX_HOURS:  # False for NaN; an infinity is above MAX_HOURS
+            return EstValue("unparseable", src=src, raw=text, why="bound")
+        return EstValue(kind, lo, hi, src=src, raw=text)
+    if kind == "non_time":
+        return EstValue(kind, quantity=raw["quantity"], unit=raw["unit"], src=src, raw=text)
+    return EstValue(kind, src=src, raw=text)
+
+
 def _build(site):
     leaves, rows = [], []
     for node in site.nodes:
@@ -654,7 +716,7 @@ def _build(site):
         epic = _top(node).key if node.parent is not None else None
         leaves.append(Leaf(node.key, node.issue, node.outline, node.title, node.glyph, state,
                            node.glyph not in FINISHED_GLYPHS, priority, refs(node.meta, site.name), node.meta, epic,
-                           node.line, models=_leaf_models(node.models) if site.models_ok else None))
+                           node.line, models=_leaf_models(node.models) if site.models_ok else None, est=node.est))
     site.leaves, site.rows = tuple(leaves), tuple(rows)
 
 
@@ -791,7 +853,7 @@ def _dispose(site, entry):
                 site.dep_rank[mapped] = _dep_index(node)[about]
                 return mapped
     elif kind == "est_unparseable":
-        if is_leaf and is_open and classify_est(node.meta.get("est")).kind == "unparseable":
+        if is_leaf and is_open and node.est.kind == "unparseable":
             return SUPPRESSED
     elif kind in SUPPRESSED_ALWAYS:
         if "h" in node.meta:
