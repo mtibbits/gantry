@@ -599,7 +599,7 @@ unparseable.
 | non-time | a quantity in a unit of the site's own, such as `48pr`; units are case-sensitive, so `3H`, `3D`, `3W` and `2k` are non-time, and `0pr` is non-time 0 |
 | unparseable | anything else devagent cannot read, such as `?3d`, `3 h` or free text |
 
-A time value whose high bound is 0 (`0h`) is unestimated, with the `what`
+A time value whose midpoint is 0 hours (`0h`) is unestimated, with the `what`
 text `a zero-hour est:`; a range from 0, such as `0-4h`, is an ordinary
 estimate. A time value whose bound is negative, inverted, not finite or
 above 4e10 hours (devagent's largest, `999999999.999999w`) reads as

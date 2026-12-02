@@ -510,6 +510,10 @@ def test_zero_hour_time_is_unestimated_and_listed(tmp_path):
     low = run(tmp_path / "b", hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("time", lo=0, hi=4))))
     est = leaf(low, "Issue-1").estimate
     assert (est.source, est.lo_h, est.hi_h, low.totals.hours) == ("est", 0, 4, 2)
+    # A forged subnormal range halves to 0: the schedule would plan a 0-hour leaf (#13 review).
+    tiny = run(tmp_path / "c", hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("time", lo=0, hi=5e-324))))
+    small = leaf(tiny, "Issue-1").estimate
+    assert (small.source, small.est_kind, small.lo_h, small.hi_h) == ("default", "zero_hour", 6, 6)
 
 
 def test_provenance_labels(tmp_path):

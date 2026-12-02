@@ -84,8 +84,8 @@ def _raw_text(raw):
 
 def _estimate(e, unit, effort):
     """A leaf's Estimate from its EstValue: a time value with hours, else the default unit.
-    A time value whose high bound is 0 is unestimated (`zero_hour`): the schedule plans no 0-hour leaf."""
-    if e.kind == "time" and e.hi_h > 0:
+    A time value whose midpoint is 0 is unestimated (`zero_hour`): the schedule plans no 0-hour leaf."""
+    if e.kind == "time" and (e.lo_h + e.hi_h) / 2 > 0:
         return Estimate(e.lo_h, e.hi_h, "est", "time", effort, PROVENANCE_LABELS[e.src])
     return Estimate(unit, unit, "default", "zero_hour" if e.kind == "time" else e.kind, effort, None)
 
