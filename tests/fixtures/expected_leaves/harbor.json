@@ -137,7 +137,8 @@
       "meta": {
         "issue": "Issue-6",
         "priority": "P1",
-        "est": "?w",
+        "est": "24-40h",
+        "est_src": "confirmed",
         "depends_on": [
           "quarry:Issue-3"
         ],
@@ -154,7 +155,7 @@
       ],
       "rank": 1,
       "est": [
-        "placeholder",
+        "unparseable",
         null,
         null,
         null,
@@ -270,12 +271,13 @@
       "parent": null,
       "meta": {
         "issue": "Issue-8",
-        "priority": "P4"
+        "priority": "P4",
+        "est": "8-16h"
       },
       "depends_on": [],
       "rank": 4,
       "est": [
-        "absent",
+        "unparseable",
         null,
         null,
         null,
@@ -417,7 +419,8 @@
       "meta": {
         "issue": "Issue-12",
         "priority": "P1",
-        "est": "?w",
+        "est": "24-40h",
+        "est_src": "derived",
         "depends_on": [
           "Issue-6"
         ]
@@ -432,7 +435,7 @@
       ],
       "rank": 1,
       "est": [
-        "placeholder",
+        "unparseable",
         null,
         null,
         null,
@@ -458,12 +461,14 @@
       "parent": null,
       "meta": {
         "issue": "Issue-13",
-        "priority": "P2"
+        "priority": "P2",
+        "est": "10-20h",
+        "est_src": "derived"
       },
       "depends_on": [],
       "rank": 2,
       "est": [
-        "absent",
+        "unparseable",
         null,
         null,
         null,
@@ -489,13 +494,15 @@
       "parent": null,
       "meta": {
         "issue": "Issue-14",
+        "est": "1-3h",
+        "est_src": "confirmed",
         "thinking": "sonnet",
         "checking": "sonnet"
       },
       "depends_on": [],
       "rank": 3,
       "est": [
-        "absent",
+        "unparseable",
         null,
         null,
         null,
@@ -529,12 +536,13 @@
       "parent": null,
       "meta": {
         "issue": "Issue-15",
-        "priority": "P3"
+        "priority": "P3",
+        "est": "8-16h"
       },
       "depends_on": [],
       "rank": 3,
       "est": [
-        "absent",
+        "unparseable",
         null,
         null,
         null,
@@ -561,6 +569,7 @@
       "meta": {
         "issue": "Issue-16",
         "priority": "P4",
+        "est": "4-8h",
         "depends_on": [
           "Issue-12",
           "Issue-15"
@@ -582,7 +591,7 @@
       ],
       "rank": 4,
       "est": [
-        "absent",
+        "unparseable",
         null,
         null,
         null,
