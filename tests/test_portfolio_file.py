@@ -667,7 +667,12 @@ def test_block_min_floor_is_half_an_hour(tmp_path, value, expected, capacity):
     p = write(tmp_path, BLOCKS.format(f"block_min_hours = {value}\n"))
     assert bad_values(p) == expected
     assert block_capacity(p) == capacity
-    assert to_minutes(0.4999) == 30
+
+
+def test_block_floor_meets_the_planners_rounding():
+    # The floor is half an hour in the week plan's whole minutes, and the rule compares
+    # before that rounding: 0.4999 is refused though it rounds to the same 30 minutes.
+    assert to_minutes(0.5) == to_minutes(0.4999) == 30
 
 
 @pytest.mark.parametrize(

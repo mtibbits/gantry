@@ -157,6 +157,7 @@ _CHECKS = {
     "capacity.reserved[].hours": _positive,
     "capacity.reserved[].label": _str,
     "capacity.block_min_hours": lambda v: finite_number(v) and v >= BLOCK_FLOOR_HOURS,
+    # Its shape only: "below block_default_hours" is relational, checked in capacity().
     "capacity.block_start_cost_hours": lambda v: finite_number(v) and v >= 0,
     "capacity.attention_mapping": _mapping_shape,
     "milestone.project": _nonempty_str,
@@ -710,9 +711,10 @@ class _Settings:
         # Below the block_default_hours in use, compared as written (#156). Its default
         # is below every such value, so this never reports the key twice.
         if not cost < default:
+            fallback = DEFAULTS["capacity.block_start_cost_hours"]
             self.bad(p + ("block_start_cost_hours",), _KEYS["capacity.block_start_cost_hours"].rule, cost,
-                     _fallback(DEFAULTS["capacity.block_start_cost_hours"]))
-            cost = DEFAULTS["capacity.block_start_cost_hours"]
+                     _fallback(fallback))
+            cost = fallback
         mapping = self.value(table, p + ("attention_mapping",), "capacity.attention_mapping")
         capacity = Capacity(hours, lanes, reserved, minimum, default, cost,
                             tuple(mapping) if mapping is not None else None)

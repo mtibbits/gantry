@@ -3362,13 +3362,12 @@ def test_degenerate_block_keys_plan_fast(tmp_path, keys, bad, in_use, bound, per
     assert {e.key_path for e in read.report if e.kind == "bad_value"} == bad
     c = read.capacity
     assert (c.block_min_hours, c.block_default_hours, c.block_start_cost_hours) == in_use
-    result, portfolio, config = built(folder)
+    result, portfolio, _ = built(folder)
     plan = result.plan
     if bound is not None:
         start = time.perf_counter()
         plan = plan_week(result, portfolio, config)
         elapsed = time.perf_counter() - start
-        print(f"plan_week {keys}: {elapsed:.3f} s")
         assert elapsed < bound, elapsed
     assert plan.status == "planned"
     blocks = [len(day["blocks"]) for day in plan.days]
