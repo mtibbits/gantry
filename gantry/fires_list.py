@@ -10,16 +10,13 @@ collector (#32) and the daily page (#34). Every
 """
 
 import re
-import stat
 from dataclasses import dataclass
 from datetime import date as Date
 from datetime import datetime as Datetime
 from datetime import time as Time
 from datetime import timedelta
 
-from gantry.config import error_reason
 from gantry.requirements import FENCE_RE, fence_spans, read_utf8, split_lines
-from gantry.roots import OutsideRoots, stat_confined
 from gantry.sites import shown
 
 KEY = "fires_list"
@@ -375,16 +372,6 @@ def read_fires_list(roots, path, site_names, reference) -> FiresList:
         return FiresList((), "not_read", message, (FiresReportEntry(None, None, "fires_list_unreadable", message),),
                          0, 0)
 
-    # stat first, so a directory reads alike on every operating system.
-    try:
-        st = stat_confined(roots, path, key=KEY)
-    except FileNotFoundError:
-        return not_read(f"{LABEL} does not exist")
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return not_read(f"cannot read {LABEL}: {error_reason(e)}")
-    if not stat.S_ISREG(st.st_mode):
-        return not_read(f"{LABEL} is not a file")
     text, reason = read_utf8(roots, path, LABEL, key=KEY)
     if text is None:
         return not_read(reason)
