@@ -9,7 +9,7 @@ import pytest
 import helpers_portfolio as hp
 from gantry.config import SiteOverride
 from gantry.inputs import MESSAGES, NO_TIERS, NO_TIERS_SCHEMA, apply_inputs, has_tiers, scheduled, site_totals
-from gantry.model import REPORT_KINDS, Estimate, Models, Totals
+from gantry.model import EST_ABSENT, EST_KINDS, REPORT_KINDS, Estimate, EstValue, Leaf, Models, Totals
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry
 from sample_roles import BUSY, OWN_UNIT, UNESTIMATED
@@ -46,7 +46,11 @@ def entries(got, kind):
 
 
 def test_value_type_fields():
-    assert [f.name for f in fields(Estimate)] == ["lo_h", "hi_h", "source", "est_kind", "effort"]
+    assert [f.name for f in fields(Estimate)] == ["lo_h", "hi_h", "source", "est_kind", "effort", "provenance"]
+    assert [f.name for f in fields(EstValue)] == ["kind", "lo_h", "hi_h", "quantity", "unit", "src", "raw", "why"]
+    assert EST_KINDS == ("absent", "placeholder", "time", "non_time", "unparseable")
+    assert EST_ABSENT == EstValue("absent") and EST_ABSENT.lo_h is None and EST_ABSENT.src is None
+    assert [f.name for f in fields(Leaf)][-1] == "est" and next(f for f in fields(Leaf) if f.name == "est").default is None
     assert [f.name for f in fields(Models)] == ["thinking", "checking", "source", "classes"]
     assert [f.name for f in fields(Totals)] == ["hours", "hours_lo", "hours_hi", "unestimated_count", "non_time"]
 

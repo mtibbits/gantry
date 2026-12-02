@@ -66,16 +66,92 @@ def read_doc(tmp_path, doc):
 # --- the builder (#84) ------------------------------------------------------------------------
 
 
-def node(text, *children, glyph=" ", line=None, **meta) -> dict:
+# devagent's reading of each `est:` text the suite writes (#13): its classify_estimate("est", text)
+# as (class, low, high, quantity, unit). project() writes a node's typed `est` from this table, so the
+# repository holds no classifier; test_site_builder.test_est_readings_match_devagent pins every row to
+# the pinned checkout. A test that needs a reading the table lacks adds a row (the gated test then
+# checks it) or passes node(est_json=hp.est(...)).
+EST_READINGS = {
+    "?": ("placeholder", None, None, None, None),
+    "?w": ("placeholder", None, None, None, None),
+    "0.25h": ("time", 0.25, 0.25, None, None),
+    "0.5h": ("time", 0.5, 0.5, None, None),
+    "0.75h": ("time", 0.75, 0.75, None, None),
+    "1h": ("time", 1, 1, None, None),
+    "2h": ("time", 2, 2, None, None),
+    "2.25h": ("time", 2.25, 2.25, None, None),
+    "3h": ("time", 3, 3, None, None),
+    "3.4667h": ("time", 3.4667, 3.4667, None, None),
+    "4h": ("time", 4, 4, None, None),
+    "4.5h": ("time", 4.5, 4.5, None, None),
+    "5h": ("time", 5, 5, None, None),
+    "5.3167h": ("time", 5.3167, 5.3167, None, None),
+    "6h": ("time", 6, 6, None, None),
+    "7h": ("time", 7, 7, None, None),
+    "8h": ("time", 8, 8, None, None),
+    "9h": ("time", 9, 9, None, None),
+    "10h": ("time", 10, 10, None, None),
+    "12h": ("time", 12, 12, None, None),
+    "14.4h": ("time", 14.4, 14.4, None, None),
+    "15h": ("time", 15, 15, None, None),
+    "18h": ("time", 18, 18, None, None),
+    "20h": ("time", 20, 20, None, None),
+    "30h": ("time", 30, 30, None, None),
+    "60h": ("time", 60, 60, None, None),
+    "90h": ("time", 90, 90, None, None),
+    "130.25h": ("time", 130.25, 130.25, None, None),
+    "200.5h": ("time", 200.5, 200.5, None, None),
+    "1d": ("time", 8, 8, None, None),
+    "2d": ("time", 16, 16, None, None),
+    "50d": ("time", 400, 400, None, None),
+    "90d": ("time", 720, 720, None, None),
+    "130d": ("time", 1040, 1040, None, None),
+    "3w": ("time", 120, 120, None, None),
+    "2-3d": ("time", 16, 24, None, None),
+    "48pr": ("non-time", None, None, 48, "pr"),
+    "3pt": ("non-time", None, None, 3, "pt"),
+}
+# devagent's EST_SRC_VALUES: any other est_src reads as null (its est_src()).
+EST_SRC_VALUES = ("confirmed", "derived")
+
+
+def est(cls, *, lo=None, hi=None, quantity=None, unit=None, src=None, raw=None) -> dict:
+    """A schema `Est` object, as devagent writes it on every node (#13)."""
+    return {"raw": raw, "class": cls, "low_hours": lo, "high_hours": hi, "quantity": quantity, "unit": unit,
+            "src": src}
+
+
+def est_of(meta) -> dict:
+    """devagent's `est` for a node's `meta`: absent with no est key, unparseable for a list,
+    else the EST_READINGS row; `src` from est_src as devagent's est_src() reads it."""
+    src = meta.get("est_src")
+    src = src if isinstance(src, str) and src in EST_SRC_VALUES else None
+    if "est" not in meta:
+        return est("absent", src=src)
+    raw = meta["est"]
+    if not isinstance(raw, str):
+        return est("unparseable", raw=raw, src=src)
+    if raw not in EST_READINGS:
+        raise KeyError(f"est {raw!r} has no row in hp.EST_READINGS; add devagent's reading of it, "
+                       "or pass node(est_json=hp.est(...))")
+    cls, lo, hi, quantity, unit = EST_READINGS[raw]
+    return est(cls, lo=lo, hi=hi, quantity=quantity, unit=unit, src=src, raw=raw)
+
+
+def node(text, *children, glyph=" ", line=None, est_json=None, **meta) -> dict:
     """One node: `meta` in written order, each value a str or a list of str as
     devagent parses them (quotes stripped, a bracket list a list). A node with
     children is a row. `line` pins its source line; else it is the previous
-    node's plus one."""
+    node's plus one. `est_json` is its typed `est` (hp.est); else project()
+    reads `meta` through est_of."""
     for key, value in meta.items():
         ok = isinstance(value, str) or (isinstance(value, list) and all(isinstance(v, str) for v in value))
         if not ok:
             raise TypeError(f"node {text!r}: meta {key!r} is not a str or a list of str")
-    return {"text": text, "glyph": glyph, "line": line, "meta": dict(meta), "children": list(children)}
+    made = {"text": text, "glyph": glyph, "line": line, "meta": dict(meta), "children": list(children)}
+    if est_json is not None:
+        made["est_json"] = copy.deepcopy(est_json)
+    return made
 
 
 def flatten(nodes) -> list[tuple[dict, dict | None]]:
@@ -101,7 +177,8 @@ def project(name, *nodes, start=1) -> dict:
         made.append({"id": ids[id(item)], "parent": None if parent is None else ids[id(parent)],
                      "text": item["text"], "state": STATE_GLYPHS[item["glyph"]], "glyph": item["glyph"],
                      "source_line": line, "issue": issue if isinstance(issue, str) else None,
-                     "meta": copy.deepcopy(item["meta"])})
+                     "meta": copy.deepcopy(item["meta"]),
+                     "est": copy.deepcopy(item["est_json"]) if "est_json" in item else est_of(item["meta"])})
     return {"project": name, "status": "read", "status_reason": None, "nodes": made}
 
 
@@ -579,6 +656,9 @@ def _project_of(name, source, first):
         return _not_read(name, "unreadable", UNREADABLE_REASON.format(reason=error.reason, start=error.start)), []
     ids = {n["id"]: f"n{i}" for i, n in enumerate(source.nodes, start=first)}
     nodes = [{**copy.deepcopy(n), "id": ids[n["id"]], "parent": ids.get(n["parent"])} for n in source.nodes]
+    for n in nodes:  # a stored tree's nodes (TREES) carry no typed est; devagent's reading of their meta
+        if "est" not in n:
+            n["est"] = est_of(n["meta"])
     return {"project": name, "status": "read", "status_reason": None, "nodes": nodes}, \
         [(name, *entry) for entry in source.report]
 
