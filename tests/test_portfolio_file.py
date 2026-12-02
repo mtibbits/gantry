@@ -27,6 +27,7 @@ from gantry.portfolio_file import (
     report_entries,
 )
 from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT, main
+from gantry.planner import to_minutes
 from gantry.requirements import FENCE_RE, ReqId, fence_spans
 from gantry.roots import directory_roots
 from gantry.sites import config_roots
@@ -558,10 +559,11 @@ def test_bad_value_type():
         "site.harbor.serves": (16, "an array of business requirement IDs, not a string; it is empty"),
         "capacity.attention_hours": (19, "a table of weekday (mon to sun) to hours, not a string; it is not set"),
         "capacity.agent_lanes": (20, "an integer, 0 or more, not a boolean; it is not set"),
-        "capacity.block_min_hours": (21, "a finite number above 0, not a boolean; the default 1 is used"),
+        "capacity.block_min_hours": (21, "a finite number, at least 0.5, not a boolean; the default 1 is used"),
         "capacity.block_default_hours": (22, "a finite number, at least block_min_hours, not a boolean; "
                                              "the default 2 is used"),
-        "capacity.block_start_cost_hours": (23, "a finite number, 0 or more, not a boolean; the default 0.25 is used"),
+        "capacity.block_start_cost_hours": (23, "a finite number, 0 or more, below block_default_hours, not a boolean; "
+                                                 "the default 0.25 is used"),
         "capacity.attention_mapping": (24, "an array of exactly five numbers, each 0 or more, not decreasing, "
                                            "not a boolean; it is not set"),
         "capacity.reserved[1].day": (27, "a weekday (mon to sun), not 1; the reserved block is set aside"),
@@ -594,9 +596,10 @@ def test_bad_value_range(tmp_path):
     expected = {
         "capacity.attention_hours.mon": (16, "a finite number from 0 to 24, not 25; the day reads 0"),
         "capacity.agent_lanes": (17, "an integer, 0 or more, not -1; it is not set"),
-        "capacity.block_min_hours": (18, "a finite number above 0, not 0; the default 1 is used"),
+        "capacity.block_min_hours": (18, "a finite number, at least 0.5, not 0; the default 1 is used"),
         "capacity.block_default_hours": (19, "a finite number, at least block_min_hours, not 0.5; the default 2 is used"),
-        "capacity.block_start_cost_hours": (20, "a finite number, 0 or more, not -0.5; the default 0.25 is used"),
+        "capacity.block_start_cost_hours": (20, "a finite number, 0 or more, below block_default_hours, not -0.5; "
+                                                 "the default 0.25 is used"),
         "capacity.reserved[1].day": (23, "a weekday (mon to sun), not a string; the reserved block is set aside"),
         "capacity.reserved[1].start": (24, 'a time "HH:MM" from 00:00 to 23:59, not a string; '
                                            "the reserved block is set aside"),
@@ -638,14 +641,100 @@ def test_block_default_follows_a_larger_minimum(tmp_path):
     assert p.capacity.block_default_hours == 3
 
 
+# --- the block keys against degenerate blocks (#156) -----------------------------
+
+BLOCKS = "## Settings\n\n```toml\nportfolio_version = 1\n[capacity]\n{}```\n"  # first key on line 6
+MIN_RULE = "must be a finite number, at least 0.5, not "
+DEFAULT_RULE = "must be a finite number, at least block_min_hours, not "
+COST_RULE = "must be a finite number, 0 or more, below block_default_hours, not "
+
+
+def block_capacity(p):
+    c = p.capacity
+    return c.block_min_hours, c.block_default_hours, c.block_start_cost_hours
+
+
+@pytest.mark.parametrize(
+    ("value", "expected", "capacity"),
+    [
+        ("0.01", {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used")}, (1, 2, 0.25)),
+        # Compared as written, before the week plan rounds it: 0.4999 rounds to 30 minutes.
+        ("0.4999", {"capacity.block_min_hours": (6, MIN_RULE + "0.4999; the default 1 is used")}, (1, 2, 0.25)),
+        ("0.5", {}, (0.5, 2, 0.25)),
+    ],
+)
+def test_block_min_floor_is_half_an_hour(tmp_path, value, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(f"block_min_hours = {value}\n"))
+    assert bad_values(p) == expected
+    assert block_capacity(p) == capacity
+    assert to_minutes(0.4999) == 30
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "capacity"),
+    [
+        ("block_default_hours = 0.25\n",
+         {"capacity.block_default_hours": (6, DEFAULT_RULE + "0.25; the default 2 is used")}, (1, 2, 0.25)),
+        ("block_min_hours = 0.01\nblock_default_hours = 0.01\n",
+         {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used"),
+          "capacity.block_default_hours": (7, DEFAULT_RULE + "0.01; the default 2 is used")}, (1, 2, 0.25)),
+        ("block_min_hours = 0.5\nblock_default_hours = 0.5\n", {}, (0.5, 0.5, 0.25)),
+    ],
+)
+def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(lines))
+    assert bad_values(p) == expected
+    assert block_capacity(p) == capacity
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "capacity"),
+    [
+        ("block_start_cost_hours = 2\n",  # strict: equal to the default in use is refused
+         {"capacity.block_start_cost_hours": (6, COST_RULE + "2; the default 0.25 is used")}, (1, 2, 0.25)),
+        # Below 2 as written, though both round to 120 minutes: accepted.
+        ("block_start_cost_hours = 1.995\n", {}, (1, 2, 1.995)),
+        ("block_start_cost_hours = 0\n", {}, (1, 2, 0)),
+        ("block_min_hours = 3\nblock_start_cost_hours = 2.5\n", {}, (3, 3, 2.5)),
+        ("block_min_hours = 3\nblock_start_cost_hours = 3\n",
+         {"capacity.block_start_cost_hours": (7, COST_RULE + "3; the default 0.25 is used")}, (3, 3, 0.25)),
+        # Compared against block_default_hours as used, after that key's own fallback to 2.
+        ("block_default_hours = 0.1\nblock_start_cost_hours = 1.5\n",
+         {"capacity.block_default_hours": (6, DEFAULT_RULE + "0.1; the default 2 is used")}, (1, 2, 1.5)),
+        ("block_default_hours = 1\nblock_start_cost_hours = 1.5\n",
+         {"capacity.block_start_cost_hours": (7, COST_RULE + "1.5; the default 0.25 is used")}, (1, 1, 0.25)),
+        ("block_start_cost_hours = 99999999999999999999\n",
+         {"capacity.block_start_cost_hours": (6, COST_RULE + "a very large integer; the default 0.25 is used")},
+         (1, 2, 0.25)),
+    ],
+)
+def test_start_cost_below_block_default_in_use(tmp_path, lines, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(lines))
+    assert bad_values(p) == expected
+    assert block_capacity(p) == capacity
+
+
+def test_block_rules_reported_by_gantry_portfolio(tmp_path, capsys):
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", "block_min_hours = 1\nblock_default_hours = 2\nblock_start_cost_hours = 0.25",
+                  "block_min_hours = 0.01\nblock_default_hours = 0.01\nblock_start_cost_hours = 3")
+    assert main(["portfolio", "--config", str(copy / "gantry.sample.toml")]) == 1
+    expected = [
+        "  line 40: bad_value: capacity.block_min_hours: " + MIN_RULE + "0.01; the default 1 is used",
+        "  line 41: bad_value: capacity.block_default_hours: " + DEFAULT_RULE + "0.01; the default 2 is used",
+        "  line 42: bad_value: capacity.block_start_cost_hours: " + COST_RULE + "3; the default 0.25 is used",
+    ]
+    assert "\n".join(expected) in capsys.readouterr().out
+
+
 HUGE = "1" * 400
 
 
 @pytest.mark.parametrize(
     ("key", "rule", "default"),
     [
-        ("capacity.block_min_hours", "a finite number above 0", 1),
-        ("capacity.block_start_cost_hours", "a finite number, 0 or more", 0.25),
+        ("capacity.block_min_hours", "a finite number, at least 0.5", 1),
+        ("capacity.block_start_cost_hours", "a finite number, 0 or more, below block_default_hours", 0.25),
         ("thresholds.share_gap_points", "a finite number above 0", 10),
         ("capacity.block_default_hours", "a finite number, at least block_min_hours", 2),
     ],
