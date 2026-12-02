@@ -718,8 +718,15 @@ def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capa
         ("block_start_cost_hours = 99999999999999999999\n",
          {"capacity.block_start_cost_hours": (6, COST_RULE + "a very large integer; the default 0.25 is used")},
          (1, 2, 0.25)),
-        # The start cost's default is 0.25, or 0 when that is not below the block_default_hours in use.
+        # The start cost's default is 0.25, or 0 when the block_default_hours in use rounds to
+        # 15 minutes or less, where 0.25 would be the whole block.
         ("block_min_hours = 0.25\nblock_default_hours = 0.3\n", {}, (0.25, 0.3, 0.25)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2501\n", {}, (0.25, 0.2501, 0)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.258\n", {}, (0.25, 0.258, 0)),  # 15.48 minutes
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2584\n", {}, (0.25, 0.2584, 0.25)),  # 15.504
+        # Written, 0.25 is below 0.2501 and accepted, though both round to 15 minutes (disclosed).
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2501\nblock_start_cost_hours = 0.25\n", {},
+         (0.25, 0.2501, 0.25)),
         ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.1\n", {}, (0.25, 0.25, 0.1)),
         ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.25\n",
          {"capacity.block_start_cost_hours": (8, COST_RULE + "0.25; the default 0 is used")}, (0.25, 0.25, 0)),
@@ -1418,7 +1425,7 @@ def test_portfolio_doc_states_rules():
     wanted = [f"`{kind}`" for kind in REPORT_KINDS + CARRIED_KINDS] + [
         "never belongs in a public repo", "[site.<project>]", "[site.<name>]", "inside a fence",
         "or an HTML comment is never a heading", "outside the business-requirements section with no",
-        "gantry portfolio --config", "python -m gantry portfolio --config", "## Default changes", "None yet.",
+        "gantry portfolio --config", "python -m gantry portfolio --config", "## Default changes",
         "as-of date", "allocation[2].shares.beta", "capacity.attention_mapping", MILESTONE_NOTE_TEXT,
         "a finite number", "advisory", "DEFAULTS", "its capacity settings and allocations, for the week plan",
         "`block_min_hours` when that is larger",
@@ -1430,7 +1437,9 @@ def test_portfolio_doc_states_rules():
         "tightening a key's rule so that a value that made a view degenerate is reported and its default used",
         "or its rule in any other way",
         "#156: `capacity.block_min_hours` must be at least 0.25",
-        "or `0` when that is not below the `block_default_hours` in use",
+        "or `0` when the `block_default_hours` in use rounds to 15 minutes or less",
+        "#156: `capacity.block_start_cost_hours` was `0.25`; it is now `0.25`, or `0` when",
+        "15 minutes of an 18-minute block",
         "3.6 s at 0.1 hours", "8 s at 0.05 hours", "the week plan counts as 24",
         "#156: `capacity.block_start_cost_hours` must be below the `block_default_hours` in use",
         'its entry under "Rule changes" records what made the value degenerate',

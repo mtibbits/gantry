@@ -144,7 +144,7 @@ Default and its Read by. Change both together. -->
 | `capacity.reserved[].label` | text | not set | Epic #5 |
 | `capacity.block_min_hours` | a finite number, at least 0.25 (a quarter hour) | `1` | Epic #5 |
 | `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use, so at least 0.25 | `2`, or `block_min_hours` when that is larger | Epic #5 |
-| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25`, or `0` when that is not below the `block_default_hours` in use | Epic #5 |
+| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25`, or `0` when the `block_default_hours` in use rounds to 15 minutes or less | Epic #5 |
 | `capacity.attention_mapping` | array of exactly five numbers, each 0 or more, not decreasing: operator hours per agent hour for attention need 0 to 4. Only its shape is checked here; [week-plan.md](week-plan.md#attention-need) gives its meaning, Gantry's default and the limits that send it back to that default | not set | #36 |
 | `milestone.project` | non-empty text: a project name | not set | #24 |
 | `milestone.issue` | non-empty text: the milestone leaf's `issue:` value | not set | #24 |
@@ -182,8 +182,10 @@ not finite). A date-time is never accepted where a date is wanted.
   `block_default_hours` in use, which is that key's own default when it is
   wrong. Both rules compare the numbers as written, before the week plan
   rounds them to whole minutes ([week-plan.md](week-plan.md#what-each-leaf-costs)).
-  The start cost's default is `0.25`, or `0` when that is not below the
-  `block_default_hours` in use, so it is always a legal fallback.
+  The start cost's default is `0.25`, or `0` when the `block_default_hours` in
+  use rounds to 15 minutes or less, where `0.25` would be the whole block, so
+  it is always a legal fallback. A short `block_default_hours` above that still
+  leaves the default a large share: 15 minutes of an 18-minute block at `0.3`.
 - Every project name is a devagent `[project.<name>]` table name, matched
   exactly and case-sensitively. The portfolio file is keyed by project name
   but is not a site registry: the sites come only from devagent's config.
@@ -230,7 +232,10 @@ format's, and carries no version here.
 
 ## Default changes
 
-None yet.
+- #156: `capacity.block_start_cost_hours` was `0.25`; it is now `0.25`, or `0` when
+  the `block_default_hours` in use rounds to 15 minutes or less. Only a file
+  with a `block_default_hours` from 0.25 to about 0.258, and no start cost,
+  reads differently: a start cost of 0 instead of a whole 15-minute block.
 
 ## Rule changes
 

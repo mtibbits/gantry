@@ -708,9 +708,10 @@ class _Settings:
                      f"the default {_num(in_use)} is used")
             default = in_use
         # block_start_cost_hours is below the block_default_hours in use, compared as
-        # written (#156); so is its default, 0 when 0.25 is not below it.
+        # written (#156). Its default is 0 when that block rounds to 15 minutes or less
+        # (int(hours * 60 + 0.5) <= 15), where 0.25 would be the whole block.
         cost_in_use = DEFAULTS["capacity.block_start_cost_hours"]
-        if not cost_in_use < default:
+        if default * 60 < 15.5:
             cost_in_use = 0
         cost = table.get("block_start_cost_hours", _ABSENT)
         if cost is _ABSENT:
