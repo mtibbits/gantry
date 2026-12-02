@@ -300,7 +300,7 @@ def test_sample_fr1_path(tmp_path, real_sample_document):
     assert p["lines"] == ["3 leaves, 144 agent-hours to finish its serving work",
                           "Longest chain: 136 agent-hours, about 23 working days"]
     assert p["chain"] == ["Issue-7", "Issue-10"] and p["targets"] == ["Issue-7", "Issue-10"]
-    assert p["end_day"] == 17 and p["incomplete"] == []
+    assert p["end_day"] == 23 and p["incomplete"] == []
     sr1 = path_of(m, "lighthouse:SR-1")
     assert [k for k, mark in sr1["order"] if mark == "upstream"] == ["Issue-12"]
 
