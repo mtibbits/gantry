@@ -774,6 +774,20 @@ def test_mixed_epics_fixture(tmp_path):
     assert found[by_id(t, "g-dates")] == 13 == inputs.totals.unestimated_count
 
 
+def test_includes_unestimated_after_hours_leave_file(tmp_path):
+    # est.md with estimates.md: only Issue-2 (3h), Issue-3 (1.5d) and Issue-5 (2-3d) are time values; the
+    # other 13 scheduled open leaves are unestimated though nine of them have rows with hours (#13).
+    inputs = est_inputs(tmp_path)
+    assert inputs.totals.unestimated_count == 13
+    t = tree(page_with(inputs))
+    found = assert_labels_follow_n(t)
+    for element in ("g-sum", "g-dates"):
+        assert found[by_id(t, element)] == 13, element
+    assert found[by_id(t, "hours-note")] > 0  # the unestimated leaves its own chain counts
+    assert [found[i] for i in find(t, "g", ["lane-label"])] == [7, 6]
+    assert "includes 13 unestimated leaves" in visible_text(page_with(inputs))
+
+
 def test_estimates_line_names_file_and_date(tmp_path):
     harbor = sample_inputs(BUSY)
     assert ESTIMATES_LINE.format(name=harbor.estimates.name, date="2026-01-15") in visible_text(page_with(harbor, BUSY))
@@ -1384,6 +1398,56 @@ def test_detail_shows_est_default_and_non_time(node, tmp_path):
         page.drive("schedule-detail", "Issue-10")
         text = page.query("#pane")[0].text
         assert "(unestimated: the default unit)" in text and "Not in the hours: 48 pr" in text
+
+
+HOSTILE_UNITS = [HOSTILE[i] for i in (0, 3, 7)]
+SRC_INVALID = 'est_src "{raw}" is not confirmed or derived; est.src reads as null'  # devagent's est_src_invalid
+
+
+def hostile_est_inputs(tmp_path):
+    """#13's hostile est values: A leaves of non-time unit HOSTILE[0], [3] and [7], B of class HOSTILE[5],
+    C a time value whose JSON src is HOSTILE[1] and whose meta est_src is HOSTILE[10]."""
+    a = [hp.node(f"A{i}", issue=f"Issue-{i}", est_json=hp.est("non-time", quantity=3, unit=unit, raw="3u"))
+         for i, unit in enumerate(HOSTILE_UNITS, start=1)]
+    b = hp.node("B", issue="Issue-5", est_json=hp.est(HOSTILE[5], raw="7q"))
+    c = hp.node("C", issue="Issue-6", est_src=HOSTILE[10], est_json=hp.est("time", lo=2, hi=2, src=HOSTILE[1], raw="2h"))
+    doc = hp.document(hp.project("alpha", *a, b, c),
+                      report=[("alpha", 5, "est_src_invalid", SRC_INVALID.format(raw=HOSTILE[10]))])
+    return inputs_for(tmp_path / "hostile-est", hp.site_of(doc))
+
+
+def test_hostile_unit_and_class_page_is_safe(tmp_path):
+    inputs = hostile_est_inputs(tmp_path)
+    page = page_with(inputs)
+    data = assert_page_safe(page, HOSTILE_UNITS + [HOSTILE[10]])
+    import json
+    dumped = json.dumps(data)
+    for gone in (HOSTILE[5], HOSTILE[1]):
+        assert gone not in visible_text(page) and json.dumps(gone)[1:-1] not in dumped, gone
+    leaves = {leaf["key"]: leaf for leaf in data["leaves"]}
+    assert leaves["Issue-6"]["provenance"] == "set by the operator"
+    assert not [leaf for leaf in data["leaves"] if leaf["provenance"] in HOSTILE]
+    assert [leaves[f"Issue-{i}"]["non_time"] for i in (1, 2, 3)] == [f"3 {unit}" for unit in HOSTILE_UNITS]
+
+
+def test_hostile_unit_and_class_under_harness(node, tmp_path):
+    path = write(tmp_path, page_with(hostile_est_inputs(tmp_path)))
+    planted = HOSTILE_UNITS + [HOSTILE[5], HOSTILE[1], HOSTILE[10]]
+    # `unrendered` lists the values that never show as text: the dropped class and src always do (#13).
+    with open_page(path) as page:
+        found = page.planted_nodes(planted)
+        assert (found.created, found.violations) == ([], [])
+        assert {HOSTILE[5], HOSTILE[1]} <= set(found.unrendered)
+        for i, unit in enumerate(HOSTILE_UNITS, start=1):
+            page.drive("schedule-detail", f"Issue-{i}")
+            found = page.planted_nodes(planted)
+            assert (found.created, found.violations) == ([], []), unit
+            assert unit not in found.unrendered and {HOSTILE[5], HOSTILE[1]} <= set(found.unrendered), unit
+            (pane,) = page.query("#pane")
+            assert f"Not in the hours: 3 {unit}" in pane.text, unit
+        for i in (1, 2, 3, 5, 6):
+            for el in page.query(f'[data-item="Issue-{i}"]'):
+                assert set(el.classes) <= CLASS_TOKENS | STRUCTURAL, el
 
 
 def test_hostile_inputs_under_harness(node, tmp_path):

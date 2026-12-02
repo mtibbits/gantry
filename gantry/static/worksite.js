@@ -116,10 +116,14 @@
   const includes = (n) => count(n, DATA.texts.includes, DATA.texts.includes_one);
   const fillIn = (t, pairs) => pairs.reduce((s, [name, v]) => s.split("{" + name + "}").join(String(v)), t);
   const onPath = new Set(DATA.network.path);
-  const SOURCES = new Map([["est", " (from its est: value)"], ["default", " (unestimated: the default unit)"]]);
-  const sourceText = (leaf) => (leaf.source === "estimates_file"
-    ? " (from the estimates file" + (leaf.effort === null ? "" : ", effort " + leaf.effort) + ")"
-    : SOURCES.get(leaf.source) || "");
+  // A leaf's hours come from its own est (devagent's reading, #13), shown as a range when it is one.
+  const sourceText = (leaf) => {
+    if (leaf.source === "est") {
+      return leaf.lo === leaf.hi ? " (from its est: value)"
+        : " (from its est: range " + num(leaf.lo) + " to " + num(leaf.hi) + ")";
+    }
+    return leaf.source === "default" ? " (unestimated: the default unit)" : "";
+  };
 
   // --- the leaf details, built as text ---------------------------------------
 
@@ -147,9 +151,10 @@
     box.append(title);
     line(box, [["Epic:", laneText(leaf.lane)], ["priority", leaf.priority === null ? "none" : leaf.priority],
       ["scheduled as", "P" + leaf.eff]]);
-    // The effort bucket comes from the leaf's row whatever gave its hours.
+    // The provenance label (a fixed text) only on an est estimate; the effort bucket from the leaf's row.
     line(box, [["Hours:", num(leaf.hours) + sourceText(leaf)]]
-      .concat(leaf.effort === null || leaf.source === "estimates_file" ? [] : [["effort", leaf.effort]])
+      .concat(leaf.provenance === null ? [] : [[null, leaf.provenance]])
+      .concat(leaf.effort === null ? [] : [["effort", leaf.effort]])
       .concat(leaf.non_time === null ? [] : [["Not in the hours:", leaf.non_time]])
       .concat(leaf.mark === null ? [] : [["state", leaf.mark]]));
     if (leaf.models !== null) {
