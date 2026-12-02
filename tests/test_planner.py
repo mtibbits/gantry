@@ -22,7 +22,8 @@ from gantry.config import load_config
 from gantry.model import STATE_GLYPHS
 from gantry.planner import NO_PLAN, plan_week
 from gantry.portfolio_file import intended_shares, read_portfolio_file
-from helpers_config import run_main, sample_build, settle_wbs
+from gantry.roots import directory_roots
+from helpers_config import run_main, sample_build, settle_wbs, write_site_tree
 from test_capacity import CONFIGS, EXPECTED as EXPECTED_LINES, FIXTURES as CAPACITY
 from test_samples import ROOT
 
@@ -372,8 +373,9 @@ def test_planned_plan_has_no_reason(tmp_path):
 EXTREMES = [
     ("block_min 1e308", portfolio_md(block_min="1e308")),
     # 20 digits: still a finite number (a 400-digit one is refused, #117), and
-    # still more than a day, so to_minutes clamps it.
-    ("20-digit start cost", portfolio_md(start_cost="9" * 20)),
+    # still more than a day, so to_minutes clamps it. It must be below
+    # block_default_hours (#156), so that is 1e308, clamped too.
+    ("20-digit start cost", portfolio_md(start_cost="9" * 20, more="block_default_hours = 1e308\n")),
     ("reserved 1e308 hours", portfolio_md(tail=reserved("mon", "1e308"))),
     ("400-digit agent_lanes", portfolio_md(lanes="9" * 400)),
     ("1e-7 rate", portfolio_md(more="attention_mapping = [0, 1e-7, 0.25, 0.5, 1.0]\n")),
@@ -1955,9 +1957,13 @@ def test_start_cost_at_block_default_still_fills_every_block(tmp_path):
     x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="3w", h=4) for n in (2, 3, 4)))
     y = wbs_md(*(leaf(n, est="3w", h=4) for n in (1, 2, 3)))
     plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
-                       z_leaf=wbs_md(leaf(1, est="3w", h=1)), hours=8, start_cost=2)
+                       z_leaf=wbs_md(leaf(1, est="3w", h=1)), hours=8, start_cost=1.995)
+    # The portfolio file compares as written (1.995 < 2, #156); the planner rounds both to 120.
+    assert planner.to_minutes(1.995) == planner.to_minutes(2) == 120
     blocks = [block for day in plan.days for block in day["blocks"]]
     assert blocks and all(block["leaves"] for block in blocks)
+    # The start cost reached the planner: it did not fall back to 0.25.
+    assert all(block["start_cost_hours"] == 2 for block in blocks)
 
 
 def test_rate_zero_work_does_not_cap_a_block(tmp_path, trace):
@@ -3207,6 +3213,7 @@ def test_week_plan_doc_states_planner():
         *(f"`{reason}`" for reason in planner.UNPLANNED_REASONS),
         "hours_after_horizon", planner.PLAN_FILE, "plan_version", "shape-v1.json", planner.CAPACITY_SOURCE,
         "never belongs in a repository", "deliberate reading", "start cost plus one agent minute",
+        "keeps blocks from shrinking to minutes",
         "`WBS.md` states only", "int(hours * 60 + 0.5)", "parts per million", "no build time",
         "gantry: error: cannot write week-plan.json: <reason>",
         "`unresolved_local`", *(f"`{kind}`" for kind in planner.PLAN_REPORT_KINDS),
@@ -3318,3 +3325,51 @@ def test_attention_not_recorded_for_a_leaf_with_no_lane_free(tmp_path):
     plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(hours=2, lanes=1), wbs={"alpha": wbs_md(
         leaf(1, priority="P1", est="60h", h=2), leaf(2, priority="P2", est="6h", h=4))})
     assert plan.days[0]["ran_out"] == [LANES]
+
+
+# --- degenerate block keys (#156) ----------------------------------------------------
+
+
+def many_sites(tmp_path, block_min, block_default, start_cost):
+    """The issue's degenerate case: 8 sites of 100 leaves, 24-hour days, 8 lanes,
+    equal shares. Returns the folder unbuilt, since building it makes a plan (#156)."""
+    folder = tmp_path / "many"
+    write_site_tree(folder, {f"s{i}": wbs_md(*(leaf(n, est="3w", h=4) for n in range(1, 101))) for i in range(8)},
+                    portfolio_file='"portfolio.md"', as_of="2026-01-19")
+    (folder / "portfolio.md").write_bytes(portfolio_md(
+        attention="{ mon = 24, tue = 24, wed = 24, thu = 24, fri = 24, sat = 24, sun = 24 }", lanes=8,
+        block_min=block_min, start_cost=start_cost, more=f"block_default_hours = {block_default}\n",
+        tail=allocation("2026-01-05", **{f"s{i}": 12.5 for i in range(8)})).encode("utf-8"))
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("keys", "bad", "in_use", "bound", "per_day"),
+    [
+        pytest.param((0.01, 0.01, 0), {"capacity.block_min_hours", "capacity.block_default_hours"}, (1, 2, 0), 1, 24,
+                     id="degenerate falls back"),
+        # The extreme legal values: guarded by block count only, so suite load cannot flake them.
+        pytest.param((0.25, 0.25, 0), set(), (0.25, 0.25, 0), None, 96, id="at the floor"),
+        pytest.param((0.25, 0.25, 0.2499), set(), (0.25, 0.25, 0.2499), None, 96, id="at the floor, top start cost"),
+    ],
+)
+def test_degenerate_block_keys_plan_fast(tmp_path, keys, bad, in_use, bound, per_day):
+    folder = many_sites(tmp_path, *keys)
+    config = load_config(folder / "gantry.toml")
+    # Read before building: on a tree without the check, the build alone plans for about 35 s.
+    read = read_portfolio_file(directory_roots([folder]), config.portfolio_file,
+                               br_namespace=config.requirements.br_namespace)
+    assert {e.key_path for e in read.report if e.kind == "bad_value"} == bad
+    c = read.capacity
+    assert (c.block_min_hours, c.block_default_hours, c.block_start_cost_hours) == in_use
+    result, portfolio, _ = built(folder)
+    plan = result.plan
+    if bound is not None:
+        start = time.perf_counter()
+        plan = plan_week(result, portfolio, config)
+        elapsed = time.perf_counter() - start
+        assert elapsed < bound, elapsed
+    assert plan.status == "planned"
+    blocks = [len(day["blocks"]) for day in plan.days]
+    assert sum(blocks) > 0
+    assert max(blocks) <= per_day, blocks
