@@ -34,6 +34,7 @@ from gantry.sites import config_roots
 from sample_roles import BUSY, NOT_BUILT, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_samples import GANTRY_SAMPLE, ROOT, decode_bytes, git, git_work_tree, issue_leaves, md_tables, needs_git, wbs
 from helpers_config import copy_samples, replace_bytes, roots_around
+from helpers_docs import markdown_text, section as doc_section
 
 FIXTURES = Path(__file__).parent / "fixtures" / "portfolio_file"
 NOT_UTF8 = FIXTURES / "not_utf8.md"
@@ -721,6 +722,7 @@ def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capa
 def test_start_cost_below_block_default_in_use(tmp_path, lines, expected, capacity):
     p = write(tmp_path, BLOCKS.format(lines))
     assert bad_values(p) == expected
+    assert sum(e.kind == "bad_value" for e in p.report) == len(expected)  # at most one per key
     assert block_capacity(p) == capacity
 
 
@@ -1425,7 +1427,9 @@ def test_portfolio_doc_states_rules():
         "with these differences",
         "only the offending key falls back, with any key whose rule names it",
         "A `block_default_hours` under 1 then falls back too",
-        "as little as one agent minute of work",
+        'records what made the value degenerate, as measured',
+        "about 43% of block hours", "rounds to the same minutes and plans the same",
+        "mostly start costs and padding, or one-minute slivers", "is always a legal fallback",
     ]
     assert [w for w in wanted if w not in doc] == []
 
@@ -1439,8 +1443,6 @@ def doc_blocks(text):
 
 def test_readme_portfolio_tightening_is_not_a_break():
     # README's break rules carry the portfolio file's compatible tightening (#156).
-    from helpers_docs import markdown_text, section as doc_section
-
     readme = " ".join(doc_section(markdown_text(ROOT / "README.md"), "## Versioning & releases").split())
     assert "tightening a rule against degenerate values is not a break" in readme
     assert "the key's default is used, with any key whose rule names it" in readme

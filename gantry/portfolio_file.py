@@ -76,8 +76,8 @@ _INT_0 = "an integer, 0 or more"
 _INT_1 = "an integer above 0"
 # The least block_min_hours (#156): half an hour, compared as written, before the
 # week plan's int(hours * 60 + 0.5). 0.5 * 60 is exact, so a value that passes
-# always rounds to 30 minutes or more; shorter blocks multiply until the plan is
-# all start costs and takes the planner tens of seconds.
+# always rounds to 30 minutes or more; shorter blocks multiply into one-minute
+# slivers and take the planner tens of seconds.
 BLOCK_FLOOR_HOURS = 0.5
 SETTINGS_KEYS = (
     SettingKey("portfolio_version", "the integer 1", REQUIRED, "#22"),

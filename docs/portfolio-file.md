@@ -175,14 +175,15 @@ not finite). A date-time is never accepted where a date is wanted.
 - A `[[capacity.reserved]]` block with a missing or wrong field is reported
   once per field and set aside.
 - The block keys keep the week plan's blocks from shrinking to minutes, where
-  they multiply and the plan is all start costs and padding.
+  they multiply and the plan is mostly start costs and padding, or one-minute
+  slivers.
   `block_min_hours` is at least 0.5, so `block_default_hours`, at least the
   `block_min_hours` in use, is too. `block_start_cost_hours` is below the
   `block_default_hours` in use, which is that key's own default when it is
   wrong. Both rules compare the numbers as written, before the week plan
   rounds them to whole minutes ([week-plan.md](week-plan.md#what-each-leaf-costs)).
   The start cost's default, `0.25`, is below every `block_default_hours` in
-  use, so it always applies.
+  use, so it is always a legal fallback.
 - Every project name is a devagent `[project.<name>]` table name, matched
   exactly and case-sensitively. The portfolio file is keyed by project name
   but is not a site registry: the sites come only from devagent's config.
@@ -215,7 +216,7 @@ tightening a rule against degenerate values, needs no version bump here.
   default, and tightening a key's rule so that a value that made a view
   degenerate is reported and its default used. Such a tightening qualifies
   only when its entry under "Rule changes" records what made the value
-  degenerate. A file written for the older rule still reads:
+  degenerate, as measured. A file written for the older rule still reads:
   only the offending key falls back, with any key whose rule names it, and
   `gantry portfolio` names each one. A changed default is recorded under
   "Default changes" below.
@@ -239,9 +240,12 @@ None yet.
   `block_default_hours` under 1 then falls back too, since it must be at
   least the `block_min_hours` in use.
 - #156: `capacity.block_start_cost_hours` must be below the
-  `block_default_hours` in use; it was any finite number, 0 or more. At or
-  above it, a block opened at its bound holds its start cost and as little
-  as one agent minute of work.
+  `block_default_hours` in use; it was any finite number, 0 or more.
+  Planning 8 sites of 100 leaves with a start cost equal to
+  `block_default_hours` spent about 43% of block hours on start costs,
+  against 6% at the default `0.25`. The rule compares as written, so a start
+  cost less than half a minute below `block_default_hours` rounds to the same
+  minutes and plans the same.
 
 ## The allocation on a day
 
