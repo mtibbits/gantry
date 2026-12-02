@@ -230,7 +230,7 @@ def test_figure_sources_and_counts(tmp_path):
     hours = {name: int(t.elements[figures(t, "hours", li)[0]]["attrs"]["data-unestimated"])
              for name, li in panels(t) if figures(t, "hours", li)}
     (total,) = figures(t, "total")
-    assert t.elements[total]["attrs"]["data-unestimated"] == str(sum(hours.values())) == "12"
+    assert t.elements[total]["attrs"]["data-unestimated"] == str(sum(hours.values())) == "13"  # harbor's Issue-7 (#13)
     sections = find(t, "section", ("group",))
     assert len(sections) == 6
     for section in sections:
@@ -310,7 +310,7 @@ def test_data_block_matches_model(tmp_path):
     # Literals, so a value the block and the model both lost would still fail.
     harbor = next(e for e in data["panels"] if e["site"] == BUSY)
     assert math.isclose(harbor["comparable"], 35 / 85 * 100)
-    assert math.isclose(harbor["gap"], abs(130 / 424 * 100 - 35 / 85 * 100))
+    assert math.isclose(harbor["gap"], abs(118 / 486 * 100 - 35 / 85 * 100))
     assert harbor["serves"] == ["life:BR-1", "life:BR-2"] and harbor["held_out"] == 0
     assert (data["as_of"], data["portfolio"]) == ("2026-01-20", "configured")
     assert data["totals"]["not_built_share"] == 10 and data["totals"]["not_in_config_share"] == 5
@@ -413,8 +413,8 @@ def test_non_time_texts(tmp_path):
     text, _ = page(with_estimates_row(tmp_path / "row"))
     t = tree(text)
     lines = [text_of(t, p) for p in find(t, "p", within=panel_of(t, OWN_UNIT))]
-    assert any(line.endswith("2 leaves, 1 of them at the default unit (counted as unestimated), "
-                             "1 at estimates-file hours") for line in lines), lines
+    # The row's hours are not read (#13): both leaves stay at the default unit.
+    assert any(line.endswith("2 leaves, 2 of them at the default unit (counted as unestimated)") for line in lines), lines
 
 
 def test_rendered_texts(tmp_path):
@@ -430,15 +430,15 @@ def test_rendered_texts(tmp_path):
     t = tree(text)
     assert text_of(t, by_id(t, "off-page")) == gaps_note
     (gap,) = figures(t, "gap", panel_of(t, BUSY))
-    assert text_of(t, gap) == "gap 19 points against intended 50% rescaled over built sites"
+    assert text_of(t, gap) == "gap 26 points against intended 50% rescaled over built sites"
     unestimated = sum(s.unestimated_count for s in result.summaries if s.status == "built")
     (total,) = figures(t, "total")
-    assert text_of(t, total) == f"Open work across built sites: 424 h, includes {unestimated} unestimated leaves"
+    assert text_of(t, total) == f"Open work across built sites: 486 h, includes {unestimated} unestimated leaves"
     assert text_of(t, by_id(t, "totals")).endswith(" Site-only units are left out of totals across sites.")
     (not_built_sum,) = figures(t, "group-sum", sections(t)[-1])
     assert text_of(t, not_built_sum) == "nothing to sum"
     (br1_sum,) = figures(t, "group-sum", sections(t)[0])
-    assert text_of(t, br1_sum) == "intended 50% as given; backlog share 31%"
+    assert text_of(t, br1_sum) == "intended 50% as given; backlog share 24%"
     # A requirement no built site serves.
     copy = samples(tmp_path / "unserved")
     replace_bytes(copy / "portfolio.md", "- BR-3: Bring in a full harvest each autumn.\n",
@@ -516,10 +516,10 @@ def test_render_failed_site_counts_as_not_built(tmp_path, monkeypatch):
     t = tree(text)
     assert [g["sites"] for g in page_data(text)["groups"] if g["kind"] == "not_built"] == [[SMALL, NO_WBS, UNREADABLE]]
     (total,) = figures(t, "total")
-    assert text_of(t, total).startswith("Open work across built sites: 250 h, ")  # harbor 130, orchard 90, quarry 30
+    assert text_of(t, total).startswith("Open work across built sites: 258 h, ")  # harbor 118, orchard 110, quarry 30
     shares = {site: text_of(t, figures(t, "backlog", panel_of(t, site))[0]) for site in (BUSY, OWN_UNIT, UNESTIMATED)}
-    assert shares == {BUSY: "backlog share, not effort: 52%",
-                      OWN_UNIT: "backlog share, not effort: 36%, includes 5 unestimated leaves",
+    assert shares == {BUSY: "backlog share, not effort: 46%, includes 1 unestimated leaf",
+                      OWN_UNIT: "backlog share, not effort: 43%, includes 5 unestimated leaves",
                       UNESTIMATED: "backlog share, not effort: 12%, includes 5 unestimated leaves"}
 
 

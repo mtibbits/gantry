@@ -88,15 +88,16 @@ def test_summaries_on_samples(tmp_path):
     assert (summaries[UNREADABLE].status, summaries[UNREADABLE].reason) == (
         "not_built", UNREADABLE_REASON)
     assert summaries[NO_WBS].open_leaves is None and summaries[NO_WBS].finish_date is None
-    # Hand-derived from samples/harbor (WBS.md and its estimates file, 4 lanes,
-    # 6 agent-hours a day): every open leaf has file hours but the one with no
-    # issue:, which has an est: (the demo week plan's leaf, #61); the plan ends
-    # at 70 h, in working day 12 (Wednesday 2026-02-04), and the report lines
-    # are that leaf's missing issue:, Issue-14's missing priority and the count
-    # of leaves whose tiers came from the estimates file (#14).
+    # Hand-derived from samples/harbor (WBS.md, 4 lanes, 6 agent-hours a day):
+    # every open leaf has an est: range but Issue-7 (?w, the default unit, #13)
+    # and the one with no issue:, which has an est: (the demo week plan's leaf,
+    # #61); the plan ends in working day 12 (Wednesday 2026-02-04), and the
+    # report lines are that leaf's missing issue:, Issue-7's unestimated entry,
+    # Issue-14's missing priority and the count of leaves whose tiers came from
+    # the estimates file (#14).
     harbor = summaries[BUSY]
     assert (harbor.open_leaves, harbor.finish_day, harbor.finish_date, harbor.report_count,
-            harbor.unestimated_count) == (9, 12, date(2026, 2, 4), 3, 0)
+            harbor.unestimated_count) == (9, 12, date(2026, 2, 4), 4, 1)
     assert summaries[UNESTIMATED].unestimated_count > 0
     for name in READABLE:
         s, inputs = summaries[name], result.inputs[name]

@@ -1077,10 +1077,10 @@ def apply(tmp_path, got, name):
 def test_unparsed_est_appears_once(tmp_path):
     got = mapped()
     est = apply(tmp_path, got, "est")
-    (once,) = at(est, 7, "est_unparseable")
-    assert once.message == inputs.MESSAGES["est_unparseable"].format(line=7, raw="2-3d", key="Issue-5")
-    assert len(at(est, 16, "est_unparseable")) == 1
-    # devagent reads `2-3d` as a time range since 3.2.0, so only line 16's entry is devagent's too.
+    # devagent reads `2-3d` as a time range since 3.2.0, and Gantry reads its class (#13): no entry on line 7.
+    assert at(est, 7, "est_unparseable") == []
+    (once,) = at(est, 16, "est_unparseable")
+    assert once.message == inputs.MESSAGES["est_unparseable"].format(line=16, raw="'?3d'", key="Issue-7")
     assert shown_at(got, "est", 7) == shown_at(got, "est", 16) == []
     # A finished leaf and a row: Gantry's pass reports neither, so devagent's entry stays.
     edges = apply(tmp_path, got, "edges")

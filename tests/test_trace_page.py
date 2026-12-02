@@ -657,18 +657,18 @@ def test_cut_chip_labels_stay_distinct(tmp_path):
 def test_chip_row_clears_large_circle(tmp_path):
     # Issue-3 (90 h) is a circle in the row under Issue-2, in the same column.
     # The row clears a circle up to about 93 h only; a larger one overlaps (a known limit).
-    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 3w}\n"
-                               "- [ ] Box {issue: Issue-2, est: 1d, priority: P1, depends_on: [Issue-1], "
+    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 90h}\n"
+                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
                                "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
-                               "- [ ] Big {issue: Issue-3, est: 3w, depends_on: [Issue-1]}\n"
-                               "- [ ] Tail {issue: Issue-4, est: 3w, depends_on: [Issue-2]}\n"
-                               "- [ ] Tail2 {issue: Issue-5, est: 3w, depends_on: [Issue-4]}\n").encode(),
-                              hp.node("Root", issue="Issue-1", est="3w"),
-                              hp.node("Box", issue="Issue-2", est="1d", priority="P1", depends_on=["Issue-1"],
+                               "- [ ] Big {issue: Issue-3, est: 90h, depends_on: [Issue-1]}\n"
+                               "- [ ] Tail {issue: Issue-4, est: 90h, depends_on: [Issue-2]}\n"
+                               "- [ ] Tail2 {issue: Issue-5, est: 90h, depends_on: [Issue-4]}\n").encode(),
+                              hp.node("Root", issue="Issue-1", est="90h"),
+                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
                                       satisfies=["alpha:FR-1", "alpha:FR-2"]),
-                              hp.node("Big", issue="Issue-3", est="3w", depends_on=["Issue-1"]),
-                              hp.node("Tail", issue="Issue-4", est="3w", depends_on=["Issue-2"]),
-                              hp.node("Tail2", issue="Issue-5", est="3w", depends_on=["Issue-4"]), start=3)}
+                              hp.node("Big", issue="Issue-3", est="90h", depends_on=["Issue-1"]),
+                              hp.node("Tail", issue="Issue-4", est="90h", depends_on=["Issue-2"]),
+                              hp.node("Tail2", issue="Issue-5", est="90h", depends_on=["Issue-4"]), start=3)}
     page = page_of(installation(tmp_path, wbs, {"alpha": FOUR_REQS}), "alpha")
     t = tree(page)
     leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}

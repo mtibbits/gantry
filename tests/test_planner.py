@@ -1104,7 +1104,8 @@ def test_too_long_leaf_keeps_placements(tmp_path):
     plan = plan_of(tmp_path, "continues")
     entry = placed(plan, "alpha", "Issue-4")
     assert entry["days"] == plan.horizon_days
-    assert (entry["agent_hours"], entry["hours_after_horizon"]) == (90.0, 30.0)
+    # Its stored reading's 3w is 120 agent hours at devagent's factors (#13).
+    assert (entry["agent_hours"], entry["hours_after_horizon"]) == (120.0, 60.0)
     assert unplanned(plan, "alpha") == {"Issue-5": ("beyond_horizon", "pending")}
     assert all(e["hours_after_horizon"] == 0 for e in plan.leaves if e["key"] != "Issue-4")
 
@@ -1176,7 +1177,7 @@ def test_same_inputs_same_plan(tmp_path):
 def test_never_fits_is_beyond_horizon_with_dependent(tmp_path):
     # One hour of attention a day: the P1 leaf at rate 1 takes it all, every day.
     plan = plan_of(tmp_path, "binds_attention", portfolio=portfolio_md(hours=1, lanes=2), wbs={"alpha": wbs_md(
-        leaf(1, priority="P1", est="3w", h=4), leaf(2, priority="P4", h=4), leaf(3, h=4, depends_on="[Issue-2]"))})
+        leaf(1, priority="P1", est="90h", h=4), leaf(2, priority="P4", h=4), leaf(3, h=4, depends_on="[Issue-2]"))})
     assert placed_keys(plan, "alpha") == ["Issue-1"]
     assert placed(plan, "alpha", "Issue-1")["hours_after_horizon"] == 90 - 7.5
     assert unplanned(plan, "alpha") == {
@@ -1186,7 +1187,7 @@ def test_never_fits_is_beyond_horizon_with_dependent(tmp_path):
 def test_reason_precedence(tmp_path):
     plan = plan_of(tmp_path, "states", portfolio=portfolio_md(hours=1, lanes=2), wbs={
         "a": wbs_md(
-            leaf(1, priority="P1", est="3w", h=4),
+            leaf(1, priority="P1", est="90h", h=4),
             leaf(2, priority="P4", h=4),  # never fits
             leaf(3, "P", h=4),
             leaf(4, h=4, depends_on="[Issue-2, Issue-3]"),  # waits on a parked leaf and on one beyond the horizon
@@ -1576,8 +1577,8 @@ def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=
     (copy / "z").mkdir()
     (copy / "devagent.toml").write_bytes(
         b"".join(f'[project.{n}]\ndevdoc_dir = "{n}"\n\n'.encode() for n in ("x", "y", "z")))
-    sites = {"x": x_leaves or wbs_md(*(leaf(n, est="3w", h=4) for n in (1, 2, 3))), "y": y_leaves,
-             "z": z_leaf or wbs_md(leaf(1, est="3w", h=1))}
+    sites = {"x": x_leaves or wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3))), "y": y_leaves,
+             "z": z_leaf or wbs_md(leaf(1, est="90h", h=1))}
     for name, source in sites.items():
         (copy / name / "WBS.md").write_bytes(source.text)
     hp.rewrite_document(copy, lambda doc: hp.site_document(sites))  # #197: the document of x, y and z
@@ -1594,7 +1595,7 @@ P0_CHAIN = wbs_md(leaf(1, priority="P0", est="1h", h=4),
 # block reaches its cap, x still has the largest deficit of the sites that fit.
 LIFT_Y = wbs_md(leaf(1, priority="P0", est="2h", h=4),
                 *(leaf(n, priority="P0", est="2h", h=4, depends_on=f"[Issue-{n - 1}]") for n in range(2, 11)),
-                leaf(11, est="3w", h=4), leaf(12, est="3w", h=4))
+                leaf(11, est="90h", h=4), leaf(12, est="90h", h=4))
 SEVENTY_FIVE = two_sites_portfolio(allocation("2026-01-05", a=75, b=25))
 
 
@@ -1735,7 +1736,7 @@ def test_shareless_sites_take_only_the_remainder(tmp_path, trace):
 
 
 def test_phase_6_lanes_before_shareless_blocks(tmp_path):
-    plan = plan_of(tmp_path, "no_share", wbs={"a": wbs_md(leaf(1, est="2h", h=4), leaf(2, est="3w", h=0))})
+    plan = plan_of(tmp_path, "no_share", wbs={"a": wbs_md(leaf(1, est="2h", h=4), leaf(2, est="90h", h=0))})
     first = plan.days[0]
     assert row_keys(first) == [("a", "Issue-2")] and first["lanes_row"][0]["agent_hours"] == 4.0
     for name in ("c", "d"):
@@ -1751,7 +1752,7 @@ def test_shareless_started_leaf_accrues_to_both_classes(tmp_path, trace):
     assert gained == {"a": 195, "c": Fraction(195, 2), "d": Fraction(195, 2)}
     # d with no ready leaf cannot use attention: c's share-less half goes to c alone.
     plan = traced(trace, install(tmp_path, "no_share", wbs={"c": wbs_md(leaf(1, "~", est="3h", h=4)),
-                                                           "d": wbs_md(leaf(1, "?", est="3w", h=4))}))
+                                                           "d": wbs_md(leaf(1, "?", est="90h", h=4))}))
     found = charges(trace, date=plan.horizon_days[0], site="c", pool=ATTENTION, phase=3)
     gained = {name: sum(entry["after"][name][1] - entry["before"][name][1] for entry in found)
               for name in ("a", "c", "d")}
@@ -1897,7 +1898,7 @@ def test_binding_pool_cells_under_fair_share(tmp_path):
 
 
 def test_unusable_share_is_not_accrued(tmp_path):
-    plain = wbs_md(*(leaf(n, est="3w", h=4) for n in (1, 2, 3)))
+    plain = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
     plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, plain)
     assert sum(len(day["blocks"]) for day in plan.days) < 30
     total = sum(site["attention_hours_charged"] for site in plan.sites)
@@ -1909,10 +1910,10 @@ def test_block_may_always_reach_block_default(tmp_path, trace):
     # x's started 30 h leaf leaves x and y over their targets while z (rate 0.1) holds a deficit
     # it cannot spend; a block whose site is past the bound when it opens still runs to
     # block_default, measured over the whole block.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="3w", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="3w", h=4) for n in (1, 2, 3)))
+    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
+    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
     plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
-                       z_leaf=wbs_md(leaf(1, est="3w", h=1)), hours=8, trace=trace)
+                       z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, trace=trace)
     found = 0
     for day in plan.days:
         starts = charges(trace, date=day["date"], what="start")
@@ -1932,7 +1933,7 @@ def test_unusable_share_goes_to_sites_that_can(tmp_path):
     # z holds half the shares but no ready leaf: x and y split the day as two_sites/ at 50/50 does.
     plan = three_sites(tmp_path, {"z": 50, "x": 25, "y": 25}, wbs_md(*(leaf(n, est="12h", h=4) for n in (1, 2))),
                        x_leaves=wbs_md(*(leaf(n, est="12h", h=4) for n in (1, 2))),
-                       z_leaf=wbs_md(leaf(1, "?", est="3w", h=4)))
+                       z_leaf=wbs_md(leaf(1, "?", est="90h", h=4)))
     assert [(b["site"], mins(b["length_hours"])) for b in plan.days[0]["blocks"]] == [("x", 240), ("y", 120)]
 
 
@@ -1952,10 +1953,10 @@ def test_tier_blocks_before_its_rate_0_leaves(tmp_path):
 def test_start_cost_at_block_default_still_fills_every_block(tmp_path):
     # A start cost of block_default leaves a block opened past the bound no allowance at all:
     # every block that opens still holds at least one agent minute.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="3w", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="3w", h=4) for n in (1, 2, 3)))
+    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
+    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
     plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
-                       z_leaf=wbs_md(leaf(1, est="3w", h=1)), hours=8, start_cost=2)
+                       z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, start_cost=2)
     blocks = [block for day in plan.days for block in day["blocks"]]
     assert blocks and all(block["leaves"] for block in blocks)
 
@@ -1967,7 +1968,7 @@ def test_rate_zero_work_does_not_cap_a_block(tmp_path, trace):
     # block runs to the day's end on the "no other site fits" clause.
     plan = traced(trace, install(tmp_path, "two_sites", portfolio=two_sites_portfolio(
         allocation("2026-01-05", a=50, b=50), hours=4.75),
-        wbs={"a": wbs_md(leaf(1, est="4.5h", h=4)), "b": wbs_md(leaf(1, est="3w", h=4), leaf(2, est="1h", h=0))}))
+        wbs={"a": wbs_md(leaf(1, est="4.5h", h=4)), "b": wbs_md(leaf(1, est="90h", h=4), leaf(2, est="1h", h=0))}))
     first = plan.days[0]
     # The premise: b's rated leaf never fits on day 1 and its rate-0 leaf does.
     assert 285 - 240 < 60
@@ -1985,7 +1986,7 @@ def test_other_sites_fit_is_judged_at_the_bound(tmp_path):
     plan = plan_of(tmp_path, "two_sites", portfolio=two_sites_portfolio(
         allocation("2026-01-05", a=50, b=50), hours=4.75),
         wbs={"a": wbs_md(leaf(1, est="4.5h", h=4), leaf(2, est="1h", h=4)),
-             "b": wbs_md(leaf(1, est="3w", h=4), leaf(2, est="1h", h=0))})
+             "b": wbs_md(leaf(1, est="90h", h=4), leaf(2, est="1h", h=0))})
     block, = plan.days[0]["blocks"]
     assert [(entry["key"], mins(entry["agent_hours"])) for entry in block["leaves"]] == [("Issue-1", 270)]
 
@@ -2147,7 +2148,7 @@ def test_raising_a_rate_zero_leaf_does_not_reorder_its_tiers_blocks(tmp_path):
     # above 0 and its lanes row by its most urgent rate-0 leaf. Ordering both by any leaf of the
     # tier let raising a's rate-0 leaf put a's block first, whose leaf took the only lane.
     portfolio = portfolio_md(hours=6, lanes=1)
-    b = wbs_md(leaf(1, "!", priority="P2", est="6h", h=3), leaf(2, "~", priority="P2", est="3w", h=4))
+    b = wbs_md(leaf(1, "!", priority="P2", est="6h", h=3), leaf(2, "~", priority="P2", est="90h", h=4))
     found = {}
     for raise_it in (False, True):
         meta = {"priority": "P2"} if raise_it else {}

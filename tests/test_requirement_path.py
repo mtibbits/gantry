@@ -296,8 +296,9 @@ def test_sample_fr1_path(tmp_path, real_sample_document):
     m = render_traced(GANTRY_SAMPLE, SMALL)[1]
     p = path_of(m, "lighthouse:FR-1")
     assert p["order"] == [["Issue-7", "direct"], ["Issue-12", "upstream"], ["Issue-10", "direct"]]
-    assert p["lines"] == ["3 leaves, 108 agent-hours to finish its serving work",
-                          "Longest chain: 102 agent-hours, about 17 working days"]
+    # lighthouse's 3w, 1d and 2d at devagent's factors (#13): 120, 8 and 16 agent hours.
+    assert p["lines"] == ["3 leaves, 144 agent-hours to finish its serving work",
+                          "Longest chain: 136 agent-hours, about 23 working days"]
     assert p["chain"] == ["Issue-7", "Issue-10"] and p["targets"] == ["Issue-7", "Issue-10"]
     assert p["end_day"] == 17 and p["incomplete"] == []
     sr1 = path_of(m, "lighthouse:SR-1")
@@ -307,18 +308,18 @@ def test_sample_fr1_path(tmp_path, real_sample_document):
 def test_fixture_site_path_set_and_order(tmp_path):
     wbs = hp.source(("# Alpha\n\n"
                      "- [x] Done {issue: Issue-1}\n"
-                     "- [ ] Third {issue: Issue-2, est: 1d}\n"
-                     "- [ ] Urgent {issue: Issue-3, est: 1d, priority: P1}\n"
-                     "- [ ] Middle {issue: Issue-4, est: 1d, depends_on: [Issue-2]}\n"
-                     "- [ ] Target {issue: Issue-5, est: 1d, depends_on: [Issue-3, Issue-4, Issue-1], "
+                     "- [ ] Third {issue: Issue-2, est: 6h}\n"
+                     "- [ ] Urgent {issue: Issue-3, est: 6h, priority: P1}\n"
+                     "- [ ] Middle {issue: Issue-4, est: 6h, depends_on: [Issue-2]}\n"
+                     "- [ ] Target {issue: Issue-5, est: 6h, depends_on: [Issue-3, Issue-4, Issue-1], "
                      "satisfies: alpha:FR-1}\n"
-                     "- [ ] Apart {issue: Issue-6, est: 1d}\n").encode(),
-                    hp.node("Done", glyph="x", issue="Issue-1"), hp.node("Third", issue="Issue-2", est="1d"),
-                    hp.node("Urgent", issue="Issue-3", est="1d", priority="P1"),
-                    hp.node("Middle", issue="Issue-4", est="1d", depends_on=["Issue-2"]),
-                    hp.node("Target", issue="Issue-5", est="1d", depends_on=["Issue-3", "Issue-4", "Issue-1"],
+                     "- [ ] Apart {issue: Issue-6, est: 6h}\n").encode(),
+                    hp.node("Done", glyph="x", issue="Issue-1"), hp.node("Third", issue="Issue-2", est="6h"),
+                    hp.node("Urgent", issue="Issue-3", est="6h", priority="P1"),
+                    hp.node("Middle", issue="Issue-4", est="6h", depends_on=["Issue-2"]),
+                    hp.node("Target", issue="Issue-5", est="6h", depends_on=["Issue-3", "Issue-4", "Issue-1"],
                             satisfies="alpha:FR-1"),
-                    hp.node("Apart", issue="Issue-6", est="1d"), start=3)
+                    hp.node("Apart", issue="Issue-6", est="6h"), start=3)
     m = site_model(tmp_path, wbs)
     p = path_of(m, "alpha:FR-1")
     keys = [k for k, _ in p["order"]]
@@ -332,10 +333,10 @@ def test_fixture_site_path_set_and_order(tmp_path):
 def test_use_case_path_from_serving_set(tmp_path):
     reqs = ("# R\n\n## Use cases\n\n- UC-1: Needs FR-1. {needs: [FR-1]}\n\n"
             "## Functional requirements\n\n- FR-1: Needed.\n")
-    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 1d, satisfies: alpha:UC-1}\n"
-                     "- [ ] B {issue: Issue-2, est: 1d, depends_on: [Issue-1], satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("A", issue="Issue-1", est="1d", satisfies="alpha:UC-1"),
-                    hp.node("B", issue="Issue-2", est="1d", depends_on=["Issue-1"], satisfies="alpha:FR-1"), start=3)
+    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 6h, satisfies: alpha:UC-1}\n"
+                     "- [ ] B {issue: Issue-2, est: 6h, depends_on: [Issue-1], satisfies: alpha:FR-1}\n").encode(),
+                    hp.node("A", issue="Issue-1", est="6h", satisfies="alpha:UC-1"),
+                    hp.node("B", issue="Issue-2", est="6h", depends_on=["Issue-1"], satisfies="alpha:FR-1"), start=3)
     m = site_model(tmp_path, wbs, reqs)
     uc1 = row(m["trace"], "alpha:UC-1")
     assert uc1["path"]["order"] == [["Issue-1", "direct"], ["Issue-2", "indirect"]] == uc1["light"]
@@ -363,16 +364,16 @@ def test_chain_days_half_up_and_end_day_up(tmp_path):
     assert worksite.path_end_text(1, 4) == ("In the current schedule on 4 lanes, its serving work ends in "
                                             "working day 1")
     assert lone(tmp_path, "15h")["lines"][1].endswith("about 3 working days")
-    assert lone(tmp_path, "1d")["lines"][1].endswith("about 1 working day")
+    assert lone(tmp_path, "6h")["lines"][1].endswith("about 1 working day")
 
 
 CYCLE_UP = hp.source(("# Alpha\n\n"
                       "- [ ] One {issue: Issue-1, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
                       "- [ ] Two {issue: Issue-2, depends_on: [Issue-1, Issue-3]}\n"
-                      "- [ ] Three {issue: Issue-3, est: 1d}\n").encode(),
+                      "- [ ] Three {issue: Issue-3, est: 6h}\n").encode(),
                      hp.node("One", issue="Issue-1", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
                      hp.node("Two", issue="Issue-2", depends_on=["Issue-1", "Issue-3"]),
-                     hp.node("Three", issue="Issue-3", est="1d"), start=3,
+                     hp.node("Three", issue="Issue-3", est="6h"), start=3,
                      report=((3, "dep_cycle", "dependency cycle: Issue-1 (line 3), Issue-2 (line 4)"),))
 
 
@@ -388,12 +389,12 @@ def test_all_held_has_no_end_day(tmp_path):
 def test_site_build_names_foreign_waits_unchecked(tmp_path):
     wbs = hp.source(("# Alpha\n\n"
                      "- [ ] Epic {issue: Issue-10, depends_on: [beta:Issue-8]}\n"
-                     "  - [ ] Up {issue: Issue-2, est: 1d}\n"
-                     "- [ ] Target {issue: Issue-1, est: 1d, depends_on: [Issue-2, beta:Issue-9], "
+                     "  - [ ] Up {issue: Issue-2, est: 6h}\n"
+                     "- [ ] Target {issue: Issue-1, est: 6h, depends_on: [Issue-2, beta:Issue-9], "
                      "satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("Epic", hp.node("Up", issue="Issue-2", est="1d"), issue="Issue-10",
+                    hp.node("Epic", hp.node("Up", issue="Issue-2", est="6h"), issue="Issue-10",
                             depends_on=["beta:Issue-8"]),
-                    hp.node("Target", issue="Issue-1", est="1d", depends_on=["Issue-2", "beta:Issue-9"],
+                    hp.node("Target", issue="Issue-1", est="6h", depends_on=["Issue-2", "beta:Issue-9"],
                             satisfies="alpha:FR-1"),
                     start=3)
     p = path_of(site_model(tmp_path, wbs), "alpha:FR-1")
@@ -405,9 +406,9 @@ def test_site_build_names_foreign_waits_unchecked(tmp_path):
 
 def test_full_build_uses_outcomes(tmp_path):
     config_path = installation(tmp_path, {
-        "alpha": hp.source(("# Alpha\n\n- [ ] T {issue: Issue-1, est: 1d, depends_on: [beta:Issue-1, gamma:Issue-1], "
+        "alpha": hp.source(("# Alpha\n\n- [ ] T {issue: Issue-1, est: 6h, depends_on: [beta:Issue-1, gamma:Issue-1], "
                             "satisfies: alpha:FR-1}\n").encode(),
-                           hp.node("T", issue="Issue-1", est="1d", depends_on=["beta:Issue-1", "gamma:Issue-1"],
+                           hp.node("T", issue="Issue-1", est="6h", depends_on=["beta:Issue-1", "gamma:Issue-1"],
                                    satisfies="alpha:FR-1"),
                            start=3),
         "beta": hp.source(b"# Beta\n\n- [x] Done {issue: Issue-1}\n",
@@ -439,16 +440,16 @@ def test_empty_cases_have_no_list_or_figures(tmp_path):
 
 
 def test_path_extremes(tmp_path):
-    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 1d}\n- [ ] B {issue: Issue-2, est: 1d}\n"
-                     "- [ ] T {issue: Issue-3, est: 1d, depends_on: [Issue-1, Issue-2], "
+    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 6h}\n- [ ] B {issue: Issue-2, est: 6h}\n"
+                     "- [ ] T {issue: Issue-3, est: 6h, depends_on: [Issue-1, Issue-2], "
                      "satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("A", issue="Issue-1", est="1d"), hp.node("B", issue="Issue-2", est="1d"),
-                    hp.node("T", issue="Issue-3", est="1d", depends_on=["Issue-1", "Issue-2"], satisfies="alpha:FR-1"),
+                    hp.node("A", issue="Issue-1", est="6h"), hp.node("B", issue="Issue-2", est="6h"),
+                    hp.node("T", issue="Issue-3", est="6h", depends_on=["Issue-1", "Issue-2"], satisfies="alpha:FR-1"),
                     start=3)
     m = site_model(tmp_path / "whole", wbs)
     head = path_of(m, "alpha:FR-1")["lines"][0]
     assert head == worksite.PATH_HEADING.format(n=len(m["schedule"]["items"]), hours="18") and "(" not in head
-    one = lone(tmp_path, "1d")["lines"][0]
+    one = lone(tmp_path, "6h")["lines"][0]
     assert one == worksite.PATH_HEADING_ONE.format(hours="6")
     held_only = path_of(site_model(tmp_path / "cycle", CYCLE["alpha"], CYCLE_REQS), "alpha:FR-1")
     assert held_only["lines"] == [] and held_only["order"] == []
@@ -683,9 +684,9 @@ def test_path_box_on_sample(node, sample_page):
         assert "gone" not in box(page).classes
         items = box_items(page, "path-list")
         assert [i.split(" ")[0] for i in items] == ["Issue-7", "Issue-12", "Issue-10"]
-        assert items[1].endswith(" · 6 h · upstream") and "chain" not in items[1]
-        assert items[0].endswith(" · 90 h · direct · chain") and items[2].endswith(" · 12 h · direct · chain")
-        assert items[0] == "Issue-7 · Issue-7 · Record a nightly check · 90 h · direct · chain"
+        assert items[1].endswith(" · 8 h · upstream") and "chain" not in items[1]
+        assert items[0].endswith(" · 120 h · direct · chain") and items[2].endswith(" · 16 h · direct · chain")
+        assert items[0] == "Issue-7 · Issue-7 · Record a nightly check · 120 h · direct · chain"
         assert marked(page, "g.node", "req-upstream") == {"Issue-12"} == marked(page, "rect.seg", "req-upstream")
         assert marked(page, "g.node", "req-chain") == {"Issue-7", "Issue-10"} == marked(page, "rect.seg",
                                                                                          "req-chain")
@@ -701,10 +702,10 @@ def test_end_day_follows_lanes(node, sample_page):
     items = data["schedule"]["items"]
     targets = [item for item in items if item["key"] in p["targets"]]
     one = plan_finish_day(targets, plan(items, 1))
-    assert (p["end_day"], one) == (17, 29)
+    assert (p["end_day"], one) == (23, 38)
     with open_page(path) as page:
         page.drive("requirement", "lighthouse:FR-1")
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(17, 4)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(23, 4)]
         page.drive("lanes", "1")
         assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(one, 1)]
 
@@ -725,9 +726,9 @@ def test_redraw_keeps_box_node(node, sample_page):
         # same("box") fails first only if #req-path itself is re-created.
         assert page.same("box"), "the epic redraw replaced #req-path"
         assert page.same("inside"), "the epic redraw rebuilt the box"
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(17, 4)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(23, 4)]
         page.drive("lanes", "1")
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(29, 1)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(38, 1)]
         assert page.same("box"), "the lane change replaced #req-path"
         assert page.same("inside"), "the lane change rebuilt the box"
         # A new selection rebuilds the box: equal snapshots, new nodes. So snapshots cannot be
@@ -1013,24 +1014,24 @@ def rails_source(long_days):
     Side a direct leaf off the chain."""
     text = ("# Alpha\n\n"
             "- [ ] Work {issue: Issue-10}\n"
-            "  - [ ] Wide {issue: Issue-9, est: 2d}\n"
+            "  - [ ] Wide {issue: Issue-9, est: 12h}\n"
             "  - [ ] Up {issue: Issue-2, est: 1h}\n"
             "  - [ ] Other {issue: Issue-7, est: 1h}\n"
-            "  - [!] Serve {issue: Issue-3, est: 1d, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
+            "  - [!] Serve {issue: Issue-3, est: 6h, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
             "  - [ ] Guess {issue: Issue-4, depends_on: [Issue-3], satisfies: alpha:FR-1}\n"
             "  - [ ] Side {issue: Issue-8, est: 2h, satisfies: alpha:FR-1}\n"
-            "- [ ] Long {issue: Issue-5, est: " + str(long_days) + "d}\n")
+            "- [ ] Long {issue: Issue-5, est: " + str(long_days * 6) + "h}\n")
     return hp.source(text.encode(),
                      hp.node("Work",
-                             hp.node("Wide", issue="Issue-9", est="2d"),
+                             hp.node("Wide", issue="Issue-9", est="12h"),
                              hp.node("Up", issue="Issue-2", est="1h"),
                              hp.node("Other", issue="Issue-7", est="1h"),
-                             hp.node("Serve", glyph="!", issue="Issue-3", est="1d", depends_on=["Issue-2"],
+                             hp.node("Serve", glyph="!", issue="Issue-3", est="6h", depends_on=["Issue-2"],
                                      satisfies="alpha:FR-1"),
                              hp.node("Guess", issue="Issue-4", depends_on=["Issue-3"], satisfies="alpha:FR-1"),
                              hp.node("Side", issue="Issue-8", est="2h", satisfies="alpha:FR-1"),
                              issue="Issue-10"),
-                     hp.node("Long", issue="Issue-5", est=str(long_days) + "d"), start=3)
+                     hp.node("Long", issue="Issue-5", est=str(long_days * 6) + "h"), start=3)
 
 
 def rails_page(tmp_path, long_days=50):

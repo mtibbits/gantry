@@ -12,9 +12,11 @@ from gantry.strategic import backlog_shares, strategic_model
 from helpers_config import add_top_level, copy_samples, replace_bytes, write_site_tree
 from sample_roles import BUSY, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE
 
-# The samples at their as-of date (U1): hours per built site, at the default unit of 6.
-HOURS = {BUSY: 130, OWN_UNIT: 90, UNESTIMATED: 30, SMALL: 174}
-TOTAL = 424
+# The samples at their as-of date (U1): hours per built site, at the default unit of 6. Leaf hours are
+# devagent's (#13): orchard's 2w and lighthouse's d and w values at 8 and 40 agent hours; harbor's leaves
+# carry their own ranges, and its ?w Issue-7 counts at the default unit.
+HOURS = {BUSY: 118, OWN_UNIT: 110, UNESTIMATED: 30, SMALL: 228}
+TOTAL = 486
 SAMPLE_SHARES = "shares = { harbor = 50, orchard = 30, quarry = 20 }"  # the 2026-01-05 allocation
 
 
@@ -81,10 +83,11 @@ def with_estimates_row(tmp_path):
 
 
 def test_non_time_leaf_with_estimates_row(tmp_path):
+    # The row's hours are not read (#13): the non-time leaf stays at the default unit.
     orchard = backlog_shares(build(with_estimates_row(tmp_path)))[OWN_UNIT]
     assert orchard.non_time == {"pt": {"quantity": 13.0, "leaves": 2}}
-    assert orchard.non_time_split == {"pt": {"default": 1, "estimates_file": 1}}
-    assert orchard.unestimated_count == 4
+    assert orchard.non_time_split == {"pt": {"default": 2, "estimates_file": 0}}
+    assert orchard.unestimated_count == 5
 
 
 def test_default_unit_hours_moves_both_shares(tmp_path):
@@ -92,7 +95,8 @@ def test_default_unit_hours_moves_both_shares(tmp_path):
     copy = samples(tmp_path / "twelve")
     add_top_level(copy / "gantry.sample.toml", "default_unit_hours = 12\n")
     moved = backlog_shares(build(copy))
-    assert math.isclose(moved[UNESTIMATED].hours, 60) and math.isclose(moved[OWN_UNIT].hours, 120)
+    # orchard: its 2w (80 h) and five leaves at 12.
+    assert math.isclose(moved[UNESTIMATED].hours, 60) and math.isclose(moved[OWN_UNIT].hours, 140)
     for name in (UNESTIMATED, OWN_UNIT):
         assert not math.isclose(moved[name].share, base[name].share)
 
@@ -115,12 +119,12 @@ def test_off_page_share_and_comparable_gap(tmp_path):
 
 
 def test_zero_share_places_and_competes(tmp_path):
-    model = strategic_model(build(samples(tmp_path, "harbor = 31, orchard = 21, quarry = 0, lighthouse = 48")))
+    model = strategic_model(build(samples(tmp_path, "harbor = 26, orchard = 25, quarry = 0, lighthouse = 49")))
     (placed,) = [sites for kind, _, sites in groups_of(model) if kind == "no_requirement"]
     assert placed == (UNESTIMATED, SMALL)
     assert model.headline.site == UNESTIMATED and model.headline.intended == 0
-    assert math.isclose(model.panels[UNESTIMATED].gap, 30 / TOTAL * 100)  # ≈7.08
-    assert math.isclose(model.panels[SMALL].gap, abs(174 / TOTAL * 100 - 48))  # ≈6.96
+    assert math.isclose(model.panels[UNESTIMATED].gap, 30 / TOTAL * 100)  # ≈6.17
+    assert math.isclose(model.panels[SMALL].gap, abs(228 / TOTAL * 100 - 49))  # ≈2.09
 
 
 def test_requirement_placed_site_without_share_is_in_no_other_group(tmp_path):
@@ -184,10 +188,10 @@ def test_headline_two_site_tie_is_not_float_noise(tmp_path):
 
 
 def test_headline_gaps_a_hundredth_apart_do_not_tie(tmp_path):
-    """The tie is for floating-point error only: harbor's gap (about 10.0004 points) and quarry's
-    (about 10.0145) are not a tie, so quarry, later in config order, is the headline."""
-    model = strategic_model(build(samples(tmp_path, "harbor = 20.66, orchard = 21.23, quarry = 17.09, "
-                                                    "lighthouse = 41.02")))
+    """The tie is for floating-point error only: harbor's gap (about 10.0002 points) and quarry's
+    (about 10.0172) are not a tie, so quarry, later in config order, is the headline."""
+    model = strategic_model(build(samples(tmp_path, "harbor = 34.28, orchard = 12.63, quarry = 16.19, "
+                                                    "lighthouse = 36.90")))
     found = gaps(model)
     assert 0.01 < found[UNESTIMATED] - found[BUSY] < 0.02
     assert max(found.values()) == found[UNESTIMATED]
@@ -196,7 +200,7 @@ def test_headline_gaps_a_hundredth_apart_do_not_tie(tmp_path):
 
 def test_headline_ranks_unrounded_gaps(tmp_path):
     """Two gaps that both show as 7 points: the larger unrounded one wins, though it is later in config order."""
-    model = strategic_model(build(samples(tmp_path, "harbor = 31, orchard = 21, quarry = 14, lighthouse = 34")))
+    model = strategic_model(build(samples(tmp_path, "harbor = 31, orchard = 22, quarry = 7, lighthouse = 40")))
     shown = {name: round(gap) for name, gap in gaps(model).items()}
     assert shown[SMALL] == max(shown.values()) == 7 and list(shown.values()).count(7) == 2
     assert model.headline.site == SMALL

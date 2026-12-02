@@ -80,9 +80,9 @@ def test_site_line_fields(tmp_path):
     lines = site_lines(t)
     assert list(lines) == [s.name for s in result.summaries]
     li, text = lines[BUSY]
-    # Hand-derived (test_build.test_summaries_on_samples): 9 open, day 12, 3 report lines, N = 0.
-    assert text == f"{BUSY} · 9 open leaves · finishes working day 12, 2026-02-04 · 3 missing or unreadable"
-    assert "includes" not in text
+    # Hand-derived (test_build.test_summaries_on_samples): 9 open, day 12, 4 report lines, N = 1 (#13).
+    assert text == (f"{BUSY} · 9 open leaves · finishes working day 12, 2026-02-04; includes 1 unestimated leaf · "
+                    "4 missing or unreadable")
     quarry = {s.name: s for s in result.summaries}[UNESTIMATED]
     assert quarry.unestimated_count > 0
     (finish,) = find(t, "span", ("finish",), within=lines[UNESTIMATED][0])
@@ -176,7 +176,8 @@ def test_slots_filled(tmp_path):
 
 # --- the strategic page's slots (#23) -----------------------------------------------------
 
-HEADLINE = "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
+HEADLINE = ("Largest share gap: harbor, intended 50%, backlog share 24%, includes 1 unestimated leaf "
+            "(backlog share, not effort)")
 PERCENT_RE = re.compile(r"([0-9]+)%")
 
 
@@ -189,7 +190,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     headline = figure_of(t, "headline", by_id(t, "headline"))
     attrs = t.elements[headline]["attrs"]
     assert text_of(t, headline) == HEADLINE
-    assert attrs["data-source"] and attrs["data-unestimated"] == "0"
+    assert attrs["data-source"] and attrs["data-unestimated"] == "1"
     assert headline_and_links((out / "index.html").read_bytes().decode("utf-8"))[1] == [
         ("Week view", "week.html"), ("Strategic page", "strategic.html")]
     page = tree((out / "strategic.html").read_bytes().decode("utf-8"))
@@ -202,7 +203,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
         assert t.elements[share]["attrs"]["data-source"], name
     unestimated = {name: t.elements[figure_of(t, "index-share", lines[name][0])]["attrs"]["data-unestimated"]
                    for name in READABLE}
-    assert unestimated == {BUSY: "0", OWN_UNIT: "5", UNESTIMATED: "5", SMALL: "2"}
+    assert unestimated == {BUSY: "1", OWN_UNIT: "5", UNESTIMATED: "5", SMALL: "2"}
     for name in (NO_WBS, UNREADABLE):
         (extra,) = find(t, "span", ("extra",), within=lines[name][0])
         assert text_of(t, extra) == ""
@@ -212,8 +213,8 @@ def test_index_line_with_share(tmp_path, monkeypatch):
     plain = site_lines(tree(render_index(sample_build(tmp_path / "plain"))))[BUSY][1]
     _, out, _, _ = demo_build(tmp_path / "demo", monkeypatch)
     filled = site_lines(tree((out / "index.html").read_bytes().decode("utf-8")))
-    assert filled[BUSY][1] == plain + worksite.DOT + "backlog share 31%"
-    assert filled[OWN_UNIT][1].endswith(worksite.DOT + "backlog share 21% (includes 5 unestimated leaves)")
+    assert filled[BUSY][1] == plain + worksite.DOT + "backlog share 24% (includes 1 unestimated leaf)"
+    assert filled[OWN_UNIT][1].endswith(worksite.DOT + "backlog share 23% (includes 5 unestimated leaves)")
     assert filled[NO_WBS][1] == f"{NO_WBS}{worksite.DOT}not built: {NO_WBS_REASON}"
 
 
@@ -254,8 +255,8 @@ def test_headline_variants(tmp_path):
 
 def test_headline_gives_share_as_given_and_unestimated(tmp_path):
     """AC4's fixture through write_all: the built shares sum to 85, so the
-    comparable share differs from the share as given. Gaps: harbor 10.52,
-    orchard 14.07, quarry 16.45 (|7.08 - 23.53|)."""
+    comparable share differs from the share as given. Gaps: harbor 16.90,
+    orchard 12.66, quarry 17.36 (|6.17 - 23.53|)."""
     from test_strategic import samples
     from test_strategic_page import panel_of
 
@@ -264,13 +265,13 @@ def test_headline_gives_share_as_given_and_unestimated(tmp_path):
     assert error is None and result.strategic_error is None
     t = tree((copy / "out" / "index.html").read_bytes().decode("utf-8"))
     headline = figure_of(t, "headline", by_id(t, "headline"))
-    assert text_of(t, headline) == ("Largest share gap: quarry, intended 20%, backlog share 7%, includes 5 unestimated "
+    assert text_of(t, headline) == ("Largest share gap: quarry, intended 20%, backlog share 6%, includes 5 unestimated "
                                     "leaves (backlog share, not effort)")
     assert t.elements[headline]["attrs"]["data-unestimated"] == "5"
     page = tree((copy / "out" / "strategic.html").read_bytes().decode("utf-8"))
     harbor = panel_of(page, BUSY)
     assert text_of(page, figure_of(page, "intended", harbor)) == "intended 35% (allocation from 2026-01-05)"
-    assert text_of(page, figure_of(page, "gap", harbor)) == "gap 11 points against intended 41% rescaled over built sites"
+    assert text_of(page, figure_of(page, "gap", harbor)) == "gap 17 points against intended 41% rescaled over built sites"
 
 
 def test_index_lines_with_no_open_work(tmp_path):
