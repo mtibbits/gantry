@@ -127,7 +127,7 @@ class EstValue:
     quantity: float | None = None
     unit: str | None = None
     src: str | None = None
-    raw: str | None = None
+    raw: str | tuple[str, ...] | None = None  # a tuple: a bracket list's est
     why: str | None = None
 
 

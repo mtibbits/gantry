@@ -1779,7 +1779,8 @@ def _set_est(node, key, value):
 @pytest.mark.parametrize("cls, key, value, problem", [
     ("time", None, None, "not an object"),
     ("time", "", [], "not an object"),
-    ("time", "raw", 7, "not a string or null"),
+    ("time", "raw", 7, "not a string, a list of strings or null"),
+    ("time", "raw", ["2h", 3], "not a string, a list of strings or null"),
     ("time", "class", 3, "not a string"),
     ("time", "src", 7, "not a string or null"),
     ("time", "low_hours", "1", "not a number"),
@@ -1825,3 +1826,9 @@ def test_est_unparseable_suppressed_by_json_class():
 
     assert shown("3h", hp.est("unparseable", raw="3h")) == []
     assert shown("soon", hp.est("time", lo=3, hi=3, raw="soon")) == ["est_unparseable"]
+
+
+def test_list_raw_reads_unparseable():
+    # devagent writes a bracket list's est as its list (schema Est.raw: string, array or null).
+    est = est_leaf(None, est=["2h", "3h"]).est
+    assert (est.kind, est.raw, est.why) == ("unparseable", ("2h", "3h"), None)

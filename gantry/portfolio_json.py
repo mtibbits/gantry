@@ -416,7 +416,8 @@ def _check_est(est, where):
     _leaf_est's to judge, so a bad bound never refuses the document."""
     _need(isinstance(est, dict), where, "not an object")
     raw = est.get("raw", _ABSENT)
-    _need(raw is None or isinstance(raw, str), f"{where}.raw", "not a string or null")
+    ok = raw is None or isinstance(raw, str) or (isinstance(raw, list) and all(isinstance(v, str) for v in raw))
+    _need(ok, f"{where}.raw", "not a string, a list of strings or null")
     _need(isinstance(est.get("class"), str), f"{where}.class", "not a string")
     src = est.get("src", _ABSENT)
     _need(src is None or isinstance(src, str), f"{where}.src", "not a string or null")
@@ -684,10 +685,12 @@ def _leaf_models(raw):
 def _leaf_est(raw):
     """A checked `est` as an EstValue (#13). Bounds are kept for time only, and
     quantity and unit for non_time only; strings are never keys or class names.
+    `raw` is devagent's: a str, a tuple of str (a bracket list) or None.
     A class this reader does not know reads unparseable (`why` "class"), and so
     does a time value that is negative, inverted, not finite or above MAX_HOURS
     (`why` "bound")."""
     kind, text = est_kind(raw["class"]), raw["raw"]
+    text = tuple(text) if isinstance(text, list) else text  # a bracket list's est, as devagent wrote it
     src = raw["src"] if raw["src"] in EST_SRC_VALUES else None
     if kind == "unparseable":
         return EstValue(kind, src=src, raw=text, why=None if raw["class"] == "unparseable" else "class")
