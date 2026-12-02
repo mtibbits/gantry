@@ -1405,6 +1405,14 @@ def test_portfolio_doc_states_rules():
         "always quoted, with control and non-ASCII characters escaped",
         "A carried business-requirements entry keeps the requirements reader's message",
         "compare the numbers as written, before the week plan rounds them", "is below every `block_default_hours` in use",
+        # The version rule's compatible tightening and its record (#156).
+        "## Rule changes",
+        "tightening a key's rule so that a value that made a view degenerate is reported and its default used",
+        "or its rule in any other way",
+        "#156: `capacity.block_min_hours` must be at least 0.5",
+        "#156: `capacity.block_start_cost_hours` must be below the `block_default_hours` in use",
+        'its entry under "Rule changes" records what made the value degenerate',
+        "with these differences",
     ]
     assert [w for w in wanted if w not in doc] == []
 
@@ -1414,6 +1422,15 @@ def doc_blocks(text):
     lines = text.split("\n")
     return [(FENCE_RE.fullmatch(lines[i])["info"].strip(), "\n".join(lines[i + 1 : j]) + "\n")
             for i, j in fence_spans(lines)]
+
+
+def test_readme_portfolio_tightening_is_not_a_break():
+    # README's break rules carry the portfolio file's compatible tightening (#156).
+    from helpers_docs import markdown_text, section as doc_section
+
+    readme = " ".join(doc_section(markdown_text(ROOT / "README.md"), "## Versioning & releases").split())
+    assert "tightening a rule against degenerate values is not a break" in readme
+    assert "docs/portfolio-file.md#the-version-rule" in readme
 
 
 def test_portfolio_doc_example_reads_clean(tmp_path):

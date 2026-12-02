@@ -205,14 +205,21 @@ A key in the wrong file is an unknown key there.
 ## The version rule
 
 `portfolio_version` is an integer, currently `1`. It is modelled on the
-installation config's version rule ([config reference](config.md#the-version-rule)),
-with one difference: an unknown key here is reported (`unknown_key`) and
-ignored, where the installation config refuses the whole file.
+installation config's version rule
+([config reference](config.md#the-version-rule)), with these differences: an
+unknown key here is reported (`unknown_key`) and ignored, where the
+installation config refuses the whole file; and changing a default, or
+tightening a rule against degenerate values, needs no version bump here.
 
-- **Compatible (no version bump):** adding an optional key, and changing a
-  default. A changed default is recorded under "Default changes" below.
+- **Compatible (no version bump):** adding an optional key, changing a
+  default, and tightening a key's rule so that a value that made a view
+  degenerate is reported and its default used. Such a tightening qualifies
+  only when its entry under "Rule changes" records what made the value
+  degenerate, as measured. A file written for the older rule still reads:
+  only the offending key falls back, and `gantry portfolio` names it. A
+  changed default is recorded under "Default changes" below.
 - **Incompatible (bumps `portfolio_version`):** removing a key, or changing a
-  key's type, the meaning of its value, or its rule.
+  key's type, the meaning of its value, or its rule in any other way.
 
 A missing or unknown `portfolio_version` is reported (`bad_version`) and the
 settings block is not read, so every setting is not set. The
@@ -222,6 +229,15 @@ format's, and carries no version here.
 ## Default changes
 
 None yet.
+
+## Rule changes
+
+- #156: `capacity.block_min_hours` must be at least 0.5; it was any finite
+  number above 0. At 0.01 hours the week plan placed about 1,000 one-minute
+  blocks a day, and planning 8 sites of 100 leaves took about 35 s.
+- #156: `capacity.block_start_cost_hours` must be below the
+  `block_default_hours` in use; it was any finite number, 0 or more. At or
+  above it, every block is all start cost.
 
 ## The allocation on a day
 
