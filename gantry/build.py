@@ -403,16 +403,28 @@ def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, tr
     return pages, models, reasons
 
 
-def working_day(as_of: date, n: int) -> date:
+def working_day(as_of: date, n: int) -> date | None:
     """The date of working day `n`, counting the as-of date as day 1 and
     Monday to Friday after it; day 0 is the as-of date too. No floor: a
-    weekend as-of date is its own day 1."""
-    day, left = as_of, max(n - 1, 0)
-    while left:
-        day += timedelta(days=1)
-        if day.weekday() < 5:
-            left -= 1
-    return day
+    weekend as-of date is its own day 1. None when that date is past the last
+    calendar date: a leaf's hours come from an untrusted document (#13), so
+    this is arithmetic, never a loop over the days."""
+    left = max(n - 1, 0)
+    if not left:
+        return as_of
+    # Counting from a weekend date lands where counting from the Friday before it does; from a
+    # weekday, every 5 working days are 7 calendar days, and the rest are at most 4 steps.
+    weekday = as_of.weekday()
+    back = max(weekday - 4, 0)
+    weeks, rest = divmod(left, 5)
+    offset, weekday = 7 * weeks, weekday - back
+    while rest:
+        offset += 1
+        if (weekday + offset) % 7 < 5:
+            rest -= 1
+    if offset - back > (date.max - as_of).days:
+        return None
+    return as_of + timedelta(days=offset - back)
 
 
 def _summary(name, inputs, m, as_of):

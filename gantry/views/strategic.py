@@ -42,11 +42,10 @@ SUM_BACKLOG = "backlog share {pct}"
 NOTHING_TO_SUM = "nothing to sum"
 OPEN_WORK = "{leaves}, {hours} h{inc}"
 HELD_OUT = "; {n} held out by a cycle, not in hours"
-NON_TIME = "also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {parts}"
+NON_TIME = ("also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, "
+            "{n} of them at the default unit (counted as unestimated)")
 NON_TIME_LEAVES = "{n} leaves"
 NON_TIME_LEAF = "1 leaf"
-NON_TIME_DEFAULT = "at the default unit (counted as unestimated)"
-NON_TIME_FILE = "at estimates-file hours"
 INTENDED = "intended {pct} (allocation from {date})"
 INTENDED_NONE = "no intended share set"
 BACKLOG = "backlog share, not effort: {pct}{inc}"
@@ -64,11 +63,11 @@ STRATEGIC_PAGE = "strategic"
 STRATEGIC_FILE = f"{STRATEGIC_PAGE}.html"
 VIEW_LINK = ("Strategic page", STRATEGIC_FILE)
 
-SOURCE_HOURS = "WBS.md and {name}"
-SOURCE_HOURS_NO_FILE = "WBS.md, no estimates file read"
+# A leaf's hours come from its WBS.md est: (devagent's reading, #13); the estimates file gives none.
+SOURCE_HOURS = "WBS.md"
 SOURCE_INTENDED = "the portfolio file, allocation from {date}"
 SOURCE_COMPUTED = "computed from open work"
-SOURCE_TOTAL = "each built site's WBS.md and estimates file"
+SOURCE_TOTAL = "each built site's WBS.md"
 SOURCE_HEADLINE = "computed from open work and the portfolio file, allocation from {date}"
 SOURCE_GROUP_NONE = "no intended or backlog share in this group"
 
@@ -111,10 +110,10 @@ MILESTONE_BARE = {"no_portfolio_file": (NO_PORTFOLIO, NO_PORTFOLIO),
 STRATEGIC_TEXTS = (
     TITLE, PLANS_ONLY, NO_PORTFOLIO, TOTAL, SITE_ONLY_NOTE, OFF_PAGE, OFF_NOT_BUILT, OFF_NOT_IN_CONFIG, GAPS_NOTE,
     OVERLAP_NOTE, GROUP_BR, GROUP_NO_REQUIREMENT, GROUP_NO_SHARE, GROUP_NOT_BUILT, NO_BUILT_SITE, SUM_INTENDED,
-    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF, NON_TIME_DEFAULT,
-    NON_TIME_FILE, INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
+    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF,
+    INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
-    SOURCE_HOURS_NO_FILE, SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
+    SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
     MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
     MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
     MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
@@ -166,17 +165,12 @@ def open_work_text(panel) -> str:
 
 
 def non_time_texts(backlog) -> list[str]:
-    """One line per site-only unit, in the order the site's leaves name them."""
+    """One line per site-only unit, in the order the site's leaves name them. A
+    non-time leaf is always at the default unit (#13): only a time value gives hours."""
     out = []
     for unit, entry in backlog.non_time.items():
-        split = backlog.non_time_split.get(unit, {})
-        parts, first = [], True
-        for n, what in ((split.get("default", 0), NON_TIME_DEFAULT), (split.get("estimates_file", 0), NON_TIME_FILE)):
-            if n:
-                parts.append(f"{n} of them {what}" if first else f"{n} {what}")
-                first = False
         count = _count_line(entry["leaves"], NON_TIME_LEAVES, NON_TIME_LEAF)
-        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, parts=", ".join(parts)))
+        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, n=entry["leaves"]))
     return out
 
 
@@ -195,9 +189,8 @@ def _panel(model, panel) -> str:
     rows = []
     if panel.built:
         b = panel.backlog
-        source = SOURCE_HOURS.format(name=panel.estimates) if panel.estimates is not None else SOURCE_HOURS_NO_FILE
         rows.append(f'<a class="name" href="{esc(panel.href)}">{esc(panel.site)}</a>')
-        rows.append(_p(figure("hours", open_work_text(panel), source, b.unestimated_count)))
+        rows.append(_p(figure("hours", open_work_text(panel), SOURCE_HOURS, b.unestimated_count)))
         rows += [_p(text) for text in non_time_texts(b)]
         rows.append(_p(_intended(model, panel)))
         if b.share is None:
@@ -452,7 +445,7 @@ def _data(result, model, week_link) -> dict:
         return {"site": p.site, "status": "built" if p.built else "not_built", "reason": p.reason,
                 "open_leaves": p.open_leaves, "held_out": p.held_out, "hours": b.hours if b else None,
                 "unestimated_count": b.unestimated_count if b else None, "non_time": b.non_time if b else None,
-                "non_time_split": b.non_time_split if b else None, "estimates": p.estimates,
+                "estimates": p.estimates,
                 "intended": p.intended, "backlog_share": b.share if b else None, "comparable": p.comparable,
                 "gap": p.gap, "serves": list(p.serves), "thieves": _thieves_data(p.thieves),
                 "uncommitted": p.thieves.uncommitted if p.thieves is not None else None}

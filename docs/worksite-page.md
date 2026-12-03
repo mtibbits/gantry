@@ -192,16 +192,15 @@ in this table's order.
 | `skipped_line` | a line devagent's near-miss rule reports (its `near_miss_line`): at the release `tests/devagent.pin` names, a list marker `-`, `*` or `+` after any spaces or tabs, optional spaces or tabs, then an opening bracket, unless it opens an inline link whose text is neither empty nor one state glyph. So `- [X] text`, `- [] text`, `- [ ]text`, `- [xx] text`, `-[x] text`, `* [ ] text` and `+ [ ] text` are reported, and a link item whose text is neither empty nor one state glyph (`- [1](url)` included) and a line indented with no-break spaces are not. The message is `WBS.md line N: ` and devagent's own text ([Reading devagent's portfolio JSON](#reading-devagents-portfolio-json), #12) | lists the line |
 | `no_nodes` | the file has no node lines | shows an empty site |
 | `site_unreadable` | devagent's portfolio JSON gives the project status `unreadable` (its `WBS.md` could not be read or decoded as UTF-8, or is not a file) | not built: the index shows `WBS.md unreadable: ` and devagent's reason |
-| `no_estimates_file` | the site has no estimates file, or its `estimates` key is `false` | reads hours from `est:` and the default unit only, and model tiers from the portfolio JSON only |
+| `no_estimates_file` | the site has no estimates file, or its `estimates` key is `false` | gives no leaf an effort bucket or flags, and reads model tiers from the portfolio JSON only; hours come from each leaf's own `est` as always |
 | `estimates_ignored` | a discovered `estimates-*.md` file is not the one read: an earlier date, the same date and an earlier name, no date, or a date that is not a valid date | lists the file and why |
 | `estimates_unreadable` | the configured file does not exist, or the file is not a file, cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
 | `estimates_no_table` | no line of the file read starts a table whose first header cell is `#` (prose only, other tables only, empty, or a `#` table that is indented or quoted) | reads no rows and continues as if the site had no estimates file; the header names no file |
 | `estimates_column_missing` | an estimates table has no `#`-table column Gantry reads (once per file and column) | reads the rest of the table |
-| `estimates_cell_bad` | a row's `hours` cell is empty or not a number or range above 0 | the row gives no hours; its other cells are still read |
 | `estimates_row_unmatched` | a row `#N` names no `WBS.md` line | lists the row; a `#N` with a leading zero is read with the zero kept, and its message says so |
 | `estimates_row_duplicate` | a second row names the same `#N` | uses the first row |
-| `est_unparseable` | an open leaf's `est:` is in none of the other classes | lists it; the leaf may still get hours from its estimates-file row |
-| `unestimated` | a scheduled leaf has no time `est:` and no estimates-file hours | schedules it at the default unit and labels every figure that counts it |
+| `est_unparseable` | an open leaf's `est` is unparseable in devagent's reading, has a class this reader does not know, or has an hour bound that is negative, inverted or too large | lists it in one of three wordings ([The estimate classes](#the-estimate-classes)); the leaf is unestimated |
+| `unestimated` | a scheduled leaf has no time value | schedules it at the default unit and labels every figure that counts it |
 | `no_priority` | open leaves have no `priority:` (one entry for the file) | counts them as P3 |
 | `no_model_tiers` | no scheduled leaf has a model tier | shows "no per-leaf model tiers recorded"; when the portfolio document's schema carries no model tiers (a minor below 1.2), the report line reads `no per-leaf model tiers recorded; the portfolio document's schema version carries no model tiers (they arrive in 1.2)`, and the page's note stays the short form |
 | `models_from_estimates_file` | at least one open leaf with no model tier in the portfolio JSON takes its tiers from its estimates-file row (one entry for the file, #14) | lists `model tiers from the estimates file: {n} leaves`, or `model tiers from the estimates file: 1 leaf`; `{n}` counts the open leaves whose tiers came from a row, held-out leaves included. The line informs and warns of nothing: the panel's `Nothing is missing or unreadable.` still shows beside it ([Missing or unreadable](#missing-or-unreadable)), though the index still counts it among the site's report lines |
@@ -368,7 +367,7 @@ line covers it, and that entry is shown.
 | `duplicate_issue` | Mapped to `duplicate_issue`, in Gantry's words, when its node holds an id whose first holder is another node. |
 | `dep_unresolved` | About a local entry that names nothing: mapped to `unresolved_ref`, in Gantry's words. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. |
 | `near_miss_line` | Mapped to `skipped_line` when no node is on its line. The message is `WBS.md line N: ` and devagent's own text, because Gantry's reason needs the line's text and the document does not carry it. |
-| `est_unparseable` | Suppressed on an open leaf whose `est:` Gantry cannot classify either: Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
+| `est_unparseable` | Suppressed on an open leaf whose typed `est` reads unparseable (its class, not its text, #13): Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
 | `h_malformed` | Suppressed on a node that holds `h:`: Gantry's `bad_h` reports every one. |
 | `dep_cycle` | Suppressed when its members' lines are the lines of one cycle Gantry finds among the project's open leaves, and no member belongs to another project: Gantry's `cycle` reports it. |
 | `parser_warning` | Suppressed when its message is about `priority` or `h` on a node holding that key, `depends_on` on an open leaf holding it, `satisfies` or `objective` on a leaf holding it, or `thinking` or `checking` on a leaf holding it when a `bad_model` entry on the same line names that key. |
@@ -451,7 +450,8 @@ with no page in the build is listed among the index's warnings as
 An expected-leaves snapshot records what the reader returns for one site and
 what each consumer reads from it: every node's key, issue, outline position,
 title, state, priority, epic or parent, its `meta` through the accessors,
-its classified `depends_on`, rank, `est:` class, `h:` score,
+its classified `depends_on`, rank, typed `est` (`[kind, lo_h, hi_h, quantity, unit, src]`
+from devagent's `est`, null on a row; #13), `h:` score,
 `satisfies:` and `objective:` IDs and its `models` (a leaf's
 `[thinking, checking, source, classes]` as the reader maps them, or null;
 #14), then the site's links, held-out keys,
@@ -460,13 +460,15 @@ two sets:
 
 - `<site>.json` for each of the six sample sites, read from the document
   the pinned devagent release writes over `samples/`;
-- `fixture/<project>.json` for each of the 17 projects of
+- `fixture/<project>.json` for each of the 18 projects of
   `tests/fixtures/portfolio/written.json`. That file is the same release's
   document over the `WBS.md` texts the parser tests read: the 13 Gantry's
   own reader was tested with until #12 deleted it, `edges` (shapes where
   the two readers differed), `fires` (the fires tests' lines), and
   `models` and `models_project` (#14: one node per model-key role, the
-  second beside a `[project.<name>.step_models]` table).
+  second beside a `[project.<name>.step_models]` table), and `est_json`
+  (#13: one leaf per `est` class and `src` shape, a range, a token-only
+  leaf, and timed and non-time parent rows).
 
 Two tests in `tests/test_portfolio_equivalence.py` stand on them:
 
@@ -555,16 +557,22 @@ a build, and each is a report entry.
 
 ### Which estimate a leaf uses
 
-1. A *time* `est:` on the leaf (`source` `est`).
-2. Else the leaf's row in the estimates file, if its `hours` cell reads
-   (`estimates_file`).
-3. Else the default unit, `default_unit_hours` (`default`): the leaf is
+1. A *time* value in the leaf's typed `est` (`source` `est`): its hour
+   bounds, a range scheduled at its midpoint
+   ([The estimate classes](#the-estimate-classes)).
+2. Else the default unit, `default_unit_hours` (`default`): the leaf is
    **unestimated** and counted in the panel's unestimated line, which names
    at most the first 20 of its class.
 
-A placeholder, non-time or unparseable `est:` does not stop the row from
-applying. The effort bucket and flags come from the leaf's row whenever it
-has one. Each leaf's details name the source of its hours.
+An estimates-file row never gives hours (#13). The effort bucket and flags
+come from the leaf's row whenever it has one. Each leaf's details name the
+source of its hours on its `Hours:` line, joined by ` · `:
+`Hours: {hours} (from its est: value)` for a single value, or
+`Hours: {hours} (from its est: range {lo} to {hi})` for a range, then the
+provenance label; `Hours: {hours} (unestimated: the default unit)` on the
+default unit, with no label. Then `effort {effort}` when the leaf's row has
+one, `Not in the hours: {quantity} {unit}` for a non-time value, and the
+leaf's state.
 
 Model tiers come from one source per leaf (#14). A leaf with tiers in the
 portfolio JSON (a `wbs` class, [Names and metadata](#names-and-metadata))
@@ -572,27 +580,48 @@ keeps them, and its row's `thinking` and `checking` cells are not read for
 it: a class the JSON leaves out is never filled from the row. Any other open
 leaf takes both tiers from its row when a tier cell is filled, and is
 counted in `models_from_estimates_file`. Every row is still read and
-checked for every leaf, so a leaf with JSON tiers keeps its row's hours,
-effort and flags, and its row's bad cells and duplicates are still reported.
+checked for every leaf, so a leaf with JSON tiers keeps its row's effort
+and flags, and its row's duplicates are still reported.
 
-### The `est:` classes
+### The estimate classes
 
-A stopgap for mtibbits/devagent#737; #13 deletes these rules. Every
-supported devagent reads a range such as `2-3d` as time (since 3.2.0), so
-until #13 Gantry and devagent disagree on it. The value is read as devagent
-reads metadata (quotes stripped; a list is unparseable), and the classes
-are tried in this order, each a full match:
+A leaf's estimate is devagent's typed `est` in the portfolio JSON (#13):
+its class, its hour bounds, its non-time quantity and unit, and its `src`.
+Gantry holds no reading of its own of the `est:` text. devagent's `non-time`
+reads as `non_time`, and a class this reader does not know reads as
+unparseable.
 
-| Class | Pattern | Meaning |
-|---|---|---|
-| absent | no `est:` | |
-| time | `[0-9]{1,9}(\.[0-9]{1,9})?[hdw]` | `h` hours, `d` 6 agent-hours, `w` 5 days; the number must be above 0 |
-| placeholder | `\?[A-Za-z]*` | `?` or `?w` |
-| non-time | `[0-9]{1,9}(\.[0-9]{1,9})?[A-Za-z]+` | a quantity in a unit of the site's own, such as `48pr`; the unit is not `h`, `d` or `w` in any case, and the number is above 0 |
-| unparseable | anything else | `?3d`, `2-3d`, `0h`, `3H` (units are case-sensitive), `3 h`, free text; listed as `est_unparseable` |
+| Class | Meaning |
+|---|---|
+| absent | no `est:` |
+| time | hour bounds in agent hours at devagent's factors, `h` 1, `d` 8, `w` 40 (unlike the page's 6-hour working day, [Day numbers](#day-numbers)); a range such as `2-3d` is time, scheduled at its midpoint and shown as a range |
+| placeholder | `?` or `?w` |
+| non-time | a quantity in a unit of the site's own, such as `48pr`; units are case-sensitive, so `3H`, `3D`, `3W` and `2k` are non-time, and `0pr` is non-time 0 |
+| unparseable | anything else devagent cannot read, such as `?3d`, `3 h` or free text |
 
-An `est:` on a row with children is never read. A non-time quantity enters
-no hour figure: the page sums it per unit in its header.
+A time value whose midpoint is 0 hours (`0h`) is unestimated, with the `what`
+text `a zero-hour est:`; a range from 0, such as `0-4h`, is an ordinary
+estimate. A time value whose bound is negative, inverted, not finite or
+above 4e10 hours (devagent's largest, `999999999.999999w`) reads as
+unparseable and does not stop the build. A `tok:` token estimate is
+ignored: a leaf with only `tok:` is on the default unit. An `est:` on a row
+with children is never read. A non-time quantity enters no hour figure: the
+page sums it per unit in its header.
+
+An `est` estimate carries one of three fixed provenance labels, from
+devagent's `est.src`: `confirmed estimate` (`confirmed`),
+`derived from history` (`derived`) or `set by the operator` (null: no
+`est_src`, or any other value). A leaf on the default unit, a placeholder
+included, shows none. A hostile `est_src` reads as null, so it never
+becomes a label; the leaf's `Metadata:` line and devagent's
+`est_src_invalid` entry show it as escaped text.
+
+An open leaf whose `est` reads unparseable is `est_unparseable`, in one of
+three wordings, where `{raw}` is devagent's `est.raw` quoted, or `(none)`:
+
+- `WBS.md line {line}: est {raw} on {key!r} is not a time, a placeholder or a quantity with a unit; it is not used`;
+- `WBS.md line {line}: est {raw} on {key!r} has a class this reader does not know; it is not used`;
+- `WBS.md line {line}: est {raw} on {key!r} has an hour bound that is negative, inverted or too large; it is not used`.
 
 ### The estimates file
 
@@ -620,7 +649,8 @@ mark dropped) and split on line feeds only. A line starting with `|` is a
 table line: its outer pipes are dropped, it is split on `|` (a `\|` is not
 an escape) and each cell is trimmed. A table whose first header cell is `#`
 is read until the first line that does not start with `|`; only its `#`,
-`effort`, `hours`, `thinking`, `checking` and `flags` columns are read, so
+`effort`, `thinking`, `checking` and `flags` columns are read, so `hours`
+(#13: a leaf's hours come from its own time value, else the default unit),
 `P`, `tier` (a checklist tier, not a model tier) and the rest are not. A
 table's lines must start at the line's first column: an indented or quoted
 table is not read. A file with no such table is `estimates_no_table`,
@@ -638,9 +668,7 @@ the leaf whose key is `Issue-N`:
 - a second row for the same `#N` is `estimates_row_duplicate`, and the
   first is used;
 - a read column missing from a table is `estimates_column_missing`, once
-  per file and column;
-- an `hours` cell that is empty or not a number or a `lo-hi` range above 0
-  is `estimates_cell_bad`; that row gives no hours.
+  per file and column.
 
 `effort` and `flags` are kept as written.
 
@@ -1017,8 +1045,8 @@ writes the page and no index.
 
 ### Unestimated leaves and their labels
 
-A leaf with no time `est:` and no estimates-file hours is scheduled at the
-default unit and is **unestimated** (#10). Its box carries the `unest` class
+A leaf with no time value in its `est` is scheduled at the default unit and
+is **unestimated** (#10, #13). Its box carries the `unest` class
 and its tooltip ends `· unestimated`; its rolling-wave circle is drawn at
 the default unit. Every figure built on unestimated hours says so and
 carries `data-unestimated="N"`, N = 0 included; the fragment shows only
@@ -1050,10 +1078,10 @@ two changes:
   `1 leaf has no issue: id and is named by outline position`;
 - each leaf held out by a cycle reads `WBS.md line {line}: {key!r} waits on a cycle`.
 - the unestimated leaves are one line per `est:` class, at the first of
-  them: `{n} leaves with {what} and no estimates-file hours are unestimated: {keys}`,
-  or `1 leaf with {what} and no estimates-file hours is unestimated: {keys}`,
-  where `{what}` is `no est:`, `a placeholder est:`, `a non-time est:` or
-  `an unparseable est:`. `{keys}` lists at most 20 keys, in report order.
+  them: `{n} leaves with {what} are unestimated: {keys}`,
+  or `1 leaf with {what} is unestimated: {keys}`,
+  where `{what}` is `no est:`, `a placeholder est:`, `a non-time est:`,
+  `an unparseable est:` or `a zero-hour est:`. `{keys}` lists at most 20 keys, in report order.
   A longer list is written `{keys} and {more} more`, where that `{keys}` is
   its first 20 and `{more}` counts the keys left out; `{n}` stays the
   class's total.
@@ -1663,7 +1691,10 @@ gives, joined by ` · `:
 
 - its open leaves, held-out leaves included: `{n} open leaves`, or
   `1 open leaf`;
-- its finish: `finishes working day {day}, {date}`, then `; ` and
+- its finish: `finishes working day {day}, {date}`, or
+  `finishes working day {day}, past the last calendar date` when that day
+  is past the last date a calendar holds (a leaf's hours come from the
+  untrusted portfolio document, #13), then `; ` and
   `includes {n} unestimated leaves` when it has any, or
   `nothing is scheduled` when no leaf is;
 - its report count, the panel's line count: `{n} missing or unreadable`, or

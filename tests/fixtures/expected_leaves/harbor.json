@@ -53,6 +53,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -80,6 +81,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -114,6 +116,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -137,7 +140,8 @@
       "meta": {
         "issue": "Issue-6",
         "priority": "P1",
-        "est": "?w",
+        "est": "24-40h",
+        "est_src": "confirmed",
         "depends_on": [
           "quarry:Issue-3"
         ],
@@ -154,11 +158,12 @@
       ],
       "rank": 1,
       "est": [
-        "placeholder",
+        "time",
+        24,
+        40,
         null,
         null,
-        null,
-        null
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -194,10 +199,11 @@
       "rank": 1,
       "est": [
         "time",
-        1.0,
-        1.0,
-        1.0,
-        "h"
+        1,
+        1,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -240,6 +246,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -270,13 +277,15 @@
       "parent": null,
       "meta": {
         "issue": "Issue-8",
-        "priority": "P4"
+        "priority": "P4",
+        "est": "8-16h"
       },
       "depends_on": [],
       "rank": 4,
       "est": [
-        "absent",
-        null,
+        "time",
+        8,
+        16,
         null,
         null,
         null
@@ -306,6 +315,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -364,6 +374,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -394,6 +405,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -417,7 +429,8 @@
       "meta": {
         "issue": "Issue-12",
         "priority": "P1",
-        "est": "?w",
+        "est": "24-40h",
+        "est_src": "derived",
         "depends_on": [
           "Issue-6"
         ]
@@ -432,11 +445,12 @@
       ],
       "rank": 1,
       "est": [
-        "placeholder",
+        "time",
+        24,
+        40,
         null,
         null,
-        null,
-        null
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -458,16 +472,19 @@
       "parent": null,
       "meta": {
         "issue": "Issue-13",
-        "priority": "P2"
+        "priority": "P2",
+        "est": "10-20h",
+        "est_src": "derived"
       },
       "depends_on": [],
       "rank": 2,
       "est": [
-        "absent",
+        "time",
+        10,
+        20,
         null,
         null,
-        null,
-        null
+        "derived"
       ],
       "h": null,
       "satisfies": [],
@@ -489,17 +506,20 @@
       "parent": null,
       "meta": {
         "issue": "Issue-14",
+        "est": "1-3h",
+        "est_src": "confirmed",
         "thinking": "sonnet",
         "checking": "sonnet"
       },
       "depends_on": [],
       "rank": 3,
       "est": [
-        "absent",
+        "time",
+        1,
+        3,
         null,
         null,
-        null,
-        null
+        "confirmed"
       ],
       "h": null,
       "satisfies": [],
@@ -529,13 +549,15 @@
       "parent": null,
       "meta": {
         "issue": "Issue-15",
-        "priority": "P3"
+        "priority": "P3",
+        "est": "8-16h"
       },
       "depends_on": [],
       "rank": 3,
       "est": [
-        "absent",
-        null,
+        "time",
+        8,
+        16,
         null,
         null,
         null
@@ -561,6 +583,7 @@
       "meta": {
         "issue": "Issue-16",
         "priority": "P4",
+        "est": "4-8h",
         "depends_on": [
           "Issue-12",
           "Issue-15"
@@ -582,8 +605,9 @@
       ],
       "rank": 4,
       "est": [
-        "absent",
-        null,
+        "time",
+        4,
+        8,
         null,
         null,
         null

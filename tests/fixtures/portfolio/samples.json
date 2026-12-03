@@ -152,22 +152,25 @@
           "meta": {
             "issue": "Issue-6",
             "priority": "P1",
-            "est": "?w",
+            "est": "24-40h",
+            "est_src": "confirmed",
             "depends_on": [
               "quarry:Issue-3"
             ],
             "thinking": "opus",
             "checking": "fable"
           },
-          "meta_unknown_keys": [],
+          "meta_unknown_keys": [
+            "est_src"
+          ],
           "est": {
-            "raw": "?w",
-            "class": "placeholder",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "24-40h",
+            "class": "time",
+            "low_hours": 24,
+            "high_hours": 40,
             "quantity": null,
             "unit": null,
-            "src": null
+            "src": "confirmed"
           },
           "satisfies": [],
           "h": null,
@@ -289,14 +292,15 @@
           "issue": "Issue-8",
           "meta": {
             "issue": "Issue-8",
-            "priority": "P4"
+            "priority": "P4",
+            "est": "8-16h"
           },
           "meta_unknown_keys": [],
           "est": {
-            "raw": null,
-            "class": "absent",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "8-16h",
+            "class": "time",
+            "low_hours": 8,
+            "high_hours": 16,
             "quantity": null,
             "unit": null,
             "src": null
@@ -453,20 +457,23 @@
           "meta": {
             "issue": "Issue-12",
             "priority": "P1",
-            "est": "?w",
+            "est": "24-40h",
+            "est_src": "derived",
             "depends_on": [
               "Issue-6"
             ]
           },
-          "meta_unknown_keys": [],
+          "meta_unknown_keys": [
+            "est_src"
+          ],
           "est": {
-            "raw": "?w",
-            "class": "placeholder",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "24-40h",
+            "class": "time",
+            "low_hours": 24,
+            "high_hours": 40,
             "quantity": null,
             "unit": null,
-            "src": null
+            "src": "derived"
           },
           "satisfies": [],
           "h": null,
@@ -498,17 +505,21 @@
           "issue": "Issue-13",
           "meta": {
             "issue": "Issue-13",
-            "priority": "P2"
+            "priority": "P2",
+            "est": "10-20h",
+            "est_src": "derived"
           },
-          "meta_unknown_keys": [],
+          "meta_unknown_keys": [
+            "est_src"
+          ],
           "est": {
-            "raw": null,
-            "class": "absent",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "10-20h",
+            "class": "time",
+            "low_hours": 10,
+            "high_hours": 20,
             "quantity": null,
             "unit": null,
-            "src": null
+            "src": "derived"
           },
           "satisfies": [],
           "h": null,
@@ -532,18 +543,22 @@
           "issue": "Issue-14",
           "meta": {
             "issue": "Issue-14",
+            "est": "1-3h",
+            "est_src": "confirmed",
             "thinking": "sonnet",
             "checking": "sonnet"
           },
-          "meta_unknown_keys": [],
+          "meta_unknown_keys": [
+            "est_src"
+          ],
           "est": {
-            "raw": null,
-            "class": "absent",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "1-3h",
+            "class": "time",
+            "low_hours": 1,
+            "high_hours": 3,
             "quantity": null,
             "unit": null,
-            "src": null
+            "src": "confirmed"
           },
           "satisfies": [],
           "h": null,
@@ -573,14 +588,15 @@
           "issue": "Issue-15",
           "meta": {
             "issue": "Issue-15",
-            "priority": "P3"
+            "priority": "P3",
+            "est": "8-16h"
           },
           "meta_unknown_keys": [],
           "est": {
-            "raw": null,
-            "class": "absent",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "8-16h",
+            "class": "time",
+            "low_hours": 8,
+            "high_hours": 16,
             "quantity": null,
             "unit": null,
             "src": null
@@ -608,6 +624,7 @@
           "meta": {
             "issue": "Issue-16",
             "priority": "P4",
+            "est": "4-8h",
             "depends_on": [
               "Issue-12",
               "Issue-15"
@@ -615,10 +632,10 @@
           },
           "meta_unknown_keys": [],
           "est": {
-            "raw": null,
-            "class": "absent",
-            "low_hours": null,
-            "high_hours": null,
+            "raw": "4-8h",
+            "class": "time",
+            "low_hours": 4,
+            "high_hours": 8,
             "quantity": null,
             "unit": null,
             "src": null
@@ -843,9 +860,9 @@
         "by_state": {
           "pending": {
             "leaves": 8,
-            "estimated": 1,
-            "estimated_derived": 0,
-            "unestimated": 7
+            "estimated": 5,
+            "estimated_derived": 2,
+            "unestimated": 1
           },
           "done": {
             "leaves": 5,
@@ -867,9 +884,9 @@
           },
           "in_progress": {
             "leaves": 1,
-            "estimated": 0,
+            "estimated": 1,
             "estimated_derived": 0,
-            "unestimated": 1
+            "unestimated": 0
           },
           "blocked_external": {
             "leaves": 0,
@@ -886,11 +903,11 @@
         },
         "remaining": {
           "leaves": 9,
-          "estimated": 1,
-          "estimated_derived": 0,
-          "unestimated": 8,
-          "low_hours": 1,
-          "high_hours": 1,
+          "estimated": 6,
+          "estimated_derived": 2,
+          "unestimated": 1,
+          "low_hours": 80,
+          "high_hours": 144,
           "non_time": {}
         }
       },

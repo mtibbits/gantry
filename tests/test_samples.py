@@ -639,7 +639,37 @@ def test_estimates_flag_rows():
 def test_harbor_qw_leaves_have_rows():
     rows = est_rows()
     qw = [n for n in wbs(BUSY) if n.is_leaf and n.is_open and n.meta.get("est") == "?w"]
-    assert sum(n.meta.get("issue") in rows for n in qw) >= 2
+    assert sum(n.meta.get("issue") in rows for n in qw) >= 1  # Issue-7: the sample ?w with a row (#13)
+
+
+# harbor's open issue leaves' hours (#13): each range equals its former estimates-file row; Issue-7 keeps ?w.
+HARBOR_HOURS = {"Issue-6": (24, 40, "confirmed estimate"), "Issue-8": (8, 16, "set by the operator"),
+                "Issue-12": (24, 40, "derived from history"), "Issue-13": (10, 20, "derived from history"),
+                "Issue-14": (1, 3, "confirmed estimate"), "Issue-15": (8, 16, "set by the operator"),
+                "Issue-16": (4, 8, "set by the operator")}
+
+
+def test_busy_site_hours_from_leaves(tmp_path):
+    # Through the committed samples.json (hp.sample_site), never a file under samples/*/out.
+    from types import SimpleNamespace
+
+    import helpers_portfolio as hp
+    from gantry.inputs import apply_inputs
+    from gantry.roots import directory_roots
+    from gantry.sites import SiteEntry
+
+    folder = tmp_path / BUSY
+    shutil.copytree(SAMPLES / BUSY, folder)
+    config = SimpleNamespace(sites={}, default_unit_hours=6)
+    got = apply_inputs(directory_roots([folder]), SiteEntry(BUSY, folder, None), hp.sample_site(BUSY), config)
+    issue_leaves = {x.key: x.estimate for x in got.data.leaves if x.open and x.issue is not None}
+    assert set(issue_leaves) == set(HARBOR_HOURS) | {"Issue-7"}
+    for key, (lo, hi, label) in HARBOR_HOURS.items():
+        e = issue_leaves[key]
+        assert (e.source, e.lo_h, e.hi_h, e.provenance) == ("est", lo, hi, label), key
+    assert (issue_leaves["Issue-7"].source, issue_leaves["Issue-7"].provenance) == ("default", None)
+    assert {label for _, _, label in HARBOR_HOURS.values()} == {"confirmed estimate", "derived from history",
+                                                                "set by the operator"}
 
 
 def test_as_of_not_before_estimates():

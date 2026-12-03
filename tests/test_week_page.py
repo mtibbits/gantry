@@ -19,7 +19,7 @@ from gantry import planner, render
 from gantry.build import build_all
 from gantry.capacity import read_declared_capacity, resolve_capacity
 from gantry.config import load_config
-from gantry.model import Models
+from gantry.model import EST_ABSENT, EstValue, Models
 from gantry.planner import ALLOCATION_RULE, NO_PLAN, PLAN_VERSION, UNPLANNED_REASONS, WeekPlan, plan_week
 from gantry.links import leaf_href
 from gantry.render import (MODEL_CLASSES, MODEL_FALLBACK, SLACK_CLASSES, STATE_CLASSES, STATE_FALLBACK,
@@ -133,14 +133,19 @@ def site_record(name, unplanned=(), p0=(), share=50.0, shareless=(), **kw):
     return record
 
 
+PR3 = EstValue("non_time", quantity=3, unit="pr")  # devagent's reading of `3pr`
+
+
 def make_result(leaves=(), pages=("alpha",), not_built=(), page_models=None):
     """A BuildResult stand-in: `leaves` are (site, key, title, est) tuples, or
-    (site, key, title, est, {field: value}) to set priority, models or
-    waits_on_other_site."""
+    (site, key, title, est, {field: value}) to set priority, models, est or
+    waits_on_other_site. `est` is the meta text; the typed est (#13) defaults
+    to an absent class, so a label from it needs {"est": EstValue(...)}."""
     inputs = {}
     for site, key, title, est, *more in leaves:
         meta = {} if est is None else {"est": est}
-        fields = {"priority": None, "models": None, "waits_on_other_site": False, **(more[0] if more else {})}
+        fields = {"priority": None, "models": None, "waits_on_other_site": False, "est": EST_ABSENT,
+                  **(more[0] if more else {})}
         data = inputs.setdefault(site, SimpleNamespace(data=SimpleNamespace(leaves=[]))).data
         data.leaves.append(SimpleNamespace(key=key, title=title, meta=meta, **fields))
     summaries = [SimpleNamespace(name=name, status="built", reason=None) for name in pages]
@@ -355,8 +360,9 @@ def test_constructed_unestimated_labels():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
                      leaves=[leaf_record("alpha", key, unestimated=key != "Issue-4") for key in keys],
                      sites=[site_record("alpha")], unestimated_planned=3)
-    result = make_result([("alpha", "Issue-1", "One", "3pr"), ("alpha", "Issue-2", "Two", "?w"),
-                          ("alpha", "Issue-3", "Three", None), ("alpha", "Issue-4", "Four", "2h")])
+    result = make_result([("alpha", "Issue-1", "One", "3pr", {"est": PR3}),
+                          ("alpha", "Issue-2", "Two", "?w", {"est": EstValue("placeholder")}),
+                          ("alpha", "Issue-3", "Three", None), ("alpha", "Issue-4", "Four", "2h", {"est": EstValue("time", 2, 2)})])
     t = tree(render_week(plan, result, STAMP))
     assert [texts(t, "span", ["unest"], leaf_lines(t, key)[0]) for key in keys] == [
         ["unestimated (3 pr)"], ["unestimated"], ["unestimated"], []]
@@ -591,7 +597,7 @@ def test_box_keeps_facts_and_data_attrs():
                      leaves=[leaf_record("alpha", "Issue-1", unestimated=True, state="stuck", tier="p0",
                                          days=HORIZON[:2])],
                      sites=[site_record("alpha")])
-    t = tree(render_week(plan, make_result([("alpha", "Issue-1", "One", "3pr")]), STAMP))
+    t = tree(render_week(plan, make_result([("alpha", "Issue-1", "One", "3pr", {"est": PR3})]), STAMP))
     line = leaf_lines(t, "Issue-1")[0]
     (facts,) = find(t, "p", ["facts"], line)
     assert [(t.elements[j]["classes"], text_of(t, j)) for j in children(t, facts)] == [

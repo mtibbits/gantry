@@ -25,7 +25,7 @@ from gantry.config import load_config as load_installation
 from gantry.inputs import MESSAGES as INPUT_MESSAGES
 from gantry.inputs import NO_TIERS_SCHEMA, EstimatesSource, apply_inputs
 from gantry.links import leaf_anchor
-from gantry.model import Estimate, Leaf, Models, Row, SiteData
+from gantry.model import Estimate, EstValue, Leaf, Models, Row, SiteData
 from gantry.estimates_file import find_estimates_file, read_estimates_file
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry, config_roots
@@ -195,13 +195,13 @@ def test_default_unit_hours_drive_durations():
 
 
 def test_estimate_midpoint():
-    data = with_leaf(fixture("page"), "Issue-2", estimate=Estimate(2, 5, "estimates_file", "absent", "S"))
+    data = with_leaf(fixture("page"), "Issue-2", estimate=Estimate(2, 5, "est", "time", "S", "confirmed estimate"))
     m = model(data=data)
     leaf = by_key(m)["Issue-2"]
     assert (leaf["hours"], leaf["lo"], leaf["hi"], leaf["unestimated"]) == (3.5, 2, 5, False)
-    assert (leaf["source"], leaf["effort"]) == ("estimates_file", "S")
+    assert (leaf["source"], leaf["effort"], leaf["provenance"]) == ("est", "S", "confirmed estimate")
     assert m["unestimated"]["site"] == len(m["schedule"]["items"]) - 1
-    # apply_inputs is the one validator of an hours range (tests/test_estimates_file.py).
+    # The reader validates an hours range (gantry/portfolio_json.py); Estimate refuses a bad one.
     default = model(data=with_leaf(fixture("page"), "Issue-2", estimate=Estimate(24, 24, "default", "absent", None)))
     assert by_key(default)["Issue-2"]["unestimated"] is True
 
@@ -378,7 +378,9 @@ def hostile_site():
               flags=[h[9]]),
         _leaf(h[1], h[1], "1.2", h[8], EPIC, 3, models=Models(h[3], None, "estimates_file")),
         _leaf(h[2], None, "1.3", h[10], EPIC, 4),
-        _leaf("Issue-4", "Issue-4", "2", "Plain", None, 5, meta={"est": tag(h[2])}),
+        # devagent reads a hostile est as unparseable, its raw kept (#13).
+        _leaf("Issue-4", "Issue-4", "2", "Plain", None, 5, meta={"est": tag(h[2])},
+              est=EstValue("unparseable", raw=h[2])),
     )
     rows = (Row(EPIC, EPIC, "1", h[4], " ", "pending", 1, None, {}),)
     links = ((h[7], h[1]), (h[1], h[2]), (h[2], "Issue-4"))
@@ -764,11 +766,26 @@ def test_all_estimated_fixture_labels_zero(tmp_path):
 def test_mixed_epics_fixture(tmp_path):
     inputs = est_inputs(tmp_path)
     m = model_with(inputs)
-    assert [(lane["key"], lane["unestimated"]) for lane in m["lanes"]] == [("Issue-1", 0), ("Issue-6", 6)]
+    # Issue-1's lane: its non-time leaf and six with no est (their rows' hours are not read, #13).
+    assert [(lane["key"], lane["unestimated"]) for lane in m["lanes"]] == [("Issue-1", 7), ("Issue-6", 6)]
     t = tree(page_with(inputs))
     found = assert_labels_follow_n(t)
-    assert [found[i] for i in find(t, "g", ["lane-label"])] == [0, 6]
-    assert found[by_id(t, "g-dates")] == 6 == inputs.totals.unestimated_count
+    assert [found[i] for i in find(t, "g", ["lane-label"])] == [7, 6]
+    assert found[by_id(t, "g-dates")] == 13 == inputs.totals.unestimated_count
+
+
+def test_includes_unestimated_after_hours_leave_file(tmp_path):
+    # est.md with estimates.md: only Issue-2 (3h), Issue-3 (1.5d) and Issue-5 (2-3d) are time values; the
+    # other 13 scheduled open leaves are unestimated though nine of them have rows with hours (#13).
+    inputs = est_inputs(tmp_path)
+    assert inputs.totals.unestimated_count == 13
+    t = tree(page_with(inputs))
+    found = assert_labels_follow_n(t)
+    for element in ("g-sum", "g-dates"):
+        assert found[by_id(t, element)] == 13, element
+    assert found[by_id(t, "hours-note")] > 0  # the unestimated leaves its own chain counts
+    assert [found[i] for i in find(t, "g", ["lane-label"])] == [7, 6]
+    assert "includes 13 unestimated leaves" in visible_text(page_with(inputs))
 
 
 def test_estimates_line_names_file_and_date(tmp_path):
@@ -816,15 +833,41 @@ def test_non_time_line(tmp_path):
 
 
 def test_panel_groups_unestimated_by_class(tmp_path):
+    # Grouped in the order each class first appears; a row's hours never estimate a leaf (#13).
     panel = model_with(est_inputs(tmp_path))["panel"]
-    tail = " and no estimates-file hours "
-    assert [line for line in panel if tail in line] == [
-        "3 leaves with an unparseable est:" + tail + "are unestimated: Issue-7, Issue-8, Issue-9",
-        "1 leaf with a non-time est:" + tail + "is unestimated: Issue-10",
-        "1 leaf with a placeholder est:" + tail + "is unestimated: Issue-11",
-        "1 leaf with no est:" + tail + "is unestimated: Issue-12",
+    assert [line for line in panel if " unestimated: " in line] == [
+        "3 leaves with a non-time est: are unestimated: Issue-4, Issue-9, Issue-10",
+        "7 leaves with no est: are unestimated: Issue-20, Issue-21, Issue-22, Issue-23, Issue-24, Issue-25, Issue-12",
+        "1 leaf with an unparseable est: is unestimated: Issue-7",
+        "1 leaf with a zero-hour est: is unestimated: Issue-8",
+        "1 leaf with a placeholder est: is unestimated: Issue-11",
     ]
     assert not [line for line in panel if "scheduled at the default unit" in line]
+
+
+def test_provenance_in_leaf_records(tmp_path):
+    from gantry.inputs import PROVENANCE_LABELS
+
+    inputs = inputs_for(tmp_path / "ej", hp.fixture_site("est_json"))
+    leaves = model_with(inputs)["leaves"]
+    assert {leaf["source"] for leaf in leaves} == {"est", "default"}
+    for leaf in leaves:
+        assert (leaf["provenance"] is not None) is (leaf["source"] == "est"), leaf["key"]
+        assert leaf["provenance"] is None or leaf["provenance"] in PROVENANCE_LABELS.values()
+    assert {leaf["key"]: leaf["non_time"] for leaf in leaves}["Issue-9"] == "5 pt"
+
+
+def test_unestimated_panel_wording(tmp_path):
+    inputs = est_inputs(tmp_path)
+    panel = model_with(inputs)["panel"]
+    assert "1 leaf with a zero-hour est: is unestimated: Issue-8" in panel
+    assert not [line for line in panel if "estimates-file hours" in line]
+    assert not [e for e in inputs.data.report if "estimates-file hours" in e.message]
+    assert worksite.UNESTIMATED_LINE == "{n} leaves with {what} are unestimated: {keys}"
+    assert worksite.UNESTIMATED_LINE_ONE == "1 leaf with {what} is unestimated: {keys}"
+    assert INPUT_MESSAGES["unestimated"] == ("WBS.md line {line}: {key!r} has {what}; it is scheduled at the "
+                                             "default unit")
+    assert "a zero-hour est:" in visible_text(page_with(inputs))  # the 0h leaf renders without the 0-hour refusal
 
 
 @pytest.mark.parametrize("n", [20, 21, 160])
@@ -834,7 +877,7 @@ def test_unestimated_line_capped(tmp_path, n):
     cap = worksite.UNESTIMATED_CAP
     data = hp.site(*[hp.node(f"L{i}", issue=f"Issue-{i}") for i in range(1, n + 1)])
     inputs = inputs_for(tmp_path / "many", data)
-    (line,) = [line for line in model_with(inputs)["panel"] if " and no estimates-file hours " in line]
+    (line,) = [line for line in model_with(inputs)["panel"] if " unestimated: " in line]
     tails = {20: "Issue-19, Issue-20", 21: "Issue-19, Issue-20 and 1 more", 160: "Issue-20 and 140 more"}
     assert line.endswith(tails[n])
     keys = ", ".join(f"Issue-{i}" for i in range(1, min(n, cap) + 1))
@@ -929,7 +972,7 @@ def limits(t):
 def test_two_limits_figure():
     data = fixture("page")
     path = model(data=data, unit=6)["network"]["path"]
-    data = with_leaf(data, path[0], estimate=Estimate(2, 10, "estimates_file", "absent", None))
+    data = with_leaf(data, path[0], estimate=Estimate(2, 10, "est", "time", None, "set by the operator"))
     m = model(data=data, unit=6)
     t = tree(page_for(data=data))
     chain, total, caption = limits(t)
@@ -1108,7 +1151,8 @@ def inputs_page(site):
 def test_non_time_sample_site(real_sample_document):
     inputs, page = inputs_page(OWN_UNIT)
     assert "Not in any hour figure: 13 pt (2 leaves)" in visible_text(page)
-    assert (inputs.totals.hours, inputs.totals.unestimated_count) == (90, 5)
+    # Issue-5's 2w is 80 agent hours at devagent's factors (#13); the other four count at 6.
+    assert (inputs.totals.hours, inputs.totals.unestimated_count) == (110, 5)
     assert inputs.totals.non_time == {"pt": {"quantity": 13, "leaves": 2}}
     m = model_with(inputs, OWN_UNIT)
     pt = [leaf for leaf in m["leaves"] if leaf["non_time"] is not None]
@@ -1285,7 +1329,11 @@ def test_hostile_page_under_harness(node, tmp_path):
 
 
 def test_caption_and_epic_rows_after_redraw(node, tmp_path):
-    inputs = est_inputs(tmp_path)
+    # One epic fully estimated by its leaves' time values, one not.
+    data = hp.site(hp.node("Timed", hp.node("A", issue="Issue-2", est="3h"), hp.node("B", issue="Issue-3", est="2h"),
+                           issue="Issue-1"),
+                   hp.node("Open", hp.node("C", issue="Issue-5"), hp.node("D", issue="Issue-6"), issue="Issue-4"))
+    inputs = inputs_for(tmp_path / "two", data)
     m = model_with(inputs)
     site = m["unestimated"]["site"]
     with open_page(write(tmp_path, page_with(inputs))) as page:
@@ -1329,13 +1377,15 @@ def test_unest_bars_marked(node, tmp_path):
 def test_detail_shows_source_and_effort(node, tmp_path):
     inputs = sample_inputs(BUSY)
     leaves = by_key(model_with(inputs, BUSY))
-    key = next(k for k, leaf in leaves.items() if leaf["source"] == "estimates_file" and leaf["linked"])
+    # A row gives effort whatever gives the hours (#13: never the row's hours).
+    key = next(k for k, leaf in leaves.items() if leaf["effort"] is not None and leaf["linked"])
     effort = leaves[key]["effort"]
+    assert leaves[key]["source"] in ("est", "default")
     with open_page(write(tmp_path, page_with(inputs, BUSY))) as page:
         for control in ("network-detail", "schedule-detail"):
             page.drive(control, key)
             (pane,) = page.query("#pane")
-            assert f"(from the estimates file, effort {effort})" in pane.text, control
+            assert f"effort {effort}" in pane.text and "estimates file" not in pane.text, control
 
 
 def test_detail_shows_est_default_and_non_time(node, tmp_path):
@@ -1348,6 +1398,56 @@ def test_detail_shows_est_default_and_non_time(node, tmp_path):
         page.drive("schedule-detail", "Issue-10")
         text = page.query("#pane")[0].text
         assert "(unestimated: the default unit)" in text and "Not in the hours: 48 pr" in text
+
+
+HOSTILE_UNITS = [HOSTILE[i] for i in (0, 3, 7)]
+SRC_INVALID = 'est_src "{raw}" is not confirmed or derived; est.src reads as null'  # devagent's est_src_invalid
+
+
+def hostile_est_inputs(tmp_path):
+    """#13's hostile est values: A leaves of non-time unit HOSTILE[0], [3] and [7], B of class HOSTILE[5],
+    C a time value whose JSON src is HOSTILE[1] and whose meta est_src is HOSTILE[10]."""
+    a = [hp.node(f"A{i}", issue=f"Issue-{i}", est_json=hp.est("non-time", quantity=3, unit=unit, raw="3u"))
+         for i, unit in enumerate(HOSTILE_UNITS, start=1)]
+    b = hp.node("B", issue="Issue-5", est_json=hp.est(HOSTILE[5], raw="7q"))
+    c = hp.node("C", issue="Issue-6", est_src=HOSTILE[10], est_json=hp.est("time", lo=2, hi=2, src=HOSTILE[1], raw="2h"))
+    doc = hp.document(hp.project("alpha", *a, b, c),
+                      report=[("alpha", 5, "est_src_invalid", SRC_INVALID.format(raw=HOSTILE[10]))])
+    return inputs_for(tmp_path / "hostile-est", hp.site_of(doc))
+
+
+def test_hostile_unit_and_class_page_is_safe(tmp_path):
+    inputs = hostile_est_inputs(tmp_path)
+    page = page_with(inputs)
+    data = assert_page_safe(page, HOSTILE_UNITS + [HOSTILE[10]])
+    import json
+    dumped = json.dumps(data)
+    for gone in (HOSTILE[5], HOSTILE[1]):
+        assert gone not in visible_text(page) and json.dumps(gone)[1:-1] not in dumped, gone
+    leaves = {leaf["key"]: leaf for leaf in data["leaves"]}
+    assert leaves["Issue-6"]["provenance"] == "set by the operator"
+    assert not [leaf for leaf in data["leaves"] if leaf["provenance"] in HOSTILE]
+    assert [leaves[f"Issue-{i}"]["non_time"] for i in (1, 2, 3)] == [f"3 {unit}" for unit in HOSTILE_UNITS]
+
+
+def test_hostile_unit_and_class_under_harness(node, tmp_path):
+    path = write(tmp_path, page_with(hostile_est_inputs(tmp_path)))
+    planted = HOSTILE_UNITS + [HOSTILE[5], HOSTILE[1], HOSTILE[10]]
+    # `unrendered` lists the values that never show as text: the dropped class and src always do (#13).
+    with open_page(path) as page:
+        found = page.planted_nodes(planted)
+        assert (found.created, found.violations) == ([], [])
+        assert {HOSTILE[5], HOSTILE[1]} <= set(found.unrendered)
+        for i, unit in enumerate(HOSTILE_UNITS, start=1):
+            page.drive("schedule-detail", f"Issue-{i}")
+            found = page.planted_nodes(planted)
+            assert (found.created, found.violations) == ([], []), unit
+            assert unit not in found.unrendered and {HOSTILE[5], HOSTILE[1]} <= set(found.unrendered), unit
+            (pane,) = page.query("#pane")
+            assert f"Not in the hours: 3 {unit}" in pane.text, unit
+        for i in (1, 2, 3, 5, 6):
+            for el in page.query(f'[data-item="Issue-{i}"]'):
+                assert set(el.classes) <= CLASS_TOKENS | STRUCTURAL, el
 
 
 def test_hostile_inputs_under_harness(node, tmp_path):
@@ -1365,7 +1465,7 @@ def test_hostile_inputs_under_harness(node, tmp_path):
                 assert page.planted_nodes(ALWAYS + INPUT_DETAIL.get(key, [])) == Planted([], [], []), ("sched", key)
         page.drive("schedule-detail", "Issue-4")
         (detail,) = page.query("#pane")
-        assert f"(from the estimates file, effort {HOSTILE[8]})" in detail.text
+        assert f"effort {HOSTILE[8]}" in detail.text and "estimates file" not in detail.text
 
 
 def test_js_class_tokens_match_render(node, tmp_path):
@@ -2014,7 +2114,7 @@ def test_count_line_keeps_all_clear(tmp_path):
     (folder / "estimates-2026-01-01.md").write_bytes(
         b"| # | effort | hours | thinking | checking | flags |\n|---|---|---|---|---|---|\n"
         b"| #1 | S | 2 | opus | opus | |\n")
-    data = hp.site(hp.node("A", issue="Issue-1", priority="P1"))
+    data = hp.site(hp.node("A", issue="Issue-1", priority="P1", est="2h"))
     inputs = inputs_for(folder, data)
     count = INPUT_MESSAGES["models_from_estimates_file_one"]
     assert [e.kind for e in inputs.data.report] == ["models_from_estimates_file"]
@@ -2221,3 +2321,15 @@ def test_state_bars_on_matrix(node, tmp_path):
         found = {e.attrs["data-item"]: e.classes for e in page.query("rect.seg")}
     for key, state in keys.items():
         assert state in found[key], key
+
+
+def test_axis_ticks_bounded_at_max_hours(node, tmp_path):
+    # Project pothole Issue-37 in the page script (#13): a leaf at the reader's largest bound must not make
+    # the schedule axis loop over its days, so the axis has a bounded number of ticks.
+    from gantry.portfolio_json import MAX_HOURS
+
+    huge = hp.est("time", lo=MAX_HOURS, hi=MAX_HOURS, raw="999999999.999999w")
+    data = hp.site(hp.node("Huge", issue="Issue-1", est_json=huge), hp.node("Small", issue="Issue-2", est="3h"))
+    with open_page(write(tmp_path, page_with(inputs_for(tmp_path / "huge", data)))) as page:
+        grid = page.query("line.g-grid")
+        assert 2 <= len(grid) <= 42

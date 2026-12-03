@@ -3,26 +3,24 @@
 A site's `[site.<name>] estimates` key names its file or, set to `false`,
 turns discovery off. Otherwise the planning directory's top level is searched
 for `estimates-YYYY-MM-DD*.md`, and the latest date wins. The file's tables
-whose header starts with `#` give each row's effort, hours, model tiers and
-flags; no other column is read. Nothing here raises: every problem is a report
+whose header starts with `#` give each row's effort, model tiers and flags; no
+other column is read. A leaf's hours come from its own time value, else the
+default unit (#13): the `hours` column is not read. Nothing here raises: every problem is a report
 entry, and none names an absolute path. docs/worksite-page.md states the rules.
 """
 
-import math
 import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePath
 
-from gantry.est_rules import NUM
 from gantry.model import ReportEntry
 from gantry.roots import BOM, OutsideRoots, error_reason, list_confined, read_utf8_confined, stat_confined
 
 DATED_RE = re.compile(r"estimates-(?P<date>[0-9]{4}-[0-9]{2}-[0-9]{2}).*\.md", re.DOTALL)
 ANY_RE = re.compile(r"estimates-.*\.md", re.DOTALL)
 ROW_ID_RE = re.compile(r"#(?P<n>[0-9]{1,9})")
-HOURS_RE = re.compile(rf"(?P<lo>{NUM})(?:-(?P<hi>{NUM}))?")
-READ_COLUMNS = ("#", "effort", "hours", "thinking", "checking", "flags")
+READ_COLUMNS = ("#", "effort", "thinking", "checking", "flags")
 
 MESSAGES = {
     "no_file": "no estimates file",
@@ -39,8 +37,6 @@ MESSAGES = {
     "no_table": "estimates file {name!r} has no line that starts a table whose first header cell is '#', "
                 "so no rows were read",
     "column_missing": "estimates file {name!r}: a table has no {column!r} column (first on line {line})",
-    "cell_bad": "estimates file {name!r} line {line}: hours {cell!r} is not a number or a range above 0; "
-                "#{n} gives no hours",
     "duplicate": "estimates file {name!r} line {line}: a second row for #{n}; the row on line {first} is used",
 }
 
@@ -59,8 +55,6 @@ class Found:
 class EstimatesRow:
     line: int
     effort: str | None  # None: an empty cell
-    lo_h: float | None  # None: the hours cell gave no hours
-    hi_h: float | None
     thinking: str | None
     checking: str | None
     flags: str | None
@@ -145,18 +139,6 @@ def _cells(line):
     return [c.strip() for c in body.split("|")]
 
 
-def _hours(cell):
-    """(lo, hi) from an hours cell, or None."""
-    m = HOURS_RE.fullmatch(cell or "")
-    if not m:
-        return None
-    lo = float(m.group("lo"))
-    hi = float(m.group("hi")) if m.group("hi") is not None else lo
-    if not (math.isfinite(lo) and math.isfinite(hi) and 0 < lo <= hi):
-        return None
-    return lo, hi
-
-
 def read_estimates_file(roots, path, site: str, name: str, *, key="estimates file") -> EstimatesFile:
     """The rows of the file at `path` under `roots`, called `name` in every
     message; `key` names it in a refusal."""
@@ -204,14 +186,7 @@ def read_estimates_file(roots, path, site: str, name: str, *, key="estimates fil
             i = columns.get(column)
             return (cells[i] or None) if i is not None and i < len(cells) else None
 
-        hours = None
-        if "hours" in columns:
-            hours = _hours(cell("hours"))
-            if hours is None:
-                report.append(_entry(site, "estimates_cell_bad", MESSAGES["cell_bad"].format(
-                    name=name, line=number, cell=cell("hours") or "", n=n)))
-        lo, hi = hours if hours is not None else (None, None)
-        rows[key] = EstimatesRow(number, cell("effort"), lo, hi, cell("thinking"), cell("checking"), cell("flags"))
+        rows[key] = EstimatesRow(number, cell("effort"), cell("thinking"), cell("checking"), cell("flags"))
     if not seen_table:
         report.append(_entry(site, "estimates_no_table", MESSAGES["no_table"].format(name=name)))
     return EstimatesFile(rows, tuple(report), seen_table)

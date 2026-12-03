@@ -290,8 +290,8 @@ acknowledging a security report within seven days (BRule-6).
 - EI-1: devagent's `WBS.md` files and its config.
 - EI-2: devagent's versioned portfolio JSON. An unknown major version is an
   error.
-- EI-3: The estimates file, a dated snapshot of effort, hours and model
-  tiers, in a format Gantry defines
+- EI-3: The estimates file, a dated snapshot of effort, model tiers and
+  flags (no hours, #13), in a format Gantry defines
   ([the rules](worksite-page.md#the-estimates-file)), so a change to that
   format follows Gantry's version rule.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next

@@ -20,7 +20,8 @@
     "edges": "tests/fixtures/portfolio/edges.md",
     "fires": "tests/fixtures/portfolio/fires.md",
     "models": "tests/fixtures/portfolio/models.md",
-    "models_project": "tests/fixtures/portfolio/models.md"
+    "models_project": "tests/fixtures/portfolio/models.md",
+    "est_json": "tests/fixtures/portfolio/est_json.md"
   },
   "step_models": {
     "models_project": {

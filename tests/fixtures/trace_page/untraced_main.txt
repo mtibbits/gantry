@@ -262,7 +262,7 @@
 
   <section class="prose">
     <h2>Missing or unreadable</h2>
-    <ul class="panel" id="panel"><li>no estimates file</li><li>13 open leaves have no priority and count as P3</li><li>no per-leaf model tiers recorded</li><li>14 leaves with no est: and no estimates-file hours are unestimated: Issue-2, Issue-3, Issue-4, Issue-5, Issue-9, 1.7, Issue-11, Issue-12, Issue-13, Issue-7, Issue-14, 2.6, Issue-15, Issue-20</li><li>2 leaves have no issue: id and are named by outline position</li><li>WBS.md line 15: depends_on entry &#x27;Issue-99&#x27; names no issue: id in this file</li></ul>
+    <ul class="panel" id="panel"><li>no estimates file</li><li>13 open leaves have no priority and count as P3</li><li>no per-leaf model tiers recorded</li><li>14 leaves with no est: are unestimated: Issue-2, Issue-3, Issue-4, Issue-5, Issue-9, 1.7, Issue-11, Issue-12, Issue-13, Issue-7, Issue-14, 2.6, Issue-15, Issue-20</li><li>2 leaves have no issue: id and are named by outline position</li><li>WBS.md line 15: depends_on entry &#x27;Issue-99&#x27; names no issue: id in this file</li></ul>
   </section>
 
   <section class="prose">

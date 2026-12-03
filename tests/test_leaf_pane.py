@@ -658,3 +658,25 @@ def test_pane_page_byte_identical():
     empty, again = page_for("empty"), page_for("empty")
     assert empty == again
     assert "<aside" not in empty and 'id="pin-status"' not in empty
+
+
+# est_json.md's leaves (#13) and the Hours line each shows: the range, then the provenance label.
+HOURS_LINES = {
+    "Issue-2": "Hours: 3 (from its est: value) · confirmed estimate",
+    "Issue-4": "Hours: 3 (from its est: range 2 to 4) · set by the operator",
+    "Issue-11": "Hours: 12 (from its est: range 8 to 16) · derived from history",
+    "Issue-6": "Hours: 6 (unestimated: the default unit)",
+    "Issue-7": "Hours: 6 (unestimated: the default unit)",
+    "Issue-9": "Hours: 6 (unestimated: the default unit) · Not in the hours: 5 pt",
+}
+
+
+def test_hours_line_names_provenance(node, tmp_path):
+    from test_worksite_page import inputs_for, page_with
+
+    inputs = inputs_for(tmp_path / "ej", hp.fixture_site("est_json"))
+    with opened(tmp_path, page_with(inputs)) as page:
+        for key, wanted in HOURS_LINES.items():
+            page.drive("schedule-detail", key)
+            hours = [e.text for e in page.query("#pane div") if e.text.startswith("Hours:")]
+            assert hours == [wanted], key
