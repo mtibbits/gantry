@@ -1200,7 +1200,7 @@ def _req_row(r, href=None):
 
 def _requirements(trace, links=()):
     """The requirements panel: on a site in the trace, or one whose leaves name an
-    ID that resolves. `links` is the model's req_links."""
+    ID that resolves and a leaf serves (#116). `links` is the model's req_links."""
     if trace is None or not (trace["in_trace"] or trace["requirements"]):
         return Markup("")
     groups, hrefs = {}, dict(map(tuple, links))

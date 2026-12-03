@@ -469,6 +469,40 @@ def test_sample_panel_row(tmp_path):
     assert find(t, "button", ["req-more"], within=fr2) == [] and find(t, "ul", ["req-detail"], within=fr2) == []
 
 
+BETA_REQS = "# R\n\n## Functional requirements\n\n- FR-1: Parent.\n- FR-2: Child. {refines: FR-1}\n"
+
+
+def skip_and_open(open_meta):
+    """Alpha's WBS: a skipped leaf naming beta:FR-1, then an open leaf with `open_meta`."""
+    extra = "".join(f", {k}: {v}" for k, v in open_meta.items())
+    return hp.source(("# A\n\n- [-] Skip {issue: Issue-1, satisfies: beta:FR-1}\n"
+                      f"- [ ] Open {{issue: Issue-2{extra}}}\n").encode(),
+                     hp.node("Skip", glyph="-", issue="Issue-1", satisfies="beta:FR-1"),
+                     hp.node("Open", issue="Issue-2", **open_meta), start=3)
+
+
+def test_skipped_only_other_requirement_has_no_row(tmp_path):
+    # Another site's requirement only a skipped leaf names has no row; an own row stays, 0 open (#116).
+    reqs = {"alpha": FOUR_REQS, "beta": BETA_REQS}
+    page, _ = traced(installation(tmp_path / "skip", {"alpha": skip_and_open({}), "beta": ONE_LEAF}, reqs), "alpha")
+    assert "beta:FR-1" not in [r["id"] for r in page["requirements"]]
+    assert row(page, "alpha:FR-1")["counts"] == "0 open"
+    # The same requirement keeps its row when an open leaf serves it through refinement.
+    wbs = {"alpha": skip_and_open({"satisfies": "beta:FR-2"}), "beta": ONE_LEAF}
+    page, _ = traced(installation(tmp_path / "served", wbs, reqs), "alpha")
+    fr1 = row(page, "beta:FR-1")
+    assert fr1["counts"] == "1 open" and fr1["light"] == [["Issue-2", "indirect"]]
+
+
+def test_untraced_site_skipped_only_has_no_panel(tmp_path):
+    # Alpha is not in the trace; its only leaf naming a requirement is skipped (#116).
+    page = page_of(installation(tmp_path, {"alpha": skip_and_open({}), "beta": ONE_LEAF}, {"beta": BETA_REQS}),
+                   "alpha")
+    report = dict(trace_of(page)["report"])
+    assert not any("beta:FR-1" in json.dumps(report.get(k, [])) for k in ("undefined", "undefined_foreign"))
+    assert "requirements" not in page_ids(page)
+
+
 def test_held_out_row_rendered(tmp_path):
     t = tree(page_of(installation(tmp_path, CYCLE, {"alpha": CYCLE_REQS}), "alpha"))
     fr1 = req_li(t, "alpha:FR-1")
