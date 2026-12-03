@@ -625,9 +625,9 @@ when it has no actuals to show
 ([When there are no actuals](#when-there-are-no-actuals)); then the site's
 state, in the first three; then that share's total of 0. The site's state
 comes before the total because a site in one of the first three states adds
-to no sum. So a total can be 0 only because nothing could be summed, and
-such a site says what was not seen here, never that no time or no tokens
-were recorded.
+to no sum. So when every built site is in one of them, the total is 0 only
+because nothing could be summed, and each site says what was not seen here,
+never that no time or no tokens were recorded.
 
 **Effort share is complete** when operator-time shares are shown and every
 built site is complete or has no recorded work, so no site is in one of the
@@ -772,7 +772,7 @@ are both written from, as the **gap basis**: `effort` when effort share is
 complete, else `backlog` with the reason, the first that applies:
 
 1. No operator-time share is shown: `effort share not shown ({reason})`.
-   The reason is that share's text after `no data: `, as in
+   The reason is the operator-time total's reason after `no data: `, as in
    `effort share not shown (actuals stale)`.
 2. Some built site's time is not all seen:
    `effort share incomplete ({parts})`. The parts count the built sites
