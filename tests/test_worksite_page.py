@@ -1955,6 +1955,29 @@ def test_cap_texts_name_the_cap():
     assert str(worksite.DOT_MAX_HOURS) in worksite.DOT_CAP_LEGEND
 
 
+def test_last_row_chips_stay_in_lane(tmp_path):
+    # Two epics, two lanes; the link puts both leaves in the network. Issue-1's chips are under
+    # the last (only) row of the first lane, whose height its content drives (no model table).
+    wbs = {"alpha": hp.source(("# A\n\n- [ ] Epic one\n"
+                               "  - [ ] One {issue: Issue-1, satisfies: alpha:FR-1}\n"
+                               "- [ ] Epic two\n"
+                               "  - [ ] Two {issue: Issue-2, depends_on: [Issue-1]}\n").encode(),
+                              hp.node("Epic one", hp.node("One", issue="Issue-1", satisfies="alpha:FR-1")),
+                              hp.node("Epic two", hp.node("Two", issue="Issue-2", depends_on=["Issue-1"])),
+                              start=3)}
+    t = tree(traced_site_page(tmp_path, wbs, {"alpha": FOUR_REQS}))
+    lanes = sorted(float(t.elements[i]["attrs"]["y"]) for i in find(t, "rect", ["lane"]))
+    assert len(lanes) == 2
+    boxes, _ = chip_boxes(t, node_of(t, "Issue-1"))
+    assert boxes
+    for i in find(t, "rect", ["chip-box"]):
+        a = t.elements[i]["attrs"]
+        y, h = float(a["y"]), float(a["height"])
+        k = max(j for j, top in enumerate(lanes) if top <= y)  # the chip's lane: the last one starting above it
+        assert k + 1 < len(lanes), (y, lanes)
+        assert y + h <= lanes[k + 1], (y + h, lanes)
+
+
 LISTED = hp.source(b"# Plan\n- [ ] A {issue: Issue-1, priority: [P0, P1], est: [2h, 3h], note: \"quoted, text\"}\n"
                    b"- [ ] B {issue: Issue-2, priority: P1, est: 4h}\n",
                    hp.node("A", issue="Issue-1", priority=["P0", "P1"], est=["2h", "3h"], note="quoted, text"),

@@ -1136,7 +1136,10 @@ requirements panel and no trace report.
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
   the leaf details pane, on a `Satisfies:` line. A circle in the row under a
   box stays below its chips: its radius stops at 100 hours' size (see
-  [Rolling wave](#rolling-wave)). A business requirement (the
+  [Rolling wave](#rolling-wave)). A lane whose last row carries chips is 12
+  units taller (the chip row and its gap), so the chips stay inside their
+  lane; the room is kept in both views, so in Rolling wave it shows as a gap
+  when the leaf is a circle. A business requirement (the
   installation's `br_namespace`) is a chip and a row only: its text is
   never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed

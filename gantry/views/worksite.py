@@ -883,12 +883,16 @@ def _network_svg(m):
     fboxes = [(lane_of[n], n, box) for n in sorted(nodes, key=lambda n: (es[n], row[n]))
               for box in leaves[n]["fboxes"]]
 
+    # The (lane, row) pairs that carry a chip row (#116): a lane's last such row gets its room.
+    chip_rows = {(lane_of[n], row[n]) for n in nodes if chip_ids.get(n)}
     lane_parts, lane_top, lane_used, y = [], {}, {}, TOP
     for li, lane in enumerate(m["lanes"]):
         label, label_h = _lane_label(lane, y, tiers_shown)
         used = max([row[n] + 1 for n in nodes if lane_of[n] == li], default=1)
         boxes = sum(b[0] == li for b in fboxes)
         content = used * ROWH - (ROWH - BH) if not boxes else used * ROWH + boxes * FROWH - (FROWH - FBH)
+        if not boxes and (li, used - 1) in chip_rows:
+            content += CHIP_DY + CHIP_H  # the last row's chips stay inside the lane
         h = max(PAD * 2 + content, label_h)
         alt = " alt" if li % 2 else ""
         lane_parts.append(f'<rect class="lane{alt}" x="0" y="{_n(y - 4)}" width="{W}" height="{_n(h + 4)}"/>')
