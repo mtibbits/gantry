@@ -425,12 +425,13 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # The subject set cannot quietly empty: the index links 4 pages and the
     # week view (#38) and the strategic page, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
-    # twice, #23), the worksite pages link their boxes on another site (#68),
+    # twice, #23) and, in its band, the milestone leaf and the week view (#24),
+    # the worksite pages link their boxes on another site (#68),
     # and the trace links across sites (#21): lighthouse its panel's quarry
     # leaf, quarry its lighthouse:FR-2 row.
     assert counts.pop("index.html") == 6
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 5
+    assert counts.pop("strategic.html") == 7
     assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
                       f"sites/{SMALL}.html": 1}
 
@@ -797,6 +798,70 @@ def test_strategic_render_failure_without_message(tmp_path, monkeypatch):
     monkeypatch.setattr(views.strategic, "render_strategic", broken)
     result, _, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError"
+
+
+# --- the band (#24) -----------------------------------------------------------------------
+
+
+def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
+    from gantry import binding, milestone, views
+
+    bindings = spy_on(monkeypatch, binding, "binding_from_plan")
+    statuses = spy_on(monkeypatch, milestone, "milestone_status")
+    renders = []
+    spy_on(monkeypatch, views.strategic, "render_strategic",
+           before=lambda *args, **kwargs: renders.append((args, kwargs)))
+    copy = plan_install(tmp_path, "binds_lanes")
+    built = build_all(load_config(copy / "gantry.toml"))
+    result, _, error = build.write_all(built)
+    assert error is None and result.strategic_error is None
+    ((plan,), _), = bindings
+    assert plan is built.plan is result.plan  # the build's own plan, never re-planned or read back
+    ((portfolio, entries, given), _), = statuses
+    # The result the pages were written from (write_all returns a later copy of it).
+    assert portfolio is result.portfolio and entries == result.portfolio_entries
+    assert given.summaries == result.summaries and given.plan is result.plan
+    ((_, model), kwargs), = renders
+    assert model.binding.pool == "agent lanes"
+    assert model.milestone.state == "not_configured"
+    assert kwargs == {"week_link": ("Week view", "week.html")}
+
+
+@pytest.mark.parametrize("base", ["demo", "binds_attention", "binds_lanes"])
+def test_every_full_build_writes_the_band(tmp_path, base):
+    # The production path attaches both answers on every full build (Imp B4): no default hides one.
+    from helpers_config import copy_samples
+
+    if base == "demo":
+        copy = copy_samples(tmp_path)
+        config = load_config(copy / "gantry.sample.toml")
+        result, _, error = build.write_all(build_all(config, samples=copy))
+    else:
+        copy = plan_install(tmp_path, base)
+        result, _, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None
+    page = (copy / "out" / "strategic.html").read_bytes()
+    assert page.count(b'data-figure="milestone"') == page.count(b'data-figure="binding"') == 1
+
+
+@pytest.mark.parametrize("module_name,name", [("binding", "binding_from_plan"), ("milestone", "milestone_status")])
+def test_band_fault_is_a_render_fault(tmp_path, monkeypatch, module_name, name):
+    # The band reads only what the build validated, in memory: a fault there is a code bug, and it
+    # fails the page loudly like any render fault rather than showing a plausible band (#24).
+    import importlib
+
+    from test_index_page import headline_and_links
+
+    def broken(*args, **kwargs):
+        raise ValueError("x")
+
+    copy = plan_install(tmp_path)
+    monkeypatch.setattr(importlib.import_module(f"gantry.{module_name}"), name, broken)
+    result, written, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
+    assert copy / "out" / "strategic.html" not in written and not (copy / "out" / "strategic.html").exists()
+    index = (copy / "out" / "index.html").read_bytes().decode("utf-8")
+    assert headline_and_links(index) == ("", [("Week view", "week.html")])
 
 
 def test_strategic_error_prints_between_plan_and_index(tmp_path):

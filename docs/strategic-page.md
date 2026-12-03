@@ -4,8 +4,10 @@ The **strategic page** asks whether the operator's attention is going to the
 sites their priorities say it should. It shows one panel per configured
 project, grouped under the business requirements each built site serves,
 and sets each site's open work and intended share against its backlog
-share. The index carries its answer without opening it: one headline, and
-each built site's backlog share on its line.
+share. Above the panels, a band shows whether the autonomy milestone is
+reached and which resource binds the planned week. The index carries its
+answer without opening it: one headline, the largest share gap and then the
+binding resource, and each built site's backlog share on its line.
 
 Every full `gantry build` writes it to `<output_dir>/strategic.html`, after
 the site pages and the week view and before the index ([worksite-page.md](worksite-page.md#every-site-and-the-index)).
@@ -13,13 +15,98 @@ A `--site` build does not. The page is titled `Strategic page`. A line at
 the top says `plans and estimates only`: every figure comes from the plans
 and their estimates, and actual effort joins later (#25).
 
-The page reads two things, both once per build: each site's open work, from
-the same totals its worksite page uses ([worksite-page.md](worksite-page.md)),
-and the portfolio file, from the build's one read of it
-([portfolio-file.md](portfolio-file.md)). With no `portfolio_file`
+The page reads three things, each once per build: each site's open work,
+from the same totals its worksite page uses
+([worksite-page.md](worksite-page.md)), the portfolio file, from the
+build's one read of it ([portfolio-file.md](portfolio-file.md)), and the
+week plan the same build made, in memory, never its file
+([week-plan.md](week-plan.md)). With no `portfolio_file`
 configured, the page renders with one note, `no portfolio file configured`,
 every panel shows `no intended share set`, and there are no requirement
 groups.
+
+## The band
+
+A band above the groups answers two questions before any panel: whether
+the autonomy milestone is reached, and which resource binds in the planned
+week. The page computes neither answer: the milestone is one leaf's state,
+and the binding resource is the week planner's
+([week-plan.md](week-plan.md#the-binding-pool)).
+
+### The autonomy milestone
+
+The first line reads `Autonomy milestone`, a colon, and the milestone's
+state. The milestone is the leaf the portfolio file's `[milestone]` table
+names by project and issue id
+([portfolio-file.md](portfolio-file.md#settings-keys)). Its state is the
+first of these that applies:
+
+1. `no portfolio file configured`: `portfolio_file` is not set.
+2. `milestone not known: the portfolio file's settings were not read`: the
+   file or its settings block could not be read, or the block's version is
+   not one Gantry knows.
+3. `no milestone configured`: the settings were read and hold no
+   `[milestone]` table. A misspelt table, such as `[milestones]`, reads the
+   same, and the portfolio report names its unknown key.
+4. `milestone not readable: see the portfolio report`: a `[milestone]` table
+   is there but cannot be used, for example a missing `project` or an
+   outline position for its `issue`; the report says why.
+5. `names a project not in this installation`: its project is not a site in
+   the devagent config.
+6. `site not built: {reason}`: its site has no page in this build, with the
+   reason the index gives.
+7. `names no leaf`: no leaf on its site has the issue id.
+8. `reached`: the leaf is done (`x`).
+9. `not reached: {state}`: the leaf is open, `{state}` being `pending`,
+   `in progress`, `stuck`, `blocked externally` or `parked`.
+10. `skipped`: the leaf is skipped (`-`).
+
+From the fifth state on, the state follows `{label} ({site} {issue})` and a
+colon: the milestone's label (`autonomy milestone` unless the table gives
+one), its project and its issue id. On `reached`, `not reached` and
+`skipped`, that part links the leaf on its site page
+(`sites/<name>.html#leaf-<key>`, [worksite-page.md](worksite-page.md)).
+When several leaves carry the issue id, the first in `WBS.md` order is
+used, as a foreign entry naming a duplicated issue is, and the line adds
+`; names {n} leaves; the first is shown`.
+
+The leaf's state is its `WBS.md` glyph as devagent's aggregator read it
+into the portfolio JSON (#12), the same read every page of the build uses;
+no history is read, so the line shows the current state only. The
+portfolio report's `milestone_no_leaf` check and this line take each built
+site's leaves from the same scan, so on a site built when both ran,
+`names no leaf` shows exactly when the report lists `milestone_no_leaf`. On
+a site that was not read or not rendered, the report lists
+`milestone_no_leaf` too (the site could not be read), and the line keeps
+the earlier state, `site not built`. A site whose page could not be written
+was still built when the report was made, so the report may list nothing
+or `no leaf on …` for it, while the line shows `site not built`.
+
+### The binding resource
+
+The second line names the pool that the week plan of the same build reports
+running out first in the planned week:
+`binding resource: {pool} (week plan basis)`. `{pool}` is the plan's own
+name for it, shown as text (`operator attention hours` or `agent lanes`
+today), so a pool the planner adds later needs no change here. The other
+forms:
+
+- `binding resource: none ran out in the planned week (week plan basis)`
+  when the plan says no pool ran out;
+- `binding resource: no data: {reason}` when the planner could not plan,
+  with its reason ([week-plan.md](week-plan.md#when-there-is-no-plan)), or
+  `binding resource: no data` when the plan gives none;
+- `binding resource: no data: {reason}` with the reason
+  `week plan version {version} not known` for a plan of a version this
+  Gantry does not know, of which nothing else is read;
+- `binding resource: no data: {reason}` with the reason
+  `this build made no week plan` when the build made none.
+
+The pool comes from the plan this build made, in memory: the line never
+reads `week-plan.json`, so a plan file an earlier build left in the output
+folder is never shown, and it never takes the pool from a schedule or from
+devagent directly. When the build wrote the week view, the line ends with a
+link to it, `Week view`.
 
 ## The groups
 
@@ -157,6 +244,13 @@ page is written from, made once per build:
   reads `no intended shares set`; when an allocation applies but no built
   site has both shares, it reads
   `Largest share gap: none, no built site has both a backlog share and a comparable intended share (backlog share, not effort)`.
+  After it, `; ` and the **binding clause**, the band's binding resource
+  in short: `binding: {pool} (week plan basis)`,
+  `binding: none ran out (week plan basis)`, or `binding: no data`. The
+  no-data reason is never on the index: the strategic page's band gives it.
+  The clause is a `binding` figure with the band's `data-source`, so the
+  index, the band and the week view's binding line name one pool from one
+  plan.
 - **Each built site's line** ends, after a ` · ` separator, with
   `backlog share {pct}`, then ` (includes M unestimated leaves)` when M is
   above 0, or `no open work` when no built site has open work. It is the
@@ -190,13 +284,17 @@ source follows each figure. The kinds:
 | `thief-priorities` | the row's conflicting priorities | `the panel's gap: backlog share against intended share, backlog basis` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
+| `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names no leaf` on; `the portfolio file` for the not known, not configured and not readable states and for `names a project not in this installation` and `site not built`, where no WBS.md was read; `no portfolio file configured` |
+| `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
 A figure element exists only where a value is shown, except that the
 headline, every index share and every group heading's `group-sum` are
 always figures, including `no intended shares set`, the no-gap headline,
-`no open work` and `nothing to sum`, and that every `thief-*` figure and
+`no open work` and `nothing to sum`, that every `thief-*` figure and
 `fires-no-site` is a figure whether its text is a value or its
-`no data: <reason>`.
+`no data: <reason>`, and that the band's `milestone` and `binding` figures
+and the index headline's binding clause are figures in every state,
+`no milestone configured` and `binding: no data` included.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
 share has an `intended` figure and no `gap`.
@@ -204,9 +302,9 @@ share has an `intended` figure and no `gap`.
 `data-unestimated` (`data-unestimated="N"`, N the unestimated leaves it includes) is
 on every `hours`, `backlog`, `total`, `headline`
 and `index-share` figure, including when N is 0, and on `group-sum` (the
-summed N of its built members); it is never on `intended` or `gap`. On the
-index, the headline and index shares carry `data-source` with no visible
-source. Later views use the same attributes for the figures they add.
+summed N of its built members); it is never on `intended`, `gap`,
+`milestone` or `binding`. On the index, the headline, its binding clause
+and the index shares carry `data-source` with no visible source. Later views use the same attributes for the figures they add.
 
 The page has no script. Its one `script` element is the embedded data
 block (`gantry-data`): the stamp, the as-of date, whether a portfolio file
@@ -220,7 +318,12 @@ and `counts` (WIP's `parked` and `started`, each None when not checked).
 Each panel's entry also has `uncommitted` (whether the site's working-tree
 `WBS.md` differs from its commit; None when not checked or not built). The
 top level has `fires_no_site` (`count`,
-None when not known, and `text`).
+None when not known, and `text`), and `band`: its `milestone` (`state`, one
+of the ten above by code, `text`, `source`, `label`, `site`, `issue`,
+`leaf_state`, `href`, `leaves` and `reason`) and its `binding` (`pool`,
+`none_ran_out`, `no_data`, `reason`, `as_of`, `text`, `source` and
+`week_link`, whether the line links the week view). Every full build sets
+it; it is None only on a page rendered without the band.
 A thief figure carries `data-source` and its visible source like every
 figure, its text being a value or its `no data: <reason>`.
 
@@ -427,6 +530,12 @@ exits 1
 `strategic.html` from an earlier run stays in the output folder, unlinked,
 with its old stamp, until the next build that writes the page replaces it.
 
+The band is part of that one step, on purpose: a fault while working out
+the milestone's state or the binding resource fails the page like any
+render fault. The band reads only what the build already read and checked,
+in memory, so such a fault is a bug in Gantry, and the page says so loudly
+rather than showing a band that only looks right.
+
 ## Checking placement on an installation
 
 From a checkout, after a build, this prints how many configured projects
@@ -453,6 +562,23 @@ flagged: ...; parked not counted: p; started with a pending glyph: s;
 parked/started no data: q; uncommitted WBS.md: u`. Every built site whose
 planning repository has `WBS.md` history reads in H; z counts those that
 read no data.
+
+The band has a line of its own, with the milestone's state as a fixed word
+and the binding pool's name, never the milestone's label, site or issue id,
+or the planner's reason:
+
+```
+python3 -c "import sys; sys.path.insert(0, 'tests'); from helpers_strategic import band_line; print(band_line(sys.argv[1]))" <output_dir>/strategic.html
+```
+
+It reads `milestone: <state>; binding: <pool>`, `<state>` being one of
+`no portfolio file configured`, `milestone not known`,
+`no milestone configured`, `milestone not readable`,
+`names a project not in this installation`, `site not built`,
+`names no leaf`, `reached`, `not reached` or `skipped`, and `<pool>` the
+pool's name, `none ran out` or `no data`. It first checks that the band's
+rendered figures show what the page's embedded data says, and fails if
+they differ.
 
 ## Serving
 

@@ -14,10 +14,11 @@ docs/strategic-page.md states the page.
 
 import datetime
 
-from gantry import render, thieves
+from gantry import binding, render, thieves
 from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
+from gantry.views import week
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
@@ -70,6 +71,41 @@ SOURCE_TOTAL = "each built site's WBS.md"
 SOURCE_HEADLINE = "computed from open work and the portfolio file, allocation from {date}"
 SOURCE_GROUP_NONE = "no intended or backlog share in this group"
 
+# The band (#24): the autonomy milestone's state and the binding resource.
+MILESTONE_TITLE = "Autonomy milestone"
+MILESTONE_NOT_KNOWN = "milestone not known: the portfolio file's settings were not read"
+MILESTONE_NOT_CONFIGURED = "no milestone configured"
+MILESTONE_NOT_READABLE = "milestone not readable: see the portfolio report"
+MILESTONE_NAMED = "{label} ({site} {issue})"  # the prefix of every state from unknown_project on
+MILESTONE_STATE = "{named}: {state}"
+MILESTONE_UNKNOWN_PROJECT = "names a project not in this installation"
+MILESTONE_NOT_BUILT = "site " + NOT_BUILT
+MILESTONE_NO_LEAF = "names no leaf"
+MILESTONE_REACHED = "reached"
+MILESTONE_SKIPPED = "skipped"
+MILESTONE_NOT_REACHED = "not reached: {state}"
+MILESTONE_DUPLICATES = "; names {n} leaves; the first is shown"
+BINDING_POOL = "binding resource: {pool} (week plan basis)"
+BINDING_NONE = "binding resource: none ran out in the planned week (week plan basis)"
+BINDING_NO_DATA = "binding resource: no data"
+BINDING_NO_DATA_REASON = "binding resource: no data: {reason}"
+INDEX_BINDING_POOL = "binding: {pool} (week plan basis)"
+INDEX_BINDING_NONE = "binding: none ran out (week plan basis)"
+INDEX_BINDING_NO_DATA = "binding: no data"  # never with the reason: the strategic page gives it
+INDEX_CLAUSE = "; "  # between the share-gap headline and the binding clause
+SOURCE_MILESTONE_LEAF = "WBS.md of {site} and the portfolio file"
+SOURCE_BINDING = week.SOURCE  # one constant: the week view's binding line and the band name one source
+SOURCE_BINDING_UNDATED = "the week plan of this build"
+# An open leaf's state in the issue's words, the band's own (the site page says "blocked");
+# a state not here shows as its own text.
+LEAF_STATE_WORDS = {"pending": "pending", "in_progress": "in progress", "stuck": "stuck",
+                    "blocked_external": "blocked externally", "parked": "parked"}
+# The milestone states that read no Milestone, with their text and source.
+MILESTONE_BARE = {"no_portfolio_file": (NO_PORTFOLIO, NO_PORTFOLIO),
+                  "not_known": (MILESTONE_NOT_KNOWN, PORTFOLIO_LABEL),
+                  "not_configured": (MILESTONE_NOT_CONFIGURED, PORTFOLIO_LABEL),
+                  "not_readable": (MILESTONE_NOT_READABLE, PORTFOLIO_LABEL)}
+
 # Every text the page or the index can show; docs/strategic-page.md states each one.
 STRATEGIC_TEXTS = (
     TITLE, PLANS_ONLY, NO_PORTFOLIO, TOTAL, SITE_ONLY_NOTE, OFF_PAGE, OFF_NOT_BUILT, OFF_NOT_IN_CONFIG, GAPS_NOTE,
@@ -78,10 +114,16 @@ STRATEGIC_TEXTS = (
     INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, INDEX_SHARE, SOURCE_HOURS,
     SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
+    MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
+    MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
+    MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
+    BINDING_NO_DATA_REASON, SOURCE_MILESTONE_LEAF, SOURCE_BINDING, SOURCE_BINDING_UNDATED,
+    binding.UNKNOWN_VERSION, binding.NO_PLAN_IN_BUILD, INDEX_BINDING_POOL, INDEX_BINDING_NONE,
+    INDEX_BINDING_NO_DATA,
 )
 
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
-                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE)
+                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, "milestone", "binding")
 GROUP_CLASSES = {"br": "g-br", "no_requirement": "g-no-requirement", "no_share": "g-no-share",
                  "not_built": "g-not-built"}
 GROUP_TITLES = {"no_requirement": GROUP_NO_REQUIREMENT, "no_share": GROUP_NO_SHARE, "not_built": GROUP_NOT_BUILT}
@@ -97,10 +139,12 @@ def _inc(n) -> str:
 
 
 def figure(kind, text, source, unestimated=None, *, visible_source=True) -> Markup:
-    """A figure's span, then (on this page) its visible source."""
+    """A figure's span, then (on this page) its visible source. A Markup text,
+    made from escaped parts, goes in as is; any other text is escaped."""
     assert kind in FIGURE_KINDS, kind
     count = "" if unestimated is None else f' data-unestimated="{int(unestimated)}"'
-    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{esc(text)}</span>'
+    body = text if isinstance(text, Markup) else esc(text)
+    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{body}</span>'
     if visible_source:
         out += f'<span class="source">{esc(source)}</span>'
     return Markup(out)
@@ -254,6 +298,99 @@ def _group(model, group) -> str:
     return f'<section class="group {GROUP_CLASSES[group.kind]}">{head}{body}</section>'
 
 
+# --- the band (#24) --------------------------------------------------------------------
+
+
+def _named(m) -> str:
+    return MILESTONE_NAMED.format(label=m.label, site=shown(m.site), issue=m.issue)
+
+
+def _milestone_state_text(m) -> str:
+    """The state part of a milestone that names its label, site and issue."""
+    if m.state == "unknown_project":
+        return MILESTONE_UNKNOWN_PROJECT
+    if m.state == "site_not_built":
+        return MILESTONE_NOT_BUILT.format(reason=m.reason)
+    if m.state == "no_leaf":
+        return MILESTONE_NO_LEAF
+    if m.state == "reached":
+        text = MILESTONE_REACHED
+    elif m.state == "skipped":
+        text = MILESTONE_SKIPPED
+    else:
+        text = MILESTONE_NOT_REACHED.format(state=LEAF_STATE_WORDS.get(m.leaf_state, m.leaf_state))
+    if m.leaves >= 2:
+        text += MILESTONE_DUPLICATES.format(n=m.leaves)
+    return text
+
+
+def milestone_text(m) -> str:
+    """The milestone figure's whole text."""
+    if m.state in MILESTONE_BARE:
+        return MILESTONE_BARE[m.state][0]
+    return MILESTONE_STATE.format(named=_named(m), state=_milestone_state_text(m))
+
+
+def milestone_source(m) -> str:
+    """The site's WBS.md is named only when its leaves were looked up."""
+    if m.state in MILESTONE_BARE:
+        return MILESTONE_BARE[m.state][1]
+    if m.state in ("unknown_project", "site_not_built"):
+        return PORTFOLIO_LABEL
+    return SOURCE_MILESTONE_LEAF.format(site=shown(m.site))
+
+
+def _milestone_body(m) -> Markup | str:
+    """The figure's content: on a found leaf, the named part links the leaf on its site page."""
+    if m.href is None:
+        return milestone_text(m)
+    named = f'<a href="{esc(m.href)}">{esc(_named(m))}</a>'
+    return Markup(MILESTONE_STATE.format(named=named, state=esc(_milestone_state_text(m))))
+
+
+def binding_text(b) -> str:
+    if b.no_data:
+        return BINDING_NO_DATA_REASON.format(reason=b.reason) if b.reason else BINDING_NO_DATA
+    if b.none_ran_out:
+        return BINDING_NONE
+    return BINDING_POOL.format(pool=b.pool)
+
+
+def binding_source(b) -> str:
+    return SOURCE_BINDING.format(as_of=b.as_of) if b.as_of is not None else SOURCE_BINDING_UNDATED
+
+
+def _band(model, week_link) -> Markup:
+    """The band's two lines; nothing when the model carries neither (a direct test constructor)."""
+    lines = []
+    if model.milestone is not None:
+        fig = figure("milestone", _milestone_body(model.milestone), milestone_source(model.milestone))
+        lines.append(f'<p id="band-milestone">{esc(MILESTONE_TITLE)}: {fig}</p>')
+    if model.binding is not None:
+        line = figure("binding", binding_text(model.binding), binding_source(model.binding))
+        if week_link is not None:
+            label, href = week_link
+            line += f'{esc(DOT)}<a href="{esc(href)}">{esc(label)}</a>'
+        lines.append(f'<p id="band-binding">{line}</p>')
+    return Markup("".join(lines))
+
+
+def _band_data(model, week_link) -> dict | None:
+    m, b = model.milestone, model.binding
+    if m is None and b is None:
+        return None
+    return {
+        "milestone": None if m is None else {
+            "state": m.state, "text": milestone_text(m), "source": milestone_source(m), "label": m.label,
+            "site": m.site, "issue": m.issue, "leaf_state": m.leaf_state, "href": m.href, "leaves": m.leaves,
+            "reason": m.reason},
+        "binding": None if b is None else {
+            "pool": b.pool, "none_ran_out": b.none_ran_out, "no_data": b.no_data, "reason": b.reason,
+            "as_of": b.as_of, "text": binding_text(b), "source": binding_source(b),
+            "week_link": week_link is not None},
+    }
+
+
 # --- the page's lines ------------------------------------------------------------------
 
 
@@ -302,7 +439,7 @@ def _report(model) -> str:
     return "".join(f"<li>{esc(report_line(e))}</li>" for e in model.report)
 
 
-def _data(result, model) -> dict:
+def _data(result, model, week_link) -> dict:
     def panel(p):
         b = p.backlog
         return {"site": p.site, "status": "built" if p.built else "not_built", "reason": p.reason,
@@ -329,16 +466,20 @@ def _data(result, model) -> dict:
                     "message": e.message} for e in model.report],
         "fires_no_site": None if model.fires_no_site is None else {"count": model.fires_no_site.count,
                                                                    "text": model.fires_no_site.text},
+        "band": _band_data(model, week_link),
     }
 
 
-def render_strategic(result, model) -> str:
-    """The strategic page for a BuildResult and its StrategicModel, as one HTML text."""
+def render_strategic(result, model, *, week_link) -> str:
+    """The strategic page for a BuildResult and its StrategicModel, as one HTML text.
+
+    `week_link` is the week view's (label, href) when this build wrote it, else None."""
     return fill(
         render.asset("templates/strategic.html"),
         TITLE=TITLE,
         STAMP=render.stamp_html(result.stamp),
         PLANS_ONLY=PLANS_ONLY,
+        BAND=_band(model, week_link),
         NOTES=Markup(_notes(model)),
         TOTALS=Markup(_totals(model)),
         OFF_PAGE=Markup(_off_page(model)),
@@ -346,14 +487,32 @@ def render_strategic(result, model) -> str:
         GROUPS=Markup("".join(_group(model, g) for g in model.groups)),
         REPORT_HEADING=REPORT_HEADING,
         REPORT=Markup(_report(model)),
-        DATA=embed_json(_data(result, model)),
+        DATA=embed_json(_data(result, model, week_link)),
     )
 
 
 # --- the index's slots ---------------------------------------------------------------
 
 
+def index_binding_text(b) -> str:
+    if b.no_data:
+        return INDEX_BINDING_NO_DATA
+    if b.none_ran_out:
+        return INDEX_BINDING_NONE
+    return INDEX_BINDING_POOL.format(pool=b.pool)
+
+
 def _headline(model) -> Markup:
+    """The share-gap headline (#23), then the binding clause (#24) when the model carries the binding."""
+    head = _share_gap(model)
+    if model.binding is None:
+        return head
+    clause = figure("binding", index_binding_text(model.binding), binding_source(model.binding),
+                    visible_source=False)
+    return Markup(f"{head}{esc(INDEX_CLAUSE)}{clause}")
+
+
+def _share_gap(model) -> Markup:
     h = model.headline
     if h is not None:
         b = h.backlog

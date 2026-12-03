@@ -38,8 +38,8 @@ error (exit 2) naming the flag.
 ## Keys
 
 <!-- Editor note: tests/test_portfolio_file.py reads the portfolio_file row
-below; the issues that read the rest of the settings (the milestone and the
-binding resource, #24) reword it and that test together.
+below; an issue that reads more of the settings rewords it and that test
+together.
 tests/test_config.py::test_config_doc_fires_rows reads the fires_list and
 fires_check_days rows; reword them and that test together. -->
 
@@ -51,7 +51,7 @@ fires_check_days rows; reword them and that test together. -->
 | `output_dir` | path | yes | none | the folder the build writes pages and the plan file (`week-plan.json`) into | #9 |
 | `as_of` | TOML date (a string is refused) | no | the build machine's local date when the run starts | the date a build treats as today | every dated view |
 | `default_unit_hours` | positive number, integer or float (0, a negative, infinity, an integer too large to convert to a float, or a boolean is refused) | no | `6` | the agent-hours given to a leaf with no estimate | #9 |
-| `portfolio_file` | path | no | none | the installation's portfolio file ([format](portfolio-file.md)); `gantry portfolio` checks it; the build reads its business requirements, for the trace (#20), its capacity settings and allocations, for the week plan (#61, #37), where a capacity declaration in devagent's config, when the plan uses it, resizes the file's attention hours, or supplies them, and replaces its agent lanes (#39), and its allocations, `serves` lists and checks, for the strategic page (#23), and its `[thresholds]`, for the strategic page's time thieves (#29) | #22 |
+| `portfolio_file` | path | no | none | the installation's portfolio file ([format](portfolio-file.md)); `gantry portfolio` checks it; the build reads its business requirements, for the trace (#20), its capacity settings and allocations, for the week plan (#61, #37), where a capacity declaration in devagent's config, when the plan uses it, resizes the file's attention hours, or supplies them, and replaces its agent lanes (#39), and its allocations, `serves` lists and checks, for the strategic page (#23), its `[thresholds]`, for the strategic page's time thieves (#29), and its `[milestone]`, for the strategic page's band (#24) | #22 |
 | `fires_list` | path | no | none | the installation's fires list, its things that need the operator now ([format](fires-list.md)); `gantry fires` checks it; the full build reads it for its fires ([fires](daily-screen.md#fires)); the strategic page counts them per site and those that name no site ([time thieves](strategic-page.md#time-thieves), #29), and the daily screen (#34) will list them | #30 |
 | `fires_check_days` | integer, 1 or more (a float or a boolean is refused) | no | `3` | an open fire this many whole days old is flagged "still a fire?"; it is here and not in the portfolio file's `[thresholds]` because the fires list is a fail-closed source, whose flag must not depend on a portfolio file being configured or readable | #30 |
 | `[requirements]` | table | no | none | settings for requirements files | #15 |

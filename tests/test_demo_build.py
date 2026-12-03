@@ -475,6 +475,8 @@ def test_two_days_byte_identical(two_days):
     # serving two requirements is rendered twice); each built panel opens with its linked name.
     strategic_page = first["strategic.html"]
     assert strategic_page.count(b'data-figure="thief-neglect"') == strategic_page.count(b'<a class="name"') >= 4
+    # And the band (#24): one milestone figure and one binding figure.
+    assert strategic_page.count(b'data-figure="milestone"') == strategic_page.count(b'data-figure="binding"') == 1
     assert first and first == second
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT

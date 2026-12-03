@@ -87,6 +87,9 @@ class StrategicModel:
     headline: Panel | None  # the built site with the largest gap; the first in config order on a tie
     report: tuple[PortfolioEntry, ...]  # the build's portfolio entries, in report order
     fires_no_site: object = None  # a thieves.NoSiteFires, attached by the build (#29)
+    # The band (#24), attached by every full build; the None defaults are for direct test constructors only.
+    milestone: object = None  # a milestone.MilestoneStatus
+    binding: object = None  # a binding.BindingStatus
 
     @property
     def projects(self) -> tuple[str, ...]:

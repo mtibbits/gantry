@@ -417,6 +417,12 @@ lane, is held to 24 hours too, and a declared total too small to give any
 weekday a minute gives no plan
 ([When there is no plan](#when-there-is-no-plan)).
 
+The portfolio file's check keeps blocks from shrinking to minutes: it holds
+`block_min_hours`, and so `block_default_hours`, to at least a quarter hour,
+and the start cost below the `block_default_hours` in use. A value that
+breaks either rule is reported and its default used
+([portfolio-file.md](portfolio-file.md#settings-keys)).
+
 ### Blocks
 
 Leaves with a rate above 0 run inside a **block** on their own site: a span
@@ -757,7 +763,9 @@ pool, read the planned week only. The **binding pool** is the
 one that ran out on the earliest day; on the same day, the one that ran out
 on more days of the planned week; still tied, operator attention hours.
 When neither ran out, the binding pool is null and the plan says
-"no pool ran out".
+"no pool ran out". The strategic page's band and the index headline show
+this pool from the same build's plan, in memory
+([strategic-page.md](strategic-page.md#the-band)).
 
 ### When there is no plan
 
