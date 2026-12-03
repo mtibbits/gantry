@@ -157,6 +157,12 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .dot-none { stroke: var(--muted); stroke-width: 1.25; stroke-linecap: round; }
 /* A circle over DOT_MAX_HOURS, drawn at that size (#116): its own element, so no .dot overlay restyles it. */
 .dot-cap { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+/* On a tier fill the ring takes that tier's ink, as the band text does: fable's fill is near the ink. */
+.dot.m-haiku + .dot-cap { stroke: var(--m-haiku-ink); }
+.dot.m-sonnet + .dot-cap { stroke: var(--m-sonnet-ink); }
+.dot.m-opus + .dot-cap { stroke: var(--m-opus-ink); }
+.dot.m-fable + .dot-cap { stroke: var(--m-fable-ink); }
+.dot.m-other + .dot-cap { stroke: var(--m-other-ink); }
 /* The size key and the legend's flagged circle: size or mark only, no tier. */
 .sz .dot, .sz-cap .dot { fill: var(--sheet); stroke: var(--ink); }
 .node .dot-l { font-family: var(--f-mono); font-size: 10px; fill: var(--muted); }

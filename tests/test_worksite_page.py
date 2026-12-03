@@ -2415,6 +2415,43 @@ def test_legend_capped_circle_entry():
     assert "circles whose area is their hours, up to 100 h" in visible_text(page)
 
 
+def scheme_tokens():
+    """{scheme: {token: #hex}} of the worksite page's colour tokens: worksite.html's and
+    leaf_colours.css's first :root block (light) and second (the dark scheme's)."""
+    out = {"light": {}, "dark": {}}
+    for rel in ("gantry/templates/worksite.html", "gantry/templates/leaf_colours.css"):
+        light, dark = re.findall(r":root \{([^}]*)\}", (ROOT / rel).read_bytes().decode("utf-8"))[:2]
+        for scheme, body in (("light", light), ("dark", dark)):
+            out[scheme].update(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", body))
+    return out
+
+
+def contrast(a, b):
+    """The WCAG contrast ratio of two #rrggbb colours."""
+    def lum(c):
+        ch = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in ch)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_capped_ring_contrasts_every_fill():
+    # The ring (#116) reads on every tier fill in both schemes: fable's fill is near the ink.
+    def prop(member, name):
+        found = [p[name] for members, p in worksite_rules() if member in members and name in p]
+        return found[-1] if found else None
+
+    for scheme, tok in scheme_tokens().items():
+        def colour(value):
+            return tok[re.fullmatch(r"var\(--([\w-]+)\)", value).group(1)]
+        for tier in ("m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none"):
+            fill = prop(f".dot.{tier}", "fill") or prop(".dot", "fill")
+            stroke = prop(f".dot.{tier} + .dot-cap", "stroke") or prop(".dot-cap", "stroke")
+            ratio = contrast(colour(stroke), colour(fill))
+            assert ratio >= 3, (scheme, tier, stroke, fill, round(ratio, 2))
+
+
 def test_legend_state_swatches_drawn_by_outline_rules():
     t = tree(page_for())
     (row,) = [i for i in find(t, "div", ["legend"]) if "in progress" in text_of(t, i) and "parked" in text_of(t, i)]
