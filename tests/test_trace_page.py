@@ -965,6 +965,47 @@ def test_collapsed_lane_shows_lit_count(node, sample_page):
         assert lit_counts(page) == {1: "5 lit"}
 
 
+HARBOUR = "Rebuild the north harbour wall and quays"
+
+
+def test_lit_count_has_its_own_line(node, tmp_path):
+    # A collapsed epic whose name is 40 characters and whose subtitle carries the unestimated note.
+    assert len(HARBOUR) == 40
+    wbs = {"alpha": hp.source((f"# A\n\n- [ ] {HARBOUR}\n"
+                               "  - [ ] One {issue: Issue-1, est: 2d, satisfies: alpha:FR-1}\n"
+                               "  - [ ] Two {issue: Issue-2, depends_on: [Issue-1]}\n"
+                               "  - [ ] Three {issue: Issue-3}\n").encode(),
+                              hp.node(HARBOUR, hp.node("One", issue="Issue-1", est="2d", satisfies="alpha:FR-1"),
+                                      hp.node("Two", issue="Issue-2", depends_on=["Issue-1"]),
+                                      hp.node("Three", issue="Issue-3")),
+                              start=3)}
+    path = tmp_path / "alpha.html"
+    path.write_bytes(page_of(installation(tmp_path / "tree", wbs, {"alpha": FOUR_REQS}), "alpha").encode("utf-8"))
+    with open_page(path) as page:
+        page.drive("group", "epic")
+        page.drive("requirement", "alpha:FR-1")
+        (lane,) = lit_counts(page)
+        g = f'.g-toggle[data-lane="{lane}"]'
+        (name,) = page.query(g + " .g-name")
+        (sub,) = page.query(g + " .g-sub")
+        (lit,) = page.query(g + " .g-lit")
+        (rect,) = page.query(g + " > rect")
+        assert name.text == "\u25b8 " + HARBOUR
+        assert sub.text.endswith("includes 2 unestimated leaves"), sub.text
+        ly = float(lit.attrs["y"])
+        for other in page.query(g + " text:not(.g-lit)"):
+            assert ly - float(other.attrs["y"]) >= 11, (other.classes, other.attrs["y"], ly)
+        assert ly <= float(rect.attrs["y"]) + float(rect.attrs["height"])
+
+
+def test_lit_line_pair():
+    js = (ROOT / "gantry" / "static" / "worksite.js").read_bytes().decode("utf-8")
+    (dy,) = re.findall(r"const LIT_DY = (\d+);", js)
+    css = (ROOT / "gantry" / "templates" / "worksite.html").read_bytes().decode("utf-8")
+    (rule,) = re.findall(r"\.g-lit \{[^}]*\}", css)
+    assert re.search(r"font-size: (\d+)px", rule).group(1) == dy
+
+
 def test_marks_survive_schedule_redraw(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:

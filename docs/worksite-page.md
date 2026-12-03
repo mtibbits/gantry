@@ -1202,7 +1202,11 @@ requirements panel and no trace report.
   a dimmed leaf (`req-objective`, opacity alone, so it keeps its outline).
   A collapsed epic row in the schedule
   shows `{n} lit` for its marked leaves, served and upstream together, one
-  form for every count. Selecting the same requirement again, or Escape,
+  form for every count. It takes the line under the lane's subtitle,
+  right-aligned at the label column's edge, so it overprints neither the
+  lane name nor a long subtitle. Its width is taken as 0.6 em a character
+  (6.6 px at its 11 px), as the chips' is: alone on its line it fits up to
+  43 characters. Selecting the same requirement again, or Escape,
   clears the selection; selecting another replaces it. A requirement with
   no drawn serving leaf and no upstream leaf marks its row and chips and
   dims nothing; one whose serving leaves are all held out but wait on
