@@ -503,9 +503,11 @@ def test_sample_report_panel(tmp_path):
         'Issue-4 · Render <b>this</b> & "that" as text', "Issue-5 · Repaint the keeper's door",
         "Issue-9 · Train the relief keeper"])
     for name in ("unreadable", "malformed", "duplicate", "misplaced", "cycle", "undefined_foreign"):
-        assert items[worksite.TRACE_LABELS[name]] == (f"{worksite.TRACE_LABELS[name]}: 0", [])
+        # An empty category reads `<label>: none` (#116).
+        assert items[worksite.TRACE_LABELS[name]] == (f"{worksite.TRACE_LABELS[name]}:", [])
         (li,) = [i for i in find(t, "li", ["trace-cat"]) if text_of(t, i).startswith(worksite.TRACE_LABELS[name] + ":")]
-        assert text_of(t, li) == f"{worksite.TRACE_LABELS[name]}: 0 none"
+        assert text_of(t, li) == f"{worksite.TRACE_LABELS[name]}: none"
+    assert ": 0 none" not in visible_text(page)
     for ident in ("gantt", "panel", "detail"):
         by_id(t, ident)
     assert find(t, "svg", ["net"]) and find(t, "ul", ["finished"])
@@ -1133,7 +1135,7 @@ def test_requirements_panel_states_the_marks(tmp_path):
 
 TRACE_TEXTS = [getattr(worksite, name) for name in (
     "CHIP_MORE", "REQUIREMENTS_HEADING", "SELECT_NOTE", "ROW_DETAIL", "ROW_HELD", "ROW_FINISHED", "TRACE_HEADING",
-    "UNSERVED_SCOPE_OTHER", "TRACE_COUNT", "TRACE_NONE", "ENTRY_LINE", "ENTRY_WHOLE", "SATISFIES", "LIT",
+    "UNSERVED_SCOPE_OTHER", "TRACE_COUNT", "TRACE_NONE", "TRACE_EMPTY", "ENTRY_LINE", "ENTRY_WHOLE", "SATISFIES", "LIT",
     "NO_ISSUE_ID", "XSITE_HEADING", "UNSERVED_NOT_COUNTED")] + list(worksite.LAYER_HEADINGS.values()) + list(
     worksite.TRACE_LABELS.values()) + list(worksite.UNSERVED_SCOPES.values()) + [
     COUNT_OPEN, COUNT_HELD, COUNT_FINISHED, REQUIREMENTS_LABEL]

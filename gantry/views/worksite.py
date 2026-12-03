@@ -131,6 +131,7 @@ UNSERVED_SCOPE_OTHER = "scope: {scope}"  # a scope this Gantry does not know
 UNSERVED_NOT_COUNTED = "not counted: {sites}"  # a full build's sites not read (#21)
 TRACE_COUNT = "{label}: {n}"
 TRACE_NONE = "none"
+TRACE_EMPTY = "{label}:"  # an empty category's head, before TRACE_NONE (#116)
 ENTRY_LINE, ENTRY_WHOLE = "{source} line {line}: {message}", "{source}: {message}"
 # The docked leaf details pane (#80): its name, its resting line, and the
 # pin line, button and status texts the page script writes.
@@ -1250,7 +1251,8 @@ def _trace_panel(trace):
     cats = []
     for name, items in trace["report"]:
         label = unserved_label(trace["scope"], trace.get("not_read")) if name == "unserved" else TRACE_LABELS[name]
-        head = f'<span class="k">{esc(TRACE_COUNT.format(label=label, n=len(items)))}</span>'
+        count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
+        head = f'<span class="k">{esc(count)}</span>'
         body = ("<ul>" + "".join(f"<li>{_trace_item(name, item)}</li>" for item in items) + "</ul>"
                 if items else f" {esc(TRACE_NONE)}")
         cats.append(f'<li class="trace-cat">{head}{body}</li>')

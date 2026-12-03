@@ -1228,7 +1228,8 @@ requirements panel and no trace report.
   any site whose report has an item, in the trace or not; a site in the
   trace with nothing to report has no `trace` element, though the build
   still prints its line. One line per category, `{label}: {n}`, then its
-  items, or `none`: `Unreadable files`, `Malformed entries`,
+  items (an empty category reads `{label}:` then `none`, as in
+  `Refinement cycles: none`): `Unreadable files`, `Malformed entries`,
   `Duplicate IDs`, `Misplaced requirements`, `Refinement cycles` and
   `Undefined IDs`, each item `{source} line {line}: {message}`, or
   `{source}: {message}` for a whole file; then, for a site in the trace
