@@ -541,7 +541,7 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
     sites with a page in this build, which links may target (#21). Records
     are arrays, never objects keyed by a record value. Rows: the site's own
     requirements when it is in the trace, then each other ID a leaf names that
-    a leaf serves (#116): a skipped leaf serves nothing. docs/worksite-page.md
+    one of its leaves serves (#116): a skipped leaf serves nothing. docs/worksite-page.md
     states it."""
     site, reqs = trace.site, catalog.requirements
     lit = {}  # str(ReqId) -> [[foreign index, how], ...]: an index, never a key, so keys of two sites never meet

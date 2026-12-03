@@ -1932,11 +1932,12 @@ def cap_page(tmp_path, h):
 
 def test_circle_clears_chip_row_above(tmp_path):
     for h in (300, 1000, 100):
-        _, _, (cx, cy, r), boxes = cap_page(tmp_path, h)
+        t, form, (cx, cy, r), boxes = cap_page(tmp_path, h)
         for bx, bw, by, bh in boxes:
             assert by + bh <= cy - r, (h, by + bh, cy - r)  # the chip row ends above the circle's top
             assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)  # and above a req-chain stroke's outer half
         assert r <= 3 * math.sqrt(h) + 0.05, (h, r)  # a circle never grows
+        assert len(find(t, "circle", ["dot-cap"], within=form)) == (1 if h > 100 else 0), h  # a capped circle is ringed
 
 
 def test_capped_circle_carries_ring(tmp_path):
@@ -1952,7 +1953,8 @@ def test_capped_circle_carries_ring(tmp_path):
 
 
 def test_cap_texts_name_the_cap():
-    assert str(worksite.DOT_MAX_HOURS) in worksite.DOT_CAP_LEGEND
+    cap = worksite.DOT_MAX_HOURS
+    assert worksite.DOT_CAP_LEGEND == f"over {cap} h, drawn at {cap} h"
 
 
 def test_last_row_chips_stay_in_lane(tmp_path):
