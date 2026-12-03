@@ -798,7 +798,10 @@ A leaf keeps its full box when it is
 priority as written is P0 or P1 (not its effective priority), it is in
 progress (`~`), or the schedule starts it within 10 working days
 (60 agent-hours at 6 a day) at the default 4 lanes. Every other leaf is a
-circle whose area is its hours. "Every leaf as a box" shows them all as
+circle whose area is its hours, up to 100 h; a larger leaf's circle is drawn
+at 100 hours' size with an inner ring (legend `over 100 h, drawn at 100 h`),
+so it stays below the chip row of a box in the row above, a selection's heavy
+outline included. "Every leaf as a box" shows them all as
 boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
 circle with no thinking tier is empty and slashed (legend `no thinking tier
 recorded`), and a circle for a leaf that waits on another site carries the
@@ -1131,7 +1134,9 @@ requirements panel and no trace report.
   10 or more characters is cut plainly, and two namespaces that share a
   prefix can read alike. The full ID is always in the chip's tooltip, and the row stays inside the box's width: what does
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
-  the leaf details pane, on a `Satisfies:` line. A business requirement (the
+  the leaf details pane, on a `Satisfies:` line. A circle in the row under a
+  box stays below its chips: its radius stops at 100 hours' size (see
+  [Rolling wave](#rolling-wave)). A business requirement (the
   installation's `br_namespace`) is a chip and a row only: its text is
   never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed

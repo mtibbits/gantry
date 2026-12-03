@@ -744,6 +744,13 @@ CHIP_FONT = 8
 CHIP_CHAR_W = 0.6 * CHIP_FONT
 CHIP_CHARS = 12  # a label's budget; the full ID is the chip's title
 CHIP_PAD, CHIP_GAP, CHIP_H, CHIP_DY = 3, 3, 10, 2
+# A circle's area is its hours up to DOT_MAX_HOURS (#116); a larger leaf is drawn at that
+# size and ringed. 3 * sqrt(100) + 4 (the req-chain stroke's outer half) = 34 <=
+# (ROWH + BH / 2 - 6) - (BH + CHIP_DY + CHIP_H) = 35, so a circle, selected or not,
+# stays below the chip row of the box above it.
+DOT_MAX_HOURS = 100
+DOT_CAP_INSET = 4  # the ring's radius below the circle's
+DOT_CAP_LEGEND = "over 100 h, drawn at 100 h"
 UNSAFE_SCRIPT_RE = re.compile(r"</script|<!--", re.IGNORECASE)
 
 
@@ -893,7 +900,7 @@ def _network_svg(m):
 
     pos = {n: (GUT + es[n] * COLW + (COLW - BW) / 2, lane_top[lane_of[n]] + PAD + row[n] * ROWH) for n in nodes}
     compact = {n for n in nodes if not leaves[n]["wave_full"]}
-    radius = {n: 3.0 * math.sqrt(leaves[n]["hours"]) for n in nodes}
+    radius = {n: 3.0 * math.sqrt(min(leaves[n]["hours"], DOT_MAX_HOURS)) for n in nodes}
 
     def centre(n):
         x, yy = pos[n]
@@ -974,6 +981,8 @@ def _network_svg(m):
             r = radius[n]
             tier = mc[0] if mc else render.MODEL_NONE
             form = [f'<g class="dot-form"><circle class="dot {tier}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>']
+            if leaf["hours"] > DOT_MAX_HOURS:
+                form.append(f'<circle class="dot-cap" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r - DOT_CAP_INSET)}"/>')
             if tier == render.MODEL_NONE:
                 k = NO_TIER_SLASH * r
                 form.append(f'<line class="dot-none" x1="{_n(cx - k)}" y1="{_n(cy - k)}" x2="{_n(cx + k)}" y2="{_n(cy + k)}"/>')
@@ -1310,6 +1319,8 @@ def render_model(m, *, stamp="") -> str:
         SHEET_CLASS="sheet" if status else "sheet docked",
         PANE="" if status else _pane(),
         HORIZON=HORIZON_DAYS,
+        DOT_MAX=DOT_MAX_HOURS,
+        DOT_CAP_LEGEND=DOT_CAP_LEGEND,
         LANES=LANES_DEFAULT,
         NO_TIERS=_note(m["notes"]["no_tiers"]),
         SVG=_network_svg(m),

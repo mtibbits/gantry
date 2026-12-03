@@ -32,7 +32,7 @@ from sample_roles import BUSY, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
 from test_cli import run_module
 from test_samples import GANTRY_SAMPLE, ROOT
-from test_worksite_page import STRUCTURAL, find, text_of, tree, visible_text
+from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, text_of, tree, visible_text
 
 # One in-trace site whose FR-1 is served only by Issue-1, held out by its
 # cycle with Issue-2.
@@ -391,7 +391,6 @@ def test_trace_line_bytes(tmp_path):
 
 GOLDEN = ROOT / "tests" / "fixtures" / "trace_page" / "untraced_main.txt"
 MAIN_RE = re.compile(r"<main\b.*?</main>", re.S)
-FOUR_REQS = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-2: Two.\n- FR-3: Three.\n- FR-4: Four.\n"
 
 
 def node_of(t, key):
@@ -596,22 +595,6 @@ def test_unserved_labels():
     assert worksite.UNSERVED_NOT_COUNTED == "not counted: {sites}"
 
 
-def chip_boxes(t, node):
-    """[(x, width, y, height)] of each chip box under a node, and each chip-more text's x."""
-    boxes = []
-    for i in find(t, "rect", ["chip-box"], within=node):
-        a = t.elements[i]["attrs"]
-        boxes.append((float(a["x"]), float(a["width"]), float(a["y"]), float(a["height"])))
-    more = [float(t.elements[i]["attrs"]["x"]) for i in find(t, "text", ["chip-more"], within=node)]
-    return boxes, more
-
-
-def box_of(t, node):
-    (i,) = find(t, "rect", ["box"], within=node)
-    a = t.elements[i]["attrs"]
-    return float(a["x"]), float(a["y"])
-
-
 LONG = ("namespace-aaaaa", "namespace-bbbbb", "namespace-ccccc")
 
 
@@ -656,7 +639,7 @@ def test_cut_chip_labels_stay_distinct(tmp_path):
 
 def test_chip_row_clears_large_circle(tmp_path):
     # Issue-3 (90 h) is a circle in the row under Issue-2, in the same column.
-    # The row clears a circle up to about 93 h only; a larger one overlaps (a known limit).
+    # The row clears any circle: its radius is capped at DOT_MAX_HOURS' size (#116).
     wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 90h}\n"
                                "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
                                "satisfies: [alpha:FR-1, alpha:FR-2]}\n"

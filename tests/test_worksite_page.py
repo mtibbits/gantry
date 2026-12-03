@@ -7,6 +7,7 @@ Every literal is hand-derived from tests/fixtures/wbs/.
 import dataclasses
 import fnmatch
 import functools
+import math
 import re
 import shutil
 import tomllib
@@ -251,6 +252,8 @@ STRUCTURAL = {
     "sk-o",
     # The cross-site corner mark (#106).
     "xmark",
+    # The capped circle's ring and its legend key (#116).
+    "dot-cap", "sz-cap",
     # The workflow phase row (#173).
     "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current", "ph-stuck", "ph-parked",
     "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
@@ -1493,7 +1496,9 @@ PAGE_TEXTS = [getattr(worksite, name) for name in (
     # The docked leaf details pane (#80).
     "PANE_LABEL", "PANE_REST", "PINNED", "PIN_STATUS", "UNPIN", "UNPINNED",
     # Critical leaves off the named chain and the index's finish day (#107).
-    "CHAIN_OTHERS", "CRIT_ON_PATH", "CRIT_OFF_PATH", "INDEX_DAY")] + list(worksite.STATE_MARKS.values()) + list(worksite.FBOX_LINE.values()) + [
+    "CHAIN_OTHERS", "CRIT_ON_PATH", "CRIT_OFF_PATH", "INDEX_DAY",
+    # The circle cap (#116).
+    "DOT_CAP_LEGEND")] + list(worksite.STATE_MARKS.values()) + list(worksite.FBOX_LINE.values()) + [
     *(getattr(leafbox, name) for name in ("PHASE_LEGEND", "PHASE_LIMIT", "PHASE_TEXT", "PHASE_TEXT_UNKNOWN")),
     *(getattr(phases, name) for name in ("WHY_NOT_READ", "WHY_SKIPPED", "WHY_NAME")),
     *phases.WHY_PROBLEM.values(), *phases.LOOK_WORDS.values(), *phases.PHASE_NAMES]
@@ -1852,6 +1857,103 @@ import json as _json  # noqa: E402
 
 from gantry.build import build_all, write_all  # noqa: E402
 from helpers_config import run_main, write_site_tree  # noqa: E402
+
+# Shared with test_trace_page (#116): one in-trace site's requirements, a node's chips and box.
+FOUR_REQS = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-2: Two.\n- FR-3: Three.\n- FR-4: Four.\n"
+
+
+def traced_site_page(folder, wbs, reqs):
+    """The first site's page in an installation in `folder`: `wbs` maps each site name to its
+    WBS.md as an hp.Source, in config order; `reqs` maps a site name to its requirements text,
+    which puts it in the trace (test_trace_page.installation's shape)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    tables = []
+    for name, text in reqs.items():
+        (folder / f"req-{name}.md").write_bytes(text.encode("utf-8"))
+        tables.append(f'[site.{name}]\nrequirements = "req-{name}.md"\n')
+    result = build_all(load_installation(write_site_tree(folder, wbs, tail="".join(tables))))
+    first = next(iter(wbs))
+    assert first in result.pages, result.summaries
+    return result.pages[first]
+
+
+def chip_boxes(t, node):
+    """[(x, width, y, height)] of each chip box under a node, and each chip-more text's x."""
+    boxes = []
+    for i in find(t, "rect", ["chip-box"], within=node):
+        a = t.elements[i]["attrs"]
+        boxes.append((float(a["x"]), float(a["width"]), float(a["y"]), float(a["height"])))
+    more = [float(t.elements[i]["attrs"]["x"]) for i in find(t, "text", ["chip-more"], within=node)]
+    return boxes, more
+
+
+def box_of(t, node):
+    (i,) = find(t, "rect", ["box"], within=node)
+    a = t.elements[i]["attrs"]
+    return float(a["x"]), float(a["y"])
+
+
+
+# --- the circle cap (#116) ------------------------------------------------------------
+
+
+def cap_page(tmp_path, h):
+    """Root; Box, a full box with two chips, and Big at `h` hours, both after Root in one
+    column; Tail (1200 h) after Box keeps Big off the critical path. Returns the tree, Big's
+    dot form, its circle's (cx, cy, r) and Box's chip boxes, after the preconditions."""
+    big = hp.est("time", lo=h, hi=h, raw=f"{h}h")
+    tail = hp.est("time", lo=1200, hi=1200, raw="1200h")
+    wbs = {"alpha": hp.source((f"# A\n\n- [ ] Root {{issue: Issue-1, est: 90h}}\n"
+                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
+                               "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
+                               f"- [ ] Big {{issue: Issue-3, est: {h}h, depends_on: [Issue-1]}}\n"
+                               "- [ ] Tail {issue: Issue-4, est: 1200h, depends_on: [Issue-2]}\n").encode(),
+                              hp.node("Root", issue="Issue-1", est="90h"),
+                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
+                                      satisfies=["alpha:FR-1", "alpha:FR-2"]),
+                              hp.node("Big", issue="Issue-3", est=f"{h}h", depends_on=["Issue-1"], est_json=big),
+                              hp.node("Tail", issue="Issue-4", est="1200h", depends_on=["Issue-2"], est_json=tail),
+                              start=3)}
+    page = traced_site_page(tmp_path / f"h{h}", wbs, {"alpha": FOUR_REQS})
+    t = tree(page)
+    leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}
+    assert not leaves["Issue-3"]["wave_full"] and leaves["Issue-2"]["wave_full"], h
+    box = node_of(t, "Issue-2")
+    x, y = box_of(t, box)
+    (form,) = find(t, "g", ["dot-form"], within=node_of(t, "Issue-3"))
+    (c,) = find(t, "circle", ["dot"], within=form)
+    a = t.elements[c]["attrs"]
+    cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
+    assert cx == x + worksite.BW / 2 and cy > y + worksite.BH, h  # the same column, the row below
+    boxes, _ = chip_boxes(t, box)
+    assert boxes, h
+    return t, form, (cx, cy, r), boxes
+
+
+def test_circle_clears_chip_row_above(tmp_path):
+    for h in (300, 1000, 100):
+        _, _, (cx, cy, r), boxes = cap_page(tmp_path, h)
+        for bx, bw, by, bh in boxes:
+            assert by + bh <= cy - r, (h, by + bh, cy - r)  # the chip row ends above the circle's top
+            assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)  # and above a req-chain stroke's outer half
+        assert r <= 3 * math.sqrt(h) + 0.05, (h, r)  # a circle never grows
+
+
+def test_capped_circle_carries_ring(tmp_path):
+    for h in (101, 120):
+        t, form, (cx, cy, r), _ = cap_page(tmp_path, h)
+        (ring,) = find(t, "circle", ["dot-cap"], within=form)
+        a = t.elements[ring]["attrs"]
+        assert (float(a["cx"]), float(a["cy"]), float(a["r"])) == (cx, cy, 26.0), h
+        assert r == 30.0, (h, r)
+    t, form, (_, _, r), _ = cap_page(tmp_path, 100)
+    assert find(t, "circle", ["dot-cap"], within=form) == []
+    assert r == 30.0
+
+
+def test_cap_texts_name_the_cap():
+    assert str(worksite.DOT_MAX_HOURS) in worksite.DOT_CAP_LEGEND
+
 
 LISTED = hp.source(b"# Plan\n- [ ] A {issue: Issue-1, priority: [P0, P1], est: [2h, 3h], note: \"quoted, text\"}\n"
                    b"- [ ] B {issue: Issue-2, priority: P1, est: 4h}\n",
@@ -2275,6 +2377,19 @@ def test_legend_no_tier_entries():
     for member in (".band.m-none", ".dot.m-none", ".dot-none", ".sz .dot"):
         assert len(rules_with(member)) == 1, member
     assert "stroke-dasharray" in rules_with(".band.m-none")[0][1]
+
+
+def test_legend_capped_circle_entry():
+    page = page_for()
+    t = tree(page)
+    (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
+    (span,) = [i for i in find(t, "span", within=circles) if find(t, "svg", ["sz-cap"], within=i)]
+    (key,) = find(t, "svg", ["sz-cap"], within=span)
+    (dot,) = find(t, "circle", ["dot"], within=key)
+    assert float(t.elements[dot]["attrs"]["r"]) >= 19
+    assert len(find(t, "circle", ["dot-cap"], within=key)) == 1
+    assert text_of(t, span) == "over 100 h, drawn at 100 h"
+    assert "circles whose area is their hours, up to 100 h" in visible_text(page)
 
 
 def test_legend_state_swatches_drawn_by_outline_rules():
