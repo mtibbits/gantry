@@ -26,7 +26,7 @@ from gantry.links import leaf_href
 from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
-from gantry.stamp import UTC_MINUTES
+from gantry.stamp import _aware
 from gantry.strategic import BASIS_EFFORT
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
@@ -431,14 +431,6 @@ def share_text(model, site, form, share, reason) -> str:
     return form.format(weeks=summary.window_weeks, pct=pct(share)) + marks(model, site)
 
 
-def effort_text(model, panel) -> str:
-    return share_text(model, panel.effort, EFFORT, panel.effort.effort_share, model.effort.effort_reason)
-
-
-def token_text(model, panel) -> str:
-    return share_text(model, panel.effort, TOKEN, panel.effort.token_share, model.effort.token_reason)
-
-
 def effort_gap_text(model, panel) -> str | None:
     """A built site's effort gap as its figure reads, or None when the panel holds none."""
     if panel.effort_gap is None:
@@ -488,7 +480,8 @@ def _effort(model, panel) -> str:
     def one(kind, text, source=SOURCE_ACTUALS):
         return _p(figure(kind, text, source))
 
-    rows = [one("effort", effort_text(model, panel)), one("token", token_text(model, panel))]
+    rows = [one("effort", share_text(model, site, EFFORT, site.effort_share, model.effort.effort_reason)),
+            one("token", share_text(model, site, TOKEN, site.token_share, model.effort.token_reason))]
     gap = effort_gap_text(model, panel)
     if gap is not None:
         rows.append(one("effort-gap", gap, SOURCE_EFFORT_GAP.format(date=_date(model))))
@@ -516,10 +509,10 @@ def coverage_text(result, model) -> str:
     summary = model.effort
     if summary.no_data is not None:
         return summary.no_data
-    hosts, when = ", ".join(summary.coverage.hosts), summary.coverage.generated_at
-    if when is None or result.sample_mode:
+    hosts, when = ", ".join(summary.coverage.hosts), _actuals_time(result, summary)
+    if when is None:
         return COVERAGE_NO_TIME.format(hosts=hosts)
-    return COVERAGE.format(time=_utc(when, UTC_MINUTES), hosts=hosts)
+    return COVERAGE.format(time=_aware(when, "actuals' generation time"), hosts=hosts)
 
 
 def _coverage(result, model) -> Markup:
@@ -537,9 +530,10 @@ def _shares_incomplete(model) -> Markup:
     return figure("shares-incomplete", text, SOURCE_ACTUALS)
 
 
-def _utc(when, form) -> str:
-    """An aware time in UTC, written as `form`."""
-    return when.astimezone(datetime.timezone.utc).strftime(form)
+def _actuals_time(result, summary):
+    """The actuals' generation time a page shows, or None: the document names none, or the run is
+    in sample mode, where the stamp leaves the build's and the document's times out too."""
+    return None if result.sample_mode else summary.coverage.generated_at
 
 
 def _actuals_data(result, model) -> dict | None:
@@ -550,11 +544,10 @@ def _actuals_data(result, model) -> dict | None:
     if summary is None:
         return None
     read = summary.no_data is None
-    when = summary.coverage.generated_at if read else None
+    when = _actuals_time(result, summary) if read else None
     return {"state": ACTUALS_READ if read else ACTUALS_NO_DATA, "no_data": summary.no_data,
             "hosts": list(summary.coverage.hosts) if read else [],
-            # Left out in sample mode, as the stamp leaves the build's and the document's times out.
-            "generated_at": None if when is None or result.sample_mode else _utc(when, DATA_TIME),
+            "generated_at": None if when is None else when.astimezone(datetime.timezone.utc).strftime(DATA_TIME),
             "window_weeks": summary.window_weeks, "complete": summary.complete,
             "incomplete_sites": model.incomplete_sites, "gap_basis": model.gap_basis.kind,
             "gap_basis_reason": model.gap_basis.reason}

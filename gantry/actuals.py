@@ -19,11 +19,12 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 
 from gantry import strategic
+from gantry.capacity import _calendar_date
 from gantry.portfolio_file import DEFAULTS
 
 # The start of an event's `at` that names its day (used with match): YYYY-MM-DD in ASCII digits, then the
 # end of the text, a `T` or a space.
-DATE_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[T ]|\Z)")
+DATE_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ]|\Z)")
 # The events that say nothing of when an issue was worked. The vocabulary is open: any other word is work.
 NOT_WORK = ("opened", "log")
 # The events that finish an issue, the one that wins first.
@@ -60,8 +61,8 @@ NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL, NO_WORK, COMPLETE = STATES
 # The states of a site that has, or may have, time not seen here: one makes effort share incomplete.
 INCOMPLETE_STATES = (NO_ACTUALS, NO_EVENTS, NO_SESSIONS, PARTIAL)
 SECONDS_PER_HOUR = 3600
-# The glyph of a finished leaf, for attention per finished issue: done. A skipped leaf (`-`) is not one.
-DONE_GLYPH = "x"
+# The state of a finished leaf (Leaf.state), for attention per finished issue. A skipped leaf is not one.
+DONE = "done"
 # The calendar months attention per finished issue covers: the as-of date's and the ones before it.
 ATTENTION_MONTHS = 6
 
@@ -72,14 +73,7 @@ def event_date(at) -> date | None:
 
     No zone is converted: a tracker row keeps its own offset's date, a checklist row its date as written.
     """
-    found = DATE_RE.match(at)
-    if found is None:
-        return None
-    try:
-        # Never date.fromisoformat, which takes other shapes.
-        return date(*(int(part) for part in found.groups()))
-    except ValueError:
-        return None
+    return _calendar_date(at[:10]) if DATE_RE.match(at) else None
 
 
 def _dated(events, as_of) -> list[tuple[date, str]]:
@@ -166,10 +160,13 @@ class IssueEffort:
 
     issue: str
     key: str  # its first leaf's key, in line order: the anchor of that leaf on the site's page
-    seen: bool
     operator_hours: float | None  # the three figures are None when not seen: unknown, never zero
     agent_hours: float | None
     tokens: int | float | None
+
+    @property
+    def seen(self) -> bool:
+        return self.operator_hours is not None
 
 
 @dataclass(frozen=True)
@@ -181,10 +178,14 @@ class SiteEffort:
     # None, as are `tokens` and both shares, for no_actuals, no_events and no_sessions: unknown, never zero.
     operator_hours: float | None
     tokens: int | float | None
-    effort_share: float | None  # of operator time; None also when the summary does not show effort shares
-    token_share: float | None  # of tokens; None also when the summary does not show token shares
     issues: tuple[IssueEffort, ...]  # the window issues, in line order; () for no_actuals and no_events
-    unseen: int  # the window issues that are not seen
+    effort_share: float | None = None  # of operator time; None also when the summary does not show effort shares
+    token_share: float | None = None  # of tokens; None also when the summary does not show token shares
+
+    @property
+    def unseen(self) -> int:
+        """The window issues that are not seen."""
+        return sum(not issue.seen for issue in self.issues)
 
 
 @dataclass(frozen=True)
@@ -203,12 +204,23 @@ class EffortSummary:
     coverage: Coverage
     window_weeks: int
     sites: dict[str, SiteEffort]  # {built site: SiteEffort}, config order
-    effort_shown: bool  # whether any effort share is shown: the page has actuals and the total is not 0
-    effort_reason: str | None  # why not: `no_data`, else NO_OPERATOR_TIME's text; None when shown
-    token_shown: bool  # as effort_shown, for the token shares
-    token_reason: str | None  # why not: `no_data`, else NO_TOKENS' text; None when shown
-    complete: bool  # effort shares are shown and every built site is `complete` or `no_work`
+    effort_reason: str | None  # why no effort share is shown: `no_data`, else NO_OPERATOR_TIME's text; None when shown
+    token_reason: str | None  # as effort_reason, for the token shares: `no_data`, else NO_TOKENS' text
     incomplete_sites: int  # the built sites in an INCOMPLETE_STATES state
+
+    @property
+    def effort_shown(self) -> bool:
+        """Whether any effort share is shown: the page has actuals and the total is not 0."""
+        return self.effort_reason is None
+
+    @property
+    def token_shown(self) -> bool:
+        return self.token_reason is None
+
+    @property
+    def complete(self) -> bool:
+        """Effort shares are shown and every built site is `complete` or `no_work`."""
+        return self.effort_shown and self.incomplete_sites == 0
 
 
 def leaf_issues(data) -> dict:
@@ -223,8 +235,8 @@ def leaf_issues(data) -> dict:
 
 def _window_issue(issue, leaf, slot) -> IssueEffort:
     if not seen(slot):
-        return IssueEffort(issue, leaf.key, False, None, None, None)
-    return IssueEffort(issue, leaf.key, True, slot.operator_s / SECONDS_PER_HOUR,
+        return IssueEffort(issue, leaf.key, None, None, None)
+    return IssueEffort(issue, leaf.key, slot.operator_s / SECONDS_PER_HOUR,
                        slot.agent_wall_s / SECONDS_PER_HOUR, slot.tokens)
 
 
@@ -233,21 +245,20 @@ def _site_effort(name, data, slots, as_of, weeks) -> SiteEffort:
     its SiteData and `slots` the document's {(project, issue): IssueActuals}."""
     held = {issue: (leaf, slots[name, issue]) for issue, leaf in leaf_issues(data).items() if (name, issue) in slots}
     if not held:
-        return SiteEffort(NO_ACTUALS, None, None, None, None, (), 0)
+        return SiteEffort(NO_ACTUALS, None, None, ())
     if any(slot.events is None for _, slot in held.values()):
-        return SiteEffort(NO_EVENTS, None, None, None, None, (), 0)
+        return SiteEffort(NO_EVENTS, None, None, ())
     issues = []
     for issue, (leaf, slot) in held.items():
         day = last_work_date(slot.events, as_of)
         if day is not None and in_window(day, as_of, weeks):
             issues.append(_window_issue(issue, leaf, slot))
     counted = [issue for issue in issues if issue.seen]
-    unseen = len(issues) - len(counted)
     if issues and not counted:
-        return SiteEffort(NO_SESSIONS, None, None, None, None, tuple(issues), unseen)
-    state = PARTIAL if unseen else COMPLETE if issues else NO_WORK
+        return SiteEffort(NO_SESSIONS, None, None, tuple(issues))
+    state = PARTIAL if len(counted) < len(issues) else COMPLETE if issues else NO_WORK
     return SiteEffort(state, sum((issue.operator_hours for issue in counted), 0.0),
-                      sum(issue.tokens for issue in counted), None, None, tuple(issues), unseen)
+                      sum(issue.tokens for issue in counted), tuple(issues))
 
 
 def _not_shown(no_data, total, text, weeks) -> str | None:
@@ -285,16 +296,14 @@ def effort_summary(result, as_of, window_weeks) -> EffortSummary:
     tokens = sum(site.tokens for site in summed)
     effort_reason = _not_shown(no_data, operator_hours, NO_OPERATOR_TIME, window_weeks)
     token_reason = _not_shown(no_data, tokens, NO_TOKENS, window_weeks)
-    effort_shown, token_shown = effort_reason is None, token_reason is None
-    sites = {name: replace(site, effort_share=_share(site.operator_hours, operator_hours, effort_shown),
-                           token_share=_share(site.tokens, tokens, token_shown))
+    sites = {name: replace(site, effort_share=_share(site.operator_hours, operator_hours, effort_reason is None),
+                           token_share=_share(site.tokens, tokens, token_reason is None))
              for name, site in sites.items()}
     incomplete = sum(site.state in INCOMPLETE_STATES for site in sites.values())
     hosts = tuple(sorted({host for slot in read.issues.values() for host in slot.hosts}))
     return EffortSummary(
         no_data=no_data, coverage=Coverage(hosts, read.generated_at), window_weeks=window_weeks, sites=sites,
-        effort_shown=effort_shown, effort_reason=effort_reason, token_shown=token_shown, token_reason=token_reason,
-        complete=effort_shown and incomplete == 0, incomplete_sites=incomplete)
+        effort_reason=effort_reason, token_reason=token_reason, incomplete_sites=incomplete)
 
 
 # --- attention per finished issue ---------------------------------------------------------------
@@ -331,10 +340,10 @@ def _site_attention(name, data, slots, as_of, months) -> SiteAttention:
     document's {(project, issue): IssueActuals}."""
     first = _month_number(as_of) - months + 1
     spent = [[] for _ in range(months)]  # per month, the operator seconds of each issue finished in it
-    unseen = sum(leaf.glyph == DONE_GLYPH and leaf.issue is None for leaf in data.leaves)
+    unseen = sum(leaf.state == DONE and leaf.issue is None for leaf in data.leaves)
     undated = 0
     for issue, leaf in leaf_issues(data).items():
-        if leaf.glyph != DONE_GLYPH:
+        if leaf.state != DONE:
             continue
         slot = slots.get((name, issue))
         if slot is None or not seen(slot):

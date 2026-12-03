@@ -358,7 +358,7 @@ def fix_home_path(doc, da_home) -> dict:
     does not hold the path, and when the home's path is still anywhere in the document
     afterwards: no fixture is written with it."""
     home = home_text(da_home)
-    path = f"{home}/actuals.json"
+    path = f"{home}/{ACTUALS_NAME}"
     for entry in doc["parse_report"]:
         if entry["kind"] != ACTUALS_KIND:
             continue
