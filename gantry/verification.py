@@ -427,23 +427,31 @@ def _read(roots, rf, site):
 class _Test:
     """One test's entries in one file, merged as they are read."""
 
-    __slots__ = ("index", "at", "first", "rank", "ids", "links", "differ", "count", "too_many")
+    __slots__ = ("index", "at", "first", "rank", "more", "differ", "count", "too_many")
 
     def __init__(self, index, at, raw):
         self.index, self.at, self.first, self.rank = index, at, raw, _RANK[raw.outcome]
-        self.ids, self.links = dict.fromkeys(raw.ids), frozenset(raw.ids)
+        self.more = None  # every ID, once a later entry names one the first does not
         self.differ, self.count, self.too_many = False, 1, False
 
     def add(self, raw):
         self.count += 1
         self.rank = min(self.rank, _RANK[raw.outcome])
-        self.differ = self.differ or frozenset(raw.ids) != self.links
+        if raw.ids == self.first.ids:
+            return
+        if not self.differ and set(raw.ids) != set(self.first.ids):
+            self.differ = True
+        if self.more is None:
+            self.more = dict.fromkeys(self.first.ids)
         for found in raw.ids:
-            if found not in self.ids:
-                if len(self.ids) >= MAX_IDS_PER_CASE:
+            if found not in self.more:
+                if len(self.more) >= MAX_IDS_PER_CASE:
                     self.too_many = True
                     break
-                self.ids[found] = None
+                self.more[found] = None
+
+    def ids(self):
+        return self.first.ids if self.more is None else tuple(self.more)
 
 
 def _merge(rf, raw_cases, report):
@@ -469,9 +477,10 @@ def _merge(rf, raw_cases, report):
             report.add("malformed_verifies", TOO_MANY_IDS, first.classname, first.name, at=test.at)
         if test.differ:
             report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
-        if outcome == "errored" and not test.ids:
+        ids = test.ids()
+        if outcome == "errored" and not ids:
             report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
-        cases.append(CaseResult(rf.key, first.classname, first.name, outcome, tuple(test.ids)))
+        cases.append(CaseResult(rf.key, first.classname, first.name, outcome, ids))
     return cases, test_of
 
 
@@ -483,18 +492,23 @@ def results_files(site: str, value) -> tuple[ResultsFile, ...]:
 def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResults:
     """A site's tests, run facts and report, read from its results files in order.
 
-    Never raises for anything a file holds. `runs` has one entry per file in
-    `files` order; `cases` and `report` list by file, then by test in
-    first-entry order, then in REPORT_KINDS order.
+    Never raises for anything a file holds: a file whose merge runs out of
+    memory is results_unreadable, as one whose parse does. `runs` has one
+    entry per file in `files` order; `cases` and `report` list by file, then
+    by test in first-entry order, then in REPORT_KINDS order.
     """
     cases, runs, report = [], [], []
     for rf in files:
         read, open_report = _read(roots, rf, site)
+        if open_report is not None:
+            try:
+                merged, test_of = _merge(rf, read.cases, open_report)
+            except MemoryError:
+                read, open_report = _unread(rf, site, TOO_BIG_TO_READ), None
         runs.append(read.run)
         if open_report is None:
             report.extend(read.report)
             continue
-        merged, test_of = _merge(rf, read.cases, open_report)
         cases.extend(merged)
         report.extend(open_report.done(test_of))
     return SiteResults(site, tuple(cases), tuple(runs), tuple(report))

@@ -613,3 +613,19 @@ def test_doc_lists_every_report_kind():
     assert sorted(row[0] for row in rows) == sorted(f"`{kind}`" for kind in v.REPORT_KINDS)
     assert "merged" in report and "worst" in report
     assert "`file`" in section(text, "## Reading") and "identity" in section(text, "## Reading")
+
+
+def test_memory_error_while_merging_is_unreadable(tmp_path, monkeypatch):
+    """read_results never raises: a file whose merge runs out of memory is reported, the rest read."""
+    real = v._merge
+
+    def first_fails(rf, *rest):
+        if rf.key.endswith("[1]"):
+            raise MemoryError
+        return real(rf, *rest)
+
+    monkeypatch.setattr(v, "_merge", first_fails)
+    got = results(tmp_path, suite('<testcase name="a"/>'), suite('<testcase name="b"/>'))
+    assert [r.read for r in got.runs] == [False, True]
+    assert [c.name for c in got.cases] == ["b"]
+    assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "results_unreadable", v.TOO_BIG_TO_READ),)
