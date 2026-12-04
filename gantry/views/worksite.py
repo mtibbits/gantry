@@ -751,7 +751,7 @@ CHIP_PAD, CHIP_GAP, CHIP_H, CHIP_DY = 3, 3, 10, 2
 # stays below the chip row of the box above it.
 DOT_MAX_HOURS = 100
 DOT_CAP_INSET = 4  # the ring's radius below the circle's
-DOT_CAP_LEGEND = "over 100 h, drawn at 100 h"
+DOT_CAP_LEGEND = f"over {DOT_MAX_HOURS} h, drawn at {DOT_MAX_HOURS} h"
 UNSAFE_SCRIPT_RE = re.compile(r"</script|<!--", re.IGNORECASE)
 
 

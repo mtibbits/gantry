@@ -32,7 +32,7 @@ from sample_roles import BUSY, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
 from test_cli import run_module
 from test_samples import GANTRY_SAMPLE, ROOT
-from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, text_of, tree, visible_text
+from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, rules_with, text_of, tree, visible_text
 
 # One in-trace site whose FR-1 is served only by Issue-1, held out by its
 # cycle with Issue-2.
@@ -541,7 +541,7 @@ def test_sample_report_panel(tmp_path):
         assert items[worksite.TRACE_LABELS[name]] == (f"{worksite.TRACE_LABELS[name]}:", [])
         (li,) = [i for i in find(t, "li", ["trace-cat"]) if text_of(t, i).startswith(worksite.TRACE_LABELS[name] + ":")]
         assert text_of(t, li) == f"{worksite.TRACE_LABELS[name]}: none"
-    assert ": 0 none" not in visible_text(page)
+    assert ": 0 none" not in "".join(t.visible)
     for ident in ("gantt", "panel", "detail"):
         by_id(t, ident)
     assert find(t, "svg", ["net"]) and find(t, "ul", ["finished"])
@@ -671,37 +671,6 @@ def test_cut_chip_labels_stay_distinct(tmp_path):
     labels = [label for label, _ in chips(t, node_of(t, "Issue-1"))]
     assert labels and len(set(labels)) == len(labels)
     assert all(label.split(":")[-1] in ("FR-3", "FR-4", "FR-12") for label in labels), labels
-
-
-def test_chip_row_clears_large_circle(tmp_path):
-    # Issue-3 (90 h) is a circle in the row under Issue-2, in the same column.
-    # The row clears any circle: its radius is capped at DOT_MAX_HOURS' size (#116).
-    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 90h}\n"
-                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
-                               "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
-                               "- [ ] Big {issue: Issue-3, est: 90h, depends_on: [Issue-1]}\n"
-                               "- [ ] Tail {issue: Issue-4, est: 90h, depends_on: [Issue-2]}\n"
-                               "- [ ] Tail2 {issue: Issue-5, est: 90h, depends_on: [Issue-4]}\n").encode(),
-                              hp.node("Root", issue="Issue-1", est="90h"),
-                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
-                                      satisfies=["alpha:FR-1", "alpha:FR-2"]),
-                              hp.node("Big", issue="Issue-3", est="90h", depends_on=["Issue-1"]),
-                              hp.node("Tail", issue="Issue-4", est="90h", depends_on=["Issue-2"]),
-                              hp.node("Tail2", issue="Issue-5", est="90h", depends_on=["Issue-4"]), start=3)}
-    page = page_of(installation(tmp_path, wbs, {"alpha": FOUR_REQS}), "alpha")
-    t = tree(page)
-    leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}
-    assert leaves["Issue-3"]["hours"] > 81 and not leaves["Issue-3"]["wave_full"] and leaves["Issue-2"]["wave_full"]
-    box = node_of(t, "Issue-2")
-    x, y = box_of(t, box)
-    (c,) = find(t, "circle", ["dot"], within=node_of(t, "Issue-3"))
-    a = t.elements[c]["attrs"]
-    cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
-    assert cx == x + BW / 2 and cy > y + BH  # the same column, the row below
-    boxes, _ = chip_boxes(t, box)
-    assert boxes
-    for bx, bw, by, bh in boxes:
-        assert by + bh < cy - r  # the chip row ends above the circle's top
 
 
 def test_chip_size_pair():
@@ -1035,11 +1004,9 @@ def test_lit_count_has_its_own_line(node, tmp_path):
 
 
 def test_lit_line_pair():
-    js = (ROOT / "gantry" / "static" / "worksite.js").read_bytes().decode("utf-8")
-    (dy,) = re.findall(r"const LIT_DY = (\d+);", js)
-    css = (ROOT / "gantry" / "templates" / "worksite.html").read_bytes().decode("utf-8")
-    (rule,) = re.findall(r"\.g-lit \{[^}]*\}", css)
-    assert re.search(r"font-size: (\d+)px", rule).group(1) == dy
+    from test_requirement_path import js_const  # it imports this module
+    (size,) = [p["font-size"] for _, p in rules_with(".g-lit") if "font-size" in p]
+    assert size == f"{int(js_const('LIT_DY'))}px"
 
 
 def test_marks_survive_schedule_redraw(node, sample_page):

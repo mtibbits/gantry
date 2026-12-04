@@ -1863,18 +1863,9 @@ FOUR_REQS = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-2: Two.\n- 
 
 
 def traced_site_page(folder, wbs, reqs):
-    """The first site's page in an installation in `folder`: `wbs` maps each site name to its
-    WBS.md as an hp.Source, in config order; `reqs` maps a site name to its requirements text,
-    which puts it in the trace (test_trace_page.installation's shape)."""
-    folder.mkdir(parents=True, exist_ok=True)
-    tables = []
-    for name, text in reqs.items():
-        (folder / f"req-{name}.md").write_bytes(text.encode("utf-8"))
-        tables.append(f'[site.{name}]\nrequirements = "req-{name}.md"\n')
-    result = build_all(load_installation(write_site_tree(folder, wbs, tail="".join(tables))))
-    first = next(iter(wbs))
-    assert first in result.pages, result.summaries
-    return result.pages[first]
+    """The first site's page in test_trace_page.installation(folder, wbs, reqs)."""
+    from test_trace_page import installation, page_of  # it imports this module
+    return page_of(installation(folder, wbs, reqs), next(iter(wbs)))
 
 
 def chip_boxes(t, node):
@@ -1930,31 +1921,21 @@ def cap_page(tmp_path, h):
     return t, form, (cx, cy, r), boxes
 
 
-def test_circle_clears_chip_row_above(tmp_path):
-    for h in (300, 1000, 100):
+def test_circle_cap(tmp_path):
+    cap = worksite.DOT_MAX_HOURS
+    for h in (90, cap, cap + 1, 300, 1000):
         t, form, (cx, cy, r), boxes = cap_page(tmp_path, h)
         for bx, bw, by, bh in boxes:
-            assert by + bh <= cy - r, (h, by + bh, cy - r)  # the chip row ends above the circle's top
-            assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)  # and above a req-chain stroke's outer half
-        assert r <= 3 * math.sqrt(h) + 0.05, (h, r)  # a circle never grows
-        assert len(find(t, "circle", ["dot-cap"], within=form)) == (1 if h > 100 else 0), h  # a capped circle is ringed
-
-
-def test_capped_circle_carries_ring(tmp_path):
-    for h in (101, 120):
-        t, form, (cx, cy, r), _ = cap_page(tmp_path, h)
-        (ring,) = find(t, "circle", ["dot-cap"], within=form)
-        a = t.elements[ring]["attrs"]
-        assert (float(a["cx"]), float(a["cy"]), float(a["r"])) == (cx, cy, 26.0), h
-        assert r == 30.0, (h, r)
-    t, form, (_, _, r), _ = cap_page(tmp_path, 100)
-    assert find(t, "circle", ["dot-cap"], within=form) == []
-    assert r == 30.0
-
-
-def test_cap_texts_name_the_cap():
-    cap = worksite.DOT_MAX_HOURS
-    assert worksite.DOT_CAP_LEGEND == f"over {cap} h, drawn at {cap} h"
+            # The chip row ends above the circle's top and a req-chain stroke's outer half.
+            assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)
+        assert abs(r - 3 * math.sqrt(min(h, cap))) <= 0.05, (h, r)  # area is hours, up to the cap
+        rings = find(t, "circle", ["dot-cap"], within=form)
+        if h <= cap:
+            assert rings == [], h
+        else:  # a capped circle is ringed
+            (ring,) = rings
+            a = t.elements[ring]["attrs"]
+            assert (float(a["cx"]), float(a["cy"]), float(a["r"])) == (cx, cy, r - worksite.DOT_CAP_INSET), h
 
 
 def test_last_row_chips_stay_in_lane(tmp_path):
@@ -2405,8 +2386,7 @@ def test_legend_no_tier_entries():
 
 
 def test_legend_capped_circle_entry():
-    page = page_for()
-    t = tree(page)
+    t = tree(page_for())
     (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
     (span,) = [i for i in find(t, "span", within=circles) if find(t, "svg", ["sz-cap"], within=i)]
     (key,) = find(t, "svg", ["sz-cap"], within=span)
@@ -2414,17 +2394,17 @@ def test_legend_capped_circle_entry():
     assert float(t.elements[dot]["attrs"]["r"]) >= 19
     assert len(find(t, "circle", ["dot-cap"], within=key)) == 1
     assert text_of(t, span) == "over 100 h, drawn at 100 h"
-    assert "circles whose area is their hours, up to 100 h" in visible_text(page)
+    assert "circles whose area is their hours, up to 100 h" in "".join(t.visible)
 
 
 def scheme_tokens():
-    """{scheme: {token: #hex}} of the worksite page's colour tokens: worksite.html's and
-    leaf_colours.css's first :root block (light) and second (the dark scheme's)."""
+    """{scheme: {token: #hex}} of the worksite page's colour tokens, from worksite.html's and
+    leaf_colours.css's :root blocks."""
+    from test_leafbox import schemes  # it imports this module
     out = {"light": {}, "dark": {}}
     for rel in ("gantry/templates/worksite.html", "gantry/templates/leaf_colours.css"):
-        light, dark = re.findall(r":root \{([^}]*)\}", (ROOT / rel).read_bytes().decode("utf-8"))[:2]
-        for scheme, body in (("light", light), ("dark", dark)):
-            out[scheme].update(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", body))
+        for scheme, decls in schemes((ROOT / rel).read_bytes().decode("utf-8")).items():
+            out[scheme].update((name[2:], v) for name, v in decls if re.fullmatch(r"#[0-9a-fA-F]{6}", v))
     return out
 
 
@@ -2441,7 +2421,7 @@ def contrast(a, b):
 def test_capped_ring_contrasts_every_fill():
     # The ring (#116) reads on every tier fill in both schemes: fable's fill is near the ink.
     def prop(member, name):
-        found = [p[name] for members, p in worksite_rules() if member in members and name in p]
+        found = [p[name] for _, p in rules_with(member) if name in p]
         return found[-1] if found else None
 
     for scheme, tok in scheme_tokens().items():

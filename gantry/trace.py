@@ -551,10 +551,8 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
             lit.setdefault(key, []).append([i, how])
         for key in f.objective_only:
             tail.setdefault(key, []).append(i)
-    own = catalog.sets[site].requirements if trace.in_trace else {}
-    wanted = dict.fromkeys(own)
-    for ids in trace.leaf_ids.values():
-        wanted.update(dict.fromkeys(k for k in map(str, ids) if k in own or k in trace.serving))
+    wanted = dict.fromkeys(catalog.sets[site].requirements if trace.in_trace else ())
+    wanted.update(dict.fromkeys(k for ids in trace.leaf_ids.values() for k in map(str, ids) if k in trace.serving))
     order = {key: i for i, key in enumerate(reqs)}
     rank = {layer: i for i, layer in enumerate(requirements.LAYERS)}
     keys = sorted(wanted, key=lambda key: (rank[reqs[key].layer], order[key]))
