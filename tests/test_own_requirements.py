@@ -73,6 +73,15 @@ def test_own_requirements_read_clean():
     assert rs.report == [], "\n".join(f"{e.kind}:{e.line}:{e.message}" for e in rs.report)
 
 
+def test_verification_requirements_are_defined():
+    """#71's own requirements: test evidence read, never judged."""
+    reqs = own_set().requirements
+    for key in ("gantry:EI-11", "gantry:SR-9", "gantry:FR-29", "gantry:FR-30"):
+        assert key in reqs, key
+    for key in ("gantry:FR-29", "gantry:FR-30"):
+        assert str(reqs[key].refines) == "gantry:SR-9", key
+    assert "does not judge" in normalised(reqs["gantry:SR-9"].text)
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

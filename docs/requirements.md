@@ -163,6 +163,8 @@ acknowledging a security report within seven days (BRule-6).
 - SR-8: Gantry runs two ways from one package: as a Claude Code plugin whose
   `/gantry:` commands run it, and as a plain command that a scheduled job
   runs without Claude.
+- SR-9: Gantry reads the test evidence for requirements and shows it. It
+  does not judge whether the tests are sufficient.
 
 ## Functional requirements
 
@@ -255,6 +257,14 @@ acknowledging a security report within seven days (BRule-6).
 - FR-28: A leaf's details can be read and kept in view from either the
   network or the schedule, by pointer, keyboard and touch, at desktop and
   phone width. {refines: SR-2}
+- FR-29: A test names the requirements it verifies inside its results file:
+  a testcase property named `verifies`, or a `[verifies: ...]` group that
+  ends the test's name, each holding full IDs. {refines: SR-9}
+- FR-30: For each site, the results files the installation config names
+  are read: each test's outcome and links, when the run was made and its
+  commit. A file that cannot be read, holds a DTD or an entity declaration,
+  or is over 64 MiB is reported and yields nothing. A failure message,
+  captured output and a host name are never kept. {refines: SR-9}
 
 ## Quality attributes
 
@@ -311,6 +321,8 @@ acknowledging a security report within seven days (BRule-6).
   `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`.
   `plugin.json` carries the version, and the marketplace entry carries
   none.
+- EI-11: A project's test results files: JUnit XML that the project's own
+  test runs write. Gantry reads them and runs no test.
 
 ## Constraints
 
