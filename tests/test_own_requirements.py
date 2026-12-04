@@ -82,6 +82,7 @@ def test_verification_requirements_are_defined():
         assert str(reqs[key].refines) == "gantry:SR-9", key
     assert "does not judge" in normalised(reqs["gantry:SR-9"].text)
 
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

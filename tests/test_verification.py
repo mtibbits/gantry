@@ -362,6 +362,7 @@ def test_a_commit_that_is_not_printable_is_not_kept(tmp_path):
         assert commit(bad) is None, bad
     assert commit(" abc 123 ") == "abc 123"
 
+
 MARK = "planted-marker-7f3a"
 
 
@@ -436,6 +437,27 @@ def test_one_oversized_tag_is_refused_before_it_is_parsed(tmp_path, monkeypatch)
     assert got.run.read and len(got.cases) == 502 and got.report == ()
     assert v.TOO_LONG_TAG == "the results file holds a tag or comment longer than 4 MiB; it is not read"
     assert "one tag or comment longer than 4 mib" in " ".join(section(markdown_text(DOC), "## Refusals").split()).lower()
+
+
+def test_a_long_tag_deep_in_a_file_is_read_at_the_shipped_caps(tmp_path):
+    """Red-team: expat 2.6+ defers a long tag's reparse and then reports no
+    position (-1), which the cap once read as 0. A tag under 4 MiB deep in a
+    file, with entries after it, is read at any offset; one over 5 MiB is not."""
+    mib = 1024 * 1024
+    entry = '<testcase name="t"/>'
+
+    def file_with(tag_bytes, shift):
+        return ("<testsuites>" + " " * shift + entry * (5 * mib // len(entry))
+                + '<testcase name="big"><failure message="' + "m" * tag_bytes + '"/></testcase>'
+                + entry * (2 * mib // len(entry)) + "</testsuites>")
+
+    for shift in (0, 333_333, 777_777):  # each refused before the fix
+        got = read_text(tmp_path, file_with(int(3.5 * mib), shift))
+        assert (got.run.read, got.report) == (True, ()), shift
+        assert ("", "big", "failed") in {(c.classname, c.name, c.outcome) for c in got.cases}
+    got = read_text(tmp_path, file_with(5 * mib + 1, 0))
+    assert [e.message for e in got.report] == [v.TOO_LONG_TAG]
+
 
 def test_report_cap_per_kind(tmp_path):
     """Past REPORT_CAP entries of one kind in one file, one closing entry counts the rest."""
@@ -539,6 +561,7 @@ def test_an_unlinked_entry_beside_a_linked_one_is_not_a_duplicate(tmp_path):
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "duplicate_test",
                                          v.DUPLICATE.format(n=3), "c", "u"),)
 
+
 def test_same_test_in_two_files_reports_nothing(tmp_path):
     case = f'<testcase classname="c" name="t">{prop("a:FR-1")}</testcase>'
     got = results(tmp_path, suite(case), suite(case))
@@ -618,8 +641,8 @@ def test_order_and_labels(tmp_path):
     assert got.site == "s"
 
 
-def test_report_order_is_document_then_kind(tmp_path):
-    """By file, then document order, then REPORT_KINDS order."""
+def test_report_order_is_by_test_then_kind(tmp_path):
+    """By file, then by test in first-entry order, then REPORT_KINDS order."""
     got = results(tmp_path, suite('<testcase name="first [Verifies: a:FR-1]"><error/></testcase>',
                                   f'<testcase name="second">{prop("oops")}</testcase>'))
     assert [(e.name, e.kind) for e in got.report] == [
@@ -627,6 +650,10 @@ def test_report_order_is_document_then_kind(tmp_path):
         ("first [Verifies: a:FR-1]", "unlinked_error"),
         ("second", "malformed_verifies"),
     ]
+    # A later entry's problem sorts with its test: a, b, a lists a's before b's.
+    aba = results(tmp_path, suite('<testcase name="a"/>', f'<testcase name="b">{prop("oops-b")}</testcase>',
+                                  f'<testcase name="a">{prop("oops-a")}</testcase>'))
+    assert [(e.name, "oops-" + e.name in e.message) for e in aba.report] == [("a", True), ("b", True)]
 
 
 def test_results_files_labels():

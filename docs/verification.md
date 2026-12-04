@@ -8,8 +8,9 @@ Gantry needs no parser per framework and runs nothing: it reads each test's
 outcome and its links, and reports what it cannot read. Gantry shows that
 evidence; it does not judge whether the tests are enough.
 
-Nothing is shown on a page yet. Deciding each requirement's state from the
-links, and showing it, come later.
+A build does not read the files yet, and nothing is shown on a page: the
+reader is in place, and deciding each requirement's state from the links,
+and showing it, come later.
 
 <!-- Editor note: the sections below keep this order: The config key, Linking
 a test, pytest, bats, Reading, Run facts, Refusals, What is not kept, The
@@ -127,7 +128,7 @@ and the run writes the results file, for example
   by that machine's offset from UTC.
 
 Probed on pytest 7.0.1 and 9.1.1, and these two differences on each minor
-release between them.
+release from 7.0 to 8.4.
 
 ## bats
 
@@ -180,8 +181,8 @@ Each file read gives the facts of the run that wrote it:
   zone is a `timestamp_no_zone`, compared as UTC. That is right for bats,
   which writes its timestamp that way, in UTC; pytest before 8.3 writes
   local time with no zone ([pytest](#pytest)). A value that is not an ISO
-  8601 date and time is skipped. With no timestamp, the file's modification time in UTC, a
-  `file_mtime`.
+  8601 date and time is skipped. With no timestamp, the file's modification
+  time in UTC, a `file_mtime`.
 - **Commit.** A `commit` property in the `<properties>` of a `<testsuites>`
   or `<testsuite>` element, the first in the file, as written with
   surrounding spaces removed. pytest writes one with
@@ -196,7 +197,8 @@ A results file is reported as `results_unreadable`, and nothing else is read
 from it, when it:
 
 - does not exist, is not a file, cannot be read, or is not UTF-8;
-- is larger than 64 MiB (refused from its size, never opened);
+- is larger than 64 MiB (refused from its size; when the size cannot be
+  read, Gantry reads no more than one byte past the limit);
 - is not well-formed XML; the report names the parser's reason, line and
   column;
 - holds a DTD or an entity declaration: the parse stops at the DTD, before
@@ -206,11 +208,17 @@ from it, when it:
   element or attribute names: both bound the parser's memory;
 - holds one tag or comment longer than 4 MiB: the parser keeps a tag's
   attribute names before it can count them, so a longer tag is refused
-  unparsed. Long text, such as captured output, is not one tag.
+  unparsed. A processing instruction counts as a tag. Long text, such as
+  captured output, is not one tag. A tag of up to 4 MiB is read, and one a
+  little longer may be read too: the reader checks between slices of text.
+  On a Python before 3.11.9 whose expat defers the parse of a long tag, a
+  shorter tag can be refused;
+- runs out of memory while it is parsed or its tests are merged.
 
 A file that fails part-way is read as nothing, not as the tests before the
 fault. In one file, the report keeps at most 100 entries of each kind and
-then one entry counting the rest.
+then one entry with a rough count of the rest: an entry repeated past the
+cap is counted each time.
 
 ## What is not kept
 

@@ -405,12 +405,13 @@ def _feed(parser, text):
     """Parse `text` a slice at a time. Text and CDATA advance expat's position as
     they arrive; one tag or comment does not until it ends, so a feed that runs
     more than MAX_TAG_BYTES ahead of that position is one oversized token."""
-    fed = 0
+    fed = at = 0
     for start in range(0, len(text), FEED_CHARS):
         data = text[start:start + FEED_CHARS].encode("utf-8")
         fed += len(data)
         parser.Parse(data, False)
-        if fed - max(parser.CurrentByteIndex, 0) > MAX_TAG_BYTES:
+        at = max(at, parser.CurrentByteIndex)  # -1 is no position, not the file's start
+        if fed - at > MAX_TAG_BYTES:
             raise _Refused(TOO_LONG_TAG)
     parser.Parse(b"", True)
 
@@ -428,6 +429,10 @@ def _read(roots, rf, site, *, merge):
     parser.EndElementHandler = state.end
     parser.StartDoctypeDeclHandler = _on_doctype
     parser.EntityDeclHandler = _on_entity_decl
+    if hasattr(parser, "SetReparseDeferralEnabled"):
+        # expat 2.6+ defers a long token's reparse and then reports no position;
+        # the tag cap already bounds the rescans deferral would save.
+        parser.SetReparseDeferralEnabled(False)
     try:
         _feed(parser, text)
         del text, parser  # neither is needed by the merge
