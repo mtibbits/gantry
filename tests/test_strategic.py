@@ -458,13 +458,13 @@ def test_gap_basis(tmp_path):
         "actuals stale")
     # Actuals, and no operator time to be a share of.
     assert basis("zero_time") == not_shown("no operator time recorded in the last 4 weeks")
-    # A share that is not shown is not called incomplete: alpha is partial, with no operator time anywhere.
+    # A site's unseen time comes before the total of 0: alpha is partial, with no operator time anywhere.
     sites = {"alpha": ta.TWO, "beta": ta.ONE}
     slots = {("alpha", "Issue-1"): ta.seen_slot(0, 400), ("alpha", "Issue-2"): ta.unseen_slot(),
              ("beta", "Issue-1"): ta.seen_slot(0, 600)}
     idle = attached("idle", sites, slots)
     assert idle.effort.sites["alpha"].state == "partial"
-    assert idle.gap_basis == not_shown("no operator time recorded in the last 4 weeks")
+    assert idle.gap_basis == incomplete("1 site partial")
 
     # The sites with time not seen here, for the shares that are shown: none when no share is.
     assert [attached(f"{name}-again", *ta.FIXTURES[name]).incomplete_sites

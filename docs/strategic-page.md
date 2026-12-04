@@ -771,9 +771,10 @@ complete. The build decides this once, on the model the page and the index
 are both written from, as the **gap basis**: `effort` when effort share is
 complete, else `backlog` with the reason, the first that applies:
 
-1. No operator-time share is shown: `effort share not shown ({reason})`.
-   The reason is the operator-time total's reason after `no data: `, as in
-   `effort share not shown (actuals stale)`.
+1. The page has no actuals to show
+   ([When there are no actuals](#when-there-are-no-actuals)):
+   `effort share not shown ({reason})`, the reason being the page's after
+   `no data: `, as in `effort share not shown (actuals stale)`.
 2. Some built site's time is not all seen:
    `effort share incomplete ({parts})`. The parts count the built sites
    that are partial, without sessions in the window, without actuals and
@@ -782,6 +783,13 @@ complete, else `backlog` with the reason, the first that applies:
    `{n} sites without actuals` and `{n} sites without event history`. For
    one site they read `1 site partial`, `1 site without sessions`,
    `1 site without actuals` and `1 site without event history`.
+3. The operator-time total is 0:
+   `effort share not shown (no operator time recorded in the last {weeks} weeks)`.
+
+A site's unseen time comes before the total of 0, as in a share's own
+reason: a site whose time is not seen here adds to no sum, so on a page
+where no built site's time is seen the basis says what was not seen, never
+that no time was recorded.
 
 The effort gap is worked out once as well, on the same model. Two figures
 act on the gap basis, and neither works a gap out again:

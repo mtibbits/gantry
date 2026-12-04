@@ -33,10 +33,11 @@ NO_GAP_SHARES_ZERO = "the built sites' intended shares sum to 0"
 
 # The gap basis (GapBasis.kind): the gap to act on is each panel's effort gap, or its backlog gap.
 BASIS_EFFORT, BASIS_BACKLOG = "effort", "backlog"
-# Why the basis is backlog though effort was attached (GapBasis.reason), the first that applies: no
-# effort share is shown (`reason` is the summary's text for that, after NO_DATA_PREFIX), or one is and
-# some built site has, or may have, time not seen here (`parts` is the INCOMPLETE_PARTS that count a
-# site, joined with PARTS_JOIN).
+# Why the basis is backlog though effort was attached (GapBasis.reason), the first that applies: the
+# page has no actuals to show, then some built site has, or may have, time not seen here (`parts` is
+# the INCOMPLETE_PARTS that count a site, joined with PARTS_JOIN), then the operator-time total is 0.
+# Not shown takes `reason` from the summary's text for it, after NO_DATA_PREFIX. A site's unseen time
+# comes before the total, as in a share's own reason: an unseen site adds to no sum.
 BASIS_NOT_SHOWN = "effort share not shown ({reason})"
 BASIS_INCOMPLETE = "effort share incomplete ({parts})"
 NO_DATA_PREFIX = "no data: "
@@ -191,13 +192,13 @@ def _gap_basis(summary) -> GapBasis:
     never those counts."""
     if summary.complete:
         return GapBasis(BASIS_EFFORT, None)
-    if not summary.effort_shown:
-        return GapBasis(BASIS_BACKLOG, BASIS_NOT_SHOWN.format(
-            reason=summary.effort_reason.removeprefix(NO_DATA_PREFIX)))
     states = [site.state for site in summary.sites.values()]
     parts = [(one if count == 1 else many).format(n=count)
              for state, one, many in INCOMPLETE_PARTS if (count := states.count(state))]
-    return GapBasis(BASIS_BACKLOG, BASIS_INCOMPLETE.format(parts=PARTS_JOIN.join(parts)))
+    if parts and summary.no_data is None:
+        return GapBasis(BASIS_BACKLOG, BASIS_INCOMPLETE.format(parts=PARTS_JOIN.join(parts)))
+    return GapBasis(BASIS_BACKLOG, BASIS_NOT_SHOWN.format(
+        reason=summary.effort_reason.removeprefix(NO_DATA_PREFIX)))
 
 
 def attach_effort(model, summary, attention) -> StrategicModel:

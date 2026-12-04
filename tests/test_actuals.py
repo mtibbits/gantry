@@ -1204,13 +1204,13 @@ def test_zero_time_page(tmp_path):
     assert texts(t, "shares-incomplete") == [
         "shares incomplete: 1 site has time not seen here, so every share's total misses it"]
     assert texts(t, "actuals-unseen") == ["1 issue worked in the last 4 weeks without actuals here"]
-    assert priorities(t, "alpha")[1] == (
-        f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)")
+    # The basis names alpha's unseen time, which comes before the total of 0.
+    assert priorities(t, "alpha")[1] == f"{BACKLOG_SOURCE}; effort share incomplete (1 site partial)"
 
 
 def test_unseen_sites_under_a_zero_total(tmp_path):
     sessions = "no data: worked in the last 4 weeks with no sessions recorded for those issues here"
-    not_shown = f"{BACKLOG_SOURCE}; effort share not shown (no operator time recorded in the last 4 weeks)"
+    incomplete = f"{BACKLOG_SOURCE}; effort share incomplete (2 sites without sessions)"
     # Both built sites were worked in the window with no session here, and the one seen slot was last
     # worked the day before it. Each total is 0 only because nothing could be summed, so each site says
     # what was not seen (AC2), never that no time was recorded.
@@ -1229,9 +1229,10 @@ def test_unseen_sites_under_a_zero_total(tmp_path):
     # The page has actuals, and no share is shown: none to mark, and no shares-incomplete line.
     assert texts(t, "coverage") == [COVERAGE.format(hosts="h1")] and text_of(t, by_id(t, "plans-only")) == ""
     assert texts(t, "shares-incomplete") == [] and texts(t, "effort-gap") == []
-    # The gap basis keeps the page's reason: no operator-time share is shown, whatever each site reads.
+    # The gap basis names what was not seen too, as each site does, never that no time was recorded.
     for site in ("alpha", "beta"):
-        assert priorities(t, site) == ("7 points, backlog basis", not_shown), site
+        assert priorities(t, site) == ("7 points, backlog basis", incomplete), site
+    assert page_data(text)["actuals"]["gap_basis_reason"] == "effort share incomplete (2 sites without sessions)"
     assert effort_line(tmp_path / "unseen" / "out" / "strategic.html") == (
         "actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 0, partial 0, "
         "no sessions in the window 2, no actuals 0, no recorded work 0, event history not read 0")
