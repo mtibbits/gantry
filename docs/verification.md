@@ -187,7 +187,8 @@ Each file read gives the facts of the run that wrote it:
   surrounding spaces removed. pytest writes one with
   `record_testsuite_property("commit", ...)` in a session fixture; bats
   cannot write properties. A value longer than 200 characters, or holding a
-  control character, is not kept.
+  character that is not printable (a control or format character, or a
+  separator other than a space), is not kept.
 
 ## Refusals
 

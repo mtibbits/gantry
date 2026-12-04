@@ -351,6 +351,17 @@ def test_run_facts(tmp_path, monkeypatch):
     assert facts(tmp_path, suite()).time is None
 
 
+def test_a_commit_that_is_not_printable_is_not_kept(tmp_path):
+    """A C1 control or a format character is no more shown than a C0 control (quality pass)."""
+    def commit(value):
+        text = (f'<testsuites><testsuite><properties><property name="commit" value="{value}"/>'
+                '</properties><testcase name="t"/></testsuite></testsuites>')
+        return read_text(tmp_path, text).run.commit
+
+    for bad in ("ab&#x85;cd", "ab&#x9b;cd", "ab&#x202e;cd", "ab&#x2028;cd", "ab&#x7f;cd", "ab&#x9;cd"):
+        assert commit(bad) is None, bad
+    assert commit(" abc 123 ") == "abc 123"
+
 MARK = "planted-marker-7f3a"
 
 

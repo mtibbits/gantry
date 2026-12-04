@@ -205,7 +205,7 @@ def config_roots(config, *, purpose="build"):
     for name, override in config.sites.items():
         for key in SITE_KEYS:
             value = getattr(override, key.name)
-            if key.root is None or value is False:
+            if key.root is None:
                 continue
             # One root per path, keyed by its label: a list's entries are numbered (#71).
             for label, path in labelled_paths(f"site.{name}.{key.name}", value):

@@ -22,6 +22,7 @@ from gantry.roots import OutsideRoots, stat_confined
 
 # The reader's report kinds, in the order a file's entries are listed.
 REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
+_KIND_ORDER = {kind: n for n, kind in enumerate(REPORT_KINDS)}
 
 # The most IDs one testcase's links keep; past it, one malformed_verifies entry.
 MAX_IDS_PER_CASE = 256
@@ -183,7 +184,7 @@ class ResultsEntry(NamedTuple):
 
 
 class RawCase(NamedTuple):
-    """One <testcase> entry as written; Task 6's merge reads these."""
+    """One <testcase> entry as written; read_results merges a test's entries."""
 
     classname: str
     raw_name: str
@@ -253,13 +254,13 @@ class _Report:
         """The entries by testcase entry, or by test when test_of maps each entry's
         index to its test's, then in REPORT_KINDS order; the closing entries last."""
 
-        def order(n):
-            at, entry = self.entries[n]
-            return (at if test_of is None else test_of[at], REPORT_KINDS.index(entry.kind), n)
+        def order(item):  # a stable sort keeps the order entries were added in
+            at, entry = item
+            return (at if test_of is None else test_of[at], _KIND_ORDER[entry.kind])
 
-        listed = [self.entries[n][1] for n in sorted(range(len(self.entries)), key=order)]
+        listed = [entry for _, entry in sorted(self.entries, key=order)]
         closing = [ResultsEntry(self.site, self.file, kind, MORE_NOT_LISTED.format(n=n))
-                   for kind, n in sorted(self.over.items(), key=lambda item: REPORT_KINDS.index(item[0]))]
+                   for kind, n in sorted(self.over.items(), key=lambda item: _KIND_ORDER[item[0]])]
         return tuple(listed + closing)
 
 
@@ -284,7 +285,7 @@ class _Parse:
         self.names = set()
         self.cases = []
         self.case = None  # [classname, raw name, file attr, outcome rank, verifies values]
-        self.timestamps = []  # (instant, as written, zoned), document order
+        self.earliest = None  # (instant, as written, zoned): the first of the earliest
         self.commit = None
         self.commit_seen = False
 
@@ -335,14 +336,15 @@ class _Parse:
             return
         zoned = when.tzinfo is not None
         instant = when if zoned else when.replace(tzinfo=timezone.utc)
-        self.timestamps.append((instant, written, zoned))
+        if self.earliest is None or instant < self.earliest[0]:
+            self.earliest = (instant, written, zoned)
 
     def _commit(self, value):
         if self.commit_seen:
             return
         self.commit_seen = True
         value = value.strip()
-        if value and len(value) <= MAX_COMMIT and all(" " <= ch != "\x7f" for ch in value):
+        if value and len(value) <= MAX_COMMIT and value.isprintable():
             self.commit = value
 
     def _close_case(self):
@@ -368,10 +370,9 @@ class _Parse:
         self.cases.append(RawCase(classname, raw_name, shown, file_attr, OUTCOMES[rank], merged))
 
     def run_time(self):
-        if not self.timestamps:
+        if self.earliest is None:
             return None, None
-        first = min(range(len(self.timestamps)), key=lambda n: (self.timestamps[n][0], n))
-        _, written, zoned = self.timestamps[first]
+        _, written, zoned = self.earliest
         return written, "timestamp" if zoned else "timestamp_no_zone"
 
 
@@ -385,7 +386,7 @@ def _mtime(roots, rf):
 
 def _unread(rf, site, message):
     entry = ResultsEntry(site, rf.key, "results_unreadable", message)
-    return FileRead(RunFacts(rf.key, False, None, None, None), (), (entry,))
+    return RunFacts(rf.key, False, None, None, None), (), (entry,)
 
 
 def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
@@ -397,8 +398,7 @@ def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
     results_unreadable entry and nothing else. expat sees decoded text, so the
     file's own encoding declaration is ignored; no character data is read.
     """
-    read, report = _read(roots, rf, site)
-    return read if report is None else read._replace(report=report.done())
+    return FileRead(*_read(roots, rf, site, merge=False))
 
 
 def _feed(parser, text):
@@ -415,11 +415,12 @@ def _feed(parser, text):
     parser.Parse(b"", True)
 
 
-def _read(roots, rf, site):
-    """read_file with its report still open, or None when the file was not read."""
+def _read(roots, rf, site, *, merge):
+    """One file's run facts, testcases and report: the entries as written, or with
+    `merge` the tests they make. A parse or a merge that fails reads as nothing."""
     text, reason = read_utf8(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
     if reason is not None:
-        return _unread(rf, site, reason), None
+        return _unread(rf, site, reason)
     report = _Report(site, rf.key)
     state = _Parse(report)
     parser = ParserCreate("UTF-8")  # overrides the file's own encoding declaration
@@ -429,19 +430,19 @@ def _read(roots, rf, site):
     parser.EntityDeclHandler = _on_entity_decl
     try:
         _feed(parser, text)
+        del text, parser  # neither is needed by the merge
+        cases, test_of = _merge(rf, state.cases, report) if merge else (state.cases, None)
     except _Refused as e:
-        return _unread(rf, site, str(e)), None
+        return _unread(rf, site, str(e))
     except ExpatError as e:
-        return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1)), None
+        return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1))
     except MemoryError:
-        return _unread(rf, site, TOO_BIG_TO_READ), None
-    finally:
-        del text
+        return _unread(rf, site, TOO_BIG_TO_READ)
     time, source = state.run_time()
     if time is None:
         time, source = _mtime(roots, rf)
     run = RunFacts(rf.key, True, time, source, state.commit)
-    return FileRead(run, tuple(state.cases), ()), report
+    return run, tuple(cases), report.done(test_of)
 
 
 class _Test:
@@ -524,16 +525,8 @@ def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResult
     """
     cases, runs, report = [], [], []
     for rf in files:
-        read, open_report = _read(roots, rf, site)
-        if open_report is not None:
-            try:
-                merged, test_of = _merge(rf, read.cases, open_report)
-            except MemoryError:
-                read, open_report = _unread(rf, site, TOO_BIG_TO_READ), None
-        runs.append(read.run)
-        if open_report is None:
-            report.extend(read.report)
-            continue
+        run, merged, entries = _read(roots, rf, site, merge=True)
+        runs.append(run)
         cases.extend(merged)
-        report.extend(open_report.done(test_of))
+        report.extend(entries)
     return SiteResults(site, tuple(cases), tuple(runs), tuple(report))

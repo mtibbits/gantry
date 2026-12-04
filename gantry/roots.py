@@ -358,9 +358,24 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
 
 
-def read_bytes_confined(roots, path, *, key, site=None, follow_links=True) -> bytes:
+READ_CHUNK = 1024 * 1024
+
+
+def read_bytes_confined(roots, path, *, key, site=None, follow_links=True, limit=None) -> bytes:
+    """The file's bytes; with `limit`, at most `limit + 1` of them, read a chunk at
+    a time: enough to tell the file exceeds `limit`, never a `limit`-sized buffer
+    for a small file (#71)."""
     with open_confined(roots, path, "rb", key=key, site=site, follow_links=follow_links) as handle:
-        return handle.read()
+        if limit is None:
+            return handle.read()
+        chunks, held = [], 0
+        while held <= limit:
+            chunk = handle.read(min(READ_CHUNK, limit + 1 - held))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            held += len(chunk)
+        return b"".join(chunks)
 
 
 BOM = "\N{BYTE ORDER MARK}"
@@ -375,13 +390,6 @@ class Unread:
     # not_file: "not a file"; not_utf8: UnicodeDecodeError.start;
     # too_large: the byte limit the file exceeds (#71).
     detail: str | int
-
-
-def _read_upto(roots, path, limit, *, key, site=None) -> bytes:
-    """At most `limit + 1` bytes of the file: enough to tell it exceeds `limit`.
-    Private to read_utf8_confined, which never hands the cut bytes on (#71)."""
-    with open_confined(roots, path, "rb", key=key, site=site) as handle:
-        return handle.read(limit + 1)
 
 
 def error_reason(e: Exception) -> str:
@@ -420,7 +428,8 @@ def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str,
         if limit is None:
             data = read_bytes_confined(roots, path, key=key, site=site)
         else:
-            data = _read_upto(roots, path, limit, key=key, site=site)
+            # The cut bytes of a too-large file are never handed on.
+            data = read_bytes_confined(roots, path, key=key, site=site, limit=limit)
             if len(data) > limit:
                 return None, Unread("too_large", limit)
     except (FileNotFoundError, NotADirectoryError) as e:
