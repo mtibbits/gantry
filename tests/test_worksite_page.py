@@ -7,6 +7,7 @@ Every literal is hand-derived from tests/fixtures/wbs/.
 import dataclasses
 import fnmatch
 import functools
+import math
 import re
 import shutil
 import tomllib
@@ -251,6 +252,8 @@ STRUCTURAL = {
     "sk-o",
     # The cross-site corner mark (#106).
     "xmark",
+    # The capped circle's ring and its legend key (#116).
+    "dot-cap", "sz-cap",
     # The workflow phase row (#173).
     "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current", "ph-stuck", "ph-parked",
     "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
@@ -1493,7 +1496,9 @@ PAGE_TEXTS = [getattr(worksite, name) for name in (
     # The docked leaf details pane (#80).
     "PANE_LABEL", "PANE_REST", "PINNED", "PIN_STATUS", "UNPIN", "UNPINNED",
     # Critical leaves off the named chain and the index's finish day (#107).
-    "CHAIN_OTHERS", "CRIT_ON_PATH", "CRIT_OFF_PATH", "INDEX_DAY")] + list(worksite.STATE_MARKS.values()) + list(worksite.FBOX_LINE.values()) + [
+    "CHAIN_OTHERS", "CRIT_ON_PATH", "CRIT_OFF_PATH", "INDEX_DAY",
+    # The circle cap (#116).
+    "DOT_CAP_LEGEND")] + list(worksite.STATE_MARKS.values()) + list(worksite.FBOX_LINE.values()) + [
     *(getattr(leafbox, name) for name in ("PHASE_LEGEND", "PHASE_LIMIT", "PHASE_TEXT", "PHASE_TEXT_UNKNOWN")),
     *(getattr(phases, name) for name in ("WHY_NOT_READ", "WHY_SKIPPED", "WHY_NAME")),
     *phases.WHY_PROBLEM.values(), *phases.LOOK_WORDS.values(), *phases.PHASE_NAMES]
@@ -1852,6 +1857,111 @@ import json as _json  # noqa: E402
 
 from gantry.build import build_all, write_all  # noqa: E402
 from helpers_config import run_main, write_site_tree  # noqa: E402
+
+# Shared with test_trace_page (#116): one in-trace site's requirements, a node's chips and box.
+FOUR_REQS = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-2: Two.\n- FR-3: Three.\n- FR-4: Four.\n"
+
+
+def traced_site_page(folder, wbs, reqs):
+    """The first site's page in test_trace_page.installation(folder, wbs, reqs)."""
+    from test_trace_page import installation, page_of  # it imports this module
+    return page_of(installation(folder, wbs, reqs), next(iter(wbs)))
+
+
+def chip_boxes(t, node):
+    """[(x, width, y, height)] of each chip box under a node, and each chip-more text's x."""
+    boxes = []
+    for i in find(t, "rect", ["chip-box"], within=node):
+        a = t.elements[i]["attrs"]
+        boxes.append((float(a["x"]), float(a["width"]), float(a["y"]), float(a["height"])))
+    more = [float(t.elements[i]["attrs"]["x"]) for i in find(t, "text", ["chip-more"], within=node)]
+    return boxes, more
+
+
+def box_of(t, node):
+    (i,) = find(t, "rect", ["box"], within=node)
+    a = t.elements[i]["attrs"]
+    return float(a["x"]), float(a["y"])
+
+
+# --- the circle cap (#116) ------------------------------------------------------------
+
+
+def cap_page(tmp_path, h):
+    """Root; Box, a full box with two chips, and Big at `h` hours, both after Root in one
+    column; Tail (1200 h) after Box keeps Big off the critical path. Returns the tree, Big's
+    dot form, its circle's (cx, cy, r) and Box's chip boxes, after the preconditions."""
+    big = hp.est("time", lo=h, hi=h, raw=f"{h}h")
+    tail = hp.est("time", lo=1200, hi=1200, raw="1200h")
+    wbs = {"alpha": hp.source((f"# A\n\n- [ ] Root {{issue: Issue-1, est: 90h}}\n"
+                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
+                               "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
+                               f"- [ ] Big {{issue: Issue-3, est: {h}h, depends_on: [Issue-1]}}\n"
+                               "- [ ] Tail {issue: Issue-4, est: 1200h, depends_on: [Issue-2]}\n").encode(),
+                              hp.node("Root", issue="Issue-1", est="90h"),
+                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
+                                      satisfies=["alpha:FR-1", "alpha:FR-2"]),
+                              hp.node("Big", issue="Issue-3", est=f"{h}h", depends_on=["Issue-1"], est_json=big),
+                              hp.node("Tail", issue="Issue-4", est="1200h", depends_on=["Issue-2"], est_json=tail),
+                              start=3)}
+    page = traced_site_page(tmp_path / f"h{h}", wbs, {"alpha": FOUR_REQS})
+    t = tree(page)
+    leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}
+    assert not leaves["Issue-3"]["wave_full"] and leaves["Issue-2"]["wave_full"], h
+    box = node_of(t, "Issue-2")
+    x, y = box_of(t, box)
+    (form,) = find(t, "g", ["dot-form"], within=node_of(t, "Issue-3"))
+    (c,) = find(t, "circle", ["dot"], within=form)
+    a = t.elements[c]["attrs"]
+    cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
+    # The same column, the row directly below.
+    assert (cx, cy) == (x + worksite.BW / 2, y + worksite.ROWH + worksite.BH / 2 - 6), h
+    boxes, _ = chip_boxes(t, box)
+    assert boxes, h
+    return t, form, (cx, cy, r), boxes
+
+
+def test_circle_cap(tmp_path):
+    # Literal hours, the largest first, and geometry before any name the cap adds: on a base
+    # without the cap, the 300 h leg fails on the overlap itself (#116).
+    for h in (300, 1000, 90, 100, 101):
+        t, form, (cx, cy, r), boxes = cap_page(tmp_path, h)
+        for bx, bw, by, bh in boxes:
+            # The chip row ends above the circle's top and a req-chain stroke's outer half.
+            assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)
+        cap = worksite.DOT_MAX_HOURS
+        assert abs(r - 3 * math.sqrt(min(h, cap))) <= 0.05, (h, r)  # area is hours, up to the cap
+        rings = find(t, "circle", ["dot-cap"], within=form)
+        if h <= cap:
+            assert rings == [], h
+        else:  # a capped circle is ringed
+            (ring,) = rings
+            a = t.elements[ring]["attrs"]
+            assert (float(a["cx"]), float(a["cy"]), float(a["r"])) == (cx, cy, r - worksite.DOT_CAP_INSET), h
+
+
+def test_last_row_chips_stay_in_lane(tmp_path):
+    # Two epics, two lanes; the link puts both leaves in the network. Issue-1's chips are under
+    # the last (only) row of the first lane, whose height its content drives (no model table).
+    wbs = {"alpha": hp.source(("# A\n\n- [ ] Epic one\n"
+                               "  - [ ] One {issue: Issue-1, satisfies: alpha:FR-1}\n"
+                               "- [ ] Epic two\n"
+                               "  - [ ] Two {issue: Issue-2, depends_on: [Issue-1]}\n").encode(),
+                              hp.node("Epic one", hp.node("One", issue="Issue-1", satisfies="alpha:FR-1")),
+                              hp.node("Epic two", hp.node("Two", issue="Issue-2", depends_on=["Issue-1"])),
+                              start=3)}
+    t = tree(traced_site_page(tmp_path, wbs, {"alpha": FOUR_REQS}))
+    lanes = sorted(float(t.elements[i]["attrs"]["y"]) for i in find(t, "rect", ["lane"]))
+    assert len(lanes) == 2
+    boxes, _ = chip_boxes(t, node_of(t, "Issue-1"))
+    assert boxes
+    for i in find(t, "rect", ["chip-box"]):
+        a = t.elements[i]["attrs"]
+        y, h = float(a["y"]), float(a["height"])
+        k = max(j for j, top in enumerate(lanes) if top <= y)  # the chip's lane: the last one starting above it
+        assert k + 1 < len(lanes), (y, lanes)
+        assert y + h <= lanes[k + 1], (y + h, lanes)
+
 
 LISTED = hp.source(b"# Plan\n- [ ] A {issue: Issue-1, priority: [P0, P1], est: [2h, 3h], note: \"quoted, text\"}\n"
                    b"- [ ] B {issue: Issue-2, priority: P1, est: 4h}\n",
@@ -2275,6 +2385,55 @@ def test_legend_no_tier_entries():
     for member in (".band.m-none", ".dot.m-none", ".dot-none", ".sz .dot"):
         assert len(rules_with(member)) == 1, member
     assert "stroke-dasharray" in rules_with(".band.m-none")[0][1]
+
+
+def test_legend_capped_circle_entry():
+    t = tree(page_for())
+    (circles,) = [i for i in find(t, "div", ["legend"]) if "Area is hours" in text_of(t, i)]
+    (span,) = [i for i in find(t, "span", within=circles) if find(t, "svg", ["sz-cap"], within=i)]
+    (key,) = find(t, "svg", ["sz-cap"], within=span)
+    (dot,) = find(t, "circle", ["dot"], within=key)
+    assert float(t.elements[dot]["attrs"]["r"]) >= 19
+    assert len(find(t, "circle", ["dot-cap"], within=key)) == 1
+    assert text_of(t, span) == "over 100 h, drawn at 100 h"
+    assert "circles whose area is their hours, up to 100 h" in "".join(t.visible)
+
+
+def scheme_tokens():
+    """{scheme: {token: #hex}} of the worksite page's colour tokens, from worksite.html's and
+    leaf_colours.css's :root blocks."""
+    from test_leafbox import schemes  # it imports this module
+    out = {"light": {}, "dark": {}}
+    for rel in ("gantry/templates/worksite.html", "gantry/templates/leaf_colours.css"):
+        for scheme, decls in schemes((ROOT / rel).read_bytes().decode("utf-8")).items():
+            out[scheme].update((name[2:], v) for name, v in decls if re.fullmatch(r"#[0-9a-fA-F]{6}", v))
+    return out
+
+
+def contrast(a, b):
+    """The WCAG contrast ratio of two #rrggbb colours."""
+    def lum(c):
+        ch = [int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in ch)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_capped_ring_contrasts_every_fill():
+    # The ring (#116) reads on every tier fill in both schemes: fable's fill is near the ink.
+    def prop(member, name):
+        found = [p[name] for _, p in rules_with(member) if name in p]
+        return found[-1] if found else None
+
+    for scheme, tok in scheme_tokens().items():
+        def colour(value):
+            return tok[re.fullmatch(r"var\(--([\w-]+)\)", value).group(1)]
+        for tier in (*render.MODEL_CLASSES.values(), render.MODEL_FALLBACK, render.MODEL_NONE):
+            fill = prop(f".dot.{tier}", "fill") or prop(".dot", "fill")
+            stroke = prop(f".dot.{tier} + .dot-cap", "stroke") or prop(".dot-cap", "stroke")
+            ratio = contrast(colour(stroke), colour(fill))
+            assert ratio >= 3, (scheme, tier, stroke, fill, round(ratio, 2))
 
 
 def test_legend_state_swatches_drawn_by_outline_rules():

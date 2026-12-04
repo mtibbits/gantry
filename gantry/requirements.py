@@ -828,15 +828,17 @@ UNREAD_REASONS = {
     "error": "cannot read {label}: {detail}",
     "not_file": "{label} is not a file",
     "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+    "too_large": "{label} is larger than {detail} bytes",
 }
 
 
-def read_utf8(roots, path, label, *, key, site=None):
+def read_utf8(roots, path, label, *, key, site=None, limit=None):
     """(text, None), or (None, reason) when the file at `path` cannot be read
-    under `roots` or is not UTF-8. `label` names the file in the reason ("the
-    requirements file"); `key` names it in a refusal. The read is
-    roots.read_utf8_confined's (#128); only the sentence is here."""
-    text, unread = read_utf8_confined(roots, path, key=key, site=site)
+    under `roots`, is not UTF-8, or is larger than `limit` bytes. `label` names
+    the file in the reason ("the requirements file"); `key` names it in a
+    refusal. The read is roots.read_utf8_confined's (#128); only the sentence
+    is here."""
+    text, unread = read_utf8_confined(roots, path, key=key, site=site, limit=limit)
     if unread is None:
         return text, None
     return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)

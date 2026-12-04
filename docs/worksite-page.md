@@ -835,7 +835,10 @@ A leaf keeps its full box when it is
 priority as written is P0 or P1 (not its effective priority), it is in
 progress (`~`), or the schedule starts it within 10 working days
 (60 agent-hours at 6 a day) at the default 4 lanes. Every other leaf is a
-circle whose area is its hours. "Every leaf as a box" shows them all as
+circle whose area is its hours, up to 100 h; a larger leaf's circle is drawn
+at 100 hours' size with an inner ring (legend `over 100 h, drawn at 100 h`),
+so it stays below the chip row of a box in the row above, a selection's heavy
+outline included. "Every leaf as a box" shows them all as
 boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
 circle with no thinking tier is empty and slashed (legend `no thinking tier
 recorded`), and a circle for a leaf that waits on another site carries the
@@ -1168,18 +1171,29 @@ requirements panel and no trace report.
   10 or more characters is cut plainly, and two namespaces that share a
   prefix can read alike. The full ID is always in the chip's tooltip, and the row stays inside the box's width: what does
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
-  the leaf details pane, on a `Satisfies:` line. A business requirement (the
-  installation's `br_namespace`) is a chip and a row only: its text is
-  never on a worksite page.
+  the leaf details pane, on a `Satisfies:` line. A circle in the row under a
+  box stays below its chips: its radius stops at 100 hours' size (see
+  [Rolling wave](#rolling-wave)). A lane whose last row carries chips gains
+  12 units of room under that row (the chip row and its gap), so the chips
+  stay inside their lane; the room is kept in both views, so in
+  Rolling wave it shows as a gap when the leaf is a circle. A business
+  requirement (the installation's `br_namespace`) is a chip and a row
+  only: its text is never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed
-  `Requirements`). Shown on a site in the trace, and on any site whose
-  leaves name an ID that resolves. Under the heading, the line
+  `Requirements`). Shown on a site in the trace, and on any site with a
+  row: one of its leaves names an ID that resolves and one of its leaves
+  serves it. A site outside the trace whose only leaves naming a
+  requirement are skipped has no panel. Under the heading, the line
   `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's marks in the network until it is unpinned.`
   and then the line
   `A selection also marks the open leaves its serving leaves wait on, with a dotted outline, and the chain with the most hours with a heavier one. A leaf that serves it at objective only is faded.`
   The panel lists the site's own requirements (when it is in the trace)
-  and every other requirement one of its leaves names, together, grouped by layer
-  under `Business requirements`, `Business rules`, `Use cases`,
+  and every other requirement one of its leaves names that one of its
+  leaves serves, directly or through refinement or a use case's needs: a
+  skipped leaf serves nothing, so a requirement only skipped leaves name has
+  no row. The site's own requirements keep their rows, `0 open` included.
+  All of them are listed together, grouped by layer under
+  `Business requirements`, `Business rules`, `Use cases`,
   `System requirements`, `Functional requirements`, `Quality attributes`,
   `External interfaces` and `Constraints`. A row is the ID, the
   requirement's text and its serving leaves counted: `{n} open` always,
@@ -1231,7 +1245,11 @@ requirements panel and no trace report.
   a dimmed leaf (`req-objective`, opacity alone, so it keeps its outline).
   A collapsed epic row in the schedule
   shows `{n} lit` for its marked leaves, served and upstream together, one
-  form for every count. Selecting the same requirement again, or Escape,
+  form for every count. It takes the line under the lane's subtitle,
+  right-aligned at the label column's edge, so it overprints neither the
+  lane name nor a long subtitle. Its width is taken as 0.6 em a character
+  (6.6 px at its 11 px), as the chips' is: alone on its line it fits up to
+  43 characters. Selecting the same requirement again, or Escape,
   clears the selection; selecting another replaces it. A requirement with
   no drawn serving leaf and no upstream leaf marks its row and chips and
   dims nothing; one whose serving leaves are all held out but wait on
@@ -1253,7 +1271,8 @@ requirements panel and no trace report.
   any site whose report has an item, in the trace or not; a site in the
   trace with nothing to report has no `trace` element, though the build
   still prints its line. One line per category, `{label}: {n}`, then its
-  items, or `none`: `Unreadable files`, `Malformed entries`,
+  items (an empty category reads `{label}:` then `none`, as in
+  `Refinement cycles: none`): `Unreadable files`, `Malformed entries`,
   `Duplicate IDs`, `Misplaced requirements`, `Refinement cycles` and
   `Undefined IDs`, each item `{source} line {line}: {message}`, or
   `{source}: {message}` for a whole file; then, for a site in the trace
@@ -1638,8 +1657,8 @@ sample directory: the Gantry config itself, the devagent config, the
 portfolio JSON (`portfolio_json`), every
 planning directory (`devdoc_dir`) it names, `output_dir`, and each other
 configured path (`portfolio_file`, `fires_list`, and each
-`site.<name>.requirements`, `site.<name>.estimates` and
-`site.<name>.history`). The sample
+`site.<name>.requirements`, `site.<name>.estimates`,
+`site.<name>.history` and each `site.<name>.verification` path). The sample
 directory is `samples/` in the Gantry source tree the running package was
 loaded from; an installation with no source tree is never in sample mode,
 and a copy of the samples anywhere else is not either. It is the same test

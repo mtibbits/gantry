@@ -28,11 +28,11 @@ from gantry.views.worksite import BH, BW, ROWH, page_model
 from helpers_config import copy_samples, demo_build, matched_sites, page_ids, sample_build, write_site_tree
 from page_safety import HOSTILE, _strings, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, PageScriptError, open_page, run_function
-from sample_roles import BUSY, READABLE, SMALL, UNESTIMATED
+from sample_roles import BUSY, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
-from test_cli import run_module
+from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, run_module
 from test_samples import GANTRY_SAMPLE, ROOT
-from test_worksite_page import STRUCTURAL, find, text_of, tree, visible_text
+from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, rules_with, text_of, tree, visible_text
 
 # One in-trace site whose FR-1 is served only by Issue-1, held out by its
 # cycle with Issue-2.
@@ -273,6 +273,13 @@ def test_every_built_page_carries_trace(tmp_path):
         if name == SMALL:
             assert trace["in_trace"] is True
             continue
+        if name == OWN_UNIT:
+            # orchard's requirements file puts it in the trace (#71); no leaf names any of them.
+            assert trace["in_trace"] is True
+            assert [r["id"] for r in trace["requirements"]] == [
+                f"{OWN_UNIT}:{k}" for k in ("UC-1", "SR-1", "FR-1", "FR-2", "QA-1", "CON-1")]
+            assert trace["leaves"] == []
+            continue
         assert trace["in_trace"] is False, name
         if name == UNESTIMATED:
             # Quarry's Issue-3 names lighthouse's FR-2, the sample foreign leaf (#21).
@@ -331,9 +338,10 @@ def test_full_build_prints_trace_line(tmp_path, monkeypatch):
     lines = stdout.splitlines()
     # The trace line, then the fires line last (#32).
     assert lines[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
-    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_LINE_FULL]
-    assert os.path.samefile(lines[-4], out / "index.html")
-    assert os.path.samefile(lines[-3], out / "week-plan.json")
+    # orchard's trace line comes first, in config order (#71).
+    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_LINE_FULL]
+    assert os.path.samefile(lines[-5], out / "index.html")
+    assert os.path.samefile(lines[-4], out / "week-plan.json")
 
 
 def test_site_build_prints_trace_line(tmp_path, monkeypatch):
@@ -391,7 +399,6 @@ def test_trace_line_bytes(tmp_path):
 
 GOLDEN = ROOT / "tests" / "fixtures" / "trace_page" / "untraced_main.txt"
 MAIN_RE = re.compile(r"<main\b.*?</main>", re.S)
-FOUR_REQS = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-2: Two.\n- FR-3: Three.\n- FR-4: Four.\n"
 
 
 def node_of(t, key):
@@ -470,6 +477,40 @@ def test_sample_panel_row(tmp_path):
     assert find(t, "button", ["req-more"], within=fr2) == [] and find(t, "ul", ["req-detail"], within=fr2) == []
 
 
+BETA_REQS = "# R\n\n## Functional requirements\n\n- FR-1: Parent.\n- FR-2: Child. {refines: FR-1}\n"
+
+
+def skip_and_open(open_meta):
+    """Alpha's WBS: a skipped leaf naming beta:FR-1, then an open leaf with `open_meta`."""
+    extra = "".join(f", {k}: {v}" for k, v in open_meta.items())
+    return hp.source(("# A\n\n- [-] Skip {issue: Issue-1, satisfies: beta:FR-1}\n"
+                      f"- [ ] Open {{issue: Issue-2{extra}}}\n").encode(),
+                     hp.node("Skip", glyph="-", issue="Issue-1", satisfies="beta:FR-1"),
+                     hp.node("Open", issue="Issue-2", **open_meta), start=3)
+
+
+def test_skipped_only_other_requirement_has_no_row(tmp_path):
+    # Another site's requirement only a skipped leaf names has no row; an own row stays, 0 open (#116).
+    reqs = {"alpha": FOUR_REQS, "beta": BETA_REQS}
+    page, _ = traced(installation(tmp_path / "skip", {"alpha": skip_and_open({}), "beta": ONE_LEAF}, reqs), "alpha")
+    assert "beta:FR-1" not in [r["id"] for r in page["requirements"]]
+    assert row(page, "alpha:FR-1")["counts"] == "0 open"
+    # The same requirement keeps its row when an open leaf serves it through refinement.
+    wbs = {"alpha": skip_and_open({"satisfies": "beta:FR-2"}), "beta": ONE_LEAF}
+    page, _ = traced(installation(tmp_path / "served", wbs, reqs), "alpha")
+    fr1 = row(page, "beta:FR-1")
+    assert fr1["counts"] == "1 open" and fr1["light"] == [["Issue-2", "indirect"]]
+
+
+def test_untraced_site_skipped_only_has_no_panel(tmp_path):
+    # Alpha is not in the trace; its only leaf naming a requirement is skipped (#116).
+    page = page_of(installation(tmp_path, {"alpha": skip_and_open({}), "beta": ONE_LEAF}, {"beta": BETA_REQS}),
+                   "alpha")
+    report = dict(trace_of(page)["report"])
+    assert not any("beta:FR-1" in json.dumps(report.get(k, [])) for k in ("undefined", "undefined_foreign"))
+    assert "requirements" not in page_ids(page)
+
+
 def test_held_out_row_rendered(tmp_path):
     t = tree(page_of(installation(tmp_path, CYCLE, {"alpha": CYCLE_REQS}), "alpha"))
     fr1 = req_li(t, "alpha:FR-1")
@@ -504,9 +545,11 @@ def test_sample_report_panel(tmp_path):
         'Issue-4 · Render <b>this</b> & "that" as text', "Issue-5 · Repaint the keeper's door",
         "Issue-9 · Train the relief keeper"])
     for name in ("unreadable", "malformed", "duplicate", "misplaced", "cycle", "undefined_foreign"):
-        assert items[worksite.TRACE_LABELS[name]] == (f"{worksite.TRACE_LABELS[name]}: 0", [])
+        # An empty category reads `<label>: none` (#116).
+        assert items[worksite.TRACE_LABELS[name]] == (f"{worksite.TRACE_LABELS[name]}:", [])
         (li,) = [i for i in find(t, "li", ["trace-cat"]) if text_of(t, i).startswith(worksite.TRACE_LABELS[name] + ":")]
-        assert text_of(t, li) == f"{worksite.TRACE_LABELS[name]}: 0 none"
+        assert text_of(t, li) == f"{worksite.TRACE_LABELS[name]}: none"
+    assert ": 0 none" not in "".join(t.visible)
     for ident in ("gantt", "panel", "detail"):
         by_id(t, ident)
     assert find(t, "svg", ["net"]) and find(t, "ul", ["finished"])
@@ -596,22 +639,6 @@ def test_unserved_labels():
     assert worksite.UNSERVED_NOT_COUNTED == "not counted: {sites}"
 
 
-def chip_boxes(t, node):
-    """[(x, width, y, height)] of each chip box under a node, and each chip-more text's x."""
-    boxes = []
-    for i in find(t, "rect", ["chip-box"], within=node):
-        a = t.elements[i]["attrs"]
-        boxes.append((float(a["x"]), float(a["width"]), float(a["y"]), float(a["height"])))
-    more = [float(t.elements[i]["attrs"]["x"]) for i in find(t, "text", ["chip-more"], within=node)]
-    return boxes, more
-
-
-def box_of(t, node):
-    (i,) = find(t, "rect", ["box"], within=node)
-    a = t.elements[i]["attrs"]
-    return float(a["x"]), float(a["y"])
-
-
 LONG = ("namespace-aaaaa", "namespace-bbbbb", "namespace-ccccc")
 
 
@@ -652,37 +679,6 @@ def test_cut_chip_labels_stay_distinct(tmp_path):
     labels = [label for label, _ in chips(t, node_of(t, "Issue-1"))]
     assert labels and len(set(labels)) == len(labels)
     assert all(label.split(":")[-1] in ("FR-3", "FR-4", "FR-12") for label in labels), labels
-
-
-def test_chip_row_clears_large_circle(tmp_path):
-    # Issue-3 (90 h) is a circle in the row under Issue-2, in the same column.
-    # The row clears a circle up to about 93 h only; a larger one overlaps (a known limit).
-    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 90h}\n"
-                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
-                               "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
-                               "- [ ] Big {issue: Issue-3, est: 90h, depends_on: [Issue-1]}\n"
-                               "- [ ] Tail {issue: Issue-4, est: 90h, depends_on: [Issue-2]}\n"
-                               "- [ ] Tail2 {issue: Issue-5, est: 90h, depends_on: [Issue-4]}\n").encode(),
-                              hp.node("Root", issue="Issue-1", est="90h"),
-                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
-                                      satisfies=["alpha:FR-1", "alpha:FR-2"]),
-                              hp.node("Big", issue="Issue-3", est="90h", depends_on=["Issue-1"]),
-                              hp.node("Tail", issue="Issue-4", est="90h", depends_on=["Issue-2"]),
-                              hp.node("Tail2", issue="Issue-5", est="90h", depends_on=["Issue-4"]), start=3)}
-    page = page_of(installation(tmp_path, wbs, {"alpha": FOUR_REQS}), "alpha")
-    t = tree(page)
-    leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}
-    assert leaves["Issue-3"]["hours"] > 81 and not leaves["Issue-3"]["wave_full"] and leaves["Issue-2"]["wave_full"]
-    box = node_of(t, "Issue-2")
-    x, y = box_of(t, box)
-    (c,) = find(t, "circle", ["dot"], within=node_of(t, "Issue-3"))
-    a = t.elements[c]["attrs"]
-    cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
-    assert cx == x + BW / 2 and cy > y + BH  # the same column, the row below
-    boxes, _ = chip_boxes(t, box)
-    assert boxes
-    for bx, bw, by, bh in boxes:
-        assert by + bh < cy - r  # the chip row ends above the circle's top
 
 
 def test_chip_size_pair():
@@ -982,6 +978,45 @@ def test_collapsed_lane_shows_lit_count(node, sample_page):
         assert lit_counts(page) == {1: "5 lit"}
 
 
+HARBOUR = "Rebuild the north harbour wall and quays"
+
+
+def test_lit_count_has_its_own_line(node, tmp_path):
+    # A collapsed epic whose name is 40 characters and whose subtitle carries the unestimated note.
+    assert len(HARBOUR) == 40
+    wbs = {"alpha": hp.source((f"# A\n\n- [ ] {HARBOUR}\n"
+                               "  - [ ] One {issue: Issue-1, est: 2d, satisfies: alpha:FR-1}\n"
+                               "  - [ ] Two {issue: Issue-2, depends_on: [Issue-1]}\n"
+                               "  - [ ] Three {issue: Issue-3}\n").encode(),
+                              hp.node(HARBOUR, hp.node("One", issue="Issue-1", est="2d", satisfies="alpha:FR-1"),
+                                      hp.node("Two", issue="Issue-2", depends_on=["Issue-1"]),
+                                      hp.node("Three", issue="Issue-3")),
+                              start=3)}
+    path = tmp_path / "alpha.html"
+    path.write_bytes(page_of(installation(tmp_path / "tree", wbs, {"alpha": FOUR_REQS}), "alpha").encode("utf-8"))
+    with open_page(path) as page:
+        page.drive("group", "epic")
+        page.drive("requirement", "alpha:FR-1")
+        (lane,) = lit_counts(page)
+        g = f'.g-toggle[data-lane="{lane}"]'
+        (name,) = page.query(g + " .g-name")
+        (sub,) = page.query(g + " .g-sub")
+        (lit,) = page.query(g + " .g-lit")
+        (rect,) = page.query(g + " > rect")
+        assert name.text == "\u25b8 " + HARBOUR
+        assert sub.text.endswith("includes 2 unestimated leaves"), sub.text
+        ly = float(lit.attrs["y"])
+        for other in page.query(g + " text:not(.g-lit)"):
+            assert ly - float(other.attrs["y"]) >= 11, (other.classes, other.attrs["y"], ly)
+        assert ly <= float(rect.attrs["y"]) + float(rect.attrs["height"])
+
+
+def test_lit_line_pair():
+    from test_requirement_path import js_const  # it imports this module
+    (size,) = [p["font-size"] for _, p in rules_with(".g-lit") if "font-size" in p]
+    assert size == f"{int(js_const('LIT_DY'))}px"
+
+
 def test_marks_survive_schedule_redraw(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
@@ -1109,7 +1144,7 @@ def test_requirements_panel_states_the_marks(tmp_path):
 
 TRACE_TEXTS = [getattr(worksite, name) for name in (
     "CHIP_MORE", "REQUIREMENTS_HEADING", "SELECT_NOTE", "ROW_DETAIL", "ROW_HELD", "ROW_FINISHED", "TRACE_HEADING",
-    "UNSERVED_SCOPE_OTHER", "TRACE_COUNT", "TRACE_NONE", "ENTRY_LINE", "ENTRY_WHOLE", "SATISFIES", "LIT",
+    "UNSERVED_SCOPE_OTHER", "TRACE_COUNT", "TRACE_NONE", "TRACE_EMPTY", "ENTRY_LINE", "ENTRY_WHOLE", "SATISFIES", "LIT",
     "NO_ISSUE_ID", "XSITE_HEADING", "UNSERVED_NOT_COUNTED")] + list(worksite.LAYER_HEADINGS.values()) + list(
     worksite.TRACE_LABELS.values()) + list(worksite.UNSERVED_SCOPES.values()) + [
     COUNT_OPEN, COUNT_HELD, COUNT_FINISHED, REQUIREMENTS_LABEL]

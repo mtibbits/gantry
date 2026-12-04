@@ -22,6 +22,9 @@ HISTORY_RECENT = BUSY  # a glyph change inside the four-week window
 HISTORY_STALE = OWN_UNIT  # a last glyph change older than the window
 HISTORY_YOUNG = SMALL  # history that begins inside the window, no change since
 HISTORY_LESS = UNESTIMATED  # a WBS.md and no `history` key
+# The sample test results (#71): docs/verification.md.
+RESULTS_READ = SMALL  # two results files, every outcome, a property link and a name-suffix link
+RESULTS_NOT_READ = OWN_UNIT  # a `verification` file that does not exist
 READABLE = frozenset({BUSY, OWN_UNIT, UNESTIMATED, SMALL})
 NOT_BUILT = frozenset({NO_WBS, UNREADABLE})
 HOSTILE_TITLE = 'Render <b>this</b> & "that" as text'

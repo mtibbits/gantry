@@ -539,7 +539,9 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
     """The worksite page's `trace` data for one site, from its SiteTrace and
     its SiteData (`data`, the leaves the page draws). `built` is the set of
     sites with a page in this build, which links may target (#21). Records
-    are arrays, never objects keyed by a record value. docs/worksite-page.md
+    are arrays, never objects keyed by a record value. Rows: the site's own
+    requirements when it is in the trace, then each other ID a leaf names that
+    one of its leaves serves (#116): a skipped leaf serves nothing. docs/worksite-page.md
     states it."""
     site, reqs = trace.site, catalog.requirements
     lit = {}  # str(ReqId) -> [[foreign index, how], ...]: an index, never a key, so keys of two sites never meet
@@ -550,8 +552,7 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
         for key in f.objective_only:
             tail.setdefault(key, []).append(i)
     wanted = dict.fromkeys(catalog.sets[site].requirements if trace.in_trace else ())
-    for ids in trace.leaf_ids.values():
-        wanted.update(dict.fromkeys(str(rid) for rid in ids))
+    wanted.update(dict.fromkeys(k for ids in trace.leaf_ids.values() for k in map(str, ids) if k in trace.serving))
     order = {key: i for i, key in enumerate(reqs)}
     rank = {layer: i for i, layer in enumerate(requirements.LAYERS)}
     keys = sorted(wanted, key=lambda key: (rank[reqs[key].layer], order[key]))

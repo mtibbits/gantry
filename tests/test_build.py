@@ -250,11 +250,11 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
     printed = printed[:-1]
     projects = [p for p in sample_projects() if p in READABLE]
     # The paths (the week view, #38, then strategic.html, #23, before the index; the plan file
-    # last, #61), then the in-trace sample site's trace line (#20).
-    assert printed[:-1] == [str(out / "sites" / f"{s}.html") for s in projects] + [
+    # last, #61), then the in-trace sample sites' trace lines (#20, #71), in config order.
+    assert printed[:-2] == [str(out / "sites" / f"{s}.html") for s in projects] + [
         str(out / "week.html"), str(out / "strategic.html"), str(out / "index.html"), str(out / "week-plan.json")]
-    assert printed[-1].startswith("trace lighthouse: ")
-    printed = printed[:-1]
+    assert [line.partition(": ")[0] for line in printed[-2:]] == [f"trace {OWN_UNIT}", f"trace {SMALL}"]
+    printed = printed[:-2]
     assert all(os.path.isabs(line) for line in printed)
 
 

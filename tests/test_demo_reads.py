@@ -669,3 +669,40 @@ def test_config_doc_states_the_git_history_rule():
     assert "**Git reads a history directory's repository.**" in section
     assert "no data: " + wbs_history.OUTSIDE_ROOTS in section
     assert "git never receives the path" in section
+
+
+# --- the sample results' reads (#71) -------------------------------------------------------
+
+
+def test_sample_results_reads_stay_in_the_sample_directory(tmp_path, monkeypatch):
+    """In process, over the sample installation: every results file the reader
+    opens lies in the sample directory; one outside the roots is never opened."""
+    import builtins
+
+    from gantry import roots as roots_module
+    from gantry import verification as v
+    from gantry.config import load_config
+    from gantry.sites import config_roots
+
+    opened = []
+
+    def spy(path, *args, **kwargs):
+        opened.append(os.fspath(path))
+        return builtins.open(path, *args, **kwargs)
+
+    monkeypatch.setattr(roots_module, "open", spy, raising=False)
+    config = load_config(GANTRY_SAMPLE)
+    roots = config_roots(config)
+    for name, site in config.sites.items():
+        v.read_results(roots, v.results_files(name, site.verification), name)
+    assert len(opened) >= 3
+    assert [p for p in opened if not inside(p, SAMPLES)] == []
+    # Control: a results file outside the roots is refused unopened.
+    opened.clear()
+    elsewhere = tmp_path / "results.xml"
+    elsewhere.write_bytes(b"<testsuites/>")
+    got = v.read_results(roots, (v.ResultsFile("site.x.verification", elsewhere),), "x")
+    assert [e.kind for e in got.report] == ["results_unreadable"]
+    assert "outside the configured roots" in got.report[0].message
+    assert opened == []
+    assert not inside(elsewhere, SAMPLES)

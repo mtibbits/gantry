@@ -18,6 +18,9 @@ and how to try the demo.
   format, its layers and IDs, and what its reader reports.
 - [requirements.md](requirements.md): Gantry's own requirements, in that
   format.
+- [verification.md](verification.md): how a test names the requirements it
+  verifies inside a JUnit XML results file, the `verification` key, and what
+  the results reader reads, refuses and reports.
 - [portfolio-file.md](portfolio-file.md): the portfolio file, the operator's
   private priorities and capacity, and how `gantry portfolio` checks it.
 - [fires-list.md](fires-list.md): the fires list, the operator's private

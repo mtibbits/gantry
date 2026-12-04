@@ -358,9 +358,24 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
 
 
-def read_bytes_confined(roots, path, *, key, site=None, follow_links=True) -> bytes:
+READ_CHUNK = 1024 * 1024
+
+
+def read_bytes_confined(roots, path, *, key, site=None, follow_links=True, limit=None) -> bytes:
+    """The file's bytes; with `limit`, at most `limit + 1` of them, read a chunk at
+    a time: enough to tell the file exceeds `limit`, never a `limit`-sized buffer
+    for a small file (#71)."""
     with open_confined(roots, path, "rb", key=key, site=site, follow_links=follow_links) as handle:
-        return handle.read()
+        if limit is None:
+            return handle.read()
+        chunks, held = [], 0
+        while held <= limit:
+            chunk = handle.read(min(READ_CHUNK, limit + 1 - held))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            held += len(chunk)
+        return b"".join(chunks)
 
 
 BOM = "\N{BYTE ORDER MARK}"
@@ -370,9 +385,10 @@ BOM = "\N{BYTE ORDER MARK}"
 class Unread:
     """Why read_utf8_confined gave no text."""
 
-    kind: Literal["missing", "error", "not_file", "not_utf8"]
+    kind: Literal["missing", "error", "not_file", "not_utf8", "too_large"]
     # missing, error: error_reason(e) of the open (or of the refusal);
-    # not_file: "not a file"; not_utf8: UnicodeDecodeError.start.
+    # not_file: "not a file"; not_utf8: UnicodeDecodeError.start;
+    # too_large: the byte limit the file exceeds (#71).
     detail: str | int
 
 
@@ -381,9 +397,15 @@ def error_reason(e: Exception) -> str:
     return getattr(e, "strerror", None) or str(e)
 
 
-def read_utf8_confined(roots, path, *, key, site=None) -> tuple[str, None] | tuple[None, Unread]:
+def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str, None] | tuple[None, Unread]:
     """The file at `path` under `roots` decoded as strict UTF-8, a leading
     byte-order mark kept; or why not (#128).
+
+    `limit`, a byte count, makes a larger file too_large: refused from its
+    size without opening it, or, when the stat fails, after reading one byte
+    past the limit, so the bytes held never exceed `limit + 1` (#71). Only the
+    results reader passes one; the config and estimates readers pass none and
+    never see too_large.
 
     Anything but a regular file is not_file and is never opened: the OS's
     text for an opened directory differs per platform ("Is a directory" on
@@ -400,8 +422,16 @@ def read_utf8_confined(roots, path, *, key, site=None) -> tuple[str, None] | tup
     else:
         if not stat.S_ISREG(st.st_mode):
             return None, Unread("not_file", "not a file")
+        if limit is not None and st.st_size > limit:
+            return None, Unread("too_large", limit)
     try:
-        data = read_bytes_confined(roots, path, key=key, site=site)
+        if limit is None:
+            data = read_bytes_confined(roots, path, key=key, site=site)
+        else:
+            # The cut bytes of a too-large file are never handed on.
+            data = read_bytes_confined(roots, path, key=key, site=site, limit=limit)
+            if len(data) > limit:
+                return None, Unread("too_large", limit)
     except (FileNotFoundError, NotADirectoryError) as e:
         return None, Unread("missing", error_reason(e))
     except (OSError, ValueError, OutsideRoots) as e:

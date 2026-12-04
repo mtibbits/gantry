@@ -125,12 +125,36 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   checks it; the full build reads it once and collects its fires (#32,
   `docs/daily-screen.md`).
 - `lighthouse/requirements.md`: lighthouse's requirements file (#15). The
-  sample config's `[site.lighthouse]` table names it, so lighthouse is the
-  one sample site in the trace; the other sites are not. `UC-3` (#20)
+  sample config's `[site.lighthouse]` table names it, so lighthouse is in
+  the trace; so is orchard (below), and the other sites are not. `UC-3` (#20)
   needs `SR-1`, which `FR-1` refines, so a leaf naming `FR-1` serves
   `UC-3` indirectly. A lighthouse leaf naming `life:BR-1` in its
   `satisfies:` does not change the portfolio's roles: `serves` is a
   site-level allocation, and lighthouse still has neither.
+- `orchard/requirements.md`: orchard's requirements file (#71). The sample
+  config's `[site.orchard]` table names it, so orchard is the second sample
+  site in the trace. It holds one made-up item of each kind and two `FR`s:
+  `UC-1` needs `SR-1`, which `FR-1` refines; `FR-2`, `QA-1` and `CON-1`. No
+  leaf serves any of them, so every orchard requirement is unserved.
+- `lighthouse/results-pytest.xml` and `lighthouse/results-bats.xml`:
+  lighthouse's test results (#71), which the `verification` key of
+  `[site.lighthouse]` names ([the conventions](../docs/verification.md)).
+  Each was recorded, then scrubbed: the first by pytest 9.1.1 with the hooks
+  `docs/verification.md` shows, over made-up tests (classname
+  `tests.test_lamp_log`, property links); the second by bats 1.14.0
+  (classname `lamp.bats`, `[verifies: ...]` name suffixes). The scrub
+  replaced each `hostname` with `sample-host`, each `timestamp` with a
+  made-up one (`2026-01-19T08:00:00+00:00`, and `2026-01-19T08:05:00` for
+  bats, which writes no zone), each `time` with `0`, and each failure's,
+  error's and skip's message and text with a made-up line, which also
+  removed the paths a real run writes. pytest's file links `FR-1` and
+  `UC-1` (passed), `FR-2` (failed), `FR-3` (errored in setup), `QA-1`
+  (skipped) and `orchard:FR-1` (failed: a link to another site); bats's
+  links `SR-1` (passed) and `FR-3` (skipped). Each file has one passing
+  test with no link, and `UC-2`, `UC-3` and `CON-1` have no link on
+  purpose. orchard's `verification` names `orchard/results-pytest.xml`,
+  which does not exist on purpose: results not written yet, reported as
+  `results_unreadable`.
 - `history/`: the sample `WBS.md` history (#28). `plan.toml` lists, per
   site, the dates of earlier versions, each kept as `history/<site>/<date>.md`;
   `tools/sample_history.py` commits them, then each site's current
@@ -150,9 +174,9 @@ the demo shows record text rendered as text:
 | Site | Constant(s) | Role | Shapes it carries |
 |---|---|---|---|
 | harbor | `BUSY` | well estimated, with model tiers; the busy site | two epics, each with an `issue:` id; a `depends_on` naming a leaf under the other epic; an `est:` range on every open `issue:` leaf but `Issue-7` (`?w`), with each `est_src` form (confirmed, derived, none); P1 to P4 each present, and leaves with no priority; at least 8 open, 5 finished (`x`), one in-progress (`~`) and one skipped (`-`) `issue:` leaf; one open leaf with no `issue:` and a time `est:`, for the demo week plan; a cross-site entry naming quarry's open `Issue-3` (#62); `est: ?w` on `Issue-7`, an open leaf with an estimates row, so it is the sample's unestimated `?w` (#13); the estimates file, with a row for every open `issue:` leaf, one epic row and one finished row; `thinking:`/`checking:` keys equal to their rows on `Issue-6` and `Issue-14`, and `thinking:` alone on `Issue-7`, so those three take their tiers from the portfolio JSON and the rest from the estimates file (#14); eight devagent issue folders (`Issue-N/`): an in-progress checklist, check-box, heading and numbered plans, a parked checklist, a STUCK marker in each `Created:` form on an open leaf, and an issue with no plan (#31), and an issue stuck at step 15 `review` (#173) |
-| orchard | `OWN_UNIT` | `est:` values and a unit of its own | `Nd`, `Nw`, `?w` and the non-time `Npt`; no priority at all; at least three issue-less leaves; a `[project.orchard.step_models]` table in `devagent/config.toml`, whose project-sourced tiers show nowhere because no orchard leaf has a `WBS.md` model key (#14); a `depends_on` entry that is an outline number (`2.1`) and names no issue; cross-site entries: a row naming an open lighthouse leaf and a site not in the installation, a leaf naming a harbor row, and leaves naming bakery, marsh and an issue lighthouse lacks (#68) |
+| orchard | `OWN_UNIT` | `est:` values and a unit of its own | `Nd`, `Nw`, `?w` and the non-time `Npt`; no priority at all; at least three issue-less leaves; a `[project.orchard.step_models]` table in `devagent/config.toml`, whose project-sourced tiers show nowhere because no orchard leaf has a `WBS.md` model key (#14); a `depends_on` entry that is an outline number (`2.1`) and names no issue; cross-site entries: a row naming an open lighthouse leaf and a site not in the installation, a leaf naming a harbor row, and leaves naming bakery, marsh and an issue lighthouse lacks (#68); a requirements file, which puts it in the trace with every requirement unserved, and a `verification` file that does not exist (#71) |
 | quarry | `UNESTIMATED` | wholly unestimated; the P0 demo | no `est:` and no estimates file; priorities on some leaves only; an open P0 leaf and the open leaf it depends on (#10); a `depends_on` naming a leaf under another epic; a `depends_on` naming an issue that exists on no site; `h: 0`, `h: 4` and a quoted `h: "2"` on open leaves, and `h: high`, which its panel lists as `bad_h` (#36); cross-site entries: an open harbor leaf whose id quarry also holds, a finished harbor leaf, a harbor outline position and its own `quarry:` prefix (#68); a `satisfies:` naming lighthouse's `FR-2`, the sample foreign leaf (#21); two hand-written issue folders with STUCK markers, one that no leaf names and one on an open leaf whose checklist is parked (#32); two devagent-written checklists, implementing (`Issue-5`) and checking (`Issue-3`), for the phase row (#173) |
-| lighthouse | `SMALL`, `HOSTILE_SITE` | small; the trace demo (#20) | two epics and one top-level leaf with no epic; the hostile title on an open leaf; a requirements file, which puts it in the trace, with `UC`, `SR`, `FR`, `QA` and `CON` items, a use case with `needs:` and an `FR` that `refines:` an `SR`; a second epic, "Keep the lamp log", whose leaves carry `satisfies:` keys: a full box naming four IDs, one of another namespace (`life:BR-1`); a circle naming an `FR` that refines the `SR` a use case needs; a schedule-only leaf naming the `SR` directly; finished leaves serving directly and through refinement; an undefined ID (`lighthouse:FR-90`); untraced open leaves; and an open leaf serving only `QA-1` that a leaf serving `FR-1` waits on, so `FR-1`, `SR-1` and `UC-3` each have an upstream leaf (#77). `UC-2` stays unserved installation-wide; `FR-2` is served only by quarry's `Issue-3` (#21); `FR-3` states a `Threshold:` and an `Objective:`, gated by `Issue-8` and served at objective only by the schedule-only `Issue-11` (`objective: lighthouse:FR-3`), so selecting it splits the path box (#79); a devagent-written checklist waiting at `mergemr` (`Issue-9`) and a hand-written one with a bad glyph (`Issue-12`), for the phase row (#173) |
+| lighthouse | `SMALL`, `HOSTILE_SITE` | small; the trace demo (#20) | two epics and one top-level leaf with no epic; the hostile title on an open leaf; a requirements file, which puts it in the trace, with `UC`, `SR`, `FR`, `QA` and `CON` items, a use case with `needs:` and an `FR` that `refines:` an `SR`; a second epic, "Keep the lamp log", whose leaves carry `satisfies:` keys: a full box naming four IDs, one of another namespace (`life:BR-1`); a circle naming an `FR` that refines the `SR` a use case needs; a schedule-only leaf naming the `SR` directly; finished leaves serving directly and through refinement; an undefined ID (`lighthouse:FR-90`); untraced open leaves; and an open leaf serving only `QA-1` that a leaf serving `FR-1` waits on, so `FR-1`, `SR-1` and `UC-3` each have an upstream leaf (#77). `UC-2` stays unserved installation-wide; `FR-2` is served only by quarry's `Issue-3` (#21); `FR-3` states a `Threshold:` and an `Objective:`, gated by `Issue-8` and served at objective only by the schedule-only `Issue-11` (`objective: lighthouse:FR-3`), so selecting it splits the path box (#79); a devagent-written checklist waiting at `mergemr` (`Issue-9`) and a hand-written one with a bad glyph (`Issue-12`), for the phase row (#173); two test results files, both read (#71) |
 | bakery | `NO_WBS` | no `WBS.md` | a folder holding only a short `README.md` |
 | marsh | `UNREADABLE` | cannot be read | ordinary node lines, one of whose titles holds a Latin-1 byte that is not valid UTF-8 |
 
@@ -167,6 +191,13 @@ four-week window):
 | quarry | `HISTORY_LESS` | a `WBS.md` and no `history` key: no data, in no repository |
 
 marsh and bakery have no history either.
+
+The sample test results give two sites a role each (#71):
+
+| Site | Constant | Results role |
+|---|---|---|
+| lighthouse | `RESULTS_READ` | two results files read: every outcome linked, a property link and a name-suffix link, an empty report |
+| orchard | `RESULTS_NOT_READ` | a results file that does not exist: `results_unreadable` and no tests |
 
 Every readable site (harbor, orchard, quarry, lighthouse) has at least one
 open and at least three finished `issue:` leaves. Ids are unique within a
@@ -206,8 +237,8 @@ outside pytest adds `<repo>/tests` to `sys.path` first.
 - The busy site's rule: a change that adds an open `issue:` leaf to harbor
   adds its estimates row in the same change, or puts the leaf on another
   site.
-- The line-ending rule: `.gitattributes` pins sample `.md`, `.toml` and
-  `.json` files to `eol=lf`. A sample file of a type those lines do not
+- The line-ending rule: `.gitattributes` pins sample `.md`, `.toml`,
+  `.json` and `.xml` files to `eol=lf`. A sample file of a type those lines do not
   cover adds its own `eol=lf` line, or `-text` if it is binary, above the
   marsh override (`samples/marsh/WBS.md -text`). No line below the
   override may match `samples/marsh/WBS.md`. The sample check fails

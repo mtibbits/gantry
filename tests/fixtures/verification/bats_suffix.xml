@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites time="0">
+<testsuite name="lamp.bats" tests="4" failures="1" errors="0" skipped="1" time="0" timestamp="2026-01-19T08:05:00" hostname="sample-host">
+    <testcase classname="lamp.bats" name="the lamp is lit [verifies: lighthouse:FR-1]" time="0" />
+    <testcase classname="lamp.bats" name="the lamp turns [verifies: lighthouse:FR-2, lighthouse:UC-1]" time="0">
+        <failure type="failure">the lamp stayed dark</failure>
+    </testcase>
+    <testcase classname="lamp.bats" name="the fog horn sounds [verifies: lighthouse:FR-3]" time="0">
+        <skipped>no fog tonight</skipped>
+    </testcase>
+    <testcase classname="lamp.bats" name="the keeper logs the night" time="0" />
+</testsuite>
+</testsuites>

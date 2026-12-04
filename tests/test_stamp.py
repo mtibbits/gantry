@@ -98,8 +98,16 @@ def _move_estimates(copy, outside_dir):
     return config
 
 
+def _move_verification(copy, outside_dir):
+    # A results file outside samples/ turns sample mode off, like any root (#71).
+    config = copy / "gantry.sample.toml"
+    add_site_key(config, BUSY, f"verification = {literal(outside_dir / 'results.xml')}\n")
+    return config
+
+
 MOVES = {"config": _move_config, "devagent_config": _move_devagent, "output_dir": _move_output,
-         "devdoc_dir": _move_devdoc, "requirements": _move_requirements, "estimates": _move_estimates}
+         "devdoc_dir": _move_devdoc, "requirements": _move_requirements, "estimates": _move_estimates,
+         "verification": _move_verification}
 
 
 @pytest.mark.parametrize("root", list(MOVES))

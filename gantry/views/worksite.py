@@ -131,6 +131,7 @@ UNSERVED_SCOPE_OTHER = "scope: {scope}"  # a scope this Gantry does not know
 UNSERVED_NOT_COUNTED = "not counted: {sites}"  # a full build's sites not read (#21)
 TRACE_COUNT = "{label}: {n}"
 TRACE_NONE = "none"
+TRACE_EMPTY = "{label}:"  # an empty category's head, before TRACE_NONE (#116)
 ENTRY_LINE, ENTRY_WHOLE = "{source} line {line}: {message}", "{source}: {message}"
 # The docked leaf details pane (#80): its name, its resting line, and the
 # pin line, button and status texts the page script writes.
@@ -744,6 +745,13 @@ CHIP_FONT = 8
 CHIP_CHAR_W = 0.6 * CHIP_FONT
 CHIP_CHARS = 12  # a label's budget; the full ID is the chip's title
 CHIP_PAD, CHIP_GAP, CHIP_H, CHIP_DY = 3, 3, 10, 2
+# A circle's area is its hours up to DOT_MAX_HOURS (#116); a larger leaf is drawn at that
+# size and ringed. 3 * sqrt(100) + 4 (the req-chain stroke's outer half) = 34 <=
+# (ROWH + BH / 2 - 6) - (BH + CHIP_DY + CHIP_H) = 35, so a circle, selected or not,
+# stays below the chip row of the box above it.
+DOT_MAX_HOURS = 100
+DOT_CAP_INSET = 4  # the ring's radius below the circle's
+DOT_CAP_LEGEND = f"over {DOT_MAX_HOURS} h, drawn at {DOT_MAX_HOURS} h"
 UNSAFE_SCRIPT_RE = re.compile(r"</script|<!--", re.IGNORECASE)
 
 
@@ -876,12 +884,16 @@ def _network_svg(m):
     fboxes = [(lane_of[n], n, box) for n in sorted(nodes, key=lambda n: (es[n], row[n]))
               for box in leaves[n]["fboxes"]]
 
+    # The (lane, row) pairs that carry a chip row (#116): a lane's last such row gets its room.
+    chip_rows = {(lane_of[n], row[n]) for n in nodes if chip_ids.get(n)}
     lane_parts, lane_top, lane_used, y = [], {}, {}, TOP
     for li, lane in enumerate(m["lanes"]):
         label, label_h = _lane_label(lane, y, tiers_shown)
         used = max([row[n] + 1 for n in nodes if lane_of[n] == li], default=1)
         boxes = sum(b[0] == li for b in fboxes)
         content = used * ROWH - (ROWH - BH) if not boxes else used * ROWH + boxes * FROWH - (FROWH - FBH)
+        if not boxes and (li, used - 1) in chip_rows:
+            content += CHIP_DY + CHIP_H  # the last row's chips stay inside the lane
         h = max(PAD * 2 + content, label_h)
         alt = " alt" if li % 2 else ""
         lane_parts.append(f'<rect class="lane{alt}" x="0" y="{_n(y - 4)}" width="{W}" height="{_n(h + 4)}"/>')
@@ -893,7 +905,7 @@ def _network_svg(m):
 
     pos = {n: (GUT + es[n] * COLW + (COLW - BW) / 2, lane_top[lane_of[n]] + PAD + row[n] * ROWH) for n in nodes}
     compact = {n for n in nodes if not leaves[n]["wave_full"]}
-    radius = {n: 3.0 * math.sqrt(leaves[n]["hours"]) for n in nodes}
+    radius = {n: 3.0 * math.sqrt(min(leaves[n]["hours"], DOT_MAX_HOURS)) for n in nodes}
 
     def centre(n):
         x, yy = pos[n]
@@ -974,6 +986,8 @@ def _network_svg(m):
             r = radius[n]
             tier = mc[0] if mc else render.MODEL_NONE
             form = [f'<g class="dot-form"><circle class="dot {tier}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>']
+            if leaf["hours"] > DOT_MAX_HOURS:
+                form.append(f'<circle class="dot-cap" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r - DOT_CAP_INSET)}"/>')
             if tier == render.MODEL_NONE:
                 k = NO_TIER_SLASH * r
                 form.append(f'<line class="dot-none" x1="{_n(cx - k)}" y1="{_n(cy - k)}" x2="{_n(cx + k)}" y2="{_n(cy + k)}"/>')
@@ -1186,7 +1200,7 @@ def _req_row(r, href=None):
 
 def _requirements(trace, links=()):
     """The requirements panel: on a site in the trace, or one whose leaves name an
-    ID that resolves. `links` is the model's req_links."""
+    ID that resolves and a leaf serves (#116). `links` is the model's req_links."""
     if trace is None or not (trace["in_trace"] or trace["requirements"]):
         return Markup("")
     groups, hrefs = {}, dict(map(tuple, links))
@@ -1237,7 +1251,8 @@ def _trace_panel(trace):
     cats = []
     for name, items in trace["report"]:
         label = unserved_label(trace["scope"], trace.get("not_read")) if name == "unserved" else TRACE_LABELS[name]
-        head = f'<span class="k">{esc(TRACE_COUNT.format(label=label, n=len(items)))}</span>'
+        count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
+        head = f'<span class="k">{esc(count)}</span>'
         body = ("<ul>" + "".join(f"<li>{_trace_item(name, item)}</li>" for item in items) + "</ul>"
                 if items else f" {esc(TRACE_NONE)}")
         cats.append(f'<li class="trace-cat">{head}{body}</li>')
@@ -1310,6 +1325,8 @@ def render_model(m, *, stamp="") -> str:
         SHEET_CLASS="sheet" if status else "sheet docked",
         PANE="" if status else _pane(),
         HORIZON=HORIZON_DAYS,
+        DOT_MAX=DOT_MAX_HOURS,
+        DOT_CAP_LEGEND=DOT_CAP_LEGEND,
         LANES=LANES_DEFAULT,
         NO_TIERS=_note(m["notes"]["no_tiers"]),
         SVG=_network_svg(m),

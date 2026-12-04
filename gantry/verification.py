@@ -1,0 +1,537 @@
+"""Test results and their verification links (#71).
+
+A project's own test runs write JUnit XML results files. A test names the
+requirement IDs it verifies inside that file: a testcase property named
+`verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
+module reads those links; deciding each requirement's state and showing it
+are later issues (#72). docs/verification.md is the contract.
+
+read_results and the records it returns are provisional until #72, their
+first caller, binds them.
+"""
+
+import re
+from datetime import datetime, timezone
+from pathlib import PurePath
+from typing import NamedTuple
+from xml.parsers.expat import ErrorString, ExpatError, ParserCreate
+
+from gantry.config import labelled_paths, quoted
+from gantry.requirements import ReqId, parse_id, read_utf8
+from gantry.roots import OutsideRoots, stat_confined
+
+# The reader's report kinds, in the order a file's entries are listed.
+REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
+_KIND_ORDER = {kind: n for n, kind in enumerate(REPORT_KINDS)}
+
+# The most IDs one testcase's links keep; past it, one malformed_verifies entry.
+MAX_IDS_PER_CASE = 256
+# A link's bad pieces: the first MAX_BAD_KEPT are kept, each cut to
+# MAX_PIECE_SHOWN characters; every one is counted.
+MAX_BAD_KEPT = 100
+MAX_PIECE_SHOWN = 80
+
+NEAR_MISS = "a trailing bracket group whose key is not exactly 'verifies' is not read as a link"
+NO_IDS = "the verifies link names no ID"
+NOT_AN_ID = "{piece} is not a full ID (<namespace>:<code>-<n>)"
+TOO_MANY_IDS = f"the verifies link names more than {MAX_IDS_PER_CASE} IDs; the rest are not read"
+
+_LINK_KEY = "verifies"
+_PROPERTY_PIECE = re.compile(r"[^,\s]+")  # one run between separators: linear on any text
+
+
+class Links(NamedTuple):
+    """What one link's text names: its IDs, first seen first and each once, and
+    its pieces that are not full IDs."""
+
+    ids: tuple[ReqId, ...]
+    bad: tuple[str, ...]  # the first MAX_BAD_KEPT, each cut to MAX_PIECE_SHOWN characters
+    bad_count: int  # every bad piece
+    empty: bool  # the text names nothing at all: NO_IDS
+    too_many: bool  # more than MAX_IDS_PER_CASE distinct IDs: TOO_MANY_IDS
+
+
+def split_name(raw: str):
+    """(shown name, the suffix's ID text or None, a problem or None).
+
+    Only a trailing bracket group whose key is exactly `verifies` is a link: the
+    group starts at the name's last `[`, holds no other `]`, and its key is the
+    text before its first `:`. A link's shown name is the name before the group,
+    trailing whitespace removed. A key that is `verifies` only once stripped and
+    case-folded is a near miss: no link, the name as written. Any other group,
+    such as pytest's `[param-id]`, is part of the name. No regex: linear on any
+    name.
+    """
+    name = raw.rstrip()
+    if not name.endswith("]"):
+        return raw, None, None
+    start = name.rfind("[")
+    if start < 0:
+        return raw, None, None
+    group = name[start + 1:-1]
+    if "]" in group:
+        return raw, None, None
+    key, colon, rest = group.partition(":")
+    if not colon:
+        return raw, None, None
+    if key == _LINK_KEY:
+        return name[:start].rstrip(), rest, None
+    if key.strip().casefold() == _LINK_KEY:
+        return raw, None, NEAR_MISS
+    return raw, None, None
+
+
+def _comma_pieces(text):
+    start = 0
+    while True:
+        end = text.find(",", start)
+        if end < 0:
+            yield text[start:].strip()
+            return
+        yield text[start:end].strip()
+        start = end + 1
+
+
+def _shown_piece(piece: str) -> str:
+    return piece if len(piece) <= MAX_PIECE_SHOWN else piece[:MAX_PIECE_SHOWN] + "..."
+
+
+def link_ids(text: str, *, commas_only: bool) -> Links:
+    """The IDs a link's text names. The suffix's IDs are separated by commas,
+    and an empty piece between them is bad; the property's by commas or
+    whitespace, empty pieces dropped. An empty text names nothing. Each piece is
+    a full ID (no default namespace) or bad."""
+    text = text.strip()
+    if not text:
+        return Links((), (), 0, True, False)
+    if commas_only:
+        pieces = _comma_pieces(text)
+    else:
+        pieces = (m.group() for m in _PROPERTY_PIECE.finditer(text))
+    found, seen, bad, bad_count, too_many = [], set(), [], 0, False
+    for piece in pieces:
+        rid = parse_id(piece) if len(piece) <= MAX_PIECE_SHOWN else None
+        if rid is None:
+            bad_count += 1
+            if len(bad) < MAX_BAD_KEPT:
+                bad.append(_shown_piece(piece))
+        elif rid not in seen:
+            if len(found) < MAX_IDS_PER_CASE:
+                seen.add(rid)
+                found.append(rid)
+            else:
+                too_many = True
+    return Links(tuple(found), tuple(bad), bad_count, False, too_many)
+
+
+# --- reading one results file ------------------------------------------------------------
+
+MAX_RESULTS_BYTES = 64 * 1024 * 1024  # a larger file is refused unread
+MAX_DEPTH = 256  # elements open at once; expat keeps about 131 bytes for each
+MAX_NAMES = 1024  # distinct element and attribute names; expat interns every one
+# One tag or comment's bytes: expat interns a tag's attribute names before any handler
+# sees it, so a longer one is refused while it is still buffered, unparsed.
+MAX_TAG_BYTES = 4 * 1024 * 1024
+FEED_CHARS = 1024 * 1024  # characters handed to expat at a time
+REPORT_CAP = 100  # entries of one kind kept per file; the rest are counted
+MAX_COMMIT = 200  # characters of a `commit` property kept
+MAX_TIMESTAMP = 64  # characters of a `timestamp` worth parsing
+
+OUTCOMES = ("errored", "failed", "skipped", "passed")  # worst first
+TIME_SOURCES = ("timestamp", "timestamp_no_zone", "file_mtime")
+
+LABEL = "the results file"
+NOT_XML = "the results file is not well-formed XML: {reason} (line {line}, column {column})"
+HAS_DTD = "the results file holds a DTD or an entity declaration; it is not read"
+NO_ROOT = "the results file has no <testsuites> or <testsuite> root"
+TOO_DEEP = f"the results file nests elements more than {MAX_DEPTH} deep; it is not read"
+TOO_MANY_NAMES = (f"the results file uses more than {MAX_NAMES} distinct element or attribute names; "
+                  "it is not read")
+TOO_BIG_TO_READ = "the results file could not be read within memory"
+TOO_LONG_TAG = (f"the results file holds a tag or comment longer than {MAX_TAG_BYTES // (1024 * 1024)} MiB; "
+                "it is not read")
+MORE_NOT_LISTED = "{n} more entries of this kind in this file are not listed"
+DUPLICATE = "{n} entries share this classname and name with different links; they are read as one test"
+UNLINKED = "an errored testcase with no link, as a collection error leaves"
+
+_ROOTS = ("testsuites", "testsuite")
+_OUTCOME_OF = {"error": "errored", "failure": "failed", "skipped": "skipped"}
+_RANK = {outcome: n for n, outcome in enumerate(OUTCOMES)}
+# What each open element is: one byte on the stack, never an object per element.
+_OTHER, _SUITE, _CASE, _CASE_PROPS, _SUITE_PROPS = range(5)
+
+
+class ResultsFile(NamedTuple):
+    key: str  # the label reports name it by: site.<name>.verification[n]
+    path: PurePath
+
+
+class RunFacts(NamedTuple):
+    file: str  # the results file's label
+    read: bool
+    time: str | None  # the earliest timestamp as written, or the file's mtime in UTC
+    time_source: str | None  # one of TIME_SOURCES
+    commit: str | None
+
+
+class ResultsEntry(NamedTuple):
+    site: str
+    file: str  # the results file's label, never its path
+    kind: str  # one of REPORT_KINDS
+    message: str
+    classname: str | None = None
+    name: str | None = None  # the shown name
+
+
+class RawCase(NamedTuple):
+    """One <testcase> entry as written; read_results merges a test's entries."""
+
+    classname: str
+    raw_name: str
+    name: str  # shown: a link suffix removed
+    file_attr: str | None  # the testcase's file=, for the identity key only; never output
+    outcome: str
+    ids: tuple[ReqId, ...]
+
+
+class FileRead(NamedTuple):
+    run: RunFacts
+    cases: tuple[RawCase, ...]
+    report: tuple[ResultsEntry, ...]
+
+
+class CaseResult(NamedTuple):
+    """One test of one results file: its entries merged."""
+
+    file: str  # the results file's label
+    classname: str
+    name: str  # shown: a link suffix removed
+    outcome: str  # one of OUTCOMES, the worst of its entries
+    ids: tuple[ReqId, ...]  # first seen first
+
+
+class SiteResults(NamedTuple):
+    site: str
+    cases: tuple[CaseResult, ...]
+    runs: tuple[RunFacts, ...]  # one per results file, in the files' order
+    report: tuple[ResultsEntry, ...]
+
+
+class _Refused(Exception):
+    """A results file the reader stops on: its message is the report's."""
+
+
+def _on_doctype(*args):
+    raise _Refused(HAS_DTD)
+
+
+def _on_entity_decl(*args):
+    raise _Refused(HAS_DTD)
+
+
+class _Report:
+    """A file's report: identical entries kept once, at most REPORT_CAP of each
+    kind, then one closing entry per kind counting the rest. Each entry carries
+    `at`, the index of the testcase entry it was found on."""
+
+    def __init__(self, site, file):
+        self.site, self.file = site, file
+        self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
+
+    def add(self, kind, message, classname=None, name=None, *, at=0, extra=0):
+        entry = ResultsEntry(self.site, self.file, kind, message, classname, name)
+        if entry not in self.seen:
+            if self.kept.get(kind, 0) < REPORT_CAP:
+                self.seen.add(entry)
+                self.entries.append((at, entry))
+                self.kept[kind] = self.kept.get(kind, 0) + 1
+            else:
+                extra += 1
+        if extra:
+            self.over[kind] = self.over.get(kind, 0) + extra
+
+    def done(self, test_of=None):
+        """The entries by testcase entry, or by test when test_of maps each entry's
+        index to its test's, then in REPORT_KINDS order; the closing entries last."""
+
+        def order(item):  # a stable sort keeps the order entries were added in
+            at, entry = item
+            return (at if test_of is None else test_of[at], _KIND_ORDER[entry.kind])
+
+        listed = [entry for _, entry in sorted(self.entries, key=order)]
+        closing = [ResultsEntry(self.site, self.file, kind, MORE_NOT_LISTED.format(n=n))
+                   for kind, n in sorted(self.over.items(), key=lambda item: _KIND_ORDER[item[0]])]
+        return tuple(listed + closing)
+
+
+def _link_entries(report, links, classname, name, at):
+    if links.empty:
+        report.add("malformed_verifies", NO_IDS, classname, name, at=at)
+    for piece in links.bad:
+        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(piece)), classname, name, at=at)
+    if links.bad_count > len(links.bad):
+        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(links.bad[-1])), classname, name,
+                   at=at, extra=links.bad_count - len(links.bad))
+    if links.too_many:
+        report.add("malformed_verifies", TOO_MANY_IDS, classname, name, at=at)
+
+
+class _Parse:
+    """The expat handlers and their state for one file."""
+
+    def __init__(self, report):
+        self.report = report
+        self.stack = bytearray()
+        self.names = set()
+        self.cases = []
+        self.case = None  # [classname, raw name, file attr, outcome rank, verifies values]
+        self.earliest = None  # (instant, as written, zoned): the first of the earliest
+        self.commit = None
+        self.commit_seen = False
+
+    def start(self, name, attrs):
+        names = self.names
+        names.add(name)
+        names.update(attrs)
+        if len(names) > MAX_NAMES:
+            raise _Refused(TOO_MANY_NAMES)
+        stack = self.stack
+        if len(stack) >= MAX_DEPTH:
+            raise _Refused(TOO_DEEP)
+        parent = stack[-1] if stack else None
+        if parent is None and name not in _ROOTS:
+            raise _Refused(NO_ROOT)
+        kind = _OTHER
+        if self.case is None:
+            if name == "testcase":
+                kind = _CASE
+                self.case = [attrs.get("classname", ""), attrs.get("name", ""), attrs.get("file"),
+                             _RANK["passed"], []]
+            elif name in _ROOTS and parent in (None, _SUITE, _OTHER):
+                kind = _SUITE
+                self._timestamp(attrs.get("timestamp"))
+            elif name == "properties" and parent == _SUITE:
+                kind = _SUITE_PROPS
+            elif name == "property" and parent == _SUITE_PROPS and attrs.get("name") == "commit":
+                self._commit(attrs.get("value", ""))
+        elif parent == _CASE:
+            if name in _OUTCOME_OF:
+                self.case[3] = min(self.case[3], _RANK[_OUTCOME_OF[name]])
+            elif name == "properties":
+                kind = _CASE_PROPS
+        elif parent == _CASE_PROPS and name == "property" and attrs.get("name") == "verifies":
+            self.case[4].append(attrs.get("value", ""))
+        stack.append(kind)
+
+    def end(self, name):
+        if self.stack.pop() == _CASE:
+            self._close_case()
+
+    def _timestamp(self, written):
+        if written is None or len(written) > MAX_TIMESTAMP:
+            return
+        try:
+            when = datetime.fromisoformat(written)
+        except ValueError:
+            return
+        zoned = when.tzinfo is not None
+        instant = when if zoned else when.replace(tzinfo=timezone.utc)
+        if self.earliest is None or instant < self.earliest[0]:
+            self.earliest = (instant, written, zoned)
+
+    def _commit(self, value):
+        if self.commit_seen:
+            return
+        self.commit_seen = True
+        value = value.strip()
+        if value and len(value) <= MAX_COMMIT and value.isprintable():
+            self.commit = value
+
+    def _close_case(self):
+        classname, raw_name, file_attr, rank, verifies = self.case
+        self.case = None
+        shown, ids_text, problem = split_name(raw_name)
+        report, at = self.report, len(self.cases)
+        if problem is not None:
+            report.add("malformed_verifies", problem, classname, shown, at=at)
+        found = []
+        if ids_text is not None:
+            links = link_ids(ids_text, commas_only=True)
+            _link_entries(report, links, classname, shown, at)
+            found.extend(links.ids)
+        if verifies:
+            links = link_ids(" ".join(verifies), commas_only=False)
+            _link_entries(report, links, classname, shown, at)
+            found.extend(links.ids)
+        merged = tuple(dict.fromkeys(found))
+        if len(merged) > MAX_IDS_PER_CASE:
+            merged = merged[:MAX_IDS_PER_CASE]
+            report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
+        self.cases.append(RawCase(classname, raw_name, shown, file_attr, OUTCOMES[rank], merged))
+
+    def run_time(self):
+        if self.earliest is None:
+            return None, None
+        _, written, zoned = self.earliest
+        return written, "timestamp" if zoned else "timestamp_no_zone"
+
+
+def _mtime(roots, rf):
+    try:
+        when = stat_confined(roots, rf.path, key=rf.key).st_mtime
+        return datetime.fromtimestamp(when, timezone.utc).isoformat(timespec="seconds"), "file_mtime"
+    except (OSError, ValueError, OverflowError, OutsideRoots):
+        return None, None
+
+
+def _unread(rf, site, message):
+    entry = ResultsEntry(site, rf.key, "results_unreadable", message)
+    return RunFacts(rf.key, False, None, None, None), (), (entry,)
+
+
+def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
+    """One results file's testcases as written, its run facts and its report.
+
+    Never raises for anything the file holds: a file that cannot be read, is
+    not well-formed XML, holds a DTD or an entity declaration, has no JUnit
+    root, is larger than MAX_RESULTS_BYTES or breaks a memory bound yields one
+    results_unreadable entry and nothing else. expat sees decoded text, so the
+    file's own encoding declaration is ignored; no character data is read.
+    """
+    return FileRead(*_read(roots, rf, site, merge=False))
+
+
+def _feed(parser, text):
+    """Parse `text` a slice at a time. Text and CDATA advance expat's position as
+    they arrive; one tag or comment does not until it ends, so a feed that runs
+    more than MAX_TAG_BYTES ahead of that position is one oversized token."""
+    fed = at = 0
+    for start in range(0, len(text), FEED_CHARS):
+        data = text[start:start + FEED_CHARS].encode("utf-8")
+        fed += len(data)
+        parser.Parse(data, False)
+        at = max(at, parser.CurrentByteIndex)  # -1 is no position, not the file's start
+        if fed - at > MAX_TAG_BYTES:
+            raise _Refused(TOO_LONG_TAG)
+    parser.Parse(b"", True)
+
+
+def _read(roots, rf, site, *, merge):
+    """One file's run facts, testcases and report: the entries as written, or with
+    `merge` the tests they make. A parse or a merge that fails reads as nothing."""
+    text, reason = read_utf8(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
+    if reason is not None:
+        return _unread(rf, site, reason)
+    report = _Report(site, rf.key)
+    state = _Parse(report)
+    parser = ParserCreate("UTF-8")  # overrides the file's own encoding declaration
+    parser.StartElementHandler = state.start
+    parser.EndElementHandler = state.end
+    parser.StartDoctypeDeclHandler = _on_doctype
+    parser.EntityDeclHandler = _on_entity_decl
+    if hasattr(parser, "SetReparseDeferralEnabled"):
+        # expat 2.6+ defers a long token's reparse and then reports no position;
+        # the tag cap already bounds the rescans deferral would save.
+        parser.SetReparseDeferralEnabled(False)
+    try:
+        _feed(parser, text)
+        del text, parser  # neither is needed by the merge
+        cases, test_of = _merge(rf, state.cases, report) if merge else (state.cases, None)
+    except _Refused as e:
+        return _unread(rf, site, str(e))
+    except ExpatError as e:
+        return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1))
+    except MemoryError:
+        return _unread(rf, site, TOO_BIG_TO_READ)
+    time, source = state.run_time()
+    if time is None:
+        time, source = _mtime(roots, rf)
+    run = RunFacts(rf.key, True, time, source, state.commit)
+    return run, tuple(cases), report.done(test_of)
+
+
+class _Test:
+    """One test's entries in one file, merged as they are read."""
+
+    __slots__ = ("index", "at", "first", "rank", "linked", "more", "differ", "count", "too_many")
+
+    def __init__(self, index, at, raw):
+        self.index, self.at, self.first, self.rank = index, at, raw, _RANK[raw.outcome]
+        self.linked = raw.ids or None  # the IDs of the first entry that names any
+        self.more = None  # every ID, once a later entry names one the first does not
+        self.differ, self.count, self.too_many = False, 1, False
+
+    def add(self, raw):
+        """An entry with no valid ID is no different link: pytest 7.0 writes the
+        link only on a teardown error's entry, not on the failure before it."""
+        self.count += 1
+        self.rank = min(self.rank, _RANK[raw.outcome])
+        if not raw.ids or raw.ids == self.linked:
+            return
+        if self.linked is None:
+            self.linked = raw.ids
+        elif not self.differ and set(raw.ids) != set(self.linked):
+            self.differ = True
+        if self.more is None:
+            self.more = dict.fromkeys(self.first.ids)
+        for found in raw.ids:
+            if found not in self.more:
+                if len(self.more) >= MAX_IDS_PER_CASE:
+                    self.too_many = True
+                    break
+                self.more[found] = None
+
+    def ids(self):
+        return self.first.ids if self.more is None else tuple(self.more)
+
+
+def _merge(rf, raw_cases, report):
+    """One file's entries as tests, in first-entry order, and each entry's test index.
+
+    Entries with the same classname, raw name and file= attribute are one test:
+    the worst outcome, every ID first seen first (the merge errs toward failing,
+    never toward verified). Nothing merges across files.
+    """
+    tests, test_of = {}, []
+    for at, raw in enumerate(raw_cases):
+        key = (raw.classname, raw.raw_name, raw.file_attr)
+        test = tests.get(key)
+        if test is None:
+            test = tests[key] = _Test(len(tests), at, raw)
+        else:
+            test.add(raw)
+        test_of.append(test.index)
+    cases = []
+    for test in tests.values():
+        first, outcome = test.first, OUTCOMES[test.rank]
+        if test.too_many:
+            report.add("malformed_verifies", TOO_MANY_IDS, first.classname, first.name, at=test.at)
+        if test.differ:
+            report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
+        ids = test.ids()
+        if outcome == "errored" and not ids:
+            report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
+        cases.append(CaseResult(rf.key, first.classname, first.name, outcome, ids))
+    return cases, test_of
+
+
+def results_files(site: str, value) -> tuple[ResultsFile, ...]:
+    """A site's `verification` value as the files to read, each with its label."""
+    return tuple(ResultsFile(label, path) for label, path in labelled_paths(f"site.{site}.verification", value))
+
+
+def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResults:
+    """A site's tests, run facts and report, read from its results files in order.
+
+    Never raises for anything a file holds: a file whose merge runs out of
+    memory is results_unreadable, as one whose parse does. `runs` has one
+    entry per file in `files` order; `cases` and `report` list by file, then
+    by test in first-entry order, then in REPORT_KINDS order.
+    """
+    cases, runs, report = [], [], []
+    for rf in files:
+        run, merged, entries = _read(roots, rf, site, merge=True)
+        runs.append(run)
+        cases.extend(merged)
+        report.extend(entries)
+    return SiteResults(site, tuple(cases), tuple(runs), tuple(report))
