@@ -52,7 +52,7 @@ with a leading zero, is not read. It names them in one of two ways, or both:
 
 - **A property.** A testcase property named `verifies`, whose value lists
   the IDs separated by commas or whitespace. pytest writes one with the
-  hook shown under pytest, below.
+  hooks shown under [pytest](#pytest).
 
   ```text
   <testcase classname="tests.test_lamp" name="test_lit">
@@ -62,7 +62,7 @@ with a leading zero, is not read. It names them in one of two ways, or both:
 
 - **A name suffix.** A `[verifies: <IDs>]` group at the very end of the
   test's name, the IDs separated by commas with optional spaces. bats, which
-  writes no properties, uses this (see bats, below).
+  writes no properties, uses this ([bats](#bats)).
 
   ```text
   <testcase classname="lamp.bats" name="the lamp is lit [verifies: gantry:FR-12, gantry:UC-2]"/>
@@ -79,6 +79,70 @@ A testcase that carries both has their IDs merged, each once, first seen
 first. One testcase keeps at most 256 IDs; past that the rest are not read
 and the link is reported. An entry that is not a full ID is reported and
 dropped; the valid IDs beside it are kept.
+
+## pytest
+
+pytest writes JUnit XML with `--junitxml <file>`, and writes a test's
+`user_properties` as testcase properties. These two hooks, in the
+project's `conftest.py`, register a `verifies` mark and write its IDs as
+the `verifies` property:
+
+<!-- tests/test_verification.py runs this fence verbatim
+(test_doc_snippet_links_a_real_pytest_run); edit them together. -->
+
+```python
+def pytest_configure(config):
+    config.addinivalue_line("markers", "verifies(*ids): the requirement IDs this test verifies")
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        ids = [str(arg) for mark in item.iter_markers(name="verifies") for arg in mark.args]
+        if ids:
+            item.user_properties.append(("verifies", " ".join(ids)))
+```
+
+A test then names the requirements it verifies with the mark:
+
+```python
+@pytest.mark.verifies("gantry:FR-12", "gantry:UC-2")
+def test_lamp_is_lit():
+    ...
+```
+
+and the run writes the results file, for example
+`pytest --junitxml results-pytest.xml`.
+
+- The first hook registers the mark, so `--strict-markers` accepts it.
+- A class's mark and its test's are both written: a test inside a marked
+  class carries the IDs of both.
+- Each parametrized case carries the link.
+- A test that fails and then errors in teardown is written as two
+  entries; Gantry reads them as one errored test. Before pytest 7.4 only
+  the teardown error's entry carries the link; Gantry reads that pair the
+  same way.
+- Before pytest 8.3, pytest writes its `timestamp` with no zone, in the
+  local time of the machine that ran it. Gantry reads a timestamp with no
+  zone as UTC (see [Run facts](#run-facts)), so such a run's time is off
+  by that machine's offset from UTC.
+
+Probed on pytest 7.0.1 and 9.1.1, and these two differences on each minor
+release between them.
+
+## bats
+
+bats writes no properties, so a bats test names its IDs in the
+`[verifies: ...]` suffix of its name:
+
+```text
+@test "the lamp is lit [verifies: lighthouse:FR-1]" {
+  [ "$(lamp state)" = lit ]
+}
+```
+
+`bats --report-formatter junit --output <dir>` writes the results file,
+`report.xml`, into `<dir>`. A bats timestamp has no zone and is in UTC,
+which is how Gantry reads it. Probed on bats 1.14.0.
 
 ## Reading
 
@@ -113,9 +177,10 @@ Each file read gives the facts of the run that wrote it:
 
 - **When.** The earliest `timestamp` on any `<testsuites>` or `<testsuite>`
   element, as written. One with a zone offset is a `timestamp`; one with no
-  zone is a `timestamp_no_zone`, compared as UTC: bats writes its timestamp
-  that way, in UTC. A value that is not an ISO 8601 date and time is
-  skipped. With no timestamp, the file's modification time in UTC, a
+  zone is a `timestamp_no_zone`, compared as UTC. That is right for bats,
+  which writes its timestamp that way, in UTC; pytest before 8.3 writes
+  local time with no zone ([pytest](#pytest)). A value that is not an ISO
+  8601 date and time is skipped. With no timestamp, the file's modification time in UTC, a
   `file_mtime`.
 - **Commit.** A `commit` property in the `<properties>` of a `<testsuites>`
   or `<testsuite>` element, the first in the file, as written with
@@ -162,7 +227,7 @@ order each first appears, then in this table's order:
 |---|---|
 | `results_unreadable` | The file is not read at all: see the refusals above. |
 | `malformed_verifies` | A link is not read whole: an entry that is not a full ID, an empty or near-miss `[verifies: ...]` group, or more than 256 IDs. |
-| `duplicate_test` | Entries of one test in one file name different IDs. They are merged into one test with the worst outcome and every ID: the merge errs toward failing, never toward verified. |
+| `duplicate_test` | Entries of one test in one file name different IDs. They are merged into one test with the worst outcome and every ID: the merge errs toward failing, never toward verified. An entry that names no ID is not a different link. |
 | `unlinked_error` | An errored test with no valid link, as a collection error leaves: the test never ran, so it names nothing. |
 
 Identical entries in one file are listed once. Entries of one test with

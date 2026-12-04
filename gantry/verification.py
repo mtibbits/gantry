@@ -427,19 +427,24 @@ def _read(roots, rf, site):
 class _Test:
     """One test's entries in one file, merged as they are read."""
 
-    __slots__ = ("index", "at", "first", "rank", "more", "differ", "count", "too_many")
+    __slots__ = ("index", "at", "first", "rank", "linked", "more", "differ", "count", "too_many")
 
     def __init__(self, index, at, raw):
         self.index, self.at, self.first, self.rank = index, at, raw, _RANK[raw.outcome]
+        self.linked = raw.ids or None  # the IDs of the first entry that names any
         self.more = None  # every ID, once a later entry names one the first does not
         self.differ, self.count, self.too_many = False, 1, False
 
     def add(self, raw):
+        """An entry with no valid ID is no different link: pytest 7.0 writes the
+        link only on a teardown error's entry, not on the failure before it."""
         self.count += 1
         self.rank = min(self.rank, _RANK[raw.outcome])
-        if raw.ids == self.first.ids:
+        if not raw.ids or raw.ids == self.linked:
             return
-        if not self.differ and set(raw.ids) != set(self.first.ids):
+        if self.linked is None:
+            self.linked = raw.ids
+        elif not self.differ and set(raw.ids) != set(self.linked):
             self.differ = True
         if self.more is None:
             self.more = dict.fromkeys(self.first.ids)

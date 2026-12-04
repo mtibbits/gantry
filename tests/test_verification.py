@@ -488,6 +488,18 @@ def test_different_links_report_duplicate_test(tmp_path):
                                          v.DUPLICATE.format(n=2), "c", "t"),)
 
 
+def test_an_unlinked_entry_beside_a_linked_one_is_not_a_duplicate(tmp_path):
+    """pytest 7.0 writes the link only on a teardown error's entry, not on the failure before it."""
+    got = results(tmp_path, suite('<testcase classname="c" name="t"><failure/></testcase>',
+                                  f'<testcase classname="c" name="t">{prop("a:FR-5")}<error/></testcase>',
+                                  f'<testcase classname="c" name="u">{prop("a:FR-1")}</testcase>',
+                                  '<testcase classname="c" name="u"><failure/></testcase>',
+                                  f'<testcase classname="c" name="u">{prop("a:FR-2")}</testcase>'))
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-5")),
+                         v.CaseResult("site.s.verification[1]", "c", "u", "failed", ids("a:FR-1", "a:FR-2")))
+    assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "duplicate_test",
+                                         v.DUPLICATE.format(n=3), "c", "u"),)
+
 def test_same_test_in_two_files_reports_nothing(tmp_path):
     case = f'<testcase classname="c" name="t">{prop("a:FR-1")}</testcase>'
     got = results(tmp_path, suite(case), suite(case))
@@ -629,3 +641,112 @@ def test_memory_error_while_merging_is_unreadable(tmp_path, monkeypatch):
     assert [r.read for r in got.runs] == [False, True]
     assert [c.name for c in got.cases] == ["b"]
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "results_unreadable", v.TOO_BIG_TO_READ),)
+
+
+# --- the pytest snippet, run for real (Task 7) ---------------------------------------------
+
+PYTEST_NOTE = ("<!-- tests/test_verification.py runs this fence verbatim "
+               "(test_doc_snippet_links_a_real_pytest_run); edit them together. -->")
+SNIPPET = '''def pytest_configure(config):
+    config.addinivalue_line("markers", "verifies(*ids): the requirement IDs this test verifies")
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        ids = [str(arg) for mark in item.iter_markers(name="verifies") for arg in mark.args]
+        if ids:
+            item.user_properties.append(("verifies", " ".join(ids)))
+'''
+
+# A made-up suite run beside the snippet: a linked test, a marked class, a
+# linked parametrized test, and a linked test that fails, then errors in teardown.
+PYTEST_SOURCE = '''import pytest
+
+
+@pytest.mark.verifies("lighthouse:FR-1", "lighthouse:UC-1")
+def test_lit():
+    pass
+
+
+@pytest.mark.verifies("lighthouse:FR-2")
+class TestLamp:
+    @pytest.mark.verifies("lighthouse:FR-3")
+    def test_turns(self):
+        pass
+
+
+@pytest.mark.verifies("lighthouse:FR-4")
+@pytest.mark.parametrize("colour", ["white", "red"])
+def test_colour(colour):
+    pass
+
+
+@pytest.fixture
+def hot_lamp():
+    yield "dark"
+    raise RuntimeError("the lamp did not cool")
+
+
+@pytest.mark.verifies("lighthouse:FR-5")
+def test_cools(hot_lamp):
+    assert hot_lamp == "lit"
+'''
+
+
+def python_fences(text):
+    """(line index, body) of each ```python fence in the LF text, in order."""
+    from helpers_docs import FENCE
+
+    found, lines, n = [], text.split("\n"), 0
+    while n < len(lines):
+        m = FENCE.match(lines[n])
+        if m is None:
+            n += 1
+            continue
+        marker = m.group(1)
+        end = next(k for k in range(n + 1, len(lines)) if lines[k].strip() == marker)
+        if m.group(2).strip() == "python":
+            found.append((n, "\n".join(lines[n + 1:end]) + "\n"))
+        n = end + 1
+    return found
+
+
+def test_doc_snippet_is_the_first_python_fence():
+    text = markdown_text(DOC)
+    lines = text.split("\n")
+    start = lines.index("## pytest")
+    end = next(n for n in range(start + 1, len(lines)) if lines[n].startswith("## "))
+    at, body = python_fences(text)[0]
+    assert start < at < end, "the first python fence in the document is under ## pytest"
+    assert body == SNIPPET
+    before = " ".join(" ".join(lines[start + 1:at]).split())
+    assert before.endswith(PYTEST_NOTE)
+
+
+def test_doc_snippet_links_a_real_pytest_run(tmp_path):
+    """AC 7: the doc's hooks, run by a real pytest, write links read_results reads."""
+    import subprocess
+    import sys
+
+    from gantry.roots import directory_roots
+
+    _, snippet = python_fences(markdown_text(DOC))[0]
+    (tmp_path / "conftest.py").write_bytes(snippet.encode("utf-8"))
+    (tmp_path / "test_lamp.py").write_bytes(PYTEST_SOURCE.encode("utf-8"))
+    out = tmp_path / "out.xml"
+    env = {k: value for k, value in os.environ.items() if k not in ("PYTEST_ADDOPTS", "PYTEST_CURRENT_TEST")}
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--strict-markers",
+                           "--junitxml", str(out), str(tmp_path)],
+                          cwd=tmp_path, env=env, capture_output=True, timeout=300)
+    assert done.returncode == 1, done.stdout[-3000:]
+    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile("site.s.verification", out),), "s")
+    assert {c.name: (c.outcome, set(c.ids)) for c in got.cases} == {
+        "test_lit": ("passed", set(ids("lighthouse:FR-1", "lighthouse:UC-1"))),
+        "test_turns": ("passed", set(ids("lighthouse:FR-2", "lighthouse:FR-3"))),
+        "test_colour[white]": ("passed", set(ids("lighthouse:FR-4"))),
+        "test_colour[red]": ("passed", set(ids("lighthouse:FR-4"))),
+        "test_cools": ("errored", set(ids("lighthouse:FR-5"))),
+    }
+    assert len(got.cases) == 5
+    assert got.report == ()
