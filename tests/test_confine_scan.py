@@ -97,6 +97,7 @@ PLAIN_MODULES = {
     "time": "the clock and sleep (the refresh job's swap retry, #35); opens nothing",
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
+    "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
 }
 
 # File-touching modules: importable, but only listed names may be imported
@@ -581,6 +582,10 @@ FAILS = (
     Fail("module_alias", src("import os as o", 'o.listdir("x")'), 2, "os.listdir", "name"),
     Fail("subprocess_run", src("import subprocess", 'subprocess.run(["x"])'), 2, "subprocess.run", "name"),
     Fail("zipfile", src("import zipfile"), 1, "zipfile", "module"),
+    # The results reader parses with expat alone (#71); the tree and SAX parsers open files by name.
+    Fail("xml_etree", src("import xml.etree.ElementTree"), 1, "xml.etree.ElementTree", "module"),
+    Fail("xml_minidom", src("from xml.dom import minidom"), 1, "xml.dom.minidom", "module"),
+    Fail("xml_sax", src("import xml.sax"), 1, "xml.sax", "module"),
     Fail("os_stat", src("import os", 'os.stat("x")'), 2, "os.stat", "name"),
     Fail("isfile", src("import os", 'os.path.isfile("x")'), 2, "os.path.isfile", "name"),
     Fail("isfile_from", src("from os import path as p", 'p.isfile("x")'), 2, "os.path.isfile", "name"),
@@ -786,6 +791,7 @@ PASSES = (
     Pass("getattr_value", src("e = ValueError()", 'getattr(e, "strerror", None)')),
     Pass("getattr_allowed", src("import os", 'getattr(os.path, "join")')),
     Pass("urllib_parse", src("import urllib.parse", 'urllib.parse.quote("a")')),
+    Pass("expat_from_import", src("from xml.parsers.expat import ErrorString, ExpatError, ParserCreate")),
     # Each re-exports the other's name: the re-export walk must stop, not recurse.
     Pass("cycle_a", src("from gantry.planted_cycle_b import x")),
     Pass("cycle_b", src("from gantry.planted_cycle_a import x")),

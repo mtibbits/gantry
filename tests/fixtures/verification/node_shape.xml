@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testcase name="the lamp is lit [verifies: lighthouse:FR-1]" time="0" classname="test" file="lamp_node.mjs"/>
+	<testcase name="the lamp turns [verifies: lighthouse:FR-2]" time="0" classname="test" file="lamp_node.mjs" failure="the lamp stayed dark">
+		<failure type="testCodeFailure" message="the lamp stayed dark">the lamp stayed dark</failure>
+	</testcase>
+	<!-- tests 2 -->
+	<!-- suites 0 -->
+	<!-- pass 1 -->
+	<!-- fail 1 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 0 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 0 -->
+</testsuites>

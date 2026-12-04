@@ -79,3 +79,66 @@ A testcase that carries both has their IDs merged, each once, first seen
 first. One testcase keeps at most 256 IDs; past that the rest are not read
 and the link is reported. An entry that is not a full ID is reported and
 dropped; the valid IDs beside it are kept.
+
+## Reading
+
+Gantry reads each results file with the standard library's expat parser
+and no other: it needs no package, and nothing in the file is expanded or
+fetched. A file is JUnit XML when its root element is `<testsuites>` or
+`<testsuite>`.
+
+- Every `<testcase>` is read, at any depth: directly under `<testsuites>`,
+  as Node's reporter writes it, or inside nested `<testsuite>` elements.
+  A testcase's `classname` and `name` are read as written (empty when
+  absent).
+- A testcase's outcome comes from its own children: `errored` with an
+  `<error>`, `failed` with a `<failure>`, `skipped` with a `<skipped>`, and
+  `passed` with none of them. When it has more than one, the worst wins, in
+  that order.
+- A `verifies` property counts only in the testcase's own `<properties>`.
+- The file's own encoding declaration is ignored: the bytes must be UTF-8,
+  with or without a byte-order mark.
+
+## Run facts
+
+Each file read gives the facts of the run that wrote it:
+
+- **When.** The earliest `timestamp` on any `<testsuites>` or `<testsuite>`
+  element, as written. One with a zone offset is a `timestamp`; one with no
+  zone is a `timestamp_no_zone`, compared as UTC: bats writes its timestamp
+  that way, in UTC. A value that is not an ISO 8601 date and time is
+  skipped. With no timestamp, the file's modification time in UTC, a
+  `file_mtime`.
+- **Commit.** A `commit` property in the `<properties>` of a `<testsuites>`
+  or `<testsuite>` element, the first in the file, as written with
+  surrounding spaces removed. pytest writes one with
+  `record_testsuite_property("commit", ...)` in a session fixture; bats
+  cannot write properties. A value longer than 200 characters, or holding a
+  control character, is not kept.
+
+## Refusals
+
+A results file is reported as `results_unreadable`, and nothing else is read
+from it, when it:
+
+- does not exist, is not a file, cannot be read, or is not UTF-8;
+- is larger than 64 MiB (refused from its size, never opened);
+- is not well-formed XML; the report names the parser's reason, line and
+  column;
+- holds a DTD or an entity declaration: the parse stops at the DTD, before
+  any entity is declared or expanded;
+- has a root other than `<testsuites>` or `<testsuite>`;
+- nests elements more than 256 deep, or uses more than 1024 distinct
+  element or attribute names: both bound the parser's memory.
+
+A file that fails part-way is read as nothing, not as the tests before the
+fault. In one file, the report keeps at most 100 entries of each kind and
+then one entry counting the rest.
+
+## What is not kept
+
+The reader keeps a testcase's classname, name, outcome and links, and the
+run facts above. It never keeps a failure message or its text,
+captured output (`<system-out>`, `<system-err>`), the `hostname`, or a
+testcase's `file` attribute, which usually holds a path on the machine that
+ran it.
