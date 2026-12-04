@@ -1,5 +1,5 @@
 "use strict";
-// The worksite page's own script (#9): the network's detail, trace and zoom,
+// The worksite page's own script (#9): the leaf details pane (#80), the trace and zoom,
 // and the lane schedule drawn from gantrySchedule.plan. Every record value is
 // inserted as text, or through esc; a class comes from CLASS_SET only; a
 // lookup by key is a Map. Listeners are delegated on document.
@@ -8,7 +8,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC.get(c));
   // gantry/render.py's CLASS_TOKENS; a test holds the two equal.
   const CLASS_SET = new Set([
-    "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other",
+    "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none",
     "st-pending", "st-wip", "st-stuck", "st-blocked", "st-parked", "st-other",
     "crit", "near", "free", "unest", "pr-hi", "pr-p0",
   ]);
@@ -17,7 +17,8 @@
   globalThis.gantryPage = Object.freeze({ esc, classTokens });
 
   // --- the trace selection (#20): a reducer and its marks, with no DOM ---------
-  // state: {selected: string|null, hover: string|null}. Rows and lanes are
+  // state: {selected: string|null, hover: string|null}; the page feeds the
+  // pinned leaf (#80) in as the hover. Rows and lanes are
   // looked up in Maps built from the data's arrays: no key indexes an object.
 
   const isText = (v) => typeof v === "string";
@@ -115,12 +116,16 @@
   const includes = (n) => count(n, DATA.texts.includes, DATA.texts.includes_one);
   const fillIn = (t, pairs) => pairs.reduce((s, [name, v]) => s.split("{" + name + "}").join(String(v)), t);
   const onPath = new Set(DATA.network.path);
-  const SOURCES = new Map([["est", " (from its est: value)"], ["default", " (unestimated: the default unit)"]]);
-  const sourceText = (leaf) => (leaf.source === "estimates_file"
-    ? " (from the estimates file" + (leaf.effort === null ? "" : ", effort " + leaf.effort) + ")"
-    : SOURCES.get(leaf.source) || "");
+  // A leaf's hours come from its own est (devagent's reading, #13), shown as a range when it is one.
+  const sourceText = (leaf) => {
+    if (leaf.source === "est") {
+      return leaf.lo === leaf.hi ? " (from its est: value)"
+        : " (from its est: range " + num(leaf.lo) + " to " + num(leaf.hi) + ")";
+    }
+    return leaf.source === "default" ? " (unestimated: the default unit)" : "";
+  };
 
-  // --- the detail panels, built as text --------------------------------------
+  // --- the leaf details, built as text ---------------------------------------
 
   function line(parent, parts) {
     const div = document.createElement("div");
@@ -146,9 +151,10 @@
     box.append(title);
     line(box, [["Epic:", laneText(leaf.lane)], ["priority", leaf.priority === null ? "none" : leaf.priority],
       ["scheduled as", "P" + leaf.eff]]);
-    // The effort bucket comes from the leaf's row whatever gave its hours.
+    // The provenance label (a fixed text) only on an est estimate; the effort bucket from the leaf's row.
     line(box, [["Hours:", num(leaf.hours) + sourceText(leaf)]]
-      .concat(leaf.effort === null || leaf.source === "estimates_file" ? [] : [["effort", leaf.effort]])
+      .concat(leaf.provenance === null ? [] : [[null, leaf.provenance]])
+      .concat(leaf.effort === null ? [] : [["effort", leaf.effort]])
       .concat(leaf.non_time === null ? [] : [["Not in the hours:", leaf.non_time]])
       .concat(leaf.mark === null ? [] : [["state", leaf.mark]]));
     if (leaf.models !== null) {
@@ -164,16 +170,9 @@
     if (leaf.foreign.length) line(box, [["Waits on:", leaf.foreign.join("; ")]]);
   }
 
-  function resting(box) {
-    const saved = Array.from(box.childNodes, (n) => n.cloneNode(true));
-    return () => box.replaceChildren(...saved.map((n) => n.cloneNode(true)));
-  }
-
   // --- the network ----------------------------------------------------------
 
   const svg = document.querySelector("svg.net");
-  const detail = document.getElementById("detail");
-  const clearNet = detail === null ? () => {} : resting(detail);
 
   function walk(start, side) {
     const seen = new Set();
@@ -187,37 +186,15 @@
     return seen;
   }
 
-  function showNet(key) {
-    const leaf = leaves.get(key);
-    // mouseover fires again for each child of the node the pointer crosses.
-    if (leaf === undefined || svg === null || detail === null || key === sel.hover) return;
-    // The hovered leaf is the selection state's; applyMarks sets the tracing class from it.
-    choose({ type: "hover", leaf: key });
-    const up = walk(key, "preds");
-    const down = walk(key, "succs");
-    const inUp = (k) => k === key || up.has(k);
-    const inDown = (k) => k === key || down.has(k);
-    for (const g of svg.querySelectorAll(".node")) {
-      const k = g.getAttribute("data-item");
-      g.classList.toggle("lit", inUp(k) || inDown(k));
-    }
-    for (const e of svg.querySelectorAll(".edge")) {
-      const u = e.getAttribute("data-u");
-      const v = e.getAttribute("data-v");
-      e.classList.toggle("lit", (inUp(u) && inUp(v)) || (inDown(u) && inDown(v)));
-    }
-    detail.replaceChildren();
-    leafLines(detail, leaf);
-    line(detail, [["Earliest slot:", leaf.es + 1], ["slack", leaf.slack === null ? DATA.texts.slack_none : leaf.slack]]);
+  // A leaf's network lines in the pane: its slot, slack, neighbours and trace size.
+  function netLines(box, leaf) {
+    const up = walk(leaf.key, "preds");
+    const down = walk(leaf.key, "succs");
+    line(box, [["Earliest slot:", leaf.es + 1], ["slack", leaf.slack === null ? DATA.texts.slack_none : leaf.slack]]);
     // A leaf with boxes on another site has its waits-on line already; "none" would contradict it.
     const waits = leaf.preds.length || !leaf.fboxes.length ? [["Waits on:", leaf.preds.join(", ") || "none"]] : [];
-    line(detail, waits.concat([["unblocks", leaf.succs.join(", ") || "none"],
+    line(box, waits.concat([["unblocks", leaf.succs.join(", ") || "none"],
       [null, up.size + " upstream, " + down.size + " downstream"]]));
-  }
-
-  function leaveNet() {
-    choose({ type: "leave" });
-    clearNet();
   }
 
   function setZoom(mode) {
@@ -228,19 +205,19 @@
   // --- the schedule ---------------------------------------------------------
 
   const host = document.getElementById("gantt");
-  const gdetail = document.getElementById("gdetail");
   const limitLine = document.getElementById("g-limit");
   const datesLine = document.getElementById("g-dates");
   const summaryLine = document.getElementById("g-sum");
   const select = Array.from(document.querySelectorAll("select[data-control]"))
     .find((s) => s.getAttribute("data-control") === "lanes");
-  const clearSched = gdetail === null ? () => {} : resting(gdetail);
   const LABW = 320;
   const TW = 860;
   const PADR = 70;
   const TOP = 34;
   const LH = 19;
   const TRK = 16;
+  // A chain rail's stroke width: .rail.req-chain's in worksite.html, held equal by a test (#139).
+  const RAIL = 3;
   const WLH = 40;
   const open = new Set();
   let k = select === undefined ? DATA.lanes_default : Number(select.value);
@@ -250,7 +227,6 @@
   let end = 0;
   let critEnd = 0;
   let span = 20;
-  let hot = null;
   let planNow = new Map();
   const W = LABW + TW + PADR;
   const px = (d) => LABW + (d / span) * TW;
@@ -336,15 +312,24 @@
 
   function bar(r, y, h) {
     const [x, w] = extent(r);
-    let out = '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
+    // Its rails first: they carry no data-item, so a data-item lookup still finds the bar before its mark.
+    let out = rail(r.leaf.key, x, w, y, h) +
+      '<rect class="' + segClass(r.leaf) + '" data-item="' + esc(r.leaf.key) + '" data-lane="' + r.leaf.lane +
       '" x="' + num(x) + '" y="' + num(y) + '" width="' + num(w) + '" height="' + h + '" tabindex="0"/>';
-    // The bar comes first: a data-item lookup finds it before its mark.
     const mark = tok(r.leaf.prio_mark);
     if (mark !== "") {
       out += '<circle class="pmark ' + mark + '" data-item="' + esc(r.leaf.key) + '" cx="' + num(x + Math.min(w / 2, 5)) +
         '" cy="' + num(y - 3) + '" r="2.2"/>';
     }
     return out;
+  }
+
+  // A bar's rails (#139): one stroke just above its top edge and one just below its bottom edge,
+  // each as wide as the bar. Painted only on a chain leaf, so its heavier mark lies over no other
+  // bar and shows through no fill.
+  function rail(key, x, w, y, h) {
+    return '<path class="rail" data-leaf="' + esc(key) + '" aria-hidden="true" d="M' + num(x) + " " +
+      num(y - RAIL / 2) + "h" + num(w) + "M" + num(x) + " " + num(y + h + RAIL / 2) + "h" + num(w) + '"/>';
   }
 
   function laneRect(i, y, h) {
@@ -359,11 +344,13 @@
   function render() {
     draw();
     applyMarks();
+    lightBars();
+    // A redraw that detached a resting item leaves no pointerout to cancel its rest.
+    if (rest !== null && !rest.item.isConnected) cancelRest();
   }
 
   function draw() {
     for (const b of controls("expand")) b.disabled = group !== "epic";
-    hot = null;
     if (datesLine !== null) {
       // Every drawn date depends on the whole schedule: the site's N.
       const n = DATA.unestimated.site;
@@ -426,7 +413,8 @@
     }
     const H = y + 8;
     const axis = [];
-    const step = span > 120 ? 20 : span > 40 ? 10 : 5;
+    // At most about 40 ticks past 800 days: a leaf's hours come from an untrusted document (#13).
+    const step = span > 120 ? Math.max(20, Math.ceil(span / 800) * 20) : span > 40 ? 10 : 5;
     for (let d = 0; d <= span; d += step) {
       axis.push('<line class="g-grid" x1="' + num(px(d)) + '" y1="' + (TOP - 6) + '" x2="' + num(px(d)) + '" y2="' + H + '"/>');
       axis.push(text("g-axis", px(d), TOP - 12, d === 0 ? "day 0" : String(d), "middle"));
@@ -449,14 +437,11 @@
       '" role="img" aria-label="' + esc(label) + '">' + axis.join("") + out.join("") + marks + "</svg>";
   }
 
-  function showSched(key) {
+  // A leaf's schedule line in the pane, from the current plan.
+  function schedLines(box, key) {
     const r = byKey.get(key);
-    if (r === undefined || gdetail === null || host === null || key === hot) return;
-    hot = key;
-    for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", s.getAttribute("data-item") === key);
-    gdetail.replaceChildren();
-    leafLines(gdetail, r.leaf);
-    line(gdetail, [["Scheduled:", "lane " + (r.wl + 1) + ", days " + num(r.a) + "\u2013" + num(r.b)],
+    if (r === undefined) return;
+    line(box, [["Scheduled:", "lane " + (r.wl + 1) + ", days " + num(r.a) + "\u2013" + num(r.b)],
       [null, schedRole(r.leaf)]]);
   }
 
@@ -464,12 +449,6 @@
     if (leaf.sclass === "crit") return onPath.has(leaf.key) ? DATA.texts.crit_path : DATA.texts.crit_other;
     if (leaf.linked) return "linked in the network";
     return leaf.other_site !== null ? leaf.other_site : "no links: could move anywhere";
-  }
-
-  function leaveSched() {
-    hot = null;
-    if (host !== null) for (const s of host.querySelectorAll(".seg.hot")) s.classList.remove("hot");
-    clearSched();
   }
 
   function setGroup(g) {
@@ -501,7 +480,7 @@
 
   // One mark per leaf: how it serves the selection, else "upstream"; the chain and objective marks compose with it.
   function mark(el, m, upstream, chain, objective) {
-    const key = el.getAttribute("data-item");
+    const key = el.getAttribute("data-item") ?? el.getAttribute("data-leaf");
     const how = m.leaves.has(key) ? m.leaves.get(key) : upstream.has(key) ? "upstream" : undefined;
     for (const c of HOW_CLASS.values()) el.classList.remove(c);
     if (how !== undefined) el.classList.add(HOW_CLASS.get(how));
@@ -642,7 +621,7 @@
     }
     if (host !== null) {
       host.classList.toggle("selecting", m.selecting);
-      for (const s of host.querySelectorAll(".seg")) mark(s, m, upstream, chain, objective);
+      for (const s of host.querySelectorAll(".seg, .rail")) mark(s, m, upstream, chain, objective);
       const lit = new Map(m.lanes);
       for (const g of host.querySelectorAll(".g-toggle")) {
         for (const old of g.querySelectorAll(".g-lit")) old.remove();
@@ -677,7 +656,7 @@
   function choose(event) {
     const was = sel;
     sel = gantryTrace.step(sel, event);
-    // Only the tracing class follows the hover; a new selection redraws every mark.
+    // Only the tracing class follows the hover, the pinned leaf (#80); a new selection redraws every mark.
     // The hover branch mirrors marks().tracing: change both together.
     if (sel.selected !== was.selected) applyMarks();
     else if (svg !== null) svg.classList.toggle("tracing", sel.hover !== null);
@@ -691,43 +670,218 @@
     button.setAttribute("aria-expanded", String(shown));
   }
 
+  // --- the leaf details pane (#80) ---------------------------------------------
+  // One pinned leaf, kept until another is pinned or it is unpinned. Its
+  // details fill the pane, its trace feeds the selection state as its hover,
+  // and each change is announced on one status element that is never rebuilt.
+
+  const REST_MS = 300;
+  const pane = document.getElementById("pane");
+  const pinStatus = document.getElementById("pin-status");
+  const sheet = pane === null ? null : pane.closest(".sheet");
+  // The pane's resting content, saved as the server rendered it.
+  const restPane = pane === null ? null : Array.from(pane.childNodes, (n) => n.cloneNode(true));
+  let pinned = null; // the pinned leaf's key
+  let pinnedBy = null; // the item that last pinned it
+  let rest = null; // a pending rest: {item, timer}
+  let lastFocusin = null;
+  let scriptFocus = false;
+
+  // The drawn item holding node: a network box or a schedule bar of a leaf
+  // this page knows. A priority dot belongs to its bar. A chip is not its
+  // leaf (#20), and a box on another site is no item.
+  function itemOf(node) {
+    if (!(node instanceof Element) || node.closest(".chip") !== null) return null;
+    let el = node.closest(".node, .seg, .pmark");
+    if (el !== null && el.classList.contains("pmark")) {
+      const prev = el.previousElementSibling;
+      const key = el.getAttribute("data-item");
+      el = prev !== null && prev.classList.contains("seg") && key !== null && prev.getAttribute("data-item") === key
+        ? prev : null;
+    }
+    if (el === null) return null;
+    const key = el.getAttribute("data-item");
+    return key !== null && leaves.has(key) ? el : null;
+  }
+
+  // Whether the leaf has a box in the network: the data sets es exactly for drawn boxes.
+  function inNet(key) {
+    return key !== null && svg !== null && leaves.get(key).es !== null;
+  }
+
+  // Whether node lies in item: a chip inside a box is outside it, a bar's priority dot inside its bar.
+  function inside(node, item) {
+    return itemOf(node) === item;
+  }
+
+  function cancelRest() {
+    if (rest !== null) {
+      clearTimeout(rest.timer);
+      rest = null;
+    }
+  }
+
+  function fillPane(key) {
+    const leaf = leaves.get(key);
+    const head = document.createElement("div");
+    head.className = "pin";
+    const label = document.createElement("span");
+    label.className = "k";
+    label.textContent = DATA.texts.pinned;
+    const id = document.createElement("span");
+    id.className = "mono";
+    id.textContent = key;
+    const button = document.createElement("button");
+    button.setAttribute("type", "button");
+    button.setAttribute("data-control", "unpin");
+    button.textContent = DATA.texts.unpin;
+    head.append(label, " ", id, button);
+    pane.replaceChildren(head);
+    leafLines(pane, leaf);
+    if (inNet(key)) netLines(pane, leaf);
+    const sched = document.createElement("div");
+    sched.className = "pane-sched";
+    pane.append(sched);
+    refreshSched();
+  }
+
+  // The pane's schedule lines, from the current plan.
+  function refreshSched() {
+    const sched = pinned === null ? null : pane.querySelector(".pane-sched");
+    if (sched === null) return;
+    sched.replaceChildren();
+    schedLines(sched, pinned);
+  }
+
+  function pin(item) {
+    cancelRest();
+    if (pane === null) return;
+    const key = item.getAttribute("data-item");
+    pinnedBy = item;
+    // The same leaf again: only where focus returns to on unpin changes.
+    if (key === pinned) return;
+    // Read before the rebuild, as unpin does: focus inside the pane moves to the new Unpin.
+    const active = document.activeElement;
+    const inPane = active !== pane && active !== null && pane.contains(active);
+    pinned = key;
+    fillPane(key);
+    pane.scrollTop = 0;
+    sheet.classList.add("pinned");
+    light();
+    const words = { key, title: leaves.get(key).title.replace(/\.$/, "") };
+    pinStatus.textContent = DATA.texts.pin_status.replace(/\{(key|title)\}/g, (_, name) => words[name]);
+    if (inPane) quietFocus(pane.querySelector('[data-control="unpin"]'));
+  }
+
+  // The first drawn item of the key in one view, else in the other; the view
+  // is the one `by` was drawn in, read from its class, since a redraw may have
+  // detached it.
+  function drawnItem(key, by) {
+    const views = by !== null && by.classList.contains("seg") ? [host, svg] : [svg, host];
+    for (const view of views) {
+      if (view === null) continue;
+      const found = Array.from(view.querySelectorAll(".node, .seg")).find((el) => el.getAttribute("data-item") === key);
+      if (found !== undefined) return found;
+    }
+    return null;
+  }
+
+  function unpin() {
+    cancelRest();
+    if (pinned === null) return;
+    // Read before the rebuild: the aside itself stays, and focus on it stays.
+    const active = document.activeElement;
+    const inPane = active !== pane && active !== null && pane.contains(active);
+    const key = pinned;
+    pinned = null;
+    pane.replaceChildren(...restPane.map((n) => n.cloneNode(true)));
+    sheet.classList.remove("pinned");
+    light();
+    pinStatus.textContent = DATA.texts.unpinned;
+    if (inPane) {
+      // Focus goes back to the item that last pinned the leaf, else to the leaf's
+      // drawn item, else to the pane; a script's focus pins nothing.
+      const target = pinnedBy !== null && pinnedBy.isConnected ? pinnedBy : drawnItem(key, pinnedBy);
+      quietFocus(target === null ? pane : target);
+    }
+    pinnedBy = null;
+  }
+
+  // Focus moved by the page itself: it pins nothing and scrolls nothing.
+  function quietFocus(target) {
+    scriptFocus = true;
+    try {
+      target.focus({ preventScroll: true });
+    } finally {
+      scriptFocus = false;
+    }
+  }
+
+  // The pinned leaf's highlights: its trace in the network, its bars in the schedule.
+  function light() {
+    const on = inNet(pinned);
+    choose(on ? { type: "hover", leaf: pinned } : { type: "leave" });
+    if (svg !== null) {
+      const up = on ? walk(pinned, "preds") : new Set();
+      const down = on ? walk(pinned, "succs") : new Set();
+      const inUp = (x) => on && (x === pinned || up.has(x));
+      const inDown = (x) => on && (x === pinned || down.has(x));
+      for (const g of svg.querySelectorAll(".node")) {
+        const x = g.getAttribute("data-item");
+        g.classList.toggle("lit", inUp(x) || inDown(x));
+      }
+      for (const e of svg.querySelectorAll(".edge")) {
+        const u = e.getAttribute("data-u");
+        const v = e.getAttribute("data-v");
+        e.classList.toggle("lit", (inUp(u) && inUp(v)) || (inDown(u) && inDown(v)));
+      }
+    }
+    lightBars();
+  }
+
+  // The pinned leaf's bars; a redraw of the schedule alone needs only these.
+  function lightBars() {
+    if (host === null) return;
+    for (const s of host.querySelectorAll(".seg")) s.classList.toggle("hot", pinned !== null && s.getAttribute("data-item") === pinned);
+  }
+
   // --- delegated listeners ----------------------------------------------------
 
-  function itemOf(target, cls) {
-    const el = target instanceof Element ? target.closest("." + cls) : null;
-    return el !== null && el.hasAttribute("data-item") ? el.getAttribute("data-item") : null;
-  }
-
-  function enter(e) {
-    // A chip is not its leaf: over or on a chip, the selection shows, not the dependency trace.
-    if (e.target instanceof Element && e.target.closest(".chip") !== null) {
-      if (sel.hover !== null) leaveNet();
-      return;
-    }
-    const node = itemOf(e.target, "node");
-    if (node !== null) showNet(node);
-    const seg = itemOf(e.target, "seg");
-    if (seg !== null) showSched(seg);
-  }
-
-  function leave(e) {
-    const to = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-    for (const [cls, clear] of [["node", leaveNet], ["seg", leaveSched]]) {
-      const from = itemOf(e.target, cls);
-      if (from !== null && (to === null || itemOf(to, cls) !== from)) clear();
-    }
-  }
-
-  document.addEventListener("focusin", enter);
-  document.addEventListener("mouseover", enter);
-  document.addEventListener("focusout", leave);
-  document.addEventListener("mouseout", leave);
+  document.addEventListener("focusin", (e) => {
+    const prev = lastFocusin;
+    lastFocusin = e.target;
+    // A script's own focus, and focus coming back to the same element (a
+    // return to the window), pin nothing.
+    if (scriptFocus || e.target === prev) return;
+    const item = itemOf(e.target);
+    if (item !== null) pin(item);
+  });
+  // A mouse or pen resting REST_MS on an item pins it; a touch never rests.
+  const restsBy = (e) => e.pointerType === "mouse" || e.pointerType === "pen";
+  document.addEventListener("pointerover", (e) => {
+    if (!restsBy(e)) return;
+    const item = itemOf(e.target);
+    // Moving within one item keeps its rest.
+    if (item === null || inside(e.relatedTarget, item)) return;
+    cancelRest();
+    // Set before rest is assigned: without a clock the call throws, and nothing is left pending.
+    const timer = setTimeout(() => {
+      rest = null;
+      pin(item);
+    }, REST_MS);
+    rest = { item, timer };
+  });
+  document.addEventListener("pointerout", (e) => {
+    if (!restsBy(e)) return;
+    if (rest !== null && itemOf(e.target) === rest.item && !inside(e.relatedTarget, rest.item)) cancelRest();
+  });
   document.addEventListener("change", (e) => {
     if (e.target === select) {
       k = Number(select.value);
       compute();
       render();
-      leaveSched();
+      // Only the pane's schedule lines follow the new plan, so Unpin and the scroll stay.
+      refreshSched();
     }
   });
   document.addEventListener("click", (e) => {
@@ -741,6 +895,7 @@
       if (control === "group") setGroup(value);
       if (control === "requirement") choose({ type: "select", id: value });
       if (control === "requirement-detail") toggleDetail(button);
+      if (control === "unpin") unpin();
       if (control === "expand") {
         if (value === "all") lanes.forEach((_, i) => open.add(i));
         else open.clear();
@@ -753,13 +908,21 @@
       choose({ type: "select", id: chip.getAttribute("data-req") });
       return;
     }
+    const item = itemOf(target);
+    if (item !== null) {
+      pin(item);
+      return;
+    }
     const row = target.closest(".g-toggle");
     if (row !== null) toggle(Number(row.getAttribute("data-lane")));
   });
   document.addEventListener("keydown", (e) => {
     const target = e.target instanceof Element ? e.target : null;
+    // One Escape clears the requirement selection if there is one, else unpins (#80).
     if (e.key === "Escape") {
-      choose({ type: "key", key: "Escape", id: null });
+      cancelRest();
+      if (sel.selected !== null) choose({ type: "key", key: "Escape", id: null });
+      else unpin();
       return;
     }
     // A button already turns Enter and Space into a click: a row must not toggle twice.

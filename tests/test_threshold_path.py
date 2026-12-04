@@ -53,12 +53,12 @@ STATED = ("# R\n\n## Functional requirements\n\n- FR-1: One.\n"
           "  - Threshold: the common cases.\n  - Objective: every case.\n")
 # AC4: Gate waits on Mid, which waits on Tail, objective-only.
 WAITS = hp.source(("# Alpha\n\n"
-                   "- [ ] Gate {issue: Issue-1, est: 1d, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
-                   "- [ ] Mid {issue: Issue-2, est: 1d, depends_on: [Issue-3]}\n"
-                   "- [ ] Tail {issue: Issue-3, est: 1d, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
-                  hp.node("Gate", issue="Issue-1", est="1d", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
-                  hp.node("Mid", issue="Issue-2", est="1d", depends_on=["Issue-3"]),
-                  hp.node("Tail", issue="Issue-3", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"), start=3)
+                   "- [ ] Gate {issue: Issue-1, est: 6h, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
+                   "- [ ] Mid {issue: Issue-2, est: 6h, depends_on: [Issue-3]}\n"
+                   "- [ ] Tail {issue: Issue-3, est: 6h, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
+                  hp.node("Gate", issue="Issue-1", est="6h", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
+                  hp.node("Mid", issue="Issue-2", est="6h", depends_on=["Issue-3"]),
+                  hp.node("Tail", issue="Issue-3", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"), start=3)
 
 
 def no_objective(wbs):
@@ -102,25 +102,25 @@ def test_threshold_waits_on_objective_only(tmp_path):
 
 
 HELD_TAIL = hp.source(("# Alpha\n\n"
-                       "- [ ] Gate {issue: Issue-4, est: 1d, satisfies: alpha:FR-1}\n"
+                       "- [ ] Gate {issue: Issue-4, est: 6h, satisfies: alpha:FR-1}\n"
                        "- [ ] One {issue: Issue-1, depends_on: [Issue-2], satisfies: alpha:FR-1, objective: alpha:FR-1}\n"
                        "- [ ] Two {issue: Issue-2, depends_on: [Issue-1, Issue-3]}\n"
-                       "- [ ] Three {issue: Issue-3, est: 1d}\n").encode(),
-                      hp.node("Gate", issue="Issue-4", est="1d", satisfies="alpha:FR-1"),
+                       "- [ ] Three {issue: Issue-3, est: 6h}\n").encode(),
+                      hp.node("Gate", issue="Issue-4", est="6h", satisfies="alpha:FR-1"),
                       hp.node("One", issue="Issue-1", depends_on=["Issue-2"], satisfies="alpha:FR-1",
                               objective="alpha:FR-1"),
                       hp.node("Two", issue="Issue-2", depends_on=["Issue-1", "Issue-3"]),
-                      hp.node("Three", issue="Issue-3", est="1d"), start=3,
+                      hp.node("Three", issue="Issue-3", est="6h"), start=3,
                       report=((4, "dep_cycle", "dependency cycle: Issue-1 (line 4), Issue-2 (line 5)"),))
 HELD_GATE = hp.source(("# Alpha\n\n"
                        "- [ ] One {issue: Issue-1, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
                        "- [ ] Two {issue: Issue-2, depends_on: [Issue-1, Issue-3]}\n"
-                       "- [ ] Three {issue: Issue-3, est: 1d}\n"
-                       "- [ ] Tail {issue: Issue-4, est: 1d, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
+                       "- [ ] Three {issue: Issue-3, est: 6h}\n"
+                       "- [ ] Tail {issue: Issue-4, est: 6h, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
                       hp.node("One", issue="Issue-1", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
                       hp.node("Two", issue="Issue-2", depends_on=["Issue-1", "Issue-3"]),
-                      hp.node("Three", issue="Issue-3", est="1d"),
-                      hp.node("Tail", issue="Issue-4", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"),
+                      hp.node("Three", issue="Issue-3", est="6h"),
+                      hp.node("Tail", issue="Issue-4", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"),
                       start=3, report=((3, "dep_cycle", "dependency cycle: Issue-1 (line 3), Issue-2 (line 4)"),))
 
 
@@ -140,11 +140,11 @@ def test_held_gating_leaf_is_a_reason(tmp_path):
 def test_other_site_objective_only_leaf_is_no_reason(tmp_path):
     def alpha_row(case, beta):
         config_path = installation(tmp_path / case, {
-            "alpha": hp.source(("# Alpha\n\n- [ ] Core {issue: Issue-1, est: 1d, satisfies: alpha:FR-1}\n"
-                                "- [ ] Tail {issue: Issue-2, est: 1d, satisfies: alpha:FR-1, "
+            "alpha": hp.source(("# Alpha\n\n- [ ] Core {issue: Issue-1, est: 6h, satisfies: alpha:FR-1}\n"
+                                "- [ ] Tail {issue: Issue-2, est: 6h, satisfies: alpha:FR-1, "
                                 "objective: alpha:FR-1}\n").encode(),
-                               hp.node("Core", issue="Issue-1", est="1d", satisfies="alpha:FR-1"),
-                               hp.node("Tail", issue="Issue-2", est="1d", satisfies="alpha:FR-1",
+                               hp.node("Core", issue="Issue-1", est="6h", satisfies="alpha:FR-1"),
+                               hp.node("Tail", issue="Issue-2", est="6h", satisfies="alpha:FR-1",
                                        objective="alpha:FR-1"),
                                start=3),
             "beta": beta}, {"alpha": FR1})
@@ -164,8 +164,8 @@ def test_other_site_objective_only_leaf_is_no_reason(tmp_path):
 
 def test_other_site_open_objective_only_leaf_splits_the_row(tmp_path):
     config_path = installation(tmp_path, {
-        "alpha": hp.source(b"# Alpha\n\n- [ ] Core {issue: Issue-1, est: 1d, satisfies: alpha:FR-1}\n",
-                           hp.node("Core", issue="Issue-1", est="1d", satisfies="alpha:FR-1"), start=3),
+        "alpha": hp.source(b"# Alpha\n\n- [ ] Core {issue: Issue-1, est: 6h, satisfies: alpha:FR-1}\n",
+                           hp.node("Core", issue="Issue-1", est="6h", satisfies="alpha:FR-1"), start=3),
         "beta": hp.source(b"# Beta\n\n- [ ] Far {issue: Issue-7, satisfies: alpha:FR-1, objective: alpha:FR-1}\n",
                           hp.node("Far", issue="Issue-7", satisfies="alpha:FR-1", objective="alpha:FR-1"), start=3)},
         {"alpha": FR1})
@@ -200,13 +200,13 @@ def test_threshold_status():
                                                           "Its threshold work on this site is finished")
 
 
-ONLY_TAIL = hp.source(b"# Alpha\n\n- [ ] Tail {issue: Issue-2, est: 1d, satisfies: alpha:FR-1, objective: alpha:FR-1}\n",
-                      hp.node("Tail", issue="Issue-2", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"),
+ONLY_TAIL = hp.source(b"# Alpha\n\n- [ ] Tail {issue: Issue-2, est: 6h, satisfies: alpha:FR-1, objective: alpha:FR-1}\n",
+                      hp.node("Tail", issue="Issue-2", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"),
                       start=3)
 DONE_GATE = hp.source(("# Alpha\n\n- [x] Core {issue: Issue-1, satisfies: alpha:FR-1}\n"
-                       "- [ ] Tail {issue: Issue-2, est: 1d, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
+                       "- [ ] Tail {issue: Issue-2, est: 6h, satisfies: alpha:FR-1, objective: alpha:FR-1}\n").encode(),
                       hp.node("Core", glyph="x", issue="Issue-1", satisfies="alpha:FR-1"),
-                      hp.node("Tail", issue="Issue-2", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"),
+                      hp.node("Tail", issue="Issue-2", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"),
                       start=3)
 TAIL_FIGURES = ["1 leaf, 6 agent-hours to finish all its serving work",
                 "Longest chain: 6 agent-hours, about 1 working day"]
@@ -220,7 +220,7 @@ def test_threshold_empty_cases(tmp_path):
         assert t["objective_lines"] == TAIL_FIGURES, case
     # A finished objective-only leaf gates nothing, so no leaf gates: here, or on another site in a full build.
     done_tail = hp.source(ONLY_TAIL.text + b"- [x] Old {issue: Issue-1, satisfies: alpha:FR-1, objective: alpha:FR-1}\n",
-                          hp.node("Tail", issue="Issue-2", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"),
+                          hp.node("Tail", issue="Issue-2", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"),
                           hp.node("Old", glyph="x", issue="Issue-1", satisfies="alpha:FR-1", objective="alpha:FR-1"),
                           start=3)
     assert split_row(tmp_path / "done-tail", done_tail)["threshold_path"]["lines"] == [w.PATH_T_UNSERVED_SITE]
@@ -254,12 +254,12 @@ def test_threshold_all_gating_held(tmp_path):
     assert t["targets"] == [] and t["end_day"] is None
     assert t["incomplete"] == [w.PATH_HELD.format(key="Issue-1")]
     two = hp.source(HELD_GATE.text.replace(b"depends_on: [Issue-1, Issue-3]", b"depends_on: [Issue-1, Issue-3, Issue-5]")
-                    + b"- [ ] Five {issue: Issue-5, est: 1d}\n",
+                    + b"- [ ] Five {issue: Issue-5, est: 6h}\n",
                     hp.node("One", issue="Issue-1", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
                     hp.node("Two", issue="Issue-2", depends_on=["Issue-1", "Issue-3", "Issue-5"]),
-                    hp.node("Three", issue="Issue-3", est="1d"),
-                    hp.node("Tail", issue="Issue-4", est="1d", satisfies="alpha:FR-1", objective="alpha:FR-1"),
-                    hp.node("Five", issue="Issue-5", est="1d"), start=3,
+                    hp.node("Three", issue="Issue-3", est="6h"),
+                    hp.node("Tail", issue="Issue-4", est="6h", satisfies="alpha:FR-1", objective="alpha:FR-1"),
+                    hp.node("Five", issue="Issue-5", est="6h"), start=3,
                     report=((3, "dep_cycle", "dependency cycle: Issue-1 (line 3), Issue-2 (line 4)"),))
     t = split_row(tmp_path / "two", two)["threshold_path"]
     assert t["lines"][0] == "2 upstream leaves, 12 agent-hours feed its held-out threshold work"
@@ -460,7 +460,7 @@ def test_waits_line_and_upstream_objective_row(node, tmp_path):
         assert len(page.query("#req-path ul.path-list")) == 1 and page.query("#req-path .path-divider") == []
 
 
-def test_objective_mark_on_page(node, tmp_path):
+def test_objective_mark_on_page_through_pin_and_unpin(node, tmp_path):
     def marks(page):
         return marked(page, "g.node", "req-objective"), marked(page, "rect.seg", "req-objective")
 
@@ -468,8 +468,11 @@ def test_objective_mark_on_page(node, tmp_path):
     with open_page(path) as page:
         page.drive("requirement", "alpha:FR-1")
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
+        # A pin and its unpin (#80): the marks stay set throughout.
         page.drive("network-detail", "Issue-2")
-        page.leave("network-detail", "Issue-2")
+        assert marks(page) == ({"Issue-3"}, {"Issue-3"})
+        page.click('[data-control="unpin"]')
+        assert page.query("svg.net.tracing") == []
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
         page.drive("lanes", "1")
         assert marks(page) == ({"Issue-3"}, {"Issue-3"})
@@ -541,7 +544,7 @@ def test_split_box_reasons_by_section(node, tmp_path):
 def test_objective_css():
     rules = [(s, props(b)) for s, b in css_rules(CSS_PATH.read_bytes().decode("utf-8")) if "req-objective" in s]
     assert [s for s, _ in rules] == [".net.selecting:not(.tracing) .node.req-objective",
-                                     "#gantt.selecting .seg.req-objective"]
+                                     "#gantt.selecting .seg.req-objective, #gantt.selecting .rail.req-objective"]
     assert all(list(p) == ["opacity"] and 0.3 < float(p["opacity"]) < 1 for _, p in rules)
 
 

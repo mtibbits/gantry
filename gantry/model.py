@@ -23,11 +23,13 @@ REPORT_KINDS = (
     "skipped_line", "no_nodes", "site_unreadable",
     # The optional inputs (#10): gantry/estimates_file.py and gantry/inputs.py.
     "no_estimates_file", "estimates_ignored", "estimates_unreadable", "estimates_no_table",
-    "estimates_column_missing", "estimates_cell_bad", "estimates_row_unmatched",
+    "estimates_column_missing", "estimates_row_unmatched",
     "estimates_row_duplicate", "est_unparseable", "unestimated", "no_priority",
     "no_model_tiers", "models_from_estimates_file",
     # Attention need (#36): gantry/attention.py.
     "bad_h",
+    # The build's WBS.md time check (#205): gantry/build.py.
+    "wbs_newer",
 )
 
 
@@ -36,10 +38,10 @@ def report_order(entry):
     return entry.line is not None, entry.line or 0, REPORT_KINDS.index(entry.kind)
 
 
-# Agent hours in a working day and working days in a week (#10): est: units,
-# the page's day figures and its schedule all convert with these.
+# Agent hours in a working day (#10): the page's day figures and its schedule
+# convert with it. A leaf's hours are devagent's (its `est` bounds, #13), which
+# use their own factors; this is not one of them.
 HOURS_PER_DAY = 6
-DAYS_PER_WEEK = 5
 # devagent's STATE_GLYPHS (scripts/lib/wbs-parser.py).
 STATE_GLYPHS = {" ": "pending", "x": "done", "-": "skipped", "!": "stuck",
                 "~": "in_progress", "?": "blocked_external", "P": "parked"}
@@ -78,6 +80,30 @@ class ForeignOutcome:
     reason: str | None = None
 
 
+# devagent's est classes (schema `Est.class`), `non-time` spelled `non_time` (#13).
+EST_KINDS = ("absent", "placeholder", "time", "non_time", "unparseable")
+
+
+@dataclass(frozen=True)
+class EstValue:
+    """A leaf's `est` as devagent classed it (#13). Bounds (agent hours, devagent's
+    factors) are set only for `time`, quantity and unit only for `non_time`; `src`
+    is "confirmed", "derived" or None; `raw` is devagent's `est.raw`. `why` is set
+    only on `unparseable`: "class" (a class this reader does not know), "bound" (an
+    hour bound it refuses) or None (devagent's own unparseable)."""
+    kind: str  # one of EST_KINDS
+    lo_h: float | None = None
+    hi_h: float | None = None
+    quantity: float | None = None
+    unit: str | None = None
+    src: str | None = None
+    raw: str | tuple[str, ...] | None = None  # a tuple: a bracket list's est
+    why: str | None = None
+
+
+EST_ABSENT = EstValue("absent")
+
+
 @dataclass(frozen=True)
 class Leaf:
     key: str
@@ -102,16 +128,25 @@ class Leaf:
     # leaf); (): resolved, nothing on another site.
     waits_on_other_site: bool = False
     foreign_targets: tuple[ForeignOutcome, ...] | None = None
+    # devagent's typed `est` (gantry/portfolio_json.py, #13); a hand-built leaf's
+    # is EST_ABSENT: unestimated and unlabelled, never time.
+    est: EstValue = EST_ABSENT
 
 
 @dataclass(frozen=True)
 class Estimate:
-    """A leaf's hours (#10): lo_h <= hi_h, both above 0."""
+    """A leaf's hours (#10): 0 <= lo_h <= hi_h and hi_h > 0. The reader
+    (gantry/portfolio_json.py) owns bound validation; this refuses a caller's bug."""
     lo_h: float
     hi_h: float
-    source: str  # "est", "estimates_file" or "default"
-    est_kind: str  # the leaf's est: class (gantry/est_rules.py)
+    source: str  # "est" (the leaf's time value, #13) or "default"
+    est_kind: str  # the leaf's EST_KINDS class, or "zero_hour": a time value of 0 hours
     effort: str | None  # the estimates file's effort bucket, as written
+    provenance: str | None = None  # the label of an `est` estimate's src (#13); None on any other
+
+    def __post_init__(self):
+        if not (0 <= self.lo_h <= self.hi_h and self.hi_h > 0):
+            raise ValueError(f"an Estimate needs 0 <= lo_h <= hi_h and hi_h > 0, not {self.lo_h}..{self.hi_h}")
 
 
 @dataclass(frozen=True)

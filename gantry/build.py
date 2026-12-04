@@ -20,6 +20,11 @@ line writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an
 absolute path. docs/worksite-page.md states the build.
 
+Outside sample mode, a built site whose WBS.md was modified in a later
+second than the document's generated_at gets a report line on its page and a
+build warning (wbs_newer, #205); the file is stat'ed, never read, and the exit
+code is unchanged.
+
 With `gantry build --output-dir`, the command line writes build.json, the
 completion marker, last (#35): marker_bytes writes it and marker_exit reads
 it back for `gantry refresh`.
@@ -31,7 +36,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import actuals, strategic, thieves, wbs_history
+from gantry import actuals, binding, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -40,7 +45,7 @@ from gantry.devagent_records import NOT_READ, SiteRecords, read_site_records
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
-from gantry.model import ForeignOutcome
+from gantry.model import ForeignOutcome, ReportEntry, report_order
 from gantry.planner import WeekPlan, plan_week
 from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
 from gantry.portfolio_json import PortfolioInput, read_portfolio
@@ -58,6 +63,7 @@ from gantry.sites import (
     config_roots,
     load_sites,
     shown,
+    wbs_path,
 )
 from gantry.stamp import public_text, sample_mode, stamp_text
 from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
@@ -77,6 +83,12 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
+# A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
+# page and a build warning, outside sample mode; the exit code is unchanged.
+WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
+             "page until devagent runs its aggregator again")
+WBS_NEWER_WARNING = ("site {name}: WBS.md was modified after the portfolio JSON was written: later "
+                     "edits are not on its page until devagent runs its aggregator again")
 
 # A site devagent's config and the portfolio JSON do not agree on (#12): not built, listed with why.
 OUT_OF_DATE = "portfolio JSON out of date with devagent's config"
@@ -280,11 +292,39 @@ def site_data(roots, site, project):
     return project.data, None
 
 
-def read_site(site, config, earlier, *, roots, project):
+def wbs_newer(config, roots, sites, generated_at, *, samples=None) -> frozenset[str]:
+    """The names of the sites whose WBS.md was modified in a later whole second than the
+    document's `generated_at` (#205): devagent writes it in whole seconds (a fraction is
+    floored), so a file written in the second it stamps is not reported. The file is stat'ed,
+    never opened; a site with a problem or no planning directory, and a stat that fails, are
+    skipped. Sample mode (stamp.sample_mode, `samples` as there) makes no stat and finds none."""
+    if sample_mode(config, samples=samples, roots=roots):
+        return frozenset()
+    doc_s = (generated_at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
+    found = set()
+    for site in sites:
+        if site.problem is not None or site.planning_dir is None:
+            continue
+        try:
+            st = stat_confined(roots, wbs_path(site.planning_dir), key="WBS.md", site=site.name)
+        except (OSError, ValueError, OutsideRoots):
+            continue
+        if st.st_mtime_ns // 10**9 > doc_s:
+            found.add(site.name)
+    return frozenset(found)
+
+
+def wbs_newer_warnings(sites, newer) -> list[SiteWarning]:
+    """One build warning for each of `sites` named in `newer` (wbs_newer's set), in their order."""
+    return [SiteWarning("WBS.md", WBS_NEWER_WARNING.format(name=shown(s.name))) for s in sites if s.name in newer]
+
+
+def read_site(site, config, earlier, *, roots, project, newer):
     """(inputs, None) for a site that can be rendered, else (None, reason).
 
     Its data is the portfolio JSON's (`project`, #12), given its inputs, then checked for bad `h:`
-    values (#36).
+    values (#36). `newer` (required: wbs_newer's verdict for this site, #205) adds the whole-file
+    wbs_newer entry.
     """
     if earlier is not None:
         return None, CLASH.format(earlier=earlier)
@@ -294,7 +334,11 @@ def read_site(site, config, earlier, *, roots, project):
         if problem is not None:
             return None, public_text(problem, roots)
         inputs = apply_inputs(roots, site, data, config)
-        return replace(inputs, data=check_h(inputs.data, site.name)), None
+        data = check_h(inputs.data, site.name)
+        if newer:
+            entry = ReportEntry(site.name, None, "wbs_newer", WBS_NEWER)
+            data = replace(data, report=tuple(sorted(data.report + (entry,), key=report_order)))
+        return replace(inputs, data=data), None
     except Exception as e:
         return None, render_reason(e, roots)
 
@@ -329,12 +373,14 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trac
     return worksite.render_model(m, stamp=stamp), m
 
 
-def read_sites(config, sites, *, roots, projects):
-    """({name: inputs}, {name: reason}) over every site, in config order; `projects` is match_sites'."""
+def read_sites(config, sites, *, roots, projects, newer):
+    """({name: inputs}, {name: reason}) over every site, in config order; `projects` is match_sites',
+    `newer` wbs_newer's set (required, #205: frozenset() in sample mode)."""
     earlier = clashes(sites)
     inputs, reasons = {}, {}
     for site in sites:
-        found, reason = read_site(site, config, earlier.get(site.name), roots=roots, project=projects.get(site.name))
+        found, reason = read_site(site, config, earlier.get(site.name), roots=roots, project=projects.get(site.name),
+                                  newer=site.name in newer)
         if found is not None:
             inputs[site.name] = found
         else:
@@ -360,16 +406,28 @@ def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, tr
     return pages, models, reasons
 
 
-def working_day(as_of: date, n: int) -> date:
+def working_day(as_of: date, n: int) -> date | None:
     """The date of working day `n`, counting the as-of date as day 1 and
     Monday to Friday after it; day 0 is the as-of date too. No floor: a
-    weekend as-of date is its own day 1."""
-    day, left = as_of, max(n - 1, 0)
-    while left:
-        day += timedelta(days=1)
-        if day.weekday() < 5:
-            left -= 1
-    return day
+    weekend as-of date is its own day 1. None when that date is past the last
+    calendar date: a leaf's hours come from an untrusted document (#13), so
+    this is arithmetic, never a loop over the days."""
+    left = max(n - 1, 0)
+    if not left:
+        return as_of
+    # Counting from a weekend date lands where counting from the Friday before it does; from a
+    # weekday, every 5 working days are 7 calendar days, and the rest are at most 4 steps.
+    weekday = as_of.weekday()
+    back = max(weekday - 4, 0)
+    weeks, rest = divmod(left, 5)
+    offset, weekday = 7 * weeks, weekday - back
+    while rest:
+        offset += 1
+        if (weekday + offset) % 7 < 5:
+            rest -= 1
+    if offset - back > (date.max - as_of).days:
+        return None
+    return as_of + timedelta(days=offset - back)
 
 
 def _summary(name, inputs, m, as_of):
@@ -469,7 +527,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
     sample = sample_mode(config, samples=samples, roots=roots)  # the stamp's own test, on the same roots
-    raw, reasons = read_sites(config, sites, roots=roots, projects=projects)
+    newer = wbs_newer(config, roots, sites, document.generated_at, samples=samples)
+    raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
     records = read_records(roots, sites)
@@ -486,6 +545,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
                                         records=records, devagent=devagent, traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)
+    warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
                          sample_mode=sample)
@@ -551,13 +611,12 @@ def _portfolio_entries(result) -> tuple[PortfolioEntry, ...]:
 
     Each built site maps to its leaves' issue: values, finished leaves
     included; every other site, one read but not rendered too, maps to None
-    ("could not be read").
+    ("could not be read"). The sets come from milestone.site_leaves, the
+    scan the milestone's state takes its leaf from (#24).
     """
     if result.portfolio is None:
         return ()
-    built = set(strategic.built_sites(result))
-    issues = {s.name: frozenset(leaf.issue for leaf in result.inputs[s.name].data.leaves if leaf.issue is not None)
-              if s.name in built else None for s in result.sites}
+    issues = milestone.issues_by_site(milestone.site_leaves(result))
     return tuple(report_entries(result.portfolio, [s.name for s in result.sites], issues))
 
 
@@ -618,7 +677,8 @@ def write_all(result):
         if path is not None:
             written.append(path)
             view_links.append(week.LINK)
-    slots, thieves_failed, strategic_error = _write_strategic(result, roots, out)
+    week_link = week.LINK if week.LINK in view_links else None
+    slots, thieves_failed, strategic_error = _write_strategic(result, roots, out, week_link=week_link)
     if strategic_error is None:
         written.append(out / views_strategic.STRATEGIC_FILE)
     result = replace(result, strategic_error=strategic_error, thieves_failed=thieves_failed)
@@ -630,13 +690,18 @@ def write_all(result):
     return result, written + [out / "index.html"], None
 
 
-def _write_strategic(result, roots, out):
+def _write_strategic(result, roots, out, *, week_link):
     """Write strategic.html from one StrategicModel, made after the site
     pages are written so "built" means what the index says (#23).
 
     The model carries the build's effort figures (#25): the effort summary
     and the attention per finished issue, as of the model's as-of date over
     the portfolio file's effort window. A fault in them is a model fault.
+
+    The band (#24) is attached inside the same `try`: the milestone's state
+    and the binding resource of this build's plan, in memory, the week view's
+    link when `week_link` is given. A fault there fails the page like any
+    render fault, on purpose: the band reads only what the build validated.
 
     Returns (the index's slots, {site: exception type name} for each site
     whose thieves were not derived, None), or ({}, {}, the error clause) when
@@ -651,11 +716,13 @@ def _write_strategic(result, roots, out):
         # The effort figures (#25) go on the model before the thieves are derived from it.
         summary = actuals.effort_summary(result, model.as_of, actuals.window_weeks(result.portfolio))
         model = strategic.attach_effort(model, summary, actuals.attention_per_finished_issue(result, model.as_of))
+        model = replace(model, binding=binding.binding_from_plan(result.plan),
+                        milestone=milestone.milestone_status(result.portfolio, result.portfolio_entries, result))
         limits = thieves.thresholds(result.portfolio)
         history = site_history(result, limits["neglect"])
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)
         model = thieves.attach(model, by_site, thieves.fires_without_site(result.fires))
-        text = views_strategic.render_strategic(result, model)
+        text = views_strategic.render_strategic(result, model, week_link=week_link)
         slots = views_strategic.index_slots(model)
         failed = {name: got.failed for name, got in by_site.items() if got.failed is not None}
     except Exception as e:

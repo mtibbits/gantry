@@ -25,6 +25,7 @@ import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import PurePath
+from typing import Literal
 
 CONFIG_KEY = "--config"
 PACKAGE_KEY = "the gantry package"
@@ -362,9 +363,54 @@ def read_bytes_confined(roots, path, *, key, site=None, follow_links=True) -> by
         return handle.read()
 
 
-def read_text_confined(roots, path, *, key, site=None, follow_links=True) -> str:
-    """The file decoded as strict UTF-8."""
-    return read_bytes_confined(roots, path, key=key, site=site, follow_links=follow_links).decode("utf-8")
+BOM = "\N{BYTE ORDER MARK}"
+
+
+@dataclass(frozen=True)
+class Unread:
+    """Why read_utf8_confined gave no text."""
+
+    kind: Literal["missing", "error", "not_file", "not_utf8"]
+    # missing, error: error_reason(e) of the open (or of the refusal);
+    # not_file: "not a file"; not_utf8: UnicodeDecodeError.start.
+    detail: str | int
+
+
+def error_reason(e: Exception) -> str:
+    """An OSError's own text, or any other error's message."""
+    return getattr(e, "strerror", None) or str(e)
+
+
+def read_utf8_confined(roots, path, *, key, site=None) -> tuple[str, None] | tuple[None, Unread]:
+    """The file at `path` under `roots` decoded as strict UTF-8, a leading
+    byte-order mark kept; or why not (#128).
+
+    Anything but a regular file is not_file and is never opened: the OS's
+    text for an opened directory differs per platform ("Is a directory" on
+    Linux, "Permission denied" on Windows), and an opened FIFO can block. A
+    stat that fails is left to the open, so a missing file names the open's
+    reason, as the config and estimates readers did. A path under a file is
+    missing on every operating system (ENOTDIR on Linux, not found on
+    Windows). Each caller turns the Unread into its own sentence.
+    """
+    try:
+        st = stat_confined(roots, path, key=key, site=site)
+    except (OSError, ValueError, OutsideRoots):
+        pass
+    else:
+        if not stat.S_ISREG(st.st_mode):
+            return None, Unread("not_file", "not a file")
+    try:
+        data = read_bytes_confined(roots, path, key=key, site=site)
+    except (FileNotFoundError, NotADirectoryError) as e:
+        return None, Unread("missing", error_reason(e))
+    except (OSError, ValueError, OutsideRoots) as e:
+        # ValueError: an embedded NUL, or a path too long for Windows.
+        return None, Unread("error", error_reason(e))
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError as e:
+        return None, Unread("not_utf8", e.start)
 
 
 def exists_confined(roots, path, *, key, site=None) -> bool:

@@ -38,12 +38,12 @@ from test_samples import ROOT, SAMPLES, git_work_tree, needs_git
 # U1: what devagent says of the sample site whose WBS.md is not UTF-8.
 MARSH_REASON = "WBS.md could not be read: UnicodeDecodeError: invalid continuation byte at byte 88"
 # The fixture's totals, as the pinned aggregator wrote them.
-FIXTURE_NODES = 154
-FIXTURE_ENTRIES = 92
+FIXTURE_NODES = 167
+FIXTURE_ENTRIES = 95
 # The 13 sources the stopgap's tests read before #12 deleted it; `edges` is #83's own, `fires` #12's,
-# `models` and `models_project` #14's.
+# `models` and `models_project` #14's, `est_json` #13's.
 EARLIER_SOURCES = 13
-LATER_SOURCES = ("edges", "fires", "models", "models_project")
+LATER_SOURCES = ("edges", "fires", "models", "models_project", "est_json")
 # The fictional actuals file the sample tool copies into the sample devagent home (#25).
 SAMPLE_ACTUALS = SAMPLES / "actuals" / "actuals.json"
 
@@ -614,7 +614,7 @@ def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
 def test_fixture_sources_are_listed(tmp_path):
     assert list(sp.FIXTURE_SOURCES) == ["cycle", "empty", "fences", "ids", "nesting", "not_utf8", "page", "priority",
                                         "refs", "rows", "states", "est", "h_values", "edges", "fires", "models",
-                                        "models_project"]
+                                        "models_project", "est_json"]
     assert sp.FIXTURE_SOURCES["fires"] == "tests/fixtures/portfolio/fires.md"
     for name, source in sp.FIXTURE_SOURCES.items():
         assert (ROOT / source).is_file(), name
@@ -631,7 +631,7 @@ def test_written_fixture_shape():
     doc = hp.written_doc()
     assert hp.written_doc() is not doc
     assert [p["project"] for p in doc["projects"]] == list(sp.FIXTURE_SOURCES)
-    assert len(doc["projects"]) == 17
+    assert len(doc["projects"]) == 18
     assert sum(len(p["nodes"]) for p in doc["projects"]) == FIXTURE_NODES
     assert len(doc["parse_report"]) == FIXTURE_ENTRIES
     # Each project has one actuals_unavailable entry at the pin (#213), counted in every total below.
@@ -690,7 +690,7 @@ def test_committed_fixtures_hold_no_absolute_path():
     temporary = "/" + "tmp/portfolio-fixture-x/da/actuals.json does not exist"
     assert commit_check.path_form_hits(temporary) == [] and commit_check.ABSOLUTE_START_RE.match(temporary)
     assert absolute_texts({"projects": [], "parse_report": [{"message": temporary}]}) == [temporary]
-    for name, doc, count in (("written.json", hp.written_doc(), 17),
+    for name, doc, count in (("written.json", hp.written_doc(), 18),
                              ("samples.json without actuals", hp.without_actuals(hp.sample_doc()), 6)):
         unavailable = [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"]
         # Exactly one per project, in project order, with no line and the committed text.
@@ -722,7 +722,7 @@ def test_committed_fixtures_hold_no_absolute_path():
         assert absolute_texts(tree) == [], key
     # No snapshot holds the kind: the reader consumes it.
     snapshots = sorted(ue.OUT.rglob("*.json"))
-    assert len(snapshots) == 23
+    assert len(snapshots) == 24
     for path in snapshots:
         snapshot = json.loads(path.read_bytes().decode("utf-8"))
         assert all(kind != "actuals_unavailable" for _, kind, _ in snapshot["devagent"]), path.name
@@ -861,7 +861,7 @@ def test_snapshot_set_is_the_sample_config():
         [f"{site}.json" for site in sample_projects()] + ["fixture"])
     assert len(sample_projects()) == 6
     assert sorted(p.name for p in ue.FIXTURE_OUT.iterdir()) == sorted(f"{name}.json" for name in sp.FIXTURE_SOURCES)
-    assert len(sp.FIXTURE_SOURCES) == 17
+    assert len(sp.FIXTURE_SOURCES) == 18
     for name, fixture in [(s, False) for s in sample_projects()] + [(n, True) for n in sp.FIXTURE_SOURCES]:
         snapshot = committed(name, fixture)
         assert list(snapshot) == SNAPSHOT_KEYS, name
@@ -889,7 +889,7 @@ def test_snapshot_records_what_each_consumer_reads():
         "priority": None, "epic": "1", "parent": None,
         "meta": {"issue": "Issue-9", "h": "4", "depends_on": ["harbor:Issue-7"]},
         "depends_on": [["harbor:Issue-7", "foreign", "harbor", "Issue-7"]],
-        "rank": 3, "est": ["absent", None, None, None, None], "h": 4, "satisfies": [], "objective": [],
+        "rank": 3, "est": ["absent", None, None, None, None, None], "h": 4, "satisfies": [], "objective": [],
         "models": None}
     assert list(node["meta"]) == ["issue", "h", "depends_on"]
     # A row: what only a leaf has is null.
@@ -906,8 +906,10 @@ def test_snapshot_records_what_each_consumer_reads():
     lighthouse = committed("lighthouse")["nodes"]
     assert sum(bool(n["satisfies"]) for n in lighthouse) == SATISFYING and any(n["objective"] for n in lighthouse)
     est = {n["line"]: n["est"] for n in committed("est", fixture=True)["nodes"]}
-    assert est[4] == ["time", 3.0, 3.0, 3.0, "h"] and est[6] == ["non_time", None, None, 2.5, "pr"]
-    assert est[7] == ["unparseable", None, None, None, None] and est[20] == ["placeholder", None, None, None, None]
+    # [kind, lo_h, hi_h, quantity, unit, src] from devagent's typed est (#13): 2-3d is a time range.
+    assert est[4] == ["time", 3, 3, None, None, None] and est[6] == ["non_time", None, None, 2.5, "pr", None]
+    assert est[7] == ["time", 16, 24, None, None, None] and est[20] == ["placeholder", None, None, None, None, None]
+    assert est[16] == ["unparseable", None, None, None, None, None]
     # A leaf's tiers (#14): [thinking, checking, source, each class's source]; a row of models.md has none.
     models = {n["line"]: n["models"] for n in committed("models_project", fixture=True)["nodes"]}
     assert models[1] is None and models[4] is None and models[8] is None
@@ -942,7 +944,7 @@ def test_snapshot_tool_checks_and_writes(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(ue, "expected", lambda devagent: dict(samples))
     argv = ["--devagent", str(checkout)]
     assert ue.main(argv + ["--check"]) == 0
-    assert capsys.readouterr().out == "update_expected_leaves: 23 snapshots match\n"
+    assert capsys.readouterr().out == "update_expected_leaves: 24 snapshots match\n"
     # A copy of the folder with one file changed, one missing and one extra in each set.
     out = tmp_path / "expected_leaves"
     shutil.copytree(ue.OUT, out)
@@ -966,7 +968,7 @@ def test_snapshot_tool_checks_and_writes(tmp_path, monkeypatch, capsys):
     # Writing restores every expected file and leaves the list and the extra files alone.
     assert ue.main(argv) == 1
     assert capsys.readouterr().out.splitlines() == [
-        "update_expected_leaves: wrote 23 snapshots",
+        "update_expected_leaves: wrote 24 snapshots",
         "update_expected_leaves: ferry.json: extra",
         "update_expected_leaves: fixture/old.json: extra",
     ]

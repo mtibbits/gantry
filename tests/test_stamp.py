@@ -18,7 +18,9 @@ from gantry.config import load_config
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
+from helpers_docs import section
 from sample_roles import BUSY, SMALL
+from test_build import report_kinds, wbs_warnings
 from test_samples import ROOT
 
 NOW = datetime(2026, 11, 7, 14, 3, tzinfo=timezone.utc)
@@ -252,3 +254,75 @@ def test_site_build_stamp_matches_the_full_build(tmp_path, monkeypatch):
     assert run_main("--config", str(config), "--site", SMALL)[0] == 0
     site = (Path(out) / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
     assert DATA_LINE in full and DATA_LINE in site
+
+
+# --- the WBS.md time check never runs in sample mode (#205) -----------------------------------
+
+
+def test_wbs_newer_never_in_sample_mode(tmp_path, monkeypatch):
+    """Sample mode makes no stat for the check and reports nothing; the same tree outside sample
+    mode (its output moved out) reports every built site."""
+    from gantry import build
+    from helpers_config import DOCUMENT_TIME_NS
+
+    copy = copy_samples(tmp_path)
+    when = DOCUMENT_TIME_NS + 86400 * 10**9
+    touched = [p for p in copy.rglob("WBS.md") if not p.is_symlink()]
+    for path in touched:
+        os.utime(path, ns=(when, when))
+    assert len(touched) >= 4
+
+    def no_stat(*args, **kwargs):
+        raise AssertionError("stat in sample mode")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(build, "stat_confined", no_stat)
+        result = build_all(load_config(copy / "gantry.sample.toml"), now=NOW, samples=copy)
+    assert not [n for n in result.inputs if "wbs_newer" in report_kinds(result, n)]
+    assert wbs_warnings(result) == []
+
+    elsewhere = tmp_path / "elsewhere"
+    result = build_all(load_config(_move_output(copy, elsewhere)), now=NOW, samples=copy)
+    built = {s.name for s in result.summaries if s.status == "built"}
+    reported = {n for n in result.inputs if "wbs_newer" in report_kinds(result, n)}
+    assert len(built) == 4 and reported == built
+    assert len(wbs_warnings(result)) == 4
+
+
+def _doc_section(doc, heading):
+    """helpers_docs.section, whitespace-collapsed."""
+    found = section(doc, heading)
+    assert found is not None, heading
+    return " ".join(found.split())
+
+
+def test_stamp_doc_states_the_wbs_check():
+    """AC 2: the stamp section states the #205 check instead of the gap, and each other home of
+    the fact carries it."""
+    from gantry.build import WBS_NEWER
+
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    stamp_section = _doc_section(doc, "### The build stamp and sample mode")
+    for phrase in (f"`{WBS_NEWER}`", "in a later second than", "`generated_at`", "may not be the one devagent read"):
+        assert phrase in stamp_section, phrase
+    assert "mtibbits/gantry#205" not in stamp_section and "the only sign" not in stamp_section
+    assert "| `wbs_newer` |" in doc
+    assert "WBS.md was modified after the portfolio JSON was written" in _doc_section(doc, "## Every site and the index")
+    assert "WBS.md was modified" in _doc_section(doc, "### One site: `--site`")
+    assert "`WBS.md`" in _doc_section(doc, "## The index")
+    config = " ".join((ROOT / "docs" / "config.md").read_bytes().decode("utf-8").split())
+    devdoc = config[config.index("**Use an absolute `devdoc_dir`.**"):]
+    devdoc = devdoc[:devdoc.index("A `[site.<name>]` table")]
+    assert "may not be the one devagent read" in devdoc
+
+
+def test_docs_expect_the_wbs_warning_for_a_samples_copy():
+    """A samples copy built outside sample mode (the release check's installed-plugin build) reports
+    every built site: the sample document's generated_at is fixed, and the docs say so."""
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    assert "the sample document's `generated_at` is fixed" in _doc_section(doc, "### The build stamp and sample mode")
+    readme = " ".join((ROOT / "README.md").read_bytes().decode("utf-8").split())
+    step5 = readme[readme.index("5. Check that every page written carries"):]
+    step5 = step5[:step5.index("- What is posted about a release")]
+    assert "WBS.md was modified after the portfolio JSON was written" in step5
+    assert "expected" in step5

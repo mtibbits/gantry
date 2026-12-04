@@ -11,8 +11,9 @@ and a profile url only, and hold no email.
 Each check takes a root folder and returns a list of problem strings. The
 real-tree tests call it on the repository root; the planted tests call the
 same function on a temporary copy of the release files, so no planted test
-edits a tracked file. The README pins at the bottom keep the release commands
-and the plugin install lines the README promises.
+edits a tracked file. The README pins at the bottom keep the release commands,
+the plugin install lines and the upgrade and uninstall steps for each way to
+run Gantry that the README promises.
 """
 
 import copy
@@ -369,7 +370,12 @@ RELEASE_SECTION = "## Versioning & releases"
 INSTALL_SECTION = "## Install"
 PLUGIN_BEGIN = "<!-- plugin-install:begin -->"
 PLUGIN_END = "<!-- plugin-install:end -->"
+UPGRADE_BEGIN = "<!-- upgrade:begin -->"
+UPGRADE_END = "<!-- upgrade:end -->"
+UNINSTALL_BEGIN = "<!-- uninstall:begin -->"
+UNINSTALL_END = "<!-- uninstall:end -->"
 OLD_PROMISE = "comes with the first release"
+OLD_CAVEAT = "not yet exercised"
 
 INSTALL_LINES = (
     "claude plugin marketplace add mtibbits/gantry",
@@ -397,15 +403,111 @@ RELEASE_LINES = (
     "the history-less sample site",
 )
 
+# Each way to run Gantry is one `- **<label>**` item in the upgrade and the
+# uninstall block. Its fenced commands must be exactly its pinned commands, in
+# order, so a command dropped, reordered or moved to another way's item is
+# reported; its prose literals are pinned inside its own item (#148).
+CLONE_WAY = "From a clone, in place:"
+PIP_WAY = "With pip, in a virtual environment:"
+PLUGIN_WAY = "As a marketplace plugin:"
+PLUGIN_DIR_WAY = "As a clone loaded with `--plugin-dir`:"
+UPGRADE_WAYS = (  # (label, fenced commands in order, prose literals)
+    (CLONE_WAY, ("git pull",), ()),
+    # `rm -rf build` first: a stale build/lib keeps a module main deleted installed.
+    (PIP_WAY, ("git pull", "rm -rf build", "pip install --upgrade ."), ()),
+    (PLUGIN_WAY, ("claude plugin marketplace update gantry", "claude plugin update gantry@gantry"),
+     ("#174", "](#checks-every-release-runs)")),
+    (PLUGIN_DIR_WAY, ("git pull",), ()),
+)
+UNINSTALL_WAYS = (
+    (CLONE_WAY, (), ()),
+    (PIP_WAY, ("pip uninstall gantry",), ()),
+    (PLUGIN_WAY, ("claude plugin uninstall gantry@gantry", "claude plugin marketplace remove gantry --scope user"),
+     ("Claude Code 2.1.332",)),
+    (PLUGIN_DIR_WAY, (), ("stop passing `--plugin-dir`",)),
+)
+# Block-wide prose literals: the refresh job's tag is fetched before its
+# checkout; uninstalling leaves the folders Gantry writes, and the refresh job
+# is stopped before its folder is deleted, or its next run makes it again.
+UPGRADE_LINES = ("git -C <clone> fetch --tags",)
+UNINSTALL_LINES = ("`output_dir`", "`[refresh] dir`", "its next run would create it again")
+BLOCKS = (
+    ("upgrade", UPGRADE_BEGIN, UPGRADE_END, UPGRADE_WAYS, UPGRADE_LINES),
+    ("uninstall", UNINSTALL_BEGIN, UNINSTALL_END, UNINSTALL_WAYS, UNINSTALL_LINES),
+)
+# Every fenced claude and pip command in the blocks was checked against its
+# tool's `--help` when it was written; a new one joins a way's commands.
+WAY_COMMANDS = tuple(c for _, _, _, ways, _ in BLOCKS for _, commands, _ in ways for c in commands)
+
+
+def marked_block(text, begin_marker, end_marker):
+    """The `## Install` lines between one whole-line begin marker and one end
+    marker after it, or None."""
+    install = section(text, INSTALL_SECTION)
+    lines = install.split("\n") if install is not None else []
+    if lines.count(begin_marker) != 1 or lines.count(end_marker) != 1:
+        return None
+    begin, end = lines.index(begin_marker), lines.index(end_marker)
+    return "\n".join(lines[begin + 1:end]) if begin < end else None
+
 
 def plugin_block(text):
     """The `## Install` lines between the plugin-install markers, or None."""
-    install = section(text, INSTALL_SECTION)
-    lines = install.split("\n") if install is not None else []
-    if lines.count(PLUGIN_BEGIN) != 1 or lines.count(PLUGIN_END) != 1:
-        return None
-    begin, end = lines.index(PLUGIN_BEGIN), lines.index(PLUGIN_END)
-    return "\n".join(lines[begin + 1:end]) if begin < end else None
+    return marked_block(text, PLUGIN_BEGIN, PLUGIN_END)
+
+
+def way_items(block, label):
+    """Every item of `block` whose first line starts `- **<label>**`, up to the
+    next line that starts `- ` or is not indented."""
+    items, current = [], None
+    for line in block.split("\n"):
+        if current is not None and (not line.strip() or line[:1] in (" ", "\t")):
+            current.append(line)
+            continue
+        if current is not None:
+            items.append("\n".join(current))
+            current = None
+        if line.startswith(f"- **{label}**"):
+            current = [line]
+    if current is not None:
+        items.append("\n".join(current))
+    return items
+
+
+def fenced_commands(block):
+    """The non-blank lines inside the block's code fences, stripped, fence lines left out."""
+    return [line.strip() for line, plain in zip(block.split("\n"), unfenced_lines(block))
+            if plain is None and line.strip() and not line.strip().startswith("```")]
+
+
+def way_problems(text):
+    """The upgrade and uninstall blocks: each way's item and its literals."""
+    problems, blocks = [], {}
+    for name, begin, end, ways, lines in BLOCKS:
+        block = blocks[name] = marked_block(text, begin, end)
+        if block is None:
+            problems.append(f"README.md: no {name} block between '{begin}' and '{end}' "
+                            f"under '{INSTALL_SECTION}'")
+            continue
+        for label, commands, literals in ways:
+            items = way_items(block, label)
+            if len(items) != 1:
+                problems.append(f"README.md: the {name} block has {len(items)} items "
+                                f"starting '- **{label}**', not 1")
+                continue
+            fenced = tuple(fenced_commands(items[0]))
+            if fenced != commands:
+                problems.append(f"README.md: the {name} block's {label!r} item runs {fenced!r}, not {commands!r}")
+            for literal in literals:
+                if literal not in items[0]:
+                    problems.append(f"README.md: the {name} block's {label!r} item lacks {literal!r}")
+        for literal in lines:
+            if literal not in block:
+                problems.append(f"README.md: the {name} block lacks {literal!r}")
+    release = section(text, RELEASE_SECTION) or ""
+    if OLD_CAVEAT in ((blocks["upgrade"] or "") + "\n" + release).lower():
+        problems.append(f"README.md: still says the plugin's update path is {OLD_CAVEAT}")
+    return problems
 
 
 def readme_problems(text):
@@ -426,7 +528,7 @@ def readme_problems(text):
             problems.append(f"README.md: the plugin install block lacks {literal!r}")
     if OLD_PROMISE in text:
         problems.append(f"README.md: still says a marketplace install {OLD_PROMISE}")
-    return problems
+    return problems + way_problems(text)
 
 
 @pytest.fixture
@@ -477,10 +579,10 @@ def test_release_tag_literals_use_plugin_name():
 def test_install_literals_use_marketplace_name():
     """`<plugin>@<marketplace>` and `marketplace update <marketplace>` name the real marketplace."""
     market = json.loads((ROOT / MARKETPLACE).read_text(encoding="utf-8"))
-    lines = INSTALL_LINES + RELEASE_LINES
+    lines = INSTALL_LINES + RELEASE_LINES + WAY_COMMANDS
     named = [m for line in lines for m in re.findall(r"\bgantry" + AT + r"([\w-]+)", line)]
-    named += [m for line in lines for m in re.findall(r"marketplace update ([\w-]+)", line)]
-    assert len(named) >= 3
+    named += [m for line in lines for m in re.findall(r"marketplace (?:update|remove) ([\w-]+)", line)]
+    assert len(named) >= 6
     assert set(named) == {market["name"]}
 
 
@@ -524,3 +626,146 @@ def test_planted_readme_markers_missing(readme):
     planted = readme.replace(PLUGIN_END + "\n", "")
     assert readme_problems(planted) == [
         f"README.md: no plugin install block between '{PLUGIN_BEGIN}' and '{PLUGIN_END}' under '{INSTALL_SECTION}'"]
+
+
+# --- the upgrade and uninstall blocks (#148) ---------------------------------------------
+
+def _in_block(text, begin, end, change):
+    """`text` with `change` applied to the lines between the markers only."""
+    head, tail = text.split(begin)
+    block, rest = tail.split(end)
+    return head + begin + change(block) + end + rest
+
+
+def _in_item(text, begin, end, label, change):
+    """`text` with `change` applied to one way's item inside a marked block only."""
+    def edit(block):
+        (item,) = way_items(block, label)
+        return block.replace(item, change(item))
+    return _in_block(text, begin, end, edit)
+
+
+LITERAL_CASES = [(name, begin, end, label, literal)
+                 for name, begin, end, ways, _ in BLOCKS for label, _, literals in ways for literal in literals]
+COMMAND_CASES = [(name, begin, end, label, commands, i)
+                 for name, begin, end, ways, _ in BLOCKS for label, commands, _ in ways for i in range(len(commands))]
+
+
+@pytest.mark.parametrize("name,begin,end,label,literal", LITERAL_CASES,
+                         ids=[f"{c[0]}:{c[3]}:{c[4]}" for c in LITERAL_CASES])
+def test_planted_readme_way_literal_dropped(readme, name, begin, end, label, literal):
+    planted = _in_item(readme, begin, end, label, lambda item: item.replace(literal, ""))
+    assert readme_problems(planted) == [f"README.md: the {name} block's {label!r} item lacks {literal!r}"]
+
+
+def _fenced_line_at(lines, command):
+    (at,) = [i for i, line in enumerate(lines) if line.strip() == command]
+    return at
+
+
+def _drop_fenced_line(item, command):
+    lines = item.split("\n")
+    at = _fenced_line_at(lines, command)
+    return "\n".join(lines[:at] + lines[at + 1:])
+
+
+def _runs(name, label, got, want):
+    return f"README.md: the {name} block's {label!r} item runs {tuple(got)!r}, not {tuple(want)!r}"
+
+
+# Where a dropped command still stands outside its way's fence: the item's
+# prose, another way's item, or the release section.
+STILL_HELD = {
+    ("upgrade", PIP_WAY, "rm -rf build"): lambda text: marked_block(text, UPGRADE_BEGIN, UPGRADE_END),
+    ("upgrade", CLONE_WAY, "git pull"): lambda text: marked_block(text, UPGRADE_BEGIN, UPGRADE_END),
+    ("upgrade", PLUGIN_WAY, "claude plugin update gantry@gantry"): lambda text: section(text, RELEASE_SECTION),
+}
+
+
+@pytest.mark.parametrize("name,begin,end,label,commands,i", COMMAND_CASES,
+                         ids=[f"{c[0]}:{c[3]}:{c[4][c[5]]}" for c in COMMAND_CASES])
+def test_planted_readme_way_command_dropped(readme, name, begin, end, label, commands, i):
+    """A command dropped from its way's fence is reported, even when the item's
+    prose, another way's item or the release section still holds it."""
+    planted = _in_item(readme, begin, end, label, lambda item: _drop_fenced_line(item, commands[i]))
+    held = STILL_HELD.get((name, label, commands[i]))
+    if held is not None:
+        assert commands[i] in held(planted)
+    want = commands[:i] + commands[i + 1:]
+    assert readme_problems(planted) == [_runs(name, label, want, commands)]
+
+
+def test_still_held_cases_are_command_cases():
+    assert set(STILL_HELD) <= {(c[0], c[3], c[4][c[5]]) for c in COMMAND_CASES}
+
+
+ORDER_CASES = [(name, begin, end, label, commands) for name, begin, end, ways, _ in BLOCKS
+               for label, commands, _ in ways if len(commands) > 1]
+
+
+@pytest.mark.parametrize("name,begin,end,label,commands", ORDER_CASES,
+                         ids=[f"{c[0]}:{c[3]}" for c in ORDER_CASES])
+def test_planted_readme_way_commands_reordered(readme, name, begin, end, label, commands):
+    """`pip install --upgrade .` before `rm -rf build` keeps a deleted module installed."""
+    def swap(item):
+        lines = item.split("\n")
+        ia, ib = _fenced_line_at(lines, commands[-2]), _fenced_line_at(lines, commands[-1])
+        lines[ia], lines[ib] = lines[ib], lines[ia]
+        return "\n".join(lines)
+    planted = _in_item(readme, begin, end, label, swap)
+    want = commands[:-2] + (commands[-1], commands[-2])
+    assert readme_problems(planted) == [_runs(name, label, want, commands)]
+
+
+def test_planted_readme_command_moved_to_another_way(readme):
+    planted = _in_item(readme, UPGRADE_BEGIN, UPGRADE_END, PIP_WAY,
+                       lambda item: _drop_fenced_line(item, "rm -rf build"))
+    planted = _in_item(planted, UPGRADE_BEGIN, UPGRADE_END, CLONE_WAY,
+                       lambda item: item.replace("  git pull\n", "  git pull\n  rm -rf build\n", 1))
+    assert readme_problems(planted) == [
+        _runs("upgrade", CLONE_WAY, ("git pull", "rm -rf build"), ("git pull",)),
+        _runs("upgrade", PIP_WAY, ("git pull", "pip install --upgrade ."), UPGRADE_WAYS[1][1])]
+
+
+BLOCK_LINE_CASES = [(name, begin, end, literal) for name, begin, end, _, lines in BLOCKS for literal in lines]
+
+
+@pytest.mark.parametrize("name,begin,end,literal", BLOCK_LINE_CASES,
+                         ids=[f"{c[0]}:{c[3]}" for c in BLOCK_LINE_CASES])
+def test_planted_readme_block_literal_dropped(readme, name, begin, end, literal):
+    planted = _in_block(readme, begin, end, lambda block: block.replace(literal, ""))
+    assert readme_problems(planted) == [f"README.md: the {name} block lacks {literal!r}"]
+
+
+@pytest.mark.parametrize("name,begin,end", [(b[0], b[1], b[2]) for b in BLOCKS], ids=[b[0] for b in BLOCKS])
+def test_planted_readme_way_markers_missing(readme, name, begin, end):
+    planted = readme.replace(end + "\n", "")
+    assert readme_problems(planted) == [
+        f"README.md: no {name} block between '{begin}' and '{end}' under '{INSTALL_SECTION}'"]
+
+
+@pytest.mark.parametrize("name,begin,end,ways", [(b[0], b[1], b[2], b[3]) for b in BLOCKS],
+                         ids=[b[0] for b in BLOCKS])
+def test_planted_readme_way_item_missing(readme, name, begin, end, ways):
+    label = ways[0][0]
+    planted = _in_block(readme, begin, end, lambda block: block.replace(f"- **{label}**", f"- {label}"))
+    assert readme_problems(planted) == [
+        f"README.md: the {name} block has 0 items starting '- **{label}**', not 1"]
+
+
+@pytest.mark.parametrize("where", ["upgrade", "release"])
+def test_planted_readme_caveat_restored(readme, where):
+    caveat = "The update path is Not Yet Exercised."
+    if where == "upgrade":
+        planted = readme.replace(UPGRADE_END, f"{caveat}\n{UPGRADE_END}")
+    else:
+        planted = readme.replace("\n### Cutting a release\n", f"\n{caveat}\n\n### Cutting a release\n")
+    assert readme_problems(planted) == [f"README.md: still says the plugin's update path is {OLD_CAVEAT}"]
+
+
+@pytest.mark.parametrize("begin,end,ways", [(b[1], b[2], b[3]) for b in BLOCKS], ids=[b[0] for b in BLOCKS])
+def test_way_block_fenced_commands_are_the_checked_ones(readme, begin, end, ways):
+    """No fenced command sits in a block outside every way's item."""
+    block = marked_block(readme, begin, end)
+    in_items = [c for label, _, _ in ways for c in fenced_commands(way_items(block, label)[0])]
+    assert sorted(fenced_commands(block)) == sorted(in_items)

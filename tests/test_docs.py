@@ -28,6 +28,7 @@ from helpers_docs import (
     view_item,
     view_line_problems,
 )
+from test_own_requirements import own_set
 from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -942,3 +943,53 @@ def test_windows_installations_are_told_how_to_make_the_portfolio_json():
     assert "run Gantry under WSL" in config and "native-Windows Gantry cannot" in config
     assert "`gantry refresh` itself under WSL" in refresh
     assert "wsl.exe" not in refresh
+
+
+# --- #148: the Python end-of-life rule, migration notes, the estimates file -----------
+
+def _flat(text):
+    """`text` with every run of whitespace read as one space."""
+    return " ".join(text.split())
+
+
+def _subsection(text, heading):
+    """The lines after a whole-line `heading` up to the next `## ` or `### `
+    heading, or "" without it; `text` comes from markdown_text."""
+    lines = text.split("\n")
+    if heading not in lines:
+        return ""
+    lines = lines[lines.index(heading) + 1:]
+    end = next((i for i, line in enumerate(lines) if line.startswith(("## ", "### "))), len(lines))
+    return "\n".join(lines[:end])
+
+
+PYTHON_RULE = "only after Python's own support for it has ended"
+
+
+def test_python_end_of_life_rule_in_both_homes():
+    readme = _flat(_subsection(markdown_text(ROOT / "README.md"), "### Supported versions"))
+    qa7 = own_set().requirements["gantry:QA-7"].text
+    for name, text in (("README.md", readme), ("QA-7", qa7)):
+        assert PYTHON_RULE in text, name
+        assert "in a release that says so, as a break" in text, name
+    assert "October 2027" in readme
+    assert "https://peps.python.org/pep-0664/" in readme
+    # The date's one home is the README.
+    assert "2027" not in qa7
+
+
+def test_version_rules_require_a_migration_note():
+    config = _flat(_subsection(markdown_text(ROOT / "docs" / "config.md"), "## The version rule"))
+    plan = _flat(_subsection(markdown_text(ROOT / "docs" / "week-plan.md"), "### The version rule"))
+    assert "bumps `config_version` carries a migration note in its CHANGELOG section" in config
+    assert "bumps `plan_version` carries a migration note in its CHANGELOG section" in plan
+
+
+def test_estimates_file_is_a_format_gantry_defines():
+    release = _flat(section(markdown_text(ROOT / "README.md"), "## Versioning & releases") or "")
+    assert "names or finds" in release
+    assert "](docs/worksite-page.md#the-estimates-file)" in release
+    assert "such as `WBS.md` and the estimates file" not in release
+    ei3 = own_set().requirements["gantry:EI-3"].text
+    assert "format Gantry defines" in ei3
+    assert "devagent's estimates file" not in ei3

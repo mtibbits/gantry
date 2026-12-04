@@ -18,6 +18,7 @@ from gantry.deps import classify, refs
 from gantry.crosssite import MESSAGES, NO_ISSUE, NOT_BUILT, resolve_foreign
 from gantry.model import REPORT_KINDS, meta_values, report_order
 from gantry.sites import config_roots
+from gantry.render import SLACK_CLASSES, STATE_CLASSES, STATE_FALLBACK
 from gantry.views import worksite
 from gantry.views.worksite import (
     BW,
@@ -48,7 +49,9 @@ from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import open_page
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_samples import ROOT
-from test_worksite_page import ancestors, by_key, find, model_with, text_of, tree, with_leaf
+from helpers_state_matrix import state_matrix_page, state_matrix_site
+from test_requirement_path import css_rules, props
+from test_worksite_page import ancestors, by_key, find, model_with, rules_with, text_of, tree, with_leaf
 
 
 def test_report_kinds_registered():
@@ -78,7 +81,7 @@ def read_tree(tmp_path, sites):
     config = load_config(write_site_tree(tmp_path, sites))
     roots = config_roots(config)
     entries, projects = matched_sites(config, roots, site_list(config, roots)[0])
-    inputs, reasons = read_sites(config, entries, roots=roots, projects=projects)
+    inputs, reasons = read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
     return entries, inputs, reasons
 
 
@@ -524,20 +527,38 @@ def test_no_chain_text_absent_when_foreign_only(tmp_path):
         assert text.split(".")[1].strip() not in page
 
 
-def css_rule(css, selector):
-    m = re.search(re.escape(selector) + r" \{([^}]*)\}", css)
-    assert m, selector
-    return {d.split(":")[0].strip() for d in m.group(1).split(";") if d.strip()}
+XSITE_SELECTOR = re.compile(r"\.xsite(?![\w-])")
 
 
-def test_xsite_css_resets():
-    css = (ROOT / "gantry" / "templates" / "worksite.html").read_text(encoding="utf-8")
-    # Colour and width only, so a held state keeps its dash.
-    assert css_rule(css, ".node.xsite .outline") == {"stroke", "stroke-width"}
-    # After the base-state rules it overrides, before the focus ring that must win over it.
-    assert css.index(".node.st-parked .outline") < css.index(".node.xsite .outline") < css.index(
-        ".node:focus-visible .outline")
-    assert "{{FBOX_LEGEND}}" in css
+def selector_members(css):
+    """Every member of every selector list in a sheet, @media blocks included, comments dropped."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [m.strip() for prelude in re.findall(r"([^{}]+)\{", css) for m in prelude.split(",")]
+
+
+def test_xsite_css_keeps_state_cues():
+    from test_week_page import cascade, css_rules as split_rules
+    # The rendered page's sheets, the inserted leaf_colours.css and phase CSS included.
+    css = "".join(re.findall(r"<style>(.*?)</style>", state_matrix_page(), flags=re.S))
+    assert "{{" not in css
+    # No rule selects .xsite: the flag is its own mark (#106), not an override.
+    assert [m for m in selector_members(css) if XSITE_SELECTOR.search(m)] == []
+    rules = split_rules(css)
+
+    def look(classes, part):
+        return cascade(rules, r"\.node(?P<classes>(?:\.[\w-]+)*) \." + part, classes, lambda p, v: [(p, v)])
+
+    for slack in (*SLACK_CLASSES, None):
+        for state in (*STATE_CLASSES.values(), STATE_FALLBACK):
+            classes = [c for c in (slack, state) if c]
+            for part in ("outline", "box"):
+                assert look(classes, part) == look([*classes, "xsite"], part), (classes, part)
+    cued = [cue for cue in CUES6 if look([cue], "outline") or look([cue], "box")]
+    assert len(cued) == 6
+    xmark = [body for sel, body in css_rules(css) if sel == ".xmark"]
+    assert len(xmark) == 1 and "fill" in props(xmark[0])
+    page = (ROOT / "gantry" / "templates" / "worksite.html").read_text(encoding="utf-8")
+    assert "{{FBOX_LEGEND}}" in page and "{{XSITE_LEGEND}}" in page
 
 
 def test_page_details_for_foreign_only(node, tmp_path):
@@ -546,14 +567,14 @@ def test_page_details_for_foreign_only(node, tmp_path):
     path.write_bytes(page.encode("utf-8"))
     with open_page(path) as live:
         live.drive("network-detail", "Issue-1")
-        (detail,) = live.query("#detail")
+        (detail,) = live.query("#pane")
         assert FLAG in detail.text and "beta:Issue-1: Pour the base (open on beta)" in detail.text
         assert SLACK_NONE in detail.text
         assert "Waits on: none" not in detail.text
         live.drive("schedule-detail", "Issue-1")
-        (gdetail,) = live.query("#gdetail")
-        assert FLAG in gdetail.text
-        assert "no links: could move anywhere" not in gdetail.text
+        (pane,) = live.query("#pane")
+        assert FLAG in pane.text
+        assert "no links: could move anywhere" not in pane.text
         (summary,) = live.query("#g-sum")
         assert "No open leaf waits on another" not in summary.text
 
@@ -841,7 +862,8 @@ def test_schedule_unchanged_without_foreign(tmp_path):
                 el = ta.elements[j]
                 if el["tag"] == "g" and "node" in el["classes"] and el["attrs"].get("data-item") in only:
                     return True
-                if "fbox" in el["classes"] or "fedge" in el["classes"] or el["attrs"].get("id") == "arrow-foreign":
+                # The foreign boxes, their links and the flagged leaf's corner mark (#106).
+                if ({"fbox", "fedge", "xmark"} & set(el["classes"])) or el["attrs"].get("id") == "arrow-foreign":
                     return True
             el = ta.elements[i]
             # A network with no column of its own gains column 1 for its foreign-only leaves.
@@ -944,12 +966,9 @@ def test_fedges_keep_clear_of_other_leaves(tmp_path):
 
 
 def test_xsite_focus_ring_wins():
-    css = (ROOT / "gantry" / "templates" / "worksite.html").read_text(encoding="utf-8")
-    # The ring is as specific as the one xsite rule and after it; no xsite
-    # selector is more specific.
-    assert css.index(".node.xsite .outline") < css.index(".node:focus-visible .outline")
-    assert {"stroke", "stroke-width"} <= css_rule(css, ".node:focus-visible .outline")
-    assert not re.search(r"\.node\.xsite[.:]", css)
+    # No rule selects .xsite (test_xsite_css_keeps_state_cues), so nothing outranks the ring.
+    ((_, ring),) = rules_with(".node:focus-visible .outline")
+    assert {"stroke", "stroke-width"} <= set(ring)
 
 
 def test_rerender_keeps_rows(tmp_path, monkeypatch):
@@ -971,3 +990,127 @@ def test_rerender_keeps_rows(tmp_path, monkeypatch):
     page = result.pages["alpha"]
     assert page.count('<g class="ph-cell ph-') == 5 + 8  # the row and the legend swatches
     assert "phases: plan done; implement current; check, merge not in this workflow; wrap up ahead" in page
+
+
+# --- every cue, alone and with the flag (#106) ------------------------------------------------
+
+CUES6 = ("st-wip", "crit", "near", "st-stuck", "st-blocked", "st-parked")
+
+
+def matrix_cue(leaf):
+    """The one CUES6 cue a matrix leaf stands for: a slack class on a pending leaf, a state on a free one."""
+    if leaf["sc"] == "st-pending" and leaf["sclass"] in CUES6:
+        return leaf["sclass"]
+    if leaf["sclass"] == "free" and leaf["sc"] in CUES6:
+        return leaf["sc"]
+    return None
+
+
+def matrix_leaves():
+    return {leaf["key"]: leaf for leaf in worksite.page_model("alpha", state_matrix_site(),
+                                                               default_unit_hours=24)["leaves"]}
+
+
+def test_state_matrix_covers_every_combination():
+    leaves = matrix_leaves()
+    full = [leaf for leaf in leaves.values() if leaf["wave_full"]]
+    cells = {(matrix_cue(leaf), leaf["other_site"] is not None) for leaf in full} - {(None, False), (None, True)}
+    assert cells == {(cue, xsite) for cue in CUES6 for xsite in (False, True)}
+    compact = {k: leaf for k, leaf in leaves.items() if not leaf["wave_full"]}
+    flagged = {leaf["hours"] for leaf in compact.values() if leaf["other_site"] is not None}
+    assert {0.25, 1.0} <= flagged and max(flagged) >= 16
+    local = [leaf for leaf in compact.values() if leaf["other_site"] is None]
+    assert any(leaf["mc"] and "m-other" not in leaf["mc"] for leaf in local)
+    assert any(leaf["mc"] is None for leaf in local)
+    assert any(leaf["models"] == [None, "opus"] for leaf in local)
+    # A full thinking-only box and the widest top line: P0 and three-digit hours.
+    assert any(leaf["wave_full"] and leaf["models"] == ["sonnet", None] for leaf in leaves.values())
+    assert any(leaf["wave_full"] and leaf["priority"] == "P0" and leaf["hours"] >= 100 for leaf in leaves.values())
+    # The bars: every state, and a short (2 h or less) stuck, blocked and parked bar.
+    assert {leaf["sc"] for leaf in leaves.values()} >= {"st-wip", "st-stuck", "st-blocked", "st-parked"}
+    assert {leaf["sc"] for leaf in leaves.values() if leaf["hours"] <= 2 and leaf["wave_full"]} >= {
+        "st-stuck", "st-blocked", "st-parked"}
+
+
+def rule_holding(member):
+    """(selector members, props) of the one worksite rule whose list holds `member`."""
+    found = rules_with(member)
+    assert len(found) == 1, (member, found)
+    return found[0]
+
+
+def test_stuck_parked_differ_without_colour():
+    colour = {"stroke", "fill", "color"}
+    looks = {}
+    for state in ("st-stuck", "st-parked"):
+        members, props = rule_holding(f".node.{state} .outline")
+        # The legend swatch is drawn by the same rule.
+        assert f".sk-o.{state}" in members
+        looks[state] = {k: v for k, v in props.items() if k not in colour}
+    assert looks["st-stuck"] != looks["st-parked"]
+    assert (looks["st-stuck"]["stroke-dasharray"], looks["st-parked"]["stroke-dasharray"]) == ("6 3", "8 3 2 3")
+
+
+def matrix_nodes():
+    t = tree(state_matrix_page())
+    leaves = matrix_leaves()
+    nodes = {t.elements[i]["attrs"]["data-item"]: i for i in find(t, "g", ["node"])}
+    return t, leaves, nodes
+
+
+def test_xsite_marks_in_both_forms():
+    t, leaves, nodes = matrix_nodes()
+    (net,) = find(t, "svg", ["net"])
+    assert "mode-wave" in t.elements[net]["classes"]
+    counts = Counter()
+    for key, i in nodes.items():
+        flagged, compact = leaves[key]["other_site"] is not None, not leaves[key]["wave_full"]
+        (full,) = find(t, "g", ["full-form"], within=i)
+        marks = find(t, "path", ["xmark"], within=i)
+        if not flagged:
+            assert marks == [], key
+        else:
+            (outline,) = find(t, "rect", ["outline"], within=full)
+            (box_mark,) = find(t, "path", ["xmark"], within=full)
+            assert box_mark > outline, key
+            if compact:
+                (form,) = find(t, "g", ["dot-form"], within=i)
+                assert len(find(t, "path", ["xmark"], within=form)) == 1, key
+        counts[(flagged, compact)] += 1
+    assert counts[(True, False)] >= 6 and counts[(True, True)] >= 3
+    assert counts[(False, False)] >= 6 and counts[(False, True)] >= 1
+
+
+def path_points(d):
+    return [(float(a), float(b)) for a, b in re.findall(r"(-?[\d.]+),(-?[\d.]+)", d)]
+
+
+def test_xsite_mark_geometry():
+    t, leaves, nodes = matrix_nodes()
+    assert worksite.XMARK_GAP > 4
+    for key in ("C2", "Nx", "S-parkedx"):
+        (full,) = find(t, "g", ["full-form"], within=nodes[key])
+        (outline,) = find(t, "rect", ["outline"], within=full)
+        a = t.elements[outline]["attrs"]
+        x, yy, bw = float(a["x"]), float(a["y"]), float(a["width"])
+        (mark,) = find(t, "path", ["xmark"], within=full)
+        pts = path_points(t.elements[mark]["attrs"]["d"])
+        assert all(px >= x + bw - 12 and py <= yy + 12 for px, py in pts), key
+        assert max(py for _, py in pts) < yy + 30.5
+        # The left edge runs from the top-left vertex to the lowest one; below yy + 4 it is right of x + BW - 8.
+        (lx, ly), (bx, by) = min(pts, key=lambda p: (p[0], p[1])), max(pts, key=lambda p: (p[1], -p[0]))
+        at4 = lx + (bx - lx) * (yy + 4 - ly) / (by - ly)
+        assert at4 >= x + bw - 8 - 1e-6, key
+    for key in ("D-quarter", "D-one", "D-big"):
+        (form,) = find(t, "g", ["dot-form"], within=nodes[key])
+        (circle,) = find(t, "circle", ["dot"], within=form)
+        a = t.elements[circle]["attrs"]
+        cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
+        (mark,) = find(t, "path", ["xmark"], within=form)
+        pts = path_points(t.elements[mark]["attrs"]["d"])
+        # The hypotenuse is the edge between the two vertices that do not hold the right angle.
+        corner = max(pts, key=lambda p: (p[0], -p[1]))
+        (p, q) = [pt for pt in pts if pt != corner]
+        mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+        assert abs(((mid[0] - cx) ** 2 + (mid[1] - cy) ** 2) ** 0.5 - (max(r, 3) + worksite.XMARK_GAP)) <= 0.1, key
+        assert max(py for _, py in pts) < cy - 0.6 and min(px for px, _ in pts) > cx, key

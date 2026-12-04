@@ -8307,6 +8307,665 @@
         }
       },
       "actuals": null
+    },
+    {
+      "project": "est_json",
+      "status": "read",
+      "status_reason": null,
+      "wbs_title": "Est JSON",
+      "nodes": [
+        {
+          "id": "n155",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Shapes",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 3,
+          "issue": "Issue-1",
+          "meta": {
+            "issue": "Issue-1",
+            "est": "48pr"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "48pr",
+            "class": "non-time",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": 48,
+            "unit": "pr",
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n156",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Confirmed",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 4,
+          "issue": "Issue-2",
+          "meta": {
+            "issue": "Issue-2",
+            "est": "3h",
+            "est_src": "confirmed"
+          },
+          "meta_unknown_keys": [
+            "est_src"
+          ],
+          "est": {
+            "raw": "3h",
+            "class": "time",
+            "low_hours": 3,
+            "high_hours": 3,
+            "quantity": null,
+            "unit": null,
+            "src": "confirmed"
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n157",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Derived",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 5,
+          "issue": "Issue-3",
+          "meta": {
+            "issue": "Issue-3",
+            "est": "1d",
+            "est_src": "derived"
+          },
+          "meta_unknown_keys": [
+            "est_src"
+          ],
+          "est": {
+            "raw": "1d",
+            "class": "time",
+            "low_hours": 8,
+            "high_hours": 8,
+            "quantity": null,
+            "unit": null,
+            "src": "derived"
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n158",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Operator range",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 6,
+          "issue": "Issue-4",
+          "meta": {
+            "issue": "Issue-4",
+            "est": "2-4h"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "2-4h",
+            "class": "time",
+            "low_hours": 2,
+            "high_hours": 4,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n159",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Other src",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 7,
+          "issue": "Issue-5",
+          "meta": {
+            "issue": "Issue-5",
+            "est": "1w",
+            "est_src": "guessed"
+          },
+          "meta_unknown_keys": [
+            "est_src"
+          ],
+          "est": {
+            "raw": "1w",
+            "class": "time",
+            "low_hours": 40,
+            "high_hours": 40,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n160",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Placeholder",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 8,
+          "issue": "Issue-6",
+          "meta": {
+            "issue": "Issue-6",
+            "est": "?w"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "?w",
+            "class": "placeholder",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n161",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Placeholder confirmed",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 9,
+          "issue": "Issue-7",
+          "meta": {
+            "issue": "Issue-7",
+            "est": "?w",
+            "est_src": "confirmed"
+          },
+          "meta_unknown_keys": [
+            "est_src"
+          ],
+          "est": {
+            "raw": "?w",
+            "class": "placeholder",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": "confirmed"
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n162",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Tokens",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 10,
+          "issue": "Issue-8",
+          "meta": {
+            "issue": "Issue-8",
+            "tok": "500k"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n163",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Points",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 11,
+          "issue": "Issue-9",
+          "meta": {
+            "issue": "Issue-9",
+            "est": "5pt"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "5pt",
+            "class": "non-time",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": 5,
+            "unit": "pt",
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n164",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Soon",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 12,
+          "issue": "Issue-10",
+          "meta": {
+            "issue": "Issue-10",
+            "est": "soon"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "soon",
+            "class": "unparseable",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n165",
+          "parent": "n155",
+          "depth": 2,
+          "leaf": true,
+          "text": "Range derived",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 13,
+          "issue": "Issue-11",
+          "meta": {
+            "issue": "Issue-11",
+            "est": "1-2d",
+            "est_src": "derived"
+          },
+          "meta_unknown_keys": [
+            "est_src"
+          ],
+          "est": {
+            "raw": "1-2d",
+            "class": "time",
+            "low_hours": 8,
+            "high_hours": 16,
+            "quantity": null,
+            "unit": null,
+            "src": "derived"
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n166",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Timed parent",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 14,
+          "issue": "Issue-12",
+          "meta": {
+            "issue": "Issue-12",
+            "est": "2w"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "2w",
+            "class": "time",
+            "low_hours": 80,
+            "high_hours": 80,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n167",
+          "parent": "n166",
+          "depth": 2,
+          "leaf": true,
+          "text": "Child",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 15,
+          "issue": "Issue-13",
+          "meta": {
+            "issue": "Issue-13"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        }
+      ],
+      "issues": [
+        {
+          "issue": "Issue-1",
+          "nodes": [
+            "n155"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-2",
+          "nodes": [
+            "n156"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-3",
+          "nodes": [
+            "n157"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-4",
+          "nodes": [
+            "n158"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-5",
+          "nodes": [
+            "n159"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-6",
+          "nodes": [
+            "n160"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-7",
+          "nodes": [
+            "n161"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-8",
+          "nodes": [
+            "n162"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-9",
+          "nodes": [
+            "n163"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-10",
+          "nodes": [
+            "n164"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-11",
+          "nodes": [
+            "n165"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-12",
+          "nodes": [
+            "n166"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-13",
+          "nodes": [
+            "n167"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        }
+      ],
+      "rollup": {
+        "by_state": {
+          "pending": {
+            "leaves": 11,
+            "estimated": 3,
+            "estimated_derived": 2,
+            "unestimated": 6
+          },
+          "done": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "skipped": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "stuck": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "in_progress": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "blocked_external": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "parked": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          }
+        },
+        "remaining": {
+          "leaves": 11,
+          "estimated": 3,
+          "estimated_derived": 2,
+          "unestimated": 6,
+          "low_hours": 61,
+          "high_hours": 71,
+          "non_time": {
+            "pt": 5
+          }
+        }
+      },
+      "actuals": null
     }
   ],
   "parse_report": [
@@ -8861,6 +9520,24 @@
       "source_line": 5,
       "kind": "bad_model",
       "message": "thinking \"gpt\" is not one of: sonnet opus haiku fable inherit; the key counts as absent"
+    },
+    {
+      "project": "est_json",
+      "source_line": null,
+      "kind": "actuals_unavailable",
+      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
+    },
+    {
+      "project": "est_json",
+      "source_line": 7,
+      "kind": "est_src_invalid",
+      "message": "est_src \"guessed\" is not confirmed or derived; est.src reads as null"
+    },
+    {
+      "project": "est_json",
+      "source_line": 12,
+      "kind": "est_unparseable",
+      "message": "est \"soon\" is not a time, non-time or placeholder estimate"
     }
   ],
   "actuals": null

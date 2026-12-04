@@ -6,6 +6,8 @@ import math
 import subprocess
 import sys
 
+import pytest
+
 from commit_check import path_form_hits
 import helpers_portfolio as hp
 from gantry.build import build_all, write_all
@@ -13,7 +15,7 @@ from gantry.config import load_config
 from gantry.portfolio_file import format_entry
 from gantry.views.strategic import pct
 from helpers_config import append_bytes, replace_bytes, sample_projects, toml_key, write_site_tree
-from helpers_strategic import effort_line, page_data, placement_line, placement_problems, thieves_line
+from helpers_strategic import band_line, effort_line, page_data, placement_line, placement_problems, thieves_line
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_index_page import data_strings
@@ -242,12 +244,12 @@ def test_figure_sources_and_counts(tmp_path):
     t = tree(text)
     allocation, computed = "the portfolio file, allocation from 2026-01-05", "computed from open work"
     for kind, wanted in (("intended", allocation), ("backlog", computed), ("gap", computed),
-                         ("total", "each built site's WBS.md and estimates file")):
+                         ("total", "each built site's WBS.md")):
         assert {t.elements[i]["attrs"]["data-source"] for i in figures(t, kind)} == {wanted}, kind
     hours = {name: int(t.elements[figures(t, "hours", li)[0]]["attrs"]["data-unestimated"])
              for name, li in panels(t) if figures(t, "hours", li)}
     (total,) = figures(t, "total")
-    assert t.elements[total]["attrs"]["data-unestimated"] == str(sum(hours.values())) == "12"
+    assert t.elements[total]["attrs"]["data-unestimated"] == str(sum(hours.values())) == "13"  # harbor's Issue-7 (#13)
     sections = find(t, "section", ("group",))
     assert len(sections) == 6
     for section in sections:
@@ -322,12 +324,12 @@ def test_data_block_matches_model(tmp_path):
         assert same(entry["comparable"], p.comparable) and same(entry["gap"], p.gap), entry["site"]
         assert same(entry["backlog_share"], b.share if b else None), entry["site"]
         if b is not None:
-            assert (entry["unestimated_count"], entry["non_time"], entry["non_time_split"]) == (
-                b.unestimated_count, b.non_time, b.non_time_split)
+            assert (entry["unestimated_count"], entry["non_time"]) == (b.unestimated_count, b.non_time)
+            assert "non_time_split" not in entry
     # Literals, so a value the block and the model both lost would still fail.
     harbor = next(e for e in data["panels"] if e["site"] == BUSY)
     assert math.isclose(harbor["comparable"], 35 / 85 * 100)
-    assert math.isclose(harbor["gap"], abs(130 / 424 * 100 - 35 / 85 * 100))
+    assert math.isclose(harbor["gap"], abs(118 / 486 * 100 - 35 / 85 * 100))
     assert harbor["serves"] == ["life:BR-1", "life:BR-2"] and harbor["held_out"] == 0
     assert (data["as_of"], data["portfolio"]) == ("2026-01-20", "configured")
     assert data["totals"]["not_built_share"] == 10 and data["totals"]["not_in_config_share"] == 5
@@ -384,7 +386,7 @@ def test_strategic_hostile(tmp_path):
     if ODD_ESTIMATES in planted_values:
         t = tree(text)
         (hours,) = figures(t, "hours", panel_of(t, OWN_UNIT))
-        assert t.elements[hours]["attrs"]["data-source"] == f"WBS.md and {ODD_ESTIMATES}"
+        assert t.elements[hours]["attrs"]["data-source"] == "WBS.md"  # hours come from WBS.md alone (#13)
 
 
 def test_no_page_script(tmp_path):
@@ -396,6 +398,10 @@ def test_no_page_script(tmp_path):
 def test_strategic_repeatable(tmp_path):
     first, _ = demo(tmp_path / "one")
     second, _ = demo(tmp_path / "two")
+    # The identity covers the band (#24): both builds hold it with both figures.
+    for text in (first, second):
+        t = tree(text)
+        assert band_figure(t, "milestone") is not None and band_figure(t, "binding") is not None
     assert first.encode("utf-8") == second.encode("utf-8")
     t = tree(first)
     (stamp,) = find(t, "p", ("stamp",))
@@ -430,8 +436,8 @@ def test_non_time_texts(tmp_path):
     text, _ = page(with_estimates_row(tmp_path / "row"))
     t = tree(text)
     lines = [text_of(t, p) for p in find(t, "p", within=panel_of(t, OWN_UNIT))]
-    assert any(line.endswith("2 leaves, 1 of them at the default unit (counted as unestimated), "
-                             "1 at estimates-file hours") for line in lines), lines
+    # The row's hours are not read (#13): both leaves stay at the default unit.
+    assert any(line.endswith("2 leaves, 2 of them at the default unit (counted as unestimated)") for line in lines), lines
 
 
 def test_rendered_texts(tmp_path):
@@ -447,15 +453,15 @@ def test_rendered_texts(tmp_path):
     t = tree(text)
     assert text_of(t, by_id(t, "off-page")) == gaps_note
     (gap,) = figures(t, "gap", panel_of(t, BUSY))
-    assert text_of(t, gap) == "gap 19 points against intended 50% rescaled over built sites"
+    assert text_of(t, gap) == "gap 26 points against intended 50% rescaled over built sites"
     unestimated = sum(s.unestimated_count for s in result.summaries if s.status == "built")
     (total,) = figures(t, "total")
-    assert text_of(t, total) == f"Open work across built sites: 424 h, includes {unestimated} unestimated leaves"
+    assert text_of(t, total) == f"Open work across built sites: 486 h, includes {unestimated} unestimated leaves"
     assert text_of(t, by_id(t, "totals")).endswith(" Site-only units are left out of totals across sites.")
     (not_built_sum,) = figures(t, "group-sum", sections(t)[-1])
     assert text_of(t, not_built_sum) == "nothing to sum"
     (br1_sum,) = figures(t, "group-sum", sections(t)[0])
-    assert text_of(t, br1_sum) == "intended 50% as given; backlog share 31%"
+    assert text_of(t, br1_sum) == "intended 50% as given; backlog share 24%"
     # A requirement no built site serves.
     copy = samples(tmp_path / "unserved")
     replace_bytes(copy / "portfolio.md", "- BR-3: Bring in a full harvest each autumn.\n",
@@ -480,15 +486,15 @@ def test_rendered_texts(tmp_path):
             "unit (counted as unestimated)") in [text_of(t, p) for p in find(t, "p", within=li)]
 
 
-def test_hours_source_no_file_read(tmp_path):
+def test_hours_source_is_wbs(tmp_path):
+    # A leaf's hours come from its WBS.md est: (devagent's reading, #13), whatever estimates file is read.
     copy = samples(tmp_path)
     (copy / OWN_UNIT / "estimates-2026-01-15-x.md").write_bytes(b"| # | hours |\n| #6 | \xff |\n")
     text, _ = page(copy)
     t = tree(text)
-    (orchard,) = figures(t, "hours", panel_of(t, OWN_UNIT))
-    assert t.elements[orchard]["attrs"]["data-source"] == "WBS.md, no estimates file read"
-    harbor = figures(t, "hours", panel_of(t, BUSY))[0]
-    assert t.elements[harbor]["attrs"]["data-source"] == "WBS.md and estimates-2026-01-15-effort-and-model-tiers.md"
+    for site in (OWN_UNIT, BUSY):
+        (hours,) = figures(t, "hours", panel_of(t, site))
+        assert t.elements[hours]["attrs"]["data-source"] == "WBS.md", site
 
 
 # --- the doc (AC12) ----------------------------------------------------------------------
@@ -513,9 +519,40 @@ def test_strategic_doc_states_texts():
     assert [text for text in texts if not stated(text)] == []
     assert [kind for kind in view.FIGURE_KINDS if f"`{kind}`" not in doc] == []
     for name in ("`data-figure`", "`data-source`", "`data-unestimated`", "`strategic.html`", ONE_LINER,
-                 THIEVES_ONE_LINER, EFFORT_ONE_LINER):
+                 THIEVES_ONE_LINER, EFFORT_ONE_LINER, BAND_ONE_LINER):
         assert name in doc, name
     assert SERVING in " ".join(doc.split())
+
+
+def test_strategic_doc_states_the_band():
+    """The ten milestone states, each its own backticked list item, in STATES order (Imp B3: `reached`
+    is matched at an item's start, never inside `not reached`)."""
+    import re
+
+    from gantry.milestone import STATES
+    from gantry.views import strategic as view
+    from helpers_docs import markdown_text, section
+
+    band = section(markdown_text(ROOT / "docs" / "strategic-page.md"), "## The band")
+    assert band is not None
+    texts = [view.NO_PORTFOLIO, view.MILESTONE_NOT_KNOWN, view.MILESTONE_NOT_CONFIGURED, view.MILESTONE_NOT_READABLE,
+             view.MILESTONE_UNKNOWN_PROJECT, view.MILESTONE_NOT_BUILT, view.MILESTONE_NO_LEAF, view.MILESTONE_REACHED,
+             view.MILESTONE_NOT_REACHED, view.MILESTONE_SKIPPED]
+    assert len(texts) == len(STATES)
+    at = []
+    for n, text in enumerate(texts, 1):
+        found = list(re.finditer(rf"^{n}\. `{re.escape(text)}`", band, re.MULTILINE))
+        assert len(found) == 1, text
+        at.append(found[0].start())
+    assert at == sorted(at)
+    for text in ("week plan basis", "`[milestones]`", "week-plan.json", view.BINDING_NONE, view.BINDING_NO_DATA,
+                 view.BINDING_NO_DATA_REASON, view.MILESTONE_DUPLICATES):
+        assert text in band, text
+    # The report and the band agree only on a site built when both ran: a page that could not be written was
+    # built when the report was made (test_milestone's test_site_write_failure_shows_site_not_built).
+    prose = " ".join(band.split())
+    assert "scans each built site's leaves once" not in prose
+    assert "A site whose page could not be written was still built when the report was made" in prose
 
 
 def test_render_failed_site_counts_as_not_built(tmp_path, monkeypatch):
@@ -534,10 +571,10 @@ def test_render_failed_site_counts_as_not_built(tmp_path, monkeypatch):
     t = tree(text)
     assert [g["sites"] for g in page_data(text)["groups"] if g["kind"] == "not_built"] == [[SMALL, NO_WBS, UNREADABLE]]
     (total,) = figures(t, "total")
-    assert text_of(t, total).startswith("Open work across built sites: 250 h, ")  # harbor 130, orchard 90, quarry 30
+    assert text_of(t, total).startswith("Open work across built sites: 258 h, ")  # harbor 118, orchard 110, quarry 30
     shares = {site: text_of(t, figures(t, "backlog", panel_of(t, site))[0]) for site in (BUSY, OWN_UNIT, UNESTIMATED)}
-    assert shares == {BUSY: "backlog share, not effort: 52%",
-                      OWN_UNIT: "backlog share, not effort: 36%, includes 5 unestimated leaves",
+    assert shares == {BUSY: "backlog share, not effort: 46%, includes 1 unestimated leaf",
+                      OWN_UNIT: "backlog share, not effort: 43%, includes 5 unestimated leaves",
                       UNESTIMATED: "backlog share, not effort: 12%, includes 5 unestimated leaves"}
 
 
@@ -590,7 +627,7 @@ def constructed_page(tmp_path, monkeypatch):
     by_site = thieves.derive_thieves(result, model, thieves.thresholds(result.portfolio), fires, records, history,
                                      model.as_of)
     model = thieves.attach(model, by_site, thieves.fires_without_site(fires))
-    return render_strategic(result, model), model
+    return render_strategic(result, model, week_link=None), model
 
 
 def test_shows_flag_only_with_something_to_judge():
@@ -687,7 +724,7 @@ def test_no_thieves_no_row(tmp_path):
 
     copy = samples(tmp_path)
     result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
-    text = render_strategic(result, strategic_model(result))
+    text = render_strategic(result, strategic_model(result), week_link=None)
     t = tree(text)
     assert find(t, "div", ("thieves",)) == [] and text_of(t, by_id(t, "fires-no-site")) == ""
     assert all(p["thieves"] is None for p in page_data(text)["panels"])
@@ -866,3 +903,349 @@ def test_effort_line_counts_only(tmp_path):
         assert [site.state for site in ta.actuals.effort_summary(result, ta.DAY, 4).sites.values()] == [
             "no_actuals" if slots is None else "complete"]
         assert "elsewhere" not in line and str(tmp_path) not in line
+
+
+# --- the band (#24) ----------------------------------------------------------------------------
+
+
+def band_figure(t, kind):
+    """The band's one figure of `kind` (milestone or binding)."""
+    (fig,) = figures(t, kind, by_id(t, "band"))
+    return fig
+
+
+def band_texts(text):
+    """(milestone figure text, binding figure text) on a written page."""
+    t = tree(text)
+    return text_of(t, band_figure(t, "milestone")), text_of(t, band_figure(t, "binding"))
+
+
+def band_links(t):
+    return [(text_of(t, i), t.elements[i]["attrs"]["href"]) for i in find(t, "a", within=by_id(t, "band"))]
+
+
+def plan_page(tmp_path, base, **changes):
+    """(strategic.html's text, the BuildResult) of a week-plan fixture installation."""
+    from test_planner import install
+
+    copy = install(tmp_path, base, **changes)
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None
+    return (copy / "out" / "strategic.html").read_bytes().decode("utf-8"), result
+
+
+def test_demo_band(tmp_path):
+    from helpers_config import lands
+
+    copy = samples(tmp_path)
+    text, _ = page(copy)
+    t = tree(text)
+    milestone_fig, binding_fig = band_figure(t, "milestone"), band_figure(t, "binding")
+    assert text_of(t, milestone_fig) == f"keeper's door repainted ({SMALL} Issue-5): not reached: pending"
+    assert t.elements[milestone_fig]["attrs"]["data-source"] == f"WBS.md of {SMALL} and the portfolio file"
+    (link,) = find(t, "a", within=milestone_fig)
+    assert text_of(t, link) == f"keeper's door repainted ({SMALL} Issue-5)"
+    assert lands(copy / "out", "strategic.html", t.elements[link]["attrs"]["href"])
+    assert text_of(t, by_id(t, "band-milestone")).startswith("Autonomy milestone: keeper's door repainted")
+    assert text_of(t, binding_fig) == "binding resource: operator attention hours (week plan basis)"
+    assert t.elements[binding_fig]["attrs"]["data-source"] == "week plan as of 2026-01-20"
+    assert ("Week view", "week.html") in band_links(t)
+    band = page_data(text)["band"]
+    assert band["milestone"]["state"] == "not_reached" and band["binding"]["pool"] == "operator attention hours"
+    assert band["milestone"]["text"] == text_of(t, milestone_fig) and band["binding"]["week_link"] is True
+
+
+def no_portfolio_copy(tmp_path):
+    copy = samples(tmp_path)
+    replace_bytes(copy / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
+    return copy
+
+
+def test_band_figures_carry_their_source(tmp_path):
+    for copy in (samples(tmp_path / "demo"), no_portfolio_copy(tmp_path / "bare")):
+        text, _ = page(copy)
+        t = tree(text)
+        for kind, p in (("milestone", "band-milestone"), ("binding", "band-binding")):
+            fig = band_figure(t, kind)
+            source = t.elements[fig]["attrs"]["data-source"]
+            assert source, kind
+            sources = find(t, "span", ("source",), by_id(t, p))
+            assert [text_of(t, i) for i in sources] == [source], kind
+
+
+def test_no_portfolio_file_band(tmp_path):
+    text, _ = page(no_portfolio_copy(tmp_path))
+    assert band_texts(text) == ("no portfolio file configured",
+                                "binding resource: no data: no portfolio_file is configured")
+    t = tree(text)
+    assert t.elements[band_figure(t, "milestone")]["attrs"]["data-source"] == "no portfolio file configured"
+
+
+@pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
+                                       ("binds_lanes", "agent lanes")])
+def test_band_names_the_plans_pool(tmp_path, base, pool):
+    text, result = plan_page(tmp_path, base)
+    assert result.plan.binding["pool"] == pool
+    _, binding = band_texts(text)
+    assert binding == f"binding resource: {pool} (week plan basis)"
+    assert binding.endswith("(week plan basis)")
+    assert page_data(text)["band"]["binding"]["pool"] == result.plan.binding["pool"]
+
+
+BINDING_PARSE = {"week.html": r"^binding: (.+) \(ran out first on ", "strategic.html": r"^binding resource: (.+) "
+                 r"\(week plan basis\)$", "index.html": r"^binding: (.+) \(week plan basis\)$"}
+
+
+@pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
+                                       ("binds_lanes", "agent lanes")])
+def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
+    # One build: #38's week view, the band and the index headline name one pool from one source.
+    import re
+
+    from test_planner import install
+    from test_week_page import one
+
+    copy = install(tmp_path, base)
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None and result.week_error is None
+    assert result.plan.binding["pool"] == pool
+    for name, pattern in BINDING_PARSE.items():
+        t = tree((copy / "out" / name).read_bytes().decode("utf-8"))
+        fig = one(t, "data-figure", "binding")
+        assert t.elements[fig]["attrs"]["data-source"] == "week plan as of 2026-01-19", name
+        found = re.search(pattern, text_of(t, fig))
+        assert found is not None and found.group(1) == pool, (name, text_of(t, fig))
+
+
+def test_band_none_ran_out(tmp_path):
+    from test_planner import portfolio_md
+
+    text, result = plan_page(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
+    assert result.plan.status == "planned" and result.plan.binding["pool"] is None
+    assert band_texts(text)[1] == "binding resource: none ran out in the planned week (week plan basis)"
+
+
+def test_week_link_follows_the_view_links(tmp_path, monkeypatch):
+    from gantry.views import week
+
+    text, _ = plan_page(tmp_path / "normal", "binds_lanes")
+    assert band_links(tree(text)) == [("Week view", "week.html")]
+
+    def fail(*args, **kwargs):
+        raise ValueError("x")
+
+    monkeypatch.setattr(week, "render_week", fail)
+    text, result = plan_page(tmp_path / "no_week", "binds_lanes")
+    assert result.week_error is not None
+    t = tree(text)
+    assert band_links(t) == []
+    assert text_of(t, band_figure(t, "binding")) == "binding resource: agent lanes (week plan basis)"
+    assert page_data(text)["band"]["binding"]["week_link"] is False
+
+
+def test_stale_plan_file_is_never_shown(tmp_path):
+    from helpers_config import run_main
+    from test_planner import install
+
+    copy = install(tmp_path, "binds_lanes")
+    code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
+    assert code == 0, stderr
+    plan_file = copy / "out" / "week-plan.json"
+    assert '"agent lanes"' in plan_file.read_bytes().decode("utf-8")
+    replace_bytes(copy / "gantry.toml", 'portfolio_file = "portfolio.md"\n', "")
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.plan.status == "no_plan"
+    # The earlier build's file is still there while this build's band is rendered.
+    assert '"agent lanes"' in plan_file.read_bytes().decode("utf-8")
+    text = (copy / "out" / "strategic.html").read_bytes().decode("utf-8")
+    t = tree(text)
+    assert text_of(t, band_figure(t, "binding")) == "binding resource: no data: no portfolio_file is configured"
+    assert "agent lanes" not in text_of(t, by_id(t, "band"))
+
+
+NAMED = {"label": "door", "site": "alpha", "issue": "Issue-1"}
+STATE_CASES = [
+    ("no_portfolio_file", {}, "no portfolio file configured", False),
+    ("not_known", {}, "milestone not known: the portfolio file's settings were not read", False),
+    ("not_configured", {}, "no milestone configured", False),
+    ("not_readable", {}, "milestone not readable: see the portfolio report", False),
+    ("unknown_project", NAMED, "door (alpha Issue-1): names a project not in this installation", False),
+    ("site_not_built", {**NAMED, "reason": "no WBS.md: x"}, "door (alpha Issue-1): site not built: no WBS.md: x",
+     False),
+    ("no_leaf", NAMED, "door (alpha Issue-1): names no leaf", False),
+    ("reached", {**NAMED, "leaf_state": "done", "leaves": 1}, "door (alpha Issue-1): reached", True),
+    ("not_reached", {**NAMED, "leaf_state": "blocked_external", "leaves": 1},
+     "door (alpha Issue-1): not reached: blocked externally", True),
+    ("not_reached", {**NAMED, "leaf_state": "in_progress", "leaves": 1},
+     "door (alpha Issue-1): not reached: in progress", True),
+    ("not_reached", {**NAMED, "leaf_state": "stuck", "leaves": 1}, "door (alpha Issue-1): not reached: stuck", True),
+    ("not_reached", {**NAMED, "leaf_state": "parked", "leaves": 1}, "door (alpha Issue-1): not reached: parked", True),
+    ("not_reached", {**NAMED, "leaf_state": "pending", "leaves": 2},
+     "door (alpha Issue-1): not reached: pending; names 2 leaves; the first is shown", True),
+    ("skipped", {**NAMED, "leaf_state": "skipped", "leaves": 1}, "door (alpha Issue-1): skipped", True),
+]
+
+
+@pytest.fixture(scope="module")
+def demo_model(tmp_path_factory):
+    from gantry.strategic import strategic_model
+
+    copy = samples(tmp_path_factory.mktemp("band"))
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    return result, strategic_model(result)
+
+
+def render_band(result, model, milestone=None, binding=None):
+    """The strategic page of `model` with `milestone` and `binding` attached (the build's own when None)."""
+    from dataclasses import replace
+
+    from gantry import milestone as milestone_module
+    from gantry.binding import binding_from_plan
+    from gantry.views import week
+    from gantry.views.strategic import render_strategic
+
+    if milestone is None:
+        milestone = milestone_module.milestone_status(result.portfolio, result.portfolio_entries, result)
+    if binding is None:
+        binding = binding_from_plan(result.plan)
+    return render_strategic(result, replace(model, milestone=milestone, binding=binding), week_link=week.LINK)
+
+
+def test_milestone_state_cases_cover_the_states():
+    from gantry.milestone import STATES
+
+    assert sorted({state for state, *_ in STATE_CASES}) == sorted(STATES)
+
+
+def test_band_line_words_cover_the_states():
+    # band_line words every state; a state added to STATES without a word would raise KeyError there.
+    from gantry.milestone import STATES
+    from helpers_strategic import BAND_WORDS
+
+    assert sorted(BAND_WORDS) == sorted(STATES)
+
+
+@pytest.mark.parametrize("state,fields,expected,linked", STATE_CASES,
+                         ids=[f"{case[0]}-{i}" for i, case in enumerate(STATE_CASES)])
+def test_milestone_state_texts(demo_model, state, fields, expected, linked):
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    href = leaf_href("alpha", "Issue-1", from_top=True) if linked else None
+    text = render_band(*demo_model, milestone=MilestoneStatus(state, href=href, **fields))
+    t = tree(text)
+    fig = band_figure(t, "milestone")
+    assert text_of(t, fig) == expected
+    links = find(t, "a", within=fig)
+    assert [t.elements[i]["attrs"]["href"] for i in links] == ([href] if linked else [])
+    if linked:
+        assert text_of(t, links[0]) == "door (alpha Issue-1)"
+    assert page_data(text)["band"]["milestone"]["text"] == expected
+
+
+@pytest.mark.parametrize("state,fields,source", [
+    ("unknown_project", NAMED, "the portfolio file"),
+    ("site_not_built", {**NAMED, "reason": "no WBS.md: x"}, "the portfolio file"),
+    ("no_leaf", NAMED, "WBS.md of alpha and the portfolio file"),
+    ("reached", {**NAMED, "leaf_state": "done", "leaves": 1}, "WBS.md of alpha and the portfolio file"),
+])
+def test_milestone_source_names_only_what_was_read(demo_model, state, fields, source):
+    # No WBS.md is read for an unknown project or a site not built: the source names the portfolio file alone.
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    href = leaf_href("alpha", "Issue-1", from_top=True) if state == "reached" else None
+    text = render_band(*demo_model, milestone=MilestoneStatus(state, href=href, **fields))
+    t = tree(text)
+    assert t.elements[band_figure(t, "milestone")]["attrs"]["data-source"] == source
+    assert page_data(text)["band"]["milestone"]["source"] == source
+
+
+def test_band_names_no_leaf_on_the_page(tmp_path):
+    copy = samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", 'issue = "Issue-5"', 'issue = "Issue-99"')
+    text, result = page(copy)
+    assert [e.kind for e in result.portfolio_entries] == ["milestone_no_leaf"]
+    milestone, _ = band_texts(text)
+    assert milestone.endswith(": names no leaf")
+    assert milestone == f"keeper's door repainted ({SMALL} Issue-99): names no leaf"
+
+
+def test_strategic_hostile_band(tmp_path, demo_model):
+    import json
+    from dataclasses import replace
+
+    from gantry.binding import binding_from_plan
+    from gantry.links import leaf_href
+    from gantry.milestone import MilestoneStatus
+
+    # (a) a hostile not-built project and label, through the reader and the build.
+    copy = samples(tmp_path)
+    append_bytes(copy / "devagent" / "config.toml", f'\n[project.{toml_key(HOSTILE[3])}]\ndevdoc_dir = "../ghost"\n')
+    hp.rewrite_document(copy, lambda doc: hp.append_not_read(doc, HOSTILE[3], "no_devdoc_dir", hp.ABSENT_REASON))
+    replace_bytes(copy / "portfolio.md", f'project = "{SMALL}"', f"project = {json.dumps(HOSTILE[3])}")
+    replace_bytes(copy / "portfolio.md", "label = \"keeper's door repainted\"", f"label = {json.dumps(HOSTILE[10])}")
+    text, _ = page(copy)
+    data = assert_page_safe(text, [HOSTILE[3], HOSTILE[10]])
+    assert_no_external_resources(text)
+    assert data["band"]["milestone"]["state"] == "site_not_built"
+    # (b) a constructed milestone and pool: label, site, issue and pool are hostile.
+    result, model = demo_model
+    plan = result.plan
+    hostile = MilestoneStatus("not_reached", label=HOSTILE[0], site=HOSTILE[3], issue=HOSTILE[2],
+                              href=leaf_href(HOSTILE[3], HOSTILE[2], from_top=True), leaf_state="pending", leaves=1)
+    pool = binding_from_plan(replace(plan, binding={"pool": HOSTILE[4], "first_day": None, "text": HOSTILE[4]}))
+    text = render_band(result, model, milestone=hostile, binding=pool)
+    assert_page_safe(text, [HOSTILE[0], HOSTILE[3], HOSTILE[2], HOSTILE[4]])
+    assert_no_external_resources(text)
+    # (c) a hostile planner reason.
+    reason = binding_from_plan(replace(plan, status="no_plan", reason=HOSTILE[1]))
+    text = render_band(result, model, binding=reason)
+    assert_page_safe(text, [HOSTILE[1]])
+    assert_no_external_resources(text)
+
+
+# --- the band's one-liner (AC10) ---------------------------------------------------------------
+
+BAND_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import band_line; "
+                  "print(band_line(sys.argv[1]))")
+DEMO_BAND_LINE = "milestone: not reached; binding: operator attention hours"
+
+
+def written_page_path(copy):
+    page(copy)
+    return copy / "out" / "strategic.html"
+
+
+def test_band_line_words_only(tmp_path):
+    from test_milestone import REACHED
+
+    demo_path = written_page_path(samples(tmp_path / "demo"))
+    reached = samples(tmp_path / "reached")
+    (reached / "portfolio.md").write_bytes(REACHED.read_bytes())
+    lines = [band_line(demo_path), band_line(written_page_path(reached)),
+             band_line(written_page_path(no_portfolio_copy(tmp_path / "bare")))]
+    assert lines == [DEMO_BAND_LINE, "milestone: reached; binding: operator attention hours",
+                     "milestone: no portfolio file configured; binding: no data"]
+    for line in lines:
+        for needle in ("Issue-", SMALL, "keeper", "old paint", "no portfolio_file is configured", "week plan as of"):
+            assert needle not in line, (needle, line)
+
+
+def test_band_line_rejects_a_rendered_mismatch(tmp_path):
+    path = written_page_path(samples(tmp_path))
+    text = path.read_bytes().decode("utf-8")
+    for old, new in (("not reached: pending</span>", "reached</span>"),
+                     ("(week plan basis)</span>", "(week plan basis) edited</span>")):
+        assert text.count(old) == 1
+        edited = tmp_path / "edited.html"
+        edited.write_bytes(text.replace(old, new).encode("utf-8"))
+        with pytest.raises(AssertionError, match="differs from the page's data"):
+            band_line(edited)
+    assert band_line(path) == DEMO_BAND_LINE
+
+
+def test_band_line_subprocess(tmp_path):
+    path = written_page_path(samples(tmp_path))
+    ran = subprocess.run([sys.executable, "-c", BAND_ONE_LINER, str(path)], cwd=ROOT, capture_output=True, check=True)
+    assert ran.stdout.decode("utf-8").splitlines() == [DEMO_BAND_LINE]

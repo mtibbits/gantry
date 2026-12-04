@@ -51,10 +51,11 @@
       "rank": 3,
       "est": [
         "time",
-        3.0,
-        3.0,
-        3.0,
-        "h"
+        3,
+        3,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -82,10 +83,11 @@
       "rank": 3,
       "est": [
         "time",
-        9.0,
-        9.0,
-        1.5,
-        "d"
+        12,
+        12,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -116,7 +118,8 @@
         null,
         null,
         2.5,
-        "pr"
+        "pr",
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -143,8 +146,9 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        16,
+        24,
         null,
         null,
         null
@@ -174,6 +178,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -218,6 +223,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -245,6 +251,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -279,6 +286,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -307,6 +315,7 @@
       "rank": 2,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -341,6 +350,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -369,6 +379,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -427,6 +438,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -454,8 +466,9 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
-        null,
+        "time",
+        0,
+        0,
         null,
         null,
         null
@@ -485,10 +498,11 @@
       "depends_on": [],
       "rank": 3,
       "est": [
-        "unparseable",
+        "non_time",
         null,
         null,
-        null,
+        3,
+        "H",
         null
       ],
       "h": null,
@@ -519,8 +533,9 @@
         "non_time",
         null,
         null,
-        48.0,
-        "pr"
+        48,
+        "pr",
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -551,6 +566,7 @@
         null,
         null,
         null,
+        null,
         null
       ],
       "h": null,
@@ -578,6 +594,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,
@@ -619,10 +636,11 @@
       "rank": 3,
       "est": [
         "time",
-        5.0,
-        5.0,
-        5.0,
-        "h"
+        5,
+        5,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -660,10 +678,11 @@
       "rank": 3,
       "est": [
         "time",
-        5.0,
-        5.0,
-        5.0,
-        "h"
+        5,
+        5,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -701,10 +720,11 @@
       "rank": 3,
       "est": [
         "time",
-        5.0,
-        5.0,
-        5.0,
-        "h"
+        5,
+        5,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],

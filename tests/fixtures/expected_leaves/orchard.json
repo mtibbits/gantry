@@ -48,10 +48,11 @@
       "rank": 3,
       "est": [
         "time",
-        12.0,
-        12.0,
-        2.0,
-        "d"
+        16,
+        16,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -79,10 +80,11 @@
       "rank": 3,
       "est": [
         "time",
-        30.0,
-        30.0,
-        1.0,
-        "w"
+        40,
+        40,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -110,10 +112,11 @@
       "rank": 3,
       "est": [
         "time",
-        18.0,
-        18.0,
-        3.0,
-        "d"
+        24,
+        24,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -141,6 +144,7 @@
       "rank": 3,
       "est": [
         "placeholder",
+        null,
         null,
         null,
         null,
@@ -183,8 +187,9 @@
         "non_time",
         null,
         null,
-        5.0,
-        "pt"
+        5,
+        "pt",
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -262,10 +267,11 @@
       "rank": 3,
       "est": [
         "time",
-        60.0,
-        60.0,
-        2.0,
-        "w"
+        80,
+        80,
+        null,
+        null,
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -312,8 +318,9 @@
         "non_time",
         null,
         null,
-        8.0,
-        "pt"
+        8,
+        "pt",
+        null
       ],
       "h": null,
       "satisfies": [],
@@ -340,6 +347,7 @@
       "rank": 3,
       "est": [
         "placeholder",
+        null,
         null,
         null,
         null,
@@ -379,6 +387,7 @@
       "rank": 3,
       "est": [
         "absent",
+        null,
         null,
         null,
         null,

@@ -38,8 +38,8 @@ error (exit 2) naming the flag.
 ## Keys
 
 <!-- Editor note: tests/test_portfolio_file.py reads the portfolio_file row
-below; the issues that read the rest of the settings (the milestone and the
-binding resource, #24) reword it and that test together.
+below; an issue that reads more of the settings rewords it and that test
+together.
 tests/test_config.py::test_config_doc_fires_rows reads the fires_list and
 fires_check_days rows; reword them and that test together. -->
 
@@ -51,7 +51,7 @@ fires_check_days rows; reword them and that test together. -->
 | `output_dir` | path | yes | none | the folder the build writes pages and the plan file (`week-plan.json`) into | #9 |
 | `as_of` | TOML date (a string is refused) | no | the build machine's local date when the run starts | the date a build treats as today | every dated view |
 | `default_unit_hours` | positive number, integer or float (0, a negative, infinity, an integer too large to convert to a float, or a boolean is refused) | no | `6` | the agent-hours given to a leaf with no estimate | #9 |
-| `portfolio_file` | path | no | none | the installation's portfolio file ([format](portfolio-file.md)); `gantry portfolio` checks it; the build reads its business requirements, for the trace (#20), its capacity settings and allocations, for the week plan (#61, #37), where a capacity declaration in devagent's config, when the plan uses it, resizes the file's attention hours, or supplies them, and replaces its agent lanes (#39), and its allocations, `serves` lists and checks, for the strategic page (#23), and its `[thresholds]`, for the strategic page's time thieves (#29) | #22 |
+| `portfolio_file` | path | no | none | the installation's portfolio file ([format](portfolio-file.md)); `gantry portfolio` checks it; the build reads its business requirements, for the trace (#20), its capacity settings and allocations, for the week plan (#61, #37), where a capacity declaration in devagent's config, when the plan uses it, resizes the file's attention hours, or supplies them, and replaces its agent lanes (#39), and its allocations, `serves` lists and checks, for the strategic page (#23), its `[thresholds]`, for the strategic page's time thieves (#29), and its `[milestone]`, for the strategic page's band (#24) | #22 |
 | `fires_list` | path | no | none | the installation's fires list, its things that need the operator now ([format](fires-list.md)); `gantry fires` checks it; the full build reads it for its fires ([fires](daily-screen.md#fires)); the strategic page counts them per site and those that name no site ([time thieves](strategic-page.md#time-thieves), #29), and the daily screen (#34) will list them | #30 |
 | `fires_check_days` | integer, 1 or more (a float or a boolean is refused) | no | `3` | an open fire this many whole days old is flagged "still a fire?"; it is here and not in the portfolio file's `[thresholds]` because the fires list is a fail-closed source, whose flag must not depend on a portfolio file being configured or readable | #30 |
 | `[requirements]` | table | no | none | settings for requirements files | #15 |
@@ -63,7 +63,7 @@ Keys of a `[site.<name>]` table:
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
 | `requirements` | path | no | none | the site's requirements file ([format](requirements-format.md)); the site is in the trace only when this is set | #15 |
-| `estimates` | path, or `false` | no | discovery | the site's estimates file, read whatever its name and never replaced by discovery; `false` turns discovery off; absent, the planning directory's latest `estimates-YYYY-MM-DD*.md` is read ([the rules](worksite-page.md#the-estimates-file)). It gives every open leaf its effort bucket and flags, hours when the leaf has no time `est:`, and model tiers only to a leaf with none in the portfolio JSON ([the per-leaf rule](worksite-page.md#which-estimate-a-leaf-uses), #14) | #10 |
+| `estimates` | path, or `false` | no | discovery | the site's estimates file, read whatever its name and never replaced by discovery; `false` turns discovery off; absent, the planning directory's latest `estimates-YYYY-MM-DD*.md` is read ([the rules](worksite-page.md#the-estimates-file)). It gives every open leaf its effort bucket and flags, and model tiers only to a leaf with none in the portfolio JSON ([the per-leaf rule](worksite-page.md#which-estimate-a-leaf-uses), #14); it gives no hours: a leaf's hours come from its own `est:` (#13) | #10 |
 | `history` | path | no | the planning directory | the directory whose `WBS.md` git history is read ([the rules](wbs-history.md)); it must lie in a git work tree, whose top level may lie above it; the strategic page's time thieves read it ([the thieves](strategic-page.md#time-thieves), #29) | #28 |
 
 Keys of the `[refresh]` table:
@@ -127,6 +127,10 @@ refused, naming both numbers.
   first release as after it. Gantry then refuses a file with the older number,
   naming both numbers, and the history below records what changed.
 
+A release that bumps `config_version` carries a migration note in its
+CHANGELOG section: each key added, removed or changed, and what to write
+instead.
+
 ### Version history
 
 | Version | Change |
@@ -138,7 +142,14 @@ refused, naming both numbers.
 
 Both files are read as UTF-8. A file that starts with a byte-order mark (which
 some Windows editors and PowerShell 5.1 write) is refused with a message
-saying so: save it without one.
+saying so: save it without one. A file that is not valid UTF-8, including one
+that also starts with a byte-order mark, is refused naming the byte where
+decoding failed: `is not valid UTF-8 at byte N`. A path that is not a regular
+file, a folder for example, is refused before it is opened, the same on every
+operating system: `cannot read the config: not a file`, or
+`cannot read the devagent config: not a file`. Any other failure to read names
+the operating system's reason, or the refusal of a path outside the configured
+roots.
 
 ## Unknown keys
 
@@ -298,7 +309,10 @@ against the folder it runs in. The two agree only when the aggregator runs
 from that folder (as `tools/sample_portfolio.py` does for the samples), so a
 real installation should give every `devdoc_dir` as an absolute path. When
 they disagree, the site is listed as out of date with both statuses and not
-built (#12).
+built (#12). With a relative `devdoc_dir` that devagent resolves elsewhere,
+the `WBS.md` whose time the build compares with the portfolio JSON's
+`generated_at` (#205, [worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode))
+may not be the one devagent read.
 
 A `[site.<name>]` table naming no devagent project is a **warning**: it is
 printed on stderr and also returned as data with the sites, for later pages

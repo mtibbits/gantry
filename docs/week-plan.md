@@ -367,9 +367,10 @@ on stderr, `gantry: warning: devagent's capacity declaration is invalid (<count>
 drops the declaration's pauses: a paused site is planned again. The exit
 code is unchanged.
 
-A devagent config that cannot be read, or is not valid TOML, is a config
-error, as it is when the site list is read from it: the build exits 1 and
-writes nothing. It is never a violation.
+A devagent config that cannot be read (including one that is not a file or
+not valid UTF-8), or is not valid TOML, is a config error, as it is when the
+site list is read from it: the build exits 1 and writes nothing. It is never
+a violation.
 
 The portfolio file's own check reads that file alone, so a file with no
 `attention_hours` or no `agent_lanes` still has a `capacity_missing` entry
@@ -415,6 +416,12 @@ than 1,000,000,000 hours is cut to it. A declared day, of attention or of a
 lane, is held to 24 hours too, and a declared total too small to give any
 weekday a minute gives no plan
 ([When there is no plan](#when-there-is-no-plan)).
+
+The portfolio file's check keeps blocks from shrinking to minutes: it holds
+`block_min_hours`, and so `block_default_hours`, to at least a quarter hour,
+and the start cost below the `block_default_hours` in use. A value that
+breaks either rule is reported and its default used
+([portfolio-file.md](portfolio-file.md#settings-keys)).
 
 ### Blocks
 
@@ -756,7 +763,9 @@ pool, read the planned week only. The **binding pool** is the
 one that ran out on the earliest day; on the same day, the one that ran out
 on more days of the planned week; still tied, operator attention hours.
 When neither ran out, the binding pool is null and the plan says
-"no pool ran out".
+"no pool ran out". The strategic page's band and the index headline show
+this pool from the same build's plan, in memory
+([strategic-page.md](strategic-page.md#the-band)).
 
 ### When there is no plan
 
@@ -1287,7 +1296,9 @@ binding pool is null, on the two pool names and on the values it knows of
 `kind` (#39). It shows nothing for a value of those three that it does not
 know, and any other value it does not know as text. A new `status` value
 changes `plan_version`, and so does removing or renaming a field or
-changing its type or meaning.
+changing its type or meaning. A release that bumps `plan_version` carries a
+migration note in its CHANGELOG section: each field added, removed or
+changed, and what a reader of the file does instead.
 A file written before a field was added lacks it: a reader takes a missing
 `report` as empty and a missing `unresolved_local` as 0, and a missing
 `notes`, `shares`, `shareless_days` or `p0` as empty and a missing
@@ -1460,17 +1471,20 @@ pages share (`gantry/views/leafbox.py`):
   naming the plan's last day.
 - **The model band**, when the leaf records a model tier, reads
   `think` and its thinking model and `check` and its checking model, each
-  cut to 9 characters and `none` when that half is not recorded, shaded as
-  on the worksite page. A leaf with no model tiers has no band.
+  cut to 9 characters and `none` when that half is not recorded. A recorded
+  tier is shaded as on the worksite page; an unrecorded one is an empty half
+  with a dashed edge. A leaf with no model tiers has no band.
 
 The box carries the worksite box's classes: its slack class (`crit` at
 slack 0, `near` at 1 to 3, `free` above), its state class, `unest` when it
 is unestimated, and `xsite` when it waits on another site. The slack is the
 leaf's slack on its own site's network, read from that site's page model in
 the same build; an unlinked leaf, or a leaf whose site has no page model,
-has none. The fill is by slack, the outline by state, and a leaf that waits
-on another site then takes the `xsite` outline colour and width over its
-state's, keeping a held state's dash. The colours are the worksite page's,
+has none. The fill is by slack and the outline by state; a leaf that waits on
+another site keeps both and adds a corner mark at the box's top-right corner.
+The legend names that mark `waits on another site`. A parked box's border is
+double, the one border style no other state uses. The colours are the
+worksite page's,
 from the one sheet both pages insert (`gantry/templates/leaf_colours.css`).
 
 **Unplanned leaves.** Under `Unplanned leaves`, each built site lists its

@@ -20,7 +20,7 @@ from pathlib import Path
 
 import helpers_portfolio as hp
 from helpers.run_aggregator import command as aggregator_command
-from helpers_config import literal, toml_commands, write_config
+from helpers_config import literal, settle_wbs, toml_commands, write_config
 from helpers_history import commit, git, make_repo
 from sample_roles import SMALL
 from test_samples import SAMPLES
@@ -90,4 +90,5 @@ def make_refresh_repo(tmp_path, aggregator=None) -> RefreshRepo:
     (da_home / "config.toml").write_bytes(tables)
     document.parent.mkdir(parents=True)
     document.write_bytes(hp.sp.dumps(hp.site_document({site: hp.sample_source(site)})))
+    settle_wbs(data)
     return RefreshRepo(bare, work, data, config, refresh_dir, site, da_home, document)

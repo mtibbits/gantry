@@ -4,8 +4,9 @@ writing the pages and the index (#11)."""
 import json
 import os
 import re
+import time
 from pathlib import Path
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -17,6 +18,9 @@ from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
 from gantry.links import leaf_anchor, leaf_href, page_href
 from gantry.views import worksite
+from gantry.views.index import FINISH_NO_DATE
+from gantry.build import write_all
+from helpers_config import write_site_tree
 from helpers_config import (
     append_bytes,
     copy_samples,
@@ -34,7 +38,8 @@ from helpers_config import (
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_samples import ROOT
-from test_week_page import placed_nodes
+from test_week_page import list_lines, placed_nodes
+from test_worksite_page import panel_items, tree
 
 
 # --- anchors and hrefs ------------------------------------------------------------
@@ -78,6 +83,49 @@ def test_working_day():
     assert working_day(sat, 2) == date(2026, 1, 26)
 
 
+def _stepped(as_of, n):
+    """working_day as a day-by-day count: the reference the arithmetic must equal."""
+    day, left = as_of, max(n - 1, 0)
+    while left:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            left -= 1
+    return day
+
+
+def test_working_day_is_arithmetic_and_bounded():
+    # Every weekday start and day count up to three weeks agree with the stepped count (#13, U3).
+    for start in (date(2026, 1, 19) + timedelta(days=k) for k in range(7)):
+        for n in range(0, 22):
+            assert working_day(start, n) == _stepped(start, n), (start, n)
+    # A day count past the last calendar date has no date, and costs no loop over the days.
+    huge = 4 * 10**10
+    t0 = time.perf_counter()
+    assert working_day(date(2026, 1, 20), huge) is None
+    assert time.perf_counter() - t0 < 0.1
+    assert working_day(date(9999, 12, 31), 1) == date(9999, 12, 31)
+    assert working_day(date(9999, 12, 31), 2) is None
+
+
+def test_build_at_max_hours_is_fast(tmp_path):
+    # Project pothole Issue-37: the document is untrusted, so no step may loop over a leaf's hours.
+    from gantry.portfolio_json import MAX_HOURS
+
+    huge = hp.est("time", lo=MAX_HOURS, hi=MAX_HOURS, raw="999999999.999999w")
+    wbs = hp.source(b"# A\n\n- [ ] Huge {issue: Issue-1, est: 999999999.999999w}\n"
+                    b"- [ ] Small {issue: Issue-2, est: 3h, depends_on: [Issue-1]}\n",
+                    hp.node("Huge", issue="Issue-1", est_json=huge),
+                    hp.node("Small", issue="Issue-2", est="3h", depends_on=["Issue-1"]), start=3)
+    config = load_config(write_site_tree(tmp_path, {"alpha": wbs}))
+    t0 = time.perf_counter()
+    result, _, error = write_all(build_all(config))
+    assert time.perf_counter() - t0 < 2 and error is None
+    (summary,) = result.summaries
+    assert summary.status == "built" and summary.finish_date is None and summary.finish_day > 10**9
+    index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
+    assert FINISH_NO_DATE.format(day=summary.finish_day) in index
+
+
 def test_summaries_on_samples(tmp_path):
     result = sample_build(tmp_path)
     summaries = {s.name: s for s in result.summaries}
@@ -87,15 +135,16 @@ def test_summaries_on_samples(tmp_path):
     assert (summaries[UNREADABLE].status, summaries[UNREADABLE].reason) == (
         "not_built", UNREADABLE_REASON)
     assert summaries[NO_WBS].open_leaves is None and summaries[NO_WBS].finish_date is None
-    # Hand-derived from samples/harbor (WBS.md and its estimates file, 4 lanes,
-    # 6 agent-hours a day): every open leaf has file hours but the one with no
-    # issue:, which has an est: (the demo week plan's leaf, #61); the plan ends
-    # at 70 h, in working day 12 (Wednesday 2026-02-04), and the report lines
-    # are that leaf's missing issue:, Issue-14's missing priority and the count
-    # of leaves whose tiers came from the estimates file (#14).
+    # Hand-derived from samples/harbor (WBS.md, 4 lanes, 6 agent-hours a day):
+    # every open leaf has an est: range but Issue-7 (?w, the default unit, #13)
+    # and the one with no issue:, which has an est: (the demo week plan's leaf,
+    # #61); the plan ends in working day 12 (Wednesday 2026-02-04), and the
+    # report lines are that leaf's missing issue:, Issue-7's unestimated entry,
+    # Issue-14's missing priority and the count of leaves whose tiers came from
+    # the estimates file (#14).
     harbor = summaries[BUSY]
     assert (harbor.open_leaves, harbor.finish_day, harbor.finish_date, harbor.report_count,
-            harbor.unestimated_count) == (9, 12, date(2026, 2, 4), 3, 0)
+            harbor.unestimated_count) == (9, 12, date(2026, 2, 4), 4, 1)
     assert summaries[UNESTIMATED].unestimated_count > 0
     for name in READABLE:
         s, inputs = summaries[name], result.inputs[name]
@@ -376,14 +425,15 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # The subject set cannot quietly empty: the index links 4 pages and the
     # week view (#38) and the strategic page, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
-    # twice, #23) and the leaf of each issue worked in the effort window
-    # (#25: harbor's two in each of its two panels, orchard's one and
-    # lighthouse's one), the worksite pages link their boxes on another site
-    # (#68), and the trace links across sites (#21): lighthouse its panel's
-    # quarry leaf, quarry its lighthouse:FR-2 row.
+    # twice, #23), in its band, the milestone leaf and the week view (#24),
+    # and the leaf of each issue worked in the effort window (#25: harbor's
+    # two in each of its two panels, orchard's one and lighthouse's one), the
+    # worksite pages link their boxes on another site (#68), and the trace
+    # links across sites (#21): lighthouse its panel's quarry leaf, quarry
+    # its lighthouse:FR-2 row.
     assert counts.pop("index.html") == 6
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 5 + 6
+    assert counts.pop("strategic.html") == 7 + 6
     assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
                       f"sites/{SMALL}.html": 1}
 
@@ -639,7 +689,7 @@ def test_portfolio_entries_on_result(tmp_path, monkeypatch):
     replace_bytes(copy / "portfolio.md", 'issue = "Issue-5"', 'issue = "Issue-99"')
     result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
     assert [(e.kind, e.message) for e in result.portfolio_entries] == [
-        ("milestone_no_leaf", "no leaf on lighthouse has issue 'Issue-99'")]
+        ("milestone_no_leaf", "no leaf on 'lighthouse' has issue 'Issue-99'")]
     bare = plan_install(tmp_path, config={"portfolio_file": None})
     result = build_all(load_config(bare / "gantry.toml"))
     assert result.portfolio is None and result.portfolio_entries == ()
@@ -654,7 +704,19 @@ def test_portfolio_entries_on_result(tmp_path, monkeypatch):
     monkeypatch.setattr(worksite, "render_model", failing)
     result = sample_build(tmp_path / "failed")
     assert [(e.kind, e.message) for e in result.portfolio_entries] == [
-        ("milestone_no_leaf", f"site {SMALL} could not be read, so the milestone leaf cannot be found")]
+        ("milestone_no_leaf", f"site '{SMALL}' could not be read, so the milestone leaf cannot be found")]
+
+
+def test_portfolio_entries_quote_a_hostile_milestone_project(tmp_path):
+    # The strategic page's path names an operator value by the one rule too (#129).
+    from helpers_config import copy_samples, replace_bytes
+
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", 'project = "lighthouse"', 'project = "a\\tb"')
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    messages = [e.message for e in result.portfolio_entries]
+    assert "'a\\tb' is not a site in the devagent config" in messages
+    assert all(ch.isprintable() for m in messages for ch in m)
 
 
 # --- the strategic page (#23) -------------------------------------------------------------
@@ -738,6 +800,70 @@ def test_strategic_render_failure_without_message(tmp_path, monkeypatch):
     monkeypatch.setattr(views.strategic, "render_strategic", broken)
     result, _, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError"
+
+
+# --- the band (#24) -----------------------------------------------------------------------
+
+
+def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
+    from gantry import binding, milestone, views
+
+    bindings = spy_on(monkeypatch, binding, "binding_from_plan")
+    statuses = spy_on(monkeypatch, milestone, "milestone_status")
+    renders = []
+    spy_on(monkeypatch, views.strategic, "render_strategic",
+           before=lambda *args, **kwargs: renders.append((args, kwargs)))
+    copy = plan_install(tmp_path, "binds_lanes")
+    built = build_all(load_config(copy / "gantry.toml"))
+    result, _, error = build.write_all(built)
+    assert error is None and result.strategic_error is None
+    ((plan,), _), = bindings
+    assert plan is built.plan is result.plan  # the build's own plan, never re-planned or read back
+    ((portfolio, entries, given), _), = statuses
+    # The result the pages were written from (write_all returns a later copy of it).
+    assert portfolio is result.portfolio and entries == result.portfolio_entries
+    assert given.summaries == result.summaries and given.plan is result.plan
+    ((_, model), kwargs), = renders
+    assert model.binding.pool == "agent lanes"
+    assert model.milestone.state == "not_configured"
+    assert kwargs == {"week_link": ("Week view", "week.html")}
+
+
+@pytest.mark.parametrize("base", ["demo", "binds_attention", "binds_lanes"])
+def test_every_full_build_writes_the_band(tmp_path, base):
+    # The production path attaches both answers on every full build (Imp B4): no default hides one.
+    from helpers_config import copy_samples
+
+    if base == "demo":
+        copy = copy_samples(tmp_path)
+        config = load_config(copy / "gantry.sample.toml")
+        result, _, error = build.write_all(build_all(config, samples=copy))
+    else:
+        copy = plan_install(tmp_path, base)
+        result, _, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error is None
+    page = (copy / "out" / "strategic.html").read_bytes()
+    assert page.count(b'data-figure="milestone"') == page.count(b'data-figure="binding"') == 1
+
+
+@pytest.mark.parametrize("module_name,name", [("binding", "binding_from_plan"), ("milestone", "milestone_status")])
+def test_band_fault_is_a_render_fault(tmp_path, monkeypatch, module_name, name):
+    # The band reads only what the build validated, in memory: a fault there is a code bug, and it
+    # fails the page loudly like any render fault rather than showing a plausible band (#24).
+    import importlib
+
+    from test_index_page import headline_and_links
+
+    def broken(*args, **kwargs):
+        raise ValueError("x")
+
+    copy = plan_install(tmp_path)
+    monkeypatch.setattr(importlib.import_module(f"gantry.{module_name}"), name, broken)
+    result, written, error = build.write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
+    assert copy / "out" / "strategic.html" not in written and not (copy / "out" / "strategic.html").exists()
+    index = (copy / "out" / "index.html").read_bytes().decode("utf-8")
+    assert headline_and_links(index) == ("", [("Week view", "week.html")])
 
 
 def test_strategic_error_prints_between_plan_and_index(tmp_path):
@@ -997,6 +1123,16 @@ def test_demo_build_prints_fires_line(tmp_path, monkeypatch):
     assert first[0] == second[0] == 0
     assert first[2].splitlines()[-1] == second[2].splitlines()[-1] == DEMO_FIRES_LINE
     assert written(first[1]) == written(second[1])
+
+
+def test_full_build_counts_devagent_unread_lines(tmp_path):
+    """The production door (#204): build_all over fires.md carries devagent's shown entries to the fires."""
+    result = build_all(load_config(write_site_tree(tmp_path, {"harbor": hp.fixture_source("fires")})))
+    assert [(e.line, e.kind) for e in result.document.devagent_report] == [
+        (12, "meta_unreadable"), (13, "unknown_meta_key"), (16, "meta_unreadable")]
+    p0 = [(s.status, s.reason) for s in result.fires.sources if s.source == "p0_leaf" and s.site == "harbor"]
+    # 9 Gantry-kind entries plus the 3 shown ones; line 13's key is 'Priority', so the narrowing keeps it.
+    assert p0 == [("read_with_problems", "WBS.md lines not read as leaves: 12")]
 
 
 def test_bare_build_result_has_no_fires():
@@ -1508,7 +1644,7 @@ def test_render_sites_missing_key_fails_closed(tmp_path):
     config = load_config(copy / "gantry.sample.toml")
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0]
     _, models, failed = build.render_sites(config, {BUSY: inputs[BUSY]}, "", roots=roots,
                                            catalog=load_catalog(roots, config, sites), records={}, devagent={})
     assert failed == {}
@@ -1957,11 +2093,11 @@ def test_agreeing_not_read_site_keeps_its_problem(tmp_path):
     assert NO_WBS not in sites_not_read(result.sites, {NO_WBS: NO_WBS_REASON, UNREADABLE: UNREADABLE_REASON})
 
 
-def test_sample_statuses_agree_with_site_resolution():
+def test_sample_statuses_agree_with_site_resolution(tmp_path):
     """On the samples, devagent's statuses match Gantry's own site resolution: no site is out of date."""
     from gantry.sites import config_roots, load_sites
 
-    config = load_config(ROOT / "samples" / "gantry.sample.toml")
+    config = load_config(copy_samples(tmp_path) / "gantry.sample.toml")
     roots = config_roots(config)
     sites = load_sites(config, roots)[0]
     document = json.loads(sp.SAMPLES_WRITTEN.read_bytes())
@@ -2043,3 +2179,158 @@ def test_check_schedulers_reads_the_document(tmp_path, monkeypatch):
     assert check_schedulers.main(["--config", str(copy / "gantry.sample.toml"), "--out", str(out)]) == 0
     assert seen == [load_config(copy / "gantry.sample.toml").portfolio_json]
     assert {p.stem for p in (out / "sites").glob("*.html")} == READABLE
+
+
+# --- settled fixture WBS.md times (#205) ------------------------------------------------------
+
+
+def test_settle_wbs_sets_each_wbs_before_the_document(tmp_path):
+    """settle_wbs dates every WBS.md under a folder before the fixture document's generated_at,
+    and leaves a WBS.md that is a link (and its target) alone."""
+    from helpers_config import DOCUMENT_TIME_NS, settle_wbs
+    from helpers_links import symlink
+
+    write_site_tree(tmp_path, {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")})
+    assert settle_wbs(tmp_path) == 2
+    for index in ("0", "1"):
+        assert (tmp_path / index / "WBS.md").stat().st_mtime_ns < DOCUMENT_TIME_NS
+    outside = tmp_path.parent / (tmp_path.name + "-outside.md")
+    outside.write_bytes(b"")
+    before = outside.stat().st_mtime_ns
+    (tmp_path / "2").mkdir()
+    symlink(outside, tmp_path / "2" / "WBS.md")
+    assert settle_wbs(tmp_path) == 2
+    assert outside.stat().st_mtime_ns == before
+
+
+# --- a WBS.md newer than the document (#205) --------------------------------------------------
+
+
+def report_kinds(result, site) -> list[str]:
+    """The kind of each report entry of a read site."""
+    return [e.kind for e in result.inputs[site].data.report]
+
+
+def index_warnings(html_text) -> list[str]:
+    return list_lines(tree(html_text), "warnings")
+
+
+def _two_sites(tmp_path, alpha_offset_ns=None, gamma=False):
+    """A two-site installation (alpha in folder 0, beta in 1), every WBS.md settled before the
+    document; alpha's WBS.md then dated `alpha_offset_ns` after the document's generated_at. With
+    `gamma`, a third site with no WBS.md, which is not built."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    sites = {"alpha": hp.fixture_source("page"), "beta": hp.fixture_source("page")}
+    if gamma:
+        sites["gamma"] = None
+    config = write_site_tree(tmp_path, sites)
+    if alpha_offset_ns is not None:
+        when = DOCUMENT_TIME_NS + alpha_offset_ns
+        os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    return config
+
+
+def _page(tmp_path, name):
+    return (tmp_path / "out" / "sites" / f"{name}.html").read_bytes().decode("utf-8")
+
+
+def wbs_warnings(result):
+    return [w for w in result.warnings if w.key == "WBS.md"]
+
+
+def test_wbs_newer_than_document_is_reported(tmp_path):
+    """AC 1: a WBS.md modified after the document's generated_at gets one report line on its page
+    and one build warning; the exit code is unchanged."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9, gamma=True)
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    lines = stderr.splitlines()
+    warning = "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha")
+    assert lines.count(warning) == 1
+    assert not [line for line in lines if "beta" in line and "WBS.md was modified" in line]
+    not_built = [i for i, line in enumerate(lines) if "is not built" in line]
+    assert not_built and all(lines.index(warning) < i for i in not_built)
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))
+    index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
+    assert index_warnings(index).count(WBS_NEWER_WARNING.format(name="alpha")) == 1
+    assert not [w for w in index_warnings(index) if w.startswith("gantry: warning: ")]
+
+
+@pytest.mark.parametrize("offset", [-10**9, 0, 5 * 10**8, 10**9], ids=["-1s", "0s", "+0.5s", "+1s"])
+def test_wbs_newer_boundary(tmp_path, offset):
+    """Reported only when the WBS.md's time falls in a later whole second than generated_at."""
+    config = _two_sites(tmp_path, offset)
+    result = build_all(load_config(config))
+    reported = offset >= 10**9
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+    assert "wbs_newer" not in report_kinds(result, "beta")
+    assert len(wbs_warnings(result)) == int(reported)
+    counts = {s.name: s.report_count for s in result.summaries}
+    assert counts["alpha"] == counts["beta"] + int(reported)
+
+
+@pytest.mark.parametrize("offset, reported", [(95 * 10**7, False), (10**9, True)], ids=["+0.95s", "+1s"])
+def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
+    """A generated_at with a fraction (.900) is floored to its whole second, never rounded up."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = _two_sites(tmp_path)
+
+    def fractional(doc):
+        assert doc["generated_at"].endswith(":00Z"), doc["generated_at"]
+        return {**doc, "generated_at": doc["generated_at"][:-1] + ".900Z"}
+
+    hp.rewrite_document(tmp_path, fractional)
+    when = DOCUMENT_TIME_NS + offset
+    os.utime(tmp_path / "0" / "WBS.md", ns=(when, when))
+    result = build_all(load_config(config))
+    assert result.document.generated_at.microsecond == 900000
+    assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+
+
+def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
+    """A WBS.md whose time cannot be read gets no report and stops nothing."""
+    config = _two_sites(tmp_path, 10**9)
+
+    def refuse(*args, **kwargs):
+        raise OSError("no stat")
+
+    monkeypatch.setattr(build, "stat_confined", refuse)
+    result = build_all(load_config(config))
+    assert "wbs_newer" not in report_kinds(result, "alpha")
+    assert wbs_warnings(result) == []
+
+
+def test_wbs_newer_never_warns_for_a_site_not_built(tmp_path, monkeypatch):
+    """A newer WBS.md on a site that is not built adds no warning: its not-built reason stands."""
+    config = _two_sites(tmp_path, 10**9)
+    apply_inputs = build.apply_inputs
+
+    def fail_alpha(roots, site, data, config):
+        if site.name == "alpha":
+            raise ValueError("refused")
+        return apply_inputs(roots, site, data, config)
+
+    monkeypatch.setattr(build, "apply_inputs", fail_alpha)
+    result = build_all(load_config(config))
+    assert {s.name: s.status for s in result.summaries}["alpha"] != "built"
+    assert "beta" in result.pages
+    assert wbs_warnings(result) == []
+
+
+def test_site_build_reports_wbs_newer(tmp_path):
+    """A --site build applies the same rule: the page's report line and the warning."""
+    from gantry.build import WBS_NEWER, WBS_NEWER_WARNING
+
+    config = _two_sites(tmp_path, 10**9)
+    code, _, stderr = run_main("--config", str(config), "--site", "alpha")
+    assert code == 0, stderr
+    assert stderr == "gantry: warning: " + WBS_NEWER_WARNING.format(name="alpha") + "\n"
+    assert panel_items(_page(tmp_path, "alpha")).count(WBS_NEWER) == 1
+    code, _, stderr = run_main("--config", str(config), "--site", "beta")
+    assert (code, stderr) == (0, "")
+    assert WBS_NEWER not in panel_items(_page(tmp_path, "beta"))

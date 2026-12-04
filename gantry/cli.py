@@ -72,6 +72,8 @@ from gantry.build import (
     render_reason,
     render_site,
     site_list,
+    wbs_newer,
+    wbs_newer_warnings,
     write_all,
     write_marker,
     write_page,
@@ -179,9 +181,12 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     site = next((s for s in sites if s.name == name), None)
     if site is None:
         return fail(f"no such site in {config.devagent_config}")
+    # The full build's rule for a WBS.md modified after the document (#205), with stamp_text's
+    # sample-mode default.
+    newer = wbs_newer(config, roots, [site], document.generated_at)
     # The full build's read: its case-clash rule, and a fault stops only this site.
     inputs, problem = read_site(site, config, clashes(sites).get(site.name), roots=roots,
-                                project=projects.get(site.name))
+                                project=projects.get(site.name), newer=site.name in newer)
     if problem is not None:
         return fail(f"cannot build: {problem}")
     # The trace reads every requirements file and the portfolio file (#20).
@@ -207,6 +212,7 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     line = counts_line(site.name, m["trace"])
     if line is not None:
         print(line)
+    _warn(wbs_newer_warnings([site], newer))
     return 0
 
 

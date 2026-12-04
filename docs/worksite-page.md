@@ -192,20 +192,20 @@ in this table's order.
 | `skipped_line` | a line devagent's near-miss rule reports (its `near_miss_line`): at the release `tests/devagent.pin` names, a list marker `-`, `*` or `+` after any spaces or tabs, optional spaces or tabs, then an opening bracket, unless it opens an inline link whose text is neither empty nor one state glyph. So `- [X] text`, `- [] text`, `- [ ]text`, `- [xx] text`, `-[x] text`, `* [ ] text` and `+ [ ] text` are reported, and a link item whose text is neither empty nor one state glyph (`- [1](url)` included) and a line indented with no-break spaces are not. The message is `WBS.md line N: ` and devagent's own text ([Reading devagent's portfolio JSON](#reading-devagents-portfolio-json), #12) | lists the line |
 | `no_nodes` | the file has no node lines | shows an empty site |
 | `site_unreadable` | devagent's portfolio JSON gives the project status `unreadable` (its `WBS.md` could not be read or decoded as UTF-8, or is not a file) | not built: the index shows `WBS.md unreadable: ` and devagent's reason |
-| `no_estimates_file` | the site has no estimates file, or its `estimates` key is `false` | reads hours from `est:` and the default unit only, and model tiers from the portfolio JSON only |
+| `no_estimates_file` | the site has no estimates file, or its `estimates` key is `false` | gives no leaf an effort bucket or flags, and reads model tiers from the portfolio JSON only; hours come from each leaf's own `est` as always |
 | `estimates_ignored` | a discovered `estimates-*.md` file is not the one read: an earlier date, the same date and an earlier name, no date, or a date that is not a valid date | lists the file and why |
-| `estimates_unreadable` | the configured file does not exist, or the file cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
+| `estimates_unreadable` | the configured file does not exist, or the file is not a file, cannot be opened, is not valid UTF-8, or leads outside the configured roots | continues as if the site had no estimates file |
 | `estimates_no_table` | no line of the file read starts a table whose first header cell is `#` (prose only, other tables only, empty, or a `#` table that is indented or quoted) | reads no rows and continues as if the site had no estimates file; the header names no file |
 | `estimates_column_missing` | an estimates table has no `#`-table column Gantry reads (once per file and column) | reads the rest of the table |
-| `estimates_cell_bad` | a row's `hours` cell is empty or not a number or range above 0 | the row gives no hours; its other cells are still read |
 | `estimates_row_unmatched` | a row `#N` names no `WBS.md` line | lists the row; a `#N` with a leading zero is read with the zero kept, and its message says so |
 | `estimates_row_duplicate` | a second row names the same `#N` | uses the first row |
-| `est_unparseable` | an open leaf's `est:` is in none of the other classes | lists it; the leaf may still get hours from its estimates-file row |
-| `unestimated` | a scheduled leaf has no time `est:` and no estimates-file hours | schedules it at the default unit and labels every figure that counts it |
+| `est_unparseable` | an open leaf's `est` is unparseable in devagent's reading, has a class this reader does not know, or has an hour bound that is negative, inverted or too large | lists it in one of three wordings ([The estimate classes](#the-estimate-classes)); the leaf is unestimated |
+| `unestimated` | a scheduled leaf has no time value | schedules it at the default unit and labels every figure that counts it |
 | `no_priority` | open leaves have no `priority:` (one entry for the file) | counts them as P3 |
 | `no_model_tiers` | no scheduled leaf has a model tier | shows "no per-leaf model tiers recorded"; when the portfolio document's schema carries no model tiers (a minor below 1.2), the report line reads `no per-leaf model tiers recorded; the portfolio document's schema version carries no model tiers (they arrive in 1.2)`, and the page's note stays the short form |
 | `models_from_estimates_file` | at least one open leaf with no model tier in the portfolio JSON takes its tiers from its estimates-file row (one entry for the file, #14) | lists `model tiers from the estimates file: {n} leaves`, or `model tiers from the estimates file: 1 leaf`; `{n}` counts the open leaves whose tiers came from a row, held-out leaves included. The line informs and warns of nothing: the panel's `Nothing is missing or unreadable.` still shows beside it ([Missing or unreadable](#missing-or-unreadable)), though the index still counts it among the site's report lines |
 | `bad_h` | a node's `h:` is not one digit from 0 to 4 written as a scalar, or is on a row with children; any state, finished leaves included | lists the value; the leaf's attention need comes from its next source ([week-plan.md](week-plan.md#attention-need)) |
+| `wbs_newer` | outside sample mode, the site's `WBS.md` was modified in a later second than the portfolio JSON's `generated_at` (one entry for the file, #205) | lists `WBS.md was modified after the portfolio JSON was written: later edits are not on this page until devagent runs its aggregator again` under Missing or unreadable, because the page is missing the file's later edits; the build also warns ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)), and the exit code is unchanged |
 
 ## Reading devagent's portfolio JSON
 
@@ -370,7 +370,7 @@ line covers it, and that entry is shown.
 | `duplicate_issue` | Mapped to `duplicate_issue`, in Gantry's words, when its node holds an id whose first holder is another node. |
 | `dep_unresolved` | About a local entry that names nothing: mapped to `unresolved_ref`, in Gantry's words. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. |
 | `near_miss_line` | Mapped to `skipped_line` when no node is on its line. The message is `WBS.md line N: ` and devagent's own text, because Gantry's reason needs the line's text and the document does not carry it. |
-| `est_unparseable` | Suppressed on an open leaf whose `est:` Gantry cannot classify either: Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
+| `est_unparseable` | Suppressed on an open leaf whose typed `est` reads unparseable (its class, not its text, #13): Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
 | `h_malformed` | Suppressed on a node that holds `h:`: Gantry's `bad_h` reports every one. |
 | `dep_cycle` | Suppressed when its members' lines are the lines of one cycle Gantry finds among the project's open leaves, and no member belongs to another project: Gantry's `cycle` reports it. |
 | `parser_warning` | Suppressed when its message is about `priority` or `h` on a node holding that key, `depends_on` on an open leaf holding it, `satisfies` or `objective` on a leaf holding it, or `thinking` or `checking` on a leaf holding it when a `bad_model` entry on the same line names that key. |
@@ -453,7 +453,8 @@ with no page in the build is listed among the index's warnings as
 An expected-leaves snapshot records what the reader returns for one site and
 what each consumer reads from it: every node's key, issue, outline position,
 title, state, priority, epic or parent, its `meta` through the accessors,
-its classified `depends_on`, rank, `est:` class, `h:` score,
+its classified `depends_on`, rank, typed `est` (`[kind, lo_h, hi_h, quantity, unit, src]`
+from devagent's `est`, null on a row; #13), `h:` score,
 `satisfies:` and `objective:` IDs and its `models` (a leaf's
 `[thinking, checking, source, classes]` as the reader maps them, or null;
 #14), then the site's links, held-out keys,
@@ -462,13 +463,15 @@ two sets:
 
 - `<site>.json` for each of the six sample sites, read from the document
   the pinned devagent release writes over `samples/`;
-- `fixture/<project>.json` for each of the 17 projects of
+- `fixture/<project>.json` for each of the 18 projects of
   `tests/fixtures/portfolio/written.json`. That file is the same release's
   document over the `WBS.md` texts the parser tests read: the 13 Gantry's
   own reader was tested with until #12 deleted it, `edges` (shapes where
   the two readers differed), `fires` (the fires tests' lines), and
   `models` and `models_project` (#14: one node per model-key role, the
-  second beside a `[project.<name>.step_models]` table).
+  second beside a `[project.<name>.step_models]` table), and `est_json`
+  (#13: one leaf per `est` class and `src` shape, a range, a token-only
+  leaf, and timed and non-time parent rows).
 
 Two tests in `tests/test_portfolio_equivalence.py` stand on them:
 
@@ -591,16 +594,22 @@ a build, and each is a report entry.
 
 ### Which estimate a leaf uses
 
-1. A *time* `est:` on the leaf (`source` `est`).
-2. Else the leaf's row in the estimates file, if its `hours` cell reads
-   (`estimates_file`).
-3. Else the default unit, `default_unit_hours` (`default`): the leaf is
+1. A *time* value in the leaf's typed `est` (`source` `est`): its hour
+   bounds, a range scheduled at its midpoint
+   ([The estimate classes](#the-estimate-classes)).
+2. Else the default unit, `default_unit_hours` (`default`): the leaf is
    **unestimated** and counted in the panel's unestimated line, which names
    at most the first 20 of its class.
 
-A placeholder, non-time or unparseable `est:` does not stop the row from
-applying. The effort bucket and flags come from the leaf's row whenever it
-has one. Each leaf's details name the source of its hours.
+An estimates-file row never gives hours (#13). The effort bucket and flags
+come from the leaf's row whenever it has one. Each leaf's details name the
+source of its hours on its `Hours:` line, joined by ` · `:
+`Hours: {hours} (from its est: value)` for a single value, or
+`Hours: {hours} (from its est: range {lo} to {hi})` for a range, then the
+provenance label; `Hours: {hours} (unestimated: the default unit)` on the
+default unit, with no label. Then `effort {effort}` when the leaf's row has
+one, `Not in the hours: {quantity} {unit}` for a non-time value, and the
+leaf's state.
 
 Model tiers come from one source per leaf (#14). A leaf with tiers in the
 portfolio JSON (a `wbs` class, [Names and metadata](#names-and-metadata))
@@ -608,27 +617,48 @@ keeps them, and its row's `thinking` and `checking` cells are not read for
 it: a class the JSON leaves out is never filled from the row. Any other open
 leaf takes both tiers from its row when a tier cell is filled, and is
 counted in `models_from_estimates_file`. Every row is still read and
-checked for every leaf, so a leaf with JSON tiers keeps its row's hours,
-effort and flags, and its row's bad cells and duplicates are still reported.
+checked for every leaf, so a leaf with JSON tiers keeps its row's effort
+and flags, and its row's duplicates are still reported.
 
-### The `est:` classes
+### The estimate classes
 
-A stopgap for mtibbits/devagent#737; #13 deletes these rules. Every
-supported devagent reads a range such as `2-3d` as time (since 3.2.0), so
-until #13 Gantry and devagent disagree on it. The value is read as devagent
-reads metadata (quotes stripped; a list is unparseable), and the classes
-are tried in this order, each a full match:
+A leaf's estimate is devagent's typed `est` in the portfolio JSON (#13):
+its class, its hour bounds, its non-time quantity and unit, and its `src`.
+Gantry holds no reading of its own of the `est:` text. devagent's `non-time`
+reads as `non_time`, and a class this reader does not know reads as
+unparseable.
 
-| Class | Pattern | Meaning |
-|---|---|---|
-| absent | no `est:` | |
-| time | `[0-9]{1,9}(\.[0-9]{1,9})?[hdw]` | `h` hours, `d` 6 agent-hours, `w` 5 days; the number must be above 0 |
-| placeholder | `\?[A-Za-z]*` | `?` or `?w` |
-| non-time | `[0-9]{1,9}(\.[0-9]{1,9})?[A-Za-z]+` | a quantity in a unit of the site's own, such as `48pr`; the unit is not `h`, `d` or `w` in any case, and the number is above 0 |
-| unparseable | anything else | `?3d`, `2-3d`, `0h`, `3H` (units are case-sensitive), `3 h`, free text; listed as `est_unparseable` |
+| Class | Meaning |
+|---|---|
+| absent | no `est:` |
+| time | hour bounds in agent hours at devagent's factors, `h` 1, `d` 8, `w` 40 (unlike the page's 6-hour working day, [Day numbers](#day-numbers)); a range such as `2-3d` is time, scheduled at its midpoint and shown as a range |
+| placeholder | `?` or `?w` |
+| non-time | a quantity in a unit of the site's own, such as `48pr`; units are case-sensitive, so `3H`, `3D`, `3W` and `2k` are non-time, and `0pr` is non-time 0 |
+| unparseable | anything else devagent cannot read, such as `?3d`, `3 h` or free text |
 
-An `est:` on a row with children is never read. A non-time quantity enters
-no hour figure: the page sums it per unit in its header.
+A time value whose midpoint is 0 hours (`0h`) is unestimated, with the `what`
+text `a zero-hour est:`; a range from 0, such as `0-4h`, is an ordinary
+estimate. A time value whose bound is negative, inverted, not finite or
+above 4e10 hours (devagent's largest, `999999999.999999w`) reads as
+unparseable and does not stop the build. A `tok:` token estimate is
+ignored: a leaf with only `tok:` is on the default unit. An `est:` on a row
+with children is never read. A non-time quantity enters no hour figure: the
+page sums it per unit in its header.
+
+An `est` estimate carries one of three fixed provenance labels, from
+devagent's `est.src`: `confirmed estimate` (`confirmed`),
+`derived from history` (`derived`) or `set by the operator` (null: no
+`est_src`, or any other value). A leaf on the default unit, a placeholder
+included, shows none. A hostile `est_src` reads as null, so it never
+becomes a label; the leaf's `Metadata:` line and devagent's
+`est_src_invalid` entry show it as escaped text.
+
+An open leaf whose `est` reads unparseable is `est_unparseable`, in one of
+three wordings, where `{raw}` is devagent's `est.raw` quoted, or `(none)`:
+
+- `WBS.md line {line}: est {raw} on {key!r} is not a time, a placeholder or a quantity with a unit; it is not used`;
+- `WBS.md line {line}: est {raw} on {key!r} has a class this reader does not know; it is not used`;
+- `WBS.md line {line}: est {raw} on {key!r} has an hour bound that is negative, inverted or too large; it is not used`.
 
 ### The estimates file
 
@@ -645,17 +675,19 @@ that is not a valid date such as `estimates-2026-02-30.md`,
 `its name's date {date} is not a valid date`. With none, the panel says
 `no estimates file`.
 
-A configured path that does not exist, a file that cannot be opened, and one
-that is not valid UTF-8 are each `estimates_unreadable`, naming the config
-key or the file's name, never a path; the site then continues as if it had
-no file.
+A configured path that does not exist, a path that is not a file (a folder,
+for example, which reads `cannot be read: not a file` on every operating
+system), a file that cannot be opened, and one that is not valid UTF-8 are
+each `estimates_unreadable`, naming the config key or the file's name, never
+a path; the site then continues as if it had no file.
 
 The file is read as bytes, decoded as strict UTF-8 (one leading byte-order
 mark dropped) and split on line feeds only. A line starting with `|` is a
 table line: its outer pipes are dropped, it is split on `|` (a `\|` is not
 an escape) and each cell is trimmed. A table whose first header cell is `#`
 is read until the first line that does not start with `|`; only its `#`,
-`effort`, `hours`, `thinking`, `checking` and `flags` columns are read, so
+`effort`, `thinking`, `checking` and `flags` columns are read, so `hours`
+(#13: a leaf's hours come from its own time value, else the default unit),
 `P`, `tier` (a checklist tier, not a model tier) and the rest are not. A
 table's lines must start at the line's first column: an indented or quoted
 table is not read. A file with no such table is `estimates_no_table`,
@@ -673,9 +705,7 @@ the leaf whose key is `Issue-N`:
 - a second row for the same `#N` is `estimates_row_duplicate`, and the
   first is used;
 - a read column missing from a table is `estimates_column_missing`, once
-  per file and column;
-- an `hours` cell that is empty or not a number or a `lo-hi` range above 0
-  is `estimates_cell_bad`; that row gives no hours.
+  per file and column.
 
 `effort` and `flags` are kept as written.
 
@@ -717,7 +747,12 @@ A leaf in the `!`, `?` or `P` state is open work like any other: it is drawn
 in the network, takes lane time in the schedule, and holds back the leaves
 that wait on it. Its box and its schedule bar carry its state's class from a
 fixed set (`st-stuck`, `st-blocked`, `st-parked`; `~` is `st-wip`), and its
-details name the state:
+details name the state. The box outline and the schedule bar tell the states
+apart by line as well as colour: `in progress` is solid, `stuck` dashed,
+`blocked` dotted and `parked` dash-dot, and no stuck, blocked or parked bar
+uses the dash of a selection mark. The legend's state swatches are small box
+outlines drawn by the outline rules themselves, so a swatch always matches
+its box:
 
 | State | Glyph | Shown as |
 |---|---|---|
@@ -746,10 +781,11 @@ listed.
 
 A box shows the leaf's key, its priority as written and its hours, then its
 title cut to 40 characters; the full key, title and priority are in the
-box's tooltip and in the leaf's details. Hover, select or tab to a leaf to
-open its details (state, epic, priority, effective priority, hours, model
-tiers, flags, metadata and foreign entries, earliest slot, slack, what it
-waits on and unblocks) and to trace everything upstream and downstream.
+box's tooltip and in the leaf's details. Rest the pointer on a leaf, tap it
+or tab to it to pin it in the [leaf details pane](#the-leaf-details-pane),
+which shows its details (state, epic, priority, effective priority, hours,
+model tiers, flags, metadata and foreign entries, earliest slot, slack, what
+it waits on and unblocks), and to trace everything upstream and downstream.
 Below the critical path, the hours note reads `No open leaf waits on another.`
 when the network draws nothing. The week view draws each placement as this
 same box ([docs/week-plan.md](week-plan.md#the-week-view-page)), and the
@@ -782,7 +818,7 @@ summary, Two limits, the finish marks and the gantt's `aria-label`. When
 other leaves are critical too, the critical path line adds
 `(one of the chains with slack 0; also critical: {keys})`
 naming them in the network's topological order, ties in WBS order. A
-schedule bar's detail reads
+schedule bar's lines in the leaf details pane read
 `critical (slack 0), on the critical path`
 for a leaf on the named chain and
 `critical (slack 0), off the named critical path`
@@ -800,7 +836,11 @@ priority as written is P0 or P1 (not its effective priority), it is in
 progress (`~`), or the schedule starts it within 10 working days
 (60 agent-hours at 6 a day) at the default 4 lanes. Every other leaf is a
 circle whose area is its hours. "Every leaf as a box" shows them all as
-boxes; "Rolling wave" returns.
+boxes; "Rolling wave" returns. A circle is shaded by its thinking tier; a
+circle with no thinking tier is empty and slashed (legend `no thinking tier
+recorded`), and a circle for a leaf that waits on another site carries the
+same corner mark as its box, at its upper right. The legend's size-key
+circles are plain, so they show size only.
 
 ### The model band and table
 
@@ -810,11 +850,14 @@ shown only beside such a key on the same leaf; a leaf with none takes them
 from its estimates file's `thinking` and `checking` columns (#10, #14;
 [Which estimate a leaf uses](#which-estimate-a-leaf-uses) gives the per-leaf
 rule). A class with an unknown source is not shown. The bottom band of the
-box names its thinking tier (left) and checking tier (right), `none` for a
-class with no tier, each shaded by a class from a fixed set (`m-haiku`,
-`m-sonnet`, `m-opus`, `m-fable`, and `m-other`, a lavender tint, for any
-other value, such as `inherit` or a name devagent does not know, which is
-shown as text). Each lane's label carries a table of how many of its open
+box names its thinking tier (left) and checking tier (right), each shaded
+by a class from a fixed set (`m-haiku`, `m-sonnet`, `m-opus`, `m-fable`, and
+`m-other`, a lavender tint, for any other value, such as `inherit` or a name
+devagent does not know, which is shown as text). A class the leaf does not
+record reads `none` on an empty half with a dashed edge (`m-none`; legend
+`none: no tier recorded`), never `m-other`'s tint: a leaf with only
+`thinking:` shows `check none` on the `m-none` cue. Each lane's label
+carries a table of how many of its open
 leaves use each of haiku, sonnet, opus and fable, linked or not, from any
 source; `inherit` and other values get no row, and a lane with none of the
 four draws no table. When no leaf records a tier, there is no band and no
@@ -912,6 +955,9 @@ the plan ends no later than the heaviest chain of waits, else
 `With {lanes}, capacity sets the finish.`; `{lanes}` reads `1 lane` or
 `4 lanes`. The schedule is labelled
 `agent capacity only; ignores operator attention; the week view is the plan`.
+Resting on a bar, tapping it or tabbing to it pins its leaf in the
+[leaf details pane](#the-leaf-details-pane), which adds the leaf's lane and
+days in the current plan and its role in the schedule.
 
 The scheduler is `gantry/schedule.py`, a plain function over leaf data with
 no page or site code in it. Its line-for-line twin `gantry/static/schedule.js`
@@ -920,6 +966,46 @@ two to the same start, end and lane for every leaf, calling the page's copy
 through the page-script harness. `tools/check_schedulers.py --config FILE
 --out DIR` runs the same comparison on real sites; it refuses a `DIR` inside
 the repository and prints only counts.
+
+### The leaf details pane
+
+One pane, named `Leaf details`, keeps one pinned leaf's details in view,
+from either the network or the schedule (#80). Until a leaf is pinned it
+reads `Hover over a leaf, tap it or tab to it to see its details here.`
+
+- **What pins.** A mouse or pen resting 300 ms on a box or a bar, a click or
+  tap on one, or focus moving to one. A touch never rests; moving within one
+  item, or from a bar onto its priority dot, keeps the rest, and leaving the
+  item, pinning another way, `Escape`, or a redraw that replaces the item
+  cancels it. A chip is not its leaf:
+  focusing or clicking a chip pins nothing, and moving onto a chip leaves
+  the box. Two focus moves pin nothing: focus returning to the element that
+  last had it (as when the window comes back), and the page's own focus
+  when it pins or unpins. Pinning a new leaf while focus is inside the pane
+  moves focus to the new `Unpin`. Leaving a pinned leaf changes nothing.
+- **Unpinning.** The pane's `Unpin` button, or `Escape` when no requirement
+  is selected. If focus was inside the pane, it goes to the item that last
+  pinned the leaf, else to the leaf's first drawn item in that item's view,
+  then in the other view, else to the pane itself; focus anywhere else
+  stays where it is, and the page does not scroll.
+- **Content.** In order: the pin line, `Pinned:` with the key and the
+  `Unpin` button; the leaf's own lines; when the leaf has a network box, its
+  earliest slot, slack, what it waits on and unblocks, and its trace size;
+  and its schedule line in the current plan, which a lane change rebuilds
+  without moving the pin. The pinned leaf's trace lights in the network and
+  its bars are outlined in the schedule, through any regrouping or
+  expanding.
+- **Status.** One status element (`#pin-status`, polite, visually hidden)
+  is never rebuilt. It reads `{key}: {title}.` on each new pin and
+  `Unpinned.` on each unpin; pinning the same leaf again, or `Escape` with
+  nothing pinned, writes nothing.
+- **Layout.** From 900 px wide the pane is a sticky right-hand column 320 px
+  wide beside the page, scrolling on its own when it is taller than the
+  window. Below 900 px it is a bar fixed to the bottom of the window, at
+  most 45% of its height, shown only while a leaf is pinned, and the page
+  gains as much padding at its foot so its last lines scroll clear.
+- **Hidden work.** A page whose work section is hidden (`This site has no
+  leaves.` and the other status lines) has no pane and no status element.
 
 ### Two limits, the summary and the marks
 
@@ -996,8 +1082,8 @@ writes the page and no index.
 
 ### Unestimated leaves and their labels
 
-A leaf with no time `est:` and no estimates-file hours is scheduled at the
-default unit and is **unestimated** (#10). Its box carries the `unest` class
+A leaf with no time value in its `est` is scheduled at the default unit and
+is **unestimated** (#10, #13). Its box carries the `unest` class
 and its tooltip ends `· unestimated`; its rolling-wave circle is drawn at
 the default unit. Every figure built on unestimated hours says so and
 carries `data-unestimated="N"`, N = 0 included; the fragment shows only
@@ -1029,10 +1115,10 @@ two changes:
   `1 leaf has no issue: id and is named by outline position`;
 - each leaf held out by a cycle reads `WBS.md line {line}: {key!r} waits on a cycle`.
 - the unestimated leaves are one line per `est:` class, at the first of
-  them: `{n} leaves with {what} and no estimates-file hours are unestimated: {keys}`,
-  or `1 leaf with {what} and no estimates-file hours is unestimated: {keys}`,
-  where `{what}` is `no est:`, `a placeholder est:`, `a non-time est:` or
-  `an unparseable est:`. `{keys}` lists at most 20 keys, in report order.
+  them: `{n} leaves with {what} are unestimated: {keys}`,
+  or `1 leaf with {what} is unestimated: {keys}`,
+  where `{what}` is `no est:`, `a placeholder est:`, `a non-time est:`,
+  `an unparseable est:` or `a zero-hour est:`. `{keys}` lists at most 20 keys, in report order.
   A longer list is written `{keys} and {more} more`, where that `{keys}` is
   its first 20 and `{more}` counts the keys left out; `{n}` stays the
   class's total.
@@ -1082,13 +1168,13 @@ requirements panel and no trace report.
   10 or more characters is cut plainly, and two namespaces that share a
   prefix can read alike. The full ID is always in the chip's tooltip, and the row stays inside the box's width: what does
   not fit folds into `+{n}`. A circle or a schedule bar lists every ID in
-  its detail, on a `Satisfies:` line. A business requirement (the
+  the leaf details pane, on a `Satisfies:` line. A business requirement (the
   installation's `br_namespace`) is a chip and a row only: its text is
   never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed
   `Requirements`). Shown on a site in the trace, and on any site whose
   leaves name an ID that resolves. Under the heading, the line
-  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear.`
+  `Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline serves it directly, a dashed one through refinement or a use case's needs. Select it again, or press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's marks in the network until it is unpinned.`
   and then the line
   `A selection also marks the open leaves its serving leaves wait on, with a dotted outline, and the chain with the most hours with a heavier one. A leaf that serves it at objective only is faded.`
   The panel lists the site's own requirements (when it is in the trace)
@@ -1155,11 +1241,14 @@ requirements panel and no trace report.
   that name it (direct) and every leaf serving a requirement it needs,
   directly or through refinement (indirect). So a leaf naming an `FR`
   that refines an `SR` the use case needs is lit, marked indirect.
-- **Selection and hover.** A selection persists through hover and blur.
-  Hovering or focusing a leaf still traces its dependencies while a
-  selection is shown, and the trace's look wins while it lasts; leaving
-  the leaf restores the selection. A chip is not its leaf: over or on a
-  chip, the selection shows, not the dependency trace.
+- **Selection and the pin.** A selection persists while a leaf is pinned.
+  The pinned leaf's dependency trace shows over the selection, and its look
+  wins while the leaf is pinned. Unpinning, not leaving the leaf, restores
+  the selection. One `Escape` clears the selection if there is one, and
+  otherwise unpins. A chip is not its leaf: focusing or clicking a chip pins
+  nothing. While a leaf in the network is pinned, the network shows its
+  trace and not the selection's marks, so a selection shows in the network
+  only after `Unpin`: with a selection showing, `Escape` clears it instead.
 - **Trace report** (element id `trace`, headed `Trace report`). Shown on
   any site whose report has an item, in the trace or not; a site in the
   trace with nothing to report has no `trace` element, though the build
@@ -1231,15 +1320,19 @@ it in each trace row's `path`; the page's script only draws it.
 - **The marks.** In the network (boxes and circles) and the schedule, an
   upstream leaf has a dotted outline (`req-upstream`) and each chain leaf a
   heavier one (`req-chain`), beside direct (solid) and indirect (dashed);
-  the heavier outline composes with the other three. On a circle or a
-  schedule bar it is drawn outside the shape, so a 1-hour dot or a bar a
-  pixel wide keeps its model colour. Two limits: an unestimated bar's
-  fill is see-through, so the outline shows through it; and a bar's
-  outline lies 3 px over the bar drawn before it in the same row, so a
-  bar that narrow, directly before a chain bar, is covered. The path box
-  still lists every leaf. Upstream leaves are not dimmed. A hover's
-  dependency trace still wins while it lasts, and the marks return when
-  it ends.
+  the heavier outline composes with the other three. On a circle it is
+  drawn outside the shape, so a 1-hour dot keeps its model colour. On a
+  schedule bar it is a pair of rails just above and below the bar, as
+  wide as the bar, so it lies over no other bar and does not show
+  through an unestimated bar's see-through fill. The bar keeps its
+  solid, dashed or dotted outline, drawn under its fill, so a bar a pixel
+  wide keeps its model colour. Like any marked bar's, that outline
+  reaches about 1 px past the bar's ends, so a bar under about 2 px wide
+  beside a marked bar, before or after it, can be mostly or entirely
+  covered by it, and a bar under about 3 px wide between two marked bars
+  can be covered entirely. The path box still lists every leaf. Upstream
+  leaves are not dimmed. A pinned leaf's dependency trace wins while it
+  is pinned, and the marks return when it is unpinned.
 - **The box** (element id `req-path`, after the layer lists, so selecting
   never moves a row). Hidden with no selection and for a constraint. In
   order: the schedule label (`agent capacity only; ...`) when the path has
@@ -1427,9 +1520,10 @@ target's box is a link (`a.fbox.fbox-open`); the others are `g.fbox.fbox-none`. 
 dashed line with an arrow runs from the box's left side up the gap left of
 the column and into its leaf's left side, so it crosses no other box; each
 waiting leaf in a lane's column has a line of its own (up to five apart). The
-legend names the box `box on another site`. The flagged leaf's
-outline takes its own colour (`xsite`), keeping a stuck, blocked or parked
-dash, and its tooltip adds `waits on another site`.
+legend names the box `box on another site`. The flagged leaf's box
+carries a corner mark of its own (`path.xmark`) at its top-right corner and
+keeps every slack and state cue; its tooltip adds `waits on another site`, and
+the legend names the mark `waits on another site`.
 
 **The schedule does not move.** A box takes no slot and changes no column,
 slack, critical path or schedule figure. A leaf whose only open
@@ -1437,7 +1531,7 @@ dependencies are on another site (no open local link either way) is drawn
 in the network's first column: earliest slot 1, slack
 `none: waits only on another site`. The count sentence counts it among the
 leaves that "have an open link and appear in the network", its lane's
-`+N unlinked` no longer counts it, and its schedule details say
+`+N unlinked` no longer counts it, and its schedule lines in the pane say
 `waits on another site` rather than that it could move anywhere. The week
 plan holds the leaf until the other site's leaf finishes
 ([week-plan.md](week-plan.md#dependencies-across-sites)).
@@ -1513,11 +1607,31 @@ reads `sample data as of {date}` and carries no build time and no data
 time, so two builds of the same sample data on the same as-of date write
 byte-identical files, whenever the aggregator wrote the sample document.
 
-**A stale document still builds.** Gantry never runs the aggregator: a
-`WBS.md` edited after the document was written is not on the pages until
-the aggregator runs again, and the build exits 0. The data-time line is
-the only sign; a check that compares each `WBS.md` with `generated_at` is
-mtibbits/gantry#205.
+**A `WBS.md` edited after the document is reported.** Gantry never runs
+the aggregator: a `WBS.md` edited after the document was written is not on
+the pages until the aggregator runs again. Outside sample mode, the build
+compares each built site's `WBS.md` modification time with `generated_at`,
+without reading the file. When the file's time falls in a later second than
+`generated_at`, the page lists `WBS.md was modified after the portfolio JSON
+was written: later edits are not on this page until devagent runs its
+aggregator again` in its report (`wbs_newer`, [The report](#the-report)).
+Stderr then carries `gantry: warning: site <name>: WBS.md was modified
+after the portfolio JSON was written: …`, the index lists the same warning
+as `site <name>: …`, and the exit code is unchanged. A `--site` build does
+the same. The file is `WBS.md` in the planning directory `devdoc_dir`
+names, resolved as [config.md](config.md#sites) states; with a relative
+`devdoc_dir` that devagent resolves elsewhere, the `WBS.md` compared may
+not be the one devagent read. The check trusts modification times: a
+checkout or `touch` can report a file whose content did not change, and a
+file clock behind the aggregator's, or a time kept or set into the past
+(`cp -p`, `touch -d`), can hide an edit. A `WBS.md` whose time cannot be
+read gets no report; a missing one already keeps the site from being built
+([Statuses](#statuses)). Sample mode never reports it, because a
+checkout's files are newer than the sample document. A copy of the samples
+built outside sample mode, such as the release check's build with the
+installed plugin (README.md), reports it on every built site: the sample
+document's `generated_at` is fixed (`2026-01-12 09:30 UTC`), so running the
+aggregator again does not clear it there.
 
 Sample mode holds when every root the config names resolves inside the
 sample directory: the Gantry config itself, the devagent config, the
@@ -1559,7 +1673,8 @@ tests use that document's checkers and harness. This page applies them so:
   whole, may hold the not-read records line with its path-free reason.
 - **Fixed classes.** A class name is never built from a record value: the
   model-tier and state classes come from fixed sets with a fallback
-  (`m-other`, `st-other`), and slack gives `crit`, `near` or `free`. The
+  (`m-other`, `st-other`) and, for a tier not recorded, `m-none`; slack
+  gives `crit`, `near` or `free`. The
   page's script takes a class from the data only when its own fixed set
   holds it, and a test holds that set equal to `CLASS_TOKENS`. The phase
   row's classes (`ph-row`, `ph-cell`, `ph-{look}` and the rest) come from
@@ -1568,15 +1683,16 @@ tests use that document's checkers and harness. This page applies them so:
 - **The page's script.** It writes details with `textContent`; where it
   writes markup (the schedule), every record value goes through its own
   `esc`, which escapes the same five characters. Lookups by key are `Map`s.
-  A leaf element carries `data-item`, read with `getAttribute`; no selector
-  is ever built from a record value.
+  A leaf element carries `data-item` (a schedule bar's rails, `data-leaf`),
+  read with `getAttribute`; no selector is ever built from a record value.
 - **Controls.** The page follows the harness's control convention: a
   `select[data-control="lanes"]` (1 to 8, default 4); buttons
   `data-control="zoom"` (`wave`, `all`), `group` (`epic`, `lane`) and
   `expand` (`all`, `none`, disabled when grouped by lane); and two item
   containers, `network-detail` (the network's `g.node` items) and
-  `schedule-detail` (the schedule's `rect.seg` items), whose details open
-  on `focusin`. The trace (#20) adds buttons `data-control="requirement"`
+  `schedule-detail` (the schedule's `rect.seg` items), whose leaf is pinned
+  on `focusin`; the pane's `button[data-control="unpin"]` has no
+  `data-value` and is pressed with `page.click`. The trace (#20) adds buttons `data-control="requirement"`
   and `requirement-detail`, one per requirements-panel row, valued by the
   requirement's ID, and the chips (`g.chip`, keyed by `data-req`, read with
   `getAttribute`). A selection sets only fixed classes: `req-direct`,
@@ -1589,8 +1705,8 @@ tests use that document's checkers and harness. This page applies them so:
   Fonts are system font stacks, and no `url()` other than `url(#id)`
   appears. The CSP guards against loads only: inline script is allowed, so
   escaping stays the defence against injected markup.
-- **Limits the harness sets.** The page uses no timer, no storage and no
-  layout read; an `svg` holds no `script` or `style` of its own; the
+- **Limits the harness sets.** The page uses one timer, the 300 ms rest,
+  and no storage and no layout read; an `svg` holds no `script` or `style` of its own; the
   scripts come last in `body` (`gantry-data`, then `gantry-schedule`, then
   `gantry-page`). `render_page` refuses a script asset that holds
   `</script` or `<!--`, and `leafbox.colours()` refuses a cue colour sheet
@@ -1612,11 +1728,16 @@ gives, joined by ` · `:
 
 - its open leaves, held-out leaves included: `{n} open leaves`, or
   `1 open leaf`;
-- its finish: `finishes working day {day}, {date}`, then `; ` and
+- its finish: `finishes working day {day}, {date}`, or
+  `finishes working day {day}, past the last calendar date` when that day
+  is past the last date a calendar holds (a leaf's hours come from the
+  untrusted portfolio document, #13), then `; ` and
   `includes {n} unestimated leaves` when it has any, or
   `nothing is scheduled` when no leaf is;
 - its report count, the panel's line count: `{n} missing or unreadable`, or
-  `nothing missing or unreadable`.
+  `nothing missing or unreadable`. It counts the line for a `WBS.md`
+  modified after the portfolio JSON was written
+  ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)).
 
 The finish day is the working day the plan ends in
 ([Day numbers](#day-numbers)): a plan that needs 8 agent-hours at 6 a day
@@ -1628,7 +1749,8 @@ finishes on Thursday 2026-01-22.
 A site that was not built shows its name and `not built: {reason}` instead,
 and has no link. The index has three slots. The strategic page fills two
 ([strategic-page.md](strategic-page.md#the-index)): a headline at the top
-(`#headline`) and one `span.extra` on each site's line, after a ` · `
+(`#headline`), the largest share gap ending with the binding resource, and
+one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
 (`#view-links`) holds "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), and "Strategic
@@ -1691,6 +1813,15 @@ build that crashed, or for `--site`; so a marker that matches the exit code
 tells a build that finished from one that did not. A marker that cannot be
 written is `gantry: error: cannot write build.json: <why>`, exit 1. An empty
 DIR is a usage error (exit 2).
+
+Outside sample mode, a built site whose `WBS.md` was modified in a later
+second than the portfolio JSON's `generated_at` gets one line on stderr,
+`gantry: warning: site <name>: WBS.md was modified after the portfolio JSON
+was written: later edits are not on its page until devagent runs its
+aggregator again` ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)).
+It prints first, with the site list's and the portfolio JSON's other
+warnings, before the not-built lines; a site whose page then fails to write
+also gets its not-built line. The exit code is unchanged.
 
 A site that cannot be built does not stop the others. It is listed on the
 index with its reason and on stderr as
@@ -1759,7 +1890,11 @@ path. Seven more lines can follow on stderr:
 `gantry build --config FILE --site NAME` writes only that site's page to
 `<output_dir>/sites/<NAME>.html`, and no index and no plan, and prints the page's
 absolute path, then that site's `trace <site>:` line when the full build
-would print one. It reads the portfolio JSON (that site's project), that
+would print one. Outside sample mode, when the site's `WBS.md` was modified
+in a later second than the portfolio JSON's `generated_at`, the page carries
+the full build's report line and stderr then has the full build's
+`gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON
+was written: …` line; the exit code is unchanged. It reads the portfolio JSON (that site's project), that
 site's inputs and devagent records (the site list still checks each
 planning directory), every
 requirements file and the portfolio file, which the trace needs. Its

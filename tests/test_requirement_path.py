@@ -46,7 +46,7 @@ def site_read(config_path, site):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects)
+    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     data = inputs[site].data
     return page_trace(build_site_trace(site, data.leaves, catalog), catalog, data), data
@@ -296,10 +296,11 @@ def test_sample_fr1_path(tmp_path, real_sample_document):
     m = render_traced(GANTRY_SAMPLE, SMALL)[1]
     p = path_of(m, "lighthouse:FR-1")
     assert p["order"] == [["Issue-7", "direct"], ["Issue-12", "upstream"], ["Issue-10", "direct"]]
-    assert p["lines"] == ["3 leaves, 108 agent-hours to finish its serving work",
-                          "Longest chain: 102 agent-hours, about 17 working days"]
+    # lighthouse's 3w, 1d and 2d at devagent's factors (#13): 120, 8 and 16 agent hours.
+    assert p["lines"] == ["3 leaves, 144 agent-hours to finish its serving work",
+                          "Longest chain: 136 agent-hours, about 23 working days"]
     assert p["chain"] == ["Issue-7", "Issue-10"] and p["targets"] == ["Issue-7", "Issue-10"]
-    assert p["end_day"] == 17 and p["incomplete"] == []
+    assert p["end_day"] == 23 and p["incomplete"] == []
     sr1 = path_of(m, "lighthouse:SR-1")
     assert [k for k, mark in sr1["order"] if mark == "upstream"] == ["Issue-12"]
 
@@ -307,18 +308,18 @@ def test_sample_fr1_path(tmp_path, real_sample_document):
 def test_fixture_site_path_set_and_order(tmp_path):
     wbs = hp.source(("# Alpha\n\n"
                      "- [x] Done {issue: Issue-1}\n"
-                     "- [ ] Third {issue: Issue-2, est: 1d}\n"
-                     "- [ ] Urgent {issue: Issue-3, est: 1d, priority: P1}\n"
-                     "- [ ] Middle {issue: Issue-4, est: 1d, depends_on: [Issue-2]}\n"
-                     "- [ ] Target {issue: Issue-5, est: 1d, depends_on: [Issue-3, Issue-4, Issue-1], "
+                     "- [ ] Third {issue: Issue-2, est: 6h}\n"
+                     "- [ ] Urgent {issue: Issue-3, est: 6h, priority: P1}\n"
+                     "- [ ] Middle {issue: Issue-4, est: 6h, depends_on: [Issue-2]}\n"
+                     "- [ ] Target {issue: Issue-5, est: 6h, depends_on: [Issue-3, Issue-4, Issue-1], "
                      "satisfies: alpha:FR-1}\n"
-                     "- [ ] Apart {issue: Issue-6, est: 1d}\n").encode(),
-                    hp.node("Done", glyph="x", issue="Issue-1"), hp.node("Third", issue="Issue-2", est="1d"),
-                    hp.node("Urgent", issue="Issue-3", est="1d", priority="P1"),
-                    hp.node("Middle", issue="Issue-4", est="1d", depends_on=["Issue-2"]),
-                    hp.node("Target", issue="Issue-5", est="1d", depends_on=["Issue-3", "Issue-4", "Issue-1"],
+                     "- [ ] Apart {issue: Issue-6, est: 6h}\n").encode(),
+                    hp.node("Done", glyph="x", issue="Issue-1"), hp.node("Third", issue="Issue-2", est="6h"),
+                    hp.node("Urgent", issue="Issue-3", est="6h", priority="P1"),
+                    hp.node("Middle", issue="Issue-4", est="6h", depends_on=["Issue-2"]),
+                    hp.node("Target", issue="Issue-5", est="6h", depends_on=["Issue-3", "Issue-4", "Issue-1"],
                             satisfies="alpha:FR-1"),
-                    hp.node("Apart", issue="Issue-6", est="1d"), start=3)
+                    hp.node("Apart", issue="Issue-6", est="6h"), start=3)
     m = site_model(tmp_path, wbs)
     p = path_of(m, "alpha:FR-1")
     keys = [k for k, _ in p["order"]]
@@ -332,10 +333,10 @@ def test_fixture_site_path_set_and_order(tmp_path):
 def test_use_case_path_from_serving_set(tmp_path):
     reqs = ("# R\n\n## Use cases\n\n- UC-1: Needs FR-1. {needs: [FR-1]}\n\n"
             "## Functional requirements\n\n- FR-1: Needed.\n")
-    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 1d, satisfies: alpha:UC-1}\n"
-                     "- [ ] B {issue: Issue-2, est: 1d, depends_on: [Issue-1], satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("A", issue="Issue-1", est="1d", satisfies="alpha:UC-1"),
-                    hp.node("B", issue="Issue-2", est="1d", depends_on=["Issue-1"], satisfies="alpha:FR-1"), start=3)
+    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 6h, satisfies: alpha:UC-1}\n"
+                     "- [ ] B {issue: Issue-2, est: 6h, depends_on: [Issue-1], satisfies: alpha:FR-1}\n").encode(),
+                    hp.node("A", issue="Issue-1", est="6h", satisfies="alpha:UC-1"),
+                    hp.node("B", issue="Issue-2", est="6h", depends_on=["Issue-1"], satisfies="alpha:FR-1"), start=3)
     m = site_model(tmp_path, wbs, reqs)
     uc1 = row(m["trace"], "alpha:UC-1")
     assert uc1["path"]["order"] == [["Issue-1", "direct"], ["Issue-2", "indirect"]] == uc1["light"]
@@ -363,16 +364,16 @@ def test_chain_days_half_up_and_end_day_up(tmp_path):
     assert worksite.path_end_text(1, 4) == ("In the current schedule on 4 lanes, its serving work ends in "
                                             "working day 1")
     assert lone(tmp_path, "15h")["lines"][1].endswith("about 3 working days")
-    assert lone(tmp_path, "1d")["lines"][1].endswith("about 1 working day")
+    assert lone(tmp_path, "6h")["lines"][1].endswith("about 1 working day")
 
 
 CYCLE_UP = hp.source(("# Alpha\n\n"
                       "- [ ] One {issue: Issue-1, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
                       "- [ ] Two {issue: Issue-2, depends_on: [Issue-1, Issue-3]}\n"
-                      "- [ ] Three {issue: Issue-3, est: 1d}\n").encode(),
+                      "- [ ] Three {issue: Issue-3, est: 6h}\n").encode(),
                      hp.node("One", issue="Issue-1", depends_on=["Issue-2"], satisfies="alpha:FR-1"),
                      hp.node("Two", issue="Issue-2", depends_on=["Issue-1", "Issue-3"]),
-                     hp.node("Three", issue="Issue-3", est="1d"), start=3,
+                     hp.node("Three", issue="Issue-3", est="6h"), start=3,
                      report=((3, "dep_cycle", "dependency cycle: Issue-1 (line 3), Issue-2 (line 4)"),))
 
 
@@ -388,12 +389,12 @@ def test_all_held_has_no_end_day(tmp_path):
 def test_site_build_names_foreign_waits_unchecked(tmp_path):
     wbs = hp.source(("# Alpha\n\n"
                      "- [ ] Epic {issue: Issue-10, depends_on: [beta:Issue-8]}\n"
-                     "  - [ ] Up {issue: Issue-2, est: 1d}\n"
-                     "- [ ] Target {issue: Issue-1, est: 1d, depends_on: [Issue-2, beta:Issue-9], "
+                     "  - [ ] Up {issue: Issue-2, est: 6h}\n"
+                     "- [ ] Target {issue: Issue-1, est: 6h, depends_on: [Issue-2, beta:Issue-9], "
                      "satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("Epic", hp.node("Up", issue="Issue-2", est="1d"), issue="Issue-10",
+                    hp.node("Epic", hp.node("Up", issue="Issue-2", est="6h"), issue="Issue-10",
                             depends_on=["beta:Issue-8"]),
-                    hp.node("Target", issue="Issue-1", est="1d", depends_on=["Issue-2", "beta:Issue-9"],
+                    hp.node("Target", issue="Issue-1", est="6h", depends_on=["Issue-2", "beta:Issue-9"],
                             satisfies="alpha:FR-1"),
                     start=3)
     p = path_of(site_model(tmp_path, wbs), "alpha:FR-1")
@@ -405,9 +406,9 @@ def test_site_build_names_foreign_waits_unchecked(tmp_path):
 
 def test_full_build_uses_outcomes(tmp_path):
     config_path = installation(tmp_path, {
-        "alpha": hp.source(("# Alpha\n\n- [ ] T {issue: Issue-1, est: 1d, depends_on: [beta:Issue-1, gamma:Issue-1], "
+        "alpha": hp.source(("# Alpha\n\n- [ ] T {issue: Issue-1, est: 6h, depends_on: [beta:Issue-1, gamma:Issue-1], "
                             "satisfies: alpha:FR-1}\n").encode(),
-                           hp.node("T", issue="Issue-1", est="1d", depends_on=["beta:Issue-1", "gamma:Issue-1"],
+                           hp.node("T", issue="Issue-1", est="6h", depends_on=["beta:Issue-1", "gamma:Issue-1"],
                                    satisfies="alpha:FR-1"),
                            start=3),
         "beta": hp.source(b"# Beta\n\n- [x] Done {issue: Issue-1}\n",
@@ -439,16 +440,16 @@ def test_empty_cases_have_no_list_or_figures(tmp_path):
 
 
 def test_path_extremes(tmp_path):
-    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 1d}\n- [ ] B {issue: Issue-2, est: 1d}\n"
-                     "- [ ] T {issue: Issue-3, est: 1d, depends_on: [Issue-1, Issue-2], "
+    wbs = hp.source(("# Alpha\n\n- [ ] A {issue: Issue-1, est: 6h}\n- [ ] B {issue: Issue-2, est: 6h}\n"
+                     "- [ ] T {issue: Issue-3, est: 6h, depends_on: [Issue-1, Issue-2], "
                      "satisfies: alpha:FR-1}\n").encode(),
-                    hp.node("A", issue="Issue-1", est="1d"), hp.node("B", issue="Issue-2", est="1d"),
-                    hp.node("T", issue="Issue-3", est="1d", depends_on=["Issue-1", "Issue-2"], satisfies="alpha:FR-1"),
+                    hp.node("A", issue="Issue-1", est="6h"), hp.node("B", issue="Issue-2", est="6h"),
+                    hp.node("T", issue="Issue-3", est="6h", depends_on=["Issue-1", "Issue-2"], satisfies="alpha:FR-1"),
                     start=3)
     m = site_model(tmp_path / "whole", wbs)
     head = path_of(m, "alpha:FR-1")["lines"][0]
     assert head == worksite.PATH_HEADING.format(n=len(m["schedule"]["items"]), hours="18") and "(" not in head
-    one = lone(tmp_path, "1d")["lines"][0]
+    one = lone(tmp_path, "6h")["lines"][0]
     assert one == worksite.PATH_HEADING_ONE.format(hours="6")
     held_only = path_of(site_model(tmp_path / "cycle", CYCLE["alpha"], CYCLE_REQS), "alpha:FR-1")
     assert held_only["lines"] == [] and held_only["order"] == []
@@ -463,7 +464,7 @@ def test_path_keys_exact_and_argument_unchanged(real_sample_document):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0][SMALL]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][SMALL]
     trace = page_trace(build_site_trace(SMALL, inputs.data.leaves, catalog), catalog, inputs.data)
     before = copy.deepcopy(trace)
     m = page_model(SMALL, inputs.data, default_unit_hours=6, inputs=inputs, trace=trace)
@@ -683,9 +684,9 @@ def test_path_box_on_sample(node, sample_page):
         assert "gone" not in box(page).classes
         items = box_items(page, "path-list")
         assert [i.split(" ")[0] for i in items] == ["Issue-7", "Issue-12", "Issue-10"]
-        assert items[1].endswith(" · 6 h · upstream") and "chain" not in items[1]
-        assert items[0].endswith(" · 90 h · direct · chain") and items[2].endswith(" · 12 h · direct · chain")
-        assert items[0] == "Issue-7 · Issue-7 · Record a nightly check · 90 h · direct · chain"
+        assert items[1].endswith(" · 8 h · upstream") and "chain" not in items[1]
+        assert items[0].endswith(" · 120 h · direct · chain") and items[2].endswith(" · 16 h · direct · chain")
+        assert items[0] == "Issue-7 · Issue-7 · Record a nightly check · 120 h · direct · chain"
         assert marked(page, "g.node", "req-upstream") == {"Issue-12"} == marked(page, "rect.seg", "req-upstream")
         assert marked(page, "g.node", "req-chain") == {"Issue-7", "Issue-10"} == marked(page, "rect.seg",
                                                                                          "req-chain")
@@ -701,10 +702,10 @@ def test_end_day_follows_lanes(node, sample_page):
     items = data["schedule"]["items"]
     targets = [item for item in items if item["key"] in p["targets"]]
     one = plan_finish_day(targets, plan(items, 1))
-    assert (p["end_day"], one) == (17, 29)
+    assert (p["end_day"], one) == (23, 38)
     with open_page(path) as page:
         page.drive("requirement", "lighthouse:FR-1")
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(17, 4)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(23, 4)]
         page.drive("lanes", "1")
         assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(one, 1)]
 
@@ -725,9 +726,9 @@ def test_redraw_keeps_box_node(node, sample_page):
         # same("box") fails first only if #req-path itself is re-created.
         assert page.same("box"), "the epic redraw replaced #req-path"
         assert page.same("inside"), "the epic redraw rebuilt the box"
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(17, 4)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(23, 4)]
         page.drive("lanes", "1")
-        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(29, 1)]
+        assert [e.text for e in page.query("#req-path .path-end")] == [worksite.path_end_text(38, 1)]
         assert page.same("box"), "the lane change replaced #req-path"
         assert page.same("inside"), "the lane change rebuilt the box"
         # A new selection rebuilds the box: equal snapshots, new nodes. So snapshots cannot be
@@ -750,7 +751,7 @@ def test_box_hidden_without_selection(node, sample_page):
         assert page.query(".req-upstream, .req-chain") == []
 
 
-def test_upstream_marks_survive_hover_and_redraw(node, sample_page):
+def test_upstream_marks_survive_pin_unpin_and_redraw(node, sample_page):
     path, _, _ = sample_page
 
     def sets(page):
@@ -760,8 +761,11 @@ def test_upstream_marks_survive_hover_and_redraw(node, sample_page):
         page.drive("requirement", "lighthouse:FR-1")
         first = sets(page)
         assert first[0] == {"Issue-12"}
+        # A pin and its unpin (#80): the marks stay set throughout.
         page.drive("network-detail", "Issue-9")
-        page.leave("network-detail", "Issue-9")
+        assert sets(page) == first
+        page.click('[data-control="unpin"]')
+        assert page.query("svg.net.tracing") == []
         assert sets(page) == first
         page.drive("lanes", "2")
         assert sets(page) == first
@@ -817,35 +821,79 @@ def props(body):
     return {p.split(":")[0].strip(): p.split(":", 1)[1].strip() for p in body.split(";") if ":" in p}
 
 
+HOW = ("req-direct", "req-indirect", "req-upstream")
+
+
 def test_upstream_and_chain_css():
     rules = css_rules(CSS_PATH.read_bytes().decode("utf-8"))
-    indirect = {props(b)["stroke-dasharray"] for s, b in rules if "req-indirect" in s and "stroke:" in b}
-    upstream = [props(b) for s, b in rules if "req-upstream" in s and "stroke:" in b]
+    # The marks' own rules: the #139 rails (.rail) are pinned in test_rail_css.
+    shapes = [(i, s, b) for i, (s, b) in enumerate(rules) if ".seg" in s or ".node" in s]
+    indirect = {props(b)["stroke-dasharray"] for _, s, b in shapes if "req-indirect" in s and "stroke:" in b}
+    upstream = [props(b) for _, s, b in shapes if "req-upstream" in s and "stroke:" in b]
     assert len(upstream) == 2
     for p in upstream:
         assert p["stroke-dasharray"] not in ({"none"} | indirect)
-    chain = [(i, props(b)) for i, (s, b) in enumerate(rules) if "req-chain" in s]
-    assert len(chain) == 3 and all("stroke-width" in p and set(p) <= {"stroke-width", "paint-order"}
-                                   for _, p in chain)
-    # A small dot or a narrow bar keeps its fill: the chain stroke paints under it, outside the edge,
-    # so only half its width shows, and that half must still be heavier than a direct mark's whole one.
-    (how_dot,) = [props(b)["stroke-width"] for s, b in rules if "req-direct" in s and ".dot" in s]
-    (how_seg,) = [props(b)["stroke-width"] for s, b in rules if s == ".seg.req-direct"]
-    width = {s: p for s, p in ((rules[i][0], p) for i, p in chain)}
-    (outline,) = [p for s, p in width.items() if ".outline" in s]
-    (dot,) = [p for s, p in width.items() if ".dot" in s]
-    (seg,) = [p for s, p in width.items() if s.startswith(".seg")]
-    assert "paint-order" not in outline
-    for p in (dot, seg):
-        assert p["paint-order"] == "stroke"
-    assert float(seg["stroke-width"]) / 2 > float(how_seg)
-    assert float(dot["stroke-width"]) / 2 > float(how_dot)
-    last_how = max(i for i, (s, b) in enumerate(rules)
-                   if any(c in s for c in ("req-direct", "req-indirect", "req-upstream")) and "stroke:" in b)
-    assert all(i > last_how for i, _ in chain)
+    chain = {s: props(b) for _, s, b in shapes if "req-chain" in s}
+    # A chain dot keeps its fill: its stroke paints under it, outside the edge, so only half its
+    # width shows, and that half must still be heavier than a direct mark's whole one. A chain
+    # bar's heavier mark is its rails (#139); the bar keeps its own outline under its fill.
+    assert chain == {".net:not(.tracing) .node.req-chain .outline": {"stroke-width": "5"},
+                     ".net:not(.tracing) .node.req-chain .dot": {"stroke-width": "8", "paint-order": "stroke"},
+                     ".seg.req-chain": {"paint-order": "stroke"}}
+    (how_dot,) = [props(b)["stroke-width"] for _, s, b in shapes if "req-direct" in s and ".dot" in s]
+    assert float(chain[".net:not(.tracing) .node.req-chain .dot"]["stroke-width"]) / 2 > float(how_dot)
+    last_how = max(i for i, s, b in shapes if any(c in s for c in HOW) and "stroke:" in b)
+    assert all(i > last_how for i, (s, _) in enumerate(rules) if "req-chain" in s)
     dims = [s for s, b in rules if "opacity" in b and ":not(.req-direct):not(.req-indirect)" in s]
     assert len(dims) == 2 and all(":not(.req-upstream)" in s for s in dims)
     assert not any("req-path" in s and "display" in b for s, b in rules)
+
+
+def test_rail_css():
+    rules = [(s, props(b)) for s, b in css_rules(CSS_PATH.read_bytes().decode("utf-8"))]
+    by = dict(rules)
+    assert by[".rail"] == {"fill": "none", "stroke": "none", "pointer-events": "none"}
+    # Only a chain leaf's rails paint.
+    assert [s for s, p in rules if ".rail" in s and p.get("stroke", "none") != "none" and ".req-chain" not in s] == []
+    assert by[".rail.req-chain"]["stroke"] == "var(--cross)"
+    width = float(by[".rail.req-chain"]["stroke-width"])
+    # Heavier than a direct bar's outline, and no wider than the gap between two epic tracks:
+    # worksite.js stacks tracks TRK apart and draws each epic bar TRK - gap high.
+    # Two chain bars in adjacent tracks may share rail ink: one colour, no bar loses its own.
+    (gap,) = re.findall(r"bar\(r, top \+ st\.at\[j\] \* TRK \+ \d+, TRK - (\d+)\)",
+                        JS_PATH.read_bytes().decode("utf-8"))
+    assert float(by[".seg.req-direct"]["stroke-width"]) < width <= int(gap)
+    assert js_const("RAIL") == width
+    # A rail's dash is its bar's.
+    assert by[".rail.req-chain.req-indirect"]["stroke-dasharray"] == by[".seg.req-indirect"]["stroke-dasharray"]
+    assert by[".rail.req-chain.req-upstream"]["stroke-dasharray"] == by[".seg.req-upstream"]["stroke-dasharray"]
+    assert not any("stroke-dasharray" in p for s, p in rules if ".rail" in s and "req-direct" in s)
+    assert "stroke-dasharray" not in by[".rail.req-chain"]
+
+
+def marks_bullet():
+    """The worksite doc's "The marks." bullet, whitespace-normalised."""
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    start = doc.index("- **The marks.**")
+    lines = doc[start:].split("\n")
+    out = [lines[0]]
+    for line in lines[1:]:
+        if line.strip() == "" or line.startswith("- "):
+            break
+        out.append(line)
+    return " ".join(" ".join(out).split())
+
+
+def test_marks_doc_states_rails_and_sliver():
+    text = marks_bullet()
+    assert "a pair of rails just above and below the bar" in text
+    assert "under about 2 px" in text
+    assert "before or after it" in text
+    # Measured (#139 render): a 1.5 px or 1.2 px bar before a chain bar keeps no colour.
+    assert "can be mostly or entirely covered by it" in text
+    # Measured (#139 render): a 2.6 px bar between two marked bars keeps no colour.
+    assert "under about 3 px wide between two marked bars" in text
+    assert "lies 3 px over" not in text
 
 
 def test_box_mounts_after_the_layer_lists(tmp_path):
@@ -942,3 +990,200 @@ def test_doc_states_path_texts():
     assert [key for key in PATH_KEYS if f"`{key}`" not in doc] == []
     (classes,) = [s for s in re.split(r"(?<=\.)\s", " ".join(doc.split())) if s.startswith("A selection sets only")]
     assert "`req-upstream`" in classes and "`req-chain`" in classes
+
+
+# --- #139: the chain's rails ---------------------------------------------------------
+
+JS_PATH = ROOT / "gantry" / "static" / "worksite.js"
+
+
+def js_const(name):
+    """The number a `const NAME = n;` line in worksite.js sets; exactly one such line."""
+    (value,) = re.findall(r"const " + name + r" = ([\d.]+);", JS_PATH.read_bytes().decode("utf-8"))
+    return float(value)
+
+
+TRK = int(js_const("TRK"))
+
+
+def rails_source(long_days):
+    """Site alpha for #139: epic Work (Wide, Up, Other, Serve, Guess, Side), then a
+    top-level Long of `long_days` days, so a 1-hour bar draws narrow. Wide takes
+    track 0, so the chain's first bars lie in track 1 beneath it and over Other.
+    FR-1's chain is Issue-2 -> Issue-3 -> Issue-4; Serve is stuck, Guess unestimated,
+    Side a direct leaf off the chain."""
+    text = ("# Alpha\n\n"
+            "- [ ] Work {issue: Issue-10}\n"
+            "  - [ ] Wide {issue: Issue-9, est: 12h}\n"
+            "  - [ ] Up {issue: Issue-2, est: 1h}\n"
+            "  - [ ] Other {issue: Issue-7, est: 1h}\n"
+            "  - [!] Serve {issue: Issue-3, est: 6h, depends_on: [Issue-2], satisfies: alpha:FR-1}\n"
+            "  - [ ] Guess {issue: Issue-4, depends_on: [Issue-3], satisfies: alpha:FR-1}\n"
+            "  - [ ] Side {issue: Issue-8, est: 2h, satisfies: alpha:FR-1}\n"
+            "- [ ] Long {issue: Issue-5, est: " + str(long_days * 6) + "h}\n")
+    return hp.source(text.encode(),
+                     hp.node("Work",
+                             hp.node("Wide", issue="Issue-9", est="12h"),
+                             hp.node("Up", issue="Issue-2", est="1h"),
+                             hp.node("Other", issue="Issue-7", est="1h"),
+                             hp.node("Serve", glyph="!", issue="Issue-3", est="6h", depends_on=["Issue-2"],
+                                     satisfies="alpha:FR-1"),
+                             hp.node("Guess", issue="Issue-4", depends_on=["Issue-3"], satisfies="alpha:FR-1"),
+                             hp.node("Side", issue="Issue-8", est="2h", satisfies="alpha:FR-1"),
+                             issue="Issue-10"),
+                     hp.node("Long", issue="Issue-5", est=str(long_days * 6) + "h"), start=3)
+
+
+def rails_page(tmp_path, long_days=50):
+    """The #139 page with Long at `long_days` days, written under tmp_path."""
+    config_path = installation(tmp_path / f"rails-{long_days}", {"alpha": rails_source(long_days)}, {"alpha": FR1})
+    path = tmp_path / f"rails-{long_days}.html"
+    path.write_bytes(render_traced(config_path, "alpha")[0].encode("utf-8"))
+    return path
+
+
+# The 1-hour bar's width at each Long, lo <= w < hi, or exactly lo when lo == hi: 1 h is about
+# 2.6 px, under 2 px, and at the 1.2 px clamp.
+ONE_HOUR = {50: (2, 4), 90: (1.3, 2), 130: (1.2, 1.2)}
+CHAIN = {"Issue-2", "Issue-3", "Issue-4"}
+
+
+def three_views(page):
+    """Drive the page through epic, every epic expanded, and one lane by lane; yield each view's name."""
+    yield "epic"
+    page.drive("expand", "all")
+    yield "expanded"
+    page.drive("lanes", "1")
+    page.drive("group", "lane")
+    yield "lanes-1"
+
+
+def rail_segments(d):
+    """The two (x, y, w) strokes of a rail's `d`."""
+    found = re.fullmatch(r"M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)", d)
+    assert found, d
+    v = [float(g) for g in found.groups()]
+    return [(v[0], v[1], v[2]), (v[3], v[4], v[5])]
+
+
+def rail_width():
+    """The chain rail's stroke width, read from the page's CSS."""
+    rules = css_rules(CSS_PATH.read_bytes().decode("utf-8"))
+    widths = [props(b)["stroke-width"] for s, b in rules if s == ".rail.req-chain" and "stroke-width" in b]
+    assert len(widths) == 1, "no single .rail.req-chain stroke-width rule"
+    return float(widths[0])
+
+
+def rail_keys(page, cls):
+    return {e.attrs["data-leaf"] for e in page.query("path.rail") if cls in e.classes}
+
+
+def box_of(e):
+    a = e.attrs
+    return float(a["x"]), float(a["y"]), float(a["width"]), float(a["height"])
+
+
+def pairs(page):
+    """(bar, rail) for every schedule bar, each bar's rail drawn just before it with the bar's
+    key; an aria-hidden rail no lookup or tab stop finds."""
+    found = page.query("#gantt rect.seg, #gantt path.rail")
+    rails, bars = found[0::2], found[1::2]
+    assert len(rails) == len(bars) > 0
+    assert [e.tag.lower() for e in rails] == ["path"] * len(rails)
+    assert [e.tag.lower() for e in bars] == ["rect"] * len(bars)
+    assert [r.attrs.get("data-leaf") for r in rails] == [b.attrs["data-item"] for b in bars]
+    for r in rails:
+        assert r.attrs.get("aria-hidden") == "true", r.attrs
+        assert not {"tabindex", "role", "data-item"} & set(r.attrs), r.attrs
+    return list(zip(bars, rails))
+
+
+def near(a, b):
+    return abs(a - b) <= 0.1 + 1e-9
+
+
+def touching(page, before, after):
+    """True when some bar matching `before` ends where a bar matching `after` starts, at the same y."""
+    bars = page.query("#gantt rect.seg")
+    return any(near(bx + bw, ax) and by == ay
+               for b in bars if before(b) for bx, by, bw, _ in [box_of(b)]
+               for a in bars if after(a) for ax, ay, _, _ in [box_of(a)])
+
+
+@pytest.mark.parametrize("long_days", sorted(ONE_HOUR))
+def test_rails_mirror_bars_and_never_cover_one(node, tmp_path, long_days):
+    eps = 0.05
+    with open_page(rails_page(tmp_path, long_days)) as page:
+        page.drive("requirement", "alpha:FR-1")
+        width = rail_width()
+        for view in three_views(page):
+            found = pairs(page)
+            bars = [box_of(b) for b, _ in found]
+            bands = []
+            for bar_el, rail_el in found:
+                x, y, w, h = box_of(bar_el)
+                top, bottom = rail_segments(rail_el.attrs["d"])
+                # Each stroke as wide as its bar, centred half a rail width off its edge.
+                for sx, _, sw in (top, bottom):
+                    assert near(sx, x) and near(sw, w), (view, bar_el.attrs, rail_el.attrs)
+                assert near(top[1], y - width / 2) and near(bottom[1], y + h + width / 2), (view, rail_el.attrs)
+                lit = "req-chain" in rail_el.classes
+                bands += [(box_of(bar_el), "top", top, lit), (box_of(bar_el), "bottom", bottom, lit)]
+            for _, _, (sx, sy, sw), _ in bands:
+                for bx, by, bw, bh in bars:
+                    meets = (sx < bx + bw - eps and sx + sw > bx + eps
+                             and sy - width / 2 < by + bh - eps and sy + width / 2 > by + eps)
+                    assert not meets, (view, (sx, sy, sw), (bx, by, bw, bh))
+            if view == "epic":
+                # Floors: a lit rail runs along a bar in the track above and one in the track below.
+                def over(edge, dy):
+                    return any(side == edge and lit and sx < bx + bw and sx + sw > bx and near(by, oy + dy)
+                               for (_, oy, _, _), side, (sx, _, sw), lit in bands for bx, by, bw, _ in bars)
+                assert over("top", -TRK), "no lit rail's top band runs along a bar in the track above"
+                assert over("bottom", TRK), "no lit rail's bottom band runs along a bar in the track below"
+
+
+@pytest.mark.parametrize("long_days", sorted(ONE_HOUR))
+def test_chain_rails_lit_with_selection(node, tmp_path, long_days):
+    def plain(e):
+        return not any(c.startswith("req-") for c in e.classes)
+
+    with open_page(rails_page(tmp_path, long_days)) as page:
+        page.drive("requirement", "alpha:FR-1")
+        assert rail_keys(page, "req-chain") == marked(page, "rect.seg", "req-chain") == CHAIN
+        for bar_el, rail_el in pairs(page):
+            if "req-chain" in rail_el.classes:
+                how = {c for c in bar_el.classes if c in HOW}
+                assert how and {c for c in rail_el.classes if c in HOW} == how, rail_el.attrs
+        (one_hour,) = [b for b in page.query("#gantt rect.seg") if b.attrs["data-item"] == "Issue-2"]
+        lo, hi = ONE_HOUR[long_days]
+        w = float(one_hour.attrs["width"])
+        assert w == lo if lo == hi else lo <= w < hi, w
+        # Floor (U3): a bar under 4 px ends where a solid-outlined chain bar starts, in one epic track.
+        assert touching(page, lambda b: box_of(b)[2] < 4,
+                        lambda a: {"req-direct", "req-chain"} <= set(a.classes))
+        (guess,) = [b for b in page.query("#gantt rect.seg") if b.attrs["data-item"] == "Issue-4"]
+        assert "unest" in guess.classes
+        page.drive("lanes", "1")
+        page.drive("group", "lane")
+        # Floor (U3): one lane by lane, a faded bar off the path ends where a chain bar starts.
+        assert touching(page, plain, lambda a: "req-chain" in a.classes)
+        assert rail_keys(page, "req-chain") == CHAIN
+        page.drive("requirement", "alpha:FR-1")
+        assert page.query(".rail.req-chain, .rail.req-direct") == []
+
+
+def test_tab_order_skips_rails(node, tmp_path):
+    def order(page):
+        found = page.query("#gantt [tabindex]")
+        assert all((e.tag.lower() == "g" and "g-toggle" in e.classes)
+                   or (e.tag.lower() == "rect" and "seg" in e.classes) for e in found)
+        return [(e.tag.lower(), e.attrs.get("data-item", e.attrs.get("data-lane"))) for e in found]
+
+    with open_page(rails_page(tmp_path)) as page:
+        before = order(page)
+        assert len(before) > 0 and page.query("#gantt path.rail[tabindex]") == []
+        page.drive("requirement", "alpha:FR-1")
+        assert order(page) == before
+        page.drive("requirement", "alpha:FR-1")
+        assert order(page) == before

@@ -142,9 +142,9 @@ Default and its Read by. Change both together. -->
 | `capacity.reserved[].start` | time `"HH:MM"`, 00:00 to 23:59 | required | Epic #5 |
 | `capacity.reserved[].hours` | a finite number above 0 | required | Epic #5 |
 | `capacity.reserved[].label` | text | not set | Epic #5 |
-| `capacity.block_min_hours` | a finite number above 0 | `1` | Epic #5 |
-| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use | `2`, or `block_min_hours` when that is larger | Epic #5 |
-| `capacity.block_start_cost_hours` | a finite number, 0 or more: operator hours charged per block | `0.25` | Epic #5 |
+| `capacity.block_min_hours` | a finite number, at least 0.25 (a quarter hour) | `1` | Epic #5 |
+| `capacity.block_default_hours` | a finite number, at least the `block_min_hours` in use, so at least 0.25 | `2`, or `block_min_hours` when that is larger | Epic #5 |
+| `capacity.block_start_cost_hours` | a finite number, 0 or more, below the `block_default_hours` in use: operator hours charged per block | `0.25`, or `0` when the `block_default_hours` in use rounds to 15 minutes or less | Epic #5 |
 | `capacity.attention_mapping` | array of exactly five numbers, each 0 or more, not decreasing: operator hours per agent hour for attention need 0 to 4. Only its shape is checked here; [week-plan.md](week-plan.md#attention-need) gives its meaning, Gantry's default and the limits that send it back to that default | not set | #36 |
 | `milestone.project` | non-empty text: a project name | not set | #24 |
 | `milestone.issue` | non-empty text: the milestone leaf's `issue:` value | not set | #24 |
@@ -171,9 +171,22 @@ not finite). A date-time is never accepted where a date is wanted.
   or that is an outline position (two or more dot-separated integers, such
   as `3.2` or `3.2.1`), is `bad_milestone`: outline positions move at
   `wbs update`, so name the leaf by its issue id. A bare number such as `3`
-  is an issue id.
+  is an issue id. The strategic page's band shows the milestone's state
+  ([strategic-page.md](strategic-page.md#the-band)).
 - A `[[capacity.reserved]]` block with a missing or wrong field is reported
   once per field and set aside.
+- The block keys keep the week plan's blocks from shrinking to minutes, where
+  they multiply and the plan is mostly start costs and padding, or one-minute
+  slivers.
+  `block_min_hours` is at least 0.25, so `block_default_hours`, at least the
+  `block_min_hours` in use, is too. `block_start_cost_hours` is below the
+  `block_default_hours` in use, which is that key's own default when it is
+  wrong. Both rules compare the numbers as written, before the week plan
+  rounds them to whole minutes ([week-plan.md](week-plan.md#what-each-leaf-costs)).
+  The start cost's default is `0.25`, or `0` when the `block_default_hours` in
+  use rounds to 15 minutes or less, where `0.25` would be the whole block, so
+  it is always a legal fallback. A short `block_default_hours` above that still
+  leaves the default a large share: 15 minutes of an 18-minute block at `0.3`.
 - Every project name is a devagent `[project.<name>]` table name, matched
   exactly and case-sensitively. The portfolio file is keyed by project name
   but is not a site registry: the sites come only from devagent's config.
@@ -196,14 +209,22 @@ A key in the wrong file is an unknown key there.
 ## The version rule
 
 `portfolio_version` is an integer, currently `1`. It is modelled on the
-installation config's version rule ([config reference](config.md#the-version-rule)),
-with one difference: an unknown key here is reported (`unknown_key`) and
-ignored, where the installation config refuses the whole file.
+installation config's version rule
+([config reference](config.md#the-version-rule)), with these differences: an
+unknown key here is reported (`unknown_key`) and ignored, where the
+installation config refuses the whole file; and changing a default, or
+tightening a rule against degenerate values, needs no version bump here.
 
-- **Compatible (no version bump):** adding an optional key, and changing a
-  default. A changed default is recorded under "Default changes" below.
+- **Compatible (no version bump):** adding an optional key, changing a
+  default, and tightening a key's rule so that a value that made a view
+  degenerate is reported and its default used. Such a tightening qualifies
+  only when its entry under "Rule changes" records what made the value
+  degenerate, as measured. A file written for the older rule still reads:
+  only the offending key falls back, with any key whose rule names it, and
+  `gantry portfolio` names each one. A changed default is recorded under
+  "Default changes" below.
 - **Incompatible (bumps `portfolio_version`):** removing a key, or changing a
-  key's type, the meaning of its value, or its rule.
+  key's type, the meaning of its value, or its rule in any other way.
 
 A missing or unknown `portfolio_version` is reported (`bad_version`) and the
 settings block is not read, so every setting is not set. The
@@ -212,7 +233,27 @@ format's, and carries no version here.
 
 ## Default changes
 
-None yet.
+- #156: `capacity.block_start_cost_hours` was `0.25`; it is now `0.25`, or `0` when
+  the `block_default_hours` in use rounds to 15 minutes or less. Only a file
+  with a `block_default_hours` from 0.25 to about 0.258, and no start cost,
+  reads differently: a start cost of 0 instead of a whole 15-minute block.
+
+## Rule changes
+
+- #156: `capacity.block_min_hours` must be at least 0.25; it was any finite
+  number above 0. Planning 8 sites of 100 leaves with 24-hour days, blocks of
+  0.01 hours placed about 1,000 one-minute blocks a day and took about 35 s,
+  against 8 s at 0.05 hours, 3.6 s at 0.1 hours and 1.6 s at 0.25. A
+  `block_default_hours` under 1 then falls back too, since it must be at
+  least the `block_min_hours` in use.
+- #156: `capacity.block_start_cost_hours` must be below the
+  `block_default_hours` in use; it was any finite number, 0 or more.
+  Planning 8 sites of 100 leaves with a start cost equal to
+  `block_default_hours` spent about 43% of block hours on start costs,
+  against 6% at the default `0.25`. The rule compares as written, so a start
+  cost less than half a minute below `block_default_hours` rounds to the same
+  minutes and plans the same, as does a pair of values both 24 hours or more,
+  which the week plan counts as 24.
 
 ## The allocation on a day
 
@@ -232,9 +273,19 @@ problem is one entry naming its kind, its section (`business requirements`,
 `settings`, or none for the whole file), the file line where it is known, and
 the key path where it applies. No entry holds a path.
 
+A settings message names a value you wrote (a project name, an `issue`, a
+`serves` item, the namespace) always quoted, with control and non-ASCII
+characters escaped, as Python's `ascii()` prints it: an empty value reads
+`''`, `BR 1` reads `'BR 1'`, a tab reads `'a\tb'` and `café` reads
+`'caf\xe9'`. Gantry's site-name warnings escape the same characters. A
+requirement ID is written in its full form (`life:BR-7`). The key path before
+the message keeps its own form ([Key paths](#key-paths)). A carried
+business-requirements entry keeps the requirements reader's message
+([the format](requirements-format.md)).
+
 | Kind | Section | Meaning |
 |---|---|---|
-| `portfolio_unreadable` | none | the configured path does not exist, is not a file, cannot be read or is not valid UTF-8; nothing else is read |
+| `portfolio_unreadable` | none | the configured path does not exist (including a path under a file), is not a file, cannot be read or is not valid UTF-8; nothing else is read |
 | `no_br_section` | business requirements | no `## Business requirements` heading |
 | `no_settings` | settings | no `toml` block under a `## Settings` heading; every setting is not set |
 | `duplicate_section` | either | a second heading, or a second `toml` block; the first is read |

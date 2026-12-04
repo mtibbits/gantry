@@ -216,6 +216,31 @@ page with `open_page` (or a served one with `open_url`), works it with
   `PageScriptError`.
 - `page.key(name)` fires a bubbling `keydown` with that `key` on the
   focused element, or on the body when nothing has focus, then settles.
+- The event operations (#80) are `click`, `pointer`, `focus`, `blur`,
+  `focus_event`, `key_at` and `active`. All but `active` take a *target*: a
+  CSS selector, meaning its first match, or a `(selector, index)` tuple,
+  meaning its index-th match from 0. A target with no match is a `PageScriptError`
+  (`<op>: "<selector>" has no match at index <n>`). Each settles after its
+  event, as `drive` does. Arguments are checked before anything is sent: a
+  target of another type is a `TypeError`, and a negative index or an event
+  or pointer type outside the lists below is a `ValueError`.
+- `page.click(target)` fires a bubbling, cancelable `click` on the target.
+  It reaches SVG elements, which jsdom gives no `click()`.
+- `page.pointer(event, target, pointer_type="mouse", related=None)` fires
+  one `pointerover` or `pointerout` on the target, with `pointerType`
+  `mouse`, `pen` or `touch`, and with `relatedTarget` set to the `related`
+  target, or to nothing.
+- `page.focus(target)` and `page.blur(target)` call the element's own
+  `focus()` and `blur()`, so the page sees the same `focusin` and
+  `focusout` a script's call gives. A target that is not focused afterwards
+  is a `PageScriptError` naming it (`cannot take focus`).
+- `page.focus_event(event, target, related=None)` fires a bubbling
+  `focusin` or `focusout` on the target, with `relatedTarget` set to the
+  `related` target or to nothing, and moves no focus.
+- `page.key_at(target, name)` fires a bubbling `keydown` with that `key` on
+  the target, wherever the focus is, and moves no focus.
+- `page.active()` returns the focused element, in `query`'s shape, or
+  `None` when nothing or the body has focus.
 - `page.query(selector)` returns the matching elements, in document order,
   each with its `tag`, `attrs`, `classes` and `text`. The `tag` is lower
   case; attribute names are as the live DOM holds them, so an SVG name keeps
@@ -395,6 +420,10 @@ One exception: a worksite page's requirement chip (`g.chip[data-req]`, a
 its `data-req` repeats across items. `page.chip(item, req, action)` reaches
 it by the item and the requirement together.
 
+A `button[data-control]` with no `data-value`, such as the worksite page's
+`Unpin` (`data-control="unpin"`), is none of the three kinds: `drive`
+refuses it, and `page.click` presses it.
+
 ```html
 <select data-control="lanes"><option value="1">1</option><option value="2">2</option></select>
 <button data-control="zoom" data-value="wave">wave</button>
@@ -525,6 +554,15 @@ harness reports the `img` and its handler it built.
 - `drive` fires only `change`, `click` and `focusin`; `leave` fires only
   `focusout`, `chip` only `click` or a focus, and `key` only `keydown`: no
   pointer movement, `keyup` or default action follows.
+- `click` fires only `click`: no `mousedown`, `mouseup` or focus move.
+  `pointer` fires only its one event: no `pointerenter`, `pointerleave` or
+  `pointermove`, and no compatibility mouse events. `focus_event` and
+  `key_at` move no focus. A page that tells a mouse from a keyboard by those
+  other events is not exercised.
+- A page that ignores a `focusin` repeating the last one, as the worksite
+  page does to read focus coming back to the window, ignores a second
+  `drive` of the same item control with no other `focusin` between: the
+  second drive changes nothing.
 - `same` compares elements, not their text nodes: a redraw that keeps an
   element but re-sets its text is not seen.
 - The harness's `violations` and `page_findings` differ in detail on some

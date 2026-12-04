@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+import gantry.roots
 from gantry import fires_list as fl
 from gantry import model
 from gantry.config import load_config
@@ -503,6 +504,12 @@ def _directory(tmp_path, monkeypatch):
     return directory_roots([tmp_path]), tmp_path / "fires.md", "fires_list: the fires list is not a file"
 
 
+def _under_file(tmp_path, monkeypatch):
+    # A path under a file does not exist on every OS (Q1 (a), #128).
+    (tmp_path / "f.md").write_bytes(b"- [ ] 2026-10-24 @harbor x\n")
+    return directory_roots([tmp_path]), tmp_path / "f.md" / "x.md", "fires_list: the fires list does not exist"
+
+
 def _not_utf8(tmp_path, monkeypatch):
     return (directory_roots([FIXTURES]), FIXTURES / "not_utf8.md",
             "fires_list: the fires list is not valid UTF-8 at byte 28")
@@ -523,11 +530,12 @@ def _permission(tmp_path, monkeypatch):
     def refuse(roots, p, *, key, site=None):
         raise PermissionError(13, "Permission denied", str(p))
 
-    monkeypatch.setattr(fl, "stat_confined", refuse)
+    # A failed stat is left to the open (#128), so the open is what refuses.
+    monkeypatch.setattr(gantry.roots, "read_bytes_confined", refuse)
     return directory_roots([tmp_path]), path, "fires_list: cannot read the fires list: Permission denied"
 
 
-NOT_READ = {"missing": _missing, "directory": _directory, "not_utf8": _not_utf8,
+NOT_READ = {"missing": _missing, "directory": _directory, "under_file": _under_file, "not_utf8": _not_utf8,
             "outside_roots": _outside_roots, "permission": _permission}
 
 
@@ -545,7 +553,7 @@ def test_not_read(tmp_path, monkeypatch):
         for text in (message, result.reason):
             assert str(tmp_path) not in text and str(FIXTURES) not in text and "fires.md" not in text, case
         ran += 1
-    assert ran == 5
+    assert ran == 6
 
 
 def test_not_configured():

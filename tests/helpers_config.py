@@ -9,10 +9,12 @@ import os
 import posixpath
 import shutil
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 
+from sample_portfolio import FIXED_TIME
 from test_samples import CONFIG, SAMPLES, load_config
 
 BASE = {
@@ -22,6 +24,26 @@ BASE = {
     "portfolio_json": '"portfolio.json"',
     "output_dir": '"out"',
 }
+
+# The fixture documents' generated_at (sample_portfolio.FIXED_TIME) in epoch nanoseconds (#205).
+DOCUMENT_TIME_NS = int(datetime.fromisoformat(FIXED_TIME.replace("Z", "+00:00")).timestamp()) * 10**9
+
+
+def settle_wbs(root) -> int:
+    """Date every WBS.md under `root` a minute before the fixture document's generated_at, as if
+    devagent's aggregator ran after the last edit, so the build's #205 time check stays quiet; how
+    many files were set. A WBS.md that is a link, or that resolves outside `root` through a linked
+    folder, is skipped, so nothing outside `root` changes. A test that writes a WBS.md after its fixture
+    is made, then builds outside sample mode, calls this again (or edits through rewrite_document)."""
+    when = DOCUMENT_TIME_NS - 60 * 10**9
+    top = Path(root).resolve()
+    count = 0
+    for path in Path(root).rglob("WBS.md"):
+        if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(top):
+            continue
+        os.utime(path, ns=(when, when))
+        count += 1
+    return count
 
 
 def write_config(folder, tail="", name="gantry.toml", **raw):
@@ -76,6 +98,7 @@ def write_site_tree(folder, sites, tail="", **raw):
         tables.append(f'[project.{toml_key(name)}]\ndevdoc_dir = "{index}"\n')
     (folder / "devagent.toml").write_bytes("\n".join(tables).encode("utf-8"))
     (folder / "portfolio.json").write_bytes(hp.sp.dumps(document))
+    settle_wbs(folder)
     return _write_toml(folder / "gantry.toml", tail, raw)
 
 
@@ -121,6 +144,7 @@ def copy_samples(tmp_path, document=True, actuals=True):
     shutil.copytree(SAMPLES, copy, ignore=shutil.ignore_patterns("out"))
     if document:
         install_sample_document(copy, actuals=actuals)
+        settle_wbs(copy)
     return copy
 
 
@@ -295,3 +319,12 @@ def lands(out_dir, page_rel, href):
     if not file.is_file():
         return False
     return not fragment or fragment in page_ids(file.read_bytes().decode("utf-8"))
+
+
+def open_strerror(path):
+    """The strerror a builtin open() gives for `path` (#128's open-side probe)."""
+    try:
+        open(path, "rb").close()
+    except OSError as e:
+        return e.strerror
+    raise AssertionError(f"{path} opened")

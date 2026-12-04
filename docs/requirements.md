@@ -120,7 +120,7 @@ acknowledging a security report within seven days (BRule-6).
 
 - UC-1: An operator opens a site's planning page to see its dependency
   network, its critical path, the zoom, each leaf's models and the schedule.
-  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, QA-5, QA-6]}
+  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, FR-28, QA-5, QA-6]}
 - UC-2: An operator opens the strategic page to see, across sites, where
   agent capacity and their own attention are going against their intended
   shares, each site's time thieves, the autonomy milestone and the binding
@@ -253,6 +253,9 @@ acknowledging a security report within seven days (BRule-6).
 - FR-27: A requirement may state a threshold and an objective, and a leaf
   may serve a requirement at objective only; a selection shows the path
   and end day of each. {refines: SR-4}
+- FR-28: A leaf's details can be read and kept in view from either the
+  network or the schedule, by pointer, keyboard and touch, at desktop and
+  phone width. {refines: SR-2}
 
 ## Quality attributes
 
@@ -273,7 +276,10 @@ acknowledging a security report within seven days (BRule-6).
   the README states its oldest supported version, or that none is stated
   yet, and how each end is checked. Until an oldest version is stated, only
   the latest release is supported; that moves with each upstream release
-  and is not a break. Once stated, raising it is a break. A failure on a
+  and is not a break. Once stated, raising it is a break. Gantry drops a
+  Python version only after Python's own support for it has ended, and only
+  in a release that says so, as a break; the README names the date the
+  oldest supported Python's support is scheduled to end. A failure on a
   tool's latest release is a defect, fixed in a release under the version
   rule. Gantry's full function needs devagent's latest release: on an older
   supported devagent, every page builds, and what needs a newer devagent
@@ -285,8 +291,10 @@ acknowledging a security report within seven days (BRule-6).
 - EI-1: devagent's `WBS.md` files and its config.
 - EI-2: devagent's versioned portfolio JSON. An unknown major version is an
   error.
-- EI-3: devagent's estimates file, a dated snapshot of effort, hours and
-  model tiers.
+- EI-3: The estimates file, a dated snapshot of effort, model tiers and
+  flags (no hours, #13), in a format Gantry defines
+  ([the rules](worksite-page.md#the-estimates-file)), so a change to that
+  format follows Gantry's version rule.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
   step and the plan's next task, read through one named adapter. Each is
   read as the build machine can read it; how per-machine state reaches that

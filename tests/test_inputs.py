@@ -8,8 +8,10 @@ import pytest
 
 import helpers_portfolio as hp
 from gantry.config import SiteOverride
-from gantry.inputs import MESSAGES, NO_TIERS, NO_TIERS_SCHEMA, apply_inputs, has_tiers, scheduled, site_totals
-from gantry.model import REPORT_KINDS, Estimate, Models, Totals
+from gantry.inputs import (MESSAGES, NO_TIERS, NO_TIERS_SCHEMA, PROVENANCE_LABELS, UNEST_WHAT, apply_inputs, has_tiers,
+                           scheduled, site_totals)
+from gantry.portfolio_json import map_document
+from gantry.model import EST_ABSENT, EST_KINDS, REPORT_KINDS, Estimate, EstValue, Leaf, Models, Totals
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry
 from sample_roles import BUSY, OWN_UNIT, UNESTIMATED
@@ -46,47 +48,69 @@ def entries(got, kind):
 
 
 def test_value_type_fields():
-    assert [f.name for f in fields(Estimate)] == ["lo_h", "hi_h", "source", "est_kind", "effort"]
+    assert [f.name for f in fields(Estimate)] == ["lo_h", "hi_h", "source", "est_kind", "effort", "provenance"]
+    assert [f.name for f in fields(EstValue)] == ["kind", "lo_h", "hi_h", "quantity", "unit", "src", "raw", "why"]
+    assert EST_KINDS == ("absent", "placeholder", "time", "non_time", "unparseable")
+    assert EST_ABSENT == EstValue("absent") and EST_ABSENT.lo_h is None and EST_ABSENT.src is None
+    assert [f.name for f in fields(Leaf)][-1] == "est" and next(f for f in fields(Leaf) if f.name == "est").default is EST_ABSENT
     assert [f.name for f in fields(Models)] == ["thinking", "checking", "source", "classes"]
     assert [f.name for f in fields(Totals)] == ["hours", "hours_lo", "hours_hi", "unestimated_count", "non_time"]
 
 
-def test_time_est_beats_row_beats_default(tmp_path):
+def test_time_est_else_default_row_hours_unread(tmp_path):
+    # A leaf's time value, else the default unit (#13): a row's hours are never read.
     got = run(tmp_path, est_data())
     a, d, j = leaf(got, "Issue-2").estimate, leaf(got, "Issue-5").estimate, leaf(got, "Issue-12").estimate
     assert (a.source, a.lo_h, a.hi_h, a.effort) == ("est", 3, 3, "M")
-    assert (d.source, d.lo_h, d.hi_h) == ("estimates_file", 2, 4)
+    assert (d.source, d.lo_h, d.hi_h, d.effort) == ("est", 16, 24, "S")
     assert (j.source, j.lo_h, j.hi_h, j.est_kind) == ("default", 6, 6, "absent")
-    assert leaf(got, "Issue-3").estimate.lo_h == 9
+    assert leaf(got, "Issue-3").estimate.lo_h == 12  # 1.5d at devagent's 8-hour day
 
 
-def test_non_time_with_row_takes_row_and_stays_in_non_time(tmp_path):
+def test_time_value_beats_default_and_ignores_row_hours(tmp_path):
+    got = run(tmp_path, est_data())
+    a, c, p = (leaf(got, key).estimate for key in ("Issue-2", "Issue-4", "Issue-20"))
+    assert (a.source, a.lo_h, a.hi_h) == ("est", 3, 3)  # its row says 10-20
+    assert (c.source, c.lo_h, c.hi_h) == ("default", 6, 6)  # 2.5pr; its row says 4-8
+    assert (p.source, p.lo_h, p.hi_h) == ("default", 6, 6)  # no est; its row says 5
+
+
+def test_non_time_with_row_takes_default_and_stays_in_non_time(tmp_path):
     got = run(tmp_path, est_data())
     c = leaf(got, "Issue-4").estimate
-    assert (c.source, c.lo_h, c.hi_h, c.est_kind) == ("estimates_file", 4, 8, "non_time")
-    assert "Issue-4" not in {e.message.split("'")[1] for e in entries(got, "unestimated")}
+    assert (c.source, c.lo_h, c.hi_h, c.est_kind, c.effort) == ("default", 6, 6, "non_time", "S")
+    assert "Issue-4" in {e.message.split("'")[1] for e in entries(got, "unestimated")}
     assert got.totals.non_time["pr"] == {"quantity": 50.5, "leaves": 2}
 
 
-def test_unparseable_with_row_takes_row_and_is_listed(tmp_path):
+def test_unparseable_is_listed(tmp_path):
     got = run(tmp_path, est_data())
-    line = leaf(got, "Issue-5").line
-    assert [e.kind for e in got.data.report if e.line == line] == ["est_unparseable"]
+    line = leaf(got, "Issue-7").line
+    assert [e.kind for e in got.data.report if e.line == line] == ["est_unparseable", "unestimated"]
     assert entries(got, "est_unparseable")[0].message == (
-        f"WBS.md line {line}: est '2-3d' on 'Issue-5' is not a time, a placeholder or a quantity "
+        f"WBS.md line {line}: est '?3d' on 'Issue-7' is not a time, a placeholder or a quantity "
         "with a unit; it is not used"
     )
 
 
-def test_ranged_row_adds_midpoint_and_ends(tmp_path):
+def test_ranged_est_adds_midpoint_and_ends(tmp_path):
     got = run(tmp_path, hp.site(hp.node("D", issue="Issue-5", est="2-3d")))
-    assert got.totals == Totals(3, 2, 4, 0, {})
+    assert got.totals == Totals(20, 16, 24, 0, {})
+
+
+def test_range_schedules_at_midpoint(tmp_path):
+    got = run(tmp_path, est_data())
+    assert leaf(got, "Issue-5").estimate == Estimate(16, 24, "est", "time", "S", "set by the operator")
+    alone = run(tmp_path / "b", hp.site_of(hp.keep_lines(hp.fixture_doc("est"), 3, 7)))
+    assert (alone.totals.hours, alone.totals.hours_lo, alone.totals.hours_hi) == (20, 16, 24)
 
 
 def test_est_fixture_totals(tmp_path):
-    # est.md's totals, from devagent's reading of it (written.json; #12 restated it off the stopgap).
+    # est.md's totals from devagent's reading of it (written.json): Issue-2 3h, Issue-3 1.5d (12) and
+    # Issue-5 2-3d (16-24) are time; the 13 other scheduled leaves count at the 6-hour default unit.
     got = run(tmp_path, est_data())
-    assert got.totals == Totals(80, 74, 86, 6, {"pr": {"quantity": 50.5, "leaves": 2}})
+    assert got.totals == Totals(113, 109, 117, 13, {"pr": {"quantity": 50.5, "leaves": 2},
+                                                    "H": {"quantity": 3, "leaves": 1}})
 
 
 def test_cycle_leaves_in_no_total(tmp_path):
@@ -96,10 +120,12 @@ def test_cycle_leaves_in_no_total(tmp_path):
 
 
 def test_parent_row_est_in_no_total(tmp_path):
+    # The row's typed est (time 100/100) must not count: without it the totals are the same.
     doc = hp.fixture_doc("est")
-    for node in doc["projects"][0]["nodes"]:
-        if node["meta"].get("est") == "100h":
-            del node["meta"]["est"]
+    (row,) = [n for n in doc["projects"][0]["nodes"] if n["meta"].get("est") == "100h"]
+    assert (row["est"]["class"], row["est"]["low_hours"]) == ("time", 100)
+    del row["meta"]["est"]
+    row["est"] = hp.est("absent")
     assert run(tmp_path, est_data()).totals == run(tmp_path / "b", hp.site_of(doc)).totals
 
 
@@ -118,11 +144,12 @@ def test_unestimated_entries_one_per_leaf_with_class(tmp_path):
     got = run(tmp_path, est_data())
     found = entries(got, "unestimated")
     keys = [e.message.split("'")[1] for e in found]
-    assert keys == [f"Issue-{n}" for n in range(7, 13)]
-    whats = ["an unparseable est:"] * 3 + ["a non-time est:", "a placeholder est:", "no est:"]
-    for e, key, what in zip(found, keys, whats):
-        assert e.message == (f"WBS.md line {e.line}: {key!r} has {what} and no estimates-file hours; "
-                             "it is scheduled at the default unit")
+    assert keys == [f"Issue-{n}" for n in (4, 20, 21, 22, 23, 24, 25, 7, 8, 9, 10, 11, 12)]
+    whats = (["a non-time est:"] + ["no est:"] * 6 + ["an unparseable est:", "a zero-hour est:"]
+             + ["a non-time est:"] * 2 + ["a placeholder est:", "no est:"])
+    for e, key, what in zip(found, keys, whats, strict=True):
+        assert e.message == f"WBS.md line {e.line}: {key!r} has {what}; it is scheduled at the default unit"
+    assert MESSAGES["unestimated"] == "WBS.md line {line}: {key!r} has {what}; it is scheduled at the default unit"
 
 
 def test_models_flags_and_inherit(tmp_path):
@@ -175,7 +202,7 @@ def test_leading_zero_row_joins_literal_issue(tmp_path):
     got = run(tmp_path, hp.site(hp.node("B", issue="Issue-012")), estimates=zero_row(tmp_path, "#012"))
     assert entries(got, "estimates_row_unmatched") == []
     est = leaf(got, "Issue-012").estimate
-    assert (est.lo_h, est.hi_h, est.source) == (2, 2, "estimates_file")
+    assert (est.source, est.effort) == ("default", "S")  # the row joins: its effort; its hours are not read
 
 
 def test_tableless_later_file_does_not_fall_back(tmp_path):
@@ -186,7 +213,7 @@ def test_tableless_later_file_does_not_fall_back(tmp_path):
     got = run(tmp_path, est_data())
     assert [e.kind for e in got.data.report if e.line is None][:2] == ["estimates_ignored", "estimates_no_table"]
     assert got.estimates is None
-    timed = {"Issue-2", "Issue-3"}
+    timed = {"Issue-2", "Issue-3", "Issue-5"}
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
@@ -194,7 +221,7 @@ def test_configured_missing_every_leaf_default(tmp_path):
     got = run(tmp_path, est_data(), configured=tmp_path / "plan" / "gone.md")
     assert [e.kind for e in got.data.report if e.line is None][:1] == ["estimates_unreadable"]
     assert got.estimates is None
-    timed = {"Issue-2", "Issue-3"}
+    timed = {"Issue-2", "Issue-3", "Issue-5"}
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
@@ -396,21 +423,21 @@ def test_no_model_tiers_message_by_schema(tmp_path):
     assert sum(x.models is not None for x in got.data.leaves) == 5
 
 
-def test_hours_still_read_for_json_tier_leaves(tmp_path):
+def test_row_hours_unread_for_json_tier_leaves(tmp_path):
+    # The row still gives effort and flags; its hours are not read (#13).
     think = leaf(models_run(tmp_path), "Issue-3")
     assert think.models.source == "wbs"
-    assert think.estimate == Estimate(4, 8, "estimates_file", "absent", "S")
+    assert think.estimate == Estimate(6, 6, "default", "absent", "S")
+    assert think.flags == "f3"
 
 
 def test_row_reports_kept_for_json_tier_leaf(tmp_path):
     def counts(got):
-        return {kind: len(entries(got, kind)) for kind in (
-            "estimates_cell_bad", "estimates_row_duplicate", "estimates_column_missing")}
+        return {kind: len(entries(got, kind)) for kind in ("estimates_row_duplicate", "estimates_column_missing")}
 
     tiers = models_run(tmp_path / "json")
     assert leaf(tiers, "Issue-2").models.source == "wbs"
-    assert counts(tiers) == {"estimates_cell_bad": 1, "estimates_row_duplicate": 1, "estimates_column_missing": 0}
-    assert "#2" in entries(tiers, "estimates_cell_bad")[0].message
+    assert counts(tiers) == {"estimates_row_duplicate": 1, "estimates_column_missing": 0}
     assert "#2" in entries(tiers, "estimates_row_duplicate")[0].message
     fallback = hp.set_models(models_doc(), "alpha", 2, thinking=None, checking=None)
     rowed = models_run(tmp_path / "row", fallback)
@@ -421,3 +448,163 @@ def test_row_reports_kept_for_json_tier_leaf(tmp_path):
         got = models_run(tmp_path / where, doc, no_thinking)
         missing = entries(got, "estimates_column_missing")
         assert len(missing) == 1 and "'thinking'" in missing[0].message, where
+
+
+# --- devagent's typed est (#13) ------------------------------------------------------------------
+
+
+def est_json_run(tmp_path, estimates=None):
+    return run(tmp_path, hp.fixture_site("est_json"), estimates=estimates)
+
+
+def at_line(got, line):
+    return next(x for x in got.data.leaves if x.line == line)
+
+
+def test_estimate_invariant():
+    for lo, hi in ((0, 0), (3, 2), (-1, 2)):
+        with pytest.raises(ValueError):
+            Estimate(lo, hi, "est", "time", None)
+    assert Estimate(0, 4, "est", "time", None).hi_h == 4
+
+
+def test_text_and_class_disagree_json_wins(tmp_path):
+    got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est="3h", est_json=hp.est("time", lo=10, hi=10, raw="3h"))))
+    assert leaf(got, "Issue-1").estimate.lo_h == 10
+    typed = hp.est("non-time", quantity=7, unit="pr", raw="3h")
+    got = run(tmp_path / "b", hp.site(hp.node("A", issue="Issue-1", est="3h", est_json=typed)))
+    assert leaf(got, "Issue-1").estimate.source == "default"
+    assert got.totals.non_time == {"pr": {"quantity": 7, "leaves": 1}}
+
+
+def test_non_time_summed_per_unit_at_default(tmp_path):
+    got = est_json_run(tmp_path)
+    points = at_line(got, 11).estimate
+    assert (points.source, points.est_kind, points.lo_h) == ("default", "non_time", 6)
+    # Lines 4-7 and 13 are time (3, 8, 2-4, 40, 8-16); six leaves count at the default unit. Points' 5 is
+    # in no hour figure, and the parent rows' 48 pr and 80 h are in no total.
+    assert got.totals == Totals(102, 97, 107, 6, {"pt": {"quantity": 5, "leaves": 1}})
+
+
+def test_token_value_ignored(tmp_path):
+    tokens = at_line(est_json_run(tmp_path), 10)
+    assert (tokens.title, tokens.estimate.source, tokens.estimate.est_kind) == ("Tokens", "default", "absent")
+    assert "k" not in est_json_run(tmp_path / "b").totals.non_time
+
+
+def test_unknown_class_unestimated_and_listed(tmp_path):
+    got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("sixth", raw="7q"))))
+    assert (leaf(got, "Issue-1").estimate.source, leaf(got, "Issue-1").estimate.est_kind) == ("default", "unparseable")
+    assert len(entries(got, "est_unparseable")) == 1
+    (unest,) = entries(got, "unestimated")
+    assert "an unparseable est:" in unest.message
+
+
+def test_zero_hour_time_is_unestimated_and_listed(tmp_path):
+    got = run(tmp_path, est_data())
+    zero = leaf(got, "Issue-8").estimate
+    assert zero == Estimate(6, 6, "default", "zero_hour", None, None)
+    found = [e for e in entries(got, "unestimated") if "a zero-hour est:" in e.message]
+    assert [e.line for e in found] == [leaf(got, "Issue-8").line]
+    assert UNEST_WHAT["zero_hour"] == "a zero-hour est:"
+    low = run(tmp_path / "b", hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("time", lo=0, hi=4))))
+    est = leaf(low, "Issue-1").estimate
+    assert (est.source, est.lo_h, est.hi_h, low.totals.hours) == ("est", 0, 4, 2)
+    # A forged subnormal range halves to 0: the schedule would plan a 0-hour leaf (#13 review).
+    tiny = run(tmp_path / "c", hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("time", lo=0, hi=5e-324))))
+    small = leaf(tiny, "Issue-1").estimate
+    assert (small.source, small.est_kind, small.lo_h, small.hi_h) == ("default", "zero_hour", 6, 6)
+
+
+def test_provenance_labels(tmp_path):
+    got = est_json_run(tmp_path)
+    assert PROVENANCE_LABELS == {"confirmed": "confirmed estimate", "derived": "derived from history",
+                                 None: "set by the operator"}
+    labels = {x.line: x.estimate.provenance for x in got.data.leaves}
+    assert labels == {4: "confirmed estimate", 5: "derived from history", 6: "set by the operator",
+                      7: "set by the operator", 13: "derived from history",
+                      8: None, 9: None, 10: None, 11: None, 12: None, 15: None}
+
+
+# The est fixture's open leaves with an estimates.md row, at the base (census (g), #13): (thinking,
+# checking, effort, flags). Their tiers, effort and flags must not move when the row's hours stop counting.
+ROW_INPUTS = {
+    "Issue-2": ("opus", "fable", "M", None), "Issue-4": ("sonnet", "sonnet", "S", None),
+    "Issue-5": ("sonnet", "opus", "S", "research"), "Issue-20": ("opus", "opus", "S", None),
+    "Issue-21": ("inherit", "sonnet", "S", None), "Issue-22": ("opus", "opus", "S", "spike"),
+    "Issue-23": ("opus", "opus", "S", None), "Issue-24": ("sonnet", "sonnet", "XS", None),
+    "Issue-25": ("sonnet", "sonnet", "XS", None),
+}
+
+
+def test_row_hours_disagree_tiers_effort_flags_kept(tmp_path):
+    got = run(tmp_path, est_data())
+    for key, (thinking, checking, effort, flags) in ROW_INPUTS.items():
+        x = leaf(got, key)
+        assert x.models == Models(thinking, checking, "estimates_file"), key
+        assert (x.estimate.effort, x.flags) == (effort, flags), key
+        assert x.estimate.source in {"est", "default"}, key
+
+
+def test_est_unparseable_messages(tmp_path):
+    got = est_json_run(tmp_path)
+    assert [e.message for e in entries(got, "est_unparseable")] == [
+        "WBS.md line 12: est 'soon' on 'Issue-10' is not a time, a placeholder or a quantity with a unit; it is not used"]
+
+    def message(typed):
+        got = run(tmp_path / str(len(list(tmp_path.iterdir()))), hp.site(hp.node("A", issue="Issue-1", est_json=typed)))
+        (entry,) = entries(got, "est_unparseable")
+        return entry.message
+
+    assert message(hp.est("sixth", raw="7q")) == (
+        "WBS.md line 1: est '7q' on 'Issue-1' has a class this reader does not know; it is not used")
+    assert message(hp.est("time", lo=-1, hi=2, raw="9h")) == (
+        "WBS.md line 1: est '9h' on 'Issue-1' has an hour bound that is negative, inverted or too large; "
+        "it is not used")
+    assert message(hp.est("unparseable")).startswith("WBS.md line 1: est (none) on 'Issue-1' is not a time")
+    assert message(hp.est("sixth")).startswith("WBS.md line 1: est (none) on 'Issue-1' has a class")
+    assert message(hp.est("time", lo=-1, hi=2)).startswith("WBS.md line 1: est (none) on 'Issue-1' has an hour")
+    assert MESSAGES["est_unparseable"] == ("WBS.md line {line}: est {raw} on {key!r} is not a time, a placeholder "
+                                           "or a quantity with a unit; it is not used")
+    assert MESSAGES["est_unparseable_class"] == ("WBS.md line {line}: est {raw} on {key!r} has a class this reader "
+                                                 "does not know; it is not used")
+    assert MESSAGES["est_unparseable_bound"] == ("WBS.md line {line}: est {raw} on {key!r} has an hour bound that "
+                                                 "is negative, inverted or too large; it is not used")
+
+
+@pytest.mark.parametrize("text, quantity, unit", [("3H", 3, "H"), ("3D", 3, "D"), ("3W", 3, "W"), ("2k", 2, "k"),
+                                                  ("0pr", 0, "pr")])
+def test_shapes_devagent_accepts(tmp_path, text, quantity, unit):
+    # The stopgap listed these as unparseable; devagent reads each as a non-time quantity (#13).
+    got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est=text)))
+    est = leaf(got, "Issue-1").estimate
+    assert (est.source, est.est_kind) == ("default", "non_time")
+    assert got.totals.non_time == {unit: {"quantity": quantity, "leaves": 1}}
+    assert entries(got, "est_unparseable") == []
+
+
+def test_no_est_classifier_left():
+    import re
+    import subprocess
+
+    assert not (ROOT / "gantry" / "est_rules.py").exists()
+    listed = subprocess.run(["git", "ls-files", "gantry/*.py", "tools/*.py"], cwd=ROOT, capture_output=True,
+                            text=True, check=True).stdout.split()
+    assert len(listed) >= 40  # so the scan cannot pass over nothing
+    for name in listed:
+        path = ROOT / name
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8")
+        for word in ("est_rules", "HOURS_PER_UNIT", "DAYS_PER_WEEK"):
+            assert word not in text, (name, word)
+        assert not re.search(r"\bclassify_est\b", text), name
+    from gantry import estimates_file
+    assert "hours" not in estimates_file.READ_COLUMNS
+
+
+def test_unparseable_listed_once(tmp_path):
+    got = est_json_run(tmp_path)
+    assert [e.line for e in entries(got, "est_unparseable")] == [12]
+    shown = map_document(hp.fixture_doc("est_json")).devagent_report
+    assert [e for e in shown if e.line == 12] == []

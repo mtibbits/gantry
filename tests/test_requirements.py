@@ -823,6 +823,9 @@ def test_read_bom(tmp_path):
     s = read_requirements(roots_around(p), p, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
     assert s.report == []
     assert s.requirements["alpha:FR-1"].line == 1
+    p.write_bytes(b"- FR-1: x\n")
+    t = read_requirements(roots_around(p), p, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
+    assert (s.requirements, s.report) == (t.requirements, t.report)  # AC 4: as without the mark
 
 
 @pytest.mark.parametrize(

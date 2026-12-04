@@ -26,13 +26,15 @@ from gantry.portfolio_file import (
     read_portfolio_file,
     report_entries,
 )
-from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT
+from gantry.cli import MILESTONE_NOTE as MILESTONE_NOTE_TEXT, main
+from gantry.planner import to_minutes
 from gantry.requirements import FENCE_RE, ReqId, fence_spans
 from gantry.roots import directory_roots
 from gantry.sites import config_roots
 from sample_roles import BUSY, NOT_BUILT, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_samples import GANTRY_SAMPLE, ROOT, decode_bytes, git, git_work_tree, issue_leaves, md_tables, needs_git, wbs
-from helpers_config import roots_around
+from helpers_config import copy_samples, replace_bytes, roots_around
+from helpers_docs import markdown_text, section as doc_section
 
 FIXTURES = Path(__file__).parent / "fixtures" / "portfolio_file"
 NOT_UTF8 = FIXTURES / "not_utf8.md"
@@ -297,6 +299,9 @@ def _unreadable(tmp_path, case):
         folder = tmp_path / "folder.md"
         folder.mkdir()
         return folder
+    if case == "under_file":
+        (tmp_path / "f.md").write_bytes(b"x")
+        return tmp_path / "f.md" / "x.md"
     copy = tmp_path / "bad.md"
     shutil.copyfile(NOT_UTF8, copy)
     return copy
@@ -307,6 +312,7 @@ def _unreadable(tmp_path, case):
     [
         ("missing", "the portfolio file does not exist"),
         ("directory", "the portfolio file is not a file"),
+        ("under_file", "the portfolio file does not exist"),  # Q1 (a), #128
         ("not_utf8", f"the portfolio file is not valid UTF-8 at byte {NOT_UTF8_AT}"),
     ],
 )
@@ -558,10 +564,11 @@ def test_bad_value_type():
         "site.harbor.serves": (16, "an array of business requirement IDs, not a string; it is empty"),
         "capacity.attention_hours": (19, "a table of weekday (mon to sun) to hours, not a string; it is not set"),
         "capacity.agent_lanes": (20, "an integer, 0 or more, not a boolean; it is not set"),
-        "capacity.block_min_hours": (21, "a finite number above 0, not a boolean; the default 1 is used"),
+        "capacity.block_min_hours": (21, "a finite number, at least 0.25, not a boolean; the default 1 is used"),
         "capacity.block_default_hours": (22, "a finite number, at least block_min_hours, not a boolean; "
                                              "the default 2 is used"),
-        "capacity.block_start_cost_hours": (23, "a finite number, 0 or more, not a boolean; the default 0.25 is used"),
+        "capacity.block_start_cost_hours": (23, "a finite number, 0 or more, below block_default_hours, not a boolean; "
+                                                 "the default 0.25 is used"),
         "capacity.attention_mapping": (24, "an array of exactly five numbers, each 0 or more, not decreasing, "
                                            "not a boolean; it is not set"),
         "capacity.reserved[1].day": (27, "a weekday (mon to sun), not 1; the reserved block is set aside"),
@@ -594,9 +601,10 @@ def test_bad_value_range(tmp_path):
     expected = {
         "capacity.attention_hours.mon": (16, "a finite number from 0 to 24, not 25; the day reads 0"),
         "capacity.agent_lanes": (17, "an integer, 0 or more, not -1; it is not set"),
-        "capacity.block_min_hours": (18, "a finite number above 0, not 0; the default 1 is used"),
+        "capacity.block_min_hours": (18, "a finite number, at least 0.25, not 0; the default 1 is used"),
         "capacity.block_default_hours": (19, "a finite number, at least block_min_hours, not 0.5; the default 2 is used"),
-        "capacity.block_start_cost_hours": (20, "a finite number, 0 or more, not -0.5; the default 0.25 is used"),
+        "capacity.block_start_cost_hours": (20, "a finite number, 0 or more, below block_default_hours, not -0.5; "
+                                                 "the default 0.25 is used"),
         "capacity.reserved[1].day": (23, "a weekday (mon to sun), not a string; the reserved block is set aside"),
         "capacity.reserved[1].start": (24, 'a time "HH:MM" from 00:00 to 23:59, not a string; '
                                            "the reserved block is set aside"),
@@ -638,14 +646,126 @@ def test_block_default_follows_a_larger_minimum(tmp_path):
     assert p.capacity.block_default_hours == 3
 
 
+# --- the block keys against degenerate blocks (#156) -----------------------------
+
+BLOCKS = "## Settings\n\n```toml\nportfolio_version = 1\n[capacity]\n{}```\n"  # first key on line 6
+MIN_RULE = "must be a finite number, at least 0.25, not "
+DEFAULT_RULE = "must be a finite number, at least block_min_hours, not "
+COST_RULE = "must be a finite number, 0 or more, below block_default_hours, not "
+
+
+def block_capacity(p):
+    c = p.capacity
+    return c.block_min_hours, c.block_default_hours, c.block_start_cost_hours
+
+
+@pytest.mark.parametrize(
+    ("value", "expected", "capacity"),
+    [
+        ("0.01", {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used")}, (1, 2, 0.25)),
+        # Compared as written, before the week plan rounds it: 0.2499 rounds to 15 minutes.
+        ("0.2499", {"capacity.block_min_hours": (6, MIN_RULE + "0.2499; the default 1 is used")}, (1, 2, 0.25)),
+        ("0.25", {}, (0.25, 2, 0.25)),
+    ],
+)
+def test_block_min_floor_is_a_quarter_hour(tmp_path, value, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(f"block_min_hours = {value}\n"))
+    assert bad_values(p) == expected
+    assert block_capacity(p) == capacity
+
+
+def test_block_floor_meets_the_planners_rounding():
+    # The floor is a quarter hour in the week plan's whole minutes, and the rule compares
+    # before that rounding: 0.2499 is refused though it rounds to the same 15 minutes.
+    assert to_minutes(0.25) == to_minutes(0.2499) == 15
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "capacity"),
+    [
+        ("block_default_hours = 0.25\n",
+         {"capacity.block_default_hours": (6, DEFAULT_RULE + "0.25; the default 2 is used")}, (1, 2, 0.25)),
+        ("block_min_hours = 0.01\nblock_default_hours = 0.01\n",
+         {"capacity.block_min_hours": (6, MIN_RULE + "0.01; the default 1 is used"),
+          "capacity.block_default_hours": (7, DEFAULT_RULE + "0.01; the default 2 is used")}, (1, 2, 0.25)),
+        # At the floor the start cost's default, 0.25, is not below block_default_hours: 0 is used.
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\n", {}, (0.25, 0.25, 0)),
+        # A block_default_hours legal before #156 falls back too when block_min_hours does:
+        # it must be at least the block_min_hours in use, 1.
+        ("block_min_hours = 0.2\nblock_default_hours = 0.5\n",
+         {"capacity.block_min_hours": (6, MIN_RULE + "0.2; the default 1 is used"),
+          "capacity.block_default_hours": (7, DEFAULT_RULE + "0.5; the default 2 is used")}, (1, 2, 0.25)),
+    ],
+)
+def test_block_default_floor_follows_the_minimum(tmp_path, lines, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(lines))
+    assert bad_values(p) == expected
+    assert block_capacity(p) == capacity
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected", "capacity"),
+    [
+        ("block_start_cost_hours = 2\n",  # strict: equal to the default in use is refused
+         {"capacity.block_start_cost_hours": (6, COST_RULE + "2; the default 0.25 is used")}, (1, 2, 0.25)),
+        # Below 2 as written, though both round to 120 minutes: accepted.
+        ("block_start_cost_hours = 1.995\n", {}, (1, 2, 1.995)),
+        ("block_start_cost_hours = 0\n", {}, (1, 2, 0)),
+        ("block_min_hours = 3\nblock_start_cost_hours = 2.5\n", {}, (3, 3, 2.5)),
+        ("block_min_hours = 3\nblock_start_cost_hours = 3\n",
+         {"capacity.block_start_cost_hours": (7, COST_RULE + "3; the default 0.25 is used")}, (3, 3, 0.25)),
+        # Compared against block_default_hours as used, after that key's own fallback to 2.
+        ("block_default_hours = 0.1\nblock_start_cost_hours = 1.5\n",
+         {"capacity.block_default_hours": (6, DEFAULT_RULE + "0.1; the default 2 is used")}, (1, 2, 1.5)),
+        ("block_default_hours = 1\nblock_start_cost_hours = 1.5\n",
+         {"capacity.block_start_cost_hours": (7, COST_RULE + "1.5; the default 0.25 is used")}, (1, 1, 0.25)),
+        ("block_start_cost_hours = 99999999999999999999\n",
+         {"capacity.block_start_cost_hours": (6, COST_RULE + "a very large integer; the default 0.25 is used")},
+         (1, 2, 0.25)),
+        # The start cost's default is 0.25, or 0 when the block_default_hours in use rounds to
+        # 15 minutes or less, where 0.25 would be the whole block.
+        ("block_min_hours = 0.25\nblock_default_hours = 0.3\n", {}, (0.25, 0.3, 0.25)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2501\n", {}, (0.25, 0.2501, 0)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.258\n", {}, (0.25, 0.258, 0)),  # 15.48 minutes
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2584\n", {}, (0.25, 0.2584, 0.25)),  # 15.504
+        # Written, 0.25 is below 0.2501 and accepted, though both round to 15 minutes (disclosed).
+        ("block_min_hours = 0.25\nblock_default_hours = 0.2501\nblock_start_cost_hours = 0.25\n", {},
+         (0.25, 0.2501, 0.25)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.1\n", {}, (0.25, 0.25, 0.1)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = 0.25\n",
+         {"capacity.block_start_cost_hours": (8, COST_RULE + "0.25; the default 0 is used")}, (0.25, 0.25, 0)),
+        ("block_min_hours = 0.25\nblock_default_hours = 0.25\nblock_start_cost_hours = true\n",
+         {"capacity.block_start_cost_hours": (8, COST_RULE + "a boolean; the default 0 is used")}, (0.25, 0.25, 0)),
+    ],
+)
+def test_start_cost_below_block_default_in_use(tmp_path, lines, expected, capacity):
+    p = write(tmp_path, BLOCKS.format(lines))
+    assert bad_values(p) == expected
+    assert sum(e.kind == "bad_value" for e in p.report) == len(expected)  # at most one per key
+    assert block_capacity(p) == capacity
+
+
+def test_block_rules_reported_by_gantry_portfolio(tmp_path, capsys):
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", "block_min_hours = 1\nblock_default_hours = 2\nblock_start_cost_hours = 0.25",
+                  "block_min_hours = 0.01\nblock_default_hours = 0.01\nblock_start_cost_hours = 3")
+    assert main(["portfolio", "--config", str(copy / "gantry.sample.toml")]) == 1
+    expected = [
+        "  line 40: bad_value: capacity.block_min_hours: " + MIN_RULE + "0.01; the default 1 is used",
+        "  line 41: bad_value: capacity.block_default_hours: " + DEFAULT_RULE + "0.01; the default 2 is used",
+        "  line 42: bad_value: capacity.block_start_cost_hours: " + COST_RULE + "3; the default 0.25 is used",
+    ]
+    assert "\n".join(expected) in capsys.readouterr().out
+
+
 HUGE = "1" * 400
 
 
 @pytest.mark.parametrize(
     ("key", "rule", "default"),
     [
-        ("capacity.block_min_hours", "a finite number above 0", 1),
-        ("capacity.block_start_cost_hours", "a finite number, 0 or more", 0.25),
+        ("capacity.block_min_hours", "a finite number, at least 0.25", 1),
+        ("capacity.block_start_cost_hours", "a finite number, 0 or more, below block_default_hours", 0.25),
         ("thresholds.share_gap_points", "a finite number above 0", 10),
         ("capacity.block_default_hours", "a finite number, at least block_min_hours", 2),
     ],
@@ -824,9 +944,9 @@ def test_bad_allocation(tmp_path):
     ]
     assert [e.message for e in p.report] == [
         "the shares sum to 99, not 100; this allocation is not used",
-        f"share {OWN_UNIT} must be a number, 0 or more, not -10; this allocation is not used",
-        f"share {UNESTIMATED} must be a number, 0 or more, not a string; this allocation is not used",
-        f"share {BUSY} must be a number, 0 or more, not a boolean; this allocation is not used",
+        f"share '{OWN_UNIT}' must be a number, 0 or more, not -10; this allocation is not used",
+        f"share '{UNESTIMATED}' must be a number, 0 or more, not a string; this allocation is not used",
+        f"share '{BUSY}' must be a number, 0 or more, not a boolean; this allocation is not used",
     ]
     assert p.allocations == []
     # A 400-digit share is not finite (#117): reported as that share, never
@@ -837,7 +957,7 @@ def test_bad_allocation(tmp_path):
     p = write(tmp_path, text)
     assert [(e.line, e.key_path, e.message) for e in p.report][0] == (
         20, "allocation[1].shares.orchard",
-        "share orchard must be a number, 0 or more, not a very large integer; this allocation is not used")
+        "share 'orchard' must be a number, 0 or more, not a very large integer; this allocation is not used")
     assert [(e.line, e.key_path, e.message) for e in p.report][-1] == (
         35, "allocation[4].shares", "no shares table; this allocation is not used")
     # A 21-digit share converts to a float, so it is a valid number: the sum
@@ -947,9 +1067,9 @@ def test_report_entries_merge_in_line_order(tmp_path):
 @pytest.mark.parametrize(
     ("issues", "message"),
     [
-        ({BUSY: {"Issue-1", "Issue-2"}}, "no leaf on harbor has issue 'Issue-99'"),
-        ({BUSY: None}, "site harbor could not be read, so the milestone leaf cannot be found"),
-        ({}, "site harbor could not be read, so the milestone leaf cannot be found"),
+        ({BUSY: {"Issue-1", "Issue-2"}}, "no leaf on 'harbor' has issue 'Issue-99'"),
+        ({BUSY: None}, "site 'harbor' could not be read, so the milestone leaf cannot be found"),
+        ({}, "site 'harbor' could not be read, so the milestone leaf cannot be found"),
     ],
 )
 def test_milestone_no_leaf(issues, message):
@@ -959,6 +1079,110 @@ def test_milestone_no_leaf(issues, message):
         ("milestone_no_leaf", SETTINGS, 21, "milestone.issue", message)]
     assert check_portfolio(p, SITES) == []
     assert check_portfolio(p, SITES, {BUSY: {"Issue-99"}}) == []
+
+
+# --- one rule for an echoed operator value (#129) ---------------------------------
+# Every expected token below is a hand-written literal, never computed with repr()
+# or ascii(), so a check and its subject never share a source.
+
+SHARE_TAIL = "; its share still counts toward the allocation's 100"
+
+
+def with_share_and_milestone(toml):
+    """milestone_no_leaf.md with an allocation whose one share is `toml` = -1, and
+    the milestone on project `toml`."""
+    return fixture_with("milestone_no_leaf.md", '[milestone]\nproject = "harbor"\n',
+                        f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {toml} = -1 }}\n\n"
+                        f"[milestone]\nproject = {toml}\n")
+
+
+@pytest.mark.parametrize(
+    ("name", "toml", "token"),
+    [("harbor", '"harbor"', "'harbor'"), ("a\tb", '"a\\tb"', "'a\\tb'"), ("café", '"café"', "'caf\\xe9'")],
+    ids=["harbor", "tab", "café"],
+)
+def test_project_name_reads_one_way(tmp_path, name, toml, token):
+    p = write(tmp_path, with_share_and_milestone(toml))
+    share = ("bad_allocation", f"share {token} must be a number, 0 or more, not -1; this allocation is not used")
+    assert [(e.kind, e.message) for e in report_entries(p, [])] == [
+        share,
+        ("unknown_project", f"{token} is not a site in the devagent config{SHARE_TAIL}"),
+        ("unknown_project", f"{token} is not a site in the devagent config"),
+    ]
+    assert [(e.kind, e.message) for e in report_entries(p, [name], {name: None})] == [
+        share,
+        ("milestone_no_leaf", f"site {token} could not be read, so the milestone leaf cannot be found"),
+    ]
+    assert [(e.kind, e.message) for e in report_entries(p, [name], {name: frozenset({"Issue-1"})})] == [
+        share,
+        ("milestone_no_leaf", f"no leaf on {token} has issue 'Issue-99'"),
+    ]
+
+
+def test_echoed_values_escape_control_characters(tmp_path):
+    # Kinds that cannot echo a control character, so are not checked here:
+    # misplaced_priority's namespace (br_namespace must match ID_TOKEN_RE, checked in
+    # requirements._check_args); milestone_no_leaf's issue (a non-id issue is
+    # bad_milestone and sets no milestone); an outline position (OUTLINE_RE holds
+    # digits and dots only).
+    name, name_toml, name_token = "a\tb\n\x1bc", '"a\\tb\\n\\u001bc"', "'a\\tb\\n\\x1bc'"
+    issue_toml, issue_token = '"Issue\\t\\n\\u001b1"', "'Issue\\t\\n\\x1b1'"
+    item_toml, item_token = '"BR\\t\\n\\u001b1"', "'BR\\t\\n\\x1b1'"
+    rlo_toml, rlo_token = '"a\\u202Eb"', "'a\\u202eb'"  # U+202E, right-to-left override
+    p1 = write(tmp_path, fixture_with("milestone_no_leaf.md", '[milestone]\nproject = "harbor"\n',
+                                      f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {name_toml} = -1 }}\n\n"
+                                      f"[site.{name_toml}]\nserves = [{item_toml}]\n\n"
+                                      f"[milestone]\nproject = {name_toml}\n"), "p1.md")
+    p2 = write(tmp_path, fixture_with("bad_milestone.md", 'issue = "3.2.1"', f"issue = {issue_toml}"), "p2.md")
+    p3 = write(tmp_path, fixture_with("milestone_no_leaf.md", "[milestone]\n",
+                                      f"[[allocation]]\nfrom = 2026-01-05\nshares = {{ {rlo_toml} = 100 }}\n\n"
+                                      "[milestone]\n"), "p3.md")
+    item = {"bad_value": item_token}  # the reader's entry, in every report_entries call on p1
+    runs = [
+        (report_entries(p1, []), item, name_token),
+        (report_entries(p1, [name], {name: None}), item, name_token),
+        (report_entries(p1, [name], {name: frozenset()}), item, name_token),
+        (report_entries(p2, ["lighthouse"]), {}, issue_token),  # its project is a site: bad_milestone only
+        (report_entries(p3, ["harbor"]), {}, rlo_token),  # the milestone's project is a site: the share only
+    ]
+    checked = set()
+    for got, by_kind, token in runs:
+        for e in got:
+            assert all(ch.isprintable() for ch in e.message), e.message
+            assert by_kind.get(e.kind, token) in e.message, (e.kind, e.message)
+            checked.add(e.kind)
+    assert checked == {"bad_allocation", "unknown_project", "milestone_no_leaf", "bad_milestone", "bad_value"}
+
+
+def test_empty_and_spaced_values_stay_delimited(tmp_path):
+    p = write(tmp_path, fixture_with("misplaced_priority.md", '"other:BR-1", "FR-2", "BR-1"', '"", "BR 1"'))
+    assert bad_values(p) == {
+        "site.harbor.serves[1]": (20, "must be a business requirement ID, not ''; it is not read"),
+        "site.harbor.serves[2]": (20, "must be a business requirement ID, not 'BR 1'; it is not read"),
+    }
+    p = write(tmp_path, fixture_with("bad_milestone.md", 'issue = "3.2.1"', 'issue = "Issue 1"'))
+    assert [(e.kind, e.message) for e in p.report] == [
+        ("bad_milestone", "'Issue 1' is not an issue id (it must match [A-Za-z0-9][A-Za-z0-9_.-]*)")]
+
+
+def test_issue_129_reproduction(tmp_path, capsys):
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "portfolio.md", "shares = { harbor = 30, orchard = 30, quarry = 40 }",
+                  'shares = { harbor = 30, orchard = 30, quarry = 40, "a\\tb" = -1, alpha = 10:30:00 }')
+    replace_bytes(copy / "portfolio.md", 'project = "lighthouse"', 'project = "a\\tb"')
+    assert main(["portfolio", "--config", str(copy / "gantry.sample.toml")]) == 1
+    expected = [
+        "  line 29: bad_allocation: allocation[3].shares.\"a\\tb\": share 'a\\tb' must be a number, 0 or more, "
+        "not -1; this allocation is not used",
+        "  line 29: bad_allocation: allocation[3].shares.alpha: share 'alpha' must be a number, 0 or more, "
+        "not a time; this allocation is not used",
+        "  line 29: unknown_project: allocation[3].shares.\"a\\tb\": 'a\\tb' is not a site in the devagent config"
+        + SHARE_TAIL,
+        "  line 29: unknown_project: allocation[3].shares.alpha: 'alpha' is not a site in the devagent config"
+        + SHARE_TAIL,
+        "  line 52: unknown_project: milestone.project: 'a\\tb' is not a site in the devagent config",
+    ]
+    assert "\n".join(expected) in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("name", ["no_settings.md", "settings_invalid.md", "bad_version.md"])
@@ -1182,6 +1406,16 @@ def test_doc_rows_match_registry():
         assert rows[k.path][3] == k.read_by, k.path
 
 
+def test_block_rows_state_the_rules():
+    # The block keys' rules against degenerate blocks (#156), stated in the registry rows.
+    (table,) = [t for t in md_tables(doc_text(PORTFOLIO_DOC)) if t.heading == "Settings keys"]
+    rule = {row[0].strip("`"): row[1] for row in table.rows}
+    assert "at least 0.25" in rule["capacity.block_min_hours"]
+    assert "at least the `block_min_hours` in use" in rule["capacity.block_default_hours"]
+    assert "so at least 0.25" in rule["capacity.block_default_hours"]
+    assert "below the `block_default_hours` in use" in rule["capacity.block_start_cost_hours"]
+
+
 def test_attention_mapping_row_points_to_week_plan():
     (table,) = [t for t in md_tables(doc_text(PORTFOLIO_DOC)) if t.heading == "Settings keys"]
     (row,) = [row for row in table.rows if row[0] == "`capacity.attention_mapping`"]
@@ -1195,10 +1429,30 @@ def test_portfolio_doc_states_rules():
     wanted = [f"`{kind}`" for kind in REPORT_KINDS + CARRIED_KINDS] + [
         "never belongs in a public repo", "[site.<project>]", "[site.<name>]", "inside a fence",
         "or an HTML comment is never a heading", "outside the business-requirements section with no",
-        "gantry portfolio --config", "python -m gantry portfolio --config", "## Default changes", "None yet.",
+        "gantry portfolio --config", "python -m gantry portfolio --config", "## Default changes",
         "as-of date", "allocation[2].shares.beta", "capacity.attention_mapping", MILESTONE_NOTE_TEXT,
         "a finite number", "advisory", "DEFAULTS", "its capacity settings and allocations, for the week plan",
         "`block_min_hours` when that is larger",
+        "always quoted, with control and non-ASCII characters escaped",
+        "A carried business-requirements entry keeps the requirements reader's message",
+        "compare the numbers as written, before the week plan rounds them",
+        # The version rule's compatible tightening and its record (#156).
+        "## Rule changes",
+        "tightening a key's rule so that a value that made a view degenerate is reported and its default used",
+        "or its rule in any other way",
+        "#156: `capacity.block_min_hours` must be at least 0.25",
+        "or `0` when the `block_default_hours` in use rounds to 15 minutes or less",
+        "#156: `capacity.block_start_cost_hours` was `0.25`; it is now `0.25`, or `0` when",
+        "15 minutes of an 18-minute block",
+        "3.6 s at 0.1 hours", "8 s at 0.05 hours", "the week plan counts as 24",
+        "#156: `capacity.block_start_cost_hours` must be below the `block_default_hours` in use",
+        'its entry under "Rule changes" records what made the value degenerate',
+        "with these differences",
+        "only the offending key falls back, with any key whose rule names it",
+        "A `block_default_hours` under 1 then falls back too",
+        'records what made the value degenerate, as measured',
+        "about 43% of block hours", "rounds to the same minutes and plans the same",
+        "mostly start costs and padding, or one-minute slivers", "is always a legal fallback",
     ]
     assert [w for w in wanted if w not in doc] == []
 
@@ -1208,6 +1462,14 @@ def doc_blocks(text):
     lines = text.split("\n")
     return [(FENCE_RE.fullmatch(lines[i])["info"].strip(), "\n".join(lines[i + 1 : j]) + "\n")
             for i, j in fence_spans(lines)]
+
+
+def test_readme_portfolio_tightening_is_not_a_break():
+    # README's break rules carry the portfolio file's compatible tightening (#156).
+    readme = " ".join(doc_section(markdown_text(ROOT / "README.md"), "## Versioning & releases").split())
+    assert "tightening a rule against degenerate values is not a break" in readme
+    assert "the key's default is used, with any key whose rule names it" in readme
+    assert "docs/portfolio-file.md#the-version-rule" in readme
 
 
 def test_portfolio_doc_example_reads_clean(tmp_path):
@@ -1226,5 +1488,6 @@ def test_config_doc_portfolio_row():
     assert "its capacity settings and allocations, for the week plan" in row and "#23 adds the rest" not in row
     assert "its allocations, `serves` lists and checks, for the strategic page (#23)" in row
     assert "its `[thresholds]`, for the strategic page's time thieves (#29)" in row
+    assert "its `[milestone]`, for the strategic page's band (#24)" in row
     assert "#23 or " + "#61" not in doc and "only its business " + "requirements" not in doc
     assert "gantry portfolio --config <file>" in doc

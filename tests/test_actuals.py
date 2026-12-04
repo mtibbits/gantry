@@ -1380,7 +1380,7 @@ def test_nothing_attached_shows_no_effort(tmp_path):
     (folder / "portfolio.md").write_bytes(allocation("alpha = 70, beta = 20, gamma = 10").encode("utf-8"))
     result = built(folder, *FIXTURES["complete"], as_of="2026-01-20", portfolio_file='"portfolio.md"')
     model = strategic_model(result)
-    text = render_strategic(result, model)
+    text = render_strategic(result, model, week_link=None)
     t = tree(text)
     assert {kind: texts(t, kind) for kind in KINDS} == {kind: [] for kind in KINDS}
     assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
@@ -1604,10 +1604,10 @@ def test_sample_mode_leaves_the_time_out(tmp_path):
 # The sample installation as of 2026-01-20. Every literal is hand-derived from samples/.
 
 OVERLAP_NOTE = "Groups overlap when a site serves several requirements, so group sums do not add up to the total."
-DEMO_BACKLOG = {BUSY: "backlog share, not effort: 31%",
-                OWN_UNIT: "backlog share, not effort: 21%, includes 5 unestimated leaves",
-                UNESTIMATED: "backlog share, not effort: 7%, includes 5 unestimated leaves",
-                SMALL: "backlog share, not effort: 41%, includes 2 unestimated leaves"}
+DEMO_BACKLOG = {BUSY: "backlog share, not effort: 24%, includes 1 unestimated leaf",
+                OWN_UNIT: "backlog share, not effort: 23%, includes 5 unestimated leaves",
+                UNESTIMATED: "backlog share, not effort: 6%, includes 5 unestimated leaves",
+                SMALL: "backlog share, not effort: 47%, includes 2 unestimated leaves"}
 
 
 def demo_pages(tmp_path, monkeypatch, actuals=True):
@@ -1723,15 +1723,16 @@ def test_without_actuals_demo_keeps_23_lines(tmp_path, monkeypatch):
     assert text_of(page, by_id(page, "plans-only")) == "plans and estimates only"
     assert texts(page, "coverage") == texts(page, "coverage", by_id(page, "coverage")) == [reason]
     headline, attrs = headline_of(index)
-    assert headline == "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
-    assert attrs["data-unestimated"] == "0"
+    assert headline == ("Largest share gap: harbor, intended 50%, backlog share 24%, includes 1 unestimated leaf "
+                        "(backlog share, not effort)")
+    assert attrs["data-unestimated"] == "1"
     assert attrs["data-source"] == "computed from open work and the portfolio file, allocation from 2026-01-05"
     for site, backlog in DEMO_BACKLOG.items():
         assert texts(page, "backlog", panel_of(page, site)) == [backlog], site
         # The reason stands for each built panel's two shares and its attention; nothing else says effort.
         assert shown_in(page, site) == {"effort": [reason], "token": [reason], "attention": [reason]}, site
     assert notes(page) == [OVERLAP_NOTE]
-    assert priorities(page, BUSY) == ("19 points, backlog basis", f"{BACKLOG_SOURCE}; effort share not shown "
+    assert priorities(page, BUSY) == ("26 points, backlog basis", f"{BACKLOG_SOURCE}; effort share not shown "
                                                                   "(actuals missing)")
     data = page_data(text)["actuals"]
     assert (data["state"], data["no_data"], data["complete"], data["hosts"], data["gap_basis"]) == (

@@ -23,7 +23,6 @@ from gantry import crosssite, deps, inputs
 from gantry import portfolio_json as pj
 from gantry.attention import check_h, read_h
 from gantry.deps import refs
-from gantry.est_rules import classify_est
 from gantry.model import (REPORT_KINDS, STATE_GLYPHS, Leaf, Models, ParsedValue, ReportEntry, Row, SiteData,
                           meta_scalar, meta_values, report_order)
 from gantry.portfolio_json import (ActualsInput, DevagentEntry, EventRow, IssueActuals, PortfolioInput,
@@ -70,8 +69,6 @@ def test_consumers_take_parsed_values():
     assert rank(ParsedValue("P0")) == 0
     assert rank(["P1"]) == 3
     assert rank(ParsedValue('"P1"')) == 3  # quotes are part of a parsed value
-    assert classify_est(ParsedValue("3h")).kind == "time"
-    assert classify_est(ParsedValue("[3h]")).kind == "unparseable"
     assert read_h(SimpleNamespace(meta={"h": ParsedValue("2")})) == 2
     assert read_h(SimpleNamespace(meta={"h": [ParsedValue("2")]})) is None
     assert read_h(SimpleNamespace(meta={"h": ["2"]})) is None
@@ -106,7 +103,7 @@ def schema_text(source, where, problem):
 def bare_node(n, parent=None, name="c"):
     """A node holding only the fields the reader uses, on line n."""
     return {"id": f"{name}{n}", "parent": parent, "text": f"Node {n}", "state": "pending", "glyph": " ",
-            "source_line": n, "issue": None, "meta": {}}
+            "source_line": n, "issue": None, "meta": {}, "est": hp.est("absent")}
 
 
 def chain(depth):
@@ -573,7 +570,7 @@ SCHEMA_ROWS = (
      "nests deeper than 64 levels"),
     ("a chain 5,000 deep", _set(("projects", EMPTY, "nodes"), chain(5000)), "$.projects[1].nodes[64].parent",
      "nests deeper than 64 levels"),
-    ("shapes are checked before parent links", _both_passes, "$.parse_report[91].message", "not a string"),
+    ("shapes are checked before parent links", _both_passes, "$.parse_report[94].message", "not a string"),
 )
 
 
@@ -581,7 +578,7 @@ def test_schema_breaking_documents(tmp_path):
     assert len(SCHEMA_ROWS) == 71
     doc = hp.written_doc()
     assert (doc["projects"][IDS]["nodes"][1]["id"], doc["projects"][IDS]["nodes"][0]["id"]) == ("n13", "n12")
-    assert doc["projects"][CYCLE]["nodes"][0]["id"] == "n1" and len(doc["parse_report"]) == 92
+    assert doc["projects"][CYCLE]["nodes"][0]["id"] == "n1" and len(doc["parse_report"]) == 95
     assert ", ".join(repr(g) for g in STATE_GLYPHS) == GLYPHS
     seen = set()
     for what, change, where, problem in SCHEMA_ROWS:
@@ -654,10 +651,10 @@ def test_each_key_removed_raises_only_load_errors():
             else:
                 assert isinstance(got, PortfolioInput), (level, key)
                 read += 1
-    # The 19 read lack a field the reader does not use (a project's wbs_title, rollup or actuals, a node's typed
+    # The 18 read lack a field the reader does not use (a project's wbs_title, rollup or actuals, a node's typed
     # and derived fields), the top-level actuals, without which the document reads as not wired, a project's
-    # issues, which reads as no slots (#213), or a node's models.
-    assert (read, refused) == (19, 25)
+    # issues, which reads as no slots (#213), or a node's models. A node's `est` is required (#13).
+    assert (read, refused) == (18, 26)
 
 
 def test_a_line_too_long_to_format_is_a_load_error():
@@ -825,7 +822,7 @@ def test_meta_holds_parsed_values_in_document_order():
     assert type(lights.deps[0].raw) is ParsedValue
 
 
-META_COUNTS = (154, 221, 45, 25)  # nodes, scalar values, list values, leaf priorities
+META_COUNTS = (167, 251, 45, 25)  # nodes, scalar values, list values, leaf priorities
 
 
 def shape(data):
@@ -919,7 +916,7 @@ def test_map_document_equals_read_portfolio(tmp_path):
     read = hp.read_doc(tmp_path, hp.written_doc())
     again = mapped()
     assert read == again
-    assert len(read.projects) == 17 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 154
+    assert len(read.projects) == 18 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 167
 
 
 def test_reader_imports_no_parser_of_its_own():
@@ -982,7 +979,7 @@ def test_every_entry_has_one_disposition():
     doc = hp.written_doc()
     got = map_document(doc)
     names = [p["project"] for p in doc["projects"]]
-    later = ("edges", "fires", "models", "models_project")  # #83's own source, #12's, and #14's two
+    later = ("edges", "fires", "models", "models_project", "est_json")  # #83's own source, #12's, #14's two, #13's
     earlier = [n for n in names if n not in later]
     # devagent_report is a sub-sequence of parse_report, unchanged and in document order.
     written = [as_shown(raw) for raw in doc["parse_report"]]
@@ -999,7 +996,7 @@ def test_every_entry_has_one_disposition():
     # runs with no actuals.json in its throwaway home.
     assert [(e.project, e.line, e.kind) for e in got.actuals.report] == [
         (name, None, "actuals_unavailable") for name in names]
-    assert len(names) == 17
+    assert len(names) == 18
     # Before `edges`: 59 = 13 mapped + 28 suppressed + 5 shown + 13 consumed.
     assert partition(earlier) == (59, 13, 28, 5, 13)
     assert mapped_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1, "skipped_line": 2, "unresolved_ref": 4}
@@ -1008,10 +1005,10 @@ def test_every_entry_has_one_disposition():
         ("rows", 9, "dep_cycle"), ("rows", 13, "parent_done_leaf_pending")]
     # With `edges`: four near misses and two unresolved refs mapped; two est_unparseable, an
     # issue_malformed and a meta_unreadable shown.
-    assert partition(names) == (92, 31, 28, 16, 17)
+    assert partition(names) == (95, 31, 29, 17, 18)
     assert partition(["edges"]) == (11, 6, 0, 4, 1)
     # With `fires` (#12): five issue-less leaves and seven near misses mapped; two meta_unreadable and an
-    # unknown_meta_key shown (the kinds the fires do not read yet).
+    # unknown_meta_key shown (the fires count all three as unread lines, #204).
     assert partition(["fires"]) == (16, 12, 0, 3, 1)
     assert [(e.line, e.kind) for e in got.devagent_report if e.project == "fires"] == [
         (12, "meta_unreadable"), (13, "unknown_meta_key"), (16, "meta_unreadable")]
@@ -1020,6 +1017,9 @@ def test_every_entry_has_one_disposition():
         assert partition([name]) == (3, 0, 0, 2, 1)
         assert [(e.line, e.kind) for e in got.devagent_report if e.project == name] == [
             (4, "bad_model"), (5, "bad_model")]
+    # With `est_json` (#13): the open leaf's est_unparseable suppressed, the est_src_invalid shown.
+    assert partition(["est_json"]) == (3, 0, 1, 1, 1)
+    assert [(e.line, e.kind) for e in got.devagent_report if e.project == "est_json"] == [(7, "est_src_invalid")]
     # What is suppressed, by devagent's kind: each is an entry Gantry's own passes report.
     gone = {}
     kept = set(got.devagent_report)
@@ -1027,9 +1027,9 @@ def test_every_entry_has_one_disposition():
     for raw in doc["parse_report"]:
         if as_shown(raw) not in kept and raw["kind"] not in mapped_from and raw["kind"] not in pj.CONSUMED:
             gone[raw["kind"]] = gone.get(raw["kind"], 0) + 1
-    assert gone == {"h_malformed": 14, "est_unparseable": 1, "dep_cycle": 2, "dep_unresolved": 17}
+    assert gone == {"h_malformed": 14, "est_unparseable": 2, "dep_cycle": 2, "dep_unresolved": 17}
     assert gone["dep_unresolved"] - mapped_counts(got, names)["unresolved_ref"] == 11  # foreign or malformed
-    assert 14 + 1 + 2 + 11 == 28
+    assert 14 + 2 + 2 + 11 == 29
 
 
 def test_mapped_entries_take_gantrys_texts():
@@ -1077,10 +1077,10 @@ def apply(tmp_path, got, name):
 def test_unparsed_est_appears_once(tmp_path):
     got = mapped()
     est = apply(tmp_path, got, "est")
-    (once,) = at(est, 7, "est_unparseable")
-    assert once.message == inputs.MESSAGES["est_unparseable"].format(line=7, raw="2-3d", key="Issue-5")
-    assert len(at(est, 16, "est_unparseable")) == 1
-    # devagent reads `2-3d` as a time range since 3.2.0, so only line 16's entry is devagent's too.
+    # devagent reads `2-3d` as a time range since 3.2.0, and Gantry reads its class (#13): no entry on line 7.
+    assert at(est, 7, "est_unparseable") == []
+    (once,) = at(est, 16, "est_unparseable")
+    assert once.message == inputs.MESSAGES["est_unparseable"].format(line=16, raw="'?3d'", key="Issue-7")
     assert shown_at(got, "est", 7) == shown_at(got, "est", 16) == []
     # A finished leaf and a row: Gantry's pass reports neither, so devagent's entry stays.
     edges = apply(tmp_path, got, "edges")
@@ -1682,3 +1682,153 @@ def test_no_number_raises_anything_but_a_load_error():
                 map_document(doc)
             assert info.value.kind == "schema", (field, value)
             assert str(info.value).endswith(f".{field[1]}: {NOT_AMOUNT}"), (field, value)
+
+
+# --- the typed `est` (#13) -----------------------------------------------------------------------
+
+# est_json.md's nodes by line, as the pinned aggregator reads them: (class, low, high, quantity, unit, src).
+EST_JSON_READINGS = {
+    3: ("non-time", None, None, 48, "pr", None),
+    4: ("time", 3, 3, None, None, "confirmed"),
+    5: ("time", 8, 8, None, None, "derived"),
+    6: ("time", 2, 4, None, None, None),
+    7: ("time", 40, 40, None, None, None),
+    8: ("placeholder", None, None, None, None, None),
+    9: ("placeholder", None, None, None, None, "confirmed"),
+    10: ("absent", None, None, None, None, None),
+    11: ("non-time", None, None, 5, "pt", None),
+    12: ("unparseable", None, None, None, None, None),
+    13: ("time", 8, 16, None, None, "derived"),
+    14: ("time", 80, 80, None, None, None),
+    15: ("absent", None, None, None, None, None),
+}
+
+
+def test_est_json_fixture_is_devagents_reading():
+    doc = hp.written_doc()
+    (proj,) = [p for p in doc["projects"] if p["project"] == "est_json"]
+    got = {n["source_line"]: tuple(n["est"][k] for k in ("class", "low_hours", "high_hours", "quantity", "unit", "src"))
+           for n in proj["nodes"]}
+    assert got == EST_JSON_READINGS
+    entries = sorted((e["kind"], e["source_line"]) for e in doc["parse_report"]
+                     if e["project"] == "est_json" and e["kind"] not in pj.CONSUMED)
+    assert entries == [("est_src_invalid", 7), ("est_unparseable", 12)]
+
+
+def est_leaf(typed, text="A", **meta):
+    """The one leaf of a document whose node carries `typed` as its est."""
+    (leaf,) = hp.site(hp.node(text, issue="Issue-1", est_json=typed, **meta)).leaves
+    return leaf
+
+
+# est_json.md's leaves by line: (kind, lo_h, hi_h, quantity, unit, src).
+EST_JSON_KINDS = {
+    4: ("time", 3, 3, None, None, "confirmed"),
+    5: ("time", 8, 8, None, None, "derived"),
+    6: ("time", 2, 4, None, None, None),
+    7: ("time", 40, 40, None, None, None),
+    8: ("placeholder", None, None, None, None, None),
+    9: ("placeholder", None, None, None, None, "confirmed"),
+    10: ("absent", None, None, None, None, None),
+    11: ("non_time", None, None, 5, "pt", None),
+    12: ("unparseable", None, None, None, None, None),
+    13: ("time", 8, 16, None, None, "derived"),
+    15: ("absent", None, None, None, None, None),
+}
+
+
+def test_est_classes_map_to_kinds():
+    data = hp.fixture_site("est_json")
+    got = {leaf.line: (leaf.est.kind, leaf.est.lo_h, leaf.est.hi_h, leaf.est.quantity, leaf.est.unit, leaf.est.src)
+           for leaf in data.leaves}
+    assert got == EST_JSON_KINDS
+    assert {leaf.line: leaf.est.raw for leaf in data.leaves}[12] == "soon"
+    assert all(leaf.est.why is None for leaf in data.leaves)
+
+
+@pytest.mark.parametrize("cls", ["sixth", HOSTILE[2]])
+def test_unknown_class_reads_unparseable(cls):
+    est = est_leaf(hp.est(cls, lo=3, hi=3, raw="3h")).est
+    assert (est.kind, est.why, est.lo_h, est.hi_h, est.raw) == ("unparseable", "class", None, None, "3h")
+
+
+@pytest.mark.parametrize("lo, hi", [(-1, 2), (5, 3), (1, pj.MAX_HOURS * 2), (1, float("inf"))])
+def test_bad_bound_reads_unparseable(lo, hi):
+    data = hp.site(hp.node("Bad", issue="Issue-1", est_json=hp.est("time", lo=lo, hi=hi, raw="9h")),
+                   hp.node("Good", issue="Issue-2", est="3h"))
+    bad, good = data.leaves
+    assert (bad.est.kind, bad.est.why, bad.est.raw, bad.est.lo_h) == ("unparseable", "bound", "9h", None)
+    assert (good.est.kind, good.est.lo_h, good.est.hi_h) == ("time", 3, 3)
+
+
+def test_bound_at_max_hours_is_time():
+    est = est_leaf(hp.est("time", lo=pj.MAX_HOURS, hi=pj.MAX_HOURS)).est
+    assert (est.kind, est.lo_h, est.hi_h) == ("time", pj.MAX_HOURS, pj.MAX_HOURS)
+    assert pj.MAX_HOURS == 4e10
+
+
+def _set_est(node, key, value):
+    if key is None:
+        del node["est"]
+    elif key == "":
+        node["est"] = value
+    else:
+        node["est"][key] = value
+
+
+@pytest.mark.parametrize("cls, key, value, problem", [
+    ("time", None, None, "not an object"),
+    ("time", "", [], "not an object"),
+    ("time", "raw", 7, "not a string, a list of strings or null"),
+    ("time", "raw", ["2h", 3], "not a string, a list of strings or null"),
+    ("time", "class", 3, "not a string"),
+    ("time", "src", 7, "not a string or null"),
+    ("time", "low_hours", "1", "not a number"),
+    ("time", "low_hours", True, "not a number"),
+    ("non-time", "quantity", None, "not a number"),
+    ("non-time", "unit", "", "not a non-empty string"),
+])
+def test_est_shape_refused(tmp_path, cls, key, value, problem):
+    typed = hp.est("time", lo=3, hi=3, raw="3h") if cls == "time" else hp.est("non-time", quantity=4, unit="pr")
+    doc = hp.document(hp.project("p", hp.node("A", issue="Issue-1", est_json=typed)))
+    _set_est(doc["projects"][0]["nodes"][0], key, value)
+    error = load_error(tmp_path, doc)
+    where = "$.projects[0].nodes[0].est" + (f".{key}" if key else "")
+    assert error.kind == "schema"
+    assert str(error) == schema_text(doc_path(tmp_path), where, problem)
+
+
+@pytest.mark.parametrize("src", ["guessed", HOSTILE[0]])
+def test_out_of_contract_src_reads_null(src):
+    assert est_leaf(hp.est("time", lo=3, hi=3, src=src)).est.src is None
+
+
+def test_bounds_ignored_off_time():
+    est = est_leaf(hp.est("placeholder", lo=5, hi=5, quantity=2, unit="pr")).est
+    assert (est.kind, est.lo_h, est.hi_h, est.quantity, est.unit) == ("placeholder", None, None, None, None)
+    est = est_leaf(hp.est("non-time", lo=5, hi=5, quantity=2, unit="pr")).est
+    assert (est.kind, est.lo_h, est.hi_h, est.quantity, est.unit) == ("non_time", None, None, 2, "pr")
+
+
+def test_rows_keep_no_est():
+    data = hp.fixture_site("est_json")
+    assert len(data.rows) == 2
+    assert not any(hasattr(row, "est") for row in data.rows)
+
+
+def test_est_unparseable_suppressed_by_json_class():
+    entry = "est '{raw}' is not a time, a placeholder or a quantity with a unit"
+
+    def shown(meta_est, typed):
+        doc = hp.document(hp.project("p", hp.node("A", issue="Issue-1", est=meta_est, est_json=typed)),
+                          report=[("p", 1, "est_unparseable", entry.format(raw=meta_est))])
+        return [e.kind for e in map_document(doc).devagent_report if e.line == 1]
+
+    assert shown("3h", hp.est("unparseable", raw="3h")) == []
+    assert shown("soon", hp.est("time", lo=3, hi=3, raw="soon")) == ["est_unparseable"]
+
+
+def test_list_raw_reads_unparseable():
+    # devagent writes a bracket list's est as its list (schema Est.raw: string, array or null).
+    est = est_leaf(None, est=["2h", "3h"]).est
+    assert (est.kind, est.raw, est.why) == ("unparseable", ("2h", "3h"), None)

@@ -379,8 +379,9 @@ def resolve_capacity(data) -> DeclaredCapacity:
 def read_declared_capacity(roots, path) -> DeclaredCapacity:
     """The declaration in the devagent config at `path`, read through `roots`.
 
-    A file that cannot be read, or is not valid TOML, raises ConfigError
-    (devagent's exit 4): it is never a violation."""
+    A file that cannot be read (not a file, or not valid UTF-8, included),
+    or is not valid TOML, raises ConfigError (devagent's exit 4): it is never
+    a violation."""
     data = read_toml(roots, path, "the devagent config", "the devagent config ", key="devagent_config")
     return resolve_capacity(data)
 

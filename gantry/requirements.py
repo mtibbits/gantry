@@ -14,14 +14,13 @@ with gantry/model.py or a WBS.md reader. docs/requirements-format.md states the 
 """
 
 import re
-import stat
 from dataclasses import dataclass
 from itertools import chain
 from typing import NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
-from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, error_reason
-from gantry.roots import OutsideRoots, read_bytes_confined, stat_confined
+from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
+from gantry.roots import BOM, read_utf8_confined
 from gantry.sites import SiteWarning, shown
 
 # After Wiegers & Beatty: business requirement, business rule, use case,
@@ -29,7 +28,7 @@ from gantry.sites import SiteWarning, shown
 # interface, constraint.
 LAYERS = ("BR", "BRule", "UC", "SR", "FR", "QA", "EI", "CON")
 PROJECT_LAYERS = frozenset(LAYERS) - {"BR"}  # how project files are read
-MAX_DIGITS = 9  # operator decision Q1; as est_rules.NUM
+MAX_DIGITS = 9  # operator decision Q1
 _CODES = "|".join(sorted(LAYERS, key=len, reverse=True))
 ID_RE = re.compile(
     rf"(?:(?P<namespace>{ID_TOKEN_RE.pattern}):)?"
@@ -60,7 +59,6 @@ NEAR_RE = re.compile(r"^[ \t]*(?:>|[^\S \t\r\n])", re.M)  # .search: a line near
 BLOCK_RE = re.compile(r"\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*:[^{}]*\}")  # finditer
 _OPENER_RE = re.compile(r"\{[ \t]*[A-Za-z_][A-Za-z0-9_]*[ \t]*:")  # a block's start, closed or not
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_BOM = "\N{BYTE ORDER MARK}"
 
 # Comment messages: never "the rest of the file", since a portfolio BR section is a slice.
 UNCLOSED = "an HTML comment with no closing '-->' hides every line after it"
@@ -762,7 +760,7 @@ class _Reader:
             self.add(line, "malformed_link", f"{key}: {value!r} is not a requirement ID")
             return None
         if t.namespace == self.br_namespace and self.namespace != self.br_namespace:
-            self.add(line, "misplaced", f"{key}: {t} is in the installation namespace {self.br_namespace!r}, "
+            self.add(line, "misplaced", f"{key}: {t} is in the installation namespace {quoted(self.br_namespace)}, "
                                         "which only the portfolio file may link to; it is not read")
             return None
         return t
@@ -820,23 +818,28 @@ def split_lines(text):
     """A text's lines, split at each LF with a trailing CR removed: never
     splitlines(), which also breaks at U+2028 and others. A leading byte-order
     mark is skipped, also when a caller passes a file's first section."""
-    text = text.removeprefix(_BOM)
+    text = text.removeprefix(BOM)
     return [line[:-1] if line.endswith("\r") else line for line in text.split("\n")]
+
+
+# The sentence for each roots.Unread kind, the same for every {label} reader.
+UNREAD_REASONS = {
+    "missing": "{label} does not exist",
+    "error": "cannot read {label}: {detail}",
+    "not_file": "{label} is not a file",
+    "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+}
 
 
 def read_utf8(roots, path, label, *, key, site=None):
     """(text, None), or (None, reason) when the file at `path` cannot be read
     under `roots` or is not UTF-8. `label` names the file in the reason ("the
-    requirements file"); `key` names it in a refusal."""
-    try:
-        data = read_bytes_confined(roots, path, key=key, site=site)
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return None, f"cannot read {label}: {error_reason(e)}"
-    try:
-        return data.decode("utf-8"), None
-    except UnicodeDecodeError as e:
-        return None, f"{label} is not valid UTF-8 at byte {e.start}"
+    requirements file"); `key` names it in a refusal. The read is
+    roots.read_utf8_confined's (#128); only the sentence is here."""
+    text, unread = read_utf8_confined(roots, path, key=key, site=site)
+    if unread is None:
+        return text, None
+    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
 
 
 def parse_requirements(text, namespace, *, source, first_line=1, layers, br_namespace) -> RequirementSet:
@@ -860,7 +863,7 @@ def parse_requirements(text, namespace, *, source, first_line=1, layers, br_name
         reader.add(first_line + comment[0], "malformed_comment", comment[1])
     # near_item looks for a line led by a '>' or whitespace other than a space or tab: when no
     # line is, the per-line check is skipped.
-    reader.near = NEAR_RE.search(text.removeprefix(_BOM)) is not None
+    reader.near = NEAR_RE.search(text.removeprefix(BOM)) is not None
     i = 0
     while i < len(lines):
         m = None if hidden[i] else ITEM_RE.fullmatch(lines[i])
@@ -897,18 +900,6 @@ def read_requirements(roots, path, namespace, *, layers, br_namespace) -> Requir
     def unreadable(reason):
         return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)])
 
-    # stat first, so each cause reads alike on every operating system: the
-    # OS's text for a directory is "Permission denied" on Windows, and a path
-    # under a file is ENOTDIR on Linux but "not found" on Windows.
-    try:
-        st = stat_confined(roots, path, key=key)
-    except (FileNotFoundError, NotADirectoryError):
-        return unreadable("the requirements file does not exist")
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return unreadable(f"cannot read the requirements file: {error_reason(e)}")
-    if not stat.S_ISREG(st.st_mode):
-        return unreadable("the requirements file is not a file")
     text, reason = read_utf8(roots, path, "the requirements file", key=key)
     if text is None:
         return unreadable(reason)
@@ -938,7 +929,7 @@ def in_trace_sites(config, sites):
         if not ID_TOKEN_RE.fullmatch(site.name):
             why = f"{prefix}'s name does not match {ID_TOKEN_RE.pattern}, so it cannot be in the trace"
         elif site.name == br:
-            why = (f"{prefix} has the name of the installation namespace (br_namespace = {br!r}), "
+            why = (f"{prefix} has the name of the installation namespace (br_namespace = {quoted(br)}), "
                    "so it cannot be in the trace")
         else:
             traced[site.name] = path

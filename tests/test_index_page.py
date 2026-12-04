@@ -80,9 +80,9 @@ def test_site_line_fields(tmp_path):
     lines = site_lines(t)
     assert list(lines) == [s.name for s in result.summaries]
     li, text = lines[BUSY]
-    # Hand-derived (test_build.test_summaries_on_samples): 9 open, day 12, 3 report lines, N = 0.
-    assert text == f"{BUSY} · 9 open leaves · finishes working day 12, 2026-02-04 · 3 missing or unreadable"
-    assert "includes" not in text
+    # Hand-derived (test_build.test_summaries_on_samples): 9 open, day 12, 4 report lines, N = 1 (#13).
+    assert text == (f"{BUSY} · 9 open leaves · finishes working day 12, 2026-02-04; includes 1 unestimated leaf · "
+                    "4 missing or unreadable")
     quarry = {s.name: s for s in result.summaries}[UNESTIMATED]
     assert quarry.unestimated_count > 0
     (finish,) = find(t, "span", ("finish",), within=lines[UNESTIMATED][0])
@@ -178,7 +178,8 @@ def test_slots_filled(tmp_path):
 # The backlog headline is the demo's on the sample document without actuals (#25): with them its
 # effort share is complete and the headline names the effort gap (tests/test_actuals.py, test_demo_effort).
 
-HEADLINE = "Largest share gap: harbor, intended 50%, backlog share 31% (backlog share, not effort)"
+HEADLINE = ("Largest share gap: harbor, intended 50%, backlog share 24%, includes 1 unestimated leaf "
+            "(backlog share, not effort)")
 PERCENT_RE = re.compile(r"([0-9]+)%")
 
 
@@ -191,7 +192,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     headline = figure_of(t, "headline", by_id(t, "headline"))
     attrs = t.elements[headline]["attrs"]
     assert text_of(t, headline) == HEADLINE
-    assert attrs["data-source"] and attrs["data-unestimated"] == "0"
+    assert attrs["data-source"] and attrs["data-unestimated"] == "1"
     assert headline_and_links((out / "index.html").read_bytes().decode("utf-8"))[1] == [
         ("Week view", "week.html"), ("Strategic page", "strategic.html")]
     page = tree((out / "strategic.html").read_bytes().decode("utf-8"))
@@ -204,7 +205,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
         assert t.elements[share]["attrs"]["data-source"], name
     unestimated = {name: t.elements[figure_of(t, "index-share", lines[name][0])]["attrs"]["data-unestimated"]
                    for name in READABLE}
-    assert unestimated == {BUSY: "0", OWN_UNIT: "5", UNESTIMATED: "5", SMALL: "2"}
+    assert unestimated == {BUSY: "1", OWN_UNIT: "5", UNESTIMATED: "5", SMALL: "2"}
     for name in (NO_WBS, UNREADABLE):
         (extra,) = find(t, "span", ("extra",), within=lines[name][0])
         assert text_of(t, extra) == ""
@@ -214,16 +215,21 @@ def test_index_line_with_share(tmp_path, monkeypatch):
     plain = site_lines(tree(render_index(sample_build(tmp_path / "plain"))))[BUSY][1]
     _, out, _, _ = demo_build(tmp_path / "demo", monkeypatch)
     filled = site_lines(tree((out / "index.html").read_bytes().decode("utf-8")))
-    assert filled[BUSY][1] == plain + worksite.DOT + "backlog share 31%"
-    assert filled[OWN_UNIT][1].endswith(worksite.DOT + "backlog share 21% (includes 5 unestimated leaves)")
+    assert filled[BUSY][1] == plain + worksite.DOT + "backlog share 24% (includes 1 unestimated leaf)"
+    assert filled[OWN_UNIT][1].endswith(worksite.DOT + "backlog share 23% (includes 5 unestimated leaves)")
     assert filled[NO_WBS][1] == f"{NO_WBS}{worksite.DOT}not built: {NO_WBS_REASON}"
+
+
+def written_index(config, **kw):
+    """The written index of a full build of `config`: its tree."""
+    result, _, error = write_all(build_all(config, **kw))
+    assert error is None and result.strategic_error is None
+    return tree(Path(result.config.output_dir, "index.html").read_bytes().decode("utf-8"))
 
 
 def written_headline_and_source(config):
     """(the written index's headline text, its data-source) for a full build of `config`."""
-    result, _, error = write_all(build_all(config))
-    assert error is None and result.strategic_error is None
-    t = tree(Path(result.config.output_dir, "index.html").read_bytes().decode("utf-8"))
+    t = written_index(config)
     headline = figure_of(t, "headline", by_id(t, "headline"))
     return text_of(t, headline), t.elements[headline]["attrs"]["data-source"]
 
@@ -256,8 +262,8 @@ def test_headline_variants(tmp_path):
 
 def test_headline_gives_share_as_given_and_unestimated(tmp_path):
     """AC4's fixture through write_all: the built shares sum to 85, so the
-    comparable share differs from the share as given. Gaps: harbor 10.52,
-    orchard 14.07, quarry 16.45 (|7.08 - 23.53|)."""
+    comparable share differs from the share as given. Gaps: harbor 16.90,
+    orchard 12.66, quarry 17.36 (|6.17 - 23.53|)."""
     from test_strategic import samples
     from test_strategic_page import panel_of
 
@@ -267,13 +273,76 @@ def test_headline_gives_share_as_given_and_unestimated(tmp_path):
     assert error is None and result.strategic_error is None
     t = tree((copy / "out" / "index.html").read_bytes().decode("utf-8"))
     headline = figure_of(t, "headline", by_id(t, "headline"))
-    assert text_of(t, headline) == ("Largest share gap: quarry, intended 20%, backlog share 7%, includes 5 unestimated "
+    assert text_of(t, headline) == ("Largest share gap: quarry, intended 20%, backlog share 6%, includes 5 unestimated "
                                     "leaves (backlog share, not effort)")
     assert t.elements[headline]["attrs"]["data-unestimated"] == "5"
     page = tree((copy / "out" / "strategic.html").read_bytes().decode("utf-8"))
     harbor = panel_of(page, BUSY)
     assert text_of(page, figure_of(page, "intended", harbor)) == "intended 35% (allocation from 2026-01-05)"
-    assert text_of(page, figure_of(page, "gap", harbor)) == "gap 11 points against intended 41% rescaled over built sites"
+    assert text_of(page, figure_of(page, "gap", harbor)) == "gap 17 points against intended 41% rescaled over built sites"
+
+
+# --- the headline's binding clause (#24) -----------------------------------------------------
+
+
+def test_index_headline_binding_clause(tmp_path):
+    copy = copy_samples(tmp_path, actuals=False)  # #23's backlog headline: the demo without actuals
+    t = written_index(load_config(copy / "gantry.sample.toml"), samples=copy)
+    assert text_of(t, by_id(t, "headline")) == HEADLINE + "; binding: operator attention hours (week plan basis)"
+    binding = figure_of(t, "binding", by_id(t, "headline"))
+    assert text_of(t, binding) == "binding: operator attention hours (week plan basis)"
+    assert "data-unestimated" not in t.elements[binding]["attrs"]
+    page = tree((copy / "out" / "strategic.html").read_bytes().decode("utf-8"))
+    band = figure_of(page, "binding", by_id(page, "band"))
+    assert t.elements[binding]["attrs"]["data-source"] == page.elements[band]["attrs"]["data-source"]
+    assert t.elements[binding]["attrs"]["data-source"] == "week plan as of 2026-01-20"
+    # The headline figure's own text is #23's, unchanged.
+    assert text_of(t, figure_of(t, "headline", by_id(t, "headline"))) == HEADLINE
+
+
+def test_index_clause_none_ran_out(tmp_path):
+    from test_planner import install, portfolio_md
+
+    copy = install(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
+    t = written_index(load_config(copy / "gantry.toml"))
+    assert text_of(t, by_id(t, "headline")).endswith("; binding: none ran out (week plan basis)")
+
+
+def test_index_clause_no_data_has_no_reason(tmp_path):
+    bare = copy_samples(tmp_path)
+    replace_bytes(bare / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
+    t = written_index(load_config(bare / "gantry.sample.toml"), samples=bare)
+    assert text_of(t, by_id(t, "headline")) == "no intended shares set; binding: no data"
+    page = (bare / "out" / "index.html").read_bytes().decode("utf-8")
+    assert "no portfolio_file is configured" not in page
+    # The strategic page gives the reason the index leaves out.
+    assert "binding resource: no data: no portfolio_file is configured" in (
+        (bare / "out" / "strategic.html").read_bytes().decode("utf-8"))
+
+
+def test_index_hostile_pool(tmp_path):
+    from gantry.binding import binding_from_plan
+    from gantry.strategic import strategic_model
+    from gantry.views.strategic import index_slots
+
+    copy = copy_samples(tmp_path)
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    plan = result.plan
+    pool = binding_from_plan(dataclasses.replace(plan, binding={"pool": HOSTILE[4], "first_day": None,
+                                                                "text": HOSTILE[4]}))
+    model = dataclasses.replace(strategic_model(result), binding=pool)
+    page = render_index(result, **index_slots(model))
+    assert_page_safe(page, [])
+    assert_no_external_resources(page)
+    t = tree(page)
+    assert text_of(t, figure_of(t, "binding", by_id(t, "headline"))) == f"binding: {HOSTILE[4]} (week plan basis)"
+    reason = binding_from_plan(dataclasses.replace(plan, status="no_plan", reason=HOSTILE[1]))
+    page = render_index(result, **index_slots(dataclasses.replace(model, binding=reason)))
+    assert_page_safe(page, [])
+    assert_no_external_resources(page)
+    t = tree(page)
+    assert text_of(t, figure_of(t, "binding", by_id(t, "headline"))) == "binding: no data"
+    assert HOSTILE[1] not in page and "gantrypwn(2)" not in page
 
 
 def test_index_lines_with_no_open_work(tmp_path):
@@ -297,12 +366,14 @@ EFFORT_GAP_SOURCE = "the portfolio JSON's actuals and the portfolio file, alloca
 BACKLOG_GAP_SOURCE = "computed from open work and the portfolio file, allocation from 2026-01-01"
 
 
-def written_index(folder):
+def written_effort_index(folder):
     """(the headline's text, its attributes, each site line's text) of the index written to `folder`/out."""
     t = tree((folder / "out" / "index.html").read_bytes().decode("utf-8"))
     headline = figure_of(t, "headline", by_id(t, "headline"))
-    # The headline is the slot's one element, with no visible source after it.
-    assert find(t, None, within=by_id(t, "headline")) == [headline]
+    # The slot holds the headline, then the binding clause (#24), with no visible source after either.
+    found = find(t, None, within=by_id(t, "headline"))
+    assert found[0] == headline
+    assert [t.elements[i]["attrs"].get("data-figure") for i in found] == ["headline", "binding"]
     return (text_of(t, headline), t.elements[headline]["attrs"],
             {name: text for name, (_, text) in site_lines(t).items()})
 
@@ -313,13 +384,13 @@ def test_effort_headline(tmp_path):
     shares = "alpha = 70, beta = 20, gamma = 10"
     # Operator time 1.5 h, 1.5 h and none: effort gaps of 20, 30 and 10 points against 70, 20 and 10.
     ta.page_of(tmp_path, "complete", shares=shares)
-    text, attrs, lines = written_index(tmp_path / "complete")
+    text, attrs, lines = written_effort_index(tmp_path / "complete")
     assert text == "Largest share gap: beta, intended 20%, operator-time share 50% (operator-time share, last 4 weeks)"
     assert attrs == {"data-figure": "headline", "data-source": EFFORT_GAP_SOURCE, "data-unestimated": "0"}
     # The same installation without actuals: the largest backlog gap is another site's (24 h, 6 h and
     # 6 h of open work: gaps of 3.3, 3.3 and 6.7 points).
     ta.written(tmp_path / "plain", ta.FIXTURES["complete"][0], None, shares=shares)
-    plain_text, plain_attrs, plain_lines = written_index(tmp_path / "plain")
+    plain_text, plain_attrs, plain_lines = written_effort_index(tmp_path / "plain")
     assert plain_text == ("Largest share gap: gamma, intended 10%, backlog share 17%, includes 1 unestimated leaf "
                           "(backlog share, not effort)")
     assert plain_attrs == {"data-figure": "headline", "data-source": BACKLOG_GAP_SOURCE, "data-unestimated": "1"}
@@ -328,7 +399,7 @@ def test_effort_headline(tmp_path):
     assert lines["alpha"].endswith(worksite.DOT + "backlog share 67% (includes 4 unestimated leaves)")
     # The window is the portfolio file's: over 5 weeks alpha has 4.5 h of 6 h, and the gaps are 5, 5 and 10.
     ta.page_of(tmp_path / "wider", "complete", shares=shares, weeks=5)
-    text, attrs, _ = written_index(tmp_path / "wider" / "complete")
+    text, attrs, _ = written_effort_index(tmp_path / "wider" / "complete")
     assert text == "Largest share gap: gamma, intended 10%, operator-time share 0% (operator-time share, last 5 weeks)"
     assert attrs == {"data-figure": "headline", "data-source": EFFORT_GAP_SOURCE, "data-unestimated": "0"}
 
@@ -342,7 +413,7 @@ def test_backlog_headline_when_incomplete(tmp_path):
               "(backlog share, not effort)",
               {"data-figure": "headline", "data-source": BACKLOG_GAP_SOURCE, "data-unestimated": "2"})
     ta.written(tmp_path / "plain", ta.FIXTURES["partial"][0], None, shares=shares)
-    plain = written_index(tmp_path / "plain")
+    plain = written_effort_index(tmp_path / "plain")
     assert plain[:2] == wanted
     # Effort share that is incomplete is not acted on, whatever makes it so: the headline is the
     # one a build without actuals writes, text and attributes, and so is every site's line.
@@ -358,11 +429,11 @@ def test_backlog_headline_when_incomplete(tmp_path):
     }
     for name, (slots, edit) in cases.items():
         ta.written(tmp_path / name, ta.FIXTURES["partial"][0], slots, shares=shares, edit=edit)
-        assert written_index(tmp_path / name) == plain, name
+        assert written_effort_index(tmp_path / name) == plain, name
     # The control: the same sites with every issue seen are on the effort basis (1 h each: 50 against 60).
     slots = {**ta.FIXTURES["partial"][1], ("alpha", "Issue-2"): ta.seen_slot(0, 100)}
     ta.written(tmp_path / "complete", ta.FIXTURES["partial"][0], slots, shares=shares)
-    text, attrs, lines = written_index(tmp_path / "complete")
+    text, attrs, lines = written_effort_index(tmp_path / "complete")
     assert text == "Largest share gap: alpha, intended 60%, operator-time share 50% (operator-time share, last 4 weeks)"
     assert attrs["data-source"] == EFFORT_GAP_SOURCE and lines == plain[2]
 
@@ -374,14 +445,14 @@ def test_effort_no_gap_headline(tmp_path):
     sites, slots = worked(alpha=3600, beta=3600)
     # Effort share is complete, and no built site has a comparable intended share: explicit zeros.
     ta.written(tmp_path / "zero", sites, slots, shares="alpha = 0, beta = 0, ghost = 100")
-    text, attrs, _ = written_index(tmp_path / "zero")
+    text, attrs, _ = written_effort_index(tmp_path / "zero")
     assert text == ("Largest share gap: none, no built site has both an operator-time share and a comparable "
                     "intended share (operator-time share, last 4 weeks)")
     assert attrs == {"data-figure": "headline", "data-source": EFFORT_GAP_SOURCE, "data-unestimated": "0"}
     # No allocation applies: today's text and source, with no portfolio file and with one whose
     # only allocation starts after the as-of date.
     ta.written(tmp_path / "bare", sites, slots)
-    assert written_index(tmp_path / "bare")[:2] == (
+    assert written_effort_index(tmp_path / "bare")[:2] == (
         "no intended shares set",
         {"data-figure": "headline", "data-source": "no portfolio file configured", "data-unestimated": "0"})
     later = tmp_path / "later"
@@ -390,7 +461,7 @@ def test_effort_no_gap_headline(tmp_path):
         allocation("alpha = 50, beta = 50").replace("from = 2026-01-01", "from = 2026-02-01").encode("utf-8"))
     _, result = ta.written(later, sites, slots, portfolio_file='"portfolio.md"')
     assert result.portfolio is not None
-    assert written_index(later)[:2] == (
+    assert written_effort_index(later)[:2] == (
         "no intended shares set",
         {"data-figure": "headline", "data-source": "the portfolio file", "data-unestimated": "0"})
 

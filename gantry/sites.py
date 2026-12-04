@@ -112,6 +112,12 @@ def _stat(roots, path, missing, label, *, key, site):
         return None, f"cannot check {label}: {error_reason(e)}"
 
 
+def wbs_path(planning_dir) -> PurePath:
+    """The site's WBS.md: the file the site list stats and devagent's aggregator reads, in the
+    planning directory resolved as docs/config.md#sites states."""
+    return planning_dir / "WBS.md"
+
+
 def _stat_problem(roots, planning_dir, site):
     """The first problem with a planning directory and its WBS.md, or None."""
     st, problem = _stat(roots, planning_dir, NO_PLANNING_DIR, "the planning directory",
@@ -120,7 +126,7 @@ def _stat_problem(roots, planning_dir, site):
         return problem
     if not stat.S_ISDIR(st.st_mode):
         return PLANNING_NOT_A_DIRECTORY
-    wbs, problem = _stat(roots, planning_dir / "WBS.md", NO_WBS, "WBS.md",
+    wbs, problem = _stat(roots, wbs_path(planning_dir), NO_WBS, "WBS.md",
                          key="WBS.md", site=site)
     if problem:
         return problem

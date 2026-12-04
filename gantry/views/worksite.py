@@ -38,8 +38,8 @@ ESTIMATES_LINE = "Estimates read from {name}, dated {date}."
 ESTIMATES_UNDATED = "Estimates read from {name} (no date)."
 ESTIMATES_BAD_DATE = "Estimates read from {name} (its name's date {date} is not a valid date)."
 NON_TIME_LINE = "Not in any hour figure: {parts}"
-UNESTIMATED_LINE = "{n} leaves with {what} and no estimates-file hours are unestimated: {keys}"
-UNESTIMATED_LINE_ONE = "1 leaf with {what} and no estimates-file hours is unestimated: {keys}"
+UNESTIMATED_LINE = "{n} leaves with {what} are unestimated: {keys}"
+UNESTIMATED_LINE_ONE = "1 leaf with {what} is unestimated: {keys}"
 UNESTIMATED_CAP = 20  # the most keys an unestimated line names (#108)
 UNESTIMATED_MORE = "{keys} and {more} more"
 SUMMARY = ("With {lanes}, all open work ends around working day {end} and the critical chain around day {crit}. "
@@ -111,7 +111,8 @@ CHIP_MORE = "+{n}"
 REQUIREMENTS_HEADING = "Requirements"
 SELECT_NOTE = ("Select a requirement, or a chip under a box, to mark the leaves that serve it: a solid outline "
                "serves it directly, a dashed one through refinement or a use case's needs. Select it again, or "
-               "press Escape, to clear.")
+               "press Escape, to clear. While a leaf in the network is pinned, its trace hides the selection's "
+               "marks in the network until it is unpinned.")
 LAYER_HEADINGS = {"BR": "Business requirements", "BRule": "Business rules", "UC": "Use cases",
                   "SR": "System requirements", "FR": "Functional requirements", "QA": "Quality attributes",
                   "EI": "External interfaces", "CON": "Constraints"}
@@ -131,6 +132,14 @@ UNSERVED_NOT_COUNTED = "not counted: {sites}"  # a full build's sites not read (
 TRACE_COUNT = "{label}: {n}"
 TRACE_NONE = "none"
 ENTRY_LINE, ENTRY_WHOLE = "{source} line {line}: {message}", "{source}: {message}"
+# The docked leaf details pane (#80): its name, its resting line, and the
+# pin line, button and status texts the page script writes.
+PANE_LABEL = "Leaf details"
+PANE_REST = "Hover over a leaf, tap it or tab to it to see its details here."
+PINNED = "Pinned:"
+PIN_STATUS = "{key}: {title}."
+UNPIN = "Unpin"
+UNPINNED = "Unpinned."
 # The page script's selection texts (#20), through the page's texts.
 SATISFIES = "Satisfies:"
 LIT = "{n} lit"
@@ -183,8 +192,9 @@ PATH_NOTE = ("A selection also marks the open leaves its serving leaves wait on,
 def _span(leaf, unit):
     """(lo, hi, unestimated): the leaf's Estimate, else the default unit.
 
-    apply_inputs is the one validator of a range; any container but an
-    Estimate is a caller's bug.
+    The portfolio reader (gantry/portfolio_json.py) validates a leaf's hour
+    bounds and Estimate refuses a bad range; any container but an Estimate is
+    a caller's bug.
     """
     est = leaf.estimate
     if est is None:
@@ -541,7 +551,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "hours": hours[k][0], "lo": spans[k][0], "hi": spans[k][1], "unestimated": hours[k][1],
             "source": leaf.estimate.source if leaf.estimate is not None else "default",
             "effort": leaf.estimate.effort if leaf.estimate is not None else None,
-            "non_time": render.non_time_text(leaf.meta.get("est")), "linked": linked,
+            "provenance": leaf.estimate.provenance if leaf.estimate is not None else None,
+            "non_time": render.non_time_text(leaf.est), "linked": linked,
             "slack": net.slack[k] if linked else None,
             "sclass": slack_class(net.slack[k]) if linked else None,
             "es": net.es[k] if linked else 0 if k in foreign_only else None, "wave_full": wave_full,
@@ -697,7 +708,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
                   "path_upstream": PATH_MARKS["upstream"], "mark_chain": PATH_MARK_CHAIN,
                   "path_end_t": PATH_T_END, "section_t": PATH_SECTION_T, "section_o": PATH_SECTION_O,
                   "mark_objective": PATH_MARK_OBJECTIVE,
-                  "no_issue_id": NO_ISSUE_ID, "crit_path": CRIT_ON_PATH, "crit_other": CRIT_OFF_PATH},
+                  "no_issue_id": NO_ISSUE_ID, "crit_path": CRIT_ON_PATH, "crit_other": CRIT_OFF_PATH,
+                  "pinned": PINNED, "pin_status": PIN_STATUS, "unpin": UNPIN, "unpinned": UNPINNED},
         "trace": traced,
         # [[row id, href], ...]: the requirements rows that link to another built site's page (#21).
         "req_links": [[r["id"], href] for r in (trace or {}).get("requirements", ())
@@ -744,6 +756,13 @@ def _script(name):
 
 
 _n = render.num  # an SVG number: one decimal, none when whole
+# A no-tier circle's slash, top-left to bottom-right, ends at this fraction of r on each axis (#106).
+NO_TIER_SLASH = 0.7
+# The cross-site corner mark (#106): a right triangle of side XMARK_BOX in a
+# box's top-right corner, clear of the hours and the outgoing link; on a
+# circle, side XMARK_DOT, its hypotenuse's midpoint on the up-right ray at
+# max(r, 3) + XMARK_GAP, outside the 4-unit req-chain stroke.
+XMARK_BOX, XMARK_DOT, XMARK_GAP = 12, 6, 4.5
 
 
 def _h(hours):
@@ -753,6 +772,20 @@ def _h(hours):
 def _text(cls, x, y, value, anchor=None):
     extra = f' text-anchor="{anchor}"' if anchor else ""
     return f'<text class="{cls}" x="{_n(x)}" y="{_n(y)}"{extra}>{esc(value)}</text>'
+
+
+def _triangle(px, py, side):
+    """The mark's path: right angle at (px, py), legs running left and down."""
+    return f'<path class="xmark" d="M{_n(px - side)},{_n(py)} L{_n(px)},{_n(py)} L{_n(px)},{_n(py + side)} Z"/>'
+
+
+def _xmark_box(x, yy):
+    return _triangle(x + BW, yy, XMARK_BOX)
+
+
+def _xmark_dot(cx, cy, r):
+    d = (max(r, 3) + XMARK_GAP) * math.sqrt(0.5)
+    return _triangle(cx + d + XMARK_DOT / 2, cy - d - XMARK_DOT / 2, XMARK_DOT)
 
 
 def _layout(nodes, es, lane_of, preds):
@@ -939,9 +972,15 @@ def _network_svg(m):
         if n in compact:
             cx, cy = centre(n)
             r = radius[n]
-            dot = "dot" + (f" {mc[0]}" if mc else "")
-            out.append(f'<g class="dot-form"><circle class="{dot}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>'
-                       + _text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle") + "</g>")
+            tier = mc[0] if mc else render.MODEL_NONE
+            form = [f'<g class="dot-form"><circle class="dot {tier}" cx="{_n(cx)}" cy="{_n(cy)}" r="{_n(r)}"/>']
+            if tier == render.MODEL_NONE:
+                k = NO_TIER_SLASH * r
+                form.append(f'<line class="dot-none" x1="{_n(cx - k)}" y1="{_n(cy - k)}" x2="{_n(cx + k)}" y2="{_n(cy + k)}"/>')
+            form.append(_text("dot-l", cx, cy + r + 12, _cut(n, 14), "middle"))
+            if leaf["other_site"] is not None:
+                form.append(_xmark_dot(cx, cy, r))
+            out.append("".join(form) + "</g>")
         out.append('<g class="full-form">')
         if leaf["phases"] is not None:
             # The full box's own tooltip states its row; the compact form keeps the node's.
@@ -964,6 +1003,8 @@ def _network_svg(m):
                 out.append(_text(f"band-t {cls}", bx + half / 2, by + 12, text, "middle"))
             out.append(f'<line class="band-split" x1="{_n(x + half)}" y1="{_n(by)}" x2="{_n(x + half)}" y2="{_n(yy + BH)}"/>')
         out.append(f'<rect class="outline" x="{_n(x)}" y="{_n(yy)}" width="{BW}" height="{BH}" rx="3"/>')
+        if leaf["other_site"] is not None:
+            out.append(_xmark_box(x, yy))
         out += _chips(chip_ids.get(n, []), x, yy)
         out.append("</g></g>")
     for bx, by, n, (site, issue, title, href, status, text) in box_at:
@@ -1225,6 +1266,13 @@ def _embedded(m):
             "leaves": [{k: v for k, v in leaf.items() if k != "phases_why"} for leaf in m["leaves"]]}
 
 
+def _pane():
+    """The docked leaf details pane and its status element, which the page script fills (#80)."""
+    return Markup(f'<aside class="pane detail" id="pane" aria-label="{esc(PANE_LABEL)}" tabindex="-1">'
+                  f'<div><span class="k">{esc(PANE_REST)}</span></div></aside>\n'
+                  '<p class="sr-only" id="pin-status" aria-live="polite"></p>')
+
+
 def render_model(m, *, stamp="") -> str:
     """The worksite page for a page_model result, as one HTML text; `stamp` is the build stamp, if any."""
     site = m["site"]
@@ -1259,6 +1307,8 @@ def render_model(m, *, stamp="") -> str:
         ESTIMATES=Markup(f'<p class="label">{esc(m["notes"]["estimates"])}</p>') if m["notes"]["estimates"] else "",
         NON_TIME=_note(m["notes"]["non_time"]),
         WORK_CLASS="work gone" if status else "work",
+        SHEET_CLASS="sheet" if status else "sheet docked",
+        PANE="" if status else _pane(),
         HORIZON=HORIZON_DAYS,
         LANES=LANES_DEFAULT,
         NO_TIERS=_note(m["notes"]["no_tiers"]),
@@ -1281,6 +1331,7 @@ def render_model(m, *, stamp="") -> str:
         HOURS_PER_DAY=HOURS_PER_DAY,
         LABEL=SCHEDULE_LABEL,
         FBOX_LEGEND=FBOX_LEGEND,
+        XSITE_LEGEND=FLAG,
         STUCK=_note(m["notes"]["stuck"]),
         LANE_OPTIONS=Markup(options),
         PANEL=Markup("".join(f"<li>{esc(line)}</li>" for line in panel)),

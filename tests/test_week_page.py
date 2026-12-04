@@ -19,13 +19,14 @@ from gantry import planner, render
 from gantry.build import build_all
 from gantry.capacity import read_declared_capacity, resolve_capacity
 from gantry.config import load_config
-from gantry.model import Models
+from gantry.model import EST_ABSENT, EstValue, Models
 from gantry.planner import ALLOCATION_RULE, NO_PLAN, PLAN_VERSION, UNPLANNED_REASONS, WeekPlan, plan_week
 from gantry.links import leaf_href
 from gantry.render import (MODEL_CLASSES, MODEL_FALLBACK, SLACK_CLASSES, STATE_CLASSES, STATE_FALLBACK,
                            WEEK_CLASSES)
 from gantry.views import leafbox, week
 from gantry.views.week import render_week
+from gantry.views.worksite import FLAG
 from helpers_config import copy_samples, demo_build, sample_build, written_bytes
 from page_safety import HOSTILE, RULES, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
@@ -49,12 +50,12 @@ STRUCTURAL = frozenset({"wrap", "label", "stamp", "not-working", "rule", "mappin
                         "day", "later", "today", "hours", "reserved", "none", "block", "lanes", "left", "leaf", "title",
                         "unest", "state", "tier", "need", "basis", "cont", "site-unplanned", "beyond-list", "reason",
                         "held", "p0-leaf", "gone", "top", "key", "meta", "prio", "ttl", "tl", "facts", "bands", "band",
-                        "lane-site", "sw", "xsite",
+                        "lane-site", "sw", "xsite", "xsite-k",
                         # The workflow phase row (#173).
                         "phases", "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current",
                         "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown"})
 ALLOWED_CLASSES = (WEEK_CLASSES | STRUCTURAL | set(STATE_CLASSES.values()) | {STATE_FALLBACK} | set(SLACK_CLASSES)
-                   | set(MODEL_CLASSES.values()) | {MODEL_FALLBACK})
+                   | set(MODEL_CLASSES.values()) | {MODEL_FALLBACK, render.MODEL_NONE})
 
 
 # --- constructed plans --------------------------------------------------------------------
@@ -132,14 +133,19 @@ def site_record(name, unplanned=(), p0=(), share=50.0, shareless=(), **kw):
     return record
 
 
+PR3 = EstValue("non_time", quantity=3, unit="pr")  # devagent's reading of `3pr`
+
+
 def make_result(leaves=(), pages=("alpha",), not_built=(), page_models=None):
     """A BuildResult stand-in: `leaves` are (site, key, title, est) tuples, or
-    (site, key, title, est, {field: value}) to set priority, models or
-    waits_on_other_site."""
+    (site, key, title, est, {field: value}) to set priority, models, est or
+    waits_on_other_site. `est` is the meta text; the typed est (#13) defaults
+    to an absent class, so a label from it needs {"est": EstValue(...)}."""
     inputs = {}
     for site, key, title, est, *more in leaves:
         meta = {} if est is None else {"est": est}
-        fields = {"priority": None, "models": None, "waits_on_other_site": False, **(more[0] if more else {})}
+        fields = {"priority": None, "models": None, "waits_on_other_site": False, "est": EST_ABSENT,
+                  **(more[0] if more else {})}
         data = inputs.setdefault(site, SimpleNamespace(data=SimpleNamespace(leaves=[]))).data
         data.leaves.append(SimpleNamespace(key=key, title=title, meta=meta, **fields))
     summaries = [SimpleNamespace(name=name, status="built", reason=None) for name in pages]
@@ -354,8 +360,9 @@ def test_constructed_unestimated_labels():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
                      leaves=[leaf_record("alpha", key, unestimated=key != "Issue-4") for key in keys],
                      sites=[site_record("alpha")], unestimated_planned=3)
-    result = make_result([("alpha", "Issue-1", "One", "3pr"), ("alpha", "Issue-2", "Two", "?w"),
-                          ("alpha", "Issue-3", "Three", None), ("alpha", "Issue-4", "Four", "2h")])
+    result = make_result([("alpha", "Issue-1", "One", "3pr", {"est": PR3}),
+                          ("alpha", "Issue-2", "Two", "?w", {"est": EstValue("placeholder")}),
+                          ("alpha", "Issue-3", "Three", None), ("alpha", "Issue-4", "Four", "2h", {"est": EstValue("time", 2, 2)})])
     t = tree(render_week(plan, result, STAMP))
     assert [texts(t, "span", ["unest"], leaf_lines(t, key)[0]) for key in keys] == [
         ["unestimated (3 pr)"], ["unestimated"], ["unestimated"], []]
@@ -566,7 +573,7 @@ def test_box_literal_rules_for_unboxed_leaves(tmp_path):
         leaf = leaves[(site, key)]
         assert len(key) <= 16 and len(leaf.title) <= 25
         tiers = [leaf.models.thinking or None, leaf.models.checking or None] if leaf.models else None
-        band = [(f"{label} {tier or 'none'}", [MODEL_CLASSES.get(tier, MODEL_FALLBACK)])
+        band = [(f"{label} {tier or leafbox.NO_MODEL}", [render.model_class(tier)])
                 for label, tier in zip(("think", "check"), tiers)] if tiers and any(tiers) else []
         got = week_box(t, first_box(t, lines, site))
         del got["cues"]
@@ -590,7 +597,7 @@ def test_box_keeps_facts_and_data_attrs():
                      leaves=[leaf_record("alpha", "Issue-1", unestimated=True, state="stuck", tier="p0",
                                          days=HORIZON[:2])],
                      sites=[site_record("alpha")])
-    t = tree(render_week(plan, make_result([("alpha", "Issue-1", "One", "3pr")]), STAMP))
+    t = tree(render_week(plan, make_result([("alpha", "Issue-1", "One", "3pr", {"est": PR3})]), STAMP))
     line = leaf_lines(t, "Issue-1")[0]
     (facts,) = find(t, "p", ["facts"], line)
     assert [(t.elements[j]["classes"], text_of(t, j)) for j in children(t, facts)] == [
@@ -647,13 +654,14 @@ def test_legend_texts(tmp_path):
     (legend,) = with_attr(t, "id", "legend")
     assert texts(t, "li", within=legend) == [
         "critical: slack 0 on its own site's network", "near-critical: slack 1\u20133 on its own site's network",
+        FLAG,
         "P0: in the P0 tier, because its own priority or that of a leaf it blocks, directly or not, is P0",
         "Workflow phase row, left to right: plan, implement, check, merge, wrap up, from each issue's checklist.md",
         # Each swatch's own mark (in its aria-hidden svg) leads its item's text.
         "done", "current", "!stuck", "Pparked", "?blocked outside", "ahead", "not in this workflow", "unknown",
         "The row shows this build machine's copy of each checklist, which may lag an issue running on another "
         "machine."]
-    assert [t.elements[i]["classes"] for i in find(t, "i", within=legend)] == [["sw", "crit"], ["sw", "near"]]
+    assert [t.elements[i]["classes"] for i in find(t, "i", within=legend)] == [["sw", "crit"], ["sw", "near"], ["sw", "xsite-k"]]
     assert len(find(t, "g", ["ph-row"], within=legend)) == 8
     # Between the lines and the day buttons.
     assert one(t, "id", "lines") < legend < one(t, "id", "days")
@@ -664,12 +672,12 @@ def test_legend_texts(tmp_path):
 TEMPLATES = Path(__file__).resolve().parents[1] / "gantry" / "templates"
 STATE_OF = {cls: state for state, cls in STATE_CLASSES.items()} | {STATE_FALLBACK: "unheard_of"}
 # What a box's fill and outline must come to, by hand from the worksite's
-# precedence: fill by slack, outline by state, then xsite's colour and width
-# over the state's, keeping a held state's dash.
+# precedence: fill by slack, outline by state. xsite changes neither: it is a
+# corner mark of its own (#106).
 SLACK_LOOK = {"crit": ("var(--crit)", "var(--crit)"), "near": ("var(--near)", "var(--crit)"),
               "free": ("var(--sheet)", "var(--rule)"), None: ("var(--sheet)", "var(--rule)")}
 STATE_LOOK = {"st-wip": ("2px", "solid", "var(--ink)"), "st-stuck": ("2.5px", "dashed", "var(--held)"),
-              "st-blocked": ("2.5px", "dotted", "var(--held)"), "st-parked": ("2.5px", "dashed", "var(--muted)")}
+              "st-blocked": ("2.5px", "dotted", "var(--held)"), "st-parked": ("3px", "double", "var(--muted)")}
 
 
 def expected_look(slack, state, xsite):
@@ -677,8 +685,6 @@ def expected_look(slack, state, xsite):
     width, style = "1px", "solid"
     if state in STATE_LOOK:
         width, style, colour = STATE_LOOK[state]
-    if xsite:
-        colour, width = "var(--xsite)", "2.5px"
     return {"background": background, "border-color": colour, "border-style": style, "border-width": width}
 
 
@@ -743,6 +749,11 @@ def week_rules():
     return tuple(css_rules(template_css("week.html")))
 
 
+def week_decls(member):
+    """{property: value} week.html's rules outside @media give `member` by name, the later winning."""
+    return {p: v for sel, decls in week_rules() if sel == member for p, v in decls}
+
+
 def week_look(classes):
     return cascade(week_rules(), r"\.leaf(?P<classes>(?:\.[\w-]+)*)", classes, week_expand)
 
@@ -773,18 +784,37 @@ def test_week_box_css_combinations(tmp_path):
     assert {("crit", "st-wip", False), ("crit", "st-stuck", False), (None, "st-pending", True)} <= seen
 
 
-def test_week_box_css_full_matrix():
+# A thinking-only leaf beside the 48 boxes, outside `combos` (#106).
+THINK_ONLY = "Issue-49"
+
+
+def week_matrix():
+    """(page, keys, combos): a week box for every slack x state x xsite cell, plus THINK_ONLY."""
     combos = [(slack, state, xsite) for slack in (*SLACK_CLASSES, None)
               for state in (*STATE_CLASSES.values(), STATE_FALLBACK) for xsite in (False, True)]
     keys = [f"Issue-{n}" for n in range(1, len(combos) + 1)]
-    plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
-                     leaves=[leaf_record("alpha", key, state=STATE_OF[state]) for key, (_, state, _) in zip(keys, combos)],
+    plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in [*keys, THINK_ONLY]])])],
+                     leaves=[leaf_record("alpha", key, state=STATE_OF[state]) for key, (_, state, _) in zip(keys, combos)]
+                     + [leaf_record("alpha", THINK_ONLY)],
                      sites=[site_record("alpha")])
     result = make_result([("alpha", key, "T", None, {"waits_on_other_site": xsite})
-                          for key, (_, _, xsite) in zip(keys, combos)],
+                          for key, (_, _, xsite) in zip(keys, combos)]
+                         + [("alpha", THINK_ONLY, "T", None, {"models": Models("opus", None, "wbs")})],
                          page_models={"alpha": {"leaves": [{"key": key, "sclass": slack}
                                                            for key, (slack, _, _) in zip(keys, combos)]}})
-    t = tree(render_week(plan, result, STAMP))
+    return render_week(plan, result, STAMP), keys, combos
+
+
+def test_week_box_m_none_band():
+    """A thinking-only leaf's check half is the empty m-none half, ruled once in week.html (#106)."""
+    t = tree(week_matrix()[0])
+    assert week_box(t, leaf_lines(t, THINK_ONLY)[0])["band"] == [("think opus", ["m-opus"]), ("check none", ["m-none"])]
+    assert [sel for sel, _ in week_rules() if sel == ".band.m-none"] == [".band.m-none"]
+
+
+def test_week_box_css_full_matrix():
+    html, keys, combos = week_matrix()
+    t = tree(html)
     assert len(combos) == 48
     for key, combo in zip(keys, combos):
         (i,) = leaf_lines(t, key)
@@ -794,7 +824,8 @@ def test_week_box_css_full_matrix():
 
 
 def test_worksite_css_agrees_with_week_table():
-    dash = {None: "solid", "6 3": "dashed", "2 3": "dotted"}
+    # Dash-dot on an SVG stroke is double on a CSS border: the one style no other state uses (#106).
+    dash = {None: "solid", "6 3": "dashed", "2 3": "dotted", "8 3 2 3": "double"}
     rules = css_rules(template_css("worksite.html"))
 
     def fill(prop, value):
@@ -813,6 +844,18 @@ def test_worksite_css_agrees_with_week_table():
                 got |= {"border-style": "solid"} | cascade(rules, r"\.node(?P<classes>(?:\.[\w-]+)*) \.outline",
                                                             classes, outline)
                 assert got == expected_look(slack, state, xsite), classes
+    # The flag is a mark of its own on both pages (#106).
+    assert len([s for s, _ in rules if s == ".xmark"]) == 1
+    mark, edge = (week_decls(".leaf.xsite::after"), week_decls(".leaf.xsite::before"))
+    # The legend swatch is drawn by the same rules.
+    assert (mark, edge) == (week_decls(".sw.xsite-k::after"), week_decls(".sw.xsite-k::before"))
+    assert "var(--xsite)" in mark["border-color"]
+    # A sheet-coloured edge under the mark, larger than it, so the mark reads on a crit (red) fill
+    # by its edge, not by hue alone, as the worksite .xmark's --sheet stroke does.
+    assert "var(--sheet)" in edge["border-color"]
+    size = {name: int(re.fullmatch(r"0 (\d+)px \d+px 0", d["border-width"])[1]) for name, d in
+            (("mark", mark), ("edge", edge))}
+    assert size["edge"] > size["mark"]
 
 
 # --- AC 2: the as-of date is not a working day ---------------------------------------------
@@ -1933,8 +1976,8 @@ def week_texts():
 
 
 # The box's precedence, as docs/week-plan.md must state it (#170).
-PRECEDENCE_DOC = ("The fill is by slack, the outline by state, and a leaf that waits on another site then takes "
-                  "the `xsite` outline colour and width over its state's, keeping a held state's dash.")
+PRECEDENCE_DOC = ("The fill is by slack and the outline by state; a leaf that waits on another site keeps both "
+                  "and adds a corner mark at the box's top-right corner.")
 
 
 def test_week_doc_states_precedence():

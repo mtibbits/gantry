@@ -24,7 +24,7 @@ import pytest
 
 from gantry.roots import gantry_root
 import helpers_portfolio as hp
-from helpers_config import install_sample_document, written_bytes
+from helpers_config import install_sample_document, settle_wbs, written_bytes
 from test_samples import GANTRY_SAMPLE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -277,6 +277,7 @@ def copy_with_history(folder, actuals=True):
     top = (SAMPLES, SAMPLES / "devagent")
     shutil.copytree(SAMPLES, copy, ignore=lambda d, names: ["out"] if Path(d) in top else [])
     install_sample_document(copy, actuals=actuals)
+    settle_wbs(copy)
     return copy
 
 

@@ -127,6 +127,9 @@ FIXTURE_SOURCES = {
     # and open leaves; `models_project` reads the same text beside a project step_models table.
     "models": "tests/fixtures/portfolio/models.md",
     "models_project": "tests/fixtures/portfolio/models.md",
+    # devagent's typed `est` (#13): one leaf per class and src shape, a range, a token-only leaf
+    # and timed and non-time parent rows. Last, so no earlier project's node ids or position move.
+    "est_json": "tests/fixtures/portfolio/est_json.md",
 }
 
 # A [project.<name>.step_models] table written after that project's table (#14): the

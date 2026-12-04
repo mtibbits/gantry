@@ -45,7 +45,7 @@ ul { padding-left: 1.25rem; margin: .25rem 0; }
 .lane-site h4 { font-size: .8rem; font-weight: 600; margin: .3rem 0 .1rem; }
 /* A placement is the worksite network's leaf box (#170): the key, priority and
    hours, the title in two lines, the facts, then the model band. */
-.leaf { margin: .4rem 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; font-size: .9rem; }
+.leaf { position: relative; margin: .4rem 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; font-size: .9rem; }
 .leaf p { margin: 0; padding: 0 .45rem; }
 .leaf .top { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; padding-top: .3rem; }
 .leaf .key { font-family: var(--f-mono); font-size: .8rem; font-weight: 600; }
@@ -64,6 +64,7 @@ ul { padding-left: 1.25rem; margin: .25rem 0; }
 .band.m-opus { background: var(--m-opus); color: var(--m-opus-ink); }
 .band.m-fable { background: var(--m-fable); color: var(--m-fable-ink); }
 .band.m-other { background: var(--m-other); color: var(--m-other-ink); }
+.band.m-none { background: var(--sheet); color: var(--muted); font-style: italic; outline: 1px dashed var(--muted); outline-offset: -1px; }
 /* Fill by slack, as the worksite's .node.near/.crit box, outline and text. */
 .leaf.near { background: var(--near); border-color: var(--crit); color: var(--near-ink); }
 .leaf.crit { background: var(--crit); border-color: var(--crit); color: var(--crit-ink); }
@@ -73,9 +74,13 @@ ul { padding-left: 1.25rem; margin: .25rem 0; }
 .leaf.st-wip { border: 2px solid var(--ink); }
 .leaf.st-stuck { border: 2.5px dashed var(--held); }
 .leaf.st-blocked { border: 2.5px dotted var(--held); }
-.leaf.st-parked { border: 2.5px dashed var(--muted); }
-/* Waits on another site: colour and width after the states; a held state keeps its dash. */
-.leaf.xsite { border-color: var(--xsite); border-width: 2.5px; }
+.leaf.st-parked { border: 3px double var(--muted); }
+/* Waits on another site (#106): a corner mark of its own, so the fill and outline keep their cues. */
+/* Under the mark, a larger --sheet triangle: its edge shows along the hypotenuse, so the mark reads on a red fill too. */
+.leaf.xsite::before, .sw.xsite-k::before, .leaf.xsite::after, .sw.xsite-k::after { content: ""; position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; }
+.leaf.xsite::before, .sw.xsite-k::before { border-width: 0 11px 11px 0; border-color: transparent var(--sheet) transparent transparent; }
+.leaf.xsite::after, .sw.xsite-k::after { border-width: 0 9px 9px 0; border-color: transparent var(--xsite) transparent transparent; }
+.sw.xsite-k { position: relative; background: var(--sheet); }
 .leaf.unest .meta { font-style: italic; }
 /* The legend's swatches: the box fills. */
 .sw { display: inline-block; width: 26px; height: 14px; border-radius: 2px; border: 1px solid var(--rule); vertical-align: middle; margin-right: .4rem; }

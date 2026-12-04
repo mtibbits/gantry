@@ -18,6 +18,7 @@ from gantry.render import (
     slack_class,
     state_class,
 )
+from gantry.model import EST_ABSENT, EstValue
 from page_safety import HOSTILE
 
 
@@ -49,7 +50,7 @@ def test_embed_json_round_trip(value):
         assert bad not in text
 
 
-FALLBACKS = ["Opus", HOSTILE[3], None, ["opus"], "opus x", "done"]
+FALLBACKS = ["Opus", HOSTILE[3], "", ["opus"], "opus x", "done", "inherit"]
 
 
 def test_class_lookup_both_branches():
@@ -61,6 +62,9 @@ def test_class_lookup_both_branches():
         assert model_class(value) == "m-other"
         assert state_class(value) == "st-other"
     assert model_class("opus") == "m-opus"
+    # Only an absent tier is m-none (#106); an absent state is still st-other.
+    assert model_class(None) == "m-none"
+    assert state_class(None) == "st-other"
     assert state_class("in_progress") == "st-wip"
     assert [slack_class(s) for s in (0, 1, 3, 4)] == ["crit", "near", "near", "free"]
 
@@ -69,7 +73,7 @@ def test_class_tokens_are_safe():
     for token in CLASS_TOKENS:
         assert re.fullmatch(r"[a-z][a-z0-9-]*", token), token
     assert CLASS_TOKENS == {
-        "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other",
+        "m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none",
         "st-pending", "st-wip", "st-stuck", "st-blocked", "st-parked", "st-other",
         "crit", "near", "free", "unest", "pr-hi", "pr-p0",
     }
@@ -109,12 +113,14 @@ def test_decimals_rounds_once_half_up():
 
 
 def test_unestimated_text():
-    assert render.unestimated_text("3pr") == "unestimated (3 pr)"
-    assert render.unestimated_text("2.50pr") == "unestimated (2.5 pr)"
-    for raw in ("?w", None, "3 pr", "2h"):
-        assert render.unestimated_text(raw) == "unestimated", raw
-    assert render.non_time_text("3pr") == "3 pr"
-    assert render.non_time_text("2h") is None
+    # From the leaf's typed est (#13), never its text.
+    assert render.unestimated_text(EstValue("non_time", quantity=3, unit="pr")) == "unestimated (3 pr)"
+    assert render.unestimated_text(EstValue("non_time", quantity=2.5, unit="pr")) == "unestimated (2.5 pr)"
+    assert render.unestimated_text(EstValue("non_time", quantity=0, unit="pr")) == "unestimated (0 pr)"
+    for est in (EstValue("time", 2, 2), None, EST_ABSENT, EstValue("placeholder"), EstValue("unparseable", raw="3pr")):
+        assert render.unestimated_text(est) == "unestimated", est
+    assert render.non_time_text(EstValue("non_time", quantity=3, unit="pr")) == "3 pr"
+    assert render.non_time_text(EstValue("time", 2, 2)) is None and render.non_time_text(None) is None
 
 
 def test_week_class_tables():

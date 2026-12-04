@@ -14,7 +14,6 @@ import math
 import re
 from fractions import Fraction
 
-from gantry.est_rules import classify_est
 from gantry.roots import PACKAGE_KEY, package_root, package_roots, read_bytes_confined
 
 
@@ -70,6 +69,8 @@ def embed_json(obj) -> Markup:
 
 MODEL_CLASSES = {"haiku": "m-haiku", "sonnet": "m-sonnet", "opus": "m-opus", "fable": "m-fable"}
 MODEL_FALLBACK = "m-other"
+# A tier the leaf does not record (#106): its own cue, not an unknown tier's.
+MODEL_NONE = "m-none"
 STATE_CLASSES = {
     "pending": "st-pending",
     "in_progress": "st-wip",
@@ -87,6 +88,9 @@ def _lookup(table, value, fallback):
 
 
 def model_class(tier) -> str:
+    """m-none for an absent tier (None); an unknown or malformed one is m-other."""
+    if tier is None:
+        return MODEL_NONE
     return _lookup(MODEL_CLASSES, tier, MODEL_FALLBACK)
 
 
@@ -106,7 +110,7 @@ def slack_class(slack: int) -> str:
 UNESTIMATED_CLASS = "unest"
 PRIORITY_MARKS = ("pr-hi", "pr-p0")
 CLASS_TOKENS = frozenset(
-    [*MODEL_CLASSES.values(), MODEL_FALLBACK, *STATE_CLASSES.values(), STATE_FALLBACK, *SLACK_CLASSES,
+    [*MODEL_CLASSES.values(), MODEL_FALLBACK, MODEL_NONE, *STATE_CLASSES.values(), STATE_FALLBACK, *SLACK_CLASSES,
      UNESTIMATED_CLASS, *PRIORITY_MARKS]
 )
 
@@ -185,13 +189,12 @@ def meta_text(value):
     return str(value)
 
 
-def non_time_text(raw):
-    """A non-time est: value as text ("2.5 pr"), or None."""
-    value = classify_est(raw)
-    return f"{value.number:g} {value.unit}" if value.kind == "non_time" else None
+def non_time_text(est):
+    """A leaf's non-time est (its EstValue, #13) as text ("2.5 pr"), or None."""
+    return f"{est.quantity:g} {est.unit}" if est is not None and est.kind == "non_time" else None
 
 
-def unestimated_text(raw) -> str:
-    """An unestimated leaf's label: "unestimated (3 pr)" with a non-time est:, else "unestimated"."""
-    value = non_time_text(raw)
+def unestimated_text(est) -> str:
+    """An unestimated leaf's label: "unestimated (3 pr)" with a non-time est, else "unestimated"."""
+    value = non_time_text(est)
     return f"unestimated ({value})" if value is not None else "unestimated"

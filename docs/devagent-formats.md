@@ -558,8 +558,13 @@ pin and a test holds it equal to `tests/devagent.pin`:
   `WBS.md line N: ` text, the `depends_on '<entry>'` a `dep_unresolved` is
   about, a `dep_cycle`'s members). They fail soft, as a shown entry, so a
   reworded message changes no page silently: `update_expected_leaves.py
-  --check` reddens and names each snapshot it moved (#12).
-- The cause of unavailable actuals (#25): a fourth dependence on message
+  --check` reddens and names each snapshot it moved (#12). The fires key
+  on one more (#204): an `unknown_meta_key` entry's key, read from
+  devagent's `unknown metadata key '<key>'` (`scripts/lib/portfolio.py:1118`).
+  A reworded message fails closed, as an unread line on the site's P0 and
+  STUCK statuses; the contract test's cite row and the fires test of
+  `written.json`'s nesting line 10 redden.
+- The cause of unavailable actuals (#25): another dependence on message
   text, and not the reader's. The strategic page says why devagent's
   actuals file was unavailable in one word, read from the fixed text of
   devagent's `actuals_unavailable` message: the file's path, then one of

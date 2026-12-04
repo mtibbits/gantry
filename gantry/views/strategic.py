@@ -21,13 +21,14 @@ docs/strategic-page.md states the page.
 
 import datetime
 
-from gantry import actuals, render, thieves
+from gantry import actuals, binding, render, thieves
 from gantry.links import leaf_href
 from gantry.portfolio_file import PORTFOLIO_LABEL, format_entry
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.stamp import _aware
 from gantry.strategic import BASIS_EFFORT
+from gantry.views import week
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
@@ -51,11 +52,10 @@ SUM_BACKLOG = "backlog share {pct}"
 NOTHING_TO_SUM = "nothing to sum"
 OPEN_WORK = "{leaves}, {hours} h{inc}"
 HELD_OUT = "; {n} held out by a cycle, not in hours"
-NON_TIME = "also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, {parts}"
+NON_TIME = ("also {quantity} {unit} in this site's own unit, left out of totals across sites; {count}, "
+            "{n} of them at the default unit (counted as unestimated)")
 NON_TIME_LEAVES = "{n} leaves"
 NON_TIME_LEAF = "1 leaf"
-NON_TIME_DEFAULT = "at the default unit (counted as unestimated)"
-NON_TIME_FILE = "at estimates-file hours"
 INTENDED = "intended {pct} (allocation from {date})"
 INTENDED_NONE = "no intended share set"
 BACKLOG = "backlog share, not effort: {pct}{inc}"
@@ -113,29 +113,70 @@ MONTH_TO_DATE = "{month} to {as_of}"  # the as-of date's month, which runs only 
 FINISHED_UNSEEN = "{n} finished without actuals"
 FINISHED_UNDATED = "{n} finished without a finish date"
 
-SOURCE_HOURS = "WBS.md and {name}"
-SOURCE_HOURS_NO_FILE = "WBS.md, no estimates file read"
+# A leaf's hours come from its WBS.md est: (devagent's reading, #13); the estimates file gives none.
+SOURCE_HOURS = "WBS.md"
 SOURCE_INTENDED = "the portfolio file, allocation from {date}"
 SOURCE_COMPUTED = "computed from open work"
-SOURCE_TOTAL = "each built site's WBS.md and estimates file"
+SOURCE_TOTAL = "each built site's WBS.md"
 SOURCE_HEADLINE = "computed from open work and the portfolio file, allocation from {date}"
 SOURCE_GROUP_NONE = "no intended or backlog share in this group"
 SOURCE_ACTUALS = "the portfolio JSON's actuals"
 SOURCE_EFFORT_GAP = "the portfolio JSON's actuals and the portfolio file, allocation from {date}"
 
+# The band (#24): the autonomy milestone's state and the binding resource.
+MILESTONE_TITLE = "Autonomy milestone"
+MILESTONE_NOT_KNOWN = "milestone not known: the portfolio file's settings were not read"
+MILESTONE_NOT_CONFIGURED = "no milestone configured"
+MILESTONE_NOT_READABLE = "milestone not readable: see the portfolio report"
+MILESTONE_NAMED = "{label} ({site} {issue})"  # the prefix of every state from unknown_project on
+MILESTONE_STATE = "{named}: {state}"
+MILESTONE_UNKNOWN_PROJECT = "names a project not in this installation"
+MILESTONE_NOT_BUILT = "site " + NOT_BUILT
+MILESTONE_NO_LEAF = "names no leaf"
+MILESTONE_REACHED = "reached"
+MILESTONE_SKIPPED = "skipped"
+MILESTONE_NOT_REACHED = "not reached: {state}"
+MILESTONE_DUPLICATES = "; names {n} leaves; the first is shown"
+BINDING_POOL = "binding resource: {pool} (week plan basis)"
+BINDING_NONE = "binding resource: none ran out in the planned week (week plan basis)"
+BINDING_NO_DATA = "binding resource: no data"
+BINDING_NO_DATA_REASON = "binding resource: no data: {reason}"
+INDEX_BINDING_POOL = "binding: {pool} (week plan basis)"
+INDEX_BINDING_NONE = "binding: none ran out (week plan basis)"
+INDEX_BINDING_NO_DATA = "binding: no data"  # never with the reason: the strategic page gives it
+INDEX_CLAUSE = "; "  # between the share-gap headline and the binding clause
+SOURCE_MILESTONE_LEAF = "WBS.md of {site} and the portfolio file"
+SOURCE_BINDING = week.SOURCE  # one constant: the week view's binding line and the band name one source
+SOURCE_BINDING_UNDATED = "the week plan of this build"
+# An open leaf's state in the issue's words, the band's own (the site page says "blocked");
+# a state not here shows as its own text.
+LEAF_STATE_WORDS = {"pending": "pending", "in_progress": "in progress", "stuck": "stuck",
+                    "blocked_external": "blocked externally", "parked": "parked"}
+# The milestone states that read no Milestone, with their text and source.
+MILESTONE_BARE = {"no_portfolio_file": (NO_PORTFOLIO, NO_PORTFOLIO),
+                  "not_known": (MILESTONE_NOT_KNOWN, PORTFOLIO_LABEL),
+                  "not_configured": (MILESTONE_NOT_CONFIGURED, PORTFOLIO_LABEL),
+                  "not_readable": (MILESTONE_NOT_READABLE, PORTFOLIO_LABEL)}
+
 # Every text the page or the index can show; docs/strategic-page.md states each one.
 STRATEGIC_TEXTS = (
     TITLE, PLANS_ONLY, NO_PORTFOLIO, TOTAL, SITE_ONLY_NOTE, OFF_PAGE, OFF_NOT_BUILT, OFF_NOT_IN_CONFIG, GAPS_NOTE,
     OVERLAP_NOTE, GROUP_BR, GROUP_NO_REQUIREMENT, GROUP_NO_SHARE, GROUP_NOT_BUILT, NO_BUILT_SITE, SUM_INTENDED,
-    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF, NON_TIME_DEFAULT,
-    NON_TIME_FILE, INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
+    SUM_BACKLOG, NOTHING_TO_SUM, OPEN_WORK, HELD_OUT, NON_TIME, NON_TIME_LEAVES, NON_TIME_LEAF,
+    INTENDED, INTENDED_NONE, BACKLOG, NO_OPEN_WORK, GAP, NOT_BUILT_BACKLOG, NOT_BUILT_SERVES,
     REPORT_HEADING, HEADLINE, HEADLINE_NO_SHARES, HEADLINE_NO_GAP, HEADLINE_EFFORT, HEADLINE_EFFORT_NO_GAP,
     INDEX_SHARE, SOURCE_HOURS,
-    SOURCE_HOURS_NO_FILE, SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
+    SOURCE_INTENDED, SOURCE_COMPUTED, SOURCE_TOTAL, SOURCE_HEADLINE, SOURCE_GROUP_NONE,
     COVERAGE, COVERAGE_NO_TIME, NOTE_WHOLE_TIME, NOTE_TOKENS, SHARES_INCOMPLETE, SHARES_INCOMPLETE_ONE, EFFORT,
     TOKEN, EFFORT_GAP, MARK_PARTIAL, MARK_NO_WORK, MARK_INCOMPLETE, ISSUES, ISSUE_ONE, NO_SITE_ACTUALS,
     NO_SITE_EVENTS, NO_SITE_SESSIONS, ACTUALS_UNSEEN, ISSUE_ROW, ISSUE_ACTUALS, ISSUE_NO_ACTUALS, ATTENTION,
     ATTENTION_NONE, MONTH_TO_DATE, FINISHED_UNSEEN, FINISHED_UNDATED, SOURCE_ACTUALS, SOURCE_EFFORT_GAP,
+    MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
+    MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
+    MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
+    BINDING_NO_DATA_REASON, SOURCE_MILESTONE_LEAF, SOURCE_BINDING, SOURCE_BINDING_UNDATED,
+    binding.UNKNOWN_VERSION, binding.NO_PLAN_IN_BUILD, INDEX_BINDING_POOL, INDEX_BINDING_NONE,
+    INDEX_BINDING_NO_DATA,
 )
 
 # The data block's `actuals.state`: the page has actuals to show, or one reason why not.
@@ -149,7 +190,7 @@ DATA_TIME = "%Y-%m-%dT%H:%M:%SZ"
 EFFORT_KINDS = ("effort", "token", "effort-gap", "issue-actuals", "attention", "actuals-unseen", "finished-unseen",
                 "finished-undated", "coverage", "shares-incomplete")
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
-                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, *EFFORT_KINDS)
+                *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, "milestone", "binding", *EFFORT_KINDS)
 GROUP_CLASSES = {"br": "g-br", "no_requirement": "g-no-requirement", "no_share": "g-no-share",
                  "not_built": "g-not-built"}
 GROUP_TITLES = {"no_requirement": GROUP_NO_REQUIREMENT, "no_share": GROUP_NO_SHARE, "not_built": GROUP_NOT_BUILT}
@@ -165,12 +206,12 @@ def _inc(n) -> str:
 
 
 def figure(kind, text, source, unestimated=None, *, visible_source=True) -> Markup:
-    """A figure's span, then (on this page) its visible source. `text` is escaped unless it is
-    Markup the caller built from escaped parts (a list row holding a link)."""
+    """A figure's span, then (on this page) its visible source. A Markup text,
+    made from escaped parts, goes in as is; any other text is escaped."""
     assert kind in FIGURE_KINDS, kind
     count = "" if unestimated is None else f' data-unestimated="{int(unestimated)}"'
-    shown_text = text if isinstance(text, Markup) else esc(text)
-    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{shown_text}</span>'
+    body = text if isinstance(text, Markup) else esc(text)
+    out = f'<span data-figure="{kind}" data-source="{esc(source)}"{count}>{body}</span>'
     if visible_source:
         out += f'<span class="source">{esc(source)}</span>'
     return Markup(out)
@@ -191,17 +232,12 @@ def open_work_text(panel) -> str:
 
 
 def non_time_texts(backlog) -> list[str]:
-    """One line per site-only unit, in the order the site's leaves name them."""
+    """One line per site-only unit, in the order the site's leaves name them. A
+    non-time leaf is always at the default unit (#13): only a time value gives hours."""
     out = []
     for unit, entry in backlog.non_time.items():
-        split = backlog.non_time_split.get(unit, {})
-        parts, first = [], True
-        for n, what in ((split.get("default", 0), NON_TIME_DEFAULT), (split.get("estimates_file", 0), NON_TIME_FILE)):
-            if n:
-                parts.append(f"{n} of them {what}" if first else f"{n} {what}")
-                first = False
         count = _count_line(entry["leaves"], NON_TIME_LEAVES, NON_TIME_LEAF)
-        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, parts=", ".join(parts)))
+        out.append(NON_TIME.format(quantity=f"{entry['quantity']:g}", unit=unit, count=count, n=entry["leaves"]))
     return out
 
 
@@ -220,9 +256,8 @@ def _panel(model, panel) -> str:
     rows = []
     if panel.built:
         b = panel.backlog
-        source = SOURCE_HOURS.format(name=panel.estimates) if panel.estimates is not None else SOURCE_HOURS_NO_FILE
         rows.append(f'<a class="name" href="{esc(panel.href)}">{esc(panel.site)}</a>')
-        rows.append(_p(figure("hours", open_work_text(panel), source, b.unestimated_count)))
+        rows.append(_p(figure("hours", open_work_text(panel), SOURCE_HOURS, b.unestimated_count)))
         rows += [_p(text) for text in non_time_texts(b)]
         rows.append(_p(_intended(model, panel)))
         if b.share is None:
@@ -330,6 +365,99 @@ def _group(model, group) -> str:
     else:
         body = _p(NO_BUILT_SITE)
     return f'<section class="group {GROUP_CLASSES[group.kind]}">{head}{body}</section>'
+
+
+# --- the band (#24) --------------------------------------------------------------------
+
+
+def _named(m) -> str:
+    return MILESTONE_NAMED.format(label=m.label, site=shown(m.site), issue=m.issue)
+
+
+def _milestone_state_text(m) -> str:
+    """The state part of a milestone that names its label, site and issue."""
+    if m.state == "unknown_project":
+        return MILESTONE_UNKNOWN_PROJECT
+    if m.state == "site_not_built":
+        return MILESTONE_NOT_BUILT.format(reason=m.reason)
+    if m.state == "no_leaf":
+        return MILESTONE_NO_LEAF
+    if m.state == "reached":
+        text = MILESTONE_REACHED
+    elif m.state == "skipped":
+        text = MILESTONE_SKIPPED
+    else:
+        text = MILESTONE_NOT_REACHED.format(state=LEAF_STATE_WORDS.get(m.leaf_state, m.leaf_state))
+    if m.leaves >= 2:
+        text += MILESTONE_DUPLICATES.format(n=m.leaves)
+    return text
+
+
+def milestone_text(m) -> str:
+    """The milestone figure's whole text."""
+    if m.state in MILESTONE_BARE:
+        return MILESTONE_BARE[m.state][0]
+    return MILESTONE_STATE.format(named=_named(m), state=_milestone_state_text(m))
+
+
+def milestone_source(m) -> str:
+    """The site's WBS.md is named only when its leaves were looked up."""
+    if m.state in MILESTONE_BARE:
+        return MILESTONE_BARE[m.state][1]
+    if m.state in ("unknown_project", "site_not_built"):
+        return PORTFOLIO_LABEL
+    return SOURCE_MILESTONE_LEAF.format(site=shown(m.site))
+
+
+def _milestone_body(m) -> Markup | str:
+    """The figure's content: on a found leaf, the named part links the leaf on its site page."""
+    if m.href is None:
+        return milestone_text(m)
+    named = f'<a href="{esc(m.href)}">{esc(_named(m))}</a>'
+    return Markup(MILESTONE_STATE.format(named=named, state=esc(_milestone_state_text(m))))
+
+
+def binding_text(b) -> str:
+    if b.no_data:
+        return BINDING_NO_DATA_REASON.format(reason=b.reason) if b.reason else BINDING_NO_DATA
+    if b.none_ran_out:
+        return BINDING_NONE
+    return BINDING_POOL.format(pool=b.pool)
+
+
+def binding_source(b) -> str:
+    return SOURCE_BINDING.format(as_of=b.as_of) if b.as_of is not None else SOURCE_BINDING_UNDATED
+
+
+def _band(model, week_link) -> Markup:
+    """The band's two lines; nothing when the model carries neither (a direct test constructor)."""
+    lines = []
+    if model.milestone is not None:
+        fig = figure("milestone", _milestone_body(model.milestone), milestone_source(model.milestone))
+        lines.append(f'<p id="band-milestone">{esc(MILESTONE_TITLE)}: {fig}</p>')
+    if model.binding is not None:
+        line = figure("binding", binding_text(model.binding), binding_source(model.binding))
+        if week_link is not None:
+            label, href = week_link
+            line += f'{esc(DOT)}<a href="{esc(href)}">{esc(label)}</a>'
+        lines.append(f'<p id="band-binding">{line}</p>')
+    return Markup("".join(lines))
+
+
+def _band_data(model, week_link) -> dict | None:
+    m, b = model.milestone, model.binding
+    if m is None and b is None:
+        return None
+    return {
+        "milestone": None if m is None else {
+            "state": m.state, "text": milestone_text(m), "source": milestone_source(m), "label": m.label,
+            "site": m.site, "issue": m.issue, "leaf_state": m.leaf_state, "href": m.href, "leaves": m.leaves,
+            "reason": m.reason},
+        "binding": None if b is None else {
+            "pool": b.pool, "none_ran_out": b.none_ran_out, "no_data": b.no_data, "reason": b.reason,
+            "as_of": b.as_of, "text": binding_text(b), "source": binding_source(b),
+            "week_link": week_link is not None},
+    }
 
 
 # --- the page's lines ------------------------------------------------------------------
@@ -577,13 +705,13 @@ def _effort_data(model, panel) -> dict | None:
             "attention": attention}
 
 
-def _data(result, model) -> dict:
+def _data(result, model, week_link) -> dict:
     def panel(p):
         b = p.backlog
         return {"site": p.site, "status": "built" if p.built else "not_built", "reason": p.reason,
                 "open_leaves": p.open_leaves, "held_out": p.held_out, "hours": b.hours if b else None,
                 "unestimated_count": b.unestimated_count if b else None, "non_time": b.non_time if b else None,
-                "non_time_split": b.non_time_split if b else None, "estimates": p.estimates,
+                "estimates": p.estimates,
                 "intended": p.intended, "backlog_share": b.share if b else None, "comparable": p.comparable,
                 "gap": p.gap, "serves": list(p.serves), "thieves": _thieves_data(p.thieves),
                 "uncommitted": p.thieves.uncommitted if p.thieves is not None else None,
@@ -606,11 +734,14 @@ def _data(result, model) -> dict:
         "fires_no_site": None if model.fires_no_site is None else {"count": model.fires_no_site.count,
                                                                    "text": model.fires_no_site.text},
         "actuals": _actuals_data(result, model),
+        "band": _band_data(model, week_link),
     }
 
 
-def render_strategic(result, model) -> str:
-    """The strategic page for a BuildResult and its StrategicModel, as one HTML text."""
+def render_strategic(result, model, *, week_link) -> str:
+    """The strategic page for a BuildResult and its StrategicModel, as one HTML text.
+
+    `week_link` is the week view's (label, href) when this build wrote it, else None."""
     return fill(
         render.asset("templates/strategic.html"),
         TITLE=TITLE,
@@ -618,6 +749,7 @@ def render_strategic(result, model) -> str:
         # The top line: the coverage of the actuals, or that the page is made from plans alone.
         PLANS_ONLY="" if has_actuals(model) else PLANS_ONLY,
         COVERAGE=_coverage(result, model),
+        BAND=_band(model, week_link),
         NOTES=Markup(_notes(model)),
         SHARES_INCOMPLETE=_shares_incomplete(model),
         TOTALS=Markup(_totals(model)),
@@ -626,7 +758,7 @@ def render_strategic(result, model) -> str:
         GROUPS=Markup("".join(_group(model, g) for g in model.groups)),
         REPORT_HEADING=REPORT_HEADING,
         REPORT=Markup(_report(model)),
-        DATA=embed_json(_data(result, model)),
+        DATA=embed_json(_data(result, model, week_link)),
     )
 
 
@@ -646,8 +778,28 @@ def _effort_headline(model) -> Markup:
     return figure("headline", text, SOURCE_EFFORT_GAP.format(date=_date(model)), 0, visible_source=False)
 
 
+
+def index_binding_text(b) -> str:
+    if b.no_data:
+        return INDEX_BINDING_NO_DATA
+    if b.none_ran_out:
+        return INDEX_BINDING_NONE
+    return INDEX_BINDING_POOL.format(pool=b.pool)
+
+
 def _headline(model) -> Markup:
-    """The index's headline, on the model's gap basis: the effort gap only when effort share is
+    """The share-gap headline (#23, on the model's gap basis since #25), then the binding clause (#24)
+    when the model carries the binding."""
+    head = _share_gap(model)
+    if model.binding is None:
+        return head
+    clause = figure("binding", index_binding_text(model.binding), binding_source(model.binding),
+                    visible_source=False)
+    return Markup(f"{head}{esc(INDEX_CLAUSE)}{clause}")
+
+
+def _share_gap(model) -> Markup:
+    """The share-gap headline, on the model's gap basis: the effort gap only when effort share is
     complete, else the backlog gap, text and attributes as with no actuals. With no applying
     allocation there is no gap on either basis, and the text is the same."""
     if model.gap_basis.kind == BASIS_EFFORT and model.allocation is not None:

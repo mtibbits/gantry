@@ -122,7 +122,7 @@ def traced(config_path, site):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
-    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects)
+    inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     trace = build_site_trace(site, inputs[site].data.leaves, catalog)
     return page_trace(trace, catalog, inputs[site].data), trace
@@ -528,7 +528,7 @@ def render_traced(config_path, site, trace=True):
     config = load_config(config_path)
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
-    inputs = build.read_sites(config, sites, roots=roots, projects=projects)[0][site]
+    inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][site]
     if trace:
         return build.render_site(site, inputs, config, "", catalog=load_catalog(roots, config, sites),
                                  records=NO_RECORDS, devagent=())
@@ -657,18 +657,18 @@ def test_cut_chip_labels_stay_distinct(tmp_path):
 def test_chip_row_clears_large_circle(tmp_path):
     # Issue-3 (90 h) is a circle in the row under Issue-2, in the same column.
     # The row clears a circle up to about 93 h only; a larger one overlaps (a known limit).
-    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 3w}\n"
-                               "- [ ] Box {issue: Issue-2, est: 1d, priority: P1, depends_on: [Issue-1], "
+    wbs = {"alpha": hp.source(("# A\n\n- [ ] Root {issue: Issue-1, est: 90h}\n"
+                               "- [ ] Box {issue: Issue-2, est: 6h, priority: P1, depends_on: [Issue-1], "
                                "satisfies: [alpha:FR-1, alpha:FR-2]}\n"
-                               "- [ ] Big {issue: Issue-3, est: 3w, depends_on: [Issue-1]}\n"
-                               "- [ ] Tail {issue: Issue-4, est: 3w, depends_on: [Issue-2]}\n"
-                               "- [ ] Tail2 {issue: Issue-5, est: 3w, depends_on: [Issue-4]}\n").encode(),
-                              hp.node("Root", issue="Issue-1", est="3w"),
-                              hp.node("Box", issue="Issue-2", est="1d", priority="P1", depends_on=["Issue-1"],
+                               "- [ ] Big {issue: Issue-3, est: 90h, depends_on: [Issue-1]}\n"
+                               "- [ ] Tail {issue: Issue-4, est: 90h, depends_on: [Issue-2]}\n"
+                               "- [ ] Tail2 {issue: Issue-5, est: 90h, depends_on: [Issue-4]}\n").encode(),
+                              hp.node("Root", issue="Issue-1", est="90h"),
+                              hp.node("Box", issue="Issue-2", est="6h", priority="P1", depends_on=["Issue-1"],
                                       satisfies=["alpha:FR-1", "alpha:FR-2"]),
-                              hp.node("Big", issue="Issue-3", est="3w", depends_on=["Issue-1"]),
-                              hp.node("Tail", issue="Issue-4", est="3w", depends_on=["Issue-2"]),
-                              hp.node("Tail2", issue="Issue-5", est="3w", depends_on=["Issue-4"]), start=3)}
+                              hp.node("Big", issue="Issue-3", est="90h", depends_on=["Issue-1"]),
+                              hp.node("Tail", issue="Issue-4", est="90h", depends_on=["Issue-2"]),
+                              hp.node("Tail2", issue="Issue-5", est="90h", depends_on=["Issue-4"]), start=3)}
     page = page_of(installation(tmp_path, wbs, {"alpha": FOUR_REQS}), "alpha")
     t = tree(page)
     leaves = {leaf["key"]: leaf for leaf in assert_page_safe(page, [])["leaves"]}
@@ -935,7 +935,7 @@ def lit_counts(page):
     return {int(e.attrs["data-lane"]): e.text for e in page.query(".g-toggle .g-lit")}
 
 
-def test_selection_survives_hover_and_leave(node, sample_page):
+def test_selection_survives_pin_and_returns_on_unpin(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
         page.drive("requirement", "lighthouse:SR-1")
@@ -943,11 +943,32 @@ def test_selection_survives_hover_and_leave(node, sample_page):
         page.drive("network-detail", "Issue-9")
         (net,) = page.query("svg.net")
         assert "tracing" in net.classes
+        # Leaving the leaf does not unpin it (#80).
         page.leave("network-detail", "Issue-9")
+        (net,) = page.query("svg.net")
+        assert "tracing" in net.classes
+        page.click('[data-control="unpin"]')
         assert_sr1_marks(page)
         (net,) = page.query("svg.net")
         assert "tracing" not in net.classes and "selecting" in net.classes
         assert pressed(page, "lighthouse:SR-1") == "true"
+
+
+def test_escape_clears_selection_before_unpin(node, sample_page):
+    path, _, _ = sample_page
+    with open_page(path) as page:
+        page.drive("requirement", "lighthouse:SR-1")
+        page.drive("network-detail", "Issue-9")
+        # On another item, so no pin moves.
+        page.key_at('g.node[data-item="Issue-8"]', "Escape")
+        assert pressed(page, "lighthouse:SR-1") == "false"
+        assert page.query("#pane .pin") != []
+        (net,) = page.query("svg.net")
+        assert "tracing" in net.classes
+        page.key_at('g.node[data-item="Issue-8"]', "Escape")
+        assert page.query("#pane .pin") == []
+        (net,) = page.query("svg.net")
+        assert "tracing" not in net.classes
 
 
 def test_collapsed_lane_shows_lit_count(node, sample_page):
@@ -987,14 +1008,14 @@ def test_detail_lists_satisfies(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
         page.drive("network-detail", "Issue-10")
-        (detail,) = page.query("#detail")
+        (detail,) = page.query("#pane")
         assert "Satisfies: FR-1" in detail.text
         page.drive("schedule-detail", "Issue-11")
-        (gdetail,) = page.query("#gdetail")
-        assert "Satisfies: SR-1" in gdetail.text
+        (pane,) = page.query("#pane")
+        assert "Satisfies: SR-1" in pane.text
         page.drive("schedule-detail", "Issue-4")
-        (gdetail,) = page.query("#gdetail")
-        assert "Satisfies:" not in gdetail.text and "Issue-4" in gdetail.text
+        (pane,) = page.query("#pane")
+        assert "Satisfies:" not in pane.text and "Issue-4" in pane.text
 
 
 def test_row_detail_toggles(node, sample_page):

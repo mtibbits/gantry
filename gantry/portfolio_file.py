@@ -21,17 +21,14 @@ import functools
 import json
 import math
 import re
-import stat
 import tomllib
 from dataclasses import dataclass, fields, replace
 from datetime import date, datetime
 
 from gantry import requirements
-from gantry.config import ID_TOKEN_RE, describe, error_reason, finite_number
+from gantry.config import ID_TOKEN_RE, describe, finite_number, quoted
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
                                  read_utf8, split_lines)
-from gantry.roots import OutsideRoots, stat_confined
-from gantry.sites import shown
 
 PORTFOLIO_LABEL = "the portfolio file"
 SECTIONS = ("business requirements", "settings")  # section None: the whole file (portfolio_unreadable, or a comment)
@@ -75,6 +72,11 @@ class SettingKey:
 
 _INT_0 = "an integer, 0 or more"
 _INT_1 = "an integer above 0"
+# The least block_min_hours (#156): a quarter hour, compared as written, before the
+# week plan's int(hours * 60 + 0.5). 0.25 * 60 is exact, so a value that passes
+# always rounds to 15 minutes or more. Shorter blocks multiply: at 0.01 hours the
+# planner placed about 1,000 one-minute blocks a day and took tens of seconds.
+BLOCK_FLOOR_HOURS = 0.25
 SETTINGS_KEYS = (
     SettingKey("portfolio_version", "the integer 1", REQUIRED, "#22"),
     SettingKey("allocation", "an array of tables ([[allocation]])", (), "#23, Epic #5"),
@@ -89,9 +91,10 @@ SETTINGS_KEYS = (
     SettingKey("capacity.reserved[].start", 'a time "HH:MM" from 00:00 to 23:59', REQUIRED, "Epic #5"),
     SettingKey("capacity.reserved[].hours", "a finite number above 0", REQUIRED, "Epic #5"),
     SettingKey("capacity.reserved[].label", "a string", None, "Epic #5"),
-    SettingKey("capacity.block_min_hours", "a finite number above 0", 1, "Epic #5"),
+    SettingKey("capacity.block_min_hours", f"a finite number, at least {BLOCK_FLOOR_HOURS:g}", 1, "Epic #5"),
     SettingKey("capacity.block_default_hours", "a finite number, at least block_min_hours", 2, "Epic #5"),
-    SettingKey("capacity.block_start_cost_hours", "a finite number, 0 or more", 0.25, "Epic #5"),
+    SettingKey("capacity.block_start_cost_hours", "a finite number, 0 or more, below block_default_hours", 0.25,
+               "Epic #5"),
     SettingKey("capacity.attention_mapping", "an array of exactly five numbers, each 0 or more, not decreasing",
                None, "#36"),
     SettingKey("milestone.project", "a non-empty string", None, "#24"),
@@ -151,7 +154,8 @@ _CHECKS = {
     "capacity.reserved[].start": lambda v: isinstance(v, str) and HHMM_RE.fullmatch(v) is not None,
     "capacity.reserved[].hours": _positive,
     "capacity.reserved[].label": _str,
-    "capacity.block_min_hours": _positive,
+    "capacity.block_min_hours": lambda v: finite_number(v) and v >= BLOCK_FLOOR_HOURS,
+    # Its shape only: "below block_default_hours" is relational, checked in capacity().
     "capacity.block_start_cost_hours": lambda v: finite_number(v) and v >= 0,
     "capacity.attention_mapping": _mapping_shape,
     "milestone.project": _nonempty_str,
@@ -429,16 +433,6 @@ def read_portfolio_file(roots, path, *, br_namespace) -> Portfolio:
     def unreadable(message):
         return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)])
 
-    # stat first, so a directory reads alike on every operating system.
-    try:
-        st = stat_confined(roots, path, key="portfolio_file")
-    except FileNotFoundError:
-        return unreadable("the portfolio file does not exist")
-    except (OSError, ValueError, OutsideRoots) as e:
-        # ValueError: an embedded NUL, or a path too long for Windows.
-        return unreadable(f"cannot read the portfolio file: {error_reason(e)}")
-    if not stat.S_ISREG(st.st_mode):
-        return unreadable("the portfolio file is not a file")
     text, reason = read_utf8(roots, path, PORTFOLIO_LABEL, key="portfolio_file")
     if text is None:
         return unreadable(reason)
@@ -674,7 +668,7 @@ class _Settings:
             self.refs.append((name, parts + (name,), "share"))
             if not (finite_number(share) and share >= 0):
                 self.add("bad_allocation", parts + (name,),
-                         f"share {_seg(name)} must be a number, 0 or more, not {describe(share)}; "
+                         f"share {quoted(name)} must be a number, 0 or more, not {describe(share)}; "
                          "this allocation is not used")
                 ok = False
         if not ok:
@@ -701,7 +695,19 @@ class _Settings:
             self.bad(p + ("block_default_hours",), _KEYS["capacity.block_default_hours"].rule, default,
                      f"the default {_num(in_use)} is used")
             default = in_use
-        cost = self.value(table, p + ("block_start_cost_hours",), "capacity.block_start_cost_hours")
+        # block_start_cost_hours is below the block_default_hours in use, compared as
+        # written (#156). Its default is 0 when that block rounds to 15 minutes or less
+        # (int(hours * 60 + 0.5) <= 15), where 0.25 would be the whole block.
+        cost_in_use = DEFAULTS["capacity.block_start_cost_hours"]
+        if default * 60 < 15.5:
+            cost_in_use = 0
+        cost = table.get("block_start_cost_hours", _ABSENT)
+        if cost is _ABSENT:
+            cost = cost_in_use
+        elif not (_CHECKS["capacity.block_start_cost_hours"](cost) and cost < default):
+            self.bad(p + ("block_start_cost_hours",), _KEYS["capacity.block_start_cost_hours"].rule, cost,
+                     f"the default {_num(cost_in_use)} is used")
+            cost = cost_in_use
         mapping = self.value(table, p + ("attention_mapping",), "capacity.attention_mapping")
         capacity = Capacity(hours, lanes, reserved, minimum, default, cost,
                             tuple(mapping) if mapping is not None else None)
@@ -785,11 +791,11 @@ class _Settings:
         if isinstance(issue, str) and issue:
             if not ID_TOKEN_RE.fullmatch(issue):
                 self.add("bad_milestone", p + ("issue",),
-                         f"{issue!r} is not an issue id (it must match {ID_TOKEN_RE.pattern})")
+                         f"{quoted(issue)} is not an issue id (it must match {ID_TOKEN_RE.pattern})")
                 ok = False
             elif OUTLINE_RE.fullmatch(issue):
                 self.add("bad_milestone", p + ("issue",),
-                         f"{issue!r} is an outline position: name the leaf by its issue id; "
+                         f"{quoted(issue)} is an outline position: name the leaf by its issue id; "
                          "outline positions move at wbs update")
                 ok = False
         label = self.value(table, p + ("label",), "milestone.label")
@@ -813,13 +819,13 @@ class _Settings:
             at = parts + (n,)
             rid = parse_id(item, self.br_namespace) if isinstance(item, str) else None
             if rid is None:
-                got = repr(item) if isinstance(item, str) else describe(item)
+                got = quoted(item) if isinstance(item, str) else describe(item)
                 self.add("bad_value", at, f"must be {_SERVES_ITEM_RULE}, not {got}; it is not read")
             elif not self.has_brs:
                 continue  # one cause, one entry: no_br_section
             elif rid.namespace != self.br_namespace:
                 self.add("misplaced_priority", at,
-                         f"{rid} is not in the installation namespace {self.br_namespace!r}; it is not read")
+                         f"{rid} is not in the installation namespace {quoted(self.br_namespace)}; it is not read")
             elif rid.code != "BR":
                 self.add("misplaced_priority", at, f"{rid} is a {rid.code} ID; serves names business requirements (BR)")
             elif str(rid) not in self.brs.requirements:
@@ -854,15 +860,16 @@ def check_portfolio(portfolio, site_names, issues_by_site=None) -> list:
     for name, parts, what in portfolio.project_refs:
         if name not in names:
             tail = "; its share still counts toward the allocation's 100" if what == "share" else ""
-            add("unknown_project", parts, f"{name!r} is not a site in the devagent config{tail}")
+            add("unknown_project", parts, f"{quoted(name)} is not a site in the devagent config{tail}")
     m = portfolio.milestone
     if issues_by_site is not None and m is not None and m.project in names:
         issues = issues_by_site.get(m.project)
         if issues is None:
             add("milestone_no_leaf", ("milestone", "issue"),
-                f"site {shown(m.project)} could not be read, so the milestone leaf cannot be found")
+                f"site {quoted(m.project)} could not be read, so the milestone leaf cannot be found")
         elif m.issue not in issues:
-            add("milestone_no_leaf", ("milestone", "issue"), f"no leaf on {shown(m.project)} has issue {m.issue!r}")
+            add("milestone_no_leaf", ("milestone", "issue"),
+                f"no leaf on {quoted(m.project)} has issue {quoted(m.issue)}")
     return sorted(out, key=_sort_key)
 
 

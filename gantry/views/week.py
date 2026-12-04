@@ -22,7 +22,7 @@ from gantry.portfolio_file import WEEKDAYS
 from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, hundredths, unestimated_text
 from gantry.sites import shown
 from gantry.views import leafbox
-from gantry.views.worksite import DOT, _count_line, _script
+from gantry.views.worksite import DOT, FLAG, _count_line, _script
 
 PAGE = "week.html"
 TITLE = "Week view"
@@ -221,7 +221,7 @@ def _box(page, entry, cont):
     ttl = f'<p class="ttl">{page.link(site, key, Markup("".join(_span("tl", line) for line in b.title_lines)))}</p>'
     parts = []
     if record["unestimated"]:
-        parts.append(_span("unest", unestimated_text(leaf.meta.get("est") if leaf is not None else None)))
+        parts.append(_span("unest", unestimated_text(leaf.est if leaf is not None else None)))
     if state != "pending":
         parts.append(_span("state", STATE_TEXTS.get(state, state)))
     if tier == planner.TIER_P0:
@@ -481,7 +481,8 @@ def _body(page):
                       f'aria-pressed="{"true" if value == "5" else "false"}">{esc(label)}</button>'
                       for value, label in DAYS_BUTTONS)
     legend = (f'<ul id="legend"><li><i class="sw crit"></i>{esc(LEGEND_CRIT)}</li>'
-              f'<li><i class="sw near"></i>{esc(LEGEND_NEAR)}</li><li>{esc(LEGEND_P0)}</li>'
+              f'<li><i class="sw near"></i>{esc(LEGEND_NEAR)}</li>'
+              f'<li><i class="sw xsite-k"></i>{esc(FLAG)}</li><li>{esc(LEGEND_P0)}</li>'
               + "".join(f'<li>{item}</li>' for item in leafbox.phase_legend_items()) + '</ul>')
     return f'{lines}{legend}<div>{buttons}</div><div id="days">{days}</div>{_unplanned(page)}{_per_site(page)}'
 

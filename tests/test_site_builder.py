@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 
 import pytest
 
@@ -40,7 +41,7 @@ def kinds(data, kind):
 def test_auto_report_matches_devagent_on_the_written_fixture():
     doc = hp.written_doc()
     read = [p for p in doc["projects"] if p["status"] == "read"]
-    assert len(read) == 16
+    assert len(read) == 17
     for project in read:
         name = project["project"]
         made = sorted((e["source_line"], e["kind"], e["message"]) for e in hp.auto_report(project))
@@ -338,14 +339,14 @@ def test_stored_sources_leave_out_the_actuals_entries():
     """A Source's report is devagent's reading of one WBS.md text. An actuals_unavailable entry is not
     part of it: it belongs to the document's actuals wiring, and a document site_document makes has no
     `actuals` key, where devagent writes no such entry (#213)."""
-    assert sum(e["kind"] == "actuals_unavailable" for e in hp.written_doc()["parse_report"]) == 17
+    assert sum(e["kind"] == "actuals_unavailable" for e in hp.written_doc()["parse_report"]) == 18
     # The sample document is made with the sample actuals (#25): it has none, and one made without has six.
     assert sum(e["kind"] == "actuals_unavailable" for e in hp.sample_doc()["parse_report"]) == 0
     assert sum(e["kind"] == "actuals_unavailable" for e in hp.without_actuals(hp.sample_doc())["parse_report"]) == 6
     sources = [hp.fixture_source(name) for name in sp.FIXTURE_SOURCES if name != "not_utf8"]
     sources += [hp.sample_source(name) for name in sorted(READABLE)]
     sources.append(hp.tree_source("week_plan/two_sites", "a", b""))
-    assert len(sources) == 16 + 4 + 1
+    assert len(sources) == 17 + 4 + 1
     for made in sources:
         assert all(kind != "actuals_unavailable" for _, kind, _ in made.report)
     doc = hp.site_document({"alpha": hp.fixture_source("page"), "beta": hp.sample_source(SMALL)})
@@ -570,3 +571,58 @@ def test_without_actuals():
     assert hp.without_actuals(out) == out
     other = hp.unavailable(doc, hp.ACTUALS_STALE.format(path="elsewhere/actuals.json"))
     assert hp.without_actuals(other) == out
+
+
+# --- the typed `est` (#13) -----------------------------------------------------------------------
+
+EST_KEYS = {"raw", "class", "low_hours", "high_hours", "quantity", "unit", "src"}
+
+
+def _devagent_module(name, filename):
+    """devagent's scripts/lib/<filename> at the pinned checkout, loaded as a module."""
+    import importlib.util
+
+    path = hd.require_devagent() / "scripts" / "lib" / filename
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module  # a dataclass in the module looks its module up while being made
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        del sys.modules[name]
+    return module
+
+
+def test_est_readings_match_devagent():
+    wbs_parser = _devagent_module("devagent_wbs_parser", "wbs-parser.py")
+    assert len(hp.EST_READINGS) >= 20
+    for text, row in hp.EST_READINGS.items():
+        c = wbs_parser.classify_estimate("est", text)
+        assert (c["class"], c["low"], c["high"], c["quantity"], c["unit"]) == row, text
+
+
+def test_builder_src_matches_devagent_est_src():
+    portfolio = _devagent_module("devagent_portfolio", "portfolio.py")
+    for meta in ({"est_src": "confirmed"}, {"est_src": "derived"}, {}, {"est_src": "guessed"}):
+        (made,) = hp.project("p", hp.node("A", issue="Issue-1", est="3h", **meta))["nodes"]
+        assert made["est"]["src"] == portfolio.est_src(meta)[0], meta
+
+
+def test_builder_writes_est_on_every_node():
+    typed = hp.est("time", lo=10, hi=10)
+    doc = hp.document(hp.project("p", hp.node("Row", hp.node("A", issue="Issue-1", est="?w"),
+                                              hp.node("B", issue="Issue-2", est="3h", est_src="guessed"),
+                                              hp.node("C", issue="Issue-3", est="3h", est_json=typed),
+                                              hp.node("D", issue="Issue-4"), issue="Issue-5")))
+    nodes = {n["text"]: n for n in doc["projects"][0]["nodes"]}
+    assert all(set(n["est"]) == EST_KEYS for n in nodes.values())
+    assert nodes["A"]["est"]["class"] == "placeholder"
+    assert nodes["B"]["est"]["src"] is None
+    assert (nodes["C"]["est"]["class"], nodes["C"]["est"]["low_hours"]) == ("time", 10)
+    assert "est_json" not in nodes["C"]["meta"]
+    assert nodes["D"]["est"]["class"] == "absent"
+
+
+def test_builder_refuses_unknown_est_text():
+    with pytest.raises(KeyError, match="EST_READINGS"):
+        hp.project("p", hp.node("A", est="7q"))
