@@ -603,7 +603,10 @@ def test_sample_roots_lie_inside_the_sample_directory():
     assert {("devdoc_dir", n) for n in sample_projects()} <= found
     assert {("--config", None), ("devagent_config", None), ("output_dir", None), ("portfolio_file", None),
             ("site.lighthouse.requirements", None)} <= found
-    from sample_roles import HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG
+    from sample_roles import HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG, RESULTS_NOT_READ, RESULTS_READ
+
+    assert {(f"site.{RESULTS_READ}.verification[1]", None), (f"site.{RESULTS_READ}.verification[2]", None),
+            (f"site.{RESULTS_NOT_READ}.verification", None), (f"site.{RESULTS_NOT_READ}.requirements", None)} <= found
 
     # The history keys come from the loaded config, the field that names them (#43).
     history = {f"site.{n}.history" for n, o in config.sites.items() if o.history is not None}

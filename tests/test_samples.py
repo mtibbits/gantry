@@ -171,7 +171,7 @@ def test_roles_name_config_projects():
         # HOSTILE_TITLE is a leaf title, and the *_REASON texts are not-built reasons (#12): not site names.
         if attr.isupper() and isinstance(value, str) and attr != "HOSTILE_TITLE" and not attr.endswith("_REASON")
     }
-    assert len(names) == 11, sorted(names)
+    assert len(names) == 13, sorted(names)
     for attr in sorted(names):
         assert names[attr] in cfg["project"], attr
     assert READABLE == {BUSY, OWN_UNIT, UNESTIMATED, SMALL}
@@ -709,6 +709,7 @@ LF_LINES = [
     "samples/**/*.md text eol=lf",
     "samples/**/*.toml text eol=lf",
     "samples/**/*.json text eol=lf",
+    "samples/**/*.xml text eol=lf",
     STUCK_LINE,
 ]
 ISSUE_FILES = [
@@ -1033,3 +1034,86 @@ def test_readme_names_the_objective_shape():
     (row,) = [line for line in README.read_text(encoding="utf-8").splitlines()
               if line.startswith("| lighthouse |") and "`SMALL`" in line]
     assert "objective:" in row and "Threshold:" in row
+
+
+# --- recorded results files (#71) ---------------------------------------------------------
+
+RESULTS_SUBJECTS = 5  # samples/**/results-*.xml (2) and tests/fixtures/verification/*.xml (3)
+RESULTS_ATTRIBUTES = {
+    "testsuites": {"name", "time", "tests", "failures", "errors", "skipped"},
+    "testsuite": {"name", "tests", "failures", "errors", "skipped", "time", "timestamp", "hostname"},
+    "testcase": {"classname", "name", "time", "file", "failure"},
+    "properties": set(),
+    "property": {"name", "value"},
+    "failure": {"message", "type"},
+    "error": {"message", "type"},
+    "skipped": {"message", "type"},
+    "system-out": set(),
+    "system-err": set(),
+}
+RESULTS_TIMESTAMPS = {"2026-01-19T08:00:00+00:00", "2026-01-19T08:05:00"}
+# Every failure, error and skip text the scrub leaves: made up, never a real run's.
+RESULTS_TEXTS = {"the lamp stayed dark", "the log was not found", "no stopwatch tonight", "no storm tonight",
+                 "no fog tonight"}
+
+
+def results_subjects():
+    return (sorted((ROOT / "samples").glob("**/results-*.xml"))
+            + sorted((ROOT / "tests" / "fixtures" / "verification").glob("*.xml")))
+
+
+def results_scrub_problems(path, data, host):
+    """What a recorded results file still holds of the machine that ran it."""
+    import xml.etree.ElementTree as ET
+
+    from commit_check import check_file
+
+    problems = list(check_file(path, data, []))
+    if host and len(host) >= 4 and host.lower() in data.decode("utf-8").lower():
+        problems.append("the host name")
+    for element in ET.fromstring(data).iter():
+        allowed = RESULTS_ATTRIBUTES.get(element.tag)
+        if allowed is None:
+            problems.append(f"element {element.tag}")
+            continue
+        problems += [f"{element.tag} {name}=" for name in set(element.attrib) - allowed]
+        attrs = element.attrib
+        if "hostname" in attrs and attrs["hostname"] != "sample-host":
+            problems.append("hostname")
+        if "timestamp" in attrs and attrs["timestamp"] not in RESULTS_TIMESTAMPS:
+            problems.append("timestamp")
+        for name in ("message", "failure"):
+            if name in attrs and attrs[name] not in RESULTS_TEXTS:
+                problems.append(f"{element.tag} {name}=")
+        text = (element.text or "").strip()
+        if element.tag in ("failure", "error", "skipped") and text and text not in RESULTS_TEXTS:
+            problems.append(f"{element.tag} text")
+        if element.tag in ("system-out", "system-err") and text:
+            problems.append(f"{element.tag} text")
+        if element.tag == "testcase" and any(c in attrs.get("file", "") for c in "/\\:"):
+            problems.append("testcase file=")
+    return problems
+
+
+def test_sample_results_are_scrubbed():
+    """AC 5: no recorded results file keeps a path, a host name or a real run's text."""
+    import socket
+
+    subjects = results_subjects()
+    assert len(subjects) == RESULTS_SUBJECTS, subjects
+    host = socket.gethostname()
+    for path in subjects:
+        relative = path.relative_to(ROOT).as_posix()
+        assert results_scrub_problems(relative, path.read_bytes(), host) == [], relative
+    # Controls: each plant is caught.
+    data = (ROOT / "samples" / "lighthouse" / "results-pytest.xml").read_bytes()
+    name = 'name="test_the_log_opens"'
+    assert name.encode() in data
+    plants = {
+        # The path form is assembled at run time, as tests/test_commit_check.py does.
+        "absolute path": data.replace(name.encode(), ('name="/' + "home" + '/alice/test_x.py"').encode()),
+        "host name": data.replace(name.encode(), b'name="lamp-tower-7"'),
+        "extra attribute": data.replace(name.encode(), name.encode() + b' line="3"'),
+    }
+    for label, planted in plants.items():
+        assert results_scrub_problems("samples/x/results-x.xml", planted, "lamp-tower-7"), label

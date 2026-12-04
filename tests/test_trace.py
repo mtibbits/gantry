@@ -20,7 +20,7 @@ from gantry.trace import (FIELDS, INSTALLATION_SCOPE, LEAF_SOURCE, MESSAGES, TRA
                           objective_ids, satisfies_ids)
 from gantry.portfolio_json import tag
 from helpers_config import write_site_tree
-from sample_roles import BUSY, SMALL
+from sample_roles import BUSY, OWN_UNIT, SMALL
 from test_build import heading_slugs
 from test_samples import GANTRY_SAMPLE, md_tables
 
@@ -267,7 +267,7 @@ def test_lookup_reasons(tmp_path):
 
 def test_sample_catalog_resolves_br_id():
     cat = catalog(GANTRY_SAMPLE)
-    assert list(cat.sets) == [SMALL, "life"]
+    assert list(cat.sets) == [OWN_UNIT, SMALL, "life"]  # orchard is in the trace too (#71)
     assert list(cat.sets["life"].requirements) == ["life:BR-1", "life:BR-2", "life:BR-3"]
     assert cat.portfolio_report == ()
     assert cat.lookup(ReqId("life", "BR", 2))[0].layer == "BR"

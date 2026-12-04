@@ -88,8 +88,8 @@ changes no page and no file the build writes: the build reads it only for
 its fires, which change the last line it prints (#32).
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
-puts lighthouse in the trace, plus an optional site table and the
-`[requirements]` table at its default.
+puts lighthouse and orchard in the trace and names their test results, plus
+an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -106,6 +106,7 @@ br_namespace = "life"
 [site.lighthouse]
 requirements = "lighthouse/requirements.md"
 history = "history/out/lighthouse"
+verification = ["lighthouse/results-pytest.xml", "lighthouse/results-bats.xml"]
 
 [site.harbor]
 history = "history/out/harbor"
@@ -113,6 +114,8 @@ estimates = false
 
 [site.orchard]
 history = "history/out/orchard"
+requirements = "orchard/requirements.md"
+verification = "orchard/results-pytest.xml"
 ```
 
 ## The version rule

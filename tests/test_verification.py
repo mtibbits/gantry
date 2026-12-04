@@ -750,3 +750,40 @@ def test_doc_snippet_links_a_real_pytest_run(tmp_path):
     }
     assert len(got.cases) == 5
     assert got.report == ()
+
+
+# --- the sample results (Task 8) ----------------------------------------------------------
+
+
+def test_sample_results_cover_every_shape(tmp_path):
+    """The sample installation's results: every outcome linked, both conventions, and a missing file."""
+    from gantry.config import load_config
+    from gantry.sites import config_roots
+    from helpers_config import copy_samples
+    from sample_roles import RESULTS_NOT_READ, RESULTS_READ
+
+    copy = copy_samples(tmp_path)
+    config = load_config(copy / "gantry.sample.toml")
+    roots = config_roots(config)
+
+    def read(site):
+        return v.read_results(roots, v.results_files(site, config.sites[site].verification), site)
+
+    got = read(RESULTS_READ)
+    pytest_file, bats_file = (f"site.{RESULTS_READ}.verification[{n}]" for n in (1, 2))
+    linked = [c for c in got.cases if c.ids]
+    assert {c.outcome for c in linked} == set(v.OUTCOMES)
+    assert {c.file for c in linked} == {pytest_file, bats_file}  # a property link and a name-suffix link
+    assert all("[verifies:" not in c.name for c in got.cases)
+    assert [c for c in got.cases if not c.ids and c.outcome == "passed"]  # an unlinked test in each file
+    assert {c.file for c in got.cases if not c.ids} == {pytest_file, bats_file}
+    named = {i for c in got.cases for i in c.ids}
+    assert not named & set(ids("lighthouse:UC-2", "lighthouse:UC-3", "lighthouse:CON-1"))  # unlinked on purpose
+    assert ids("orchard:FR-1")[0] in named  # a link to another site
+    assert got.report == ()
+    assert [(r.file, r.read, r.time_source) for r in got.runs] == [
+        (pytest_file, True, "timestamp"), (bats_file, True, "timestamp_no_zone")]
+    missing = read(RESULTS_NOT_READ)
+    assert missing.cases == ()
+    assert [(r.file, r.read) for r in missing.runs] == [(f"site.{RESULTS_NOT_READ}.verification", False)]
+    assert [(e.kind, e.message) for e in missing.report] == [("results_unreadable", "the results file does not exist")]

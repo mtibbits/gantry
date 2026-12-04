@@ -13,6 +13,8 @@ fires_list = "fires.md"
 [site.lighthouse]
 requirements = "lighthouse/requirements.md"
 history = "history/out/lighthouse"
+# Recorded from real pytest and bats runs, then scrubbed (samples/README.md).
+verification = ["lighthouse/results-pytest.xml", "lighthouse/results-bats.xml"]
 
 # The sample WBS.md history (#28), built by tools/sample_history.py.
 [site.harbor]
@@ -20,3 +22,6 @@ history = "history/out/harbor"
 
 [site.orchard]
 history = "history/out/orchard"
+requirements = "orchard/requirements.md"
+# This file does not exist on purpose: a site whose results are not there yet.
+verification = "orchard/results-pytest.xml"

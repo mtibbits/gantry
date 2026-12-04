@@ -33,7 +33,8 @@ from helpers_config import (
     written_bytes,
 )
 from page_safety import assert_page_safe
-from sample_roles import BUSY, NOT_BUILT, NO_WBS, NO_WBS_REASON, READABLE, SMALL, UNREADABLE, UNREADABLE_REASON
+from sample_roles import (BUSY, NOT_BUILT, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNREADABLE,
+                          UNREADABLE_REASON)
 from test_portfolio_file import EVERY_FIXTURE
 from test_samples import ROOT
 
@@ -101,6 +102,10 @@ SAMPLE_CONFIG = "samples/gantry.sample.toml"
 
 SAMPLE_TRACE_LINE = ("trace lighthouse: unreadable 0, malformed 0, duplicate 0, misplaced 0, cycle 0, "
                      "undefined 1, unserved 1, untraced 3")  # a full build counts quarry's leaf (#21)
+# orchard's requirements file puts it in the trace too (#71): no leaf serves its requirements, and
+# its line prints before lighthouse's, in config order.
+SAMPLE_OWN_UNIT_TRACE_LINE = (f"trace {OWN_UNIT}: unreadable 0, malformed 0, duplicate 0, misplaced 0, cycle 0, "
+                              "undefined 0, unserved 5, untraced 6")
 SAMPLE_FIRES_LINE = "fires: 8; sources not fully read: 1"  # the demo's fires (#32; harbor Issue-16's STUCK, #173)
 
 
@@ -111,9 +116,9 @@ def check_written(stdout_bytes, out_dir):
     assert b"\r" not in stdout_bytes
     lines = stdout_bytes.decode("utf-8").splitlines()
     pages = [name for name in sample_projects() if name in READABLE]
-    # Then the one sample site in the trace prints its trace line (#20), and the fires line is last.
-    assert len(lines) == len(pages) + 6 == 10
-    assert lines[8:] == [SAMPLE_TRACE_LINE, SAMPLE_FIRES_LINE]
+    # Then the two sample sites in the trace print their trace lines (#20, #71), and the fires line is last.
+    assert len(lines) == len(pages) + 7 == 11
+    assert lines[8:] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_TRACE_LINE, SAMPLE_FIRES_LINE]
     lines = lines[:8]
     assert all(os.path.isabs(line) for line in lines), lines
     for line, name in zip(lines, pages):
@@ -590,8 +595,8 @@ def sample_line_count(result):
 
 
 # A full sample build's stdout: four pages, week.html (#38), strategic.html (#23), the index,
-# the plan file, one trace line (#20) and the fires line (#32), as check_written reads it.
-SAMPLE_BUILD_LINES = 10
+# the plan file, two trace lines (#20, #71) and the fires line (#32), as check_written reads it.
+SAMPLE_BUILD_LINES = 11
 
 
 @needs_posix_bash

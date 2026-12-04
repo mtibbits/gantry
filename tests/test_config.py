@@ -403,6 +403,9 @@ def test_sample_config_loads_inside_samples():
         paths += [site.requirements, site.estimates, site.history]
     histories = [s.history for s in c.sites.values() if isinstance(s.history, PurePath)]
     assert len(histories) == 3
+    results = [path for name, site in c.sites.items() for _, path in cfg.labelled_paths(name, site.verification)]
+    assert len(results) == 3
+    paths += results
     paths = [p for p in paths if isinstance(p, PurePath)]
     assert len(paths) >= 5
     for p in paths:
