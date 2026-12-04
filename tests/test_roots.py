@@ -441,6 +441,76 @@ def test_read_utf8_confined_stat_failure_is_left_to_the_open(tmp_path, monkeypat
     assert got == ("readable", None)
 
 
+LIMIT = 16
+
+
+def test_read_utf8_confined_limit_refuses_by_size_without_opening(tmp_path):
+    """A file over the limit is too_large from its size alone: never opened (#71)."""
+    big = tmp_path / "big.xml"
+    big.write_bytes(b"x" * (LIMIT + 1))
+    exact = tmp_path / "exact.xml"
+    exact.write_bytes(b"y" * LIMIT)
+    roots = directory_roots([tmp_path])
+    with recording() as record:
+        got = read_utf8_confined(roots, big, key="x", limit=LIMIT)
+        opened = [p for e, p in touched(record, big) if e == "open"]
+    assert got == (None, Unread("too_large", LIMIT))
+    assert opened == []
+    assert read_utf8_confined(roots, exact, key="x", limit=LIMIT) == ("y" * LIMIT, None)
+
+
+def test_read_utf8_confined_limit_holds_when_stat_fails(tmp_path, monkeypatch):
+    """With no size to go on, the read itself stops one byte past the limit."""
+    big = tmp_path / "big.xml"
+    big.write_bytes(b"x" * (LIMIT * 4))
+
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "x")
+
+    monkeypatch.setattr("gantry.roots.stat_confined", denied)
+    sizes = []
+    real_open = open
+
+    class Counting:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def read(self, n=-1):
+            data = self.handle.read(n)
+            sizes.append(len(data))
+            return data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+    monkeypatch.setattr("gantry.roots.open", lambda *a, **k: Counting(real_open(*a, **k)), raising=False)
+    got = read_utf8_confined(directory_roots([tmp_path]), big, key="x", limit=LIMIT)
+    assert got == (None, Unread("too_large", LIMIT))
+    assert sum(sizes) <= LIMIT + 1
+
+
+def test_limit_default_reads_everything(tmp_path):
+    path = tmp_path / "f.xml"
+    path.write_bytes(b"z" * 100_000)
+    assert read_utf8_confined(directory_roots([tmp_path]), path, key="x") == ("z" * 100_000, None)
+
+
+def test_unread_reasons_cover_every_kind():
+    """Every Unread kind has its sentence in the one table every reader formats."""
+    import typing
+
+    from gantry.requirements import UNREAD_REASONS
+
+    kinds = typing.get_args(typing.get_type_hints(Unread)["kind"])
+    assert "too_large" in kinds
+    assert sorted(UNREAD_REASONS) == sorted(kinds)
+    assert UNREAD_REASONS["too_large"].format(label="the results file", detail=64) == (
+        "the results file is larger than 64 bytes")
+
+
 def test_error_reason_has_one_home():
     assert gantry.config.error_reason is gantry.roots.error_reason
 
