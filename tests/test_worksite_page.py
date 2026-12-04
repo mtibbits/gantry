@@ -1884,7 +1884,6 @@ def box_of(t, node):
     return float(a["x"]), float(a["y"])
 
 
-
 # --- the circle cap (#116) ------------------------------------------------------------
 
 
@@ -1915,7 +1914,8 @@ def cap_page(tmp_path, h):
     (c,) = find(t, "circle", ["dot"], within=form)
     a = t.elements[c]["attrs"]
     cx, cy, r = float(a["cx"]), float(a["cy"]), float(a["r"])
-    assert cx == x + worksite.BW / 2 and cy > y + worksite.BH, h  # the same column, the row below
+    # The same column, the row directly below.
+    assert (cx, cy) == (x + worksite.BW / 2, y + worksite.ROWH + worksite.BH / 2 - 6), h
     boxes, _ = chip_boxes(t, box)
     assert boxes, h
     return t, form, (cx, cy, r), boxes
