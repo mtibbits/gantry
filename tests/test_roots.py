@@ -466,9 +466,48 @@ def test_every_path_key_has_a_root_kind():
     assert missing_root_kinds(KEYS, (planted,)) == ["x"]
     planted = Key("y", "path_or_false", False, None, "#0", "`y`")
     assert missing_root_kinds((planted,), SITE_KEYS) == ["y"]
-    for key in (*KEYS, *SITE_KEYS):
-        if key.kind in ("path", "path_or_false"):
+    planted = Key("z", "path_or_paths", False, None, "#0", "`z`")
+    assert missing_root_kinds((planted,), SITE_KEYS) == ["z"]
+    from gantry.config import PATH_KINDS
+
+    assert PATH_KINDS == ("path", "path_or_false", "path_or_paths")
+    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS):
+        if key.kind in PATH_KINDS:
             assert key.root in ("file", "directory"), key.name
+
+
+def _with_verification(tmp_path, tail):
+    from helpers_config import write_site_tree
+
+    return write_site_tree(tmp_path / "inst", {"harbor": hp.source(b"- [ ] A\n", hp.node("A"))}, tail=tail)
+
+
+def test_verification_paths_are_file_roots(tmp_path):
+    """Each `verification` path is a read-only file root keyed by its D2 label (#71)."""
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "a.xml").write_bytes(b"<testsuites/>\n")
+    (results / "sibling.xml").write_bytes(b"x\n")
+    config = _with_verification(tmp_path, (
+        f"\n[site.harbor]\nverification = [{literal(results / 'a.xml')}, {literal(results / 'missing.xml')}]\n"
+        f"[site.orchard]\nverification = {literal(results / 'b.xml')}\n"))
+    roots = roots_of(config)
+    found = {r.key: (r.kind, r.writable) for r in roots.roots if ".verification" in r.key}
+    assert found == {
+        "site.harbor.verification[1]": ("file", False),
+        "site.harbor.verification[2]": ("file", False),
+        "site.orchard.verification": ("file", False),
+    }
+    assert read_bytes_confined(roots, results / "a.xml", key="x") == b"<testsuites/>\n"
+    with pytest.raises(OutsideRoots):
+        read_bytes_confined(roots, results / "sibling.xml", key="x")
+
+
+def test_output_dir_may_hold_a_results_file(tmp_path):
+    """A results file is not an input root for the containment rule, like `requirements`."""
+    config = _with_verification(tmp_path, '\n[site.harbor]\nverification = "out/results.xml"\n')
+    roots = roots_of(config)
+    assert any(r.key == "site.harbor.verification" for r in roots.roots)
 
 
 # --- Task 4: config_roots and the confined site list ----------------------------------

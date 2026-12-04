@@ -60,6 +60,7 @@ REQ = "\n[requirements]\n"
 RF = "\n[refresh]\n"
 FROM_1_TO_1440 = "an integer from 1 to 1440"
 COMMANDS = "a list of commands, each a non-empty list of strings"
+PATHS = "must be a path string or a non-empty list of path strings"
 
 ERROR_CASES = {
     "missing": (_missing, ["cannot read the config: "]),
@@ -90,6 +91,21 @@ ERROR_CASES = {
     "estimates-int": (_raw(tail=HARBOR + "estimates = 3\n"), ["'site.harbor.estimates'"]),
     "history-int": (_raw(tail=HARBOR + "history = 3\n"), ["'site.harbor.history'", "must be a path string"]),
     "history-false": (_raw(tail=HARBOR + "history = false\n"), ["'site.harbor.history'", "must be a path string"]),
+    "verification-int": (_raw(tail=HARBOR + "verification = 3\n"), ["'site.harbor.verification'", PATHS]),
+    "verification-false": (_raw(tail=HARBOR + "verification = false\n"), ["'site.harbor.verification'", PATHS]),
+    "verification-empty-string": (_raw(tail=HARBOR + 'verification = ""\n'), ["'site.harbor.verification'", PATHS]),
+    "verification-empty-list": (_raw(tail=HARBOR + "verification = []\n"), ["'site.harbor.verification'", PATHS]),
+    "verification-list-int": (_raw(tail=HARBOR + 'verification = ["a.xml", 3]\n'),
+                              ["'site.harbor.verification'", PATHS]),
+    "verification-list-empty-string": (_raw(tail=HARBOR + 'verification = ["a.xml", ""]\n'),
+                                       ["'site.harbor.verification'", PATHS]),
+    "verification-nested-list": (_raw(tail=HARBOR + 'verification = [["a.xml"]]\n'),
+                                 ["'site.harbor.verification'", PATHS]),
+    "verification-duplicate": (_raw(tail=HARBOR + 'verification = ["a.xml", "./a.xml"]\n'),
+                               ["'site.harbor.verification'", "names one results file twice"]),
+    "verification-too-many": (_raw(tail=HARBOR + "verification = ["
+                                   + ", ".join(f'"r{i}.xml"' for i in range(65)) + "]\n"),
+                              ["'site.harbor.verification'", "lists more than 64 results files"]),
     "br-space": (_raw(tail=REQ + 'br_namespace = "life x"\n'), ["'requirements.br_namespace'"]),
     "br-colon": (_raw(tail=REQ + 'br_namespace = "a:b"\n'), ["'requirements.br_namespace'"]),
     "br-empty": (_raw(tail=REQ + 'br_namespace = ""\n'), ["'requirements.br_namespace'"]),
@@ -318,6 +334,61 @@ def test_history_key_loads_and_resolves(tmp_path):
     assert history.is_absolute()
     assert norm(history) == norm(tmp_path / "hist" / "harbor")
     assert c.sites["orchard"].history is None
+
+
+def test_verification_key_loads_and_resolves(tmp_path):
+    """`[site.<name>] verification` is a path or a list of paths, each resolved
+    against the config's folder like `requirements` beside it (#71)."""
+    folder = tmp_path / "cfg"
+    p = write_config(folder, tail=(
+        '\n[site.harbor]\nrequirements = "r.md"\nverification = "out/results.xml"\n'
+        '[site.orchard]\nverification = ["b.xml", "a/c.xml"]\n[site.quarry]\n'))
+    c = cfg.load_config(p)
+    one = c.sites["harbor"].verification
+    assert isinstance(one, PurePath) and not isinstance(one, Path)
+    assert one.is_absolute() and under(one, folder)
+    assert norm(one) == norm(folder / "out" / "results.xml")
+    assert norm(c.sites["harbor"].requirements.parent) == norm(folder)
+    many = c.sites["orchard"].verification
+    assert isinstance(many, tuple)
+    assert [norm(x) for x in many] == [norm(folder / "b.xml"), norm(folder / "a" / "c.xml")]
+    assert all(isinstance(x, PurePath) and x.is_absolute() for x in many)
+    assert c.sites["quarry"].verification is None
+
+
+def test_verification_path_error_names_the_entry(tmp_path, capsys):
+    """A bad list entry is named by its 1-based label, never the whole key (#71 D2)."""
+    p = write_config(tmp_path, tail=HARBOR + 'verification = ["a.xml", "' + "~" + 'someone/x.xml"]\n')
+    assert main(["build", "--config", str(p)]) == 1
+    err = capsys.readouterr().err
+    assert "key 'site.harbor.verification[2]'" in err, err
+    assert "only a bare ~ is expanded" in err, err
+
+
+def test_labelled_paths():
+    """D2's one home: a single value is unindexed, a list's entries are 1-based."""
+    dotted = "site.s.verification"
+    a, b = PurePath("a.xml"), PurePath("b.xml")
+    assert cfg.labelled_paths(dotted, None) == ()
+    assert cfg.labelled_paths(dotted, False) == ()
+    assert cfg.labelled_paths(dotted, a) == ((dotted, a),)
+    assert cfg.labelled_paths(dotted, (a, b)) == ((dotted + "[1]", a), (dotted + "[2]", b))
+    assert cfg.labelled_paths(dotted, (a,)) == ((dotted + "[1]", a),)
+    # The raw TOML shapes too: a string is one entry, never one per character.
+    assert cfg.labelled_paths(dotted, "ab.xml") == ((dotted, "ab.xml"),)
+    assert cfg.labelled_paths(dotted, ["x.xml", "y.xml"]) == ((dotted + "[1]", "x.xml"), (dotted + "[2]", "y.xml"))
+
+
+def test_config_doc_verification_row():
+    doc = (ROOT / "docs" / "config.md").read_bytes().decode("utf-8")
+    row = next(line for line in doc.splitlines() if line.startswith("| `verification` |"))
+    assert "verification.md" in row
+    assert "site.<name>.verification[2]" in row
+    assert "never by its path" in row
+    roots = section(markdown_text(ROOT / "docs" / "config.md"), "## Where a build may read and write")
+    assert "`verification`" in roots and "a path or a list of paths" in roots
+    adding = section(markdown_text(ROOT / "docs" / "config.md"), "## Adding a key")
+    assert "a path or a list of paths" in adding
 
 
 # --- the sample installation config (#7) ---------------------------------------

@@ -65,6 +65,7 @@ Keys of a `[site.<name>]` table:
 | `requirements` | path | no | none | the site's requirements file ([format](requirements-format.md)); the site is in the trace only when this is set | #15 |
 | `estimates` | path, or `false` | no | discovery | the site's estimates file, read whatever its name and never replaced by discovery; `false` turns discovery off; absent, the planning directory's latest `estimates-YYYY-MM-DD*.md` is read ([the rules](worksite-page.md#the-estimates-file)). It gives every open leaf its effort bucket and flags, and model tiers only to a leaf with none in the portfolio JSON ([the per-leaf rule](worksite-page.md#which-estimate-a-leaf-uses), #14); it gives no hours: a leaf's hours come from its own `est:` (#13) | #10 |
 | `history` | path | no | the planning directory | the directory whose `WBS.md` git history is read ([the rules](wbs-history.md)); it must lie in a git work tree, whose top level may lie above it; the strategic page's time thieves read it ([the thieves](strategic-page.md#time-thieves), #29) | #28 |
+| `verification` | path, or a non-empty list of paths (at most 64, no file named twice) | no | none | the site's test results files: JUnit XML that the site's own test runs write ([the conventions](verification.md)). Gantry reads each test's outcome and the requirement IDs it verifies, and runs no test. Pages and reports name a results file by its site and key, `site.<name>.verification` for one path or `site.<name>.verification[2]` for a list's second entry (counted from 1), never by its path. Absent, the site has no results. Nothing is shown on a page yet | #71 |
 
 Keys of the `[refresh]` table:
 
@@ -192,11 +193,13 @@ Every file access in Gantry goes through one module, `gantry/roots.py`.
 **What a root is.** A run's roots are:
 
 - the installation config itself and the devagent config it names;
-- the value of every path key (every key whose kind is a path, or a path or
-  `false`, in the [keys table](#keys)), at the top level and in each
-  `[site.<name>]` table. A key's root kind comes from the key, never from the
-  disk: `devagent_config`, `portfolio_file`, `fires_list`, `requirements` and
-  `estimates` are **file** roots, which admit only that one file (a file key
+- the value of every path key (every key whose kind is a path, a path or
+  `false`, or a path or a list of paths, in the [keys table](#keys)), at the
+  top level and in each `[site.<name>]` table; a list gives one root per path,
+  keyed by its label (`site.<name>.verification[2]`). A key's root kind comes
+  from the key, never from the disk: `devagent_config`, `portfolio_file`,
+  `fires_list`, `requirements`, `estimates` and `verification` are **file**
+  roots, which admit only that one file (a file key
   that names a folder makes nothing under it readable, though the folder
   itself can still be listed); `output_dir`, a site's `history` and
   `[refresh] dir` are **directory** roots, which admit everything under them;
@@ -218,8 +221,8 @@ nothing. Every other root is read-only. A writable root may not equal or
 contain an input root (either config file, a planning directory, a site's
 `history` directory or the package directory): that is a config error, exit 1, naming the key
 (`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
-`fires_list`, `requirements`, `estimates`) are not input roots for this
-rule: one may sit inside `output_dir`, and a build can then overwrite it.
+`fires_list`, `requirements`, `estimates`, `verification`) are not input
+roots for this rule: one may sit inside `output_dir`, and a build can then overwrite it.
 This is the one change for a config that worked before: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
 with `key 'output_dir' contains the config file itself`. Point `output_dir` at a
@@ -432,8 +435,10 @@ A later issue that needs a key adds it, in its own change, to:
    exactly (a test checks every registry key has its row);
 4. `samples/gantry.sample.toml`, when the key names a file the samples
    provide;
-5. for a path key, its root kind (`root="file"` or `root="directory"` on its
-   registry entry; a test checks every path key has one). `config_roots` in
+5. for a path key (its kind a path, a path or `false`, or
+   a path or a list of paths: `PATH_KINDS` in `gantry/config.py`), its root
+   kind (`root="file"` or `root="directory"` on its registry entry; a test
+   checks every path key has one). `config_roots` in
    `gantry/sites.py` makes roots only from `KEYS`, `SITE_KEYS` and
    `REFRESH_KEYS`, so a path key in another table also needs that table
    walked there, or its value gets no root and every access to it is

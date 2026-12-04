@@ -63,7 +63,15 @@ SITE_KEYS = (
     Key("requirements", "path", False, None, "#15", "`requirements`", "file"),
     Key("estimates", "path_or_false", False, None, "#10", "`estimates`", "file"),
     Key("history", "path", False, None, "#28", "`history`", "directory"),
+    Key("verification", "path_or_paths", False, None, "#71", "`verification`", "file"),
 )
+
+# Every kind whose value is a path, or holds paths: each such key needs a root kind (#59, #71).
+PATH_KINDS = ("path", "path_or_false", "path_or_paths")
+
+# The most results files one `verification` list may name (#71): refused now, so the
+# bound can be raised later without a break.
+VERIFICATION_MAX = 64
 
 REQUIREMENTS_KEYS = (
     Key("br_namespace", "id_token", False, DEFAULT_BR_NAMESPACE, "#15", "`br_namespace`"),
@@ -84,7 +92,22 @@ _KEYS_BY_NAME = {key.name: key for key in KEYS}
 def missing_root_kinds(*registries) -> list[str]:
     """The names of the path keys that have no root kind: each must have one."""
     return [key.name for registry in registries for key in registry
-            if key.kind in ("path", "path_or_false") and key.root not in ("file", "directory")]
+            if key.kind in PATH_KINDS and key.root not in ("file", "directory")]
+
+
+def labelled_paths(dotted: str, value) -> tuple:
+    """A path value's entries, each with the label reports name it by (#71).
+
+    One path, a string or a PurePath, keeps the key's own name; the entries of a
+    list or tuple are numbered from 1, as in `site.s.verification[2]`. None and
+    False give (). The one home of that label rule: the loader's path error,
+    `config_roots` and the results reader all read it.
+    """
+    if value is None or value is False:
+        return ()
+    if isinstance(value, (str, PurePath)):
+        return ((dotted, value),)
+    return tuple((f"{dotted}[{n}]", item) for n, item in enumerate(value, 1))
 
 
 @dataclass(frozen=True)
@@ -93,6 +116,9 @@ class SiteOverride:
     estimates: PurePath | Literal[False] | None
     # Last and defaulted: callers build SiteOverride(requirements, estimates) positionally.
     history: PurePath | None = None
+    # The site's results files (#71): one path, or a tuple of them in the order written;
+    # the written form is kept because a report's label depends on it (labelled_paths).
+    verification: PurePath | tuple[PurePath, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -203,6 +229,7 @@ _KIND_TEXT = {
     "date": "a TOML date (YYYY-MM-DD)",
     "positive_number": "a positive number",
     "path_or_false": "a path string or false",
+    "path_or_paths": "a path string or a non-empty list of path strings",
     "table": "a table",
     "id_token": f"a name matching {ID_TOKEN_RE.pattern}",
 }
@@ -272,6 +299,10 @@ def _kind_ok(kind: str, value) -> bool:
         return finite_number(value) and value > 0
     if kind == "path_or_false":
         return value is False or (isinstance(value, str) and value != "")
+    if kind == "path_or_paths":
+        if isinstance(value, list):
+            return bool(value) and all(_kind_ok("path", item) for item in value)
+        return _kind_ok("path", value)
     if kind == "table":
         return isinstance(value, dict)
     if kind == "id_token":
@@ -385,6 +416,10 @@ def load_config(path) -> Config:
         problem = _table_problem(table, SITE_KEYS, dotted + ".")
         if problem:
             raise fail(problem)
+        results = table.get("verification")
+        if isinstance(results, list) and len(results) > VERIFICATION_MAX:
+            raise fail(f"key '{dotted}.verification' lists more than {VERIFICATION_MAX} results files "
+                       f"({len(results)})")
 
     config_path = PurePath(os.path.abspath(path))
     base = config_path.parent
@@ -397,6 +432,20 @@ def load_config(path) -> Config:
         except PathError as e:
             raise fail(f"key '{dotted}' {e}: {value!r}") from None
 
+    def resolved_paths(dotted, value):
+        """A path-or-paths value resolved entry by entry, each named by its label;
+        one path stays one path, a list becomes a tuple in order (#71)."""
+        if value is None:
+            return None
+        entries = labelled_paths(dotted, value)
+        paths = tuple(resolved(label, item) for label, item in entries)
+        seen = {}
+        for n, path in enumerate(paths, 1):
+            same = seen.setdefault(os.path.normcase(str(path)), n)
+            if same != n:
+                raise fail(f"key '{dotted}' names one results file twice (entries {same} and {n})")
+        return paths if isinstance(value, list) else paths[0]
+
     # Registry order: the first bad path reported is the first in KEYS.
     devagent_config = resolved("devagent_config", raw["devagent_config"])
     portfolio_json = resolved("portfolio_json", raw["portfolio_json"])
@@ -408,6 +457,7 @@ def load_config(path) -> Config:
             requirements=resolved(f"site.{name}.requirements", table.get("requirements")),
             estimates=resolved(f"site.{name}.estimates", table.get("estimates")),
             history=resolved(f"site.{name}.history", table.get("history")),
+            verification=resolved_paths(f"site.{name}.verification", table.get("verification")),
         )
         for name, table in site_tables.items()
     }
