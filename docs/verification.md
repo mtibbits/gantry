@@ -42,3 +42,40 @@ verification = "orchard/results-pytest.xml"
   spellings of one file count as one); the config is refused otherwise.
 - Absent, the site has no results. A results file that does not exist is
   reported, not refused: it is the file a later run will write.
+
+## Linking a test
+
+A test names the requirements it verifies with full IDs,
+`<namespace>:<code>-<n>` such as `gantry:FR-12`, the grammar of
+[requirements files](requirements-format.md). A bare `FR-12`, or a number
+with a leading zero, is not read. It names them in one of two ways, or both:
+
+- **A property.** A testcase property named `verifies`, whose value lists
+  the IDs separated by commas or whitespace. pytest writes one with the
+  hook shown under pytest, below.
+
+  ```text
+  <testcase classname="tests.test_lamp" name="test_lit">
+    <properties><property name="verifies" value="gantry:FR-12 gantry:UC-2"/></properties>
+  </testcase>
+  ```
+
+- **A name suffix.** A `[verifies: <IDs>]` group at the very end of the
+  test's name, the IDs separated by commas with optional spaces. bats, which
+  writes no properties, uses this (see bats, below).
+
+  ```text
+  <testcase classname="lamp.bats" name="the lamp is lit [verifies: gantry:FR-12, gantry:UC-2]"/>
+  ```
+
+  Only a trailing group whose key is exactly `verifies` is a link, and
+  Gantry shows the name without it (`the lamp is lit`). Any other bracket
+  group, such as pytest's parameter ID in `test_x[a-b]`, is part of the
+  name. A group whose key is `verifies` in another case or with spaces
+  (`[Verifies: ...]`, `[ verifies: ...]`) is not read and is reported, as
+  is an empty `[verifies:]`.
+
+A testcase that carries both has their IDs merged, each once, first seen
+first. One testcase keeps at most 256 IDs; past that the rest are not read
+and the link is reported. An entry that is not a full ID is reported and
+dropped; the valid IDs beside it are kept.
