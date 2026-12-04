@@ -447,3 +447,169 @@ def test_doc_states_what_is_read_and_refused():
     not_kept = section(text, "## What is not kept")
     for phrase in ("failure message", "captured output", "`hostname`"):
         assert phrase in not_kept, phrase
+
+
+# --- one test from several entries, and the report (Task 6) -----------------------------
+
+
+def results(tmp_path, *texts):
+    """read_results over one file per text, labelled [1], [2], ...; None leaves that file missing."""
+    from gantry.roots import directory_roots
+
+    files = []
+    for n, text in enumerate(texts, 1):
+        path = tmp_path / f"r{n}.xml"
+        if text is not None:
+            path.write_bytes(text.encode("utf-8"))
+        files.append(v.ResultsFile(f"site.s.verification[{n}]", path))
+    return v.read_results(directory_roots([tmp_path]), tuple(files), "s")
+
+
+def prop(value):
+    return f'<properties><property name="verifies" value="{value}"/></properties>'
+
+
+def test_teardown_pair_is_one_errored_test():
+    """AC 4: pytest's fail-then-teardown-error pair, recorded, is one errored test."""
+    from gantry.roots import directory_roots
+
+    got = v.read_results(directory_roots([FIXTURES]),
+                         (v.ResultsFile(KEY, FIXTURES / "pytest_teardown.xml"),), "s")
+    assert got.cases == (v.CaseResult(KEY, "test_lamp_teardown", "test_lamp_turns", "errored",
+                                      ids("lighthouse:FR-2")),)
+    assert got.report == ()
+
+
+def test_different_links_report_duplicate_test(tmp_path):
+    got = results(tmp_path, suite(f'<testcase classname="c" name="t">{prop("a:FR-1")}</testcase>',
+                                  f'<testcase classname="c" name="t">{prop("a:FR-2")}<failure/></testcase>'))
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "failed", ids("a:FR-1", "a:FR-2")),)
+    assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "duplicate_test",
+                                         v.DUPLICATE.format(n=2), "c", "t"),)
+
+
+def test_same_test_in_two_files_reports_nothing(tmp_path):
+    case = f'<testcase classname="c" name="t">{prop("a:FR-1")}</testcase>'
+    got = results(tmp_path, suite(case), suite(case))
+    assert [c.file for c in got.cases] == ["site.s.verification[1]", "site.s.verification[2]"]
+    assert got.report == ()
+
+
+def test_unlinked_error(tmp_path):
+    got = results(tmp_path, suite('<testcase classname="" name="tests.test_x"><error/></testcase>',
+                                  f'<testcase classname="c" name="linked">{prop("a:FR-1")}<error/></testcase>',
+                                  '<testcase classname="c" name="failed"><failure/></testcase>'))
+    assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "unlinked_error", v.UNLINKED,
+                                         "", "tests.test_x"),)
+    assert v.UNLINKED == "an errored testcase with no link, as a collection error leaves"
+
+
+def test_a_bad_id_on_both_entries_is_reported_once(tmp_path):
+    got = results(tmp_path, suite(f'<testcase classname="c" name="t">{prop("a:FR-1 oops")}<failure/></testcase>',
+                                  f'<testcase classname="c" name="t">{prop("a:FR-1 oops")}<error/></testcase>'))
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-1")),)
+    assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "malformed_verifies",
+                                         v.NOT_AN_ID.format(piece="'oops'"), "c", "t"),)
+
+
+# raw name -> the malformed_verifies messages its testcase reports
+NAME_MESSAGES = {
+    "bare-id": [v.NOT_AN_ID.format(piece="'FR-1'")],
+    "leading-zero": [v.NOT_AN_ID.format(piece="'gantry:FR-01'")],
+    "near-miss-case": [v.NEAR_MISS],
+    "empty-group": [v.NO_IDS],
+    "empty-piece": [v.NOT_AN_ID.format(piece="''")],
+    "space-before-key": [v.NEAR_MISS],
+    "space-after-key": [v.NEAR_MISS],
+}
+
+
+def test_links_through_read_results(tmp_path):
+    """AC 1 through the reader: merged IDs, the shown name, and each malformed entry."""
+    from xml.sax.saxutils import quoteattr
+
+    cases = [f"<testcase classname=\"c\" name={quoteattr(raw)}/>" for raw, *_ in NAME_ROWS.values()]
+    cases.append(f'<testcase classname="c" name="both [verifies: gantry:FR-12]">'
+                 f'{prop("gantry:UC-2 gantry:FR-12")}</testcase>')
+    cases.append(f'<testcase classname="c" name="prop-bad">{prop("gantry:FR-1, oops")}</testcase>')
+    got = results(tmp_path, suite(*cases))
+    # Each raw name is its own test; several share the shown name "t", so match by position.
+    assert [c.name for c in got.cases] == [name for _, name, *_ in NAME_ROWS.values()] + ["both", "prop-bad"]
+    for (row, (_, _, want_ids, *_rest)), case in zip(NAME_ROWS.items(), got.cases):
+        assert case.ids == (want_ids or ()), row
+    assert got.cases[-2].ids == ids("gantry:FR-12", "gantry:UC-2")
+    assert got.cases[-1].ids == ids("gantry:FR-1")
+    want = [(NAME_ROWS[row][1], message) for row, messages in NAME_MESSAGES.items() for message in messages]
+    want.append(("prop-bad", v.NOT_AN_ID.format(piece="'oops'")))
+    got_entries = [(e.name, e.message) for e in got.report]
+    assert sorted(got_entries) == sorted(want)
+    assert {e.kind for e in got.report} == {"malformed_verifies"}
+    assert all(e.classname == "c" for e in got.report)
+
+
+def test_node_same_name_in_two_files_is_two_tests(tmp_path):
+    """Node writes classname="test" everywhere: file= tells two same-named tests apart."""
+    got = results(tmp_path, '<testsuites><testcase classname="test" name="x" file="one.mjs"/>'
+                            '<testcase classname="test" name="x" file="two.mjs"><failure/></testcase>'
+                            "</testsuites>")
+    assert [(c.name, c.outcome) for c in got.cases] == [("x", "passed"), ("x", "failed")]
+    assert got.report == ()
+    assert "one.mjs" not in repr(got) and "two.mjs" not in repr(got)
+
+
+def test_order_and_labels(tmp_path):
+    got = results(tmp_path, suite('<testcase name="a"/>'), None, suite('<testcase name="b"/>'))
+    assert [r.read for r in got.runs] == [True, False, True]
+    assert [r.file for r in got.runs] == [f"site.s.verification[{n}]" for n in (1, 2, 3)]
+    assert [c.name for c in got.cases] == ["a", "b"]
+    assert [(e.file, e.kind) for e in got.report] == [("site.s.verification[2]", "results_unreadable")]
+    assert str(tmp_path) not in repr(got) and "r2.xml" not in repr(got)
+    assert got.site == "s"
+
+
+def test_report_order_is_document_then_kind(tmp_path):
+    """By file, then document order, then REPORT_KINDS order."""
+    got = results(tmp_path, suite('<testcase name="first [Verifies: a:FR-1]"><error/></testcase>',
+                                  f'<testcase name="second">{prop("oops")}</testcase>'))
+    assert [(e.name, e.kind) for e in got.report] == [
+        ("first [Verifies: a:FR-1]", "malformed_verifies"),
+        ("first [Verifies: a:FR-1]", "unlinked_error"),
+        ("second", "malformed_verifies"),
+    ]
+
+
+def test_results_files_labels():
+    from pathlib import PurePath
+
+    a, b = PurePath("a.xml"), PurePath("b.xml")
+    assert v.results_files("s", None) == ()
+    assert v.results_files("s", a) == (v.ResultsFile("site.s.verification", a),)
+    assert v.results_files("s", (a, b)) == (v.ResultsFile("site.s.verification[1]", a),
+                                            v.ResultsFile("site.s.verification[2]", b))
+
+
+def test_output_shape_is_pinned():
+    """#72 binds to these shapes: a change here is a change to that contract."""
+    assert v.ResultsFile._fields == ("key", "path")
+    assert v.RunFacts._fields == ("file", "read", "time", "time_source", "commit")
+    assert v.ResultsEntry._fields == ("site", "file", "kind", "message", "classname", "name")
+    assert v.CaseResult._fields == ("file", "classname", "name", "outcome", "ids")
+    assert v.SiteResults._fields == ("site", "cases", "runs", "report")
+    assert v.REPORT_KINDS == ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
+    assert v.OUTCOMES == ("errored", "failed", "skipped", "passed")
+    assert v.TIME_SOURCES == ("timestamp", "timestamp_no_zone", "file_mtime")
+    assert v.DUPLICATE == ("{n} entries share this classname and name with different links; "
+                           "they are read as one test")
+    assert "provisional" in v.__doc__ and "#72" in v.__doc__
+
+
+def test_doc_lists_every_report_kind():
+    from test_samples import md_tables
+
+    text = markdown_text(DOC)
+    report = section(text, "## The reader's report")
+    assert report is not None
+    rows = [row for table in md_tables(report) for row in table.rows]
+    assert sorted(row[0] for row in rows) == sorted(f"`{kind}`" for kind in v.REPORT_KINDS)
+    assert "merged" in report and "worst" in report
+    assert "`file`" in section(text, "## Reading") and "identity" in section(text, "## Reading")

@@ -96,6 +96,14 @@ fetched. A file is JUnit XML when its root element is `<testsuites>` or
   `passed` with none of them. When it has more than one, the worst wins, in
   that order.
 - A `verifies` property counts only in the testcase's own `<properties>`.
+- Within one file, entries with the same `classname` and `name` are one
+  test, as pytest writes a test that fails and then errors in teardown.
+  When a testcase carries a `file` attribute, that joins its identity too:
+  Node's reporter writes `classname="test"` on every testcase, so two
+  same-named tests in two source files stay two tests. Nothing merges
+  across files: one test in two files is two results.
+- A test read from several entries has the worst outcome among them and
+  every ID any of them names, first seen first.
 - The file's own encoding declaration is ignored: the bytes must be UTF-8,
   with or without a byte-order mark.
 
@@ -142,3 +150,21 @@ run facts above. It never keeps a failure message or its text,
 captured output (`<system-out>`, `<system-err>`), the `hostname`, or a
 testcase's `file` attribute, which usually holds a path on the machine that
 ran it.
+
+## The reader's report
+
+The reader reports what it cannot read, or reads with doubt. Each entry
+names the site, the results file by its key, and for a test its classname
+and shown name. Entries are listed by results file, then by test in the
+order each first appears, then in this table's order:
+
+| Kind | When |
+|---|---|
+| `results_unreadable` | The file is not read at all: see the refusals above. |
+| `malformed_verifies` | A link is not read whole: an entry that is not a full ID, an empty or near-miss `[verifies: ...]` group, or more than 256 IDs. |
+| `duplicate_test` | Entries of one test in one file name different IDs. They are merged into one test with the worst outcome and every ID: the merge errs toward failing, never toward verified. |
+| `unlinked_error` | An errored test with no valid link, as a collection error leaves: the test never ran, so it names nothing. |
+
+Identical entries in one file are listed once. Entries of one test with
+the same links, such as pytest's failure and teardown error, are merged
+without a report.

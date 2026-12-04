@@ -5,6 +5,9 @@ requirement IDs it verifies inside that file: a testcase property named
 `verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
 module reads those links; deciding each requirement's state and showing it
 are later issues (#72). docs/verification.md is the contract.
+
+read_results and the records it returns are provisional until #72, their
+first caller, binds them.
 """
 
 import re
@@ -13,7 +16,7 @@ from pathlib import PurePath
 from typing import NamedTuple
 from xml.parsers.expat import ErrorString, ExpatError, ParserCreate
 
-from gantry.config import quoted
+from gantry.config import labelled_paths, quoted
 from gantry.requirements import ReqId, parse_id, read_utf8
 from gantry.roots import OutsideRoots, stat_confined
 
@@ -141,6 +144,8 @@ TOO_MANY_NAMES = (f"the results file uses more than {MAX_NAMES} distinct element
                   "it is not read")
 TOO_BIG_TO_READ = "the results file could not be read within memory"
 MORE_NOT_LISTED = "{n} more entries of this kind in this file are not listed"
+DUPLICATE = "{n} entries share this classname and name with different links; they are read as one test"
+UNLINKED = "an errored testcase with no link, as a collection error leaves"
 
 _ROOTS = ("testsuites", "testsuite")
 _OUTCOME_OF = {"error": "errored", "failure": "failed", "skipped": "skipped"}
@@ -188,6 +193,23 @@ class FileRead(NamedTuple):
     report: tuple[ResultsEntry, ...]
 
 
+class CaseResult(NamedTuple):
+    """One test of one results file: its entries merged."""
+
+    file: str  # the results file's label
+    classname: str
+    name: str  # shown: a link suffix removed
+    outcome: str  # one of OUTCOMES, the worst of its entries
+    ids: tuple[ReqId, ...]  # first seen first
+
+
+class SiteResults(NamedTuple):
+    site: str
+    cases: tuple[CaseResult, ...]
+    runs: tuple[RunFacts, ...]  # one per results file, in the files' order
+    report: tuple[ResultsEntry, ...]
+
+
 class _Refused(Exception):
     """A results file the reader stops on: its message is the report's."""
 
@@ -202,40 +224,49 @@ def _on_entity_decl(*args):
 
 class _Report:
     """A file's report: identical entries kept once, at most REPORT_CAP of each
-    kind, then one closing entry per kind counting the rest."""
+    kind, then one closing entry per kind counting the rest. Each entry carries
+    `at`, the index of the testcase entry it was found on."""
 
     def __init__(self, site, file):
         self.site, self.file = site, file
         self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
 
-    def add(self, kind, message, classname=None, name=None, *, extra=0):
+    def add(self, kind, message, classname=None, name=None, *, at=0, extra=0):
         entry = ResultsEntry(self.site, self.file, kind, message, classname, name)
         if entry not in self.seen:
             if self.kept.get(kind, 0) < REPORT_CAP:
                 self.seen.add(entry)
-                self.entries.append(entry)
+                self.entries.append((at, entry))
                 self.kept[kind] = self.kept.get(kind, 0) + 1
             else:
                 extra += 1
         if extra:
             self.over[kind] = self.over.get(kind, 0) + extra
 
-    def done(self):
+    def done(self, test_of=None):
+        """The entries by testcase entry, or by test when test_of maps each entry's
+        index to its test's, then in REPORT_KINDS order; the closing entries last."""
+
+        def order(n):
+            at, entry = self.entries[n]
+            return (at if test_of is None else test_of[at], REPORT_KINDS.index(entry.kind), n)
+
+        listed = [self.entries[n][1] for n in sorted(range(len(self.entries)), key=order)]
         closing = [ResultsEntry(self.site, self.file, kind, MORE_NOT_LISTED.format(n=n))
                    for kind, n in sorted(self.over.items(), key=lambda item: REPORT_KINDS.index(item[0]))]
-        return tuple(self.entries + closing)
+        return tuple(listed + closing)
 
 
-def _link_entries(report, links, classname, name):
+def _link_entries(report, links, classname, name, at):
     if links.empty:
-        report.add("malformed_verifies", NO_IDS, classname, name)
+        report.add("malformed_verifies", NO_IDS, classname, name, at=at)
     for piece in links.bad:
-        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(piece)), classname, name)
+        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(piece)), classname, name, at=at)
     if links.bad_count > len(links.bad):
         report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(links.bad[-1])), classname, name,
-                   extra=links.bad_count - len(links.bad))
+                   at=at, extra=links.bad_count - len(links.bad))
     if links.too_many:
-        report.add("malformed_verifies", TOO_MANY_IDS, classname, name)
+        report.add("malformed_verifies", TOO_MANY_IDS, classname, name, at=at)
 
 
 class _Parse:
@@ -312,22 +343,22 @@ class _Parse:
         classname, raw_name, file_attr, rank, verifies = self.case
         self.case = None
         shown, ids_text, problem = split_name(raw_name)
-        report = self.report
+        report, at = self.report, len(self.cases)
         if problem is not None:
-            report.add("malformed_verifies", problem, classname, shown)
+            report.add("malformed_verifies", problem, classname, shown, at=at)
         found = []
         if ids_text is not None:
             links = link_ids(ids_text, commas_only=True)
-            _link_entries(report, links, classname, shown)
+            _link_entries(report, links, classname, shown, at)
             found.extend(links.ids)
         if verifies:
             links = link_ids(" ".join(verifies), commas_only=False)
-            _link_entries(report, links, classname, shown)
+            _link_entries(report, links, classname, shown, at)
             found.extend(links.ids)
         merged = tuple(dict.fromkeys(found))
         if len(merged) > MAX_IDS_PER_CASE:
             merged = merged[:MAX_IDS_PER_CASE]
-            report.add("malformed_verifies", TOO_MANY_IDS, classname, shown)
+            report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
         self.cases.append(RawCase(classname, raw_name, shown, file_attr, OUTCOMES[rank], merged))
 
     def run_time(self):
@@ -360,9 +391,15 @@ def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
     results_unreadable entry and nothing else. expat sees decoded text, so the
     file's own encoding declaration is ignored; no character data is read.
     """
+    read, report = _read(roots, rf, site)
+    return read if report is None else read._replace(report=report.done())
+
+
+def _read(roots, rf, site):
+    """read_file with its report still open, or None when the file was not read."""
     text, reason = read_utf8(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
     if reason is not None:
-        return _unread(rf, site, reason)
+        return _unread(rf, site, reason), None
     report = _Report(site, rf.key)
     state = _Parse(report)
     parser = ParserCreate()
@@ -373,15 +410,91 @@ def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
     try:
         parser.Parse(text, True)
     except _Refused as e:
-        return _unread(rf, site, str(e))
+        return _unread(rf, site, str(e)), None
     except ExpatError as e:
-        return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1))
+        return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1)), None
     except MemoryError:
-        return _unread(rf, site, TOO_BIG_TO_READ)
+        return _unread(rf, site, TOO_BIG_TO_READ), None
     finally:
         del text
     time, source = state.run_time()
     if time is None:
         time, source = _mtime(roots, rf)
     run = RunFacts(rf.key, True, time, source, state.commit)
-    return FileRead(run, tuple(state.cases), report.done())
+    return FileRead(run, tuple(state.cases), ()), report
+
+
+class _Test:
+    """One test's entries in one file, merged as they are read."""
+
+    __slots__ = ("index", "at", "first", "rank", "ids", "links", "differ", "count", "too_many")
+
+    def __init__(self, index, at, raw):
+        self.index, self.at, self.first, self.rank = index, at, raw, _RANK[raw.outcome]
+        self.ids, self.links = dict.fromkeys(raw.ids), frozenset(raw.ids)
+        self.differ, self.count, self.too_many = False, 1, False
+
+    def add(self, raw):
+        self.count += 1
+        self.rank = min(self.rank, _RANK[raw.outcome])
+        self.differ = self.differ or frozenset(raw.ids) != self.links
+        for found in raw.ids:
+            if found not in self.ids:
+                if len(self.ids) >= MAX_IDS_PER_CASE:
+                    self.too_many = True
+                    break
+                self.ids[found] = None
+
+
+def _merge(rf, raw_cases, report):
+    """One file's entries as tests, in first-entry order, and each entry's test index.
+
+    Entries with the same classname, raw name and file= attribute are one test:
+    the worst outcome, every ID first seen first (the merge errs toward failing,
+    never toward verified). Nothing merges across files.
+    """
+    tests, test_of = {}, []
+    for at, raw in enumerate(raw_cases):
+        key = (raw.classname, raw.raw_name, raw.file_attr)
+        test = tests.get(key)
+        if test is None:
+            test = tests[key] = _Test(len(tests), at, raw)
+        else:
+            test.add(raw)
+        test_of.append(test.index)
+    cases = []
+    for test in tests.values():
+        first, outcome = test.first, OUTCOMES[test.rank]
+        if test.too_many:
+            report.add("malformed_verifies", TOO_MANY_IDS, first.classname, first.name, at=test.at)
+        if test.differ:
+            report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
+        if outcome == "errored" and not test.ids:
+            report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
+        cases.append(CaseResult(rf.key, first.classname, first.name, outcome, tuple(test.ids)))
+    return cases, test_of
+
+
+def results_files(site: str, value) -> tuple[ResultsFile, ...]:
+    """A site's `verification` value as the files to read, each with its label."""
+    return tuple(ResultsFile(label, path) for label, path in labelled_paths(f"site.{site}.verification", value))
+
+
+def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResults:
+    """A site's tests, run facts and report, read from its results files in order.
+
+    Never raises for anything a file holds. `runs` has one entry per file in
+    `files` order; `cases` and `report` list by file, then by test in
+    first-entry order, then in REPORT_KINDS order.
+    """
+    cases, runs, report = [], [], []
+    for rf in files:
+        read, open_report = _read(roots, rf, site)
+        runs.append(read.run)
+        if open_report is None:
+            report.extend(read.report)
+            continue
+        merged, test_of = _merge(rf, read.cases, open_report)
+        cases.extend(merged)
+        report.extend(open_report.done(test_of))
+    return SiteResults(site, tuple(cases), tuple(runs), tuple(report))

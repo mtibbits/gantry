@@ -27,3 +27,11 @@ Record in a scratch folder outside the repository, never in place.
 Then check that the scrubbed file holds no absolute path, user name or host
 name, and that `tests/test_samples.py::test_sample_results_are_scrubbed`
 passes.
+
+`pytest_teardown.xml` comes from `lamp_teardown.py`, recorded with
+pytest 9.1.1: copy it to `test_lamp_teardown.py` in a scratch folder,
+beside a `conftest.py` holding the first `python` fence under `## pytest`
+in `docs/verification.md`, and run
+`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q -p no:cacheprovider --strict-markers --junitxml out.xml test_lamp_teardown.py`.
+Its scrub also sets the `timestamp` to `2026-01-19T08:00:00+00:00` and the
+`<error>`'s message and text to the same made-up line.
