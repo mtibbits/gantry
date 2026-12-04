@@ -84,4 +84,3 @@ def effort_problems(pages) -> list[str]:
     if EFFORT_HEADLINE not in texts["index.html"]:
         problems.append("index.html: the headline does not name the effort gap")
     return problems
-

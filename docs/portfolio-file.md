@@ -154,7 +154,7 @@ Default and its Read by. Change both together. -->
 | `thresholds.unplanned_max` | integer, 0 or more | `0` | #29 |
 | `thresholds.share_gap_points` | a finite number above 0: percentage points | `10` | #29, #25 |
 | `thresholds.neglect_weeks` | integer above 0: the neglected-work window in weeks | `4` | #29 |
-| `thresholds.effort_window_weeks` | integer above 0 | `4` | #25 |
+| `thresholds.effort_window_weeks` | integer above 0: the effort window in weeks ([effort share](strategic-page.md#effort-share-and-token-share)) | `4` | #25 |
 
 Every key is optional except `portfolio_version` and the required keys of an
 array member that is written. An absent optional key takes its default, or

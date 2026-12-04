@@ -837,7 +837,13 @@ What these figures cannot show:
 5. **Seen time that no row places is in no share.** An issue with sessions
    whose only rows are `opened` and `log` has no last work event, so its
    time is in no window. A site whose issues are all like that reads `0%`
-   with `, no recorded work in the last {weeks} weeks`.
+   with `, no recorded work in the last {weeks} weeks`. No recorded work is
+   not time unseen, so such a site still counts toward effort share being
+   complete: on the effort basis the conflicting-priorities thief and the
+   index's headline act on that `0%`, and can flag the site as getting less
+   than its intended share while its seen hours are in no figure. An issue
+   in progress with sessions and no `step_done`, `closed` or `mr_merged`
+   row yet is such an issue.
 6. **The actuals' age is not judged against the as-of date.** devagent
    refuses an actuals file generated more than its limit in days before the
    portfolio JSON. No rule compares the actuals' time with the as-of date,
