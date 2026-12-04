@@ -17,7 +17,7 @@ from gantry.devagent_records import (ABSENT, NOT_READ, PRESENT, READ, UNREADABLE
                                      read_checklist)
 from gantry.fires import Fire, FireReport, SourceStatus
 from gantry.roots import directory_roots
-from gantry.strategic import NO_GAP_NO_SHARE, Panel, StrategicModel
+from gantry.strategic import NO_GAP_NO_SHARE, GapBasis, Panel, StrategicModel
 from gantry.wbs_history import GIT_FAILED, HistoryResult, NoData
 from helpers_history import commit, make_repo
 
@@ -29,22 +29,29 @@ UNSTARTED = "- [ ] 1. pull\n"
 PARKED = "- [x] 1. pull\n- [P] 2. draft\n"
 ABSENT_RECORD = Record(ABSENT, None, None)
 MACHINE = "as seen by this build machine: "
+EFFORT = GapBasis("effort", None)
+BACKLOG_SOURCE = "the panel's gap: backlog share against intended share, backlog basis"
+EFFORT_SOURCE = ("the panel's effort gap: operator-time share against intended share, "
+                 "from the portfolio JSON's actuals")
 
 
 # --- constructed inputs ----------------------------------------------------------------------
 
 
-def panel(name=SITE, gap=None, gap_reason=None, built=True):
+def panel(name=SITE, gap=None, gap_reason=None, built=True, effort_gap=None, effort_gap_reason=None):
     if gap is None and gap_reason is None:
         gap_reason = NO_GAP_NO_SHARE  # the panel has no intended share, as strategic._gap_reason says
     return Panel(site=name, built=built, href=None, reason=None, open_leaves=0, held_out=0, backlog=None,
-                 estimates=None, intended=None, comparable=None, gap=gap, serves=(), gap_reason=gap_reason)
+                 estimates=None, intended=None, comparable=None, gap=gap, serves=(), gap_reason=gap_reason,
+                 effort_gap=effort_gap, effort_gap_reason=effort_gap_reason)
 
 
-def model_of(*panels, headline=None):
-    return StrategicModel(as_of=AS_OF, configured=False, allocation=None, panels={p.site: p for p in panels},
-                          groups=(), total_hours=0, total_unestimated=0, off_not_built=0, off_not_in_config=0,
-                          headline=headline, report=())
+def model_of(*panels, headline=None, basis=None):
+    """A model of `panels` on the gap basis `basis`; None leaves the model's own default (backlog, no reason)."""
+    model = StrategicModel(as_of=AS_OF, configured=False, allocation=None, panels={p.site: p for p in panels},
+                           groups=(), total_hours=0, total_unestimated=0, off_not_built=0, off_not_in_config=0,
+                           headline=headline, report=())
+    return model if basis is None else dataclasses.replace(model, gap_basis=basis)
 
 
 def result_of(sites, foreign=None):
@@ -93,12 +100,19 @@ def planning_repo(tmp_path, committed):
     return repo
 
 
-def derive(data, *, hist, records=None, fires=None, portfolio=None, foreign=None, gap=None, gap_reason=None):
-    """The one site's Thieves."""
-    got = thieves.derive_thieves(result_of({SITE: data}, foreign), model_of(panel(gap=gap, gap_reason=gap_reason)),
+def derive(data, *, hist, records=None, fires=None, portfolio=None, foreign=None, gap=None, gap_reason=None,
+           effort_gap=None, effort_gap_reason=None, basis=None):
+    """The one site's Thieves, its model on the gap basis `basis` (None: the model's default)."""
+    site = panel(gap=gap, gap_reason=gap_reason, effort_gap=effort_gap, effort_gap_reason=effort_gap_reason)
+    got = thieves.derive_thieves(result_of({SITE: data}, foreign), model_of(site, basis=basis),
                                  thieves.thresholds(portfolio), fires if fires is not None else all_read(SITE),
                                  {SITE: records if records is not None else local({})}, {SITE: hist}, AS_OF)
     return got[SITE]
+
+
+def priorities(**given):
+    """The one site's conflicting-priorities thief: derive's, on an empty site."""
+    return derive(leaves(), hist=history(), **given).priorities
 
 
 def texts(thief):
@@ -114,9 +128,10 @@ def machine_parts(thief):
 
 def test_thieves_imports_no_wbs_reader():
     """The thieves read the build's result and WBS.md's git history, never a WBS.md: thieves.py imports
-    neither devagent's document reader nor a parser (#12 deleted Gantry's own). The scan sees thieves'
-    real imports, so it cannot pass on a module that no longer exists."""
-    forbidden = {"gantry.portfolio_json", "gantry.model"}
+    neither devagent's document reader nor a parser (#12 deleted Gantry's own), nor gantry.actuals: the
+    effort figures reach it on the model (#25). The scan sees thieves' real imports, so it cannot pass
+    on a module that no longer exists."""
+    forbidden = {"gantry.portfolio_json", "gantry.model", "gantry.actuals"}
     tree = ast.parse((ROOT / "gantry" / "thieves.py").read_bytes().decode("utf-8"))
     found = set()
     for item in ast.walk(tree):
@@ -497,6 +512,100 @@ def test_priorities_take_the_panel_gap():
     for reason in (NO_GAP_NO_SHARE, NO_GAP_NO_OPEN_WORK, NO_GAP_SHARES_ZERO):
         got = derive(data, hist=history(), gap_reason=reason).priorities
         assert (got.text, got.flagged, got.no_data, got.value) == (f"no data: {reason}", False, reason, None)
+
+
+def test_priorities_read_the_model_basis():
+    """The thief reads the model's gap basis (#25): the panel's effort gap on the effort basis, its
+    backlog gap on the backlog basis, by one threshold and one flag rule. Each leg gives the panel
+    both gaps, one on each side of the threshold, so the gap of the other basis would show."""
+    from gantry.strategic import NO_GAP_NO_OPEN_WORK
+
+    got = priorities(gap=5.0, effort_gap=33.0, basis=EFFORT)
+    assert (got.value, got.text, got.flagged, got.threshold) == (33.0, "33 points, effort basis", True, 10)
+    assert (got.source, got.no_data, got.parts, got.label) == (EFFORT_SOURCE, None, (), None)
+    for gap in (10.0, 10.0 + 1e-12, 9.6):
+        assert priorities(gap=33.0, effort_gap=gap, basis=EFFORT).flagged is False, gap
+    assert priorities(gap=5.0, effort_gap=10.01, basis=EFFORT).flagged is True
+    # The points are rounded half up and the flag is on the unrounded gap, as on the backlog basis.
+    got = priorities(gap=5.0, effort_gap=10.4, basis=EFFORT)
+    assert (got.value, got.text, got.flagged) == (10.4, "10 points, effort basis", True)
+    assert priorities(effort_gap=12.5, basis=EFFORT).text == "13 points, effort basis"
+    assert priorities(gap=33.0, effort_gap=0.0, basis=EFFORT).text == "0 points, effort basis"
+    # The backlog basis with a reason: the value, the text and the flag are as with none; the source
+    # ends with why effort share is not acted on.
+    for reason in ("effort share incomplete (1 site partial, 2 sites without actuals)",
+                   "effort share not shown (actuals stale)"):
+        basis = GapBasis("backlog", reason)
+        got = priorities(gap=33.0, effort_gap=5.0, basis=basis)
+        assert (got.value, got.text, got.flagged, got.threshold) == (33.0, "33 points, backlog basis", True, 10)
+        assert got.source == "the panel's gap: backlog share against intended share, backlog basis; " + reason
+        for gap in (10.0, 10.0 + 1e-12, 9.6):
+            assert priorities(gap=gap, effort_gap=33.0, basis=basis).flagged is False, gap
+        assert priorities(gap=10.01, effort_gap=5.0, basis=basis).flagged is True
+        # With no backlog gap it says the backlog gap's reason, never the effort gap.
+        got = priorities(gap_reason=NO_GAP_NO_OPEN_WORK, effort_gap=33.0, basis=basis)
+        assert (got.value, got.text, got.flagged, got.no_data) == (
+            None, "no data: no open work across built sites", False, NO_GAP_NO_OPEN_WORK)
+        assert got.source == f"{BACKLOG_SOURCE}; {reason}"
+    # With no reason the source is the backlog source alone: named, and by the model's default (D9).
+    for basis in (GapBasis("backlog", None), None):
+        got = priorities(gap=33.0, effort_gap=5.0, basis=basis)
+        assert (got.value, got.text, got.flagged, got.source) == (33.0, "33 points, backlog basis", True,
+                                                                  BACKLOG_SOURCE)
+    assert thieves.SOURCE_PRIORITIES == BACKLOG_SOURCE
+    # derive_thieves passes the model's basis: the thief of the panel alone, given it, is the same.
+    for basis in (EFFORT, GapBasis("backlog", "effort share not shown (actuals stale)")):
+        site = panel(gap=5.0, effort_gap=33.0)
+        assert thieves.priorities_thief(site, 10, basis) == priorities(gap=5.0, effort_gap=33.0, basis=basis)
+
+
+def test_effort_basis_without_share(tmp_path):
+    """On the effort basis a site with no effort gap says why, and is never read on its backlog gap."""
+    import test_strategic as ts
+    from gantry.strategic import NO_GAP_SHARES_ZERO
+
+    # A build's own model: 3 h on alpha and 1 h on beta are effort shares of 75 and 25, against an
+    # allocation that gives alpha everything and beta no share. One open leaf each: backlog shares of 50.
+    result = ts.effort_build(tmp_path, "alpha = 100", *ts.worked(alpha=10800, beta=3600))
+    model = ts.with_effort(result)
+    assert model.gap_basis == EFFORT
+    assert [(p.gap, p.effort_gap, p.effort_gap_reason) for p in model.panels.values()] == [
+        (pytest.approx(50), pytest.approx(25), None), (None, None, NO_GAP_NO_SHARE)]
+    got = thieves.derive_thieves(result, model, thieves.thresholds(None), result.fires, result.records, {}, ts.DAY)
+    alpha, beta = got["alpha"].priorities, got["beta"].priorities
+    assert (alpha.value, alpha.text, alpha.flagged) == (pytest.approx(25), "25 points, effort basis", True)
+    assert (beta.value, beta.text, beta.flagged, beta.no_data) == (
+        None, "no data: no intended share set", False, "no intended share set")
+    assert (alpha.source, beta.source, beta.threshold) == (EFFORT_SOURCE, EFFORT_SOURCE, 10)
+    assert (got["alpha"].failed, got["beta"].failed) == (None, None)
+    # The gap's other reason, on a panel whose backlog gap would be flagged.
+    got = priorities(gap=33.0, effort_gap_reason=NO_GAP_SHARES_ZERO, basis=EFFORT)
+    assert (got.value, got.text, got.flagged, got.no_data) == (
+        None, "no data: the built sites' intended shares sum to 0", False, NO_GAP_SHARES_ZERO)
+    assert got.source == EFFORT_SOURCE
+    # No effort gap and no reason of the gap's: the panel has no operator-time share. No build puts
+    # such a panel on the effort basis (it is effort only when every built site has a share); the
+    # thief still says why, and still never reads the backlog gap.
+    got = priorities(gap=33.0, basis=EFFORT)
+    assert (got.value, got.text, got.flagged, got.no_data) == (
+        None, "no data: no operator-time share for this site", False, "no operator-time share for this site")
+    assert (got.source, got.threshold) == (EFFORT_SOURCE, 10)
+
+
+def test_failed_site_source_follows_the_basis(monkeypatch):
+    """A site whose derivation raised has no value; its priorities line still names the page's basis."""
+    def boom(*args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(thieves, "wip_thief", boom)
+    for basis, source in ((EFFORT, EFFORT_SOURCE), (None, BACKLOG_SOURCE),
+                          (GapBasis("backlog", "effort share incomplete (1 site partial)"),
+                           BACKLOG_SOURCE + "; effort share incomplete (1 site partial)")):
+        got = derive(leaves(), hist=history(), gap=33.0, effort_gap=33.0, basis=basis)
+        assert (got.failed, got.priorities.text) == ("RuntimeError", "no data: thieves not derived: RuntimeError")
+        assert got.priorities.source == source
+        assert [getattr(got, kind).source for kind in thieves.KINDS if kind != "priorities"] == [
+            thieves.SOURCE_WIP, thieves.SOURCE_DEPS, thieves.SOURCE_UNPLANNED, thieves.SOURCE_NEGLECT]
 
 
 # --- neglected work (AC4) ----------------------------------------------------------------------

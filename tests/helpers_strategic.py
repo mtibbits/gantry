@@ -3,10 +3,11 @@ and the operator's run on a real installation (AC11).
 
 It imports only the standard library and page_safety, so the one-liner in
 docs/strategic-page.md runs it from a checkout with tests/ on sys.path.
-placement_line and thieves_line print counts only: no project name, group,
-share, issue, reason or text. band_line (#24) prints the milestone's state
-word and the binding pool's name, or `no data`: never the milestone's
-label, site or issue id, or the planner's reason.
+placement_line, thieves_line and effort_line (#25) print counts only: no
+project name, group, share, issue, host, reason or text, but for the one
+fixed reason a page with no actuals to show gives. band_line (#24) prints
+the milestone's state word and the binding pool's name, or `no data`: never
+the milestone's label, site or issue id, or the planner's reason.
 """
 
 from html.parser import HTMLParser
@@ -133,3 +134,25 @@ def thieves_line(path) -> str:
             f"started with a pending glyph: {_count(c.get('started') for c in wip)}; "
             f"parked/started no data: {sum(c.get('parked') is None for c in wip)}; "
             f"uncommitted WBS.md: {sum(p['uncommitted'] is True for p in built)}")
+
+
+# (a built site's effort state in the embedded data, its name in the count line), in the line's order.
+EFFORT_STATES = (("complete", "complete"), ("partial", "partial"), ("no_sessions", "no sessions in the window"),
+                 ("no_actuals", "no actuals"), ("no_work", "no recorded work"), ("no_events", "event history not read"))
+
+
+def effort_line(path) -> str:
+    """The effort figures (#25) of a written strategic.html, counts only, from the embedded data's
+    structured fields: whether actuals were read, how many hosts they cover, whether effort share
+    is complete, and how many built sites are in each effort state. A page with no actuals to
+    show gives its one reason (a fixed text) in place of `read`, covers no host, and gives no
+    count of a state."""
+    data = page_data(Path(path).read_bytes().decode("utf-8"))
+    found = data["actuals"]
+    read = found["state"] == "read"
+    line = (f"actuals: {'read' if read else found['no_data']}; hosts covered: {len(found['hosts'])}; "
+            f"effort share complete: {'yes' if found['complete'] else 'no'}")
+    if not read:
+        return line
+    states = [p["effort"]["state"] for p in data["panels"] if p["status"] == "built"]
+    return f"{line}; built sites: " + ", ".join(f"{name} {states.count(state)}" for state, name in EFFORT_STATES)

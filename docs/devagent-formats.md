@@ -564,6 +564,26 @@ pin and a test holds it equal to `tests/devagent.pin`:
   A reworded message fails closed, as an unread line on the site's P0 and
   STUCK statuses; the contract test's cite row and the fires test of
   `written.json`'s nesting line 10 redden.
+- The cause of unavailable actuals (#25): another dependence on message
+  text, and not the reader's. The strategic page says why devagent's
+  actuals file was unavailable in one word, read from the fixed text of
+  devagent's `actuals_unavailable` message: the file's path, then one of
+  four wordings, `ACTUALS_MISSING`, `ACTUALS_UNREADABLE`,
+  `ACTUALS_UNUSABLE` and `ACTUALS_STALE` in devagent's
+  `scripts/lib/portfolio.py`
+  ([strategic-page.md](strategic-page.md#when-there-are-no-actuals)). So
+  those four wordings are a format Gantry depends on. A message in none of
+  them reads `unreadable`, which fails soft but would name the wrong
+  cause, so two tests that need a checkout hold the wordings at the pin:
+  `test_actuals_message_is_the_tags`
+  (`tests/test_portfolio_equivalence.py`) holds the test builder's copies
+  equal to the release's four texts, and
+  `test_causes_match_the_pinned_aggregator` (`tests/test_actuals.py`) runs
+  the pinned aggregator over a home whose `actuals.json` is absent, not
+  JSON, of another version and eight days old, and requires every entry
+  of each run to read `missing`, `unreadable`, `invalid` and `stale` in
+  turn. A release that rewords one of the four reddens them at the pin
+  move, before any page names the wrong cause.
 
 A pin move also re-runs the build-side differential that #195's and #197's
 pull requests describe, since the build-side test sources

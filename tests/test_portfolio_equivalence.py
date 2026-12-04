@@ -15,7 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -44,6 +44,8 @@ FIXTURE_ENTRIES = 95
 # `models` and `models_project` #14's, `est_json` #13's.
 EARLIER_SOURCES = 13
 LATER_SOURCES = ("edges", "fires", "models", "models_project", "est_json")
+# The fictional actuals file the sample tool copies into the sample devagent home (#25).
+SAMPLE_ACTUALS = SAMPLES / "actuals" / "actuals.json"
 
 
 def resolved(path):
@@ -95,10 +97,14 @@ def test_sample_document_goes_through_the_gate(tmp_path):
 # --- the tool (Task 2) ------------------------------------------------------------------------
 
 
-def sample_tree(tmp_path):
+def sample_tree(tmp_path, actuals=True):
+    """A samples folder with a devagent config and, with `actuals`, a copy of the sample actuals file."""
     samples = tmp_path / "samples"
     (samples / "devagent").mkdir(parents=True)
     (samples / "devagent" / "config.toml").write_bytes(b'[project.a]\ndevdoc_dir = "../a"\n')
+    if actuals:
+        (samples / "actuals").mkdir()
+        shutil.copyfile(SAMPLE_ACTUALS, samples / "actuals" / "actuals.json")
     return samples
 
 
@@ -269,6 +275,248 @@ def test_fixtures_mode_writes_or_checks(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out == "sample_portfolio: written.json: differs from what devagent writes\n"
 
 
+# --- the sample actuals step (#25) -------------------------------------------------------------
+
+
+def actuals_spy(monkeypatch):
+    """spy_aggregator that also keeps the bytes of <da_home>/actuals.json as each run starts (None when
+    the home has no such file)."""
+    seen = []
+
+    def spy(devagent, cwd, da_home):
+        copied = Path(da_home) / "actuals.json"
+        seen.append(copied.read_bytes() if copied.is_file() else None)
+        document = Path(da_home).joinpath(*sp.DOCUMENT)
+        document.parent.mkdir(parents=True)
+        document.write_bytes(b"{}\n")
+        return document
+
+    monkeypatch.setattr(sp, "run_aggregator", spy)
+    return seen
+
+
+def test_sample_actuals_are_copied_with_the_run_time(tmp_path, monkeypatch):
+    seen = actuals_spy(monkeypatch)
+    source = json.loads(SAMPLE_ACTUALS.read_bytes().decode("utf-8"))
+    assert source["generated_at"] == "2026-01-20T08:00:00Z"
+    # The copy is in the devagent home when the aggregator starts: the sample, with the time given.
+    samples = sample_tree(tmp_path / "given")
+    sp.make_sample(tmp_path / "da", samples, now=datetime(2026, 2, 3, 4, 5, 6, tzinfo=timezone.utc))
+    assert json.loads(seen[-1].decode("utf-8")) == {**source, "generated_at": "2026-02-03T04:05:06Z"}
+    assert seen[-1] == sp.dumps(json.loads(seen[-1].decode("utf-8")))
+    assert (samples / "devagent" / "out" / "actuals.json").read_bytes() == seen[-1]
+    # The sample itself is read, never written.
+    assert (samples / "actuals" / "actuals.json").read_bytes() == SAMPLE_ACTUALS.read_bytes()
+    # A time in another zone is written in UTC, to the second, as devagent stamps the file.
+    east = timezone(timedelta(hours=5, minutes=30))
+    sp.make_sample(tmp_path / "da", sample_tree(tmp_path / "east"),
+                   now=datetime(2026, 2, 3, 9, 35, 6, 999999, tzinfo=east))
+    assert json.loads(seen[-1].decode("utf-8"))["generated_at"] == "2026-02-03T04:05:06Z"
+    # With no time given it is the run's, so devagent never calls the copy stale.
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    sp.make_sample(tmp_path / "da", sample_tree(tmp_path / "run"))
+    stamped = json.loads(seen[-1].decode("utf-8"))["generated_at"]
+    assert re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", stamped)
+    made = datetime.strptime(stamped, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    assert before <= made <= datetime.now(timezone.utc)
+    # A time with no zone could mean any: refused, before anything is written.
+    naive = sample_tree(tmp_path / "naive")
+    with pytest.raises(ValueError, match="aware"):
+        sp.make_sample(tmp_path / "da", naive, now=datetime(2026, 2, 3, 4, 5, 6))
+    assert not (naive / "devagent" / "out").exists()
+    # actuals=False: the home holds no actuals file, as before #25.
+    bare = sample_tree(tmp_path / "bare")
+    sp.make_sample(tmp_path / "da", bare, actuals=False, now=datetime(2026, 2, 3, tzinfo=timezone.utc))
+    assert seen[-1] is None and len(seen) == 4
+    assert sorted(p.name for p in (bare / "devagent" / "out").iterdir()) == ["config.toml", "home", "portfolio"]
+
+
+FROZEN_STAMP_SCRIPT = """
+import json, sys
+from datetime import date
+from clock import frozen_clock
+with frozen_clock(date(2026, 2, 3)):
+    import datetime, time
+    import sample_portfolio as sp
+    copied = json.loads(sp.sample_actuals(sys.argv[1]).decode("utf-8"))
+    print(json.dumps({"datetime.now(utc)": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                      "time.time": time.time(), "stamp": copied["generated_at"]}))
+"""
+
+
+def test_actuals_stamp_is_the_system_clocks_under_a_frozen_clock(tmp_path):
+    """The copy is stamped for devagent, which runs as a child process and reads the system clock. So the
+    stamp is the system clock's whatever `datetime` and `time.time` say in the tool's own process: the
+    demo's clone tests run the tool under tests/clock.py's frozen clock, and a stamp of a frozen day more
+    than seven days back would be a stale copy to devagent."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "tools"), str(ROOT / "tests")])
+    before = datetime.now(timezone.utc).replace(microsecond=0)
+    ran = subprocess.run([sys.executable, "-P", "-B", "-c", FROZEN_STAMP_SCRIPT, str(sample_tree(tmp_path))],
+                         cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr.decode("utf-8", "replace")
+    values = json.loads(ran.stdout.decode("utf-8"))
+    # The clock is frozen for the tool: both names the harness replaces give noon of the frozen day.
+    assert values["datetime.now(utc)"] == "2026-02-03T12:00:00+00:00"
+    assert values["time.time"] == datetime(2026, 2, 3, 12, tzinfo=timezone.utc).timestamp()
+    # The stamp is not that day's: it is this moment's.
+    stamped = datetime.strptime(values["stamp"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    assert before <= stamped <= datetime.now(timezone.utc)
+    assert before - datetime(2026, 2, 3, 12, tzinfo=timezone.utc) > timedelta(days=7)
+
+
+def test_unreadable_sample_actuals_are_refused(tmp_path, monkeypatch, capsys):
+    _, version = hd.read_pin()
+    checkout = fake_checkout(tmp_path / "da", version)
+    seen = actuals_spy(monkeypatch)
+    # No sample file: nothing is made, and the previous home stands.
+    missing = sample_tree(tmp_path / "missing", actuals=False)
+    with pytest.raises(sp.Refused) as info:
+        sp.make_sample(checkout, missing)
+    assert str(info.value).startswith("cannot read actuals/actuals.json in the samples folder: ")
+    assert str(tmp_path) not in str(info.value) and tmp_path.as_posix() not in str(info.value)
+    assert not (missing / "devagent" / "out").exists() and seen == []
+    # A file that is not a JSON object, or not UTF-8.
+    for name, data in (("text", b"not json\n"), ("list", b"[]\n"), ("bytes", b"\xff\xfe{}"), ("nan", b'{"a": NaN}\n')):
+        samples = sample_tree(tmp_path / name)
+        (samples / "actuals" / "actuals.json").write_bytes(data)
+        with pytest.raises(sp.Refused) as info:
+            sp.make_sample(checkout, samples)
+        assert str(info.value) == "actuals/actuals.json in the samples folder is not a JSON object", name
+        assert not (samples / "devagent" / "out").exists()
+    assert seen == []
+    # The tool says so in one line and exits 1; --without-actuals does not read the file.
+    assert sp.main(["--devagent", str(checkout), "--samples", str(missing)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and captured.err.count("\n") == 1
+    assert captured.err.startswith("sample_portfolio: cannot read actuals/actuals.json in the samples folder: ")
+    assert str(tmp_path) not in captured.err
+    assert sp.main(["--devagent", str(checkout), "--samples", str(missing), "--without-actuals"]) == 0
+    assert seen == [None]
+
+
+def test_without_actuals_flag_rules(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv(hd.VARIABLE, raising=False)
+    # With --fixtures it is a usage error: the fixtures are made one way.
+    for argv in (["--fixtures", "--without-actuals", "--devagent", "x"],
+                 ["--fixtures", "--check", "--without-actuals", "--devagent", "x"]):
+        with pytest.raises(SystemExit) as info:
+            sp.main(argv)
+        assert info.value.code == 2, argv
+        assert capsys.readouterr().err.splitlines()[-1] == (
+            "sample_portfolio: error: --without-actuals cannot be used with --fixtures"), argv
+    _, version = hd.read_pin()
+    checkout = fake_checkout(tmp_path / "da", version)
+    seen = actuals_spy(monkeypatch)
+    # Alone: the sample devagent home gets no actuals.json. Without the flag it does.
+    bare = sample_tree(tmp_path / "bare")
+    assert sp.main(["--devagent", str(checkout), "--samples", str(bare), "--without-actuals"]) == 0
+    assert not (bare / "devagent" / "out" / "actuals.json").exists() and seen == [None]
+    plain = sample_tree(tmp_path / "plain")
+    assert sp.main(["--devagent", str(checkout), "--samples", str(plain)]) == 0
+    assert (plain / "devagent" / "out" / "actuals.json").is_file() and seen[-1] is not None
+    assert capsys.readouterr().out == "sample_portfolio: wrote devagent/out/portfolio/portfolio.json\n" * 2
+    flat = " ".join(sp.__doc__.split())
+    assert "--without-actuals" in flat and "samples/actuals/actuals.json" in flat
+
+
+def wired_aggregator(monkeypatch, usable=True):
+    """An aggregator that answers as devagent does of the home it is given: with a usable actuals.json
+    there, a wired document naming the file's time; else one actuals_unavailable entry naming the file.
+    `usable` None is a document that says neither: no entry, and no actuals file named."""
+    homes = []
+
+    def aggregator(devagent, cwd, da_home):
+        homes.append(sp.home_text(da_home))
+        made = hp.document(hp.project("alpha", hp.node("A", issue="Issue-1")))
+        copied = Path(da_home) / "actuals.json"
+        if usable and copied.is_file():
+            at = json.loads(copied.read_bytes().decode("utf-8"))["generated_at"]
+            made = hp.with_actuals(made, {("alpha", "Issue-1"): hp.slot()}, generated_at=at)
+        elif usable is None:
+            made = hp.with_actuals(made, {}, generated_at=None)
+        else:
+            made = hp.unavailable(hp.with_actuals(made, {}, generated_at=None),
+                                  hp.ACTUALS_STALE.format(path=f"{homes[-1]}/actuals.json"))
+        document = Path(da_home).joinpath(*sp.DOCUMENT)
+        document.parent.mkdir(parents=True)
+        document.write_bytes(sp.dumps(made))
+        return document
+
+    monkeypatch.setattr(sp, "run_aggregator", aggregator)
+    return homes
+
+
+def test_sample_fixture_fixes_the_actuals_time(tmp_path, monkeypatch):
+    """--fixtures: the sample document's actuals time is fixed like its own, so --check repeats."""
+    wired_aggregator(monkeypatch)
+    doc = json.loads(sp.sample_fixture_document(tmp_path / "da").decode("utf-8"))
+    assert doc["generated_at"] == sp.FIXED_TIME == "2026-01-12T09:30:00Z"
+    assert doc["actuals"] == {"actuals_version": "1.0", "generated_at": sp.FIXED_TIME, "unassigned": []}
+    assert doc["projects"][0]["issues"] == [{"issue": "Issue-1", "actuals": hp.slot()}]
+    # The first form keeps devagent's document, with the time the copy was given.
+    copy = hp.copy_samples(tmp_path / "copy", document=False)
+    kept = json.loads(sp.make_sample(tmp_path / "da", copy, now=datetime(2026, 2, 3, 4, 5, 6, tzinfo=timezone.utc))
+                      .read_bytes().decode("utf-8"))
+    assert kept["actuals"]["generated_at"] == "2026-02-03T04:05:06Z"
+
+
+def test_sample_fixture_refuses_unavailable_actuals(tmp_path, monkeypatch, capsys):
+    """--fixtures writes no sample document devagent made without the sample actuals."""
+    homes = wired_aggregator(monkeypatch, usable=False)
+    with pytest.raises(sp.Refused) as info:
+        sp.sample_fixture_document(tmp_path / "da")
+    assert str(info.value) == (
+        "devagent did not take the sample actuals: devagent-home/actuals.json was generated at "
+        "2026-01-01T00:00:00Z, more than 7 days before this document; actuals are empty; run /devagent:actuals")
+    assert len(homes) == 1 and homes[0] not in str(info.value)
+    # A document with no such entry that names no actuals file either is refused too.
+    wired_aggregator(monkeypatch, usable=None)
+    with pytest.raises(sp.Refused) as info:
+        sp.sample_fixture_document(tmp_path / "da")
+    assert str(info.value) == "devagent did not take the sample actuals: the document names no actuals file"
+    homes = wired_aggregator(monkeypatch, usable=False)
+    # The tool exits 1 and writes none of the four files.
+    _, version = hd.read_pin()
+    checkout = fake_checkout(tmp_path / "pinned", version)
+    for name in ("WRITTEN", "PROVENANCE", "SAMPLES_WRITTEN", "SAMPLES_PROVENANCE"):
+        monkeypatch.setattr(sp, name, tmp_path / "fx" / getattr(sp, name).name)
+    monkeypatch.setattr(sp, "fixture_document", lambda devagent: b"{}\n")
+    assert sp.main(["--fixtures", "--devagent", str(checkout)]) == 1
+    assert capsys.readouterr().err.startswith("sample_portfolio: devagent did not take the sample actuals: ")
+    assert not (tmp_path / "fx").exists()
+
+
+def test_first_form_warns_when_devagent_took_no_actuals(tmp_path, monkeypatch, capsys):
+    """The first form keeps devagent's document whatever it holds, and exits 0. When the sample actuals
+    were asked for and the document holds an actuals_unavailable entry, one line on stderr says so."""
+    _, version = hd.read_pin()
+    checkout = fake_checkout(tmp_path / "pinned", version)
+    wrote = "sample_portfolio: wrote devagent/out/portfolio/portfolio.json\n"
+    homes = wired_aggregator(monkeypatch, usable=False)
+    samples = sample_tree(tmp_path / "refused")
+    assert sp.main(["--devagent", str(checkout), "--samples", str(samples)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == wrote
+    assert captured.err == ("sample_portfolio: warning: devagent did not take the sample actuals; the document "
+                            "holds none, and its parse_report says why\n")
+    # The document is devagent's own, its entry and that entry's path included; the warning names no path.
+    document = samples / "devagent" / "out" / "portfolio" / "portfolio.json"
+    report = json.loads(document.read_bytes().decode("utf-8"))["parse_report"]
+    assert [entry["kind"] for entry in report] == ["actuals_unavailable"] and homes[0] in report[0]["message"]
+    assert homes[0] not in captured.err and "actuals.json" not in captured.err
+    # --without-actuals asked for that very document: nothing to warn of.
+    assert sp.main(["--devagent", str(checkout), "--samples", str(sample_tree(tmp_path / "bare")),
+                    "--without-actuals"]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (wrote, "")
+    # devagent took the copy: no warning.
+    wired_aggregator(monkeypatch)
+    assert sp.main(["--devagent", str(checkout), "--samples", str(sample_tree(tmp_path / "taken"))]) == 0
+    captured = capsys.readouterr()
+    assert (captured.out, captured.err) == (wrote, "")
+
+
 # --- the fixtures' placeholder for devagent's home path (#213) --------------------------------
 
 def test_fixture_home_path_is_replaced(tmp_path):
@@ -324,10 +572,12 @@ def test_fixture_home_path_is_replaced(tmp_path):
     assert "No absolute path reaches a file --fixtures writes" in flat
     assert "No absolute path reaches any file this tool writes" not in flat
     assert "name the sample home's actuals.json by its absolute path" in flat and sp.ACTUALS_PLACEHOLDER in flat
+    assert "made with --without-actuals" in flat
 
 
 def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
-    """Both --fixtures documents go through fix_home_path; the sample document of the first form does not."""
+    """Both --fixtures documents go through fix_home_path; the sample document of the first form does not.
+    The sample fixture then refuses the entry (#25): its refusal names the file by the placeholder."""
     homes = []
 
     def aggregator(devagent, cwd, da_home):
@@ -341,15 +591,18 @@ def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sp, "run_aggregator", aggregator)
     want = "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
-    for make in (sp.fixture_document, sp.sample_fixture_document):
-        data = make(tmp_path / "da")
-        doc = json.loads(data.decode("utf-8"))
-        assert [e["message"] for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == [want], make
-        assert doc["generated_at"] == sp.FIXED_TIME and homes[-1] not in data.decode("utf-8")
+    data = sp.fixture_document(tmp_path / "da")
+    doc = json.loads(data.decode("utf-8"))
+    assert [e["message"] for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == [want]
+    assert doc["generated_at"] == sp.FIXED_TIME and homes[-1] not in data.decode("utf-8")
+    with pytest.raises(sp.Refused) as info:
+        sp.sample_fixture_document(tmp_path / "da")
+    assert str(info.value) == f"devagent did not take the sample actuals: {want}" and homes[-1] not in str(info.value)
     assert len(homes) == 2 and all(commit_check.ABSOLUTE_START_RE.match(home) for home in homes)
-    # The first form keeps devagent's document: its message names the sample home by its absolute path.
+    # The first form keeps devagent's document: made without the sample actuals, its message names the
+    # sample home by its absolute path.
     copy = hp.copy_samples(tmp_path / "copy", document=False)
-    kept = json.loads(sp.make_sample(tmp_path / "da", copy).read_bytes().decode("utf-8"))
+    kept = json.loads(sp.make_sample(tmp_path / "da", copy, actuals=False).read_bytes().decode("utf-8"))
     assert [e["message"] for e in kept["parse_report"] if e["kind"] == "actuals_unavailable"] == [
         hp.ACTUALS_MISSING.format(path=f"{homes[-1]}/actuals.json")]
     assert homes[-1] == sp.home_text(copy / "devagent" / "out")
@@ -419,15 +672,26 @@ def absolute_texts(doc):
     return [text for text in texts if commit_check.ABSOLUTE_START_RE.match(text)]
 
 
+def absolute_actuals(doc):
+    """The strings of a document's actuals (its top-level object, each project's field and each issue's
+    slot: a session's folder, a working directory, an event's source ...) that start as an absolute path does."""
+    parts = [doc["actuals"], [p["actuals"] for p in doc["projects"]],
+             [item["actuals"] for p in doc["projects"] for item in p["issues"]]]
+    return [text for _, text in commit_check.walk_strings(parts) if commit_check.ABSOLUTE_START_RE.match(text)]
+
+
 def test_committed_fixtures_hold_no_absolute_path():
     """At schema 1.3 the fixture aggregator runs with no actuals.json in its throwaway home, so every
-    project gets one actuals_unavailable entry whose message starts with that home's path. The committed
-    documents carry the tool's placeholder instead (#213), and the stored trees leave the kind out."""
+    project gets one actuals_unavailable entry whose message starts with that home's path. written.json
+    carries the tool's placeholder instead (#213), and the stored trees leave the kind out. The sample
+    document is made with the sample actuals (#25), so it has no such entry; the document derived from
+    it without actuals carries the placeholder too."""
     # commit_check.path_form_hits cannot be this guard: a temporary folder's path is none of its forms.
     temporary = "/" + "tmp/portfolio-fixture-x/da/actuals.json does not exist"
     assert commit_check.path_form_hits(temporary) == [] and commit_check.ABSOLUTE_START_RE.match(temporary)
     assert absolute_texts({"projects": [], "parse_report": [{"message": temporary}]}) == [temporary]
-    for name, doc, count in (("written.json", hp.written_doc(), 18), ("samples.json", hp.sample_doc(), 6)):
+    for name, doc, count in (("written.json", hp.written_doc(), 18),
+                             ("samples.json without actuals", hp.without_actuals(hp.sample_doc()), 6)):
         unavailable = [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"]
         # Exactly one per project, in project order, with no line and the committed text.
         assert [e["project"] for e in unavailable] == [p["project"] for p in doc["projects"]], name
@@ -439,6 +703,17 @@ def test_committed_fixtures_hold_no_absolute_path():
         slots = [item["actuals"] for p in doc["projects"] for item in p["issues"]]
         assert slots and all(slot is None for slot in slots), name
     assert PLACEHOLDER_MESSAGE == hp.ACTUALS_MISSING.format(path=sp.ACTUALS_PLACEHOLDER)
+    # samples.json: devagent took the sample actuals, so no entry names the file; the time is the fixed
+    # one, 13 slots are filled, and no string of the actuals starts as an absolute path does.
+    doc = hp.sample_doc()
+    assert [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == []
+    assert doc["actuals"]["generated_at"] == doc["generated_at"] == sp.FIXED_TIME
+    assert sum(item["actuals"] is not None for p in doc["projects"] for item in p["issues"]) == 13
+    assert absolute_texts(doc) == [] and absolute_actuals(doc) == []
+    planted = hp.sample_doc()
+    planted["actuals"]["unassigned"][0]["cwd"] = temporary
+    planted["projects"][0]["issues"][2]["actuals"]["sessions"][0]["cwd_slug"] = temporary
+    assert absolute_actuals(planted) == [temporary, temporary]
     # The stored trees (#197) are made by a script outside the tools: it leaves the kind out.
     trees = hp._parsed(hp.TREES)["trees"]
     assert len(trees) == 16 and sum(len(tree["projects"]) for tree in trees.values()) == 33
@@ -488,18 +763,13 @@ def test_sample_document_shape(sample_document):
     assert {status[site] for site in READABLE} == {("read", None)}
     assert status[NO_WBS][0] == "no_wbs" and status[NO_WBS][1]
     assert status[UNREADABLE] == ("unreadable", MARSH_REASON)
-    # The sample document is devagent's own (#213): with no actuals.json in the sample home, each project's
-    # actuals_unavailable message names that file by its absolute path. The reader consumes those entries.
-    unavailable = [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"]
-    assert [e["project"] for e in unavailable] == sample_projects()
-    path = f"{sp.home_text(copy / 'devagent' / 'out')}/actuals.json"
-    assert [e["message"] for e in unavailable] == [hp.ACTUALS_MISSING.format(path=path)] * 6
-    assert commit_check.ABSOLUTE_START_RE.match(path)
-    # Those messages set aside, the document holds no absolute path.
-    for e in unavailable:
-        e["message"] = ""
-    assert commit_check.path_form_hits(sp.dumps(doc).decode("utf-8")) == []
-    assert absolute_texts(doc) == []
+    # The sample document is devagent's own, made with the sample actuals in the sample home (#25): no
+    # entry says the file is unavailable, so none names it, and the document holds no absolute path.
+    assert [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == []
+    text = sp.dumps(doc).decode("utf-8")
+    assert sp.home_text(copy / "devagent" / "out") not in text
+    assert commit_check.path_form_hits(text) == []
+    assert absolute_texts(doc) == [] and absolute_actuals(doc) == []
 
 
 def test_aggregator_writes_only_under_out(sample_document):
@@ -507,8 +777,12 @@ def test_aggregator_writes_only_under_out(sample_document):
     out = copy / "devagent" / "out"
     assert document == out / "portfolio" / "portfolio.json"
     inside = sorted(p.relative_to(out).as_posix() for p in out.rglob("*"))
-    assert inside == ["config.toml", "home", "portfolio", "portfolio/portfolio.json"]
+    assert inside == ["actuals.json", "config.toml", "home", "portfolio", "portfolio/portfolio.json"]
     assert (out / "config.toml").read_bytes() == (SAMPLES / "devagent" / "config.toml").read_bytes()
+    # actuals.json is the tool's copy of the sample (#25): the same but for its time.
+    copied = json.loads((out / "actuals.json").read_bytes().decode("utf-8"))
+    source = json.loads(SAMPLE_ACTUALS.read_bytes().decode("utf-8"))
+    assert {**copied, "generated_at": source["generated_at"]} == source and copied != source
     # Everything else is the samples as committed: no file added, changed or removed.
     rest = {rel: data for rel, data in written_bytes(copy).items() if not rel.startswith("devagent/out/")}
     source = {rel: data for rel, data in written_bytes(SAMPLES).items() if "out" not in Path(rel).parts}
@@ -517,6 +791,55 @@ def test_aggregator_writes_only_under_out(sample_document):
     kept = {p.relative_to(SAMPLES).as_posix() for p in SAMPLES.rglob("*")
             if p.is_dir() and "out" not in p.relative_to(SAMPLES).parts}
     assert folders - {"devagent/out", "devagent/out/home", "devagent/out/portfolio"} == kept
+
+
+def test_sample_actuals_are_usable(sample_document):
+    """The pinned aggregator takes the sample actuals the tool put in the sample home (#25): it says
+    nothing against the file and fills every slot the sample names, as written."""
+    document, copy = sample_document
+    doc = json.loads(document.read_bytes().decode("utf-8"))
+    source = json.loads(SAMPLE_ACTUALS.read_bytes().decode("utf-8"))
+    assert [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == []
+    named = {(row["project"], row["issue"]): row["actuals"] for row in source["issues"]}
+    slots = {(p["project"], item["issue"]): item["actuals"] for p in doc["projects"] for item in p["issues"]}
+    assert len(named) == 13 and {key: slots.get(key) for key in named} == named
+    assert {key for key, slot in slots.items() if slot is not None} == set(named)
+    # Each project's field and the top-level object are the file's too, with the time the copy was given.
+    assert {p["project"]: p["actuals"] for p in doc["projects"]} == {
+        row["project"]: row["actuals"] for row in source["projects"]}
+    copied = json.loads((copy / "devagent" / "out" / "actuals.json").read_bytes().decode("utf-8"))
+    assert doc["actuals"] == {"actuals_version": "1.0", "generated_at": copied["generated_at"],
+                              "unassigned": source["unassigned"]}
+    assert copied["generated_at"] != source["generated_at"]
+    # The reader takes the document: wired, nothing reported, and the sample's two hosts.
+    got = read_portfolio(directory_roots([copy]), document)
+    assert got.actuals.wired is True and got.actuals.report == () and set(got.actuals.issues) == set(named)
+    assert sorted({host for issue in got.actuals.issues.values() for host in issue.hosts}) == ["gannet", "tern"]
+
+
+def test_without_actuals_tool_matches_derived(tmp_path, capsys):
+    """The sample document without actuals is derived (hp.without_actuals), never committed. The tool's
+    own --without-actuals document is that one, once the path its messages name and its time are written
+    as a fixture's."""
+    checkout = hd.require_devagent()
+    copy = hp.copy_samples(tmp_path, document=False)
+    assert sp.main(["--devagent", str(checkout), "--samples", str(copy), "--without-actuals"]) == 0
+    capsys.readouterr()
+    out = copy / "devagent" / "out"
+    assert not (out / "actuals.json").exists()
+    doc = json.loads(out.joinpath(*sp.DOCUMENT).read_bytes().decode("utf-8"))
+    # devagent's own document: each project's message names the sample home's file by its absolute path.
+    path = f"{sp.home_text(out)}/actuals.json"
+    unavailable = [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"]
+    assert [e["project"] for e in unavailable] == sample_projects()
+    assert [e["message"] for e in unavailable] == [hp.ACTUALS_MISSING.format(path=path)] * 6
+    assert commit_check.ABSOLUTE_START_RE.match(path) and doc["generated_at"] != sp.FIXED_TIME
+    sp.fix_home_path(doc, out)
+    doc["generated_at"] = sp.FIXED_TIME
+    derived = hp.without_actuals(hp.sample_doc())
+    assert doc == derived and sp.dumps(doc) == sp.dumps(derived)
+    # Not the committed document: that one holds the sample actuals.
+    assert doc != hp.sample_doc()
 
 
 # --- the expected-leaves snapshots (Task 6) --------------------------------------------------
@@ -704,7 +1027,7 @@ def test_map_document_equals_read_portfolio_on_the_sample_document(sample_docume
     assert len(read.devagent_report) == SAMPLE_SHOWN
 
 
-SAMPLE_SHOWN = 0  # each of the 18 sample entries is mapped, suppressed or (the six actuals_unavailable) consumed
+SAMPLE_SHOWN = 0  # each of the 12 sample entries is mapped or suppressed
 
 
 # --- the documentation (Task 7) ---------------------------------------------------------------
@@ -896,7 +1219,10 @@ def test_devagent_filled_slots_are_read(tmp_path):
 
 def test_actuals_message_is_the_tags():
     checkout = hd.require_devagent()
-    texts = _constants(checkout / "scripts" / "lib" / "portfolio.py", ("ACTUALS_MISSING", "ACTUALS_STALE"))
+    texts = _constants(checkout / "scripts" / "lib" / "portfolio.py",
+                       ("ACTUALS_MISSING", "ACTUALS_STALE", "ACTUALS_UNREADABLE", "ACTUALS_UNUSABLE"))
     assert texts["ACTUALS_MISSING"] == hp.ACTUALS_MISSING
     assert texts["ACTUALS_STALE"].format(path="{path}", at="2026-01-01T00:00:00Z", days=7) == hp.ACTUALS_STALE
+    assert texts["ACTUALS_UNREADABLE"] == hp.ACTUALS_UNREADABLE
+    assert texts["ACTUALS_UNUSABLE"] == hp.ACTUALS_UNUSABLE
     assert texts["ACTUALS_MISSING"].format(path=sp.ACTUALS_PLACEHOLDER) == PLACEHOLDER_MESSAGE

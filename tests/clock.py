@@ -20,6 +20,10 @@ did `from datetime import date` earlier holds the real class. It refuses
 Limits: C-level clock reads (`time.localtime()`, `time.time_ns()`,
 `time.monotonic()`, file times) are not replaced, and an instance made
 before entering (`date.min`, say) is not an instance of the frozen classes.
+One value of the demo build is meant to stay on the system clock, and reads
+`time.time_ns()` for it: tools/sample_portfolio.py's stamp on the sample
+actuals copy, which devagent (a child process no frozen clock reaches)
+compares with the system clock (#25). No page shows that stamp.
 A control run, which removes the pinned as-of date and expects the injected
 day on every page, is what shows the build is reached.
 """

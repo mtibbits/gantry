@@ -4,16 +4,20 @@ The **strategic page** asks whether the operator's attention is going to the
 sites their priorities say it should. It shows one panel per configured
 project, grouped under the business requirements each built site serves,
 and sets each site's open work and intended share against its backlog
-share. Above the panels, a band shows whether the autonomy milestone is
-reached and which resource binds the planned week. The index carries its
-answer without opening it: one headline, the largest share gap and then the
-binding resource, and each built site's backlog share on its line.
+share and, where devagent's actuals reached the build machine, against its
+share of the operator's time. Above the panels, a band shows whether the
+autonomy milestone is reached and which resource binds the planned week.
+The index carries its answer without opening it: one headline, the largest
+share gap and then the binding resource, and each built site's backlog
+share on its line.
 
 Every full `gantry build` writes it to `<output_dir>/strategic.html`, after
 the site pages and the week view and before the index ([worksite-page.md](worksite-page.md#every-site-and-the-index)).
 A `--site` build does not. The page is titled `Strategic page`. A line at
-the top says `plans and estimates only`: every figure comes from the plans
-and their estimates, and actual effort joins later (#25).
+the top says `plans and estimates only` when every figure comes from the
+plans and their estimates. When the build read actuals (#25), that line is
+the coverage of the actuals instead
+([Effort share and attention per finished issue](#effort-share-and-attention-per-finished-issue)).
 
 The page reads three things, each once per build: each site's open work,
 from the same totals its worksite page uses
@@ -175,6 +179,11 @@ A built site's panel links its page and shows:
 - **Gap**: `gap {points} points against intended {comparable} rescaled over built sites`,
   when the site has both a backlog share and a comparable intended share
   ([The gap](#the-backlog-share-and-the-gap)).
+- **Effort and attention**: its operator-time share and its token share,
+  its effort gap, the issues worked in the effort window and its attention
+  per finished issue, each from the actuals or with the reason it has none
+  ([Effort share and attention per finished issue](#effort-share-and-attention-per-finished-issue)).
+- **Time thieves**: a row of five ([Time thieves](#time-thieves)).
 
 A not-built project's panel shows its name and reason, its intended share
 (or `no intended share set`), the requirement IDs its `serves` list names as
@@ -215,6 +224,9 @@ values.
 
 Above the groups:
 
+- when the page has actuals, two notes on what its shares count and, while
+  its shares are incomplete, the `shares incomplete` line
+  ([A site's effort state](#a-sites-effort-state));
 - the totals line, `Open work across built sites: {hours} h{inc}`, each
   site once, then `Site-only units are left out of totals across sites.`;
 - when the applying allocation puts a share on projects that are not built
@@ -244,7 +256,23 @@ page is written from, made once per build:
   reads `no intended shares set`; when an allocation applies but no built
   site has both shares, it reads
   `Largest share gap: none, no built site has both a backlog share and a comparable intended share (backlog share, not effort)`.
-  After it, `; ` and the **binding clause**, the band's binding resource
+  When effort share is complete, the headline is on the effort basis
+  ([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis))
+  and names the built site with the largest effort gap, ranked the same
+  way:
+  `Largest share gap: {site}, intended {intended}, operator-time share {effort} (operator-time share, last {weeks} weeks)`.
+  `{effort}` is the site's operator-time share, and the text has no
+  unestimated clause: operator time is measured, and the headline counts no
+  leaf. Its element is still the `headline` figure and carries
+  `data-unestimated="0"`, so every headline carries the attribute, and its
+  `data-source` names the actuals
+  ([Figures and their sources](#figures-and-their-sources)). When an allocation
+  applies and no built site has a comparable intended share, it reads
+  `Largest share gap: none, no built site has both an operator-time share and a comparable intended share (operator-time share, last {weeks} weeks)`;
+  with no applying allocation it stays `no intended shares set`. On the
+  backlog basis, whatever the reason, the headline is the one a build
+  without actuals writes: the same text and the same attributes.
+  After the headline, on either basis, `; ` and the **binding clause**, the band's binding resource
   in short: `binding: {pool} (week plan basis)`,
   `binding: none ran out (week plan basis)`, or `binding: no data`. The
   no-data reason is never on the index: the strategic page's band gives it.
@@ -276,14 +304,24 @@ source follows each figure. The kinds:
 | `gap` | a built site's gap | `computed from open work` |
 | `total` | the totals line | `each built site's WBS.md` |
 | `group-sum` | each group heading | its parts' sources joined with `; `, or `no intended or backlog share in this group` |
-| `headline` | the index's headline | `computed from open work and the portfolio file, allocation from {date}`; with no applying allocation, `the portfolio file`, or `no portfolio file configured` |
+| `headline` | the index's headline | `computed from open work and the portfolio file, allocation from {date}`; on the effort basis `the portfolio JSON's actuals and the portfolio file, allocation from {date}`; with no applying allocation, `the portfolio file`, or `no portfolio file configured` |
 | `index-share` | each built site's line on the index | `computed from open work` |
 | `thief-wip` | a built panel's thieves row: too much WIP | `WBS.md glyphs and committed checklists; this machine's checklists for the labelled part` |
 | `thief-unknown-deps` | the row's unknown dependencies | `WBS.md depends_on entries on open leaves` |
 | `thief-unplanned` | the row's unplanned work | `the fire collector: fires list, open P0 leaves and STUCK markers`, ending `; fires list not configured` when none is |
-| `thief-priorities` | the row's conflicting priorities | `the panel's gap: backlog share against intended share, backlog basis` |
+| `thief-priorities` | the row's conflicting priorities | on the backlog basis `the panel's gap: backlog share against intended share, backlog basis`, then `; {reason}`, the gap basis's reason, when the gap basis has one; on the effort basis `the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals` |
 | `thief-neglect` | the row's neglected work | `WBS.md history in the planning repository` |
 | `fires-no-site` | the line above the groups | `the fires list` |
+| `coverage` | the coverage line: the page's top line, saying what the actuals cover; on a page with no actuals to show, the line under `plans and estimates only`, giving the reason | `the portfolio JSON's actuals` |
+| `shares-incomplete` | the line above the totals, when a built site has time not seen here | `the portfolio JSON's actuals` |
+| `effort` | a built panel's operator-time share | `the portfolio JSON's actuals` |
+| `token` | a built panel's token share | `the portfolio JSON's actuals` |
+| `effort-gap` | a built panel's effort gap | `the portfolio JSON's actuals and the portfolio file, allocation from {date}` |
+| `actuals-unseen` | a partial site's count of issues worked in the effort window without actuals here | `the portfolio JSON's actuals` |
+| `issue-actuals` | each row of a built panel's list of issues worked in the effort window | `the portfolio JSON's actuals` |
+| `attention` | each month row of a built panel's attention per finished issue, or the one reason in their place | `the portfolio JSON's actuals` |
+| `finished-unseen` | a built panel's count of finished issues without actuals | `the portfolio JSON's actuals` |
+| `finished-undated` | a built panel's count of finished issues without a finish date | `the portfolio JSON's actuals` |
 | `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names no leaf` on; `the portfolio file` for the not known, not configured and not readable states and for `names a project not in this installation` and `site not built`, where no WBS.md was read; `no portfolio file configured` |
 | `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
@@ -294,7 +332,9 @@ always figures, including `no intended shares set`, the no-gap headline,
 `fires-no-site` is a figure whether its text is a value or its
 `no data: <reason>`, and that the band's `milestone` and `binding` figures
 and the index headline's binding clause are figures in every state,
-`no milestone configured` and `binding: no data` included.
+`no milestone configured` and `binding: no data` included. Every
+`coverage`, `effort`, `token` and `attention` figure is a figure in every
+state too: a share with no value shows its reason, never a 0.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
 share has an `intended` figure and no `gap`.
@@ -303,8 +343,10 @@ share has an `intended` figure and no `gap`.
 on every `hours`, `backlog`, `total`, `headline`
 and `index-share` figure, including when N is 0, and on `group-sum` (the
 summed N of its built members); it is never on `intended`, `gap`,
-`milestone` or `binding`. On the index, the headline, its binding clause
-and the index shares carry `data-source` with no visible source. Later views use the same attributes for the figures they add.
+`milestone` or `binding`, nor on a figure the actuals give. On the index,
+the headline, its binding clause and the index shares carry `data-source`
+with no visible source. Later views use the same attributes for the figures
+they add.
 
 The page has no script. Its one `script` element is the embedded data
 block (`gantry-data`): the stamp, the as-of date, whether a portfolio file
@@ -326,6 +368,29 @@ of the ten above by code, `text`, `source`, `label`, `site`, `issue`,
 it; it is None only on a page rendered without the band.
 A thief figure carries `data-source` and its visible source like every
 figure, its text being a value or its `no data: <reason>`.
+
+The block also holds the effort figures (#25). The top level has `actuals`
+(None when the build attached no effort figures): `state` (`read`, or
+`no_data` when the page has no actuals to show), `no_data` (that page's one
+reason, or None), `hosts` (the hosts the coverage line names; empty when
+the page has no actuals to show), `generated_at` (the actuals file's time in
+UTC, as `YYYY-MM-DDTHH:MM:SSZ`; None when the document names none, when the
+page has no actuals to show, and always in sample mode),
+`window_weeks`, `complete` (whether effort share is complete),
+`incomplete_sites` (the built sites with time not seen here; 0 when no
+share is shown), `gap_basis` and `gap_basis_reason`. Each built panel's
+entry has `effort` (None on a not-built panel, and when the build attached
+none): `state` (the site's effort state: `complete`, `partial`,
+`no_sessions`, `no_actuals`, `no_work` or `no_events`), `effort_share`,
+`token_share` and `effort_gap` (unrounded; None when the page shows none),
+`unseen` (its issues worked in the effort window with no actuals here),
+`issues` (per issue worked in the window its `issue`, the `key` of its leaf,
+`seen`, and its `tokens`, `agent_hours` and `operator_hours`, each None when
+not seen) and `attention` (`months`, each with its `month` as `YYYY-MM`,
+`partial`, `hours` and `count`, beside `finished_unseen` and
+`finished_undated`; None when the site's attention is not shown). On a page
+with no actuals to show, every panel's `effort` holds no state and no value:
+its `unseen` is 0, its `issues` empty and its `attention` None.
 
 ## Time thieves
 
@@ -435,12 +500,19 @@ panel.
 
 ### Conflicting priorities (`share_gap_points`, default 10)
 
-The value is the panel's gap, read from the panel and never recomputed: the
-backlog share against the intended share, on the backlog basis. The points
-shown are the gap figure's, rounded half up; the flag is on the unrounded
-gap, so a 10.4-point gap shows `10 points` and is flagged above 10 (a gap a
-float hair from the threshold is not above it). With no gap the line says
-why.
+The value is a gap the panel holds, read from the panel and never
+recomputed, on the build's gap basis
+([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis)):
+one basis for every site of the page. On the backlog basis it is the
+panel's gap, the backlog share against the intended share, and the line
+reads `backlog basis`. On the effort basis it is the panel's effort gap,
+the operator-time share against the intended share, and the line reads
+`effort basis`. The threshold and the flag rule are the same on both. The
+points shown are the gap's, rounded half up as the gap figure's are; the
+flag is on the unrounded gap, so a 10.4-point gap shows `10 points` and is
+flagged above 10 (a gap a float hair from the threshold is not above it).
+With no gap on the page's basis the line says why; it never falls back to
+the gap of the other basis.
 
 ### Neglected work (`neglect_weeks`, default 4)
 
@@ -494,16 +566,401 @@ Above the groups: `Fires with no site: {text}`, its text a count, an
 incomplete count or `no data: no fires list configured`; source
 `the fires list`.
 
-Conflicting priorities: `{points} points, backlog basis`; source
-`the panel's gap: backlog share against intended share, backlog basis`.
-With no gap the reason is `no intended share set`,
-`no open work across built sites` or
-`the built sites' intended shares sum to 0`, the first that applies.
+Conflicting priorities, on the backlog basis:
+`{points} points, backlog basis`; source
+`the panel's gap: backlog share against intended share, backlog basis`,
+with `; {reason}` appended when the gap basis has one: the reason effort
+share is not acted on, which every build gives. With no gap the reason is
+`no intended share set`, `no open work across built sites` or
+`the built sites' intended shares sum to 0`, the first that applies. On the
+effort basis: `{points} points, effort basis`; source
+`the panel's effort gap: operator-time share against intended share, from the portfolio JSON's actuals`.
+With no effort gap the reason is `no intended share set` or
+`the built sites' intended shares sum to 0`, the first that applies; a
+panel with no operator-time share would read
+`no operator-time share for this site`, which no build shows: the basis is
+effort only when every built site has that share.
 
 Neglected work: `last state change {date}`, `no state change in {n} weeks`,
 `no state change since history began {date}`,
 ``uncommitted changes to `WBS.md` not counted``; source
 `WBS.md history in the planning repository`.
+
+## Effort share and attention per finished issue
+
+When the build read actuals (#25), the page shows where the operator's time
+and the tokens went over the effort window, beside the plans, and the
+operator's hours per finished issue, month by month. Every one of these
+figures comes from the actuals in devagent's portfolio JSON
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)):
+Gantry reads no actuals file itself. The page is written for one build
+machine. It shows only what that machine's document holds, names the hosts
+that covers, never shows time it did not see as 0, and acts on effort share
+only when it is complete.
+
+### Actuals, and what reaches this build machine
+
+devagent records what each issue cost: its tokens, the agent's time and the
+operator's time, with the sessions they came from and the issue's dated
+events (`/devagent:actuals`). It keeps that file under its own home on each
+machine, and its aggregator copies each issue's object into the portfolio
+JSON. So actuals reach the build machine only where session archives are
+gathered there. Getting other machines' sessions to the build machine is a
+devagent-side gap, which Gantry does not close: the page shows what this
+machine saw and names the hosts that covers.
+
+An issue **has actuals here** when its object in the document holds at
+least one session together with its time and its tokens. Any other issue
+has none here: its time and tokens are unknown, never 0, and it enters no
+share and no average. A missing session has two causes, and the page never
+says which applies: the issue was worked from a host whose archives did not
+reach this build machine (a host not seen here), or it was worked in a
+session devagent did not attribute to the issue.
+
+A site's issues are the `issue:` ids of its leaves, each id once, at its
+first leaf in line order. An id held by a row, a line with children, is
+not a leaf's. An object for any other id, or for a leaf of a site that is
+not built, is in no sum, share, list or count. It is still read: its
+sessions' hosts are named on the coverage line, and it counts when the page
+asks whether the document holds any actuals at all
+([When there are no actuals](#when-there-are-no-actuals)).
+
+### The coverage line
+
+The page's top line is the coverage, in place of `plans and estimates only`:
+`actuals as of {time}, covering sessions from hosts: {hosts}; only sessions whose archives reached this build machine are counted; only issues that are leaves of a built site count`.
+`{time}` is the actuals file's generation time, written as the stamp writes
+a time. `{hosts}` is the distinct host of every session in every issue's
+object the document holds, an issue of no built site included, sorted by
+code point and joined with `, `, each as devagent wrote it (its `local`
+included). In sample mode, and when the document names no time, the line
+leaves the time out:
+`actuals covering sessions from hosts: {hosts}; only sessions whose archives reached this build machine are counted; only issues that are leaves of a built site count`.
+
+### Dates and the effort window
+
+**The date rule.** An event row's day is the first ten characters of its
+time, when they are a real `YYYY-MM-DD` date and the time ends there or goes
+on with `T` or a space. No time zone is converted: a tracker row keeps the
+date of its own offset, and a checklist row its date as written, so every
+machine reads the same day. A row whose time has any other form is ignored.
+A row dated after the as-of date is ignored too, by every rule below.
+
+**The effort window** is 7 × N whole days ending on the as-of date, both
+ends included. N is the portfolio file's `thresholds.effort_window_weeks`,
+4 when it is not set or not read
+([portfolio-file.md](portfolio-file.md#settings-keys)). The window's last
+day is the as-of date and its first day is as-of − 7N + 1: with N at 4 and
+an as-of date of 2026-01-20 it runs from 2025-12-24 to 2026-01-20, so a row
+27 days before the as-of date is inside it and one 28 days before is not.
+
+**An issue's last work event** is its latest event row, on or before the
+as-of date, of any kind but `opened` and `log`: those two say nothing of
+when the issue was worked, and every other kind does (`step_done`,
+`mr_merged`, `closed` and any kind devagent adds). An issue is **worked in
+the window** when it has an object and the day of its last work event is in
+the window. The actuals hold one total per issue, not one per day, so no
+issue's time is split across weeks, and the page notes
+`each issue's whole time counts in the window holding its last work event`.
+
+### Effort share and token share
+
+A built site's operator time and tokens are summed over its issues worked in
+the window that have actuals here. Its **effort share** is its operator
+time as a percent of the built sites' operator time, each site once; its
+**token share** is the same for tokens. An issue's tokens are devagent's
+weighted total for it (`tokens.total`), not its raw counts per model. Token
+share leaves out every token devagent charged to no issue: each project's
+overhead and the remainder no project claims, neither of which the reader
+keeps. The page notes `token share counts only tokens attributed to issues`.
+Time and tokens on an issue that is not a leaf of a built site are in no
+total.
+
+Each built site's panel shows, after its gap, its operator-time share,
+`operator time, last {weeks} weeks: {pct}`, and its token share,
+`tokens, last {weeks} weeks: {pct}`. `{weeks}` is the effort window's
+number, always with the word `weeks`. Shares are whole percents, half up,
+as the backlog share is, and the backlog share stays on the panel, labelled
+as before.
+
+A share needs a total to be a share of. When the built sites' operator time
+sums to 0, no operator-time share is shown:
+`no data: no operator time recorded in the last {weeks} weeks`. When their
+tokens sum to 0, no token share is shown:
+`no data: no tokens recorded in the last {weeks} weeks`. Each reason stands
+for that one share on every built site whose state gives it no reason of
+its own ([A site's effort state](#a-sites-effort-state)), and the other
+share is still shown.
+
+### A site's effort state
+
+Each built site is in one of six states, the first that applies. In the
+first three the site has no share, and reads the state's reason in place of
+each share, never a 0.
+
+1. **No actuals.** No issue of the site has an object in the document:
+   `no data: no actuals for this site`.
+2. **Event history not read**, unless an earlier reason applies. devagent
+   did not read the event history of one of the site's issues, which is not
+   the same as an issue with no events, so when the site was last worked is
+   not known: `no data: event history not read for this site`. Such a site
+   has no list of issues and no count, and its attention per finished issue
+   reads the same reason: without the history no finish date is known.
+3. **No sessions in the window**, unless an earlier reason applies. The site
+   has issues worked in the window, and none has actuals here:
+   `no data: worked in the last {weeks} weeks with no sessions recorded for those issues here`.
+   Its list still names each one.
+4. **Partial**, unless an earlier reason applies. Some of the site's issues
+   worked in the window have actuals here and some have none. Its shares are
+   of its seen time alone, and each carries the mark
+   `, partial: {count} without actuals here`. The panel also counts those
+   issues, `{count} worked in the last {weeks} weeks without actuals here`.
+   `{count}` is `1 issue` or `{n} issues`, and the count is never shown at 0.
+5. **No recorded work**, unless an earlier reason applies. The site has
+   objects and no issue worked in the window. Its shares are `0%`, each with
+   the mark `, no recorded work in the last {weeks} weeks`.
+6. **Complete**, unless an earlier reason applies. Every issue of the site
+   worked in the window has actuals here, and its shares carry no mark of
+   their own.
+
+A share with no value shows one reason, the first that applies: the page's,
+when it has no actuals to show
+([When there are no actuals](#when-there-are-no-actuals)); then the site's
+state, in the first three; then that share's total of 0. The site's state
+comes before the total because a site in one of the first three states adds
+to no sum. So when every built site is in one of them, the total is 0 only
+because nothing could be summed, and each site says what was not seen here,
+never that no time or no tokens were recorded.
+
+**Effort share is complete** when operator-time shares are shown and every
+built site is complete or has no recorded work, so no site is in one of the
+first four states. Only then is it a basis anything acts on
+([The effort gap and the gap basis](#the-effort-gap-and-the-gap-basis)): a
+site's unseen time is missing from every other site's total too.
+
+**Every share is marked while incomplete.** When a share is shown and some
+built site is in one of the first four states, every shown share and effort
+gap, on every panel, a complete site's included, carries the mark
+`, incomplete`, and the page says so once above the totals:
+`shares incomplete: {n} sites have time not seen here, so every share's total misses it`,
+or, for one site,
+`shares incomplete: 1 site has time not seen here, so every share's total misses it`.
+The mark and the line apply to the token share as to the operator-time
+share. On a page whose effort share is complete neither appears.
+
+The marks are suffixes inside the figure's text, in this order: the partial
+mark, the no-recorded-work mark (on a share, after its `0%`, and never on an
+effort gap) and, last, `, incomplete`.
+
+### The issues worked in the window
+
+Under its shares and its effort gap, a built site's panel lists its issues
+worked in the window, in line order, one row each, `{issue}: {actuals}`:
+the issue's id, linked to its leaf on the site's page, then
+`{tokens} tokens, agent {agent} h, operator {operator} h` (tokens whole,
+half up, grouped with commas; the agent's wall-clock hours and the
+operator's hours, half up to one decimal). An issue worked in the window
+with no actuals here is listed too, as `no actuals here` in place of its
+figures, so a partial site's count names its issues. No session's host,
+folder or id is shown anywhere but the host names on the coverage line.
+
+### Attention per finished issue
+
+Each built site's panel shows the operator's attention per finished issue
+over six calendar months: the as-of date's month and the five before it,
+oldest first. A row reads `{month}: {hours} h per finished issue ({count})`:
+the operator hours of the site's finished issues that have actuals here and
+whose finish date is in that month, divided by their count, with the count
+shown (`1 issue` or `{n} issues`); the hours are half up to one decimal. A
+month with no such issue reads `{month}: none`. `{month}` is `YYYY-MM`. The
+as-of date's month is partial, since it runs only to that date, so the last
+row's month reads `{month} to {as_of}`, as in
+`2026-01 to 2026-01-20: none`.
+
+An issue is **finished** when its leaf is done (`[x]`): its first leaf in
+line order, when several leaves hold its id. A skipped leaf (`[-]`) is not
+finished here, although devagent counts it as finished: no work was
+delivered, so a skipped leaf is in no row and no count.
+
+An issue's **finish date** is the day of its latest `closed` row on or
+before the as-of date, so an issue closed, reopened and closed again is
+dated by its last close. When it has no such row, it is the day of its
+latest `mr_merged` row on or before the as-of date. The issue's whole
+operator time counts in the month it finished, whenever it was spent.
+
+Beside the rows are two counts per site, not per month, each shown at 0 too:
+
+- `{n} finished without actuals`: the site's finished issues with no actuals
+  here (no object, or no session with its time and its tokens), and its done
+  leaves that hold no `issue:` id, which no object can belong to;
+- `{n} finished without a finish date`: the site's finished issues that have
+  actuals here and no `closed` or `mr_merged` row on or before the as-of
+  date.
+
+The two counts never overlap: a finished issue is placed by the first rule
+that takes it, and the first count is tried first, so an issue with no
+actuals here and no finish date is counted only as finished without
+actuals. Neither count enters a month's figure. A finished issue with
+actuals here that finished before the six months is in no row and in
+neither count.
+
+### When there are no actuals
+
+When the document holds no actuals a page can use, one reason stands for
+the whole page, the first that applies:
+
+1. devagent reported its actuals file unavailable:
+   `no data: actuals {cause}`. devagent's message is the file's path and
+   then one of four fixed forms, and the cause is read from the fixed words
+   after the path, the forms tried in this order (two of them carry
+   devagent's own detail, which could hold another form's words):
+
+   | Cause | devagent's message | What devagent found |
+   |---|---|---|
+   | `invalid` | `{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals` | the file is not an actuals document it can use |
+   | `unreadable` | `{path} could not be read: {detail}; actuals are empty` | it could not read the file |
+   | `missing` | `{path} does not exist; actuals are empty; run /devagent:actuals` | the file does not exist |
+   | `stale` | `{path} was generated at {at}, more than {days} days before this document; actuals are empty; run /devagent:actuals` | the file was generated more than devagent's limit in days before the portfolio JSON |
+
+   A message in none of those forms, and entries whose causes differ, read
+   `unreadable`. The message itself is never shown, on this page or any
+   other: it starts with the file's path on the machine devagent ran on.
+2. The document was written without actuals, or no object anywhere in it
+   has actuals here: `no data: no actuals in the portfolio JSON`. The check
+   is over the whole document, not over the built sites' issues: an object
+   on a site that is not built, or on an id no leaf holds, counts like any
+   other.
+
+devagent's report wins when both apply: a document whose report says stale
+and in which no object has a session reads `no data: actuals stale`.
+
+On such a page the top line stays `plans and estimates only`, and the
+reason is shown once under it, as the `coverage` figure. Each built site's
+panel reads the reason in place of its operator-time share, its token share
+and its attention per finished issue, and shows no effort gap, no list of
+issues and no count. No share is shown on such a page, not even a partial
+one.
+
+One object with actuals here, anywhere in the document, is enough for the
+page to have actuals. So when the only such objects are on a site that is
+not built, or on ids no leaf holds, the page is not the one above. Its top
+line is the coverage line, naming their hosts. No built site has time or
+tokens to sum. A site in one of the first three states reads its state's
+reason, as on any page with actuals
+([A site's effort state](#a-sites-effort-state)): a site none of whose
+issues has an object reads `no data: no actuals for this site`. A site with
+no recorded work is summed, at 0, so each of its shares reads its zero-total
+reason, `no data: no operator time recorded in the last {weeks} weeks` or
+`no data: no tokens recorded in the last {weeks} weeks`. No site reads
+`no data: no actuals in the portfolio JSON`.
+
+### The effort gap and the gap basis
+
+A built site's **effort gap** is the distance, in points, between its
+operator-time share and its comparable intended share: the same intended
+share its gap is taken against, and unrounded values, as the gap's are. The
+panel keeps its gap, on backlog share, unchanged, and shows the effort gap
+beside it as a figure of its own:
+`effort gap {points} points against intended {comparable} rescaled over built sites`,
+with the marks the site's shares carry, the no-recorded-work mark apart. A
+site with an operator-time share and no comparable intended share has no
+effort gap, for the gap's own reason: `no intended share set`, or
+`the built sites' intended shares sum to 0`. A site with no operator-time
+share has no effort gap either, and its share's reason is the one that
+stands.
+
+Effort share is acted on, in place of backlog share, only when it is
+complete. The build decides this once, on the model the page and the index
+are both written from, as the **gap basis**: `effort` when effort share is
+complete, else `backlog` with the reason, the first that applies:
+
+1. The page has no actuals to show
+   ([When there are no actuals](#when-there-are-no-actuals)):
+   `effort share not shown ({reason})`, the reason being the page's after
+   `no data: `, as in `effort share not shown (actuals stale)`.
+2. Some built site's time is not all seen:
+   `effort share incomplete ({parts})`. The parts count the built sites
+   that are partial, without sessions in the window, without actuals and
+   without event history, in that order, joined with `, `; a state no site
+   is in has no part: `{n} sites partial`, `{n} sites without sessions`,
+   `{n} sites without actuals` and `{n} sites without event history`. For
+   one site they read `1 site partial`, `1 site without sessions`,
+   `1 site without actuals` and `1 site without event history`.
+3. The operator-time total is 0:
+   `effort share not shown (no operator time recorded in the last {weeks} weeks)`.
+
+A site's unseen time comes before the total of 0, as in a share's own
+reason: a site whose time is not seen here adds to no sum, so on a page
+where no built site's time is seen the basis says what was not seen, never
+that no time was recorded.
+
+The effort gap is worked out once as well, on the same model. Two figures
+act on the gap basis, and neither works a gap out again:
+
+- **The conflicting-priorities thief**
+  ([Conflicting priorities](#conflicting-priorities-share_gap_points-default-10)).
+  On `effort`, every built site's line is its effort gap against the
+  `share_gap_points` threshold, and names that basis. On `backlog`, every
+  line keeps its value, its text and its flag from the backlog gap, and its
+  source ends with `; ` and the reason above, as in
+  `the panel's gap: backlog share against intended share, backlog basis; effort share incomplete (1 site partial)`.
+  So a page that cannot act on effort share says why on each site's line,
+  and no line mixes the two: a site with no effort gap on the effort basis
+  says why it has none.
+- **The index's headline** ([The index](#the-index)). On `effort` it names
+  the built site with the largest effort gap, in its effort form. It is
+  still the `headline` figure, it carries `data-unestimated="0"`, since
+  operator time is measured and counts no leaf, and its `data-source` names
+  the actuals. On `backlog` it is the headline a build without actuals
+  writes, text and attributes alike.
+
+### Limits
+
+What these figures cannot show:
+
+1. **The count of issues worked without actuals here is a lower bound.** An
+   issue with no session is placed in the window by its event rows alone,
+   usually the tracker's (`mr_opened`, `mr_merged`, `closed`). An issue with
+   no object, or whose only row is `opened`, cannot be placed, and is not
+   counted.
+2. **Attention per finished issue is a lower bound.** An issue worked on
+   several hosts counts only the part seen here: the sessions whose
+   archives reached this build machine.
+3. **A late `closed` row moves an issue's whole time.** No issue's time is
+   split by day, so a close recorded long after the work, as when a batch
+   of old issues is closed at once, puts the issue's whole time in the
+   window holding that row.
+4. **A tracker outage on devagent's side is not shown.** When devagent's
+   event-history run could not reach a tracker, an issue's object still
+   holds the events devagent did read, without the tracker's rows. devagent
+   records the missing source in its own actuals file, not in the portfolio
+   JSON, so the document cannot show it: such an issue can read as not
+   worked in the window, or as finished without a finish date, and the page
+   cannot say why.
+5. **Seen time that no row places is in no share.** An issue with sessions
+   whose only rows are `opened` and `log` has no last work event, so its
+   time is in no window. A site whose issues are all like that reads `0%`
+   with `, no recorded work in the last {weeks} weeks`. No recorded work is
+   not time unseen, so such a site still counts toward effort share being
+   complete: on the effort basis the conflicting-priorities thief and the
+   index's headline act on that `0%`, and can flag the site as getting less
+   than its intended share while its seen hours are in no figure. An issue
+   in progress with sessions and no `step_done`, `closed` or `mr_merged`
+   row yet is such an issue.
+6. **The actuals' age is not judged against the as-of date.** devagent
+   refuses an actuals file generated more than its limit in days before the
+   portfolio JSON. No rule compares the actuals' time with the as-of date,
+   so a build whose as-of date is far from that time still shows them.
+   Outside sample mode the coverage line states the time, which is the only
+   sign.
+7. **Fork-tracker issues are understated at the pinned release.** At the
+   release `tests/devagent.pin` names, devagent keys part of the work on a
+   fork-tracker issue (one pulled from a fork's tracker) under another
+   issue's key. Such an issue does have sessions, so it is not unseen: its
+   total is understated, and the missing part is charged to that other key,
+   which may be another site's issue. Neither can be detected from the
+   actuals, and Gantry uses them as given, until mtibbits/devagent#891
+   lands.
 
 ## The report panel
 
@@ -562,6 +1019,24 @@ flagged: ...; parked not counted: p; started with a pending glyph: s;
 parked/started no data: q; uncommitted WBS.md: u`. Every built site whose
 planning repository has `WBS.md` history reads in H; z counts those that
 read no data.
+
+The effort figures (#25) have a counts-only line as well, read from the
+page's embedded data (no site name, host name, issue, share or text):
+
+```
+python3 -c "import sys; sys.path.insert(0, 'tests'); from helpers_strategic import effort_line; print(effort_line(sys.argv[1]))" <output_dir>/strategic.html
+```
+
+It reads `actuals: read; hosts covered: n; effort share complete: yes|no;
+built sites: complete a, partial b, no sessions in the window c, no actuals
+d, no recorded work e, event history not read f`: how many hosts the
+actuals cover, and how many built sites are in each effort state
+([A site's effort state](#a-sites-effort-state)). When the
+page has no actuals to show, the line gives that page's one reason in place
+of `read`
+([When there are no actuals](#when-there-are-no-actuals)), reads
+`hosts covered: 0`, since such a page names no host, and stops after
+`effort share complete: no`: it counts no site's state.
 
 The band has a line of its own, with the milestone's state as a fixed word
 and the binding pool's name, never the milestone's label, site or issue id,

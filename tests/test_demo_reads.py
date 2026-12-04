@@ -269,13 +269,14 @@ def planted_env(folders):
                      GANTRY_CONFIG=folders["env"] / "gantry.toml", XDG_CONFIG_HOME=folders["xdg"])
 
 
-def copy_with_history(folder):
+def copy_with_history(folder, actuals=True):
     """A copy of the samples, sample history included, without the demo's output; its
-    devagent/out holds the committed sample document, never the real tree's (#195)."""
+    devagent/out holds the committed sample document, never the real tree's (#195), or with
+    actuals=False that document without its actuals (install_sample_document, #25)."""
     copy = Path(folder) / "samples"
     top = (SAMPLES, SAMPLES / "devagent")
     shutil.copytree(SAMPLES, copy, ignore=lambda d, names: ["out"] if Path(d) in top else [])
-    install_sample_document(copy)
+    install_sample_document(copy, actuals=actuals)
     settle_wbs(copy)
     return copy
 

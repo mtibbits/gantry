@@ -11,6 +11,7 @@ if sys.version_info < (3, 11):
     raise RuntimeError("tests/test_samples.py needs Python 3.11+ (tomllib)")
 
 import functools
+import json
 import os
 import re
 import shutil
@@ -1034,6 +1035,159 @@ def test_readme_names_the_objective_shape():
     (row,) = [line for line in README.read_text(encoding="utf-8").splitlines()
               if line.startswith("| lighthouse |") and "`SMALL`" in line]
     assert "objective:" in row and "Threshold:" in row
+
+
+# --- samples/actuals/actuals.json (#25) ---------------------------------------
+
+# The fictional actuals file tools/sample_portfolio.py puts in the sample devagent home, so the
+# demo's effort share is complete. Every date below is hand-derived from gantry.sample.toml's as_of.
+ACTUALS = SAMPLES / "actuals" / "actuals.json"
+ACTUALS_KEYS = ["actuals_version", "generated_at", "inputs", "issues", "projects", "sources", "time_rule",
+                "unassigned"]
+ACTUALS_HOSTS = ["gannet", "tern"]
+ACTUALS_AS_OF = date(2026, 1, 20)
+WINDOW_START = date(2025, 12, 24)  # the first of the 28 days that end on the as-of date
+ATTENTION_MONTHS = ["2025-08", "2025-09", "2025-10", "2025-11", "2025-12", "2026-01"]
+NOT_WORK = ("opened", "log")  # the rows that say nothing of when an issue was worked
+IN_PROGRESS = "~"
+STAMP_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+SETTINGS_RE = re.compile(r"^```toml\n(.*?)^```$", re.S | re.M)
+
+
+def sample_actuals():
+    return json.loads(ACTUALS.read_bytes().decode("utf-8"))
+
+
+def actuals_objects(doc, site):
+    """{issue: its actuals object} for the rows of `site`."""
+    return {row["issue"]: row["actuals"] for row in doc["issues"] if row["project"] == site}
+
+
+def actuals_seen(obj):
+    return bool(obj["sessions"]) and obj["time"] is not None and obj["tokens"] is not None
+
+
+def row_days(obj, *events):
+    """The day of each row of the object whose event is one of `events`."""
+    return [date.fromisoformat(row["at"][:10]) for row in obj["milestones"] if row["event"] in events]
+
+
+def last_work(obj):
+    """The latest day of a row that is work, or None."""
+    days = [date.fromisoformat(row["at"][:10]) for row in obj["milestones"] if row["event"] not in NOT_WORK]
+    return max(days, default=None)
+
+
+def in_actuals_window(day):
+    return day is not None and WINDOW_START <= day <= ACTUALS_AS_OF
+
+
+def window_issues(doc, site):
+    return sorted(issue for issue, obj in actuals_objects(doc, site).items() if in_actuals_window(last_work(obj)))
+
+
+def leaf_issues_with(site, glyph):
+    return {n.meta["issue"] for n in issue_leaves(wbs(site)) if n.glyph == glyph}
+
+
+def closed_months(doc, site):
+    """{issue: the YYYY-MM of its `closed` row} for the site's finished leaves that are seen."""
+    objects = actuals_objects(doc, site)
+    return {issue: max(row_days(objects[issue], "closed")).strftime("%Y-%m")
+            for issue in sorted(leaf_issues_with(site, FINISHED) & set(objects), key=lambda i: int(i[6:]))
+            if actuals_seen(objects[issue])}
+
+
+def sessions_of(doc):
+    """Every session of the document: each issue's, each project's overhead's and each unassigned row's."""
+    found = [s for row in doc["issues"] for s in row["actuals"]["sessions"]]
+    overheads = [row["actuals"]["overhead"] for row in doc["projects"] if row["actuals"]["overhead"] is not None]
+    found += [s for overhead in overheads for s in overhead["sessions"]]
+    return found + [s for row in doc["unassigned"] for s in row["sessions"]]
+
+
+def test_sample_actuals_rules():
+    raw = ACTUALS.read_bytes().decode("utf-8")
+    doc = sample_actuals()
+    # devagent's actuals.json 1.0 form: all eight top-level keys, keys sorted at every level, two-space
+    # indent, LF; an all-projects document.
+    assert list(doc) == ACTUALS_KEYS
+    assert raw == json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    assert doc["actuals_version"] == "1.0" and STAMP_RE.fullmatch(doc["generated_at"])
+    assert doc["inputs"]["project"] is None
+    cfg = load_config()
+    assert [row["project"] for row in doc["projects"]] == sorted(cfg["project"])
+    assert tomllib.loads(GANTRY_SAMPLE.read_bytes().decode("utf-8"))["as_of"] == ACTUALS_AS_OF
+
+    # Two made-up hosts, neither devagent's `local` nor a site's name.
+    hosts = sorted({s["host"] for s in sessions_of(doc)})
+    assert hosts == doc["inputs"]["hosts"] == ACTUALS_HOSTS
+    assert not set(hosts) & ({"local"} | set(cfg["project"]))
+
+    # No event history is null: every site's was read.
+    assert all(isinstance(row["actuals"]["milestones"], list) for row in doc["issues"])
+
+    # Every path-like value is a relative placeholder, and no string anywhere is an absolute path.
+    path_like = [doc["inputs"]["archive"]]
+    path_like += [row["detail"] for row in doc["sources"] if row["detail"] is not None]
+    path_like += [row["cwd"] for row in doc["unassigned"]] + [s["cwd_slug"] for s in sessions_of(doc)]
+    path_like += [m["source"] for row in doc["issues"] for m in row["actuals"]["milestones"]]
+    assert len(path_like) >= 50
+    # A transcript folder's name starts with `-` when it stands for an absolute path.
+    assert [v for v in path_like if ABSOLUTE_START_RE.match(v) or v.startswith("-")] == []
+    assert [v for _, v in walk_strings(doc) if ABSOLUTE_START_RE.match(v)] == []
+    assert path_form_hits(raw) == []
+
+    # Each row is one issue of a leaf of its site, once.
+    keys = [(row["project"], row["issue"]) for row in doc["issues"]]
+    assert keys == sorted(set(keys))
+    for site, issue in keys:
+        assert issue in {n.meta["issue"] for n in issue_leaves(wbs(site))}, (site, issue)
+    assert {site for site, _ in keys} == READABLE
+
+    # The four roles of the portfolio file: harbor serves two requirements, orchard one, quarry has a
+    # share and serves none, lighthouse has neither.
+    (settings,) = SETTINGS_RE.findall((SAMPLES / "portfolio.md").read_bytes().decode("utf-8"))
+    settings = tomllib.loads(settings)
+    assert {site: len(table["serves"]) for site, table in settings["site"].items()} == {BUSY: 2, OWN_UNIT: 1}
+    assert all(UNESTIMATED in a["shares"] and SMALL not in a["shares"] for a in settings["allocation"])
+
+    # harbor: finished leaves seen and closed in three months, one of them inside the window; one
+    # finished issue with rows and no session, closed and last worked before the window; its
+    # in-progress leaf seen and worked in the window.
+    harbor = actuals_objects(doc, BUSY)
+    assert closed_months(doc, BUSY) == {"Issue-3": "2025-09", "Issue-4": "2025-10", "Issue-5": "2026-01",
+                                        "Issue-10": "2025-10"}
+    assert set(closed_months(doc, BUSY).values()) <= set(ATTENTION_MONTHS)
+    assert [i for i in closed_months(doc, BUSY) if in_actuals_window(max(row_days(harbor[i], "closed")))] == ["Issue-5"]
+    finished = leaf_issues_with(BUSY, FINISHED)
+    assert finished <= set(harbor)
+    (unseen,) = [issue for issue in finished if not actuals_seen(harbor[issue])]
+    assert unseen == "Issue-11" and harbor[unseen]["sessions"] == []
+    assert harbor[unseen]["time"] is None and harbor[unseen]["tokens"] is None
+    assert max(row_days(harbor[unseen], "closed")) == last_work(harbor[unseen]) == date(2025, 11, 6)
+    assert last_work(harbor[unseen]) < WINDOW_START
+    assert leaf_issues_with(BUSY, IN_PROGRESS) == {"Issue-6"}
+    assert window_issues(doc, BUSY) == ["Issue-5", "Issue-6"]
+
+    # orchard: its finished leaves seen and closed in three months; one window issue.
+    assert leaf_issues_with(OWN_UNIT, FINISHED) == set(closed_months(doc, OWN_UNIT))
+    assert closed_months(doc, OWN_UNIT) == {"Issue-1": "2025-08", "Issue-2": "2025-09", "Issue-3": "2025-10"}
+    assert window_issues(doc, OWN_UNIT) == ["Issue-4"]
+
+    # quarry: objects with sessions whose only rows are `opened`, so none says when it was worked.
+    quarry = actuals_objects(doc, UNESTIMATED)
+    assert sorted(quarry) == ["Issue-4", "Issue-5"]
+    assert all(actuals_seen(obj) and [m["event"] for m in obj["milestones"]] == ["opened"] for obj in quarry.values())
+    assert window_issues(doc, UNESTIMATED) == []
+
+    # lighthouse: one window issue and nothing else.
+    assert sorted(actuals_objects(doc, SMALL)) == window_issues(doc, SMALL) == ["Issue-9"]
+
+    # So every window issue is seen: effort share is complete.
+    for site in sorted(READABLE):
+        objects = actuals_objects(doc, site)
+        assert all(actuals_seen(objects[issue]) for issue in window_issues(doc, site)), site
 
 
 # --- recorded results files (#71) ---------------------------------------------------------

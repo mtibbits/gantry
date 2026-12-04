@@ -32,10 +32,42 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   `tools/sample_portfolio.py` writes it with a devagent checkout (the demo
   build runs it); it is git-ignored and never committed, and
   `gantry.sample.toml`'s `portfolio_json` names it: the build reads every
-  sample site from it (#12). After a test session it may hold the committed
+  sample site from it (#12). The home also holds `actuals.json`, the
+  tool's copy of `actuals/actuals.json` (below) stamped with the run's
+  time, which devagent reads to fill the sample issues' actuals (#25);
+  with `--without-actuals` the tool leaves it out, and devagent writes the
+  document of a home with no actuals. The tool refuses a samples folder
+  that has no readable `actuals/actuals.json`, so a run that names another
+  folder with `--samples`, one with no `actuals/`, needs `--without-actuals`.
+  After a test session `devagent/out/` may hold the committed
   sample document instead (`tests/fixtures/portfolio/samples.json`, which
   the tests that build the real samples write there), so a build by hand
   after a test run reads that copy, not a fresh aggregator run.
+- `actuals/actuals.json`: a fictional devagent actuals file (#25), in the
+  form `/devagent:actuals` writes (`actuals_version` 1.0, all eight
+  top-level keys, keys sorted). Its sessions come from two made-up hosts,
+  `gannet` and `tern`; every path-like value is a relative placeholder
+  (`sample-archive`, `sample-harbor`, `Issue-6/checklist.md:38`) and every
+  tracker address is on `tracker.example`. Its dates are set against
+  `as_of` 2026-01-20: the four-week effort window starts 2025-12-24 and the
+  six months of attention run 2025-08 to 2026-01. Per site: harbor's
+  finished `Issue-3`, `4`, `10` and `5` have sessions and closed in 2025-09,
+  2025-10 (two) and 2026-01, the last inside the window; its finished
+  `Issue-11` has rows and no session, and closed before the window; its
+  in-progress `Issue-6` was worked in the window, on both hosts. orchard's
+  three finished leaves closed in 2025-08, 2025-09 and 2025-10, and its
+  in-progress `Issue-4` was worked in the window. quarry's `Issue-4` and
+  `Issue-5` have sessions and only an `opened` row each, so no row says
+  when they were worked. lighthouse has one object, `Issue-9`, worked in
+  the window. Every issue worked in the window has sessions, so the demo's
+  effort share is complete. No event history is null, and each issue's
+  rows are in the milestones report's order (a date-only row sorts as
+  00:00 UTC, so a `closed` row lists before that day's timed rows).
+  Nothing in Gantry reads this file: `tools/sample_portfolio.py` copies it
+  into the sample devagent home with `generated_at` set to the run's time
+  (devagent takes no actuals file more than seven days older than its
+  document), and the build reads what devagent copied into the portfolio
+  JSON. The file's own `generated_at` is a placeholder.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
@@ -219,6 +251,14 @@ outside pytest adds `<repo>/tests` to `sys.path` first.
   `tests/fixtures/portfolio/samples_provenance.json` with a devagent
   checkout at the release `tests/devagent.pin` names
   (`python3 tools/sample_portfolio.py --fixtures --devagent <checkout>`).
+- The actuals rule: `actuals/actuals.json` is an input of the committed
+  sample document, so a change to it regenerates
+  `tests/fixtures/portfolio/samples.json` and `samples_provenance.json`
+  with the same command; a test fails, naming it, until then. The file
+  keeps the demo's effort share complete: every issue it shows worked in
+  the effort window has a session, its time and its tokens, and no event
+  history is null. A sample `WBS.md` change that finishes or starts an
+  issue reviews the file in the same change.
 - Reserved folder names: no site may be named `devagent`, `out`,
   `history`, `actuals` or `forecast`.
 - The history rule: the newest version of each site's sample history is

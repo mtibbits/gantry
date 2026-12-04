@@ -5,10 +5,13 @@ tests/test_strategic_page.py."""
 import math
 from datetime import date
 
+import pytest
+
 import helpers_portfolio as hp
-from gantry.build import build_all
+from gantry import actuals, strategic
+from gantry.build import build_all, write_all
 from gantry.config import load_config
-from gantry.strategic import backlog_shares, strategic_model
+from gantry.strategic import GapBasis, attach_effort, backlog_shares, largest_gap, strategic_model
 from gantry.views.strategic import non_time_texts
 from helpers_config import add_top_level, copy_samples, replace_bytes, write_site_tree
 from sample_roles import BUSY, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE
@@ -25,9 +28,10 @@ def build(copy):
     return build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
 
 
-def samples(tmp_path, shares=None):
-    """A samples copy, its 2026-01-05 shares replaced by `shares` (TOML inline-table body)."""
-    copy = copy_samples(tmp_path)
+def samples(tmp_path, shares=None, actuals=True):
+    """A samples copy, its 2026-01-05 shares replaced by `shares` (TOML inline-table body). With
+    actuals=False its document is the sample document without actuals (copy_samples, #25)."""
+    copy = copy_samples(tmp_path, actuals=actuals)
     if shares is not None:
         replace_bytes(copy / "portfolio.md", SAMPLE_SHARES, f"shares = {{ {shares} }}")
     return copy
@@ -274,3 +278,307 @@ def test_gap_reason_names_why_no_gap(tmp_path):
     assert model.panels[BUSY].gap is not None and model.panels[BUSY].gap_reason is None
     assert model.panels[SMALL].gap is None and model.panels[SMALL].gap_reason == NO_GAP_NO_SHARE
     assert model.panels[NO_WBS].built is False and model.panels[NO_WBS].gap_reason is None
+
+
+# --- effort on the model (#25) -----------------------------------------------------------
+# The actuals are tests/test_actuals.py's fixtures (ta), read as of 2026-01-20 over 4 weeks: the
+# window is 2025-12-24 to 2026-01-20. Every site there is open leaves with no estimate, so a site's
+# backlog share is its share of the leaves.
+
+DAY = date(2026, 1, 20)
+EFFORT, BACKLOG = GapBasis("effort", None), GapBasis("backlog", None)
+
+
+def allocation(shares, weeks=None):
+    """ALLOCATION's portfolio file with the one allocation `shares`, and an effort window of
+    `weeks` when given."""
+    text = ALLOCATION.format(shares=shares)
+    if weeks is None:
+        return text
+    assert text.endswith("```\n")
+    return text[:-4] + f"\n[thresholds]\neffort_window_weeks = {weeks}\n```\n"
+
+
+def effort_build(folder, shares, sites, slots, weeks=None):
+    """The build, as of 2026-01-20, of a write_site_tree installation of `sites` in the new
+    `folder`: its portfolio file is allocation(shares, weeks) and its document holds the actuals
+    `slots`, as ta.built gives them."""
+    import test_actuals as ta
+
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "portfolio.md").write_bytes(allocation(shares, weeks).encode("utf-8"))
+    return ta.built(folder, sites, slots, as_of="2026-01-20", portfolio_file='"portfolio.md"')
+
+
+def with_effort(result, weeks=4):
+    """strategic_model(result) with the effort of `result` attached, as the build attaches it:
+    the summary and the attention as of 2026-01-20, over `weeks`."""
+    summary = actuals.effort_summary(result, DAY, weeks)
+    return attach_effort(strategic_model(result), summary, actuals.attention_per_finished_issue(result, DAY))
+
+
+def worked(**seconds):
+    """({site: one open leaf, Issue-1}, its slots): each site of `seconds` seen, with that much
+    operator time on its one issue, worked inside the window."""
+    import test_actuals as ta
+
+    return ({name: ta.ONE for name in seconds},
+            {(name, "Issue-1"): ta.seen_slot(spent, 100) for name, spent in seconds.items()})
+
+
+def effort_gaps(model):
+    return {name: p.effort_gap for name, p in model.panels.items() if p.effort_gap is not None}
+
+
+def effort_no_gap(model):
+    """(effort gap, why not) of each panel, in config order."""
+    return [(p.effort_gap, p.effort_gap_reason) for p in model.panels.values()]
+
+
+def test_nothing_attached_is_the_backlog_basis(tmp_path):
+    """D9: a model no effort was attached to says nothing of effort, and the gap basis is backlog."""
+    model = strategic_model(build(samples(tmp_path)))
+    assert model.gap_basis == BACKLOG
+    assert (model.effort, model.effort_headline, model.incomplete_sites) == (None, None, 0)
+    assert all((p.effort, p.attention, p.effort_gap, p.effort_gap_reason) == (None, None, None, None)
+               for p in model.panels.values())
+
+
+def test_effort_gap_on_each_panel(tmp_path, monkeypatch):
+    import test_actuals as ta
+    from gantry.strategic import NO_GAP_NO_SHARE, NO_GAP_SHARES_ZERO
+
+    # Operator time in the window: alpha 3 h, beta 1 h, gamma none (last worked the day before it).
+    # delta's hour is a site's that is not built.
+    sites, slots = worked(alpha=10800, beta=3600, gamma=7200, delta=3600)
+    slots["gamma", "Issue-1"] = ta.seen_slot(7200, 100, events=(ta.event(ta.DAY_BEFORE),))
+    ta.not_rendered(monkeypatch, "delta")
+    result = effort_build(tmp_path / "gaps", "alpha = 40, gamma = 24, delta = 16, ghost = 20", sites, slots)
+    base = strategic_model(result)
+    summary = actuals.effort_summary(result, DAY, 4)
+    attention = actuals.attention_per_finished_issue(result, DAY)
+    model = attach_effort(base, summary, attention)
+    built = ("alpha", "beta", "gamma")
+    assert [model.panels[name].effort.effort_share for name in built] == pytest.approx([75, 25, 0])
+    # The comparable intended shares are over the built sites' 64: 62.5, none and 37.5.
+    assert [model.panels[name].comparable for name in built] == [pytest.approx(62.5), None, pytest.approx(37.5)]
+    # |62.5 - 75| and |37.5 - 0|: a site with no work in the window has a share, 0, and so a gap.
+    assert effort_gaps(model) == pytest.approx({"alpha": 12.5, "gamma": 37.5})
+    assert effort_no_gap(model)[1] == (None, NO_GAP_NO_SHARE)
+    assert [p.effort_gap_reason for name, p in model.panels.items() if name != "beta"] == [None, None, None]
+    # The summary and each built site's own objects are attached, not copies.
+    assert model.effort is summary
+    assert all(model.panels[name].effort is summary.sites[name] for name in built)
+    assert all(model.panels[name].attention is attention[name] for name in built)
+    delta = model.panels["delta"]
+    assert (delta.built, delta.effort, delta.attention, delta.effort_gap, delta.effort_gap_reason) == (
+        False, None, None, None, None)
+    # The backlog side is as strategic_model alone gives it: thirds against 62.5 and 37.5.
+    assert gaps(model) == gaps(base)
+    assert gaps(model) == pytest.approx({"alpha": 62.5 - 100 / 3, "gamma": 37.5 - 100 / 3})
+    assert [(p.gap, p.gap_reason, p.comparable, p.backlog) for p in model.panels.values()] == [
+        (p.gap, p.gap_reason, p.comparable, p.backlog) for p in base.panels.values()]
+    assert base.headline.site == "alpha" and model.headline is model.panels["alpha"]
+    # The effort headline is the largest effort gap's panel, another site here.
+    assert model.gap_basis == EFFORT and model.effort_headline is model.panels["gamma"]
+    assert base.effort_headline is None and base.gap_basis == BACKLOG
+
+    # Explicit zero shares on every built site: an effort share with nothing comparable to set it against.
+    zero = with_effort(effort_build(tmp_path / "zero", "alpha = 0, beta = 0, ghost = 100",
+                                    *worked(alpha=3600, beta=3600)))
+    assert effort_no_gap(zero) == [(None, NO_GAP_SHARES_ZERO)] * 2
+    assert zero.gap_basis == EFFORT and zero.effort_headline is None
+    # No effort share, no reason of the gap's: the site's state says why (alpha has no actuals and
+    # no intended share). beta's 100% against its 100 is a gap of 0.
+    unseen = with_effort(effort_build(tmp_path / "unseen", "beta = 100", *ta.FIXTURES["no_objects"]))
+    assert unseen.panels["alpha"].effort.state == "no_actuals" and unseen.panels["alpha"].intended is None
+    assert effort_no_gap(unseen) == [(None, None), (0, None)]
+    # No actuals in the document: no site has an effort share, so none has an effort gap or its reason.
+    plain = with_effort(effort_build(tmp_path / "plain", "alpha = 50, ghost = 50", {"alpha": ta.ONE, "beta": ta.ONE},
+                                     None))
+    assert plain.effort.no_data == "no data: no actuals in the portfolio JSON"
+    assert effort_no_gap(plain) == [(None, None), (None, None)]
+
+
+def site_in(state, name):
+    """(a site's leaves, its slots) for a site `name` whose effort state is `state`."""
+    import test_actuals as ta
+
+    if state == "partial":
+        return ta.TWO, {(name, "Issue-1"): ta.seen_slot(3600, 200), (name, "Issue-2"): ta.unseen_slot()}
+    slot = {"complete": ta.seen_slot(3600, 600), "no_sessions": ta.unseen_slot(), "no_actuals": None,
+            "no_events": ta.seen_slot(7200, 900, events=None)}[state]
+    return ta.ONE, {} if slot is None else {(name, "Issue-1"): slot}
+
+
+def in_states(*states):
+    """(sites, slots): site `s<i>` in the i-th of `states`, in that config order."""
+    sites, slots = {}, {}
+    for i, state in enumerate(states):
+        sites[f"s{i}"], held = site_in(state, f"s{i}")
+        slots.update(held)
+    return sites, slots
+
+
+def test_gap_basis(tmp_path):
+    import test_actuals as ta
+
+    def attached(name, sites=None, slots=None, edit=None):
+        """The model, effort attached, of the fixture `name`, or of `sites` and `slots` built in a
+        folder of that name."""
+        if sites is None:
+            sites, slots = ta.FIXTURES[name]
+        return with_effort(ta.built(tmp_path / name, sites, slots, edit))
+
+    def basis(*args, **kwargs):
+        return attached(*args, **kwargs).gap_basis
+
+    def incomplete(parts):
+        return GapBasis("backlog", f"effort share incomplete ({parts})")
+
+    assert basis("complete") == GapBasis("effort", None)
+    assert basis("zero_tokens") == GapBasis("effort", None)  # the token share is not the basis
+    assert basis("partial") == incomplete("1 site partial")
+    assert basis("no_sessions") == incomplete("1 site without sessions")
+    assert basis("no_objects") == incomplete("1 site without actuals")
+    assert basis("no_events") == incomplete("1 site without event history")
+    # Every kind at once: the parts keep their fixed order, whatever the config order is.
+    mixed = attached("mixed", *in_states("no_events", "no_actuals", "complete", "no_sessions", "partial", "partial"))
+    assert [site.state for site in mixed.effort.sites.values()] == [
+        "no_events", "no_actuals", "complete", "no_sessions", "partial", "partial"]
+    assert mixed.gap_basis == incomplete(
+        "2 sites partial, 1 site without sessions, 1 site without actuals, 1 site without event history")
+    more = in_states("no_events", "no_actuals", "no_sessions", "partial", "no_sessions", "no_actuals", "no_events",
+                     "no_events", "complete")
+    assert basis("more", *more) == incomplete(
+        "1 site partial, 2 sites without sessions, 2 sites without actuals, 3 sites without event history")
+    assert basis("two", *in_states("no_events", "complete", "partial")) == incomplete(
+        "1 site partial, 1 site without event history")
+
+    def not_shown(reason):
+        return GapBasis("backlog", f"effort share not shown ({reason})")
+
+    # No actuals for the page: its one reason, not the per-site counts (alpha is `no_actuals` there too).
+    plain = attached("plain", {"alpha": ta.TWO}, None)
+    assert plain.effort.incomplete_sites == 1 and plain.gap_basis == not_shown("no actuals in the portfolio JSON")
+    # devagent reported its file unavailable beside seen slots.
+    stale = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
+    assert basis("stale", *ta.FIXTURES["whole"], edit=lambda doc: hp.unavailable(doc, stale)) == not_shown(
+        "actuals stale")
+    # Actuals, and no operator time to be a share of.
+    assert basis("zero_time") == not_shown("no operator time recorded in the last 4 weeks")
+    # A site's unseen time comes before the total of 0: alpha is partial, with no operator time anywhere.
+    sites = {"alpha": ta.TWO, "beta": ta.ONE}
+    slots = {("alpha", "Issue-1"): ta.seen_slot(0, 400), ("alpha", "Issue-2"): ta.unseen_slot(),
+             ("beta", "Issue-1"): ta.seen_slot(0, 600)}
+    idle = attached("idle", sites, slots)
+    assert idle.effort.sites["alpha"].state == "partial"
+    assert idle.gap_basis == incomplete("1 site partial")
+
+    # The sites with time not seen here, for the shares that are shown: none when no share is.
+    assert [attached(f"{name}-again", *ta.FIXTURES[name]).incomplete_sites
+            for name in ("complete", "partial", "zero_time")] == [0, 1, 0]
+    assert mixed.incomplete_sites == 5
+    assert idle.incomplete_sites == 1  # the token share is shown, and misses alpha's unseen issue
+    assert plain.incomplete_sites == 0
+    # Nothing attached: backlog, with no reason to give.
+    assert strategic_model(ta.built(tmp_path / "bare", *ta.FIXTURES["complete"])).gap_basis == GapBasis("backlog", None)
+
+
+def test_gap_basis_parts_are_the_incomplete_states():
+    """The reason counts every state that makes effort share incomplete, by the summary's own names."""
+    assert sorted(state for state, _, _ in strategic.INCOMPLETE_PARTS) == sorted(actuals.INCOMPLETE_STATES)
+    assert [state for state, _, _ in strategic.INCOMPLETE_PARTS] == ["partial", "no_sessions", "no_actuals",
+                                                                    "no_events"]
+
+
+def test_effort_headline_tie(tmp_path):
+    def headline_of(name, shares, **seconds):
+        model = with_effort(effort_build(tmp_path / name, shares, *worked(**seconds)))
+        assert model.gap_basis == EFFORT
+        # One ranking for both headlines.
+        assert largest_gap(model.panels.values(), lambda p: p.effort_gap) is model.effort_headline
+        assert largest_gap(model.panels.values(), lambda p: p.gap) is model.headline
+        return model.effort_headline.site if model.effort_headline is not None else None, effort_gaps(model)
+
+    site, found = headline_of("equal", "a = 50, b = 50", a=3600, b=3600)
+    assert found == {"a": 0, "b": 0} and site == "a"
+    # Two built sites with shares always tie: 1 h and 2 h against 10 and 90 give both an effort gap of
+    # 23 1/3, and floats compute the later site's a hair larger. Config order still decides.
+    site, found = headline_of("noise", "a = 10, b = 90", a=3600, b=7200)
+    assert found["b"] > found["a"] and found["b"] - found["a"] < 1e-9
+    assert site == "a"
+    # The tie is for floating-point error only. Shares of 30, 30 and 40 against 20, 40.05 and 39.95:
+    # b's gap is 10.05 points and a's 10, so b, later in config order, is the headline.
+    site, found = headline_of("tenth", "a = 20, b = 40.05, c = 39.95", a=3000, b=3000, c=4000)
+    assert found == pytest.approx({"a": 10, "b": 10.05, "c": 0.05})
+    assert 0.04 < found["b"] - found["a"] < 0.06
+    assert site == "b"
+    # The largest wins wherever it is in config order.
+    site, found = headline_of("last", "a = 30, b = 30, c = 40", a=3000, b=3000, c=1500)
+    assert found == pytest.approx({"a": 10, "b": 10, "c": 20}) and site == "c"
+    assert largest_gap([], lambda p: p.gap) is None
+    # No effort gap anywhere: no headline.
+    site, found = headline_of("none", "ghost = 100", a=3600, b=3600)
+    assert found == {} and site is None
+
+
+def spied(monkeypatch, module, name, seen):
+    """Record the model `module.name` is called with, as seen[name], and call it."""
+    real = getattr(module, name)
+
+    def spy(result, model, *args, **kwargs):
+        seen[name] = model
+        return real(result, model, *args, **kwargs)
+
+    monkeypatch.setattr(module, name, spy)
+
+
+def test_build_attaches_effort(tmp_path, monkeypatch):
+    import test_actuals as ta
+    from gantry import thieves
+    from gantry.views import strategic as view
+
+    seen = {}
+    spied(monkeypatch, thieves, "derive_thieves", seen)
+    spied(monkeypatch, view, "render_strategic", seen)
+    result, _, error = write_all(effort_build(tmp_path, "alpha = 70, beta = 10, gamma = 20",
+                                              *ta.FIXTURES["complete"], weeks=5))
+    assert error is None and result.strategic_error is None
+    model = seen["render_strategic"]
+    # The effort is on the model before the thieves are derived from it.
+    assert seen["derive_thieves"].effort is model.effort and seen["derive_thieves"].gap_basis == EFFORT
+    # As of the config's as-of date, over the portfolio file's effort window: 5 weeks reach alpha's
+    # third issue, so its 4.5 h are three quarters of the 6 h.
+    assert model.as_of == DAY and model.effort.window_weeks == 5
+    built = ("alpha", "beta", "gamma")
+    assert [model.panels[name].effort.effort_share for name in built] == pytest.approx([75, 25, 0])
+    assert all(model.panels[name].effort is model.effort.sites[name] for name in built)
+    # Six months of attention, the last the as-of date's.
+    months = [(row.year, row.month, row.partial) for row in model.panels["alpha"].attention.months]
+    assert len(months) == 6 and months[0] == (2025, 8, False) and months[-1] == (2026, 1, True)
+    assert {name: model.panels[name].attention for name in built} == actuals.attention_per_finished_issue(result, DAY)
+    assert model.gap_basis == EFFORT and model.incomplete_sites == 0
+    # Effort gaps 5, 15 and 20 points; backlog shares 4, 1 and 1 leaves of 6, so the backlog gaps are
+    # 3 1/3, 6 2/3 and 3 1/3.
+    assert effort_gaps(model) == pytest.approx({"alpha": 5, "beta": 15, "gamma": 20})
+    assert gaps(model) == pytest.approx({"alpha": 10 / 3, "beta": 20 / 3, "gamma": 10 / 3})
+    # Each headline is the model's own panel, the one the thieves were attached to.
+    assert model.effort_headline is model.panels["gamma"] and model.headline is model.panels["beta"]
+    assert all(model.panels[name].thieves is not None for name in built)
+
+
+@pytest.mark.parametrize("module, name", [(actuals, "effort_summary"), (actuals, "attention_per_finished_issue"),
+                                          (strategic, "attach_effort")])
+def test_effort_fault_fails_the_strategic_page(tmp_path, monkeypatch, module, name):
+    """A fault in the effort figures is a model fault: no strategic page, and the index goes without it."""
+    import test_actuals as ta
+
+    def broken(*args, **kwargs):
+        raise ValueError("x")
+
+    built = effort_build(tmp_path, "alpha = 50, beta = 50", *ta.FIXTURES["partial"])
+    monkeypatch.setattr(module, name, broken)
+    result, written, error = write_all(built)
+    assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
+    assert tmp_path / "out" / "strategic.html" not in written and not (tmp_path / "out" / "strategic.html").exists()

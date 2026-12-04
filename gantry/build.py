@@ -36,7 +36,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import binding, milestone, strategic, thieves, wbs_history
+from gantry import actuals, binding, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -182,6 +182,9 @@ class BuildResult:
     thieves_failed: dict[str, str] = field(default_factory=dict)
     # devagent's portfolio JSON as the run read it, once (#12).
     document: PortfolioInput | None = None
+    # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
+    # actuals' generation time out then, as the stamp leaves the build's and the document's out.
+    sample_mode: bool = False
 
 
 def site_list(config, roots=None):
@@ -523,6 +526,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     if now is None:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
+    sample = sample_mode(config, samples=samples, roots=roots)  # the stamp's own test, on the same roots
     newer = wbs_newer(config, roots, sites, document.generated_at, samples=samples)
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
@@ -543,7 +547,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
                       else not_built(s.name, reasons[s.name]) for s in sites)
     warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
-                         portfolio=catalog.portfolio, page_models=models, records=records, document=document)
+                         portfolio=catalog.portfolio, page_models=models, records=records, document=document,
+                         sample_mode=sample)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity))
@@ -689,6 +694,10 @@ def _write_strategic(result, roots, out, *, week_link):
     """Write strategic.html from one StrategicModel, made after the site
     pages are written so "built" means what the index says (#23).
 
+    The model carries the build's effort figures (#25): the effort summary
+    and the attention per finished issue, as of the model's as-of date over
+    the portfolio file's effort window. A fault in them is a model fault.
+
     The band (#24) is attached inside the same `try`: the milestone's state
     and the binding resource of this build's plan, in memory, the week view's
     link when `week_link` is given. A fault there fails the page like any
@@ -704,6 +713,9 @@ def _write_strategic(result, roots, out, *, week_link):
     """
     try:
         model = strategic.strategic_model(result)
+        # The effort figures (#25) go on the model before the thieves are derived from it.
+        summary = actuals.effort_summary(result, model.as_of, actuals.window_weeks(result.portfolio))
+        model = strategic.attach_effort(model, summary, actuals.attention_per_finished_issue(result, model.as_of))
         model = replace(model, binding=binding.binding_from_plan(result.plan),
                         milestone=milestone.milestone_status(result.portfolio, result.portfolio_entries, result))
         limits = thieves.thresholds(result.portfolio)

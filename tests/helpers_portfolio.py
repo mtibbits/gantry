@@ -13,7 +13,8 @@ projects with the report entries devagent always writes (auto_report), and
 site() maps one project to SiteData. Fixture-backed sites are pinned to
 devagent by test_site_builder; an inline node() is not, so it must state a
 reading devagent gives (a str, or a list for bracket text). fixture_doc() narrows written.json to one project.
-slot(), with_actuals() and unavailable() add schema 1.3's actuals to a document (#213). A
+slot(), with_actuals() and unavailable() add schema 1.3's actuals to a document (#213), and
+without_actuals() takes them out as devagent does with no actuals file (#25). A
 test reaches site data only through site_of(), the one caller of
 map_document here. Callers import this module as `hp` and never take names
 from it: conftest's `node` fixture would clash.
@@ -41,7 +42,8 @@ sample_doc = sp.sample_doc
 
 def build_sample_document(tmp, env=None, os_name=None):
     """(the document's path, the samples copy): devagent's portfolio JSON over a
-    copy of samples/ under `tmp`, written by the checkout the gate admits.
+    copy of samples/ under `tmp`, written by the checkout the gate admits, with
+    the sample actuals in its devagent home (#25).
 
     The gate comes first (tests/helpers_devagent.py: skip, warn or fail), so
     nothing is copied without a checkout.
@@ -415,6 +417,11 @@ ACTUALS_MISSING = "{path} does not exist; actuals are empty; run /devagent:actua
 # devagent's message for a file more than 7 days older than the document (here, one generated 2026-01-01).
 ACTUALS_STALE = ("{path} was generated at 2026-01-01T00:00:00Z, more than 7 days before this document; "
                  "actuals are empty; run /devagent:actuals")
+# devagent's messages for a file it could not read (not a regular file, or not strict JSON) and for one
+# that is JSON but no actuals document it can use (ACTUALS_UNREADABLE and ACTUALS_UNUSABLE, held to the
+# pin by the same test). `{detail}` is devagent's one-line reason.
+ACTUALS_UNREADABLE = "{path} could not be read: {detail}; actuals are empty"
+ACTUALS_UNUSABLE = "{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals"
 # The entry's kind. devagent writes it only in a document that has the top-level `actuals` key (its
 # build_document), so it is about the document, not about a site's WBS.md text.
 ACTUALS_KIND = sp.ACTUALS_KIND
@@ -493,6 +500,27 @@ def unavailable(doc, message, projects=None) -> dict:
                     break
         report.insert(at, {"project": name, "source_line": None, "kind": ACTUALS_KIND, "message": message})
     return out
+
+
+def without_actuals(doc) -> dict:
+    """A copy of `doc` as devagent writes it of the same projects when its home has no actuals.json
+    (#25): every issue's slot, every project's `actuals` and the top-level `actuals` null, and one
+    actuals_unavailable entry per project (unavailable) with devagent's missing-file message, the
+    file named as a committed fixture names it (sp.ACTUALS_PLACEHOLDER). Entries of that kind the
+    document already holds are replaced, so a document with no actuals comes back equal.
+
+    The demo's document without actuals is this over the committed sample document, never a file of
+    its own: copy_samples(actuals=False) installs it, and a gated test
+    (test_without_actuals_tool_matches_derived) holds it to what tools/sample_portfolio.py writes
+    with --without-actuals."""
+    out = copy.deepcopy(doc)
+    for proj in out["projects"]:
+        for item in proj["issues"]:
+            item["actuals"] = None
+        proj["actuals"] = None
+    out["actuals"] = None
+    out["parse_report"] = [entry for entry in out["parse_report"] if entry["kind"] != ACTUALS_KIND]
+    return unavailable(out, ACTUALS_MISSING.format(path=sp.ACTUALS_PLACEHOLDER))
 
 
 # --- document-carrying sources (#195) ---------------------------------------------------------

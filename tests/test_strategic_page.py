@@ -15,7 +15,7 @@ from gantry.config import load_config
 from gantry.portfolio_file import format_entry
 from gantry.views.strategic import pct
 from helpers_config import append_bytes, replace_bytes, sample_projects, toml_key, write_site_tree
-from helpers_strategic import band_line, page_data, placement_line, placement_problems, thieves_line
+from helpers_strategic import band_line, effort_line, page_data, placement_line, placement_problems, thieves_line
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
 from test_index_page import data_strings
@@ -38,6 +38,11 @@ def page(copy):
 
 def demo(tmp_path):
     return page(samples(tmp_path))
+
+
+def plans_only_demo(tmp_path):
+    """The demo on the sample document without actuals (#25): the page made from plans and estimates only."""
+    return page(samples(tmp_path, actuals=False))
 
 
 def figures(t, kind, within=None):
@@ -183,7 +188,8 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
     text, _ = demo(tmp_path / "demo")
     t = tree(text)
     assert "intended 50% (allocation from 2026-01-05)" in text_of(t, panel_of(t, BUSY))
-    copy = samples(tmp_path / "bare")
+    # Without actuals (#25): a page with actuals adds its two notes on what the shares count.
+    copy = samples(tmp_path / "bare", actuals=False)
     replace_bytes(copy / "gantry.sample.toml", 'portfolio_file = "portfolio.md"\n', "")
     text, _ = page(copy)
     t = tree(text)
@@ -200,7 +206,7 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
 
 
 def test_figures_found_by_kind(tmp_path):
-    text, _ = demo(tmp_path)
+    text, _ = plans_only_demo(tmp_path)
     t = tree(text)
     counts = {kind: len(figures(t, kind)) for kind in ("hours", "backlog", "intended", "gap", "total", "group-sum",
                                                        "headline", "index-share")}
@@ -217,13 +223,24 @@ def test_figures_found_by_kind(tmp_path):
     (quarry_hours,) = figures(t, "hours", panel_of(t, UNESTIMATED))
     assert t.elements[quarry_hours]["attrs"]["data-unestimated"] == "5"
     assert text_of(t, by_id(t, "plans-only")) == "plans and estimates only"
+    # The sample document without actuals (#25): the reason once under that line, and in place of each
+    # built panel's two shares and its attention; no other effort figure.
+    reason = "no data: actuals missing"
+    effort = {kind: [text_of(t, i) for i in figures(t, kind)] for kind in (
+        "coverage", "effort", "token", "attention", "effort-gap", "issue-actuals", "actuals-unseen",
+        "finished-unseen", "finished-undated", "shares-incomplete")}
+    assert effort == {"coverage": [reason], "effort": [reason] * 5, "token": [reason] * 5, "attention": [reason] * 5,
+                      "effort-gap": [], "issue-actuals": [], "actuals-unseen": [], "finished-unseen": [],
+                      "finished-undated": [], "shares-incomplete": []}
+    assert figures(t, "coverage", by_id(t, "coverage")) == figures(t, "coverage")
 
 
 
 def test_figure_sources_and_counts(tmp_path):
     """Each kind's data-source as docs/strategic-page.md tables it, the
-    unestimated counts the total and each group sum carry, and the overlap note."""
-    text, _ = demo(tmp_path)
+    unestimated counts the total and each group sum carry, and the overlap note
+    (the only note of a page without actuals, #25)."""
+    text, _ = plans_only_demo(tmp_path)
     t = tree(text)
     allocation, computed = "the portfolio file, allocation from 2026-01-05", "computed from open work"
     for kind, wanted in (("intended", allocation), ("backlog", computed), ("gap", computed),
@@ -491,17 +508,18 @@ def test_strategic_doc_states_texts():
 
     doc = (ROOT / "docs" / "strategic-page.md").read_bytes().decode("utf-8")
     assert [text for text in view.STRATEGIC_TEXTS if f"`{text}`" not in doc] == []
-    from gantry import strategic, thieves
+    from gantry import actuals, strategic, thieves
 
     def stated(text):
         return f"``{text}``" in doc if "`" in text else f"`{text}`" in doc
 
-    texts = thieves.TEXTS + (strategic.NO_GAP_NO_SHARE, strategic.NO_GAP_NO_OPEN_WORK, strategic.NO_GAP_SHARES_ZERO)
-    assert len(thieves.TEXTS) >= 50
+    texts = thieves.TEXTS + actuals.TEXTS + strategic.GAP_BASIS_TEXTS + (
+        strategic.NO_GAP_NO_SHARE, strategic.NO_GAP_NO_OPEN_WORK, strategic.NO_GAP_SHARES_ZERO)
+    assert len(thieves.TEXTS) >= 50 and len(actuals.TEXTS) >= 2 and len(strategic.GAP_BASIS_TEXTS) == 10
     assert [text for text in texts if not stated(text)] == []
     assert [kind for kind in view.FIGURE_KINDS if f"`{kind}`" not in doc] == []
     for name in ("`data-figure`", "`data-source`", "`data-unestimated`", "`strategic.html`", ONE_LINER,
-                 THIEVES_ONE_LINER, BAND_ONE_LINER):
+                 THIEVES_ONE_LINER, EFFORT_ONE_LINER, BAND_ONE_LINER):
         assert name in doc, name
     assert SERVING in " ".join(doc.split())
 
@@ -780,6 +798,8 @@ def test_strategic_hostile_thieves(tmp_path, monkeypatch):
 
 THIEVES_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import thieves_line; "
                      "print(thieves_line(sys.argv[1]))")
+# The demo's line on the sample document without actuals (#25): the conflicting-priorities thief acts on
+# the backlog gap and flags two sites. With them it acts on the effort gap and flags one.
 DEMO_THIEVES_LINE = ("4 built sites; neglect from history: 3; neglect no data: 1; flagged: wip 0, unknown-deps 2, "
                      "unplanned 2, priorities 2, neglect 1; parked not counted: 0; started with a pending glyph: 0; "
                      "parked/started no data: 1; uncommitted WBS.md: 0")
@@ -788,10 +808,17 @@ DEMO_THIEVES_LINE = ("4 built sites; neglect from history: 3; neglect no data: 1
 def test_thieves_line_counts_only(tmp_path, built_sample_history):
     from test_demo_reads import copy_with_history
 
-    copy = copy_with_history(tmp_path)
+    copy = copy_with_history(tmp_path, actuals=False)
     page(copy)
     line = thieves_line(copy / "out" / "strategic.html")
     assert line == DEMO_THIEVES_LINE
+    # With the sample actuals the thief acts on the effort gap: quarry's 20 points alone is over the
+    # threshold, where the backlog gap flagged harbor's 19 and quarry's 13. Nothing else moves.
+    with_actuals = copy_with_history(tmp_path / "actuals")
+    page(with_actuals)
+    assert "priorities 2, " in DEMO_THIEVES_LINE
+    assert thieves_line(with_actuals / "out" / "strategic.html") == DEMO_THIEVES_LINE.replace(
+        "priorities 2, ", "priorities 1, ")
     assert [name for name in sample_projects() if name in line] == []
     import re
 
@@ -805,7 +832,7 @@ def test_thieves_line_counts_only(tmp_path, built_sample_history):
 def test_thieves_line_subprocess(tmp_path, built_sample_history):
     from test_demo_reads import copy_with_history
 
-    copy = copy_with_history(tmp_path)
+    copy = copy_with_history(tmp_path, actuals=False)
     page(copy)
     path = copy / "out" / "strategic.html"
     ran = subprocess.run([sys.executable, "-c", THIEVES_ONE_LINER, str(path)], cwd=ROOT, capture_output=True,
@@ -820,6 +847,62 @@ def test_thieves_line_counts_unchecked_and_uncommitted(tmp_path, monkeypatch):
     line = thieves_line(path)
     assert "uncommitted WBS.md: 1" in line and "started with a pending glyph: 1" in line
     assert "parked/started no data: 3" in line and "neglect from history: 1; neglect no data: 3" in line
+
+
+# --- the effort count line (#25) ----------------------------------------------------------------
+
+EFFORT_ONE_LINER = ("import sys; sys.path.insert(0, 'tests'); from helpers_strategic import effort_line; "
+                    "print(effort_line(sys.argv[1]))")
+EFFORT_LINE_RE = (r"actuals: read; hosts covered: \d+; effort share complete: (yes|no); built sites: complete \d+, "
+                  r"partial \d+, no sessions in the window \d+, no actuals \d+, no recorded work \d+, "
+                  r"event history not read \d+")
+
+
+def test_effort_line_counts_only(tmp_path):
+    import re
+
+    import test_actuals as ta
+    from test_strategic import in_states
+
+    def line_of(name, sites, slots, edit=None):
+        """(the count line of the written page, the names it must not hold: the sites and the hosts)."""
+        text, result = ta.written(tmp_path / name, sites, slots, edit=edit)
+        hosts = page_data(text)["actuals"]["hosts"]
+        return effort_line(tmp_path / name / "out" / "strategic.html"), [*sites, *hosts], result
+
+    # Two complete sites and one with no recorded work, on two hosts.
+    line, names, _ = line_of("complete", *ta.FIXTURES["complete"])
+    assert line == ("actuals: read; hosts covered: 2; effort share complete: yes; built sites: complete 2, partial 0, "
+                    "no sessions in the window 0, no actuals 0, no recorded work 1, event history not read 0")
+    assert names == ["alpha", "beta", "gamma", "h1", "h2"] and [name for name in names if name in line] == []
+    assert re.fullmatch(EFFORT_LINE_RE, line), line
+    # The one-liner the doc gives prints the same line.
+    path = tmp_path / "complete" / "out" / "strategic.html"
+    ran = subprocess.run([sys.executable, "-c", EFFORT_ONE_LINER, str(path)], cwd=ROOT, capture_output=True, check=True)
+    assert ran.stdout.decode("utf-8").splitlines() == [line]
+    # Every other state, each a different number of sites than in the page above.
+    sites, slots = in_states("complete", "partial", "partial", "no_sessions", "no_sessions", "no_sessions",
+                             "no_actuals", "no_events", "no_events", "no_events", "no_events")
+    line, names, _ = line_of("mixed", sites, slots)
+    assert line == ("actuals: read; hosts covered: 1; effort share complete: no; built sites: complete 1, partial 2, "
+                    "no sessions in the window 3, no actuals 1, no recorded work 0, event history not read 4")
+    assert len(names) == 12 and [name for name in names if name in line] == []
+    assert re.fullmatch(EFFORT_LINE_RE, line), line
+    # A page with no actuals to show gives its reason and no count of a state: alpha is `no_actuals`
+    # in the summary there too. One of the cases below has a seen slot, on one host, which such a
+    # page does not name: it covers no host.
+    stale = hp.ACTUALS_STALE.format(path=tmp_path / "elsewhere" / "actuals.json")
+    for name, slots, edit, wanted in (
+        ("plain", None, None, "actuals: no data: no actuals in the portfolio JSON; hosts covered: 0; "
+                              "effort share complete: no"),
+        ("stale", ta.FIXTURES["whole"][1], lambda doc: hp.unavailable(doc, stale),
+         "actuals: no data: actuals stale; hosts covered: 0; effort share complete: no"),
+    ):
+        line, names, result = line_of(name, {"alpha": ta.TWO}, slots, edit)
+        assert line == wanted, name
+        assert [site.state for site in ta.actuals.effort_summary(result, ta.DAY, 4).sites.values()] == [
+            "no_actuals" if slots is None else "complete"]
+        assert "elsewhere" not in line and str(tmp_path) not in line
 
 
 # --- the band (#24) ----------------------------------------------------------------------------

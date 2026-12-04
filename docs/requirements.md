@@ -211,8 +211,9 @@ acknowledging a security report within seven days (BRule-6).
 - FR-14: The strategic page shows five time thieves for each site, each
   derived from records: work in progress, unknown dependencies (unresolved
   and cross-site links), unplanned work (fires), conflicting priorities
-  (intended share against backlog share) and neglected work (from the
-  history of the site's `WBS.md`). {refines: SR-1}
+  (intended share against effort share when it is complete, and against
+  backlog share otherwise) and neglected work (from the history of the
+  site's `WBS.md`). {refines: SR-1}
 - FR-15: The autonomy milestone's status is read from the done state of one
   configurable leaf. {refines: SR-1}
 - FR-16: The strategic page shows the operator's attention per finished
