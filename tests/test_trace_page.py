@@ -28,9 +28,9 @@ from gantry.views.worksite import BH, BW, ROWH, page_model
 from helpers_config import copy_samples, demo_build, matched_sites, page_ids, sample_build, write_site_tree
 from page_safety import HOSTILE, _strings, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, PageScriptError, open_page, run_function
-from sample_roles import BUSY, READABLE, SMALL, UNESTIMATED
+from sample_roles import BUSY, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
-from test_cli import run_module
+from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, run_module
 from test_samples import GANTRY_SAMPLE, ROOT
 from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, rules_with, text_of, tree, visible_text
 
@@ -273,6 +273,13 @@ def test_every_built_page_carries_trace(tmp_path):
         if name == SMALL:
             assert trace["in_trace"] is True
             continue
+        if name == OWN_UNIT:
+            # orchard's requirements file puts it in the trace (#71); no leaf names any of them.
+            assert trace["in_trace"] is True
+            assert [r["id"] for r in trace["requirements"]] == [
+                f"{OWN_UNIT}:{k}" for k in ("UC-1", "SR-1", "FR-1", "FR-2", "QA-1", "CON-1")]
+            assert trace["leaves"] == []
+            continue
         assert trace["in_trace"] is False, name
         if name == UNESTIMATED:
             # Quarry's Issue-3 names lighthouse's FR-2, the sample foreign leaf (#21).
@@ -331,9 +338,10 @@ def test_full_build_prints_trace_line(tmp_path, monkeypatch):
     lines = stdout.splitlines()
     # The trace line, then the fires line last (#32).
     assert lines[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
-    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_LINE_FULL]
-    assert os.path.samefile(lines[-4], out / "index.html")
-    assert os.path.samefile(lines[-3], out / "week-plan.json")
+    # orchard's trace line comes first, in config order (#71).
+    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_LINE_FULL]
+    assert os.path.samefile(lines[-5], out / "index.html")
+    assert os.path.samefile(lines[-4], out / "week-plan.json")
 
 
 def test_site_build_prints_trace_line(tmp_path, monkeypatch):

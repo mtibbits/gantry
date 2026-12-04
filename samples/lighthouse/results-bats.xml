@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites time="0">
+<testsuite name="lamp.bats" tests="3" failures="0" errors="0" skipped="1" time="0" timestamp="2026-01-19T08:05:00" hostname="sample-host">
+    <testcase classname="lamp.bats" name="the log keeps every check [verifies: lighthouse:SR-1]" time="0" />
+    <testcase classname="lamp.bats" name="the log survives a power cut [verifies: lighthouse:FR-3]" time="0">
+        <skipped>no storm tonight</skipped>
+    </testcase>
+    <testcase classname="lamp.bats" name="the keeper signs the log" time="0" />
+</testsuite>
+</testsuites>

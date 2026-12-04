@@ -441,6 +441,76 @@ def test_read_utf8_confined_stat_failure_is_left_to_the_open(tmp_path, monkeypat
     assert got == ("readable", None)
 
 
+LIMIT = 16
+
+
+def test_read_utf8_confined_limit_refuses_by_size_without_opening(tmp_path):
+    """A file over the limit is too_large from its size alone: never opened (#71)."""
+    big = tmp_path / "big.xml"
+    big.write_bytes(b"x" * (LIMIT + 1))
+    exact = tmp_path / "exact.xml"
+    exact.write_bytes(b"y" * LIMIT)
+    roots = directory_roots([tmp_path])
+    with recording() as record:
+        got = read_utf8_confined(roots, big, key="x", limit=LIMIT)
+        opened = [p for e, p in touched(record, big) if e == "open"]
+    assert got == (None, Unread("too_large", LIMIT))
+    assert opened == []
+    assert read_utf8_confined(roots, exact, key="x", limit=LIMIT) == ("y" * LIMIT, None)
+
+
+def test_read_utf8_confined_limit_holds_when_stat_fails(tmp_path, monkeypatch):
+    """With no size to go on, the read itself stops one byte past the limit."""
+    big = tmp_path / "big.xml"
+    big.write_bytes(b"x" * (LIMIT * 4))
+
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "x")
+
+    monkeypatch.setattr("gantry.roots.stat_confined", denied)
+    sizes = []
+    real_open = open
+
+    class Counting:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def read(self, n=-1):
+            data = self.handle.read(n)
+            sizes.append(len(data))
+            return data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+    monkeypatch.setattr("gantry.roots.open", lambda *a, **k: Counting(real_open(*a, **k)), raising=False)
+    got = read_utf8_confined(directory_roots([tmp_path]), big, key="x", limit=LIMIT)
+    assert got == (None, Unread("too_large", LIMIT))
+    assert sum(sizes) <= LIMIT + 1
+
+
+def test_limit_default_reads_everything(tmp_path):
+    path = tmp_path / "f.xml"
+    path.write_bytes(b"z" * 100_000)
+    assert read_utf8_confined(directory_roots([tmp_path]), path, key="x") == ("z" * 100_000, None)
+
+
+def test_unread_reasons_cover_every_kind():
+    """Every Unread kind has its sentence in the one table every reader formats."""
+    import typing
+
+    from gantry.requirements import UNREAD_REASONS
+
+    kinds = typing.get_args(typing.get_type_hints(Unread)["kind"])
+    assert "too_large" in kinds
+    assert sorted(UNREAD_REASONS) == sorted(kinds)
+    assert UNREAD_REASONS["too_large"].format(label="the results file", detail=64) == (
+        "the results file is larger than 64 bytes")
+
+
 def test_error_reason_has_one_home():
     assert gantry.config.error_reason is gantry.roots.error_reason
 
@@ -466,9 +536,48 @@ def test_every_path_key_has_a_root_kind():
     assert missing_root_kinds(KEYS, (planted,)) == ["x"]
     planted = Key("y", "path_or_false", False, None, "#0", "`y`")
     assert missing_root_kinds((planted,), SITE_KEYS) == ["y"]
-    for key in (*KEYS, *SITE_KEYS):
-        if key.kind in ("path", "path_or_false"):
+    planted = Key("z", "path_or_paths", False, None, "#0", "`z`")
+    assert missing_root_kinds((planted,), SITE_KEYS) == ["z"]
+    from gantry.config import PATH_KINDS
+
+    assert PATH_KINDS == ("path", "path_or_false", "path_or_paths")
+    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS):
+        if key.kind in PATH_KINDS:
             assert key.root in ("file", "directory"), key.name
+
+
+def _with_verification(tmp_path, tail):
+    from helpers_config import write_site_tree
+
+    return write_site_tree(tmp_path / "inst", {"harbor": hp.source(b"- [ ] A\n", hp.node("A"))}, tail=tail)
+
+
+def test_verification_paths_are_file_roots(tmp_path):
+    """Each `verification` path is a read-only file root keyed by its D2 label (#71)."""
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "a.xml").write_bytes(b"<testsuites/>\n")
+    (results / "sibling.xml").write_bytes(b"x\n")
+    config = _with_verification(tmp_path, (
+        f"\n[site.harbor]\nverification = [{literal(results / 'a.xml')}, {literal(results / 'missing.xml')}]\n"
+        f"[site.orchard]\nverification = {literal(results / 'b.xml')}\n"))
+    roots = roots_of(config)
+    found = {r.key: (r.kind, r.writable) for r in roots.roots if ".verification" in r.key}
+    assert found == {
+        "site.harbor.verification[1]": ("file", False),
+        "site.harbor.verification[2]": ("file", False),
+        "site.orchard.verification": ("file", False),
+    }
+    assert read_bytes_confined(roots, results / "a.xml", key="x") == b"<testsuites/>\n"
+    with pytest.raises(OutsideRoots):
+        read_bytes_confined(roots, results / "sibling.xml", key="x")
+
+
+def test_output_dir_may_hold_a_results_file(tmp_path):
+    """A results file is not an input root for the containment rule, like `requirements`."""
+    config = _with_verification(tmp_path, '\n[site.harbor]\nverification = "out/results.xml"\n')
+    roots = roots_of(config)
+    assert any(r.key == "site.harbor.verification" for r in roots.roots)
 
 
 # --- Task 4: config_roots and the confined site list ----------------------------------
@@ -494,7 +603,10 @@ def test_sample_roots_lie_inside_the_sample_directory():
     assert {("devdoc_dir", n) for n in sample_projects()} <= found
     assert {("--config", None), ("devagent_config", None), ("output_dir", None), ("portfolio_file", None),
             ("site.lighthouse.requirements", None)} <= found
-    from sample_roles import HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG
+    from sample_roles import HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG, RESULTS_NOT_READ, RESULTS_READ
+
+    assert {(f"site.{RESULTS_READ}.verification[1]", None), (f"site.{RESULTS_READ}.verification[2]", None),
+            (f"site.{RESULTS_NOT_READ}.verification", None), (f"site.{RESULTS_NOT_READ}.requirements", None)} <= found
 
     # The history keys come from the loaded config, the field that names them (#43).
     history = {f"site.{n}.history" for n, o in config.sites.items() if o.history is not None}

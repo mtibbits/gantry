@@ -24,6 +24,7 @@ from gantry.config import (
     ConfigError,
     PathError,
     error_reason,
+    labelled_paths,
     read_toml,
     resolve_path,
 )
@@ -204,8 +205,11 @@ def config_roots(config, *, purpose="build"):
     for name, override in config.sites.items():
         for key in SITE_KEYS:
             value = getattr(override, key.name)
-            if key.root is not None and isinstance(value, PurePath):
-                roots = add(roots, value, f"site.{name}.{key.name}", key)
+            if key.root is None:
+                continue
+            # One root per path, keyed by its label: a list's entries are numbered (#71).
+            for label, path in labelled_paths(f"site.{name}.{key.name}", value):
+                roots = add(roots, path, label, key)
     for key in REFRESH_KEYS:
         value = getattr(config.refresh, key.name)
         if key.root is not None and value is not None:

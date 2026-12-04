@@ -18,6 +18,7 @@ tests/fixtures/fires_list/not_utf8.md -text
 samples/**/*.md text eol=lf
 samples/**/*.toml text eol=lf
 samples/**/*.json text eol=lf
+samples/**/*.xml text eol=lf
 tools/*.sh text eol=lf
 # The page assets are read as bytes and written into pages as they are (#9).
 gantry/templates/** text eol=lf
