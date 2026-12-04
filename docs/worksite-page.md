@@ -1138,10 +1138,10 @@ requirements panel and no trace report.
   box stays below its chips: its radius stops at 100 hours' size (see
   [Rolling wave](#rolling-wave)). A lane whose last row carries chips gains
   12 units of room under that row (the chip row and its gap), so the chips
-  stay inside their lane; the room is kept in both views, so in Rolling wave it shows as a gap
-  when the leaf is a circle. A business requirement (the
-  installation's `br_namespace`) is a chip and a row only: its text is
-  never on a worksite page.
+  stay inside their lane; the room is kept in both views, so in
+  Rolling wave it shows as a gap when the leaf is a circle. A business
+  requirement (the installation's `br_namespace`) is a chip and a row
+  only: its text is never on a worksite page.
 - **Requirements panel** (element id `requirements`, headed
   `Requirements`). Shown on a site in the trace, and on any site with a
   row: one of its leaves names an ID that resolves and one of its leaves

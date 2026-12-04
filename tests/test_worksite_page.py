@@ -1922,12 +1922,14 @@ def cap_page(tmp_path, h):
 
 
 def test_circle_cap(tmp_path):
-    cap = worksite.DOT_MAX_HOURS
-    for h in (90, cap, cap + 1, 300, 1000):
+    # Literal hours, the largest first, and geometry before any name the cap adds: on a base
+    # without the cap, the 300 h leg fails on the overlap itself (#116).
+    for h in (300, 1000, 90, 100, 101):
         t, form, (cx, cy, r), boxes = cap_page(tmp_path, h)
         for bx, bw, by, bh in boxes:
             # The chip row ends above the circle's top and a req-chain stroke's outer half.
             assert by + bh <= cy - r - 4, (h, by + bh, cy - r - 4)
+        cap = worksite.DOT_MAX_HOURS
         assert abs(r - 3 * math.sqrt(min(h, cap))) <= 0.05, (h, r)  # area is hours, up to the cap
         rings = find(t, "circle", ["dot-cap"], within=form)
         if h <= cap:
@@ -2427,7 +2429,7 @@ def test_capped_ring_contrasts_every_fill():
     for scheme, tok in scheme_tokens().items():
         def colour(value):
             return tok[re.fullmatch(r"var\(--([\w-]+)\)", value).group(1)]
-        for tier in ("m-haiku", "m-sonnet", "m-opus", "m-fable", "m-other", "m-none"):
+        for tier in (*render.MODEL_CLASSES.values(), render.MODEL_FALLBACK, render.MODEL_NONE):
             fill = prop(f".dot.{tier}", "fill") or prop(".dot", "fill")
             stroke = prop(f".dot.{tier} + .dot-cap", "stroke") or prop(".dot-cap", "stroke")
             ratio = contrast(colour(stroke), colour(fill))
