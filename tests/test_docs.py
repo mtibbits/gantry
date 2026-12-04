@@ -787,3 +787,25 @@ def test_estimates_file_is_a_format_gantry_defines():
     ei3 = own_set().requirements["gantry:EI-3"].text
     assert "format Gantry defines" in ei3
     assert "devagent's estimates file" not in ei3
+
+
+# --- #176: FR-9 owns the P0 match ------------------------------------------------------
+
+def test_fr9_owns_the_p0_match():
+    fr9 = own_set().requirements["gantry:FR-9"]
+    text = " ".join(fr9.text.split())
+    # Gantry no longer notes where its order and devagent's disagree (#109).
+    assert "notes where" not in text
+    assert "until devagent" not in text
+    # The order is Gantry's own on any devagent, whatever `wbs order` does.
+    assert "orders P0 above P1" in text
+    assert "on any devagent" in text
+    assert "`wbs order`" in text
+    # The match is Gantry's own, on the value devagent reads, and says when it changes.
+    assert "its own match" in text
+    assert "as devagent reads it" in text
+    assert "The match changes only with this requirement" in text
+    assert str(fr9.refines) == "gantry:SR-7"
+    # The daily screen's pointer to FR-9 is still there.
+    daily = _flat(markdown_text(ROOT / "docs" / "daily-screen.md"))
+    assert "Gantry keeps its own rule; FR-9 says when that changes." in daily

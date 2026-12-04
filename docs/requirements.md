@@ -191,10 +191,11 @@ acknowledging a security report within seven days (BRule-6).
 - FR-8: Leaves are ordered by priority, P0 to P4, a lower number more
   urgent. A priority that devagent reports as invalid is shown as reported,
   not guessed. {refines: SR-7}
-- FR-9: A fire is any open leaf at P0. A leaf whose priority is P0 is a fire
-  even while devagent reports P0 as invalid. Gantry orders P0 above P1 until
-  devagent's own order does, and notes where the two orders disagree.
-  {refines: SR-7}
+- FR-9: A fire is any open leaf at P0. Gantry decides which priority is P0
+  by its own match on the value as devagent reads it, even while devagent
+  reports that value as invalid, and orders P0 above P1 by that match on
+  any devagent, whatever devagent's `wbs order` does. The match changes
+  only with this requirement. {refines: SR-7}
 - FR-10: The daily screen lists fires first: open P0 leaves, stuck markers
   on open issues that are not parked, and fires-list entries. It says
   "nothing on fire" only when every source was read and the page is fresh.
