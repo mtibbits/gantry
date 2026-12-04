@@ -219,6 +219,10 @@
   // A chain rail's stroke width: .rail.req-chain's in worksite.html, held equal by a test (#139).
   const RAIL = 3;
   const WLH = 40;
+  // .g-lit's font size in worksite.html, held equal by a test: a collapsed lane's
+  // `{n} lit` takes the line under its subtitle (y + 33 + 11 <= y + GH, GH >= 44), so it
+  // overprints no label text (#116).
+  const LIT_DY = 11;
   const open = new Set();
   let k = select === undefined ? DATA.lanes_default : Number(select.value);
   let group = "epic";
@@ -632,7 +636,7 @@
         t.setAttribute("class", "g-lit");
         t.setAttribute("data-lane", g.getAttribute("data-lane"));
         t.setAttribute("x", String(LABW - 16));
-        t.setAttribute("y", sub === null ? "0" : sub.getAttribute("y"));
+        t.setAttribute("y", sub === null ? "0" : String(Number(sub.getAttribute("y")) + LIT_DY));
         t.setAttribute("text-anchor", "end");
         // One form for every n.
         t.textContent = fillIn(DATA.texts.lit, [["n", n]]);
