@@ -202,7 +202,10 @@ from it, when it:
   any entity is declared or expanded;
 - has a root other than `<testsuites>` or `<testsuite>`;
 - nests elements more than 256 deep, or uses more than 1024 distinct
-  element or attribute names: both bound the parser's memory.
+  element or attribute names: both bound the parser's memory;
+- holds one tag or comment longer than 4 MiB: the parser keeps a tag's
+  attribute names before it can count them, so a longer tag is refused
+  unparsed. Long text, such as captured output, is not one tag.
 
 A file that fails part-way is read as nothing, not as the tests before the
 fault. In one file, the report keeps at most 100 entries of each kind and

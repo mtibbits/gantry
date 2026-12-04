@@ -398,6 +398,34 @@ def test_too_many_names_is_refused(tmp_path):
     assert [e.message for e in read.report] == [v.TOO_MANY_NAMES]
 
 
+def test_one_oversized_tag_is_refused_before_it_is_parsed(tmp_path, monkeypatch):
+    """Final review: one start tag of many distinct attribute names is refused
+    before expat completes it, so its names are never interned."""
+    monkeypatch.setattr(v, "FEED_CHARS", 512)
+    monkeypatch.setattr(v, "MAX_TAG_BYTES", 4096)
+    seen = []
+    real_start = v._Parse.start
+
+    def start(self, name, attrs):
+        seen.append(name)
+        return real_start(self, name, attrs)
+
+    monkeypatch.setattr(v._Parse, "start", start)
+    big = "<testsuites " + "".join(f'a{n}="" ' for n in range(1000)) + "/>"
+    got = read_text(tmp_path, big)
+    assert (got.run.read, got.cases) == (False, ())
+    assert [(e.kind, e.message) for e in got.report] == [("results_unreadable", v.TOO_LONG_TAG)]
+    assert seen == []
+    # Controls: long text, CDATA and many small tags are not one long tag.
+    seen.clear()
+    long_text = suite('<testcase name="t"><system-out>' + "x" * 20000 + "</system-out></testcase>",
+                      '<testcase name="u"><system-err><![CDATA[' + "y" * 20000 + "]]></system-err></testcase>",
+                      *(f'<testcase name="c{n}"/>' for n in range(500)))
+    got = read_text(tmp_path, long_text, name="ok.xml")
+    assert got.run.read and len(got.cases) == 502 and got.report == ()
+    assert v.TOO_LONG_TAG == "the results file holds a tag or comment longer than 4 MiB; it is not read"
+    assert "one tag or comment longer than 4 mib" in " ".join(section(markdown_text(DOC), "## Refusals").split()).lower()
+
 def test_report_cap_per_kind(tmp_path):
     """Past REPORT_CAP entries of one kind in one file, one closing entry counts the rest."""
     bad = " ".join(f"bad{n}" for n in range(v.REPORT_CAP + 5))

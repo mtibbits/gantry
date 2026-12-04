@@ -128,6 +128,10 @@ def link_ids(text: str, *, commas_only: bool) -> Links:
 MAX_RESULTS_BYTES = 64 * 1024 * 1024  # a larger file is refused unread
 MAX_DEPTH = 256  # elements open at once; expat keeps about 131 bytes for each
 MAX_NAMES = 1024  # distinct element and attribute names; expat interns every one
+# One tag or comment's bytes: expat interns a tag's attribute names before any handler
+# sees it, so a longer one is refused while it is still buffered, unparsed.
+MAX_TAG_BYTES = 4 * 1024 * 1024
+FEED_CHARS = 1024 * 1024  # characters handed to expat at a time
 REPORT_CAP = 100  # entries of one kind kept per file; the rest are counted
 MAX_COMMIT = 200  # characters of a `commit` property kept
 MAX_TIMESTAMP = 64  # characters of a `timestamp` worth parsing
@@ -143,6 +147,8 @@ TOO_DEEP = f"the results file nests elements more than {MAX_DEPTH} deep; it is n
 TOO_MANY_NAMES = (f"the results file uses more than {MAX_NAMES} distinct element or attribute names; "
                   "it is not read")
 TOO_BIG_TO_READ = "the results file could not be read within memory"
+TOO_LONG_TAG = (f"the results file holds a tag or comment longer than {MAX_TAG_BYTES // (1024 * 1024)} MiB; "
+                "it is not read")
 MORE_NOT_LISTED = "{n} more entries of this kind in this file are not listed"
 DUPLICATE = "{n} entries share this classname and name with different links; they are read as one test"
 UNLINKED = "an errored testcase with no link, as a collection error leaves"
@@ -395,6 +401,20 @@ def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
     return read if report is None else read._replace(report=report.done())
 
 
+def _feed(parser, text):
+    """Parse `text` a slice at a time. Text and CDATA advance expat's position as
+    they arrive; one tag or comment does not until it ends, so a feed that runs
+    more than MAX_TAG_BYTES ahead of that position is one oversized token."""
+    fed = 0
+    for start in range(0, len(text), FEED_CHARS):
+        data = text[start:start + FEED_CHARS].encode("utf-8")
+        fed += len(data)
+        parser.Parse(data, False)
+        if fed - max(parser.CurrentByteIndex, 0) > MAX_TAG_BYTES:
+            raise _Refused(TOO_LONG_TAG)
+    parser.Parse(b"", True)
+
+
 def _read(roots, rf, site):
     """read_file with its report still open, or None when the file was not read."""
     text, reason = read_utf8(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
@@ -402,13 +422,13 @@ def _read(roots, rf, site):
         return _unread(rf, site, reason), None
     report = _Report(site, rf.key)
     state = _Parse(report)
-    parser = ParserCreate()
+    parser = ParserCreate("UTF-8")  # overrides the file's own encoding declaration
     parser.StartElementHandler = state.start
     parser.EndElementHandler = state.end
     parser.StartDoctypeDeclHandler = _on_doctype
     parser.EntityDeclHandler = _on_entity_decl
     try:
-        parser.Parse(text, True)
+        _feed(parser, text)
     except _Refused as e:
         return _unread(rf, site, str(e)), None
     except ExpatError as e:
