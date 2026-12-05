@@ -799,6 +799,7 @@ def test_fr9_owns_the_p0_match():
     # #109 removed the disagreement notes, so FR-9 no longer promises them.
     assert "notes where" not in text
     assert "until devagent" not in text
+    assert "even while devagent reports that value as invalid" in text
     assert "orders P0 above P1" in text
     assert "on any devagent" in text
     assert "`wbs order`" in text
