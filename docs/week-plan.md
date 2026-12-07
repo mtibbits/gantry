@@ -1438,8 +1438,11 @@ four decimals ("1.5", "0.6667").
     `capacity_unknown_key` entries);
   - `devagent declares 0 operator hours per agent hour; unscored leaves run in lanes without blocks`
     when its ratio is used and planned as rate 0, which is 0 and any ratio
-    under half a part per million; or, for a ratio that is not used, the
-    plan's reason as written;
+    under half a part per million, and every planned site's ratio source is
+    declared; when only some are (the others are measured, #40),
+    `devagent declares 0 operator hours per agent hour; unscored leaves of {sites} run in lanes without blocks`
+    naming those sites, in config order, and no line when none is; or, for
+    a ratio that is not used, the plan's reason as written;
   - `token budget (not scheduled): {n} {unit} a week`, its effective weekly
     token budget in plain digits, which nothing is planned with;
 - the count, `Includes {n} unestimated leaves` or `Includes 1 unestimated leaf`,
@@ -1546,7 +1549,23 @@ written: its leaves stay in the days, unlinked.
 **Per site.** Under `Per site`, a table with the columns `site`,
 `share on {weekday} {date}` (the plan's first day; a site with no share
 that day reads `no intended share set`) and each pool, where each pool's
-cell is `{charged} charged, {target} target` over the 10 days.
+cell is `{charged} charged, {target} target` over the 10 days. The site
+cell holds the site's name and, under it, its attention-ratio line
+([Measured attention](#measured-attention)), which carries
+`data-ratio-source`, the site's `ratio_source`:
+
+- `attention ratio: {value} h per agent hour, {basis}` when the site is
+  measured: `{value}` is the measured ratio as a leaf's rate is planned, in
+  whole parts per million, and `{basis}` is the record's basis, its
+  left-out clauses included; a value planned as rate 0 adds
+  `; unscored leaves run in lanes without blocks`;
+- `attention ratio: {source} (not measured: {reason})` when the plan holds
+  the site's record and the site is not measured: `{source}` is
+  `declared` or `estimated` and `{reason}` the record's reason, followed by
+  its left-out clauses when those tallies are above 0;
+- `attention ratio: {source}` when the plan holds no record for the site,
+  which only a direct `plan_week` caller gives: a build passes one for every
+  built site.
 
 **No plan.** When the plan's status is `no_plan`, the page shows
 `no week plan: {reason}` and the stamp; the index still links it. When
