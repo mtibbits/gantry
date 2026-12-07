@@ -157,8 +157,8 @@ declaration the plan uses, the same for every site that is not measured;
 a measured site's leaves take its measured ratio instead. A leaf that takes it
 has the basis "declared: site ratio 0.25; devagent capacity declaration
 (this build machine)". devagent allows a ratio above 24, and no rate may
-be: the planner then passes none, the leaves with no `h:` stay estimated,
-and the plan's `capacity.declared_ratio` holds the ratio with `used` false
+be: the planner then passes none, the leaves with no `h:` of a site that
+is not measured stay estimated, and the plan's `capacity.declared_ratio` holds the ratio with `used` false
 and the reason. A rate is planned in whole parts per million
 ([What each leaf costs](#what-each-leaf-costs)), so a declared ratio under
 half a part per million plans as rate 0, like a declared 0: its leaves run
@@ -312,9 +312,9 @@ ratio, and its reason is the first of these that applies:
 |---|---|
 | `actuals {cause}` | devagent reported its actuals file unavailable: `{cause}` is #25's classification of the report entry (`missing`, `invalid`, `stale` or `unreadable`), the same one the strategic page shows; every site gets it, whatever the slots hold |
 | `no actuals in the portfolio JSON` | the portfolio JSON was built without actuals (it has no top-level `actuals` key) |
-| `no done leaves with issue: ids` | the site has no done leaf whose `issue:` id it keeps: no done leaf at all, or done leaves with no `issue:`, or done leaves whose id an earlier, open leaf keeps |
+| `no done leaves with issue: ids` | the site has no done leaf whose `issue:` id it keeps: no done leaf at all, or done leaves with no `issue:`, or done leaves whose id an earlier leaf that is not done keeps (open or skipped) |
 | `no event history read` | at least one of the site's done issues has an object, and every such object has `milestones: null`: its event history was not read |
-| `{n} issues, fewer than {min}` (`1 issue, fewer than {min}` for one) | fewer than `MEASURED_MIN_ISSUES` used issues: done issues with no object, no session or no `closed` row, issues left out with no agent time or unusable times, and too few of the rest; `0 issues, fewer than 5` when none is used |
+| `{n} issues, fewer than {min}` (`1 issue, fewer than {min}` for one) | fewer than `MEASURED_MIN_ISSUES` used issues: done issues with no object, no session or no `closed` row, slots with `milestones: null` beside one whose history was read, issues left out with no agent time or unusable times, and too few of the rest; `0 issues, fewer than 5` when none is used |
 | `median {problem}` | the median is not a rate (`attention.rate_problem`): `median above 24` or `median not finite` |
 
 When a cause applies, nothing is counted, so `n` and both tallies are 0;
@@ -477,8 +477,8 @@ measured runs in the lanes row and needs no block, and the week view says
 so for those sites. The plan's `capacity.declared_ratio` keeps its
 meaning when a site is measured: `used` says the declaration's ratio was
 read and used as the fallback of the sites that are not measured. A ratio above 24 is not used:
-the leaves with no `h:` stay estimated, and the plan and the week view
-carry the reason.
+the leaves with no `h:` of a site that is not measured stay estimated, and
+the plan and the week view carry the reason.
 
 **Paused sites.** A project whose capacity table sets `paused = true` is a
 paused site. It gets no block and no lane; each of its open leaves is

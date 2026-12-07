@@ -206,16 +206,13 @@ def test_measured_at_max_rate_boundary(tmp_path):
 # --- the times of each issue ------------------------------------------------------------------
 
 
-def swapped(result, key, slot, reverse=False):
+def swapped(result, key, slot):
     """A result shaped as measured_ratios reads it, its actuals' slot `key` replaced by `slot` (the
     reader refuses the shapes these tests plant, so they are built here)."""
     read = result.document.actuals
     issues = dict(read.issues)
     issues[key] = slot
-    order = list(issues.items())
-    if reverse:
-        order.reverse()
-    actuals_ = ActualsInput(read.wired, read.generated_at, MappingProxyType(dict(order)), read.report)
+    actuals_ = ActualsInput(read.wired, read.generated_at, MappingProxyType(issues), read.report)
     return SimpleNamespace(document=SimpleNamespace(actuals=actuals_), inputs=result.inputs, summaries=result.summaries)
 
 
@@ -247,12 +244,12 @@ def test_null_time_in_document_is_unusable(tmp_path):
 
 
 def test_median_independent_of_order(tmp_path):
-    result = good_result(tmp_path)
-    events = result.document.actuals.issues["alpha", "Issue-6"].events
-    bad = IssueActuals(("h1",), math.nan, HOUR, 100, events)
-    forward = measured.measured_ratios(swapped(result, ("alpha", "Issue-6"), bad), DAY)["alpha"]
-    backward = measured.measured_ratios(swapped(result, ("alpha", "Issue-6"), bad, reverse=True), DAY)["alpha"]
-    assert forward == backward and forward.value == 0.3
+    # The same issues in line orders that differ, an unusable one interleaved: the medians are equal.
+    null_time = hp.slot(sessions=session("h1"), time=None, tokens=100, events=(CLOSED,))
+    sorted_ = one(tmp_path / "sorted", [0.1, 0.2, 0.3, 0.4, 0.5], ("x", "Issue-6", null_time))
+    shuffled = one(tmp_path / "shuffled", [0.5, 0.1, 0.4], ("x", "Issue-6", null_time), ("x", "Issue-4", ratio_slot(0.2)),
+                   ("x", "Issue-5", ratio_slot(0.3)))
+    assert sorted_ == shuffled and figures(shuffled) == (0.3, 5, 0, 1, None)
 
 
 @pytest.mark.parametrize("cause", ["missing", "invalid", "stale", "unreadable"])
@@ -464,3 +461,18 @@ def test_stale_days_match_the_pin():
     root = hd.require_devagent()
     text = (root / "scripts" / "lib" / "portfolio-check.py").read_bytes().decode("utf-8")
     assert re.search(r"^ACTUALS_STALE_DAYS = 7$", text, re.M)
+
+
+def test_doc_reason_rows_and_declared_fallback_hold_for_measured_sites():
+    from helpers_docs import _lf
+    from test_samples import ROOT
+
+    flat = measured_section()
+    # An earlier skipped leaf keeps an id as an open one does (actuals.leaf_issues); slots whose events
+    # were not read, beside one that was, are not counted and land in the "fewer than" row.
+    assert "done leaves whose id an earlier leaf that is not done keeps" in flat
+    assert "slots with `milestones: null` beside one whose history was read" in flat
+    # A refused declared ratio leaves a measured site's leaves measured, not estimated.
+    doc = " ".join(_lf((ROOT / "docs" / "week-plan.md").read_bytes().decode("utf-8")).split())
+    assert "the leaves with no `h:` stay estimated" not in doc
+    assert doc.count("the leaves with no `h:` of a site that is not measured stay estimated") == 2
