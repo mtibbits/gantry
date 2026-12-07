@@ -172,7 +172,7 @@ def test_roles_name_config_projects():
         # HOSTILE_TITLE is a leaf title, and the *_REASON texts are not-built reasons (#12): not site names.
         if attr.isupper() and isinstance(value, str) and attr != "HOSTILE_TITLE" and not attr.endswith("_REASON")
     }
-    assert len(names) == 13, sorted(names)
+    assert len(names) == 15, sorted(names)
     for attr in sorted(names):
         assert names[attr] in cfg["project"], attr
     assert READABLE == {BUSY, OWN_UNIT, UNESTIMATED, SMALL}
@@ -1170,9 +1170,12 @@ def test_sample_actuals_rules():
     assert leaf_issues_with(BUSY, IN_PROGRESS) == {"Issue-6"}
     assert window_issues(doc, BUSY) == ["Issue-5", "Issue-6"]
 
-    # orchard: its finished leaves seen and closed in three months; one window issue.
+    # orchard: its finished leaves seen and closed, three in three of the months and three (#40) before
+    # them, which measure its attention ratio and are in no figure of #25's; one window issue.
     assert leaf_issues_with(OWN_UNIT, FINISHED) == set(closed_months(doc, OWN_UNIT))
-    assert closed_months(doc, OWN_UNIT) == {"Issue-1": "2025-08", "Issue-2": "2025-09", "Issue-3": "2025-10"}
+    assert closed_months(doc, OWN_UNIT) == {"Issue-1": "2025-08", "Issue-2": "2025-09", "Issue-3": "2025-10",
+                                            "Issue-7": "2025-06", "Issue-8": "2025-07", "Issue-9": "2025-07"}
+    assert all(closed_months(doc, OWN_UNIT)[issue] < ATTENTION_MONTHS[0] for issue in ("Issue-7", "Issue-8", "Issue-9"))
     assert window_issues(doc, OWN_UNIT) == ["Issue-4"]
 
     # quarry: objects with sessions whose only rows are `opened`, so none says when it was worked.

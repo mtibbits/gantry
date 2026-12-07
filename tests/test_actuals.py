@@ -1686,8 +1686,8 @@ def test_demo_effort(tmp_path, monkeypatch):
     assert len(panels) == 2
     for li in panels:
         assert {kind: found for kind in KINDS if (found := texts(page, kind, li))} == harbor
-    # orchard (one requirement): its in-progress issue worked in the window; three finished leaves,
-    # closed in three months at 2 h, 3 h and 4 h.
+    # orchard (one requirement): its in-progress issue worked in the window; six finished leaves, three
+    # closed in three of the months at 2 h, 3 h and 4 h and three closed before them (#40), in no row.
     assert shown_in(page, OWN_UNIT) == {
         "effort": ["operator time, last 4 weeks: 30%"], "token": ["tokens, last 4 weeks: 25%"],
         "effort-gap": ["effort gap 0 points against intended 30% rescaled over built sites"],

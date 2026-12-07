@@ -25,6 +25,9 @@ HISTORY_LESS = UNESTIMATED  # a WBS.md and no `history` key
 # The sample test results (#71): docs/verification.md.
 RESULTS_READ = SMALL  # two results files, every outcome, a property link and a name-suffix link
 RESULTS_NOT_READ = OWN_UNIT  # a `verification` file that does not exist
+# The measured attention ratio (#40): docs/week-plan.md, Measured attention.
+MEASURED_SITE = OWN_UNIT  # six used issues, measured at a median of 0.375
+FEWER_SITE = BUSY  # four used issues, fewer than the five a ratio needs
 READABLE = frozenset({BUSY, OWN_UNIT, UNESTIMATED, SMALL})
 NOT_BUILT = frozenset({NO_WBS, UNREADABLE})
 HOSTILE_TITLE = 'Render <b>this</b> & "that" as text'

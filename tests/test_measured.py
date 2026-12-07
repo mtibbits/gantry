@@ -4,6 +4,7 @@ In order: which issues count and which are used, the median and the minimum, the
 reasons, the validation of each issue's times, and the texts docs/week-plan.md states.
 """
 
+import json
 import math
 from datetime import date, timedelta
 from types import MappingProxyType, SimpleNamespace
@@ -327,6 +328,75 @@ def test_build_passes_measured_ratios(tmp_path):
     assert [site["name"] for site in result.plan.sites] == list(records)
     for site in result.plan.sites:
         assert site["measured_ratio"] == records[site["name"]].plan_fields()
+
+
+# --- the samples ------------------------------------------------------------------------------
+
+NEW_SAMPLE_ISSUES = ("Issue-7", "Issue-8", "Issue-9")
+DEMO_MEASURED = "attention ratio: 0.375 h per agent hour, measured from actuals as seen by this build machine (6 issues)"
+DEMO_FEWER = "attention ratio: estimated (not measured: 4 issues, fewer than 5)"
+
+
+def demo_lines(html):
+    """{site name: its attention-ratio line} of a week page."""
+    from test_week_page import attr, find, text_of, tree, with_attr
+
+    t = tree(html)
+    lines = {}
+    for i in with_attr(t, "data-ratio-source"):
+        cell = t.elements[i]["parent"]
+        (name,) = [text_of(t, j) for j in find(t, "span", ["site-name"], cell)]
+        lines[name] = text_of(t, i)
+    return lines
+
+
+def test_demo_has_measured_and_fewer_sites(tmp_path):
+    from helpers_config import sample_build
+    from gantry.views.week import render_week
+    from sample_roles import FEWER_SITE, MEASURED_SITE
+
+    result = sample_build(tmp_path)
+    sites = {site["name"]: site for site in result.plan.sites}
+    record = sites[MEASURED_SITE]["measured_ratio"]
+    assert sites[MEASURED_SITE]["ratio_source"] == "measured"
+    assert 0.2 <= record["value"] <= 1.0 and (record["value"], record["n"]) == (0.375, 6)
+    assert sites[FEWER_SITE]["ratio_source"] == "estimated"
+    assert sites[FEWER_SITE]["measured_ratio"]["reason"] == "4 issues, fewer than 5"
+    lines = demo_lines(render_week(result.plan, result, result.stamp))
+    assert lines[MEASURED_SITE] == DEMO_MEASURED and lines[FEWER_SITE] == DEMO_FEWER
+
+
+def test_new_sample_issues_stay_out_of_25s_figures():
+    from test_samples import ACTUALS_HOSTS, WINDOW_START, actuals_objects, issue_leaves, sample_actuals, wbs
+    from sample_roles import MEASURED_SITE
+
+    objects = actuals_objects(sample_actuals(), MEASURED_SITE)
+    leaves = {node.meta["issue"]: node for node in issue_leaves(wbs(MEASURED_SITE))}
+    first_month = date(2025, 8, 1)  # the first of #25's six attention months
+    for issue in NEW_SAMPLE_ISSUES:
+        obj = objects[issue]
+        days = [actuals.event_date(row["at"]) for row in obj["milestones"]]
+        assert days and all(day < first_month and day < WINDOW_START for day in days), issue
+        assert "closed" in [row["event"] for row in obj["milestones"]], issue
+        assert {session["host"] for session in obj["sessions"]} <= set(ACTUALS_HOSTS), issue
+        times = (obj["time"]["operator_s"], obj["time"]["agent_wall_s"])
+        assert all(math.isfinite(t) and t > 0 for t in times), issue
+        assert leaves[issue].glyph == "x", issue
+
+
+def test_two_demo_builds_same_plan_and_page(tmp_path, monkeypatch):
+    from helpers_config import demo_build
+
+    outs = []
+    for name in ("one", "two"):
+        code, out, _, stderr = demo_build(tmp_path / name, monkeypatch)
+        assert code == 0, stderr
+        outs.append(out)
+    for page in ("week-plan.json", "week.html"):
+        assert (outs[0] / page).read_bytes() == (outs[1] / page).read_bytes(), page
+    plan = json.loads((outs[0] / "week-plan.json").read_bytes().decode("utf-8"))
+    # Not vacuous: the plan holds a measured site.
+    assert any(site["ratio_source"] == "measured" for site in plan["sites"])
 
 
 # --- the docs ---------------------------------------------------------------------------------

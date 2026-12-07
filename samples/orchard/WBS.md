@@ -11,3 +11,6 @@
   - [ ] Lay the drip lines {issue: Issue-6, est: 8pt, depends_on: [2.1, bakery:Issue-1]}
   - [ ] Check the pressure {est: ?w}
 - [ ] Mulch the beds {depends_on: [lighthouse:Issue-40]}
+- [x] Prune the old stock {issue: Issue-7, est: 2d}
+- [x] Graft the rootstock {issue: Issue-8, est: 1w}
+- [x] Clear the windbreak {issue: Issue-9, est: 3d}

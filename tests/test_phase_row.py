@@ -372,9 +372,10 @@ def test_sample_rows(tmp_path):
 
 
 def test_sample_week_rows(tmp_path):
-    """Every sample week placement's row, as a literal (S2): harbor Issue-13 and Issue-14 are
-    schedule-only; harbor Issue-8, schedule-only too, is not placed. Issue-14 fits on day 9 since
-    Issue-7 counts at the default unit (#13)."""
+    """Every sample week placement's row, as a literal (S2): harbor Issue-13 is schedule-only;
+    harbor Issue-8 and Issue-14, schedule-only too, are not placed. Issue-14 is beyond the horizon
+    since orchard is measured (#40): its unscored leaves take more operator time than the
+    estimate gave them."""
     from gantry.views.week import render_week
     from test_week_page import leaf_lines, placed_nodes, week_row
 
@@ -389,7 +390,6 @@ def test_sample_week_rows(tmp_path):
         ("quarry", "Issue-5"): ((D, C, A, A, A), "phases: plan done; implement current; check, merge, wrap up ahead"),
         ("harbor", "Issue-12"): ((P, A, A, A, A), "phases: plan parked; implement, check, merge, wrap up ahead"),
         ("harbor", "Issue-7"): fresh,
-        ("harbor", "Issue-14"): ((S, A, A, A, A), "phases: plan stuck; implement, check, merge, wrap up ahead"),
     }
     assert sorted(placed_nodes(result.plan)) == sorted(want)
     assert "Issue-13" not in result.page_models["harbor"]["network"]["nodes"]

@@ -704,11 +704,11 @@ def test_committed_fixtures_hold_no_absolute_path():
         assert slots and all(slot is None for slot in slots), name
     assert PLACEHOLDER_MESSAGE == hp.ACTUALS_MISSING.format(path=sp.ACTUALS_PLACEHOLDER)
     # samples.json: devagent took the sample actuals, so no entry names the file; the time is the fixed
-    # one, 13 slots are filled, and no string of the actuals starts as an absolute path does.
+    # one, 16 slots are filled, and no string of the actuals starts as an absolute path does.
     doc = hp.sample_doc()
     assert [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == []
     assert doc["actuals"]["generated_at"] == doc["generated_at"] == sp.FIXED_TIME
-    assert sum(item["actuals"] is not None for p in doc["projects"] for item in p["issues"]) == 13
+    assert sum(item["actuals"] is not None for p in doc["projects"] for item in p["issues"]) == 16
     assert absolute_texts(doc) == [] and absolute_actuals(doc) == []
     planted = hp.sample_doc()
     planted["actuals"]["unassigned"][0]["cwd"] = temporary
@@ -802,7 +802,7 @@ def test_sample_actuals_are_usable(sample_document):
     assert [e for e in doc["parse_report"] if e["kind"] == "actuals_unavailable"] == []
     named = {(row["project"], row["issue"]): row["actuals"] for row in source["issues"]}
     slots = {(p["project"], item["issue"]): item["actuals"] for p in doc["projects"] for item in p["issues"]}
-    assert len(named) == 13 and {key: slots.get(key) for key in named} == named
+    assert len(named) == 16 and {key: slots.get(key) for key in named} == named
     assert {key for key, slot in slots.items() if slot is not None} == set(named)
     # Each project's field and the top-level object are the file's too, with the time the copy was given.
     assert {p["project"]: p["actuals"] for p in doc["projects"]} == {
@@ -1023,7 +1023,7 @@ def test_map_document_equals_read_portfolio_on_the_sample_document(sample_docume
     read = read_sample(sample_document)
     again = map_document(json.loads(document.read_bytes().decode("utf-8")))
     assert again == read
-    assert len(read.projects) == 6 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 52
+    assert len(read.projects) == 6 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 55
     assert len(read.devagent_report) == SAMPLE_SHOWN
 
 

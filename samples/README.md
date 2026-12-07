@@ -55,8 +55,11 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   2025-10 (two) and 2026-01, the last inside the window; its finished
   `Issue-11` has rows and no session, and closed before the window; its
   in-progress `Issue-6` was worked in the window, on both hosts. orchard's
-  three finished leaves closed in 2025-08, 2025-09 and 2025-10, and its
-  in-progress `Issue-4` was worked in the window. quarry's `Issue-4` and
+  finished `Issue-1`, `2` and `3` closed in 2025-08, 2025-09 and 2025-10;
+  its finished `Issue-7`, `8` and `9` (#40) closed in 2025-06 and 2025-07
+  (two), before the six months and the window, so they are in no effort or
+  attention figure and only measure its attention ratio; its in-progress
+  `Issue-4` was worked in the window. quarry's `Issue-4` and
   `Issue-5` have sessions and only an `opened` row each, so no row says
   when they were worked. lighthouse has one object, `Issue-9`, worked in
   the window. Every issue worked in the window has sessions, so the demo's
@@ -198,6 +201,14 @@ The sample test results give two sites a role each (#71):
 |---|---|---|
 | lighthouse | `RESULTS_READ` | two results files read: every outcome linked, a property link and a name-suffix link, an empty report |
 | orchard | `RESULTS_NOT_READ` | a results file that does not exist: `results_unreadable` and no tests |
+
+The sample actuals give two sites a role each in the week view's
+measured attention ratio (#40, `docs/week-plan.md`, Measured attention):
+
+| Site | Constant | Measured-ratio role |
+|---|---|---|
+| orchard | `MEASURED_SITE` | six used issues (`Issue-1`, `2`, `3`, `7`, `8` and `9`), measured at a median of 0.375 operator hours per agent hour |
+| harbor | `FEWER_SITE` | four used issues, so not measured: `4 issues, fewer than 5` |
 
 Every readable site (harbor, orchard, quarry, lighthouse) has at least one
 open and at least three finished `issue:` leaves. Ids are unique within a
