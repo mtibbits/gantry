@@ -176,6 +176,29 @@ A site's **site ratio source** is `measured` when a measured ratio is
 passed, else `declared` when a declared one is, else `estimated`. It
 depends on the site alone: no leaf's `h:` changes it.
 
+### Measured attention
+
+Each built site gets one measured attention ratio record, added by #40
+(`gantry/measured.py`): the median of operator time over agent wall time
+across the site's used issues, from the actuals of the portfolio JSON the
+build read. Its `source` is `actuals` (`SOURCE_ACTUALS`).
+
+A site is measured only from enough used issues: `MEASURED_MIN_ISSUES = 5`.
+A measured site's basis is `measured from actuals as seen by this build machine ({n} issues)`,
+followed by `; {k} left out with no agent time` and
+`; {j} left out with unusable times` when those tallies are above 0.
+
+A site that is not measured has a reason, the first that applies:
+
+| Reason | When |
+|---|---|
+| `actuals {cause}` | devagent reported its actuals file unavailable |
+| `no actuals in the portfolio JSON` | the document was built without actuals |
+| `no done leaves with issue: ids` | the site has no done leaf with an issue id |
+| `no event history read` | every object of the site's done issues lacks its event history |
+| `{n} issues, fewer than {min}` (`1 issue, fewer than {min}` for one) | too few used issues |
+| `median {problem}` | the median is not a rate |
+
 ## The planner
 
 `gantry build` (the full build, not `--site`) plans the next 10 working
