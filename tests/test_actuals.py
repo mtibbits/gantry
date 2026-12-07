@@ -116,6 +116,18 @@ def test_finish_date_rules():
     assert actuals.finish_date((), AS_OF) is None
 
 
+def test_closed_date_rules():
+    # The latest `closed` row on or before the as-of date; `mr_merged` never stands in for one.
+    events = rows(("2026-03-10", "closed"), ("2026-03-12", "closed"), ("2026-03-20", "closed"),
+                  ("2026-03-14", "mr_merged"))
+    assert actuals.closed_date(events, AS_OF) == date(2026, 3, 12)
+    assert actuals.closed_date(rows(("2026-03-14", "mr_merged")), AS_OF) is None
+    assert actuals.closed_date((), AS_OF) is None
+    # Each row keeps its own offset's date: no zone is converted.
+    assert actuals.closed_date(rows(("2026-03-15T23:30:00-05:00", "closed")), AS_OF) == date(2026, 3, 15)
+    assert actuals.closed_date(rows(("2026-03-16T01:00:00+05:30", "closed")), AS_OF) is None
+
+
 # --- why there is no data (AC5) ---------------------------------------------------------------
 
 
@@ -198,6 +210,28 @@ def test_entries_that_differ_are_unreadable(tmp_path):
     assert reason(hp.unavailable(wired, "reworded by a later release")) == "no data: actuals unreadable"
     # The same cause for every project is that cause.
     assert reason(hp.unavailable(wired, stale)) == "no data: actuals stale"
+
+
+def test_report_cause_is_no_data_reasons_cause(tmp_path):
+    path = actuals_path(tmp_path)
+    wired = hp.with_actuals(plain(), {}, generated_at=None)
+    for cause, message in (
+        ("missing", hp.ACTUALS_MISSING.format(path=path)),
+        ("unreadable", hp.ACTUALS_UNREADABLE.format(path=path, detail="Expecting value: line 1 column 1 (char 0)")),
+        ("invalid", hp.ACTUALS_UNUSABLE.format(path=path, detail="actuals_version 2.0 is not major 1")),
+        ("stale", hp.ACTUALS_STALE.format(path=path)),
+    ):
+        read = map_document(hp.unavailable(wired, message)).actuals
+        assert actuals.report_cause(read) == cause
+        assert actuals.no_data_reason(read) == actuals.NO_DATA_CAUSE.format(cause=actuals.report_cause(read))
+    # Two entries that differ, and a message with none of devagent's forms, are unreadable.
+    two = hp.unavailable(hp.unavailable(wired, hp.ACTUALS_MISSING.format(path=path), projects=["alpha"]),
+                         hp.ACTUALS_STALE.format(path=path), projects=["beta"])
+    assert actuals.report_cause(map_document(two).actuals) == "unreadable"
+    assert actuals.report_cause(map_document(hp.unavailable(wired, "reworded")).actuals) == "unreadable"
+    # No report: no cause, whatever the slots hold.
+    assert actuals.report_cause(map_document(wired).actuals) is None
+    assert actuals.report_cause(map_document(plain()).actuals) is None
 
 
 def test_report_wins_over_slots(tmp_path):

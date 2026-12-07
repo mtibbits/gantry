@@ -103,6 +103,12 @@ def finish_date(events, as_of) -> date | None:
     return None
 
 
+def closed_date(events, as_of) -> date | None:
+    """The day of an issue's latest `closed` row (event_date) on or before `as_of`. None when it has
+    none: unlike finish_date, a `mr_merged` row never stands in for one."""
+    return max((day for day, event in _dated(events, as_of) if event == "closed"), default=None)
+
+
 def in_window(day, as_of, weeks) -> bool:
     """Whether `day` is one of the 7 x `weeks` whole days that end on `as_of`. No date is computed
     from `weeks`, which has no upper bound."""
@@ -136,15 +142,25 @@ def cause_of(message) -> str | None:
     return None
 
 
+def report_cause(actuals) -> str | None:
+    """Why devagent reported its actuals file unavailable, from a document's actuals part (an
+    ActualsInput): the report entries' one cause, or `unreadable` when an entry has none or two
+    differ. None when the report is empty."""
+    if not actuals.report:
+        return None
+    causes = {cause_of(entry.message) for entry in actuals.report}
+    cause = causes.pop() if len(causes) == 1 else None
+    return cause if cause is not None else UNREADABLE
+
+
 def no_data_reason(actuals) -> str | None:
     """Why the page has no actuals to show, from the document's actuals part (an ActualsInput), or
     None when it has some. The first that applies: devagent reported its actuals file unavailable
     (the entries' one cause, or `unreadable` when one has no cause or two differ); the document was
     built without actuals, or no slot in it is seen."""
-    if actuals.report:
-        causes = {cause_of(entry.message) for entry in actuals.report}
-        cause = causes.pop() if len(causes) == 1 else None
-        return NO_DATA_CAUSE.format(cause=cause if cause is not None else UNREADABLE)
+    cause = report_cause(actuals)
+    if cause is not None:
+        return NO_DATA_CAUSE.format(cause=cause)
     if not actuals.wired or not any(seen(issue) for issue in actuals.issues.values()):
         return NO_DATA_NONE
     return None
