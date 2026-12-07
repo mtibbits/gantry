@@ -181,24 +181,153 @@ depends on the site alone: no leaf's `h:` changes it.
 
 Each built site gets one measured attention ratio record, added by #40
 (`gantry/measured.py`): the median of operator time over agent wall time
-across the site's used issues, from the actuals of the portfolio JSON the
-build read. Its `source` is `actuals` (`SOURCE_ACTUALS`).
+across the site's used issues, from devagent's per-issue actuals
+(mtibbits/devagent#735) as the portfolio JSON carries them and #25's one
+actuals reader reads them. Its `source` is `actuals` (`SOURCE_ACTUALS`).
+The planner passes a measured site's ratio as `measured=`, so it ranks
+below a leaf's `h:` score and above the declared ratio and the heuristic
+([The four sources](#the-four-sources)); the plan writes the record as the
+site's `measured_ratio`, and the week view shows it as the site's
+attention-ratio line.
 
-A site is measured only from enough used issues: `MEASURED_MIN_ISSUES = 5`.
+**Which issues count.** A site's issues are its leaves' `issue:` ids,
+each once: when two leaves carry the same id, the first in line order
+decides (#25's `leaf_issues`, #12's duplicate rule). An issue is
+**counted** when its leaf is done (`x`; a skipped leaf delivered no work),
+it **has actuals here** (its object holds at least one session), its event
+history was read, and it has a `closed` row on or before the as-of date.
+A row is dated as #25 dates it: the first ten characters of its time, in
+its own recorded offset, with no zone converted, so the strategic page and
+the week plan agree on an issue closed on the as-of date. Not counted: an
+issue whose object holds no session (its times are unknown, never zero),
+an issue with no object, an issue closed in the actuals whose leaf is not
+`x`, and an `x` leaf with no `closed` row (an `mr_merged` row does not
+stand in for one here).
+
+"Has actuals here" needs a session only. The strategic page's "seen"
+(#25) also needs both times and tokens; here a session with `time: null`
+is counted and then left out as unusable, so the record says so.
+
+**Where the counted set differs from mtibbits/devagent#745's.** That
+issue's set, as its body read on 2026-12-06, is "closed issues in the
+actuals ledger that record both quantities". Gantry's counted set is
+narrower in three ways:
+
+1. the issue is the `issue:` of an `x` leaf on a built site, the leaf that
+   keeps the id: Gantry plans built sites only, and #25 counts a done leaf
+   as finished and a skipped one not, because no work was delivered;
+2. it has a `closed` row on or before the as-of date:
+   mtibbits/devagent#745 counts closed issues, so an `x` leaf with only an
+   `mr_merged` row is not counted here, although #25 counts it as
+   finished;
+3. its times pass the usability check below.
+
+Two consequences follow. A site whose done leaves carry no `issue:` ids is
+never measured, whatever its actuals hold. And the week plan's ratio and
+the strategic page's attention per finished issue rest on a different set
+and span: an `mr_merged`-only issue counts there and not here, and #25's
+six months differ from this ratio's span, every counted issue ever closed.
+
+**Which counted issues are used.** A counted issue is left out, and
+tallied in `left_out_unusable`, when either time is unusable: not a finite
+number from 0 (missing, `null`, a string, a boolean, NaN, infinite or
+negative). Of the rest, one with agent wall time 0 is left out and tallied
+in `left_out_zero_agent`, as mtibbits/devagent#745 says; one with operator
+time 0 is used: an autonomous run is valid data. The reader already
+refuses a whole portfolio JSON whose slot holds a time that is not a
+number from 0 to 1e18 (NaN, infinity, a negative number, a string, a
+boolean or a missing key), so of the unusable kinds only `time: null`
+reaches the ratio from a document; the check stays as a defence, for a
+caller that builds the actuals itself.
+
+**The median and the minimum.** Over the used issues, the value is the
+median of operator time over agent wall time (Python's
+`statistics.median`: for an even count, the mean of the two middle
+values), so it does not depend on the order the issues are read in. The
+agent time is devagent's agent wall time (`agent_wall_s`), not its busy
+time. A site is measured only from enough used issues:
+`MEASURED_MIN_ISSUES = 5`, a constant of Gantry's own, since
+mtibbits/devagent#745, as its body read on 2026-12-06, states no number for
+its minimum count. The minimum is applied to n, the used issues, after
+both kinds are left out: five counted issues, one with agent time 0, give
+n = 4 and no ratio. mtibbits/devagent#745 publishes no per-project figure
+(as its body read on 2026-12-06), so Gantry computes the figure itself,
+applying that issue's exclusions to its own counted set; reading a figure
+it may later publish is #41's.
+
 A measured site's basis is `measured from actuals as seen by this build machine ({n} issues)`,
 followed by `; {k} left out with no agent time` and
-`; {j} left out with unusable times` when those tallies are above 0.
+`; {j} left out with unusable times` when those tallies are above 0. A
+leaf that takes the ratio reads, for example, "measured: site ratio 0.375;
+measured from actuals as seen by this build machine (6 issues)".
 
-A site that is not measured has a reason, the first that applies:
+**A measured 0.** Operator time 0 is valid data, so a site whose
+autonomous runs are more than half its used issues has a median of 0. It
+is used as given, with no floor: every unscored leaf of the site has rate
+0 and runs in the lanes row with no block, as a declared 0 does. A rate is
+planned in whole parts per million
+([What each leaf costs](#what-each-leaf-costs)), so a measured value under
+half a part per million also plans as rate 0. The site's attention-ratio
+line then adds `; unscored leaves run in lanes without blocks`, because
+review done outside a session, which the actuals do not count, is exactly
+the time a 0 can hide.
 
-| Reason | When |
+**What the figure does not capture.** Its limits, in one place:
+
+- **As seen by this build machine.** devagent writes actuals on each
+  machine, under its own home, and covers another machine's sessions only
+  where their archives reached this one. The ratio rests on the sessions
+  this build machine sees, and its basis says so. Getting other machines'
+  actuals here is devagent's gap, not Gantry's.
+- **The fork-key defect.** As mtibbits/devagent#891 states it (open, as
+  its body read on 2026-12-06), devagent's cost report keys some calls of
+  a fork-tracker issue (`Issue-Fork-N`) as `Issue-N`, so "a fork issue's
+  total is understated, not empty, and the missing part lands on another
+  key". Until mtibbits/devagent#891 lands in the pinned release, a
+  fork-tracker site's issues are counted with understated times, and the
+  issue whose key took the missing calls, which can be a real issue on the
+  same or another site, has inflated times. Neither can be detected from
+  the actuals; the ratio is computed as they give it.
+- **mtibbits/devagent#745's two biases.** With parallel lanes the
+  per-transcript waits overlap and can overcount the operator's time; and
+  review done outside a session, such as reading a pull request on the
+  code host, is not counted. Whether they cancel is not assumed.
+- **No window.** The median covers every counted issue ever closed, so it
+  lags a recent gain in autonomy: a known limit.
+
+**Why `stale` gives no ratio.** When devagent's actuals file is missing,
+invalid, older than its threshold (`ACTUALS_STALE_DAYS`, 7 days at the
+pinned release) or unreadable, devagent leaves every actuals slot empty
+and writes one report entry naming the cause, and Gantry reads no actuals
+file itself (#25), so there is nothing to compute from. A machine whose
+file devagent has not rebuilt for 7 days (mtibbits/devagent#735 rebuilds it
+at cleanup when it is older than 24 hours, as its body read on 2026-12-06)
+therefore falls back to the declared ratio or the heuristic until the next
+rebuild.
+
+**When a site is not measured.** Its record has no value, basis or site
+ratio, and its reason is the first of these that applies:
+
+| Reason | Reached by |
 |---|---|
-| `actuals {cause}` | devagent reported its actuals file unavailable |
-| `no actuals in the portfolio JSON` | the document was built without actuals |
-| `no done leaves with issue: ids` | the site has no done leaf with an issue id |
-| `no event history read` | every object of the site's done issues lacks its event history |
-| `{n} issues, fewer than {min}` (`1 issue, fewer than {min}` for one) | too few used issues |
-| `median {problem}` | the median is not a rate |
+| `actuals {cause}` | devagent reported its actuals file unavailable: `{cause}` is #25's classification of the report entry (`missing`, `invalid`, `stale` or `unreadable`), the same one the strategic page shows; every site gets it, whatever the slots hold |
+| `no actuals in the portfolio JSON` | the portfolio JSON was built without actuals (it has no top-level `actuals` key) |
+| `no done leaves with issue: ids` | the site has no done leaf whose `issue:` id it keeps: no done leaf at all, or done leaves with no `issue:`, or done leaves whose id an earlier, open leaf keeps |
+| `no event history read` | at least one of the site's done issues has an object, and every such object has `milestones: null`: its event history was not read |
+| `{n} issues, fewer than {min}` (`1 issue, fewer than {min}` for one) | fewer than `MEASURED_MIN_ISSUES` used issues: done issues with no object, no session or no `closed` row, issues left out with no agent time or unusable times, and too few of the rest; `0 issues, fewer than 5` when none is used |
+| `median {problem}` | the median is not a rate (`attention.rate_problem`): `median above 24` or `median not finite` |
+
+When a cause applies, nothing is counted, so `n` and both tallies are 0;
+the same holds for the next three reasons. For the last two, `n` and the
+tallies are as counted, and the week view's line adds the left-out
+clauses to the reason when the tallies are above 0. A site that is not
+measured falls back to the declared ratio, when one is used, else the
+heuristic.
+
+The record's fields are in [Fields](#fields), as `measured_ratio`. A
+direct `plan_week` caller that passes no records gets `null` for every
+site, and the week view's line then shows the site ratio source alone; a
+build passes a record for every built site.
 
 ## The planner
 

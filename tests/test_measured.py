@@ -419,3 +419,48 @@ def test_doc_states_measured_texts():
     missing = [name for name in TEXT_NAMES if f"`{getattr(measured, name)}`" not in flat]
     assert missing == []
     assert "`MEASURED_MIN_ISSUES = 5`" in flat and measured.MEASURED_MIN_ISSUES == 5
+
+
+# One key phrase per point the docs must cover (#40's docs criterion).
+DOC_POINTS = {
+    "which issues count": "**Which issues count.**",
+    "which are used": "**Which counted issues are used.**",
+    "narrowings": "Gantry's counted set is narrower in three ways",
+    "never measured without ids": "never measured, whatever its actuals hold",
+    "a different set and span": "rest on a different set and span",
+    "agent wall time": "agent wall time (`agent_wall_s`)",
+    "median rule": "for an even count, the mean of the two middle values",
+    "minimum after leaving out": "after both kinds are left out",
+    "both tallies": "`left_out_zero_agent`",
+    "unusable": "only `time: null` reaches the ratio",
+    "has actuals here": "\"Has actuals here\" needs a session only",
+    "ranking": "ranks below a leaf's `h:` score and above the declared ratio",
+    "per machine": "as seen by this build machine",
+    "fork-key defect": "mtibbits/devagent#891",
+    "understated and inflated": "has inflated times",
+    "745": "mtibbits/devagent#745",
+    "two biases": "**mtibbits/devagent#745's two biases.**",
+    "no window": "**No window.**",
+    "measured 0": "**A measured 0.**",
+    "ppm band": "under half a part per million also plans as rate 0",
+    "stale": "**Why `stale` gives no ratio.**",
+    "stale threshold": "`ACTUALS_STALE_DAYS`, 7 days at the pinned release",
+    "reasons": "**When a site is not measured.**",
+    "source-only line": "the week view's line then shows the site ratio source alone",
+}
+
+
+def test_doc_covers_measured_attention_points():
+    flat = measured_section()
+    missing = [point for point, phrase in DOC_POINTS.items() if " ".join(phrase.split()) not in flat]
+    assert missing == []
+
+
+def test_stale_days_match_the_pin():
+    import re
+
+    import helpers_devagent as hd
+
+    root = hd.require_devagent()
+    text = (root / "scripts" / "lib" / "portfolio-check.py").read_bytes().decode("utf-8")
+    assert re.search(r"^ACTUALS_STALE_DAYS = 7$", text, re.M)
