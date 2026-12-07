@@ -44,7 +44,8 @@ NOT_DECLARED, USED, INVALID = DECLARATIONS
 ATTENTION_RULES = ("portfolio_file", "scaled", "even_spread")
 RULE_PORTFOLIO_FILE, RULE_SCALED, RULE_EVEN_SPREAD = ATTENTION_RULES
 # A used declaration's operator_hours_per_agent_hour is every site's declared
-# ratio (gantry/attention.py). RATIO_BASIS follows the ratio in the basis of a
+# ratio (gantry/attention.py), used for the sites that are not measured (#40;
+# a measured ratio ranks above it). RATIO_BASIS follows the ratio in the basis of a
 # leaf that takes it: "declared: site ratio 0.25; " + RATIO_BASIS. One above
 # MAX_RATE is valid for devagent and no rate here: it is not used, and
 # RATIO_REFUSED is the reason in the plan's `capacity.declared_ratio`, {value}
@@ -192,11 +193,17 @@ def _ppm(rate) -> int:
     return int(rate * PPM + 0.5)
 
 
+def planned_rate(rate) -> float:
+    """The rate a leaf at `rate` is planned with and written at: whole parts
+    per million (_ppm), as a number of operator hours per agent hour."""
+    return _ppm(rate) / PPM
+
+
 def is_rate_0(rate) -> bool:
     """Whether `rate` is planned as rate 0 (_ppm): under half a part per
     million, so a leaf at it needs no block and runs in the lanes row. The
     week view asks it of a declared ratio (#39), which the plan holds as
-    declared."""
+    declared, and of a measured one (#40)."""
     return _ppm(rate) == 0
 
 
@@ -521,7 +528,7 @@ def _unresolved_local(data, open_leaves) -> dict:
     return {leaf.key: sum(per_line.get(node.line, 0) for node in open_sources(leaf, row_at)) for leaf in open_leaves}
 
 
-def _site_work(name, inputs, mapping, unit, effective, declared) -> list[dict]:
+def _site_work(name, inputs, mapping, unit, effective, declared, measured) -> list[dict]:
     """One item per open leaf of a site, in WBS.md order, its reason not yet
     decided. An item with no `reason` is work for the day loop, and a
     schedule.pick_ready item.
@@ -530,8 +537,10 @@ def _site_work(name, inputs, mapping, unit, effective, declared) -> list[dict]:
     blocked, parked and cross-site waiters), so an unplanned dependent still
     lifts its blocker; it never crosses sites. A leaf's predecessors are its
     open prerequisites within the site, as (site, key) ids for now.
-    `declared` is the site's declared ratio (_declared_ratio) or None: the
-    rate of a leaf with no h: score.
+    `measured` is the site's measured ratio (gantry/measured.py: a measured
+    record's site_ratio) or None, and `declared` its declared ratio
+    (_declared_ratio) or None: the rate of a leaf with no h: score is the
+    measured ratio, else the declared one.
     """
     data = inputs.data
     open_leaves = [leaf for leaf in data.leaves if leaf.open]
@@ -546,7 +555,7 @@ def _site_work(name, inputs, mapping, unit, effective, declared) -> list[dict]:
     for leaf in open_leaves:
         estimate = leaf.estimate
         hours = (estimate.lo_h + estimate.hi_h) / 2 if estimate is not None else unit
-        attention = leaf_attention(leaf, data, mapping, declared=declared)
+        attention = leaf_attention(leaf, data, mapping, measured=measured, declared=declared)
         need = _leaf_minutes(hours)
         eff = effective.get(leaf.key, priority.rank(leaf.priority))
         items.append({
@@ -1101,7 +1110,7 @@ def _binding(days):
 def _leaf_record(item) -> dict:
     attention = item["attention"]
     return {
-        "site": item["site"], "key": item["key"], "rate": item["ppm"] / PPM, "need": attention.need,
+        "site": item["site"], "key": item["key"], "rate": planned_rate(attention.rate), "need": attention.need,
         "tag": attention.tag, "basis": attention.basis, "agent_hours": _hours(item["need"]),
         "unestimated": item["unestimated"], "state": item["state"],
         "hours_after_horizon": _hours(item["left"]), "days": list(item["days"]),
@@ -1139,7 +1148,13 @@ def _capacity_record(capacity, declaration, used, available, declared_ratio, pau
             "token_budget": _token_budget(used), "paused": list(paused)}
 
 
-def plan_week(result, portfolio, config, *, capacity=None, trace=None) -> WeekPlan:
+def _site_measured(measured, name):
+    """The site ratio of `name`'s measured record ({site: MeasuredRatio}), or None."""
+    record = measured.get(name)
+    return record.site_ratio if record is not None else None
+
+
+def plan_week(result, portfolio, config, *, capacity=None, trace=None, measured=None) -> WeekPlan:
     """The week plan of one full build.
 
     `result` is build_all's BuildResult, `portfolio` the portfolio file as
@@ -1153,8 +1168,8 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None) -> WeekPl
     violation, gives the week's attention and the lanes in place of the
     portfolio file's (_declared_capacity) and is both pools' source. Its
     operator_hours_per_agent_hour, when it can be a rate, is every site's
-    declared ratio: the rate of each leaf with no h: score
-    (_declared_ratio). A site it pauses stays a site of the plan with every
+    declared ratio: the rate of each leaf with no h: score of a site that is
+    not measured (_declared_ratio). A site it pauses stays a site of the plan with every
     open leaf unplanned as paused: nothing is placed for it, and it accrues
     no share, so its share goes to the sites that can use it (_Day.accrual).
     Its token budget is recorded and never planned with, and a project's
@@ -1165,7 +1180,14 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None) -> WeekPl
     holds, apart from what the plan says of it: the `capacity` object's
     `declaration`, a no_plan reason that names it, and devagent's lines,
     which lead the report of any plan (_report).
+
+    `measured` is {site: MeasuredRatio} (gantry/measured.py's
+    measured_ratios) or None (#40). A built site's record, when it is
+    measured, gives its site ratio as `measured=`, which ranks above the
+    declared ratio. Each planned site writes its record's plan_fields as its
+    `measured_ratio`, null when `measured` has none for it.
     """
+    measured = measured or {}
     mapping = mapping_in_use(portfolio)
     fields = {
         "plan_version": PLAN_VERSION, "as_of": config.as_of.isoformat(), "allocation_rule": ALLOCATION_RULE,
@@ -1184,7 +1206,7 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None) -> WeekPl
                         days=[], leaves=[], sites=[], report=_report(capacity), notes=[], **fields)
     ranked = {name: _ranked(result.inputs[name].data) for name in names}
     items = {name: _site_work(name, result.inputs[name], mapping, config.default_unit_hours, ranked[name][1],
-                              declared=ratio)
+                              declared=ratio, measured=_site_measured(measured, name))
              for name in names}
     _cross_site_preds(result, items)
     by_node = {(name, item["key"]): item for name in names for item in items[name]}
@@ -1214,7 +1236,8 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None) -> WeekPl
         placed = placed_by_site[name]
         shareless_days = [day.isoformat() for day, found in zip(horizon, day_shares) if name in found.shareless]
         sites.append({
-            "name": name, "ratio_source": site_ratio_source(declared=ratio),
+            "name": name, "ratio_source": site_ratio_source(measured=_site_measured(measured, name), declared=ratio),
+            "measured_ratio": measured[name].plan_fields() if name in measured else None,
             # Block lengths (start cost and minimum-length padding included) and agent hours placed.
             "attention_hours_charged": _hours(ledger[POOL_ATTENTION]["charged"][name]),
             "lane_hours_charged": _hours(ledger[POOL_LANES]["charged"][name]),

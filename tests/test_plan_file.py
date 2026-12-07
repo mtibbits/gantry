@@ -428,6 +428,14 @@ V1_FIELDS = {
     "plan.capacity.token_budget.binding": "string", "plan.capacity.token_budget.unit": "string",
     "plan.capacity.paused[]": "string",
     "plan.days[].attention_hours_lost_to_cap": "number", "plan.report[].text": "null|string",
+    # Added by #40: always written on a planned plan, null when the planner was given no record
+    # for the site. A reader takes a missing measured_ratio as null.
+    "plan.sites[].measured_ratio": "null|object", "plan.sites[].measured_ratio.value": "null|number",
+    "plan.sites[].measured_ratio.n": "integer", "plan.sites[].measured_ratio.min": "integer",
+    "plan.sites[].measured_ratio.left_out_zero_agent": "null|integer",
+    "plan.sites[].measured_ratio.left_out_unusable": "null|integer",
+    "plan.sites[].measured_ratio.source": "string", "plan.sites[].measured_ratio.basis": "null|string",
+    "plan.sites[].measured_ratio.reason": "null|string",
 }
 
 
@@ -448,10 +456,52 @@ def test_field_paths_give_a_nullable_object_its_own_path():
 def test_shape_file_keeps_every_v1_field():
     paths = field_paths(SHAPE["shape"])
     assert {path: paths.get(path) for path in V1_FIELDS} == V1_FIELDS
-    assert len(V1_FIELDS) == 103
+    assert len(V1_FIELDS) == 112
     # Every field of the pinned shape is frozen here, so docs/week-plan.md names it
     # (test_week_plan_doc_names_every_field), and an object that becomes nullable is seen.
     assert sorted(set(paths) - set(V1_FIELDS)) == []
+
+
+# --- the measured ratio (#40) -------------------------------------------------------------
+
+from helpers_measured import measured_record, not_measured_record  # noqa: E402
+from test_planner import measured_plan  # noqa: E402
+
+
+def test_shape_lists_measured_ratio_at_v1(tmp_path):
+    assert PLAN_VERSION == 1
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL),
+                         {"a": measured_record(0.5, zero=1), "b": not_measured_record()})
+    document = document_of(plan)
+    assert [site["measured_ratio"] is None for site in document["sites"]] == [False, False, True]
+    assert shape_errors(document) == []
+    # The forecast form (#41): both tallies null.
+    document["sites"][1]["measured_ratio"].update(left_out_zero_agent=None, left_out_unusable=None)
+    assert shape_errors(document) == []
+    document["sites"][1]["measured_ratio"]["n"] = None
+    assert shape_errors(document) == ["plan.sites[1].measured_ratio.n: not an integer"]
+
+
+def test_measured_plan_is_byte_identical(tmp_path):
+    records = {"a": measured_record(0.5, zero=1, unusable=2), "c": not_measured_record()}
+    copies = [install(tmp_path / n, CAPACITY_INSTALL) for n in ("1", "2")]
+    first, second = (measured_plan(copy, records) for copy in copies)
+    assert first.sites[0]["measured_ratio"]["value"] == 0.5  # not vacuous: a measured site is written
+    assert plan_to_json(first) == plan_to_json(second)
+    outs = []
+    for copy, plan in zip(copies, (first, second)):
+        result, _, config = built(copy)
+        mkdir_confined(result.roots, config.output_dir, key="output_dir")
+        write_plan(plan, Path(config.output_dir), roots=result.roots)
+        outs.append((Path(config.output_dir) / PLAN_FILE).read_bytes())
+    assert outs[0] == outs[1]
+
+
+def test_refused_record_writes_strict_json(tmp_path):
+    refused = not_measured_record("median not finite", n=5)
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), {"a": refused})
+    text = plan_to_json(plan)  # allow_nan=False: raises on a NaN or an infinity
+    assert json.loads(text)["sites"][0]["measured_ratio"]["value"] is None
 
 
 # --- the write ----------------------------------------------------------------------------

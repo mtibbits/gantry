@@ -128,7 +128,8 @@ def site_record(name, unplanned=(), p0=(), share=50.0, shareless=(), **kw):
               "unplanned": [{"key": key, "reason": reason, "state": "pending", "unresolved_local": 0}
                             for key, reason in unplanned],
               "shares": [{"date": d, "share": None if d in shareless else share} for d in HORIZON],
-              "shareless_days": list(shareless), "share_note": None, "p0": list(p0)}
+              "shareless_days": list(shareless), "share_note": None, "p0": list(p0),
+              "measured_ratio": None}
     record.update(kw)
     return record
 
