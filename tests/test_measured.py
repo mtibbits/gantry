@@ -315,6 +315,20 @@ def test_left_out_text_null_tallies():
     assert measured.left_out_text(1, 2) == "; 1 left out with no agent time; 2 left out with unusable times"
 
 
+# --- the build -------------------------------------------------------------------------------
+
+
+def test_build_passes_measured_ratios(tmp_path):
+    from helpers_config import sample_build
+
+    result = sample_build(tmp_path)
+    assert result.plan.status == "planned"
+    records = measured.measured_ratios(result, result.config.as_of)
+    assert [site["name"] for site in result.plan.sites] == list(records)
+    for site in result.plan.sites:
+        assert site["measured_ratio"] == records[site["name"]].plan_fields()
+
+
 # --- the docs ---------------------------------------------------------------------------------
 
 TEXT_NAMES = ("SOURCE_ACTUALS", "BASIS", "LEFT_OUT_ZERO", "LEFT_OUT_UNUSABLE", "FEWER", "FEWER_ONE", "CAUSE",

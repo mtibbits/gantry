@@ -20,6 +20,7 @@ from gantry.build import build_all
 from gantry.capacity import read_declared_capacity, resolve_capacity
 from gantry.config import load_config
 from gantry.model import STATE_GLYPHS
+from gantry.measured import measured_ratios
 from gantry.planner import NO_PLAN, plan_week
 from gantry.portfolio_file import intended_shares, read_portfolio_file
 from gantry.roots import directory_roots
@@ -851,7 +852,9 @@ def invariant_subjects():
 def subject_plan(tmp_path, subject):
     """(plan, the portfolio file's path) of one invariant subject."""
     if subject == "demo":
-        return plan_week(*with_portfolio(sample_build(tmp_path))), tmp_path / "samples" / "portfolio.md"
+        result = sample_build(tmp_path)
+        return (plan_week(*with_portfolio(result), measured=measured_ratios(result, result.config.as_of)),
+                tmp_path / "samples" / "portfolio.md")
     copy = install(tmp_path, subject)
     return plan_week(*built(copy)), copy / "portfolio.md"
 
@@ -2120,7 +2123,7 @@ def test_raising_priority_never_delays_first_placement(tmp_path):
 
     def sample_build_and_plan():
         result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
-        return result, plan_week(*with_portfolio(result))
+        return result, plan_week(*with_portfolio(result), measured=measured_ratios(result, result.config.as_of))
 
     placed_n, later = priority_property(copy, sample_build_and_plan)
     assert later == []

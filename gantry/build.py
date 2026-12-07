@@ -45,6 +45,7 @@ from gantry.devagent_records import NOT_READ, SiteRecords, read_site_records
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
+from gantry.measured import measured_ratios
 from gantry.model import ForeignOutcome, ReportEntry, report_order
 from gantry.planner import WeekPlan, plan_week
 from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
@@ -551,7 +552,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
                          sample_mode=sample)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
-    result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity))
+    measured = measured_ratios(result, config.as_of)
+    result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity, measured=measured))
     return collect_build_fires(result, config, sites, now)
 
 
