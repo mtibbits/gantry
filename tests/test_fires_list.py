@@ -1005,6 +1005,183 @@ def test_fenced_wide_shapes_count():
     assert (result.entries, result.skipped_in_fences, result.status) == ((), 3, "read")
 
 
+# --- mark-led bullets under an entry (#168) ---------------------------------------
+
+
+MARK_CLASSES = [("quote", ">" + " "), ("bullet glyph", chr(0x2022) + " "), ("no-break space", chr(0xA0)),
+                ("zero-width space", chr(0x200B))]
+TAIL = "[ ] 2026-10-25 @harbor second fire"
+INDENTS = [pytest.param("  ", id="two"), pytest.param("   ", id="three")]
+
+
+@pytest.mark.parametrize("indent", INDENTS)
+@pytest.mark.parametrize("lead", [pytest.param(lead, id=name) for name, lead in MARK_CLASSES])
+def test_mark_led_box_under_an_entry_is_reported(lead, indent):
+    result = parse(ENTRY + LF + indent + "- " + lead + TAIL + LF)
+    assert lines_of(result) == [1, 2]
+    assert kinds_of(result) == [(2, "fires_bad_entry")]
+    assert result.status == "read_with_problems"
+    e = result.entries[1]
+    assert (e.state, e.ended) == ("unreadable", False)
+    # Read as its column-0 twin is (the issue's control).
+    _, twin = one("- " + lead + TAIL)
+    assert result.report[0].message == twin.report[0].message == "no state box; no date"
+
+
+def test_mark_led_bullet_keeps_the_note_chain():
+    result = parse(LF.join([ENTRY, "  - > [ ] 2026-10-25 @harbor x", "  - reran it"]) + LF)
+    assert lines_of(result) == [1, 2]
+    assert kinds_of(result) == [(2, "fires_bad_entry")]
+
+
+def test_mark_led_ended_box_under_an_entry_is_an_unreadable_fire():
+    # Fail closed, as the column-0 twin does: the box is not read past the marks.
+    result = parse(ENTRY + LF + "  - > [x] 2026-10-20 done" + LF)
+    assert len(result.entries) == 2
+    e = result.entries[1]
+    assert (e.state, e.ended) == ("unreadable", False)
+    assert kinds_of(result) == [(2, "fires_bad_entry")]
+
+
+# Under an entry, each reaches a box, a box-like pair or a date attempt through
+# marks alone. Nine marks: no cap under an entry, the bullet already makes the
+# line an item.
+REPORTED_UNDER_AN_ENTRY = [
+    pytest.param("  - > 2026-10-25 @harbor x", id="date-quote-two"),
+    pytest.param("   - " + chr(0x2022) + " 2026-10-25 x", id="date-bullet-glyph-three"),
+    pytest.param("  - 1. [ ] 2026-10-25 x", id="number-marker-dot-box"),
+    pytest.param("  - 1) 2026-10-25 x", id="number-marker-paren-date"),
+    pytest.param("  - " + "> " * 9 + "[ ] 2026-10-25 x", id="nine-marks"),
+    pytest.param("  - >" + chr(9) + "[ ] 2026-10-25 x", id="tab-between"),
+    pytest.param("  -  1.[ ] 2026-10-25 x", id="glued-number-marker"),
+    pytest.param("  - > [a](https://example.com) link", id="one-char-link"),
+    pytest.param("  - > [1]: footnote", id="one-char-footnote"),
+    pytest.param("  - > [!NOTE]", id="alert"),
+    pytest.param("  - > [ ]", id="empty-box"),
+]
+
+
+@pytest.mark.parametrize("line", REPORTED_UNDER_AN_ENTRY)
+def test_mark_led_shapes_under_an_entry_are_reported(line):
+    result = parse(ENTRY + LF + line + LF)
+    assert lines_of(result) == [1, 2]
+    assert kinds_of(result) == [(2, "fires_bad_entry")]
+    assert result.status == "read_with_problems"
+
+
+STAYS_A_NOTE = [
+    "  - > called the surveyor",
+    "  - " + chr(0x2022) + " reran it",
+    "  - " + chr(0xA0) + "reran it",
+    "  - " + chr(0x200B) + "reran it",
+    "  - > 1. [ ] 2026-10-25 x",
+    "  - called back 2026-10-25",
+    "  - 2 cranes down since 2026-10-25",
+    "  - 1. call back the surveyor",
+    "  - > [runbook](https://example.com) says restart",
+    "   - > see the log",
+    "  - > [[x]] wiki",
+]
+
+
+@pytest.mark.parametrize("line", STAYS_A_NOTE,
+                         ids=["quote-words", "bullet-glyph-words", "no-break-words", "zero-width-words",
+                              "number-marker-after-mark", "letter-first", "digit-first", "number-marker-words",
+                              "link-after-mark", "three-spaces-quote-words", "bracket-not-a-mark"])
+def test_marks_then_words_stay_a_note(line):
+    result = parse(ENTRY + LF + line + LF)
+    assert lines_of(result) == [1]
+    assert result.report == ()
+    assert result.status == "read"
+
+
+# 7898af4's ENTRY_LIKE_RE and entry start, frozen: #152's rule must not move,
+# and the oracle below must not follow the code it checks.
+PRE168_ENTRY_START = r"(?:\[.\]|\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-)"
+PRE168_ENTRY_LIKE_PATTERN = (r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+(?P<text>"
+                             + PRE168_ENTRY_START + r".*)")
+PRE168_ENTRY_LIKE_RE = re.compile(PRE168_ENTRY_LIKE_PATTERN)
+PRE168_ENTRY_START_RE = re.compile(PRE168_ENTRY_START)
+
+
+def _pre168_classify(line, chain):
+    """A frozen copy of 7898af4's _classify, the oracle for the #168 differential."""
+    if fl._blank(line):
+        return "blank", None
+    if fl.THEMATIC_RE.fullmatch(line):
+        return "break", None
+    m = fl.TOP_ITEM_RE.fullmatch(line)
+    if m is not None:
+        text = m["text"]
+        if fl._holds_nothing(text):
+            return "empty", None
+        if chain and len(m["indent"]) >= 2 and PRE168_ENTRY_START_RE.match(text) is None:
+            return "note", None
+        return "entry", text
+    if fl.ATX_HEADING_RE.fullmatch(line):
+        return "prose", None
+    m = PRE168_ENTRY_LIKE_RE.fullmatch(line)
+    if m is not None:
+        text = m["text"]
+        if fl._holds_nothing(text):
+            return "empty", None
+        return "entry_like", text
+    return "prose", None
+
+
+def test_entry_like_spelling_is_unchanged():
+    # #168 left #152's pattern alone. This pins spelling, not behaviour (the
+    # differential below does that): delete it when ENTRY_LIKE_RE and
+    # MARK_LED_RE are given one mark-run form.
+    assert fl.ENTRY_LIKE_RE.pattern == PRE168_ENTRY_LIKE_PATTERN
+
+
+def test_issue_168_changes_only_mark_led_notes():
+    pieces = [">", chr(0x2022), chr(0x2013), chr(0xA0), chr(0x200B), "*", "(", "`", '"', "_", " ", "1.", "a"]
+    prefixes = [p for n in range(3) for p in itertools.product(pieces, repeat=n)]
+    entry_tails = ["[ ] 2026-10-25 @harbor x", "[x] 2026-10-20 x", "[] x", "[xx] x", "[]2026-10-25 x",
+                   "2026-10-25 x", "[ ]"]
+    word_tails = ["called the surveyor", "[runbook](u) x", "x 2026-10-25"]
+    leads = ["", "- ", " - ", "  - ", "   - ", "    - ", chr(9) + "- "]
+    cases = [(lead, prefix, tail, chain) for lead in leads for prefix in prefixes
+             for tail in entry_tails + word_tails for chain in (True, False)]
+    assert len(prefixes) == 183
+    assert len(cases) == 25620
+    flipped = kept = 0
+    for lead, prefix, tail, chain in cases:
+        line = lead + "".join(prefix) + tail
+        old = _pre168_classify(line, chain)
+        new = fl._classify(line, chain)
+        if old[0] != "note":
+            assert new == old, repr(line)
+            continue
+        # From the construction, never from the matcher: the bullet's blanks
+        # eat leading " " pieces; a letter anywhere, or a number marker after
+        # anything, leaves a note.
+        stripped = list(prefix)
+        while stripped and stripped[0] == " ":
+            stripped.pop(0)
+        expected = "a" not in prefix and "1." not in stripped[1:] and tail in entry_tails
+        assert new[0] in ("note", "entry"), repr(line)
+        assert (new[0] == "entry") == expected, repr(line)
+        flipped += expected
+        kept += not expected
+    assert flipped > 0 and kept > 0
+
+
+def test_indented_mark_led_lines_are_cheap():
+    rows = ["> " * 25000 + "x", chr(0xA0) * 50000 + "x", chr(0x200B) * 50000 + "x", "_" * 50000,
+            (chr(0x2022) + " ") * 25000 + "[" + "x" * 50000, "1" * 50000 + ". x", "> " * 25000 + "[ ] 2026-10-24 x"]
+    texts = [ENTRY + LF + "  - " + row + LF for row in rows] + [ENTRY + LF + "   - " + rows[0] + LF]
+    start = clock.perf_counter()
+    for text in texts:
+        parse(text)
+    # Linear parsing takes milliseconds; a regex that searches instead of
+    # matching takes about a minute on one row, far past this loose bound,
+    # which a loaded CI runner cannot trip.
+    assert clock.perf_counter() - start < 5
+
+
 
 # --- the docs (Task 9) ---------------------------------------------------------------
 
@@ -1018,13 +1195,15 @@ def doc_text():
     return markdown_text(DOC)
 
 
-def first_fence_under(heading):
-    """The lines of the first fenced block in the section under `heading`."""
+def fence_under(heading, index=0):
+    """The lines of the fenced block numbered `index` (from 0) in the section under `heading`."""
     from helpers_docs import section as doc_section
 
     section = doc_section(doc_text(), heading).split("\n")
-    opener = next(i for i, line in enumerate(section) if line.startswith("```"))
-    closer = next(i for i in range(opener + 1, len(section)) if section[i].startswith("```"))
+    closer = -1
+    for _ in range(index + 1):
+        opener = next(i for i in range(closer + 1, len(section)) if section[i].startswith("```"))
+        closer = next(i for i in range(opener + 1, len(section)) if section[i].startswith("```"))
     return section[opener + 1:closer]
 
 
@@ -1051,11 +1230,11 @@ def test_doc_names_every_kind_status_and_key():
 
 
 def test_doc_examples_read_as_documented():
-    block = first_fence_under("## Entries")
+    block = fence_under("## Entries")
     assert block
     result = parse(LF.join(block) + LF, names=("harbor", "quarry"))
     assert (result.status, len(result.entries)) == ("read", 4)
-    notes = first_fence_under("## Notes under an entry")
+    notes = fence_under("## Notes under an entry")
     result = parse(LF.join(notes) + LF, names=("harbor", "quarry"))
     assert (result.status, lines_of(result), len(notes)) == ("read", [1], 2)
 
@@ -1066,10 +1245,31 @@ def entry_like_section():
     return doc_section(doc_text(), "## Entry-like lines")
 
 
+def test_doc_mark_led_bullets_read_as_documented():
+    # The doc's #168 rulings, executed: under an entry, marks that lead to a
+    # box or a date are reported; marks that lead to words stay a note.
+    block = fence_under("## Notes under an entry", 1)
+    assert len(block) == 5
+    assert block[0].startswith("- [ ] ")
+    for line in ("  - > [ ] 2026-10-25 @harbor a quote mark first",
+                 "  - " + chr(0x2022) + " [ ] 2026-10-25 @harbor a bullet glyph first",
+                 "  - > 2026-10-25 @harbor a date with no box", "  - > called the surveyor"):
+        assert line in block, line
+    result = parse(LF.join(block) + LF, names=("harbor", "quarry"))
+    assert lines_of(result) == [1, 2, 3, 4]
+    assert [line for line, kind in kinds_of(result) if kind == "fires_bad_entry"] == [2, 3, 4]
+    assert result.status == "read_with_problems"
+
+
+def test_docs_drop_the_note_hole():
+    text = " ".join(doc_text().split())
+    assert "still hides a fire" not in text
+
+
 def test_doc_remaining_prose_reads_as_prose():
     # The doc's list of shapes that stay prose after #152, executed. A probe
     # just outside the rule (a date-led link) must stay prose too.
-    block = first_fence_under("## Entry-like lines")
+    block = fence_under("## Entry-like lines")
     assert len(block) >= 6
     assert [line for line in block if line.startswith("## ")] == []  # section() is not fence-aware
     assert "[2026-10-24 postmortem](https://example.com) notes" in block

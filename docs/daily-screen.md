@@ -150,11 +150,7 @@ are no fires and every status is `read` or `absent`; any other status stops
 it, and so does a report with no status at all. For each source:
 
 - The fires list's status is the one `gantry fires` prints
-  ([Statuses](fires-list.md#statuses)). One shape reads `read` and still
-  hides a fire: a two- or three-space bullet under an entry whose box comes
-  after a mark is read as a note
-  ([Entry-like lines](fires-list.md#entry-like-lines)); mtibbits/gantry#168
-  closes it.
+  ([Statuses](fires-list.md#statuses)).
 - A site's P0 status is `read` when its `WBS.md` was read, `absent` when it
   has none, and `not_read` (with the site's reason) otherwise, a case clash
   and an invalid site name included. It is `read_with_problems` when the

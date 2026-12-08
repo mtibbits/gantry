@@ -37,12 +37,22 @@ _BOX_LIKE = r"\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)"
 BOX_LIKE_RE = re.compile(_BOX_LIKE)  # match; tried after BOX_RE
 _ENTRY_START = r"(?:\[.\]|" + _BOX_LIKE + r"|[0-9]{4}-)"  # a box, a box-like pair or a date attempt
 ENTRY_START_RE = re.compile(_ENTRY_START)  # match, at the start of the text
+_MARK = r"(?:_|[^\w \t\[])"  # a mark: not a letter or digit (Unicode), a space, a tab or "["; "_" alone
+_NUMBER_MARKER = r"(?:[0-9]++[.)])?"  # an optional number marker
 # fullmatch. The lead blanks are possessive, and the marks (characters that are not a letter or
 # digit in the Unicode sense, a space, a tab or "[") are at most eight, with blanks between free:
 # linear on a long line. "[" is not a mark, so a link's text is never searched. The mark run is
 # lazy, so the text starts at the earliest box, box-like pair or date.
-ENTRY_LIKE_RE = re.compile(r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+"
+ENTRY_LIKE_RE = re.compile(r"[ \t]*+" + _NUMBER_MARKER + r"(?:[ \t]*+" + _MARK + r"){0,8}?[ \t]*+"
                            r"(?P<text>" + _ENTRY_START + r".*)")
+# match, on the text of a two- or three-space bullet under an entry (#168): an optional number
+# marker, any run of marks, spaces and tabs, then a box, a box-like pair or a date attempt.
+# ENTRY_LIKE_RE's marks with no cap: the bullet already makes the line an item. No mark or blank
+# is "[" or a digit, so the one-character run never overlaps an entry start and match stays
+# linear in time (its memory grows with the run: the repeat is over a group). The run is not
+# possessive (no "*+" on a group): 3.11.0 to 3.11.4 mishandle possessive groups (gh-100061,
+# gh-106052).
+MARK_LED_RE = re.compile(_NUMBER_MARKER + r"(?:[ \t]|" + _MARK + r")*" + _ENTRY_START)
 BOX_RE = re.compile(r"\[(?P<glyph>.)\]")  # match, at the start of the text
 DATE_TRY_RE = re.compile(r"[0-9]{4}-")  # match, at the start of a token
 _BLANKS = " \t"
@@ -109,9 +119,16 @@ def _holds_nothing(text):
 
 
 def _starts_entry_shape(text):
-    """A box, a box-like pair or a date attempt at the very start. Marks are
-    left out, so "  - > [ ] ..." under an entry stays a note."""
+    """A box, a box-like pair or a date attempt at the very start, marks left
+    out: what makes a fenced item entry-shaped."""
     return ENTRY_START_RE.match(text) is not None
+
+
+def _leads_to_entry_start(text):
+    """Whether a bullet's text reaches a box, a box-like pair or a date attempt
+    through an optional number marker and marks alone; such a bullet under an
+    entry is an entry, not a note (#168)."""
+    return MARK_LED_RE.match(text) is not None
 
 
 def _opens_fence(line):
@@ -131,7 +148,7 @@ def _classify(line, chain):
         text = m["text"]
         if _holds_nothing(text):
             return "empty", None
-        if chain and len(m["indent"]) >= 2 and not _starts_entry_shape(text):
+        if chain and len(m["indent"]) >= 2 and not _leads_to_entry_start(text):
             return "note", None
         return "entry", text
     if ATX_HEADING_RE.fullmatch(line):
