@@ -45,6 +45,10 @@ class MeasuredRatio:
     basis: str | None = None  # BASIS and the left-out clauses; None when the site is not measured
     reason: str | None = None  # None when the site is measured
 
+    def __post_init__(self):
+        if (self.value is None) == (self.reason is None):
+            raise ValueError("a MeasuredRatio holds exactly one of value and reason")
+
     @property
     def site_ratio(self) -> SiteRatio | None:
         """What the planner passes as `measured=`; None when the site is not measured."""
@@ -69,7 +73,7 @@ def _not_measured(reason, n=0, zero=0, unusable=0) -> MeasuredRatio:
     return MeasuredRatio(n=n, left_out_zero_agent=zero, left_out_unusable=unusable, reason=reason)
 
 
-def _site_ratio(name, data, slots, as_of) -> MeasuredRatio:
+def _site_record(name, data, slots, as_of) -> MeasuredRatio:
     """The record of the built site `name` of a document wired for actuals with no report. `data`
     is its SiteData and `slots` the document's {(project, issue): IssueActuals}."""
     done = [issue for issue, leaf in leaf_issues(data).items() if leaf.state == DONE]
@@ -125,5 +129,5 @@ def measured_ratios(result, as_of) -> dict[str, MeasuredRatio]:
         unread = _not_measured(NO_ACTUALS)
     else:
         unread = None
-    return {name: unread or _site_ratio(name, result.inputs[name].data, read.issues, as_of)
+    return {name: unread or _site_record(name, result.inputs[name].data, read.issues, as_of)
             for name in strategic.built_sites(result)}

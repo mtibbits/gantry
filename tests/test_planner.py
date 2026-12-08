@@ -24,6 +24,7 @@ from gantry.measured import measured_ratios
 from gantry.planner import NO_PLAN, plan_week
 from gantry.portfolio_file import intended_shares, read_portfolio_file
 from gantry.roots import directory_roots
+from gantry.views.week import render_week
 from helpers_config import run_main, sample_build, settle_wbs, write_site_tree
 from test_capacity import CONFIGS, EXPECTED as EXPECTED_LINES, FIXTURES as CAPACITY
 from test_samples import ROOT
@@ -3410,6 +3411,21 @@ def test_measured_ratio_tags_unscored_leaves(tmp_path):
             assert entry["tag"] == "scored", entry  # a leaf with h: stays scored
     assert sources_of(plan) == {"a": "measured", "b": "estimated", "c": "estimated"}
     assert shape_problems(plan) == []
+
+
+def test_measured_all_scored_site(tmp_path):
+    """A measured site whose leaves all carry h: keeps them scored, and still takes the measured
+    source and shows its ratio line."""
+    copy = install(tmp_path, CAPACITY_INSTALL)
+    assert not any(site == "b" for site, _ in unscored_leaves(copy))
+    plan = measured_plan(copy, {"b": measured_record(0.4)})
+    b_leaves = [entry for entry in plan.leaves if entry["site"] == "b"]
+    assert b_leaves and all(entry["tag"] == "scored" for entry in b_leaves)
+    assert sources_of(plan) == {"a": "estimated", "b": "measured", "c": "estimated"}
+    result = built(copy)[0]
+    html = render_week(plan, result, result.stamp)
+    assert ('<p class="ratio" data-ratio-source="measured">attention ratio: 0.4 h per agent hour, measured '
+            'from actuals as seen by this build machine (7 issues)</p>') in html
 
 
 def test_measured_basis_carries_left_out_clauses(tmp_path):
