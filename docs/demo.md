@@ -23,8 +23,10 @@ is made, what the check holds it to, and how the deploy is guarded (#45).
 - **Fictional actuals.** The sample actuals give the strategic page and the
   index their effort figures (#25): every issue worked in the effort window
   has sessions, so the demo's effort share is complete and its headline
-  names the largest effort gap. `samples/README.md` says what each site's
-  objects show.
+  names the largest effort gap. They also give the week plan its measured
+  attention (#40): orchard is measured at 0.375 from six finished issues,
+  and harbor reads `not measured: 4 issues, fewer than 5`.
+  `samples/README.md` says what each site's objects show.
 
 ## How it is made
 
@@ -64,8 +66,10 @@ checkout at the pin:
 
 With no actuals file in its home, devagent leaves every actuals slot null
 and says so once per project; the strategic page then reads
-`plans and estimates only` and `no data: actuals missing`, and the index's
-headline names the largest backlog-share gap. The tests hold both demos:
+`plans and estimates only` and `no data: actuals missing`, the index's
+headline names the largest backlog-share gap, and each site's
+attention-ratio line on the week page reads `not measured: actuals
+missing`, so orchard plans at its estimate again. The tests hold both demos:
 the committed sample document, and the same document with its actuals
 taken out.
 

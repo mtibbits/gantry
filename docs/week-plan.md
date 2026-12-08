@@ -1473,7 +1473,11 @@ A file written before a field was added lacks it: a reader takes a missing
 `notes`, `shares`, `shareless_days` or `p0` as empty and a missing
 `share_note`, `tier`, `attention_hours_target` or `lane_hours_target` as
 not given. A file written before #40 lacks each site's `measured_ratio`: a
-reader takes a missing `measured_ratio` as null.
+reader takes a missing `measured_ratio` as null. #40 changes no field's
+meaning: `capacity.declared_ratio` was always what devagent declares, and
+which sites take it is each site's `ratio_source`, whose values already
+included `measured`; a reader that decides per site from `ratio_source`
+reads a file written after #40 correctly.
 
 A file written before #39 lacks `capacity`, each day's
 `attention_hours_lost_to_cap` and each report entry's `text`. A reader takes

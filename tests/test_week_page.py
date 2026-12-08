@@ -2088,13 +2088,17 @@ def test_week_hostile_measured(node, tmp_path):
     h = HOSTILE
     measured_ = dict(measured_record(0.5).plan_fields(), basis=h[9])
     refused = dict(not_measured_record().plan_fields(), reason=h[5])
+    zero = capacity_record(declared_ratio={"value": 0, "used": True, "reason": None})
     html = ratio_page({"name": h[3], "ratio_source": "measured", "measured_ratio": measured_},
-                      {"name": h[4], "ratio_source": h[6], "measured_ratio": refused})
-    assert_page_safe(html, [h[3], h[4], h[5], h[6], h[9]])
+                      {"name": h[4], "ratio_source": h[6], "measured_ratio": refused},
+                      {"name": h[10], "ratio_source": "declared", "measured_ratio": refused}, capacity=zero)
+    assert_page_safe(html, [h[3], h[4], h[5], h[6], h[9], h[10]])
     assert_no_external_resources(html)
     t = tree(html)
-    assert texts(t, "span", ["site-name"]) == [h[3], h[4]]
-    assert [source for source, _ in ratio_lines(html)] == ["measured", h[6]]
+    assert texts(t, "span", ["site-name"]) == [h[3], h[4], h[10]]
+    assert texts(t, "p", ["capacity"])[-1] == (
+        f"devagent declares 0 operator hours per agent hour; unscored leaves of {h[10]} run in lanes without blocks")
+    assert [source for source, _ in ratio_lines(html)] == ["measured", h[6], "declared"]
     assert ratio_lines(html)[1][1] == f"attention ratio: {h[6]} (not measured: {h[5]})"
 
 

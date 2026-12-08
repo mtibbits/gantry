@@ -478,7 +478,12 @@ def test_doc_reason_rows_and_declared_fallback_hold_for_measured_sites():
     assert doc.count("the leaves with no `h:` of a site that is not measured stay estimated") == 2
 
 
-@pytest.mark.parametrize("fields", [{}, {"value": 0.5, "reason": "4 issues, fewer than 5"}])
-def test_record_holds_exactly_one_of_value_and_reason(fields):
-    with pytest.raises(ValueError, match="exactly one of value and reason"):
+@pytest.mark.parametrize("fields, problem", [
+    ({}, "exactly one of value and reason"),
+    ({"value": 0.5, "basis": "b", "reason": "4 issues, fewer than 5"}, "exactly one of value and reason"),
+    ({"value": 0.5}, "a basis exactly when it holds a value"),
+    ({"reason": "4 issues, fewer than 5", "basis": "b"}, "a basis exactly when it holds a value"),
+])
+def test_record_invariants(fields, problem):
+    with pytest.raises(ValueError, match=problem):
         measured.MeasuredRatio(**fields)

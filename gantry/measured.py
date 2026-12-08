@@ -48,6 +48,8 @@ class MeasuredRatio:
     def __post_init__(self):
         if (self.value is None) == (self.reason is None):
             raise ValueError("a MeasuredRatio holds exactly one of value and reason")
+        if (self.value is None) != (self.basis is None):
+            raise ValueError("a MeasuredRatio holds a basis exactly when it holds a value")
 
     @property
     def site_ratio(self) -> SiteRatio | None:
