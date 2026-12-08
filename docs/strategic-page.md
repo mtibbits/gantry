@@ -848,7 +848,7 @@ An issue counts whole in the week it finished: all its time and tokens are
 in that week, whenever they were spent. A row reads
 `{week}: agent {agent} h, operator {operator} h, {tokens} tokens per finished issue ({count})`,
 as in
-`week of {monday}: agent {agent} h, operator {operator} h, {tokens} tokens per finished issue ({count})`:
+`week of 2026-01-05: agent 9 h, operator 5 h, 6,000,000 tokens per finished issue (1 issue)`:
 each figure is the sum over the week's issues divided by their count, shown
 with the count (`1 issue` or `{n} issues`). The hours are half up to one
 decimal, a whole number bare (`9 h`), and the tokens whole and

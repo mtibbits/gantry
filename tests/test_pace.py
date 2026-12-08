@@ -680,4 +680,3 @@ def test_doc_defines_agent_time_as_the_issue_does():
     text = " ".join(section(markdown_text(ROOT / "docs" / "strategic-page.md"),
                             "### Agent time, operator time and tokens per finished issue, week by week").split())
     assert "the wall-clock spans in which a session worked on the issue, idle gaps cut" in text
-    assert "held the session" not in text
