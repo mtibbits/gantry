@@ -5,6 +5,9 @@ read directly), the model the build attaches them to, the two blocks and the dat
 strategic page, and the demo.
 """
 
+import json
+import re
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -14,8 +17,15 @@ from gantry import actuals, strategic
 from gantry.build import write_all
 from gantry.strategic import strategic_model
 from gantry.views import strategic as view
-from test_actuals import DAY, built, done, event, leaves, not_rendered, seen_slot, spent, unseen_slot
+from helpers_strategic import page_data
+from page_safety import HOSTILE, assert_page_safe
+from test_actuals import (ACTUALS_SOURCE, DAY, FIXTURES, NO_ACTUALS, NO_SEEN_SLOT, actuals_path, built, demo_pages,
+                          done, event, half_up, leaves, not_rendered, one_decimal, page_of, seen_slot, spent, texts,
+                          unseen_slot, written)
 from test_strategic import effort_build, spied
+from test_strategic_page import figures as page_figures
+from test_strategic_page import panel_of, panels
+from test_worksite_page import by_id, find, text_of, tree
 
 MONDAYS = [date(2025, 12, 1), date(2025, 12, 8), date(2025, 12, 15), date(2025, 12, 22), date(2025, 12, 29),
            date(2026, 1, 5), date(2026, 1, 12), date(2026, 1, 19)]  # the eight weeks of DAY and of 2026-01-21
@@ -258,3 +268,374 @@ def test_pace_fault_fails_the_strategic_page(tmp_path, monkeypatch, name):
     result, written, error = write_all(built_)
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
     assert not (tmp_path / "out" / "strategic.html").exists()
+
+
+# --- the page and the data block (Task 3) --------------------------------------------------------
+
+NOTE = ("each issue counts whole in the week it finished; per issue, not per line of change; "
+        "weeks with few issues swing widely")
+EVENTS_REASON = "no data: event history not read for this site"
+NO_SITE = "no data: no site's finished issues can be dated here"
+STALE = hp.ACTUALS_STALE.format(path="devagent-home/actuals.json")
+NONE_TO = [f"week of {monday}: none" for monday in MONDAYS[:-1]]
+ALPHA_ROW = "week of 2026-01-12: agent 1.5 h, operator 0.3 h, 1,500,001 tokens per finished issue (2 issues)"
+BETA_DECEMBER = "week of 2025-12-29: agent 2 h, operator 1 h, 500 tokens per finished issue (1 issue)"
+BETA_LAST = "week of 2026-01-19 to 2026-01-21: agent 18 h, operator 9 h, 6,000,000 tokens per finished issue (1 issue)"
+ALPHA = [*NONE_TO[:6], ALPHA_ROW, "week of 2026-01-19 to 2026-01-21: none"]
+BETA = [*NONE_TO[:4], BETA_DECEMBER, NONE_TO[5], NONE_TO[6], BETA_LAST]
+ACROSS = [*NONE_TO[:4], BETA_DECEMBER, NONE_TO[5], ALPHA_ROW, BETA_LAST]
+# A site whose event history was not read for one object: no_events, with a dated issue all the same.
+NO_EVENTS_SITE = (done("Issue-1", "Issue-2"),
+                  {"Issue-1": seen_slot(36000, 9000, events=(closed("2026-01-13"),)),
+                   "Issue-2": seen_slot(3600, 100, events=None)})
+PACE_TEXT = re.compile(r"week of [0-9-]+( to [0-9-]+)?: (none|agent .* per finished issue \([0-9]+ issues?\))\Z")
+
+
+def no_events(*names):
+    """(sites, slots) adding a no_events site of each of `names`."""
+    return ({name: NO_EVENTS_SITE[0] for name in names},
+            {(name, issue): slot for name in names for issue, slot in NO_EVENTS_SITE[1].items()})
+
+
+def page(folder, sites, slots, edit=None, as_of="2026-01-21"):
+    """strategic.html's text, written for built(folder, sites, slots, edit) as of `as_of`."""
+    result, _, error = write_all(built(folder, sites, slots, edit, as_of=as_of))
+    assert error is None and result.strategic_error is None
+    return (folder / "out" / "strategic.html").read_bytes().decode("utf-8")
+
+
+def dated_page(folder, sites=None, slots=None, edit=None):
+    return page(folder, {**DATED[0], **(sites or {})}, {**DATED[1], **(slots or {})}, edit)
+
+
+def all_no_events_page(folder):
+    return page(folder, *no_events("alpha", "beta"))
+
+
+def stale_page(tmp_path):
+    return page_of(tmp_path, "whole", edit=lambda doc: hp.unavailable(doc, STALE))[0]
+
+
+def site_block(t, site):
+    (div,) = find(t, "div", ("pace",), panel_of(t, site))
+    return div
+
+
+def labels(t, within):
+    return [text_of(t, i) for i in find(t, "p", ("label",), within)]
+
+
+def siblings(t, i):
+    parent = t.elements[i]["parent"]
+    return [j for j, el in enumerate(t.elements) if el["parent"] == parent]
+
+
+def test_site_block_rows_on_page(tmp_path):
+    t = tree(dated_page(tmp_path, {"sun": done("Issue-1")},
+                        {("sun", "Issue-1"): spent(3600, closed("2026-01-18T23:59:59Z"))}))
+    assert texts(t, "pace", panel_of(t, "alpha")) == ALPHA
+    assert texts(t, "pace", panel_of(t, "beta")) == BETA
+    rows = texts(t, "pace", panel_of(t, "sun"))
+    assert len(rows) == 8 and rows[0] == "week of 2025-12-01: none"
+    assert rows[-1].startswith("week of 2026-01-19 to 2026-01-21")
+    # Closed on the Sunday: in the week of its Monday.
+    assert rows[6] == "week of 2026-01-12: agent 2 h, operator 1 h, 100 tokens per finished issue (1 issue)"
+    li = panel_of(t, "alpha")
+    for fig in page_figures(t, "pace", li):
+        row = t.elements[fig]["parent"]
+        assert t.elements[row]["tag"] == "li"
+        assert find(t, "ul", ("pace",)).count(t.elements[row]["parent"]) == 1
+    # The block comes after the attention counts, its heading first.
+    block = site_block(t, "alpha")
+    (undated,) = page_figures(t, "finished-undated", li)
+    heading = find(t, "p", ("label",), block)[0]
+    assert text_of(t, heading) == "per finished issue, week by week" and heading > undated
+
+
+def test_row_text_rounds_half_up(tmp_path):
+    t = tree(dated_page(tmp_path))
+    # 0.25 h reads 0.3, and 1,500,000.5 tokens read 1,500,001.
+    assert texts(t, "pace", panel_of(t, "alpha"))[6] == ALPHA_ROW
+    beta = texts(t, "pace", panel_of(t, "beta"))
+    assert beta[4].endswith("(1 issue)")
+    # Whole hours read bare.
+    assert ", operator 9 h, " in beta[7]
+
+
+def test_pace_note_text(tmp_path):
+    t = tree(dated_page(tmp_path, *no_events("gamma")))
+    block = site_block(t, "alpha")
+    (ul,) = find(t, "ul", ("pace",), block)
+    assert labels(t, block) == ["per finished issue, week by week", NOTE]
+    assert find(t, "p", ("label",), block)[1] > ul
+    # Across sites, with no site left out, the same note.
+    t = tree(dated_page(tmp_path / "all"))
+    assert labels(t, by_id(t, "pace-all")) == ["per finished issue across built sites, week by week", NOTE]
+    # A block that reads a reason has its heading and its reason, and no note.
+    t = tree(dated_page(tmp_path / "events", *no_events("gamma")))
+    gamma = site_block(t, "gamma")
+    assert labels(t, gamma) == ["per finished issue, week by week"]
+    assert texts(t, "pace", gamma) == [EVENTS_REASON] and NOTE not in text_of(t, gamma)
+    t = tree(all_no_events_page(tmp_path / "fallback"))
+    section = by_id(t, "pace-all")
+    assert labels(t, section) == ["per finished issue across built sites, week by week"]
+    assert texts(t, "pace-all", section) == [NO_SITE] and NOTE not in text_of(t, section)
+
+
+def test_across_block_on_page(tmp_path):
+    for name, extra in (("two", ({}, {})), ("events", no_events("gamma"))):
+        t = tree(dated_page(tmp_path / name, *extra))
+        section = by_id(t, "pace-all")
+        assert t.elements[section]["tag"] == "section" and len(find(t, "ul", ("pace",), section)) == 1
+        around = siblings(t, section)
+        at = around.index(section)
+        assert (around[at - 1], around[at + 1]) == (by_id(t, "fires-no-site"), by_id(t, "groups"))
+        # The pooled weeks: a no_events site adds nothing to them.
+        assert texts(t, "pace-all", section) == ACROSS, name
+        assert texts(t, "pace-all") == ACROSS
+
+
+def test_left_out_note_and_count(tmp_path):
+    text = dated_page(tmp_path / "one", *no_events("gamma"))
+    t = tree(text)
+    assert labels(t, by_id(t, "pace-all"))[-1] == NOTE + ", leaving out 1 site whose finished issues cannot be dated here"
+    assert page_data(text)["pace_all"]["left_out"] == 1
+    gamma = site_block(t, "gamma")
+    assert texts(t, "pace", gamma) == [EVENTS_REASON] and labels(t, gamma) == ["per finished issue, week by week"]
+    text = dated_page(tmp_path / "two", *no_events("gamma", "delta"))
+    t = tree(text)
+    assert labels(t, by_id(t, "pace-all"))[-1] == NOTE + ", leaving out 2 sites whose finished issues cannot be dated here"
+    assert page_data(text)["pace_all"]["left_out"] == 2
+
+
+def test_across_fallback_reason(tmp_path):
+    text = all_no_events_page(tmp_path)
+    t = tree(text)
+    section = by_id(t, "pace-all")
+    assert texts(t, "pace-all") == [NO_SITE]
+    assert find(t, "li", (), section) == [] and find(t, "ul", (), section) == []
+    assert page_data(text)["pace_all"]["left_out"] == 2
+
+
+@pytest.mark.parametrize("message, slots, reason", [
+    (hp.ACTUALS_UNUSABLE.format(path="{path}", detail="actuals_version 2.0 is not major 1"), FIXTURES["partial"][1],
+     "no data: actuals invalid"),
+    (hp.ACTUALS_UNREADABLE.format(path="{path}", detail="Expecting value: line 1 column 1 (char 0)"),
+     FIXTURES["partial"][1], "no data: actuals unreadable"),
+    (hp.ACTUALS_MISSING, FIXTURES["partial"][1], "no data: actuals missing"),
+    (hp.ACTUALS_STALE, FIXTURES["partial"][1], "no data: actuals stale"),
+    (None, NO_SEEN_SLOT, NO_ACTUALS),
+    (None, None, NO_ACTUALS),
+], ids=["invalid", "unreadable", "missing", "stale", "no-seen-slot", "without-actuals"])
+def test_pace_no_data_pages(tmp_path, message, slots, reason):
+    path = actuals_path(tmp_path)
+    edit = None if message is None else (lambda doc: hp.unavailable(doc, message.format(path=path)))
+    text, _ = written(tmp_path / "tree", FIXTURES["partial"][0], slots, edit=edit)
+    t = tree(text)
+    assert texts(t, "pace") == [reason, reason] and texts(t, "pace-all") == [reason]
+    assert [fig for kind in ("pace", "pace-all") for fig in texts(t, kind) if PACE_TEXT.match(fig)] == []
+    assert find(t, "ul", ("pace",)) == []
+    data = page_data(text)
+    assert data["pace_all"]["left_out"] == 0
+
+
+def test_no_events_site_reads_its_reason(tmp_path):
+    text, _ = page_of(tmp_path, "no_events")
+    t = tree(text)
+    alpha = panel_of(t, "alpha")
+    assert texts(t, "pace", alpha) == [EVENTS_REASON] == texts(t, "attention", alpha)
+    assert len(texts(t, "pace", panel_of(t, "beta"))) == 8
+
+
+def test_no_built_site_draws_no_across_block(tmp_path, monkeypatch):
+    not_rendered(monkeypatch, "alpha", "beta")
+    text = dated_page(tmp_path)
+    t = tree(text)
+    assert [el for el in t.elements if el["attrs"].get("id") == "pace-all"] == []
+    data = page_data(text)
+    assert data["pace_all"] is None and [entry["pace"] for entry in data["panels"]] == [None, None]
+
+
+def test_pace_figures_kind_and_source(tmp_path):
+    assert "pace" in view.FIGURE_KINDS and "pace-all" in view.FIGURE_KINDS
+    pages = {"complete": page_of(tmp_path, "complete")[0], "no_events": page_of(tmp_path, "no_events")[0],
+             "all_no_events": all_no_events_page(tmp_path / "fallback"), "stale": stale_page(tmp_path / "stale"),
+             "dated": dated_page(tmp_path / "dated", *no_events("gamma"))}
+    for name, text in pages.items():
+        t = tree(text)
+        for kind in ("pace", "pace-all"):
+            for fig in page_figures(t, kind):
+                attrs = t.elements[fig]["attrs"]
+                assert attrs["data-source"] == ACTUALS_SOURCE and "data-unestimated" not in attrs, name
+                after = t.elements[fig + 1]
+                assert after["classes"] == ["source"] and text_of(t, fig + 1) == ACTUALS_SOURCE, name
+        drawn = 0
+        for _, li in panels(t):
+            count = len(page_figures(t, "pace", li))
+            if find(t, "div", ("effort",), li):
+                assert count in (8, 1), name
+            else:
+                assert count == 0, name
+            drawn += count
+        assert drawn == len(page_figures(t, "pace")) and drawn > 0, name
+        assert len(page_figures(t, "pace-all")) in (8, 1), name
+
+
+def test_pace_data_block(tmp_path, monkeypatch):
+    not_rendered(monkeypatch, "epsilon")
+    text = dated_page(tmp_path / "dated", {**no_events("delta")[0], "epsilon": done("Issue-1")}, no_events("delta")[1])
+    data = page_data(text)
+    entry = {p["site"]: p["pace"] for p in data["panels"]}
+    keys = {"monday", "partial", "count", "agent_h", "operator_h", "tokens", "no_data"}
+    assert set(entry["alpha"]) == {"weeks"} and len(entry["alpha"]["weeks"]) == 8
+    assert all(set(week) == keys for site in ("alpha", "beta", "delta") for week in entry[site]["weeks"])
+    assert set(data["pace_all"]) == {"weeks", "left_out"} and all(set(w) == keys for w in data["pace_all"]["weeks"])
+    week = entry["alpha"]["weeks"][6]
+    assert week == {"monday": "2026-01-12", "partial": False, "count": 2, "agent_h": 1.5, "operator_h": 0.25,
+                    "tokens": 1500000.5, "no_data": None}
+    assert entry["alpha"]["weeks"][7] == {"monday": "2026-01-19", "partial": True, "count": 0, "agent_h": None,
+                                          "operator_h": None, "tokens": None, "no_data": None}
+    assert entry["epsilon"] is None
+    # Under the site's reason: no count and no mean, though the site has a dated issue.
+    assert [(w["count"], w["agent_h"], w["operator_h"], w["tokens"], w["no_data"]) for w in entry["delta"]["weeks"]] == [
+        (0, None, None, None, EVENTS_REASON)] * 8
+    assert [w["count"] for w in data["pace_all"]["weeks"]] == [0, 0, 0, 0, 1, 0, 2, 1]
+    assert data["pace_all"]["left_out"] == 1
+    # The stale page: every entry carries the page's reason, and no site is left out.
+    data = page_data(stale_page(tmp_path / "stale"))
+    weeks = [w for p in data["panels"] for w in p["pace"]["weeks"]] + data["pace_all"]["weeks"]
+    assert len(weeks) == 16 and {(w["no_data"], w["count"], w["agent_h"]) for w in weeks} == {
+        ("no data: actuals stale", 0, None)}
+    assert data["pace_all"]["left_out"] == 0
+    # A model the build attached nothing to.
+    result = built(tmp_path / "bare", *DATED, as_of="2026-01-21")
+    data = page_data(view.render_strategic(result, strategic_model(result), week_link=None))
+    assert data["pace_all"] is None and [p["pace"] for p in data["panels"]] == [None, None]
+
+
+def week_label(week, as_of):
+    return f"week of {week['monday']}" + (f" to {as_of}" if week["partial"] else "")
+
+
+def rebuilt(week, as_of):
+    """A week entry's figure text, rebuilt from its numbers as the page rounds them."""
+    if not week["count"]:
+        assert (week["agent_h"], week["operator_h"], week["tokens"]) == (None, None, None)
+        return f"{week_label(week, as_of)}: none"
+    n = week["count"]
+    return (f"{week_label(week, as_of)}: agent {one_decimal(week['agent_h'])} h, operator "
+            f"{one_decimal(week['operator_h'])} h, {half_up(week['tokens']):,} tokens per finished issue "
+            f"({n} issue{'s' if n != 1 else ''})")
+
+
+def assert_pace_matches_figures(text, built_sites=None):
+    """Each `pace` and `pace_all` entry reads as its figures do; returns how many rows were rebuilt."""
+    t, data = tree(text), page_data(text)
+    as_of, made = data["as_of"], 0
+
+    def check(weeks, shown):
+        nonlocal made
+        reasons = {week["no_data"] for week in weeks}
+        if reasons != {None}:
+            (reason,) = reasons
+            assert shown == [reason]
+            return
+        assert shown == [rebuilt(week, as_of) for week in weeks]
+        made += sum(week["count"] > 0 for week in weeks)
+
+    for entry in data["panels"]:
+        if entry["pace"] is not None:
+            check(entry["pace"]["weeks"], texts(t, "pace", panel_of(t, entry["site"])))
+    across = data["pace_all"]
+    sections = [el for el in t.elements if el["attrs"].get("id") == "pace-all"]
+    assert (across is None) == (sections == [])
+    if across is not None:
+        section = by_id(t, "pace-all")
+        check(across["weeks"], texts(t, "pace-all", section))
+        if find(t, "ul", ("pace",), section):
+            clause = re.search(r", leaving out ([0-9]+) sites? whose", labels(t, section)[-1])
+            assert across["left_out"] == (int(clause.group(1)) if clause else 0)
+        elif built_sites is not None:
+            assert across["left_out"] == built_sites
+    return made
+
+
+def test_pace_data_matches_figures(tmp_path):
+    for name in FIXTURES:
+        if name != "strays":  # its delta is built here: the not_rendered patch is the test's own
+            assert_pace_matches_figures(page_of(tmp_path, name)[0])
+    assert assert_pace_matches_figures(dated_page(tmp_path / "dated")) > 0
+    assert_pace_matches_figures(dated_page(tmp_path / "left", *no_events("gamma")))
+    assert_pace_matches_figures(all_no_events_page(tmp_path / "fallback"), built_sites=2)
+    assert_pace_matches_figures(stale_page(tmp_path / "stale"))
+
+
+def rendered_twice(monkeypatch):
+    """Spy on render_strategic: each call's page, and the same model's page with no weekly rows."""
+    real, pages = view.render_strategic, []
+
+    def spy(result, model, **kwargs):
+        text = real(result, model, **kwargs)
+        bare = strategic.replace_panels(model, {name: replace(p, pace=None) for name, p in model.panels.items()},
+                                        pace_all=None)
+        pages.append((model, text, real(result, bare, **kwargs)))
+        return text
+
+    monkeypatch.setattr(view, "render_strategic", spy)
+    return pages
+
+
+DATA_START = '<script type="application/json" id="gantry-data">'
+
+
+def assert_only_pace_differs(model, text, bare):
+    html, bare_html = text.split(DATA_START)[0], bare.split(DATA_START)[0]
+    stripped, blocks = re.subn(r'<div class="pace">.*?</div>', "", html, flags=re.DOTALL)
+    stripped, sections = re.subn(r'<section id="pace-all" class="effort">.*?</section>', "", stripped,
+                                 flags=re.DOTALL)
+    t = tree(bare)
+    drawn = len([li for _, li in panels(t) if find(t, "div", ("effort",), li)])
+    assert (blocks, sections) == (drawn, int(model.effort is not None and model.pace_all is not None))
+    assert stripped == bare_html
+    data, bare_data = page_data(text), page_data(bare)
+    for entry in data["panels"] + bare_data["panels"]:
+        entry.pop("pace")
+    data.pop("pace_all"), bare_data.pop("pace_all")
+    assert data == bare_data
+    return blocks + sections
+
+
+def test_pace_changes_nothing_else(tmp_path, monkeypatch):
+    pages = rendered_twice(monkeypatch)
+    for name in FIXTURES:
+        if name != "strays":
+            page_of(tmp_path, name)
+    dated_page(tmp_path / "dated", *no_events("gamma"))
+    stale_page(tmp_path / "stale")
+    demo_pages(tmp_path / "demo", monkeypatch)
+    demo_pages(tmp_path / "bare-demo", monkeypatch, actuals=False)
+    assert len(pages) == len(FIXTURES) - 1 + 4
+    assert all(assert_only_pace_differs(*found) > 0 for found in pages)
+
+
+def test_pace_hostile(tmp_path):
+    h = HOSTILE
+    sites = {"alpha": done(h[1], h[6], "Issue-3"), "beta": done("Issue-1")}
+    slots = {
+        ("alpha", h[1]): hp.slot(sessions=((h[0], h[2], "0b7c2f1e-5d1a-4c55-9a43-3f1d2e8b9c10"),),
+                                 time=(3600, 7200), tokens=1234567.5,
+                                 events=(("2026-01-13T09:00:00Z", "closed", h[4]),)),
+        ("alpha", h[6]): unseen_slot(events=(("2026-01-13T09:00:00Z", "closed", h[4]),)),
+        ("alpha", h[10]): seen_slot(3600, 1000, host=h[3]),
+        ("beta", "Issue-1"): seen_slot(3600, 600, events=(closed("2026-01-14"),), host=h[3]),
+    }
+    text = page(tmp_path, sites, slots)
+    data = assert_page_safe(text, [h[0], h[3], h[1], h[6]])
+    t = tree(text)
+    hosts_and_ids = [h[0], h[3], h[1], h[6], h[10], "gantrypwn"]
+    for block in [site_block(t, "alpha"), site_block(t, "beta"), by_id(t, "pace-all")]:
+        assert [value for value in hosts_and_ids if value in text_of(t, block)] == []
+    found = json.dumps([p["pace"] for p in data["panels"]] + [data["pace_all"]])
+    assert [value for value in hosts_and_ids if value in found or json.dumps(value)[1:-1] in found] == []
+    assert texts(t, "pace", panel_of(t, "alpha"))[6] == (
+        "week of 2026-01-12: agent 2 h, operator 1 h, 1,234,568 tokens per finished issue (1 issue)")

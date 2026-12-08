@@ -322,6 +322,8 @@ source follows each figure. The kinds:
 | `attention` | each month row of a built panel's attention per finished issue, or the one reason in their place | `the portfolio JSON's actuals` |
 | `finished-unseen` | a built panel's count of finished issues without actuals | `the portfolio JSON's actuals` |
 | `finished-undated` | a built panel's count of finished issues without a finish date | `the portfolio JSON's actuals` |
+| `pace` | each week row of a built panel's weekly block, or the one reason in their place | `the portfolio JSON's actuals` |
+| `pace-all` | each week row of the block across built sites, or the one reason in their place | `the portfolio JSON's actuals` |
 | `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names no leaf` on; `the portfolio file` for the not known, not configured and not readable states and for `names a project not in this installation` and `site not built`, where no WBS.md was read; `no portfolio file configured` |
 | `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
@@ -333,7 +335,7 @@ always figures, including `no intended shares set`, the no-gap headline,
 `no data: <reason>`, and that the band's `milestone` and `binding` figures
 and the index headline's binding clause are figures in every state,
 `no milestone configured` and `binding: no data` included. Every
-`coverage`, `effort`, `token` and `attention` figure is a figure in every
+`coverage`, `effort`, `token`, `attention`, `pace` and `pace-all` figure is a figure in every
 state too: a share with no value shows its reason, never a 0.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
@@ -391,6 +393,18 @@ not seen) and `attention` (`months`, each with its `month` as `YYYY-MM`,
 `finished_undated`; None when the site's attention is not shown). On a page
 with no actuals to show, every panel's `effort` holds no state and no value:
 its `unseen` is 0, its `issues` empty and its `attention` None.
+
+The block holds the weekly rows too (#234). Each built panel's entry has
+`pace` beside `effort`: None on a not-built panel and when the build
+attached none, else `{"weeks": [...]}` with eight entries, oldest first,
+each with `monday` (`YYYY-MM-DD`), `partial`, `count`, the unrounded
+`agent_h`, `operator_h` and `tokens` (each None when `count` is 0) and
+`no_data` (the block's reason, or None). Under a reason every entry has
+`count` 0 and None figures. The top level has `pace_all` after `band`: None
+when no block across built sites is drawn, else
+`{"weeks": [...], "left_out": n}`, with the same entries and `left_out` the
+number of built sites left out. When every built site is left out, that is
+every built site. It is 0 on a page with no actuals to show.
 
 ## Time thieves
 
@@ -803,6 +817,73 @@ actuals here and no finish date is counted only as finished without
 actuals. Neither count enters a month's figure. A finished issue with
 actuals here that finished before the six months is in no row and in
 neither count.
+
+### Agent time, operator time and tokens per finished issue, week by week
+
+Each built site's panel also shows, under its attention per finished issue,
+the agent's time, the operator's time and the tokens per finished issue
+over eight weeks (#234, FR-31), under the heading
+`per finished issue, week by week`. A week runs Monday to Sunday. The eight
+are the as-of date's week and the seven before it, oldest first. A week
+row's week reads `week of {monday}`, its Monday as `YYYY-MM-DD`. The as-of
+date's week is partial, since it runs only to that date, so the last row's
+week reads `week of {monday} to {as_of}`: it does so even when the as-of
+date is a Sunday, as the as-of month stays partial on its last day, and on
+a Monday it reads, for example, `week of 2026-01-19 to 2026-01-19`.
+
+The issues a week counts are the site's finished issues that have actuals
+here and whose finish date is in the week, by the same definitions as
+attention per finished issue: finished, actuals here and the finish date
+are those of [Attention per finished issue](#attention-per-finished-issue).
+An issue counts whole in the week it finished: all its time and tokens are
+in that week, whenever they were spent. A row reads
+`{week}: agent {agent} h, operator {operator} h, {tokens} tokens per finished issue ({count})`,
+as in
+`week of {monday}: agent {agent} h, operator {operator} h, {tokens} tokens per finished issue ({count})`:
+each figure is the sum over the week's issues divided by their count, shown
+with the count (`1 issue` or `{n} issues`). The hours are half up to one
+decimal, a whole number bare (`9 h`), and the tokens whole and
+comma-grouped, half up. A week with no such issue reads `{week}: none`.
+
+The agent's time is its wall-clock time (devagent's `agent_wall_s`), the
+time it held the session, as the list of issues worked in the window shows
+it. Its busy time (`agent_busy_s`), which later splits by kind of work will
+use, is not shown here. An issue is placed by its finish date, the rule of
+the attention rows, and not by the date of its last `closed` row alone, as
+the week page's measured attention ratio places its issues
+([week-plan.md](week-plan.md)): an issue with only a merge is in a week here.
+
+Under the rows, one note says how to read them:
+`each issue counts whole in the week it finished; per issue, not per line of change; weeks with few issues swing widely`.
+The figures are per issue, not per line of change, and one large or small
+issue moves a week with few issues a long way. An issue worked partly on
+another host reads low, as its attention does
+([Limits](#limits)). The note is drawn only under rows, never beside a
+reason.
+
+A site whose attention per finished issue is not shown reads the same
+reason in place of its eight rows, one figure, and no note: the page's
+reason when it has no actuals to show, else
+`no data: event history not read for this site`.
+
+**Across built sites.** Under the totals, after the lines that continue
+them, one block pools the week rows of the built sites under the heading
+`per finished issue across built sites, week by week`. Each week holds the
+issues of every built site whose finished issues can be dated here, each
+issue once (a site that serves two requirements has two panels and is
+pooled once), and its figures are worked over them all, not averaged over
+the sites. A site whose event history was not read
+(`no data: event history not read for this site`) is left out, and its
+issues are in no pooled week. Under the pooled rows the same note is drawn,
+followed, when a site is left out, by
+`, leaving out {count} whose finished issues cannot be dated here`, where
+`{count}` is `1 site` or `{n} sites`. When every built site is left out the
+block reads `no data: no site's finished issues can be dated here` in place
+of its rows, and on a page with no actuals to show it reads the page's
+reason; neither draws the note. With no built site there is no such block.
+
+Neither block names a session, a host, a folder or an issue id: a row holds
+only its week, the three figures and the count.
 
 ### When there are no actuals
 
