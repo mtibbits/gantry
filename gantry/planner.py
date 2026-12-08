@@ -1110,7 +1110,7 @@ def _binding(days):
 def _leaf_record(item) -> dict:
     attention = item["attention"]
     return {
-        "site": item["site"], "key": item["key"], "rate": planned_rate(attention.rate), "need": attention.need,
+        "site": item["site"], "key": item["key"], "rate": item["ppm"] / PPM, "need": attention.need,
         "tag": attention.tag, "basis": attention.basis, "agent_hours": _hours(item["need"]),
         "unestimated": item["unestimated"], "state": item["state"],
         "hours_after_horizon": _hours(item["left"]), "days": list(item["days"]),
@@ -1146,12 +1146,6 @@ def _capacity_record(capacity, declaration, used, available, declared_ratio, pau
             "capacity_schema": None if declaration == NOT_DECLARED else capacity.capacity_schema,
             "attention": attention, "lanes": lanes, "declared_ratio": declared_ratio,
             "token_budget": _token_budget(used), "paused": list(paused)}
-
-
-def _site_measured(measured, name):
-    """The site ratio of `name`'s measured record ({site: MeasuredRatio}), or None."""
-    record = measured.get(name)
-    return record.site_ratio if record is not None else None
 
 
 def plan_week(result, portfolio, config, *, capacity=None, trace=None, measured=None) -> WeekPlan:
@@ -1205,8 +1199,9 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None, measured=
                         capacity=_capacity_record(capacity, declaration, used, None, ratio_record, paused),
                         days=[], leaves=[], sites=[], report=_report(capacity), notes=[], **fields)
     ranked = {name: _ranked(result.inputs[name].data) for name in names}
+    site_ratios = {name: measured[name].site_ratio if name in measured else None for name in names}
     items = {name: _site_work(name, result.inputs[name], mapping, config.default_unit_hours, ranked[name][1],
-                              declared=ratio, measured=_site_measured(measured, name))
+                              declared=ratio, measured=site_ratios[name])
              for name in names}
     _cross_site_preds(result, items)
     by_node = {(name, item["key"]): item for name in names for item in items[name]}
@@ -1236,7 +1231,7 @@ def plan_week(result, portfolio, config, *, capacity=None, trace=None, measured=
         placed = placed_by_site[name]
         shareless_days = [day.isoformat() for day, found in zip(horizon, day_shares) if name in found.shareless]
         sites.append({
-            "name": name, "ratio_source": site_ratio_source(measured=_site_measured(measured, name), declared=ratio),
+            "name": name, "ratio_source": site_ratio_source(measured=site_ratios[name], declared=ratio),
             "measured_ratio": measured[name].plan_fields() if name in measured else None,
             # Block lengths (start cost and minimum-length padding included) and agent hours placed.
             "attention_hours_charged": _hours(ledger[POOL_ATTENTION]["charged"][name]),

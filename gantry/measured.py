@@ -8,7 +8,7 @@ attention", states the rules.
 """
 
 import statistics
-from dataclasses import dataclass, fields
+from dataclasses import asdict, dataclass
 
 from gantry import strategic
 from gantry.actuals import DONE, closed_date, leaf_issues, report_cause
@@ -33,21 +33,26 @@ REFUSED = "median {problem}"  # attention.rate_problem's text: "above 24" or "no
 
 @dataclass(frozen=True)
 class MeasuredRatio:
-    """A built site's measured attention ratio, or why it has none (`reason`)."""
+    """A built site's measured attention ratio, or why it has none (`reason`). Its fields are the
+    record the week plan writes (plan_fields)."""
 
-    value: float | None  # the median; None when the site is not measured
-    n: int  # the used issues
-    min: int  # MEASURED_MIN_ISSUES
-    left_out_zero_agent: int | None  # counted issues with agent wall time 0
-    left_out_unusable: int | None  # counted issues with a time that is not a finite number from 0
-    source: str  # SOURCE_ACTUALS
-    basis: str | None  # BASIS and the left-out clauses; None when the site is not measured
-    reason: str | None  # None when the site is measured
-    site_ratio: SiteRatio | None  # what the planner passes as `measured=`; None when not measured
+    value: float | None = None  # the median; None when the site is not measured
+    n: int = 0  # the used issues
+    min: int = MEASURED_MIN_ISSUES
+    left_out_zero_agent: int | None = 0  # counted issues with agent wall time 0
+    left_out_unusable: int | None = 0  # counted issues with a time that is not a finite number from 0
+    source: str = SOURCE_ACTUALS
+    basis: str | None = None  # BASIS and the left-out clauses; None when the site is not measured
+    reason: str | None = None  # None when the site is measured
+
+    @property
+    def site_ratio(self) -> SiteRatio | None:
+        """What the planner passes as `measured=`; None when the site is not measured."""
+        return None if self.value is None else SiteRatio(self.value, "measured", n=self.n, basis=self.basis)
 
     def plan_fields(self) -> dict:
-        """The record as the week plan writes it: every field but `site_ratio`."""
-        return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "site_ratio"}
+        """The record as the week plan writes it."""
+        return asdict(self)
 
 
 def left_out_text(zero, unusable) -> str:
@@ -61,7 +66,7 @@ def _usable(seconds) -> bool:
 
 
 def _not_measured(reason, n=0, zero=0, unusable=0) -> MeasuredRatio:
-    return MeasuredRatio(None, n, MEASURED_MIN_ISSUES, zero, unusable, SOURCE_ACTUALS, None, reason, None)
+    return MeasuredRatio(n=n, left_out_zero_agent=zero, left_out_unusable=unusable, reason=reason)
 
 
 def _site_ratio(name, data, slots, as_of) -> MeasuredRatio:
@@ -92,8 +97,7 @@ def _site_ratio(name, data, slots, as_of) -> MeasuredRatio:
     if problem is not None:
         return _not_measured(REFUSED.format(problem=problem), n, zero, unusable)
     basis = BASIS.format(n=n) + left_out_text(zero, unusable)
-    return MeasuredRatio(value, n, MEASURED_MIN_ISSUES, zero, unusable, SOURCE_ACTUALS, basis, None,
-                         SiteRatio(value, "measured", n=n, basis=basis))
+    return MeasuredRatio(value, n, left_out_zero_agent=zero, left_out_unusable=unusable, basis=basis)
 
 
 def measured_ratios(result, as_of) -> dict[str, MeasuredRatio]:
@@ -115,12 +119,11 @@ def measured_ratios(result, as_of) -> dict[str, MeasuredRatio]:
     """
     read = result.document.actuals
     cause = report_cause(read)
-    out = {}
-    for name in strategic.built_sites(result):
-        if cause is not None:
-            out[name] = _not_measured(CAUSE.format(cause=cause))
-        elif not read.wired:
-            out[name] = _not_measured(NO_ACTUALS)
-        else:
-            out[name] = _site_ratio(name, result.inputs[name].data, read.issues, as_of)
-    return out
+    if cause is not None:
+        unread = _not_measured(CAUSE.format(cause=cause))
+    elif not read.wired:
+        unread = _not_measured(NO_ACTUALS)
+    else:
+        unread = None
+    return {name: unread or _site_ratio(name, result.inputs[name].data, read.issues, as_of)
+            for name in strategic.built_sites(result)}

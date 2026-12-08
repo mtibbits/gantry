@@ -487,13 +487,13 @@ def _per_site(page):
     rows = []
     for s in plan.sites:
         share = s["shares"][0]["share"] if s["shares"] else None
-        cells = [s["name"], NO_SHARE if share is None else share_text(share),
+        cells = [NO_SHARE if share is None else share_text(share),
                  CHARGED.format(charged=hours_text(s["attention_hours_charged"]),
                                 target=hours_text(s["attention_hours_target"])),
                  CHARGED.format(charged=hours_text(s["lane_hours_charged"]),
                                 target=hours_text(s["lane_hours_target"]))]
-        site_cell = f'<td><span class="site-name">{esc(cells[0])}</span>{_ratio_line(s)}</td>'
-        rows.append("<tr>" + site_cell + "".join(f"<td>{esc(c)}</td>" for c in cells[1:]) + "</tr>")
+        site_cell = f'<td><span class="site-name">{esc(s["name"])}</span>{_ratio_line(s)}</td>'
+        rows.append("<tr>" + site_cell + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
     head = "<tr>" + "".join(f"<th>{esc(h)}</th>" for h in heads) + "</tr>"
     return (f"<h2>{esc(PER_SITE_HEAD)}</h2>"
             f'<table id="per-site"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>')
