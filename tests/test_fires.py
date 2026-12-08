@@ -1157,6 +1157,13 @@ def test_doc_drops_stale_204_sentence():
     assert "gantry#204" not in text
 
 
+def test_doc_drops_the_note_hole():
+    # #168 closed the one shape that read `read` and still hid a fire.
+    text = daily_screen_text()
+    assert "still hides a fire" not in text
+    assert "mtibbits/gantry#168 closes it" not in text
+
+
 def test_doc_states_narrowed_rule():
     text = daily_screen_text()
     for needle in ("`meta_unreadable`", "`unknown_meta_key`", "`{Priority: P0}`", "`{note: x}`", "counted for both"):

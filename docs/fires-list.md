@@ -18,8 +18,12 @@ show them. Gantry never writes to the file.
 ## Entries
 
 <!-- Editor note: tests/test_fires_list.py::test_doc_examples_read_as_documented
-reads the first fenced block under this heading and the one under "Notes under
-an entry" as fires lists; edit them and that test together.
+reads the first fenced block under this heading and the first one under "Notes
+under an entry" as fires lists; edit them and that test together.
+test_doc_mark_led_bullets_read_as_documented reads the second block under
+"Notes under an entry" (#168): its entry, three reported bullets, then a note.
+test_docs_drop_the_note_hole pins that the caveat #168 retired, a shape that
+reads `read` while hiding a fire, stays gone from this doc and daily-screen.md.
 test_doc_remaining_prose_reads_as_prose reads the block under "Entry-like
 lines" the same way: every line but its one entry must stay prose, and no
 line of it may start with `## `. test_doc_must_report_probe_is_reported and
@@ -100,11 +104,12 @@ at the very end of a file with no final line feed is dropped too.
 
 ## Notes under an entry
 
-A bullet indented two or three spaces whose text starts with neither a box,
-a box-like pair (`[]`, `[xx]`, `[WIP]`, followed by a space, a tab, the end
-of the line or a date attempt) nor a date attempt is a **note** when it
-comes after an entry or another note, with only blank lines between. It is
-not read. This is how a phone editor nests a line under an entry:
+A bullet indented two or three spaces is a **note** when it comes after an
+entry or another note, with only blank lines between, unless its text
+reaches a box, a box-like pair (`[]`, `[xx]`, `[WIP]`, followed by a space,
+a tab, the end of the line or a date attempt) or a date attempt through an
+optional number marker and marks alone. It is not read. This is how a phone
+editor nests a line under an entry:
 
 ```
 - [ ] 2026-10-24 @harbor the release build is red
@@ -122,6 +127,36 @@ always an entry, so `  - [] 2026-10-25 …` and `  - [WIP] still digging`
 under an entry are unreadable entries, not notes, and
 a bullet at column 0 or indented one space is always an entry, so
 `- call the supplier back` with no box is an unreadable fire, not a note.
+
+Marks before the box do not make a note either (#168). Under an entry, a
+two- or three-space bullet whose text runs, after an optional number marker
+(`1.`, `1)`), through marks alone to a box, a box-like pair or a date
+attempt is an entry, read as the same line at column 0 is: an unreadable
+entry, reported (`fires_bad_entry`). The marks are those of
+[Entry-like lines](#entry-like-lines): a `>` quote, a `•` or `–` bullet,
+`*`, `(`, a backtick, a quotation mark, `_`, a no-break space or a
+zero-width space, with spaces or tabs between and no cap on their number,
+so more than eight marks are reported too. Whether a box, a box-like pair
+or a date attempt follows them, the box, date and site are not read past
+the marks: `  - > [x] …` is reported as an open fire with no date and no
+site, never flagged "still a fire?", and `  - > [ ]` is reported, not
+skipped as holding nothing. A one-character link label (`  - > [a](…)`,
+`  - > [1]: …`) and an alert (`  - > [!NOTE]`) read as a box, so they are
+reported too. To fix one, remove the marks before the box; a no-break or
+zero-width space cannot be seen, so retype the space after the bullet. The
+bullet stays a note when its marks lead to words or a link
+(`  - > called the surveyor`, `  - > [runbook](…) says restart`), when a
+letter or digit comes first, other than a leading number marker
+(`  - called back 2026-10-25`, `  - 1. call back`), or when a number marker
+comes after a mark (`  - > 1. [ ] …`):
+
+```
+- [ ] 2026-10-24 @harbor the release build is red
+  - > [ ] 2026-10-25 @harbor a quote mark first
+  - • [ ] 2026-10-25 @harbor a bullet glyph first
+  - > 2026-10-25 @harbor a date with no box
+  - > called the surveyor
+```
 
 ## Items that hold nothing
 
@@ -171,10 +206,7 @@ reported:
   a space, a tab, the end of the line or a date attempt, whatever the
   brackets hold: a link, an image or a footnote, even one whose text starts
   with a date. A one-character label such as `[a](…)` or `[1]: …` is the
-  exception: it is read as a box and reported, as before #152;
-- a two- or three-space bullet under an entry whose text starts with a mark
-  before its box (`  - > [ ] …` is a note), even a mark that cannot be
-  seen, such as a no-break space or a zero-width space.
+  exception: it is read as a box and reported, as before #152.
 
 These are **also reported**, since failing closed beats losing a fire: a
 date-led table row (`| 2026-10-24 | … |`), an emphasis-led date
@@ -185,10 +217,14 @@ parenthesised date (`(2026-10-24) …`), a bracket-led word
 or a date (`` `2026-10-24` was the day ``, `"2026-10-24",`). A wrapped
 date such as `2026-10-24**` or `2026-10-24)` does not parse, so such a
 line reads undated until it is
-fixed. A new entry-like line takes a following two- or three-space bullet
-as its note, as any entry does.
+fixed. Under an entry, so is a two- or three-space bullet whose marks lead
+to a box, a box-like pair or a date attempt
+([Notes under an entry](#notes-under-an-entry)). A new entry-like line
+takes a following two- or three-space bullet as its note, as any entry
+does.
 
-The shapes that stay prose, each read as prose, under one real entry:
+The shapes that stay prose (and a note whose marks lead to words stays a
+note), each read as such, under one real entry:
 
 ```
 # [ ] 2026-10-24 @harbor a heading stays prose
@@ -201,15 +237,16 @@ Called back 2026-10-24 about the crane
 [^2026-10-24]: see the log
 [runbook](https://example.com) says restart
 - [ ] 2026-10-24 @harbor the release build is red
-  - > [ ] 2026-10-25 @harbor a mark first, so a note
+  - > called the surveyor
 ```
 
 Write each entry as `- ` at the start of its line, and run `gantry fires`
 after an edit to see that the count of fires is what you typed.
 
 In short: a bullet at column 0 or 1 is always an entry; at two or three
-spaces it is an entry when it starts with a box, a box-like pair or a date
-or has no entry above it, and otherwise a note; any other line that is not
+spaces it is an entry when its text reaches a box, a box-like pair or a date
+through an optional number marker and marks alone or has no entry above it,
+and otherwise a note; any other line that is not
 a heading and reaches a box, a box-like pair or a date through at most
 eight marks is reported, and is prose otherwise; items that hold nothing
 and thematic breaks are skipped.
@@ -294,10 +331,7 @@ The report kinds are `fires_list_unreadable`, `fires_bad_entry`,
 `fires_unclosed_fence`, `fires_unknown_site` and `fires_future_date`.
 
 Only `read` will let the daily screen say "nothing on fire": any of the
-other three means the list may hold a fire Gantry could not see. One shape
-reads `read` and still hides a fire: a two- or three-space bullet under an
-entry whose box comes after a mark, which is a note
-([Entry-like lines](#entry-like-lines)). The fire
+other three means the list may hold a fire Gantry could not see. The fire
 collector applies that rule ([daily-screen.md](daily-screen.md#statuses-and-nothing-on-fire)),
 and the daily page (#34) will; the strategic page counts its fires
 ([time thieves](strategic-page.md#time-thieves), #29) but lists none.
