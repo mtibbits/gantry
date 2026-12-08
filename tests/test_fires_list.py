@@ -1024,17 +1024,8 @@ def test_mark_led_box_under_an_entry_is_reported(lead, indent):
     e = result.entries[1]
     assert (e.state, e.ended) == ("unreadable", False)
     # Read as its column-0 twin is (the issue's control).
-    twin = parse("- " + lead + TAIL + LF)
+    _, twin = one("- " + lead + TAIL)
     assert result.report[0].message == twin.report[0].message == "no state box; no date"
-
-
-@pytest.mark.parametrize("line", ["  - > 2026-10-25 @harbor x", "   - " + chr(0x2022) + " 2026-10-25 x"],
-                         ids=["quote-two", "bullet-glyph-three"])
-def test_date_attempt_without_box_under_an_entry_is_reported(line):
-    result = parse(ENTRY + LF + line + LF)
-    assert lines_of(result) == [1, 2]
-    assert kinds_of(result) == [(2, "fires_bad_entry")]
-    assert result.status == "read_with_problems"
 
 
 def test_mark_led_bullet_keeps_the_note_chain():
@@ -1052,25 +1043,25 @@ def test_mark_led_ended_box_under_an_entry_is_an_unreadable_fire():
     assert kinds_of(result) == [(2, "fires_bad_entry")]
 
 
-@pytest.mark.parametrize("line", ["  - 1. [ ] 2026-10-25 x", "  - 1) 2026-10-25 x"], ids=["dot-box", "paren-date"])
-def test_number_marker_under_an_entry_is_reported(line):
-    result = parse(ENTRY + LF + line + LF)
-    assert lines_of(result) == [1, 2]
-    assert kinds_of(result) == [(2, "fires_bad_entry")]
-    assert result.status == "read_with_problems"
+# Under an entry, each reaches a box, a box-like pair or a date attempt through
+# marks alone. Nine marks: no cap under an entry, the bullet already makes the
+# line an item.
+REPORTED_UNDER_AN_ENTRY = [
+    pytest.param("  - > 2026-10-25 @harbor x", id="date-quote-two"),
+    pytest.param("   - " + chr(0x2022) + " 2026-10-25 x", id="date-bullet-glyph-three"),
+    pytest.param("  - 1. [ ] 2026-10-25 x", id="number-marker-dot-box"),
+    pytest.param("  - 1) 2026-10-25 x", id="number-marker-paren-date"),
+    pytest.param("  - " + "> " * 9 + "[ ] 2026-10-25 x", id="nine-marks"),
+    pytest.param("  -  1.[ ] 2026-10-25 x", id="glued-number-marker"),
+    pytest.param("  - > [a](https://example.com) link", id="one-char-link"),
+    pytest.param("  - > [1]: footnote", id="one-char-footnote"),
+    pytest.param("  - > [!NOTE]", id="alert"),
+    pytest.param("  - > [ ]", id="empty-box"),
+]
 
 
-def test_many_marks_under_an_entry_are_reported():
-    # No cap under an entry: the bullet already makes the line an item.
-    result = parse(ENTRY + LF + "  - " + "> " * 9 + "[ ] 2026-10-25 x" + LF)
-    assert lines_of(result) == [1, 2]
-    assert kinds_of(result) == [(2, "fires_bad_entry")]
-
-
-@pytest.mark.parametrize("line", ["  -  1.[ ] 2026-10-25 x", "  - > [a](https://example.com) link",
-                                  "  - > [1]: footnote", "  - > [!NOTE]", "  - > [ ]"],
-                         ids=["glued-number-marker", "one-char-link", "one-char-footnote", "alert", "empty-box"])
-def test_mark_led_edge_shapes_are_reported(line):
+@pytest.mark.parametrize("line", REPORTED_UNDER_AN_ENTRY)
+def test_mark_led_shapes_under_an_entry_are_reported(line):
     result = parse(ENTRY + LF + line + LF)
     assert lines_of(result) == [1, 2]
     assert kinds_of(result) == [(2, "fires_bad_entry")]
@@ -1104,10 +1095,11 @@ def test_marks_then_words_stay_a_note(line):
 
 # 7898af4's ENTRY_LIKE_RE and entry start, frozen: #152's rule must not move,
 # and the oracle below must not follow the code it checks.
-HEAD_ENTRY_LIKE_PATTERN = (r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+(?P<text>(?:\[.\]|"
-                           r"\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-).*)")
+HEAD_ENTRY_START = r"(?:\[.\]|\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-)"
+HEAD_ENTRY_LIKE_PATTERN = (r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+(?P<text>"
+                           + HEAD_ENTRY_START + r".*)")
 HEAD_ENTRY_LIKE_RE = re.compile(HEAD_ENTRY_LIKE_PATTERN)
-HEAD_ENTRY_START_RE = re.compile(r"(?:\[.\]|\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-)")
+HEAD_ENTRY_START_RE = re.compile(HEAD_ENTRY_START)
 
 
 def _head_classify(line, chain):
@@ -1207,11 +1199,6 @@ def fence_under(heading, index=0):
     return section[opener + 1:closer]
 
 
-def first_fence_under(heading):
-    """The lines of the first fenced block in the section under `heading`."""
-    return fence_under(heading)
-
-
 def test_doc_names_every_kind_status_and_key():
     text = doc_text()
     assert len(fl.REPORT_KINDS) == 5
@@ -1235,11 +1222,11 @@ def test_doc_names_every_kind_status_and_key():
 
 
 def test_doc_examples_read_as_documented():
-    block = first_fence_under("## Entries")
+    block = fence_under("## Entries")
     assert block
     result = parse(LF.join(block) + LF, names=("harbor", "quarry"))
     assert (result.status, len(result.entries)) == ("read", 4)
-    notes = first_fence_under("## Notes under an entry")
+    notes = fence_under("## Notes under an entry")
     result = parse(LF.join(notes) + LF, names=("harbor", "quarry"))
     assert (result.status, lines_of(result), len(notes)) == ("read", [1], 2)
 
@@ -1267,14 +1254,14 @@ def test_doc_mark_led_bullets_read_as_documented():
 
 
 def test_docs_drop_the_note_hole():
-    text = " ".join(DOC.read_bytes().decode("utf-8").split())
+    text = " ".join(doc_text().split())
     assert "still hides a fire" not in text
 
 
 def test_doc_remaining_prose_reads_as_prose():
     # The doc's list of shapes that stay prose after #152, executed. A probe
     # just outside the rule (a date-led link) must stay prose too.
-    block = first_fence_under("## Entry-like lines")
+    block = fence_under("## Entry-like lines")
     assert len(block) >= 6
     assert [line for line in block if line.startswith("## ")] == []  # section() is not fence-aware
     assert "[2026-10-24 postmortem](https://example.com) notes" in block

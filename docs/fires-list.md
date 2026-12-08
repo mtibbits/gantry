@@ -23,7 +23,9 @@ under an entry" as fires lists; edit them and that test together.
 test_doc_mark_led_bullets_read_as_documented reads the second block under
 "Notes under an entry" (#168): its entry, three reported bullets, then a note.
 test_docs_drop_the_note_hole pins that the caveat #168 retired, a shape that
-reads `read` while hiding a fire, stays gone from this doc and daily-screen.md.
+reads `read` while hiding a fire, stays gone from this doc;
+tests/test_fires.py::test_doc_drops_the_note_hole does the same for
+daily-screen.md.
 test_doc_remaining_prose_reads_as_prose reads the block under "Entry-like
 lines" the same way: every line but its one entry must stay prose, and no
 line of it may start with `## `. test_doc_must_report_probe_is_reported and
