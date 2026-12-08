@@ -676,3 +676,15 @@ def test_without_actuals_demo_pace(tmp_path, monkeypatch):
     weeks += data["pace_all"]["weeks"]
     assert len(weeks) == 8 * 5 and {(w["count"], w["no_data"]) for w in weeks} == {(0, reason)}
     assert data["pace_all"]["left_out"] == 0
+
+
+def test_doc_defines_agent_time_as_the_issue_does():
+    """The weekly rows' agent time is devagent's agent_wall_s: the spans in which a session worked on
+    the issue, idle gaps cut, not the whole time a session was held."""
+    from helpers_docs import markdown_text, section
+    from test_strategic_page import ROOT
+
+    text = " ".join(section(markdown_text(ROOT / "docs" / "strategic-page.md"),
+                            "### Agent time, operator time and tokens per finished issue, week by week").split())
+    assert "the wall-clock spans in which a session worked on the issue, idle gaps cut" in text
+    assert "held the session" not in text

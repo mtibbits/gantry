@@ -854,9 +854,9 @@ with the count (`1 issue` or `{n} issues`). The hours are half up to one
 decimal, a whole number bare (`9 h`), and the tokens whole and
 comma-grouped, half up. A week with no such issue reads `{week}: none`.
 
-The agent's time is its wall-clock time (devagent's `agent_wall_s`), the
-time it held the session, as the list of issues worked in the window shows
-it. Its busy time (`agent_busy_s`), which later splits by kind of work will
+The agent's time is its wall-clock time (devagent's `agent_wall_s`): the
+wall-clock spans in which a session worked on the issue, idle gaps cut, as
+the list of issues worked in the window shows it. Its busy time (`agent_busy_s`), which later splits by kind of work will
 use, is not shown here. An issue is placed by its finish date, the rule of
 the attention rows, and not by the date of its last `closed` row alone, as
 the week page's measured attention ratio places its issues
