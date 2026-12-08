@@ -135,7 +135,7 @@ two- or three-space bullet whose text runs, after an optional number marker
 (`1.`, `1)`), through marks alone to a box, a box-like pair or a date
 attempt is an entry, read as the same line at column 0 is: an unreadable
 entry, reported (`fires_bad_entry`). The marks are those of
-[Entry-like lines](#entry-like-lines): a `>` quote, a `•` or `–` bullet,
+[Entry-like lines](#entry-like-lines), such as a `>` quote, a `•` or `–` bullet,
 `*`, `(`, a backtick, a quotation mark, `_`, a no-break space or a
 zero-width space, with spaces or tabs between and no cap on their number,
 so more than eight marks are reported too. Whether a box, a box-like pair
@@ -143,8 +143,8 @@ or a date attempt follows them, the box, date and site are not read past
 the marks: `  - > [x] …` is reported as an open fire with no date and no
 site, never flagged "still a fire?", and `  - > [ ]` is reported, not
 skipped as holding nothing. A one-character link label (`  - > [a](…)`,
-`  - > [1]: …`) and an alert (`  - > [!NOTE]`) read as a box, so they are
-reported too. To fix one, remove the marks before the box; a no-break or
+`  - > [1]: …`) reads as a box and an alert (`  - > [!NOTE]`) as a box-like
+pair, so they are reported too. To fix one, remove the marks before the box; a no-break or
 zero-width space cannot be seen, so retype the space after the bullet. The
 bullet stays a note when its marks lead to words or a link
 (`  - > called the surveyor`, `  - > [runbook](…) says restart`), when a

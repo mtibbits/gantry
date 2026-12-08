@@ -1052,6 +1052,7 @@ REPORTED_UNDER_AN_ENTRY = [
     pytest.param("  - 1. [ ] 2026-10-25 x", id="number-marker-dot-box"),
     pytest.param("  - 1) 2026-10-25 x", id="number-marker-paren-date"),
     pytest.param("  - " + "> " * 9 + "[ ] 2026-10-25 x", id="nine-marks"),
+    pytest.param("  - >" + chr(9) + "[ ] 2026-10-25 x", id="tab-between"),
     pytest.param("  -  1.[ ] 2026-10-25 x", id="glued-number-marker"),
     pytest.param("  - > [a](https://example.com) link", id="one-char-link"),
     pytest.param("  - > [1]: footnote", id="one-char-footnote"),
@@ -1079,13 +1080,14 @@ STAYS_A_NOTE = [
     "  - 1. call back the surveyor",
     "  - > [runbook](https://example.com) says restart",
     "   - > see the log",
+    "  - > [[x]] wiki",
 ]
 
 
 @pytest.mark.parametrize("line", STAYS_A_NOTE,
                          ids=["quote-words", "bullet-glyph-words", "no-break-words", "zero-width-words",
                               "number-marker-after-mark", "letter-first", "digit-first", "number-marker-words",
-                              "link-after-mark", "three-spaces-quote-words"])
+                              "link-after-mark", "three-spaces-quote-words", "bracket-not-a-mark"])
 def test_marks_then_words_stay_a_note(line):
     result = parse(ENTRY + LF + line + LF)
     assert lines_of(result) == [1]
