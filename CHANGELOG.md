@@ -12,6 +12,291 @@ into its section here.
 
 New entries are files in changelog.d/; README's "Versioning & releases" says how.
 
+## [0.3.0] — 2026-12-08
+
+### Added
+
+- The panel lists how many open leaves took their model tiers from the
+  estimates file: `model tiers from the estimates file: N leaves`. The
+  line is informational, so "Nothing is missing or unreadable." still shows
+  beside it (docs/worksite-page.md#missing-or-unreadable).
+- The strategic page has a band above its panels: whether the autonomy
+  milestone (the leaf the portfolio file's `[milestone]` names) is reached,
+  with its state and a link to the leaf, and which resource binds the
+  planned week, from the same build's week plan with a link to the week
+  view. The index headline ends with the binding resource
+  (docs/strategic-page.md#the-band).
+- The strategic page shows where the operator's time and the tokens went,
+  from the per-issue actuals in devagent's portfolio JSON: each built site's
+  operator-time share and token share over the effort window (the portfolio
+  file's `thresholds.effort_window_weeks`, 4 weeks unless set) beside its
+  intended share, its effort gap, the issues worked in the window with their
+  tokens and hours, and the operator's hours per finished issue in each of
+  six months. The page's top line names the hosts the actuals cover and
+  their time. Time the build machine did not see is never shown as 0: a
+  site with none reads "no data" with its reason, a partly seen site's
+  shares are marked "partial", and while any built site has unseen time
+  every share is marked "incomplete"
+  (docs/strategic-page.md#effort-share-and-attention-per-finished-issue).
+- When devagent's actuals file is missing, unreadable, invalid or stale, or
+  the portfolio JSON holds no actuals, the strategic page keeps "plans and
+  estimates only" and says why under it and on each built site's panel:
+  `no data: actuals <cause>`, or `no data: no actuals in the portfolio JSON`
+  (docs/strategic-page.md#when-there-are-no-actuals).
+- The demo shows the effort figures from a fictional actuals file,
+  `samples/actuals/actuals.json`. `tools/sample_portfolio.py` copies it into
+  the sample devagent home, and its new `--without-actuals` writes the
+  sample document without it (docs/demo.md#how-it-is-made).
+- The week plan measures each built site's attention ratio from devagent's
+  per-issue actuals: the median of operator time over agent wall time
+  across at least five finished issues. A measured site's leaves with no
+  `h:` take it ahead of a declared ratio, the plan file writes each site's
+  `measured_ratio`, and the week view shows each site's attention-ratio
+  line, or why the site is not measured
+  (docs/week-plan.md#measured-attention).
+- The demo's orchard site is measured (0.375 over six issues, from three
+  added finished leaves), and harbor shows why it is not
+  (docs/week-plan.md#measured-attention).
+- A site can name its test results: the `verification` key of a
+  `[site.<name>]` table takes one JUnit XML results file or a list of them.
+  Gantry reads each test's outcome and the requirement IDs it verifies,
+  named by a `verifies` testcase property or a `[verifies: <IDs>]` suffix on
+  the test's name, and reports what it cannot read. A build does not read
+  the files yet, and nothing is shown on a page: the reader is in place for
+  that later work (docs/verification.md).
+- The worksite page has a docked `Leaf details` pane that keeps the last
+  leaf you rested on, tapped or tabbed to, with `Unpin` and `Escape` to
+  clear it; it replaces the details under the network and the schedule
+  (docs/worksite-page.md#the-leaf-details-pane).
+- The README's Install section says how to upgrade and uninstall each of
+  the four ways to run Gantry, and what uninstalling leaves behind: the
+  installation config and the files it names, a refresh job, the output
+  folder and the refresh folder (README.md#upgrade, README.md#uninstall).
+- Gantry drops a Python version only after Python's own support for it
+  has ended, and only in a release that says so, as a break (QA-7).
+  Python 3.11's support is scheduled to end in October 2027
+  (README.md#supported-versions).
+- A release that bumps `config_version` or `plan_version` carries a
+  migration note in its CHANGELOG section: each key or field added,
+  removed or changed, and what to write or read instead
+  (docs/config.md#the-version-rule, docs/week-plan.md#the-version-rule).
+- Outside sample mode, gantry build reports a site whose WBS.md was
+  modified after devagent's portfolio JSON was written: one line on its
+  page and one warning; the exit code is unchanged
+  (docs/worksite-page.md#the-build-stamp-and-sample-mode).
+
+### Changed
+
+- A leaf's hours are its time value from devagent's typed `est`, else the
+  default unit. They use devagent's factors (`d` 8 and `w` 40 agent hours,
+  not 6 and 30), and a range such as `2-3d` is an estimate, scheduled at
+  its midpoint and shown in the leaf's details as a range. A leaf with no
+  time value (an estimates-file row's hours no longer count) is
+  unestimated, and a zero-hour value is listed as `a zero-hour est:`
+  (docs/worksite-page.md#which-estimate-a-leaf-uses).
+- An `est` estimate's details name its provenance with one of three fixed
+  labels, `confirmed estimate`, `derived from history` or
+  `set by the operator`, from devagent's `est.src`; a leaf on the default
+  unit shows none.
+- An `est` value whose class Gantry does not know, or whose hour bound is
+  negative, inverted or too large, is listed as `est_unparseable` in its own
+  wording and does not stop the build; `3H`, `3D`, `3W` and `2k` now read as
+  non-time quantities. The unestimated panel line and message drop "and no
+  estimates-file hours".
+- The strategic page names `WBS.md` as the source of a site's hours and
+  drops the `non_time_split` datum: a non-time leaf is always at the
+  default unit (docs/strategic-page.md). The index gives a finish day past
+  the last calendar date without a date (docs/worksite-page.md).
+- A leaf's model tiers come from its `WBS.md` `thinking:` and `checking:`
+  keys, read from devagent's portfolio JSON (schema 1.2 `models`). A
+  project-level `step_models` class shows beside such a key on the same
+  leaf, never alone. The estimates file becomes a per-leaf fallback for
+  tiers: a leaf with none in the JSON takes its row's, and every open leaf
+  still takes its effort bucket and flags from its row
+  (docs/worksite-page.md#which-estimate-a-leaf-uses).
+- devagent's `bad_model` entries (a malformed `thinking:` or `checking:`
+  key) are shown on the panel as devagent wrote them, and a devagent
+  warning about a leaf's model key is suppressed only beside the
+  `bad_model` entry for that key on that line.
+- Each lane's model table counts only haiku, sonnet, opus and fable;
+  `inherit` and other values still show in the box's band as text, and a
+  lane with none of the four draws no table.
+- With a portfolio document older than schema 1.2, the
+  `no_model_tiers` report line says the schema carries no tiers.
+- The index's report count for a site includes its estimates-file count
+  line, which the site's page lists as informational beside "Nothing is
+  missing or unreadable." (docs/worksite-page.md#missing-or-unreadable).
+- The conflicting-priorities thief and the index's headline act on effort
+  share, in place of backlog share, when it is complete: operator-time
+  shares are shown and no built site has time the build machine did not
+  see. The thief then flags each site's effort gap (its operator-time share
+  against its intended share) and reads "effort basis", and the headline
+  reads
+  `Largest share gap: {site}, intended {intended}, operator-time share {effort} (operator-time share, last {weeks} weeks)`.
+  Otherwise both stay on backlog share, with their text and flags as
+  before, and the thief's source ends with the reason effort share is not
+  acted on, as in `; effort share not shown (actuals missing)`
+  (docs/strategic-page.md#the-effort-gap-and-the-gap-basis).
+- An installation whose portfolio JSON carries actuals sees its week plan
+  change for each site with at least five finished issues: their leaves
+  with no `h:` plan at the site's measured ratio, which now outranks a used
+  declared ratio (docs/week-plan.md#measured-attention).
+- On a page where only some sites take devagent's declared ratio of 0, the
+  week view's note names those sites; the page-wide wording stays when
+  every site takes it.
+- The estimates file is a format Gantry defines, so a change to it
+  follows Gantry's version rule, not devagent's
+  (docs/worksite-page.md#the-estimates-file).
+- `gantry portfolio` and the build's read now refuse block keys that make the
+  week plan degenerate: `capacity.block_min_hours` must be at least 0.25 (a
+  quarter hour), so `capacity.block_default_hours` is too, and
+  `capacity.block_start_cost_hours` must be below the `block_default_hours`
+  in use. A file that breaks either rule gets a `bad_value` entry naming the
+  key, the rule and the default used, `gantry portfolio` exits 1 for it, and
+  the week plan uses the default. Block keys of 0.01 h, which planned about
+  1,000 one-minute blocks a day and took the planner tens of seconds on a
+  large installation, now fall back to the defaults
+  (docs/portfolio-file.md#settings-keys). The portfolio file's version rule
+  now counts such a tightening as compatible, so `portfolio_version` stays
+  `1` and a version-1 file keeps reading with only the offending key falling
+  back, with any key whose rule names it (a `block_default_hours` under 1
+  when `block_min_hours` falls back); a new "Rule changes" list records each one
+  (docs/portfolio-file.md#the-version-rule). README's break rules gain a
+  matching exception, so this is not a break. The start cost's default is
+  now `0` when the `block_default_hours` in use rounds to 15 minutes or less,
+  where `0.25` would be the whole block (docs/portfolio-file.md#default-changes).
+- **Break:** the oldest supported devagent is now 3.5.0. devagent 3.0.0 to
+  3.4.x are no longer supported: upgrade devagent to 3.5.0 or later before
+  installing this release. Gantry's fixtures, tests and documented devagent
+  formats are those of `devagent--v3.5.0` (`tests/devagent.pin`), and the
+  portfolio reader names schema 1.3, the schema that release writes; it
+  still reads any 1.x document (docs/devagent-formats.md#the-pinned-release).
+
+### Removed
+
+- Gantry's own reading of `est:` text (`gantry/est_rules.py`, the stopgap
+  for devagent#737) is gone: every leaf's estimate class, hour bounds,
+  non-time quantity and unit and provenance come from devagent's typed
+  `est` in the portfolio JSON
+  (docs/worksite-page.md#the-estimate-classes).
+- **Break:** the estimates file's `hours` column is no longer read, so a
+  leaf whose only hours were its row's is now unestimated, at the default
+  unit. To upgrade, write each such leaf's hours as its `est:` in `WBS.md`
+  (such as `est: 12-24h`). The `estimates_cell_bad` report kind is retired
+  with the column. The file still gives each leaf its effort bucket, flags
+  and the model-tier fallback; its discovery, its other report kinds and
+  the `estimates` key are unchanged
+  (docs/worksite-page.md#the-estimates-file).
+
+### Fixed
+
+- A leaf that waits on another site keeps its slack and state cues: the
+  flag is now a corner mark of its own at the box's top-right corner (and a
+  circle's upper right), not an outline colour that hid the state's, and the
+  legend names it `waits on another site`. The week view's box carries the
+  same mark (docs/worksite-page.md#foreign-entries, docs/week-plan.md).
+- Stuck and parked no longer share a line: the box outline is dashed for
+  stuck and dash-dot for parked, the week view's parked box has a double
+  border, and the legend's state swatches are drawn by the outline rules
+  themselves (docs/worksite-page.md#lanes-and-states).
+- Each state's schedule bar has its own line: in progress solid, stuck
+  dashed, blocked dotted, parked dash-dot; no stuck, blocked or parked bar
+  uses a selection mark's dash (docs/worksite-page.md#lanes-and-states).
+- A tier a leaf does not record reads `none` on an empty half with a dashed
+  edge (`m-none`) instead of the unknown-tier tint, on both pages; a circle
+  with no thinking tier is empty and slashed, and its schedule bar takes the
+  base grey rather than the unknown-tier tint; the legend's size key is
+  plain (docs/worksite-page.md#the-model-band-and-table).
+- The worksite page uses "critical" for slack 0 throughout. When more
+  than one chain has slack 0, the `Critical path (N slots):` line adds
+  `(one of the chains with slack 0; also critical: {keys})`; the intro,
+  the rolling-wave prose, the schedule legend (`critical, slack 0`) and
+  a schedule bar's detail (`critical (slack 0), on the critical path`
+  or `critical (slack 0), off the named critical path`) say the same
+  (docs/worksite-page.md#critical-leaves-and-the-critical-path).
+- The hours note says weighting by hours "picks the same chain" only
+  when the hours-heaviest chain has the same leaves as the critical
+  path; a different chain of equal hours is now named.
+- The schedule's prose says the index counts the working day the plan
+  ends in, so the index can name a day one later than the page's
+  "around working day" (docs/worksite-page.md#day-numbers).
+- On a worksite page's network, a circle over 100 hours is drawn at 100
+  hours' size with an inner ring (legend `over 100 h, drawn at 100 h`), so
+  it no longer overlaps the requirement chips under the box above it, even
+  with a selection's heavy outline (docs/worksite-page.md#rolling-wave).
+- On a worksite page's network, a lane whose last row carries chips gains
+  12 units of room under that row, so the chips stay inside it
+  (docs/worksite-page.md#reading-the-trace).
+- In the schedule, a collapsed epic's `{n} lit` takes the line under the
+  lane's subtitle, so it no longer overprints a long subtitle.
+- The trace report shows an empty category as `<label>: none`, not
+  `<label>: 0 none`.
+- The requirements panel leaves out another site's requirement that only
+  skipped leaves name, unless one of the site's leaves serves it through
+  refinement or a use case's needs, and a site outside the trace whose only
+  such leaves are skipped has no requirements panel; a site's own
+  requirements keep their rows (docs/worksite-page.md#reading-the-trace).
+- A folder or other non-regular file configured as `site.<name>.estimates`,
+  or given as the installation or devagent config, now reads "not a file",
+  the same on every operating system, and is never opened
+  (docs/config.md#encoding). Before, a folder gave the operating system's own
+  error text ("Is a directory" on Linux; "Permission denied" on Windows, per
+  #112's review), a FIFO blocked the build, and a readable device such as
+  `/dev/null` was read as an empty file.
+- A config that is not valid UTF-8 now reads "is not valid UTF-8 at byte N"
+  instead of the codec's message under "is not valid TOML". One that also
+  starts with a byte-order mark now reports the bad byte rather than the
+  mark.
+- A portfolio file or fires list configured at a path under a file
+  (`file.md/x.md`) now reads "the portfolio file does not exist" or
+  "fires_list: the fires list does not exist" on Linux and macOS, as it
+  already did on Windows, instead of "cannot read …: Not a directory".
+- On Windows, a requirements file, portfolio file or fires list whose path
+  cannot be examined for a reason other than not-found now names the open's
+  error rather than the stat's, as the config and estimates readers already
+  did.
+- `gantry portfolio` and the strategic page's report panel name a value the
+  operator wrote (a project name, an issue, a `serves` item, the namespace)
+  one way in every settings message: quoted, with control and non-ASCII
+  characters escaped, as in `share 'alpha' must be a number` and
+  `no leaf on 'harbor' has issue 'Issue-99'`. The key path before the
+  message keeps its form, and a requirement ID is written in its full form
+  (`life:BR-7`) (docs/portfolio-file.md#the-report).
+- A TOML local time where another kind is wanted is named `a time`
+  (`not a time`, not `not time`), in portfolio-file and installation-config
+  messages.
+- A chain bar's heavier mark is now a pair of rails above and below the
+  bar, so it no longer covers a narrow bar drawn just before it in the
+  same row or shows through an unestimated bar. Like any marked bar's,
+  its own outline can still cover a neighbouring bar under about 2 px
+  wide (docs/worksite-page.md#the-path-to-a-requirements-work).
+- A bullet indented two or three spaces under a fires-list entry whose
+  text reaches a box, a box-like pair or a date attempt through an optional
+  number marker and marks alone, such as `  - > [ ] 2026-10-25 …`,
+  `  - • [ ] …`, a no-break or zero-width space before the box, or
+  `  - > 2026-10-25 …` with no box, is now an unreadable entry
+  (`fires_bad_entry`) instead of a note that was not read. A fires list
+  holding one moves from `read` to `read_with_problems`: `gantry fires`
+  exits 1 for it, the build's `fires: N; sources not fully read: M` counts
+  rise, and the fire collector no longer says "nothing on fire" over it.
+  The entry's box, date and site are not read past the marks, as for the
+  same line at column 0; remove the marks before the box, and retype the
+  space after the bullet when the mark is an invisible no-break or
+  zero-width space. A note whose marks lead to neither, such as
+  `  - > called the surveyor`, is unchanged
+  (docs/fires-list.md#notes-under-an-entry).
+- The P0 and STUCK fires now fail closed on devagent's `meta_unreadable`
+  entries and on its `unknown_meta_key` entries for a case variant of
+  `priority` or `issue`, so `- [ ] Fix the crane {Priority: P0}` no longer
+  leaves "nothing on fire" standing; other unknown keys are not counted
+  (docs/daily-screen.md#statuses-and-nothing-on-fire).
+- With devagent 3.5.0, each worksite page's "Missing or unreadable" panel,
+  and the index's warnings for a project with no page, showed the absolute
+  path of devagent's `actuals.json` whenever devagent's actuals were
+  unavailable: the file missing, unreadable, not usable or more than 7 days
+  old. The portfolio reader now keeps devagent's `actuals_unavailable`
+  entries off every page (docs/worksite-page.md#report-sources).
+
 ## [0.2.0] — 2026-11-26
 
 ### Added
