@@ -21,7 +21,7 @@ from helpers_strategic import page_data
 from page_safety import HOSTILE, assert_page_safe
 from test_actuals import (ACTUALS_SOURCE, DAY, FIXTURES, NO_ACTUALS, NO_SEEN_SLOT, actuals_path, built, demo_pages,
                           done, event, half_up, leaves, not_rendered, one_decimal, page_of, seen_slot, spent, texts,
-                          unseen_slot, written)
+                          unseen_slot, without_weeks, written)
 from test_strategic import effort_build, spied
 from test_strategic_page import figures as page_figures
 from test_strategic_page import panel_of, panels
@@ -267,7 +267,7 @@ def test_pace_fault_fails_the_strategic_page(tmp_path, monkeypatch, name):
     monkeypatch.setattr(actuals, name, broken)
     result, written, error = write_all(built_)
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
-    assert not (tmp_path / "out" / "strategic.html").exists()
+    assert tmp_path / "out" / "strategic.html" not in written and not (tmp_path / "out" / "strategic.html").exists()
 
 
 # --- the page and the data block (Task 3) --------------------------------------------------------
@@ -363,7 +363,7 @@ def test_row_text_rounds_half_up(tmp_path):
 
 
 def test_pace_note_text(tmp_path):
-    t = tree(dated_page(tmp_path, *no_events("gamma")))
+    t = t_events = tree(dated_page(tmp_path, *no_events("gamma")))
     block = site_block(t, "alpha")
     (ul,) = find(t, "ul", ("pace",), block)
     assert labels(t, block) == ["per finished issue, week by week", NOTE]
@@ -372,7 +372,7 @@ def test_pace_note_text(tmp_path):
     t = tree(dated_page(tmp_path / "all"))
     assert labels(t, by_id(t, "pace-all")) == ["per finished issue across built sites, week by week", NOTE]
     # A block that reads a reason has its heading and its reason, and no note.
-    t = tree(dated_page(tmp_path / "events", *no_events("gamma")))
+    t = t_events
     gamma = site_block(t, "gamma")
     assert labels(t, gamma) == ["per finished issue, week by week"]
     assert texts(t, "pace", gamma) == [EVENTS_REASON] and NOTE not in text_of(t, gamma)
@@ -585,23 +585,13 @@ def rendered_twice(monkeypatch):
     return pages
 
 
-DATA_START = '<script type="application/json" id="gantry-data">'
-
-
 def assert_only_pace_differs(model, text, bare):
-    html, bare_html = text.split(DATA_START)[0], bare.split(DATA_START)[0]
-    stripped, blocks = re.subn(r'<div class="pace">.*?</div>', "", html, flags=re.DOTALL)
-    stripped, sections = re.subn(r'<section id="pace-all" class="effort">.*?</section>', "", stripped,
-                                 flags=re.DOTALL)
+    blocks = text.count('<div class="pace">')
+    sections = text.count('<section id="pace-all" class="effort">')
     t = tree(bare)
     drawn = len([li for _, li in panels(t) if find(t, "div", ("effort",), li)])
     assert (blocks, sections) == (drawn, int(model.effort is not None and model.pace_all is not None))
-    assert stripped == bare_html
-    data, bare_data = page_data(text), page_data(bare)
-    for entry in data["panels"] + bare_data["panels"]:
-        entry.pop("pace")
-    data.pop("pace_all"), bare_data.pop("pace_all")
-    assert data == bare_data
+    assert without_weeks(text) == without_weeks(bare)
     return blocks + sections
 
 

@@ -710,10 +710,12 @@ def _pace_all(model) -> Markup:
 
 def _pace_weeks(rows, reason) -> list[dict]:
     """The data block's week entries, unrounded; under a reason each has no count and no mean."""
-    return [{"monday": row.monday.isoformat(), "partial": row.partial,
-             "count": 0 if reason else row.count, "agent_h": None if reason else row.agent_h,
-             "operator_h": None if reason else row.operator_h, "tokens": None if reason else row.tokens,
-             "no_data": reason} for row in rows]
+    def figures(row):
+        if reason:
+            return {"count": 0, "agent_h": None, "operator_h": None, "tokens": None}
+        return {"count": row.count, "agent_h": row.agent_h, "operator_h": row.operator_h, "tokens": row.tokens}
+    return [{"monday": row.monday.isoformat(), "partial": row.partial, **figures(row), "no_data": reason}
+            for row in rows]
 
 
 def _pace_data(model, panel) -> dict | None:

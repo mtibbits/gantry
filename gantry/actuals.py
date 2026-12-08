@@ -509,7 +509,8 @@ def pace_per_finished_issue(result, as_of, weeks=PACE_WEEKS) -> dict[str, tuple[
     out = {}
     for name in strategic.built_sites(result):
         found = [[] for _ in mondays]
-        for issue, slot, day in _finished(name, result.inputs[name].data, slots, as_of)[2]:
+        _, _, dated = _finished(name, result.inputs[name].data, slots, as_of)
+        for issue, slot, day in dated:
             if day >= mondays[0]:  # never after the as-of week: no finish date is after `as_of`
                 found[(day - mondays[0]).days // 7].append(Finished(name, issue, slot))
         out[name] = _week_rows(mondays, found)
