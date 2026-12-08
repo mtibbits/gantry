@@ -50,7 +50,9 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   (`sample-archive`, `sample-harbor`, `Issue-6/checklist.md:38`) and every
   tracker address is on `tracker.example`. Its dates are set against
   `as_of` 2026-01-20: the four-week effort window starts 2025-12-24 and the
-  six months of attention run 2025-08 to 2026-01. Per site: harbor's
+  six months of attention run 2025-08 to 2026-01; the eight weeks of the
+  weekly rows run from 2025-12-01 to 2026-01-20, and only harbor's
+  `Issue-5` finished in them. Per site: harbor's
   finished `Issue-3`, `4`, `10` and `5` have sessions and closed in 2025-09,
   2025-10 (two) and 2026-01, the last inside the window; its finished
   `Issue-11` has rows and no session, and closed before the window; its

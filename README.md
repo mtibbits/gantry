@@ -15,7 +15,8 @@ Every number on those pages comes from records already kept.
   the share of your attention your priorities give it, set against its share
   of all open work (its backlog share, not effort) and, from devagent's
   per-issue actuals, against its share of your time and of the tokens over
-  the last weeks, with your hours per finished issue month by month. Sites
+  the last weeks, with your hours per finished issue month by month, and
+  agent time, operator time and tokens per finished issue week by week. Sites
   are grouped under the requirements they serve, each with its five time
   thieves (too much work in progress, unknown dependencies, unplanned work,
   conflicting priorities, neglected work), each flagged against its

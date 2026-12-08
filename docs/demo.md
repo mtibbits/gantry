@@ -25,7 +25,9 @@ is made, what the check holds it to, and how the deploy is guarded (#45).
   has sessions, so the demo's effort share is complete and its headline
   names the largest effort gap. They also give the week plan its measured
   attention (#40): orchard is measured at 0.375 from six finished issues,
-  and harbor reads `not measured: 4 issues, fewer than 5`.
+  and harbor reads `not measured: 4 issues, fewer than 5`. In the weekly
+  rows (#234) one week has a finished issue: harbor's `Issue-5`, in the
+  week of 2026-01-05, which the block across sites shows too.
   `samples/README.md` says what each site's objects show.
 
 ## How it is made

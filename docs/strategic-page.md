@@ -180,8 +180,10 @@ A built site's panel links its page and shows:
   when the site has both a backlog share and a comparable intended share
   ([The gap](#the-backlog-share-and-the-gap)).
 - **Effort and attention**: its operator-time share and its token share,
-  its effort gap, the issues worked in the effort window and its attention
-  per finished issue, each from the actuals or with the reason it has none
+  its effort gap, the issues worked in the effort window, its attention
+  per finished issue and its agent time, operator time and tokens per
+  finished issue week by week, each from the actuals or with the reason it
+  has none
   ([Effort share and attention per finished issue](#effort-share-and-attention-per-finished-issue)).
 - **Time thieves**: a row of five ([Time thieves](#time-thieves)).
 
@@ -236,7 +238,12 @@ Above the groups:
   `{pct} on projects not in devagent's config`, each only when above 0,
   joined with ` and `;
 - whenever an allocation applies,
-  `Gaps compare each intended share rescaled over built sites.`
+  `Gaps compare each intended share rescaled over built sites.`;
+- after those lines, which continue the totals line, and before the groups,
+  the agent time, operator time and tokens per finished issue across built
+  sites, week by week, each issue once, whenever the build attached them
+  and a site is built
+  ([Agent time, operator time and tokens per finished issue, week by week](#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
 
 ## The index
 
@@ -603,8 +610,10 @@ Neglected work: `last state change {date}`, `no state change in {n} weeks`,
 ## Effort share and attention per finished issue
 
 When the build read actuals (#25), the page shows where the operator's time
-and the tokens went over the effort window, beside the plans, and the
-operator's hours per finished issue, month by month. Every one of these
+and the tokens went over the effort window, beside the plans, the
+operator's hours per finished issue, month by month, and the agent's time,
+the operator's time and the tokens per finished issue, week by week, for
+each site and across sites (#234). Every one of these
 figures comes from the actuals in devagent's portfolio JSON
 ([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)):
 Gantry reads no actuals file itself. The page is written for one build
@@ -917,9 +926,10 @@ and in which no object has a session reads `no data: actuals stale`.
 
 On such a page the top line stays `plans and estimates only`, and the
 reason is shown once under it, as the `coverage` figure. Each built site's
-panel reads the reason in place of its operator-time share, its token share
-and its attention per finished issue, and shows no effort gap, no list of
-issues and no count. No share is shown on such a page, not even a partial
+panel reads the reason in place of its operator-time share, its token share,
+its attention per finished issue and its weekly rows, and shows no effort
+gap, no list of issues and no count; the block across built sites reads it
+in place of its rows too. No share is shown on such a page, not even a partial
 one.
 
 One object with actuals here, anywhere in the document, is enough for the
@@ -1006,18 +1016,21 @@ What these figures cannot show:
    counted.
 2. **Attention per finished issue is a lower bound.** An issue worked on
    several hosts counts only the part seen here: the sessions whose
-   archives reached this build machine.
+   archives reached this build machine. The weekly rows' agent time,
+   operator time and tokens are lower bounds in the same way.
 3. **A late `closed` row moves an issue's whole time.** No issue's time is
    split by day, so a close recorded long after the work, as when a batch
    of old issues is closed at once, puts the issue's whole time in the
-   window holding that row.
+   window holding that row. The same holds for the weekly rows: a batch
+   close moves whole issues, with all their time and tokens, into one
+   week.
 4. **A tracker outage on devagent's side is not shown.** When devagent's
    event-history run could not reach a tracker, an issue's object still
    holds the events devagent did read, without the tracker's rows. devagent
    records the missing source in its own actuals file, not in the portfolio
    JSON, so the document cannot show it: such an issue can read as not
    worked in the window, or as finished without a finish date, and the page
-   cannot say why.
+   cannot say why. Such an issue is in no weekly row either.
 5. **Seen time that no row places is in no share.** An issue with sessions
    whose only rows are `opened` and `log` has no last work event, so its
    time is in no window. A site whose issues are all like that reads `0%`

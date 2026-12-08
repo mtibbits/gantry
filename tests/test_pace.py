@@ -639,3 +639,40 @@ def test_pace_hostile(tmp_path):
     assert [value for value in hosts_and_ids if value in found or json.dumps(value)[1:-1] in found] == []
     assert texts(t, "pace", panel_of(t, "alpha"))[6] == (
         "week of 2026-01-12: agent 2 h, operator 1 h, 1,234,568 tokens per finished issue (1 issue)")
+
+
+# --- the demo (Task 4) --------------------------------------------------------------------------
+
+DEMO_ROW = "week of 2026-01-05: agent 9 h, operator 5 h, 6,000,000 tokens per finished issue (1 issue)"
+DEMO_NONE = [f"week of {monday}: none" for monday in MONDAYS[:-1]] + ["week of 2026-01-19 to 2026-01-20: none"]
+DEMO_HARBOR = [*DEMO_NONE[:5], DEMO_ROW, *DEMO_NONE[6:]]
+
+
+def test_demo_pace(tmp_path, monkeypatch):
+    _, t, text = demo_pages(tmp_path, monkeypatch)
+    harbor = [li for name, li in panels(t) if name == "harbor"]
+    assert len(harbor) == 2  # harbor serves two requirements: two panels, each with its block
+    assert [texts(t, "pace", li) for li in harbor] == [DEMO_HARBOR, DEMO_HARBOR]
+    for site in ("orchard", "quarry", "lighthouse"):
+        assert texts(t, "pace", panel_of(t, site)) == DEMO_NONE, site
+    section = by_id(t, "pace-all")
+    assert texts(t, "pace-all", section) == DEMO_HARBOR and labels(t, section)[-1] == NOTE
+    data = page_data(text)
+    assert data["pace_all"]["left_out"] == 0
+    assert [w["count"] for w in data["pace_all"]["weeks"]] == [0, 0, 0, 0, 0, 1, 0, 0]
+    week = data["pace_all"]["weeks"][5]
+    assert (week["monday"], week["agent_h"], week["operator_h"], week["tokens"]) == ("2026-01-05", 9, 5, 6000000)
+    (entry,) = [p["pace"] for p in data["panels"] if p["site"] == "harbor"]
+    assert [(w["count"], w["agent_h"], w["operator_h"], w["tokens"]) for w in entry["weeks"]] == [
+        (w["count"], w["agent_h"], w["operator_h"], w["tokens"]) for w in data["pace_all"]["weeks"]]
+
+
+def test_without_actuals_demo_pace(tmp_path, monkeypatch):
+    _, t, text = demo_pages(tmp_path, monkeypatch, actuals=False)
+    reason = "no data: actuals missing"
+    assert texts(t, "pace") == [reason] * 5 and texts(t, "pace-all") == [reason]
+    data = page_data(text)
+    weeks = [w for p in data["panels"] if p["pace"] is not None for w in p["pace"]["weeks"]]
+    weeks += data["pace_all"]["weeks"]
+    assert len(weeks) == 8 * 5 and {(w["count"], w["no_data"]) for w in weeks} == {(0, reason)}
+    assert data["pace_all"]["left_out"] == 0
