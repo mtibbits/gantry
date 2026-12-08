@@ -1077,6 +1077,28 @@ def test_block_stopped_at_attention_counts_though_a_later_leaf_takes_the_last_la
     assert plan.binding == {"pool": ATTENTION, "first_day": "2026-01-19", "text": ATTENTION}
 
 
+@pytest.mark.parametrize("h3", [1, 0], ids=["block", "lanes_row"])
+def test_leaf_cut_at_attention_waits_on_attention_alone(tmp_path, h3):
+    # Issue-2 is cut at the day's attention while lane minutes are free; Issue-3 takes the last
+    # ones and finishes, in the block (H3 = 1) or in the lanes row (H3 = 0). Either way Issue-2
+    # waits on attention alone (#131).
+    plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(
+        hours=2, lanes=1, more="attention_mapping = [0, 0.1, 0.25, 0.5, 2.0]\n"), wbs={"alpha": wbs_md(
+        leaf(1, priority="P0", est="5.3167h", h=1), leaf(2, priority="P1", est="0.6667h", h=4),
+        leaf(3, priority="P2", est="0.0833h", h=h3),
+        leaf(4, priority="P3", est="12h", h=0, depends_on="[Issue-3]"),
+        leaf(5, priority="P4", est="6h", h=0, depends_on="[Issue-3]"))})
+    first = plan.days[0]
+    in_block = ["Issue-1", "Issue-2", "Issue-3"] if h3 else ["Issue-1", "Issue-2"]
+    assert [entry["key"] for entry in first["blocks"][0]["leaves"]] == in_block
+    assert row_keys(first) == ([] if h3 else [("alpha", "Issue-3")])
+    assert first["left"]["lane_hours"] == 0.0
+    third = placed(plan, "alpha", "Issue-3")
+    assert third["days"] == ["2026-01-19"] and third["hours_after_horizon"] == 0
+    assert first["ran_out"] == [ATTENTION]
+    assert plan.binding == {"pool": ATTENTION, "first_day": "2026-01-19", "text": ATTENTION}
+
+
 def test_below_block_min_opens_no_block(tmp_path):
     plan = plan_of(tmp_path, "binds_attention", portfolio=portfolio_md(hours=0.75, lanes=2),
                    wbs={"alpha": wbs_md(leaf(1, est="1h", h=2))})
