@@ -13,9 +13,11 @@ page script: the one script element is the gantry-data JSON block.
 The effort figures (#25) are read from the model the build attached them to
 (gantry.strategic's attach_effort): the coverage line, each built panel's
 operator-time and token share, its effort gap, the issues worked in the
-effort window and its attention per finished issue. A share with no value
-shows its reason, never a 0; a mark is a suffix inside its figure's text.
-Nothing here works a share, a gap or the gap basis out again.
+effort window and its attention per finished issue; then (#234) each built
+panel's weekly rows per finished issue and the block across built sites
+under the totals. A share with no value shows its reason, never a 0; a mark
+is a suffix inside its figure's text. Nothing here works a share, a gap or
+the gap basis out again.
 docs/strategic-page.md states the page.
 """
 

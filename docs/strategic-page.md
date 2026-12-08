@@ -342,8 +342,8 @@ always figures, including `no intended shares set`, the no-gap headline,
 `no data: <reason>`, and that the band's `milestone` and `binding` figures
 and the index headline's binding clause are figures in every state,
 `no milestone configured` and `binding: no data` included. Every
-`coverage`, `effort`, `token`, `attention`, `pace` and `pace-all` figure is a figure in every
-state too: a share with no value shows its reason, never a 0.
+`coverage`, `effort`, `token`, `attention`, `pace` and `pace-all` figure is
+a figure in every state too: a share with no value shows its reason, never a 0.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
 share has an `intended` figure and no `gap`.
@@ -856,8 +856,9 @@ comma-grouped, half up. A week with no such issue reads `{week}: none`.
 
 The agent's time is its wall-clock time (devagent's `agent_wall_s`): the
 wall-clock spans in which a session worked on the issue, idle gaps cut, as
-the list of issues worked in the window shows it. Its busy time (`agent_busy_s`), which later splits by kind of work will
-use, is not shown here. An issue is placed by its finish date, the rule of
+the list of issues worked in the window shows it. Its busy time
+(`agent_busy_s`), which later per-kind splits will use, is not shown here.
+An issue is placed by its finish date, the rule of
 the attention rows, and not by the date of its last `closed` row alone, as
 the week page's measured attention ratio places its issues
 ([week-plan.md](week-plan.md)): an issue with only a merge is in a week here.

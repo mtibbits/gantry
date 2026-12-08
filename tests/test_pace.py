@@ -100,6 +100,9 @@ def test_pace_eight_weeks(tmp_path):
     (three,) = actuals.pace_per_finished_issue(result, date(2026, 1, 21), weeks=3).values()
     assert placed(three) == [(date(2026, 1, 5), False, []), (date(2026, 1, 12), False, [("alpha", "Issue-1")]),
                              (date(2026, 1, 19), True, [("alpha", "Issue-2")])]
+    # A close on the first Monday is in the first row: the window's start is inclusive.
+    (one,) = actuals.pace_per_finished_issue(result, date(2026, 1, 21), weeks=1).values()
+    assert placed(one) == [(date(2026, 1, 19), True, [("alpha", "Issue-2")])]
 
 
 def test_pace_means_unrounded(tmp_path):

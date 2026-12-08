@@ -10,7 +10,8 @@ and the headline. attach_effort (#25) adds the build's effort figures, which
 gantry.actuals derives: each built site's effort and attention, its effort
 gap against the same comparable intended share, the gap basis (effort only
 when effort share is complete, else backlog and why) and the effort
-headline. Everything is in config order or the business
+headline, and the weekly rows per finished issue (#234), each built site's
+and across them. Everything is in config order or the business
 requirements' file order, so the page is byte-repeatable. Shares and gaps
 stay unrounded here: the view rounds. Nothing here reads a file: the model is
 made from a BuildResult and the portfolio file the build read once.

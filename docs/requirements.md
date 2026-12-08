@@ -267,7 +267,9 @@ acknowledging a security report within seven days (BRule-6).
   commit. A file that cannot be read, holds a DTD or an entity declaration,
   or is over 64 MiB is reported and yields nothing. A failure message,
   captured output and a host name are never kept. {refines: SR-9}
-- FR-31: The strategic page shows the agent's time, the operator's time and the tokens per finished issue, for each site and across sites, week by week, from devagent's per-issue actuals. {refines: SR-4}
+- FR-31: The strategic page shows the agent's time, the operator's time
+  and the tokens per finished issue, for each site and across sites, week
+  by week, from devagent's per-issue actuals. {refines: SR-4}
 
 ## Quality attributes
 
