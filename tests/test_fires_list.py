@@ -1097,14 +1097,14 @@ def test_marks_then_words_stay_a_note(line):
 
 # 7898af4's ENTRY_LIKE_RE and entry start, frozen: #152's rule must not move,
 # and the oracle below must not follow the code it checks.
-HEAD_ENTRY_START = r"(?:\[.\]|\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-)"
-HEAD_ENTRY_LIKE_PATTERN = (r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+(?P<text>"
-                           + HEAD_ENTRY_START + r".*)")
-HEAD_ENTRY_LIKE_RE = re.compile(HEAD_ENTRY_LIKE_PATTERN)
-HEAD_ENTRY_START_RE = re.compile(HEAD_ENTRY_START)
+PRE168_ENTRY_START = r"(?:\[.\]|\[(?P<glyph>[^\]]*+)\](?=[ \t]|\Z|[0-9]{4}-)|[0-9]{4}-)"
+PRE168_ENTRY_LIKE_PATTERN = (r"[ \t]*+(?:[0-9]++[.)])?(?:[ \t]*+(?:_|[^\w \t\[])){0,8}?[ \t]*+(?P<text>"
+                             + PRE168_ENTRY_START + r".*)")
+PRE168_ENTRY_LIKE_RE = re.compile(PRE168_ENTRY_LIKE_PATTERN)
+PRE168_ENTRY_START_RE = re.compile(PRE168_ENTRY_START)
 
 
-def _head_classify(line, chain):
+def _pre168_classify(line, chain):
     """A frozen copy of 7898af4's _classify, the oracle for the #168 differential."""
     if fl._blank(line):
         return "blank", None
@@ -1115,12 +1115,12 @@ def _head_classify(line, chain):
         text = m["text"]
         if fl._holds_nothing(text):
             return "empty", None
-        if chain and len(m["indent"]) >= 2 and HEAD_ENTRY_START_RE.match(text) is None:
+        if chain and len(m["indent"]) >= 2 and PRE168_ENTRY_START_RE.match(text) is None:
             return "note", None
         return "entry", text
     if fl.ATX_HEADING_RE.fullmatch(line):
         return "prose", None
-    m = HEAD_ENTRY_LIKE_RE.fullmatch(line)
+    m = PRE168_ENTRY_LIKE_RE.fullmatch(line)
     if m is not None:
         text = m["text"]
         if fl._holds_nothing(text):
@@ -1129,8 +1129,14 @@ def _head_classify(line, chain):
     return "prose", None
 
 
+def test_entry_like_spelling_is_unchanged():
+    # #168 left #152's pattern alone. This pins spelling, not behaviour (the
+    # differential below does that): delete it when ENTRY_LIKE_RE and
+    # MARK_LED_RE are given one mark-run form.
+    assert fl.ENTRY_LIKE_RE.pattern == PRE168_ENTRY_LIKE_PATTERN
+
+
 def test_issue_168_changes_only_mark_led_notes():
-    assert fl.ENTRY_LIKE_RE.pattern == HEAD_ENTRY_LIKE_PATTERN
     pieces = [">", chr(0x2022), chr(0x2013), chr(0xA0), chr(0x200B), "*", "(", "`", '"', "_", " ", "1.", "a"]
     prefixes = [p for n in range(3) for p in itertools.product(pieces, repeat=n)]
     entry_tails = ["[ ] 2026-10-25 @harbor x", "[x] 2026-10-20 x", "[] x", "[xx] x", "[]2026-10-25 x",
@@ -1144,7 +1150,7 @@ def test_issue_168_changes_only_mark_led_notes():
     flipped = kept = 0
     for lead, prefix, tail, chain in cases:
         line = lead + "".join(prefix) + tail
-        old = _head_classify(line, chain)
+        old = _pre168_classify(line, chain)
         new = fl._classify(line, chain)
         if old[0] != "note":
             assert new == old, repr(line)

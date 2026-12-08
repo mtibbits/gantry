@@ -22,10 +22,10 @@ reads the first fenced block under this heading and the first one under "Notes
 under an entry" as fires lists; edit them and that test together.
 test_doc_mark_led_bullets_read_as_documented reads the second block under
 "Notes under an entry" (#168): its entry, three reported bullets, then a note.
-test_docs_drop_the_note_hole pins that the caveat #168 retired, a shape that
-reads `read` while hiding a fire, stays gone from this doc;
+test_docs_drop_the_note_hole pins that the caveat sentence #168 retired
+stays gone from this doc;
 tests/test_fires.py::test_doc_drops_the_note_hole does the same for
-daily-screen.md.
+daily-screen.md. Both pin the phrase, not the property.
 test_doc_remaining_prose_reads_as_prose reads the block under "Entry-like
 lines" the same way: every line but its one entry must stay prose, and no
 line of it may start with `## `. test_doc_must_report_probe_is_reported and
@@ -110,8 +110,8 @@ A bullet indented two or three spaces is a **note** when it comes after an
 entry or another note, with only blank lines between, unless its text
 reaches a box, a box-like pair (`[]`, `[xx]`, `[WIP]`, followed by a space,
 a tab, the end of the line or a date attempt) or a date attempt through an
-optional number marker and marks alone. It is not read. This is how a phone
-editor nests a line under an entry:
+optional number marker and marks alone. A note is not read. This is how a
+phone editor nests a line under an entry:
 
 ```
 - [ ] 2026-10-24 @harbor the release build is red
@@ -135,8 +135,8 @@ two- or three-space bullet whose text runs, after an optional number marker
 (`1.`, `1)`), through marks alone to a box, a box-like pair or a date
 attempt is an entry, read as the same line at column 0 is: an unreadable
 entry, reported (`fires_bad_entry`). The marks are those of
-[Entry-like lines](#entry-like-lines), such as a `>` quote, a `•` or `–` bullet,
-`*`, `(`, a backtick, a quotation mark, `_`, a no-break space or a
+[Entry-like lines](#entry-like-lines), such as a `>` quote, a `•` or `–`
+bullet, `*`, `(`, a backtick, a quotation mark, `_`, a no-break space or a
 zero-width space, with spaces or tabs between and no cap on their number,
 so more than eight marks are reported too. Whether a box, a box-like pair
 or a date attempt follows them, the box, date and site are not read past
@@ -144,9 +144,12 @@ the marks: `  - > [x] …` is reported as an open fire with no date and no
 site, never flagged "still a fire?", and `  - > [ ]` is reported, not
 skipped as holding nothing. A one-character link label (`  - > [a](…)`,
 `  - > [1]: …`) reads as a box and an alert (`  - > [!NOTE]`) as a box-like
-pair, so they are reported too. To fix one, remove the marks before the box; a no-break or
-zero-width space cannot be seen, so retype the space after the bullet. The
-bullet stays a note when its marks lead to words or a link
+pair, so they are reported too.
+
+To fix one, remove the marks before the box; a no-break or zero-width space
+cannot be seen, so retype the space after the bullet.
+
+The bullet stays a note when its marks lead to words or a link
 (`  - > called the surveyor`, `  - > [runbook](…) says restart`), when a
 letter or digit comes first, other than a leading number marker
 (`  - called back 2026-10-25`, `  - 1. call back`), or when a number marker
