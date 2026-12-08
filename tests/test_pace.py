@@ -7,16 +7,41 @@ strategic page, and the demo.
 
 from datetime import date
 
+import pytest
+
 import helpers_portfolio as hp
-from gantry import actuals
-from test_actuals import DAY, built, done, event, leaves, seen_slot, spent, unseen_slot
+from gantry import actuals, strategic
+from gantry.build import write_all
+from gantry.strategic import strategic_model
+from gantry.views import strategic as view
+from test_actuals import DAY, built, done, event, leaves, not_rendered, seen_slot, spent, unseen_slot
+from test_strategic import effort_build, spied
 
 MONDAYS = [date(2025, 12, 1), date(2025, 12, 8), date(2025, 12, 15), date(2025, 12, 22), date(2025, 12, 29),
            date(2026, 1, 5), date(2026, 1, 12), date(2026, 1, 19)]  # the eight weeks of DAY and of 2026-01-21
 
 
+AS_OF = date(2026, 1, 21)  # the `dated` page's as-of date, a Wednesday
+
+
 def closed(day):
     return event(day, "closed")
+
+
+# The `dated` page: two built sites whose rows differ and are not empty. alpha has the AC Figures pair in
+# the week of 2026-01-12; beta has one issue in the week of 2025-12-29 and one in the as-of week.
+DATED = (
+    {"alpha": done("Issue-1", "Issue-2"), "beta": done("Issue-1", "Issue-2")},
+    {("alpha", "Issue-1"): hp.slot(time=(600, 3600), tokens=1000000, events=(closed("2026-01-13"),)),
+     ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), tokens=2000001, events=(closed("2026-01-16"),)),
+     ("beta", "Issue-1"): seen_slot(3600, 500, events=(closed("2025-12-30"),)),
+     ("beta", "Issue-2"): seen_slot(32400, 6000000, events=(closed("2026-01-20"),))},
+)
+
+
+def dated_build(folder, sites=None, slots=None):
+    """The build, as of AS_OF, of the `dated` page's installation, with `sites` and `slots` added."""
+    return built(folder, {**DATED[0], **(sites or {})}, {**DATED[1], **(slots or {})}, as_of="2026-01-21")
 
 
 def placed(rows):
@@ -170,3 +195,66 @@ def test_pace_across_pools_dated_sites(tmp_path):
     empty = actuals.pace_across({}, summary, DAY)
     assert placed(empty.weeks) == [(monday, monday == MONDAYS[-1], []) for monday in MONDAYS]
     assert (empty.sites, empty.left_out) == (0, 0)
+
+
+# --- the model (Task 2) ------------------------------------------------------------------------
+
+
+def test_build_attaches_pace(tmp_path, monkeypatch):
+    seen = {}
+    spied(monkeypatch, view, "render_strategic", seen)
+    not_rendered(monkeypatch, "gamma")
+    result, _, error = write_all(dated_build(tmp_path, {"gamma": done("Issue-1")},
+                                             {("gamma", "Issue-1"): spent(3600, closed("2026-01-13"))}))
+    assert error is None and result.strategic_error is None
+    model = seen["render_strategic"]
+    pace = actuals.pace_per_finished_issue(result, AS_OF)
+    assert list(pace) == ["alpha", "beta"]
+    # Each built panel holds its own site's rows: the two differ.
+    assert pace["alpha"] != pace["beta"]
+    assert model.panels["alpha"].pace == pace["alpha"] and model.panels["beta"].pace == pace["beta"]
+    assert model.panels["gamma"].pace is None
+    assert model.pace_all == actuals.pace_across(pace, model.effort, AS_OF)
+    assert model.pace_all.sites == 2 and model.pace_all.weeks[6].count == 2
+
+
+def test_nothing_attached_has_no_pace(tmp_path):
+    result = dated_build(tmp_path)
+    for model in (strategic_model(result),
+                  strategic.attach_effort(strategic_model(result), actuals.effort_summary(result, AS_OF, 4),
+                                          actuals.attention_per_finished_issue(result, AS_OF), None, None)):
+        assert model.pace_all is None
+        assert [panel.pace for panel in model.panels.values()] == [None, None]
+
+
+def test_attach_effort_requires_pace(tmp_path):
+    result = dated_build(tmp_path)
+    with pytest.raises(TypeError):
+        strategic.attach_effort(strategic_model(result), actuals.effort_summary(result, AS_OF, 4),
+                                actuals.attention_per_finished_issue(result, AS_OF))
+
+
+def test_no_built_site_has_no_pace_all(tmp_path, monkeypatch):
+    seen = {}
+    spied(monkeypatch, view, "render_strategic", seen)
+    not_rendered(monkeypatch, "alpha", "beta")
+    result, _, error = write_all(dated_build(tmp_path))
+    assert result.strategic_error is None
+    model = seen["render_strategic"]
+    assert model.pace_all is None
+    assert [panel.pace for panel in model.panels.values()] == [None, None]
+
+
+@pytest.mark.parametrize("name", ["pace_per_finished_issue", "pace_across"])
+def test_pace_fault_fails_the_strategic_page(tmp_path, monkeypatch, name):
+    """A fault in the weekly rows is a model fault: no strategic page."""
+    import test_actuals as ta
+
+    def broken(*args, **kwargs):
+        raise ValueError("x")
+
+    built_ = effort_build(tmp_path, "alpha = 50, beta = 50", *ta.FIXTURES["partial"])
+    monkeypatch.setattr(actuals, name, broken)
+    result, written, error = write_all(built_)
+    assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
+    assert not (tmp_path / "out" / "strategic.html").exists()
