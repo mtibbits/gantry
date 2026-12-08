@@ -6,11 +6,11 @@
   "inputs": {
     "samples/devagent/config.toml": "1c3c51ec81cf12a1bea590264c848bcbcffd7f3c794215c512a735e2f5de0b16",
     "samples/harbor/WBS.md": "b01785a44aba54657700fa75f9aeae9a31886cb33a633fa77b349269b3574fbd",
-    "samples/orchard/WBS.md": "4ea0bbece481150b0db7b65d814c513486ade6498cc092ad4ee3a8f1b1418aa9",
+    "samples/orchard/WBS.md": "712e266efc0de7f5baa187d378048e2a3343b5c6dc76c908777117fc2ca2daab",
     "samples/quarry/WBS.md": "c081bfeda37e53bc30ff59d3f2fc134d1d6a02d2c0c02983b30df2f5de8f570f",
     "samples/lighthouse/WBS.md": "87eea32e8655be0928c64e7ff51ae4c31d11b2d58c5b805a693a68a19a369838",
     "samples/bakery/WBS.md": null,
     "samples/marsh/WBS.md": "88c985e0254fb1fe141939267ffd7bf75fdd6feec6e2e108b1bac7ef1a329e82",
-    "samples/actuals/actuals.json": "128a308b59ea895c42bbcb3936233bee7b1fa770f361fe39fa055f7fccc72732"
+    "samples/actuals/actuals.json": "e700cb4f1c297cbe792c5874c1b08b04af89dd2cf9c22c140d0dad6faa85b39b"
   }
 }

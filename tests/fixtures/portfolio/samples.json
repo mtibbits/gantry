@@ -1730,6 +1730,126 @@
               "source": "project"
             }
           }
+        },
+        {
+          "id": "n29",
+          "parent": null,
+          "depth": 1,
+          "leaf": true,
+          "text": "Prune the old stock",
+          "state": "done",
+          "glyph": "x",
+          "source_line": 14,
+          "issue": "Issue-7",
+          "meta": {
+            "issue": "Issue-7",
+            "est": "2d"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "2d",
+            "class": "time",
+            "low_hours": 16,
+            "high_hours": 16,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": {
+              "value": "opus",
+              "source": "project"
+            },
+            "checking": {
+              "value": "sonnet",
+              "source": "project"
+            }
+          }
+        },
+        {
+          "id": "n30",
+          "parent": null,
+          "depth": 1,
+          "leaf": true,
+          "text": "Graft the rootstock",
+          "state": "done",
+          "glyph": "x",
+          "source_line": 15,
+          "issue": "Issue-8",
+          "meta": {
+            "issue": "Issue-8",
+            "est": "1w"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "1w",
+            "class": "time",
+            "low_hours": 40,
+            "high_hours": 40,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": {
+              "value": "opus",
+              "source": "project"
+            },
+            "checking": {
+              "value": "sonnet",
+              "source": "project"
+            }
+          }
+        },
+        {
+          "id": "n31",
+          "parent": null,
+          "depth": 1,
+          "leaf": true,
+          "text": "Clear the windbreak",
+          "state": "done",
+          "glyph": "x",
+          "source_line": 16,
+          "issue": "Issue-9",
+          "meta": {
+            "issue": "Issue-9",
+            "est": "3d"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": "3d",
+            "class": "time",
+            "low_hours": 24,
+            "high_hours": 24,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": {
+              "value": "opus",
+              "source": "project"
+            },
+            "checking": {
+              "value": "sonnet",
+              "source": "project"
+            }
+          }
         }
       ],
       "issues": [
@@ -2000,6 +2120,183 @@
           "next_step": null,
           "next_step_number": null,
           "actuals": null
+        },
+        {
+          "issue": "Issue-7",
+          "nodes": [
+            "n29"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-06-02",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/7"
+              },
+              {
+                "at": "2025-06-20",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/7"
+              },
+              {
+                "at": "2025-06-20T09:41:15Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/4"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000016"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 18000.0,
+              "agent_wall_s": 14400.0,
+              "fallback_events": 0,
+              "operator_events": 6,
+              "operator_s": 3600.0,
+              "returns_after_absence": 1
+            },
+            "tokens": {
+              "main": 1600000.0,
+              "raw": [
+                {
+                  "cache_read": 12000000,
+                  "cache_write_1h": 250000,
+                  "cache_write_5m": 0,
+                  "input": 100000,
+                  "model": "sample-model",
+                  "output": 40000
+                }
+              ],
+              "subagents": 400000.0,
+              "total": 2000000.0
+            }
+          }
+        },
+        {
+          "issue": "Issue-8",
+          "nodes": [
+            "n30"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-06-23",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/8"
+              },
+              {
+                "at": "2025-07-10",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/8"
+              },
+              {
+                "at": "2025-07-10T13:22:08Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/5"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000017"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 18000.0,
+              "agent_wall_s": 14400.0,
+              "fallback_events": 0,
+              "operator_events": 6,
+              "operator_s": 3600.0,
+              "returns_after_absence": 1
+            },
+            "tokens": {
+              "main": 1600000.0,
+              "raw": [
+                {
+                  "cache_read": 12000000,
+                  "cache_write_1h": 250000,
+                  "cache_write_5m": 0,
+                  "input": 100000,
+                  "model": "sample-model",
+                  "output": 40000
+                }
+              ],
+              "subagents": 400000.0,
+              "total": 2000000.0
+            }
+          }
+        },
+        {
+          "issue": "Issue-9",
+          "nodes": [
+            "n31"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": {
+            "milestones": [
+              {
+                "at": "2025-07-07",
+                "event": "opened",
+                "source": "https://tracker.example/sample_owner/orchard/issues/9"
+              },
+              {
+                "at": "2025-07-24",
+                "event": "closed",
+                "source": "https://tracker.example/sample_owner/orchard/issues/9"
+              },
+              {
+                "at": "2025-07-24T10:58:36Z",
+                "event": "mr_merged",
+                "source": "https://tracker.example/sample_owner/orchard/pull/6"
+              }
+            ],
+            "sessions": [
+              {
+                "cwd_slug": "sample-orchard",
+                "host": "gannet",
+                "session": "00000000-0000-4000-8000-000000000018"
+              }
+            ],
+            "time": {
+              "agent_busy_s": 18000.0,
+              "agent_wall_s": 14400.0,
+              "fallback_events": 0,
+              "operator_events": 6,
+              "operator_s": 3600.0,
+              "returns_after_absence": 1
+            },
+            "tokens": {
+              "main": 1600000.0,
+              "raw": [
+                {
+                  "cache_read": 12000000,
+                  "cache_write_1h": 250000,
+                  "cache_write_5m": 0,
+                  "input": 100000,
+                  "model": "sample-model",
+                  "output": 40000
+                }
+              ],
+              "subagents": 400000.0,
+              "total": 2000000.0
+            }
+          }
         }
       ],
       "rollup": {
@@ -2011,8 +2308,8 @@
             "unestimated": 4
           },
           "done": {
-            "leaves": 3,
-            "estimated": 3,
+            "leaves": 6,
+            "estimated": 6,
             "estimated_derived": 0,
             "unestimated": 0
           },
@@ -2070,7 +2367,7 @@
       "wbs_title": "Quarry",
       "nodes": [
         {
-          "id": "n29",
+          "id": "n32",
           "parent": null,
           "depth": 1,
           "leaf": false,
@@ -2097,8 +2394,8 @@
           "ready_via_parent_row": null
         },
         {
-          "id": "n30",
-          "parent": "n29",
+          "id": "n33",
+          "parent": "n32",
           "depth": 2,
           "leaf": true,
           "text": "Survey the route",
@@ -2131,8 +2428,8 @@
           }
         },
         {
-          "id": "n31",
-          "parent": "n29",
+          "id": "n34",
+          "parent": "n32",
           "depth": 2,
           "leaf": true,
           "text": "Clear the scrub",
@@ -2164,8 +2461,8 @@
           }
         },
         {
-          "id": "n32",
-          "parent": "n29",
+          "id": "n35",
+          "parent": "n32",
           "depth": 2,
           "leaf": true,
           "text": "Grade the road",
@@ -2213,8 +2510,8 @@
           }
         },
         {
-          "id": "n33",
-          "parent": "n29",
+          "id": "n36",
+          "parent": "n32",
           "depth": 2,
           "leaf": true,
           "text": "Reopen the weighbridge",
@@ -2266,8 +2563,8 @@
           }
         },
         {
-          "id": "n34",
-          "parent": "n29",
+          "id": "n37",
+          "parent": "n32",
           "depth": 2,
           "leaf": true,
           "text": "Calibrate the weighbridge",
@@ -2311,7 +2608,7 @@
           }
         },
         {
-          "id": "n35",
+          "id": "n38",
           "parent": null,
           "depth": 1,
           "leaf": false,
@@ -2338,8 +2635,8 @@
           "ready_via_parent_row": null
         },
         {
-          "id": "n36",
-          "parent": "n35",
+          "id": "n39",
+          "parent": "n38",
           "depth": 2,
           "leaf": true,
           "text": "Blast the first bench",
@@ -2372,8 +2669,8 @@
           }
         },
         {
-          "id": "n37",
-          "parent": "n35",
+          "id": "n40",
+          "parent": "n38",
           "depth": 2,
           "leaf": true,
           "text": "Haul the first loads",
@@ -2417,8 +2714,8 @@
           }
         },
         {
-          "id": "n38",
-          "parent": "n35",
+          "id": "n41",
+          "parent": "n38",
           "depth": 2,
           "leaf": true,
           "text": "Crush the aggregate",
@@ -2475,7 +2772,7 @@
         {
           "issue": "Issue-1",
           "nodes": [
-            "n30"
+            "n33"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -2486,7 +2783,7 @@
         {
           "issue": "Issue-2",
           "nodes": [
-            "n31"
+            "n34"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -2497,7 +2794,7 @@
         {
           "issue": "Issue-3",
           "nodes": [
-            "n32"
+            "n35"
           ],
           "stuck": null,
           "checklist": "open",
@@ -2508,7 +2805,7 @@
         {
           "issue": "Issue-8",
           "nodes": [
-            "n33"
+            "n36"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -2519,7 +2816,7 @@
         {
           "issue": "Issue-9",
           "nodes": [
-            "n34"
+            "n37"
           ],
           "stuck": {
             "step": "4 scope",
@@ -2534,7 +2831,7 @@
         {
           "issue": "Issue-4",
           "nodes": [
-            "n36"
+            "n39"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -2583,7 +2880,7 @@
         {
           "issue": "Issue-5",
           "nodes": [
-            "n37"
+            "n40"
           ],
           "stuck": null,
           "checklist": "open",
@@ -2632,7 +2929,7 @@
         {
           "issue": "Issue-7",
           "nodes": [
-            "n38"
+            "n41"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -2707,7 +3004,7 @@
       "wbs_title": "Lighthouse",
       "nodes": [
         {
-          "id": "n39",
+          "id": "n42",
           "parent": null,
           "depth": 1,
           "leaf": false,
@@ -2734,8 +3031,8 @@
           "ready_via_parent_row": null
         },
         {
-          "id": "n40",
-          "parent": "n39",
+          "id": "n43",
+          "parent": "n42",
           "depth": 2,
           "leaf": true,
           "text": "Strip the old paint",
@@ -2767,8 +3064,8 @@
           }
         },
         {
-          "id": "n41",
-          "parent": "n39",
+          "id": "n44",
+          "parent": "n42",
           "depth": 2,
           "leaf": true,
           "text": "Replace the glazing",
@@ -2800,8 +3097,8 @@
           }
         },
         {
-          "id": "n42",
-          "parent": "n39",
+          "id": "n45",
+          "parent": "n42",
           "depth": 2,
           "leaf": true,
           "text": "Rewire the lamp",
@@ -2836,8 +3133,8 @@
           }
         },
         {
-          "id": "n43",
-          "parent": "n39",
+          "id": "n46",
+          "parent": "n42",
           "depth": 2,
           "leaf": true,
           "text": "Render <b>this</b> & \"that\" as text",
@@ -2869,7 +3166,7 @@
           }
         },
         {
-          "id": "n44",
+          "id": "n47",
           "parent": null,
           "depth": 1,
           "leaf": true,
@@ -2902,7 +3199,7 @@
           }
         },
         {
-          "id": "n45",
+          "id": "n48",
           "parent": null,
           "depth": 1,
           "leaf": false,
@@ -2929,8 +3226,8 @@
           "ready_via_parent_row": null
         },
         {
-          "id": "n46",
-          "parent": "n45",
+          "id": "n49",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Choose the logbook format",
@@ -2965,8 +3262,8 @@
           }
         },
         {
-          "id": "n47",
-          "parent": "n45",
+          "id": "n50",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Record a nightly check",
@@ -3010,8 +3307,8 @@
           }
         },
         {
-          "id": "n48",
-          "parent": "n45",
+          "id": "n51",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Bind the first logbook",
@@ -3064,8 +3361,8 @@
           }
         },
         {
-          "id": "n49",
-          "parent": "n45",
+          "id": "n52",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Train the relief keeper",
@@ -3112,8 +3409,8 @@
           }
         },
         {
-          "id": "n50",
-          "parent": "n45",
+          "id": "n53",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Print the log pages",
@@ -3168,8 +3465,8 @@
           }
         },
         {
-          "id": "n51",
-          "parent": "n45",
+          "id": "n54",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Shelve the old logbooks",
@@ -3210,8 +3507,8 @@
           }
         },
         {
-          "id": "n52",
-          "parent": "n45",
+          "id": "n55",
+          "parent": "n48",
           "depth": 2,
           "leaf": true,
           "text": "Order the blank pages",
@@ -3251,7 +3548,7 @@
         {
           "issue": "Issue-1",
           "nodes": [
-            "n40"
+            "n43"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3262,7 +3559,7 @@
         {
           "issue": "Issue-2",
           "nodes": [
-            "n41"
+            "n44"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3273,7 +3570,7 @@
         {
           "issue": "Issue-3",
           "nodes": [
-            "n42"
+            "n45"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3284,7 +3581,7 @@
         {
           "issue": "Issue-4",
           "nodes": [
-            "n43"
+            "n46"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3295,7 +3592,7 @@
         {
           "issue": "Issue-5",
           "nodes": [
-            "n44"
+            "n47"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3306,7 +3603,7 @@
         {
           "issue": "Issue-6",
           "nodes": [
-            "n46"
+            "n49"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3317,7 +3614,7 @@
         {
           "issue": "Issue-7",
           "nodes": [
-            "n47"
+            "n50"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3328,7 +3625,7 @@
         {
           "issue": "Issue-8",
           "nodes": [
-            "n48"
+            "n51"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3339,7 +3636,7 @@
         {
           "issue": "Issue-9",
           "nodes": [
-            "n49"
+            "n52"
           ],
           "stuck": null,
           "checklist": "open",
@@ -3398,7 +3695,7 @@
         {
           "issue": "Issue-10",
           "nodes": [
-            "n50"
+            "n53"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3409,7 +3706,7 @@
         {
           "issue": "Issue-11",
           "nodes": [
-            "n51"
+            "n54"
           ],
           "stuck": null,
           "checklist": "absent",
@@ -3420,7 +3717,7 @@
         {
           "issue": "Issue-12",
           "nodes": [
-            "n52"
+            "n55"
           ],
           "stuck": null,
           "checklist": "open",

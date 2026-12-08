@@ -20,9 +20,11 @@ from gantry.build import build_all
 from gantry.capacity import read_declared_capacity, resolve_capacity
 from gantry.config import load_config
 from gantry.model import STATE_GLYPHS
+from gantry.measured import measured_ratios
 from gantry.planner import NO_PLAN, plan_week
 from gantry.portfolio_file import intended_shares, read_portfolio_file
 from gantry.roots import directory_roots
+from gantry.views.week import render_week
 from helpers_config import run_main, sample_build, settle_wbs, write_site_tree
 from test_capacity import CONFIGS, EXPECTED as EXPECTED_LINES, FIXTURES as CAPACITY
 from test_samples import ROOT
@@ -851,7 +853,9 @@ def invariant_subjects():
 def subject_plan(tmp_path, subject):
     """(plan, the portfolio file's path) of one invariant subject."""
     if subject == "demo":
-        return plan_week(*with_portfolio(sample_build(tmp_path))), tmp_path / "samples" / "portfolio.md"
+        result = sample_build(tmp_path)
+        return (plan_week(*with_portfolio(result), measured=measured_ratios(result, result.config.as_of)),
+                tmp_path / "samples" / "portfolio.md")
     copy = install(tmp_path, subject)
     return plan_week(*built(copy)), copy / "portfolio.md"
 
@@ -2120,7 +2124,7 @@ def test_raising_priority_never_delays_first_placement(tmp_path):
 
     def sample_build_and_plan():
         result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
-        return result, plan_week(*with_portfolio(result))
+        return result, plan_week(*with_portfolio(result), measured=measured_ratios(result, result.config.as_of))
 
     placed_n, later = priority_property(copy, sample_build_and_plan)
     assert later == []
@@ -3374,3 +3378,140 @@ def test_degenerate_block_keys_plan_fast(tmp_path, keys, bad, in_use, bound, per
     blocks = [len(day["blocks"]) for day in plan.days]
     assert sum(blocks) > 0
     assert max(blocks) <= per_day, blocks
+
+
+# --- the measured ratio (#40) ---------------------------------------------------------------------
+
+from helpers_measured import PLAN_FIELDS, measured_record, not_measured_record  # noqa: E402
+
+BASIS_05 = "measured: site ratio 0.5; measured from actuals as seen by this build machine (7 issues)"
+
+
+def measured_plan(copy, measured):
+    """plan_from(copy), with `measured` ({site: MeasuredRatio}) passed to the planner."""
+    result, portfolio, config = built(copy)
+    return plan_week(result, portfolio, config, measured=measured,
+                     capacity=read_declared_capacity(result.roots, config.devagent_config))
+
+
+def sources_of(plan):
+    return {site["name"]: site["ratio_source"] for site in plan.sites}
+
+
+def test_measured_ratio_tags_unscored_leaves(tmp_path):
+    copy = install(tmp_path, CAPACITY_INSTALL)
+    unscored = unscored_leaves(copy)
+    assert unscored == {("a", "Issue-2"), ("c", "Issue-2")}
+    plan = measured_plan(copy, {"a": measured_record(0.5)})
+    a_leaf, c_leaf = placed(plan, "a", "Issue-2"), placed(plan, "c", "Issue-2")
+    assert (a_leaf["tag"], a_leaf["rate"], a_leaf["need"], a_leaf["basis"]) == ("measured", 0.5, None, BASIS_05)
+    assert c_leaf["tag"] == "estimated"
+    for entry in plan.leaves:
+        if (entry["site"], entry["key"]) not in unscored:
+            assert entry["tag"] == "scored", entry  # a leaf with h: stays scored
+    assert sources_of(plan) == {"a": "measured", "b": "estimated", "c": "estimated"}
+    assert shape_problems(plan) == []
+
+
+def test_measured_all_scored_site(tmp_path):
+    """A measured site whose leaves all carry h: keeps them scored, and still takes the measured
+    source and shows its ratio line."""
+    copy = install(tmp_path, CAPACITY_INSTALL)
+    assert not any(site == "b" for site, _ in unscored_leaves(copy))
+    plan = measured_plan(copy, {"b": measured_record(0.4)})
+    b_leaves = [entry for entry in plan.leaves if entry["site"] == "b"]
+    assert b_leaves and all(entry["tag"] == "scored" for entry in b_leaves)
+    assert sources_of(plan) == {"a": "estimated", "b": "measured", "c": "estimated"}
+    result = built(copy)[0]
+    html = render_week(plan, result, result.stamp)
+    assert ('<p class="ratio" data-ratio-source="measured">attention ratio: 0.4 h per agent hour, measured '
+            'from actuals as seen by this build machine (7 issues)</p>') in html
+
+
+def test_measured_basis_carries_left_out_clauses(tmp_path):
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), {"a": measured_record(0.5, zero=1, unusable=2)})
+    assert placed(plan, "a", "Issue-2")["basis"] == (
+        "measured: site ratio 0.5; measured from actuals as seen by this build machine (7 issues); "
+        "1 left out with no agent time; 2 left out with unusable times")
+
+
+def test_site_below_minimum_falls_back(tmp_path):
+    fewer = {"a": not_measured_record()}
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), fewer)
+    assert placed(plan, "a", "Issue-2")["tag"] == "estimated"
+    assert sources_of(plan)["a"] == "estimated"
+    assert plan.sites[0]["measured_ratio"]["reason"] == "4 issues, fewer than 5"
+    declared = measured_plan(install(tmp_path / "d", CAPACITY_INSTALL, devagent=capacity_config("ratio")), fewer)
+    assert placed(declared, "a", "Issue-2")["tag"] == "declared"
+    assert sources_of(declared)["a"] == "declared"
+
+
+def test_plan_measured_ratio_is_record_less_site_ratio(tmp_path):
+    records = {"a": measured_record(0.5, zero=1), "b": not_measured_record(), "c": not_measured_record("actuals stale",
+                                                                                                       n=0)}
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), records)
+    for site in plan.sites:
+        assert site["measured_ratio"] == records[site["name"]].plan_fields()
+        assert tuple(site["measured_ratio"]) == PLAN_FIELDS
+    assert shape_problems(plan) == []
+
+
+def test_measured_zero_runs_in_lanes(tmp_path):
+    copy = install(tmp_path, CAPACITY_INSTALL)
+    a_unscored = {found for found in unscored_leaves(copy) if found[0] == "a"}
+    plan = measured_plan(copy, {"a": measured_record(0.0, n=5)})
+    assert a_unscored <= in_rows(plan) and not a_unscored & in_blocks(plan)
+    # Premise: with no record, those leaves need the operator and are in blocks.
+    bare = measured_plan(copy, None)
+    assert a_unscored <= in_blocks(bare) and not a_unscored & in_rows(bare)
+
+
+def test_measured_tiny_value_plans_as_zero(tmp_path):
+    assert planner.planned_rate(4e-7) == 0 and planner.is_rate_0(4e-7)
+    copy = install(tmp_path, CAPACITY_INSTALL)
+    plan = measured_plan(copy, {"a": measured_record(4e-7, n=5)})
+    entry = placed(plan, "a", "Issue-2")
+    assert (entry["tag"], entry["rate"]) == ("measured", 0)
+    assert ("a", "Issue-2") in in_rows(plan) and ("a", "Issue-2") not in in_blocks(plan)
+    assert plan.sites[0]["measured_ratio"]["value"] == 4e-7  # the record keeps the median as measured
+
+
+def test_measured_beats_declared(tmp_path):
+    copy = install(tmp_path, CAPACITY_INSTALL, devagent=capacity_config("ratio"))
+    plan = measured_plan(copy, {"a": measured_record(0.5)})
+    assert (placed(plan, "a", "Issue-2")["tag"], placed(plan, "a", "Issue-2")["rate"]) == ("measured", 0.5)
+    assert (placed(plan, "c", "Issue-2")["tag"], placed(plan, "c", "Issue-2")["rate"]) == ("declared", 0.25)
+    assert sources_of(plan) == {"a": "measured", "b": "declared", "c": "declared"}
+    # The declaration's ratio is still read and used, as the fallback of the sites not measured.
+    assert plan.capacity["declared_ratio"] == {"value": 0.25, "used": True, "reason": None}
+
+
+def test_declared_zero_beside_measured_site(tmp_path):
+    copy = install(tmp_path, CAPACITY_INSTALL, devagent=capacity_config("ratio_zero"))
+    plan = measured_plan(copy, {"a": measured_record(0.4)})
+    assert ("a", "Issue-2") in in_blocks(plan) and ("a", "Issue-2") not in in_rows(plan)
+    assert ("c", "Issue-2") in in_rows(plan) and ("c", "Issue-2") not in in_blocks(plan)
+    assert sources_of(plan) == {"a": "measured", "b": "declared", "c": "declared"}
+
+
+def test_no_plan_carries_no_measured_ratio(tmp_path):
+    copy = install(tmp_path, "binds_lanes", config={"portfolio_file": None})
+    plan = measured_plan(copy, {"a": measured_record(0.5)})
+    assert plan.status == "no_plan" and plan.sites == []
+    assert "measured_ratio" not in planner.plan_to_json(plan)
+
+
+def test_plan_without_measured_has_null_records(tmp_path):
+    plan = plan_from(install(tmp_path, CAPACITY_INSTALL))
+    assert [site["measured_ratio"] for site in plan.sites] == [None, None, None]
+    # A record for a site that is not built is not read; a built site with none gets null.
+    plan = measured_plan(install(tmp_path / "x", CAPACITY_INSTALL), {"zz": measured_record(0.5)})
+    assert [site["measured_ratio"] for site in plan.sites] == [None, None, None]
+
+
+def test_planned_rate_is_the_leaf_rate(tmp_path):
+    for rate in (0, 4e-7, 6e-7, 0.25, 0.1234567, 24, 30):
+        assert planner.planned_rate(rate) == planner._ppm(rate) / planner.PPM
+    assert planner.planned_rate(0.1234567) == 0.123457
+    plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), {"a": measured_record(0.1234567)})
+    assert placed(plan, "a", "Issue-2")["rate"] == planner.planned_rate(0.1234567)

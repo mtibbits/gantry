@@ -277,7 +277,7 @@ def test_samples_fixture_shape():
     assert len(doc["parse_report"]) == 12
     assert doc["actuals"]["generated_at"] == sp.FIXED_TIME
     mapped = map_document(doc)
-    assert sum(len(p.data.leaves) + len(p.data.rows) for p in mapped.projects) == 52
+    assert sum(len(p.data.leaves) + len(p.data.rows) for p in mapped.projects) == 55
     made = json.loads(sp.SAMPLES_PROVENANCE.read_bytes().decode("utf-8"))
     assert list(made) == ["pin", "devagent_version", "schema_version", "generated_at", "inputs"]
     assert (made["pin"], made["devagent_version"]) == (tag, version)

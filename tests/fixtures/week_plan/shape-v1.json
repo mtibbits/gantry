@@ -131,7 +131,17 @@
       "p0": {"array": {"object": {
         "key": "string",
         "held_by": {"array": "string"}
-      }}}
+      }}},
+      "measured_ratio": ["null", {"object": {
+        "value": ["null", "number"],
+        "n": "integer",
+        "min": "integer",
+        "left_out_zero_agent": ["null", "integer"],
+        "left_out_unusable": ["null", "integer"],
+        "source": "string",
+        "basis": ["null", "string"],
+        "reason": ["null", "string"]
+      }}]
     }}},
     "report": {"array": {"object": {
       "kind": "string",

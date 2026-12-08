@@ -1832,7 +1832,8 @@ def capacity_install(tmp_path, **changes):
 def test_build_passes_declared_capacity(tmp_path, monkeypatch):
     from gantry import capacity
     from gantry.planner import CAPACITY_SOURCE, CAPACITY_SOURCE_DEVAGENT
-    from test_planner import capacity_config, declares, plan_from
+    from gantry.measured import measured_ratios
+    from test_planner import capacity_config, declares, measured_plan, plan_from
 
     # The demo: the sample devagent config declares capacity, and the build plans from it,
     # not from the default.
@@ -1845,9 +1846,12 @@ def test_build_passes_declared_capacity(tmp_path, monkeypatch):
     for devagent, declaration in ((declares(), "used"), (capacity_config("not_declared"), "not_declared"),
                                   (capacity_config("order"), "invalid")):
         copy = capacity_install(tmp_path, devagent=devagent)
-        plan = build_all(load_config(copy / "gantry.toml")).plan
+        result = build_all(load_config(copy / "gantry.toml"))
+        plan = result.plan
         assert (plan.status, plan.capacity["declaration"]) == ("planned", declaration)
-        assert plan == plan_from(copy)
+        # The build also passes each built site's measured attention ratio record (#40).
+        assert plan == measured_plan(copy, measured_ratios(result, result.config.as_of))
+        assert plan.sites != plan_from(copy).sites
     assert [entry["kind"] for entry in plan.report] == ["capacity_invalid"] * 9 + ["capacity_unknown_key"] * 2
 
     # A full build reads the declaration once and hands the planner what it read.

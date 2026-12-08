@@ -8,7 +8,9 @@ result.page_models, which sites have pages, and the not-built reasons. A
 placement is drawn as the worksite network's leaf box, by the one rule in
 gantry/views/leafbox.py (#170), with the same phase row. It computes no planning
 value and never changes the plan; to choose the declared-ratio-0 line (#39)
-it asks planner.is_rate_0 whether the plan's declared ratio plans as rate 0. All 10 days are rendered here; the page
+it asks planner.is_rate_0 whether the plan's declared ratio plans as rate 0, and to
+write each site's attention-ratio line (#40) it asks planner.planned_rate and
+planner.is_rate_0 of the site's measured ratio. All 10 days are rendered here; the page
 script only shows or hides days and lists. docs/week-plan.md describes the page.
 """
 
@@ -16,7 +18,7 @@ from dataclasses import asdict
 from datetime import date
 from fractions import Fraction
 
-from gantry import phases, planner, render
+from gantry import measured, phases, planner, render
 from gantry.links import leaf_href
 from gantry.portfolio_file import WEEKDAYS
 from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, hundredths, unestimated_text
@@ -62,8 +64,11 @@ EVEN_SPREAD = ("devagent declares {total} a week; the portfolio file sets no att
 DAY_CAPPED = "{weekday}: {lost} of devagent's weekly hours do not fit in the day after its reserved blocks"
 INVALID = "devagent's capacity declaration is invalid; the portfolio file's capacity is used"  # with a plan
 INVALID_NO_PLAN = "devagent's capacity declaration is invalid"  # on the no-plan page: no capacity is used
-# For a declared ratio the planner plans as rate 0 (planner.is_rate_0), which 0 itself is.
+# For a declared ratio the planner plans as rate 0 (planner.is_rate_0), which 0 itself is: RATIO_ZERO
+# when every planned site's ratio source is declared, else RATIO_ZERO_SITES naming those that are (#40).
 RATIO_ZERO = "devagent declares 0 operator hours per agent hour; unscored leaves run in lanes without blocks"
+RATIO_ZERO_SITES = ("devagent declares 0 operator hours per agent hour; unscored leaves of {sites} run in lanes "
+                    "without blocks")
 TOKENS = "token budget (not scheduled): {n} {unit} a week"
 COUNT = "Includes {n} unestimated leaves"
 COUNT_ONE = "Includes 1 unestimated leaf"
@@ -93,6 +98,11 @@ SITE_HEAD = "site"
 NO_SHARE = "no intended share set"
 SHARE_HEAD = "share on {weekday} {date}"
 CHARGED = "{charged} charged, {target} target"
+# Each site's attention-ratio line (#40), in its per-site cell (_ratio_line).
+RATIO_MEASURED = "attention ratio: {value} h per agent hour, {basis}"
+RATIO_ZERO_TAIL = "; unscored leaves run in lanes without blocks"  # a measured ratio planned as rate 0
+RATIO_NOT_MEASURED = "attention ratio: {source} (not measured: {reason})"
+RATIO_SOURCE_ONLY = "attention ratio: {source}"  # measured_ratio is null: only from a direct plan_week caller
 NO_PLAN = "no week plan: {reason}"
 # The legend (#170): what a box's red fill and the P0 mark say.
 LEGEND_CRIT = "critical: slack 0 on its own site's network"
@@ -322,7 +332,8 @@ def _capacity_notes(plan) -> str:
       order (Monday first), a weekday that is no day of the plan included;
     - an invalid declaration's note, then devagent's violation lines;
     - devagent's unknown-key lines;
-    - the declared ratio, when the planner plans it as rate 0 or refused it;
+    - the declared ratio, when the planner plans it as rate 0 (for the sites
+      whose ratio source is declared, #40) or refused it;
     - the token budget.
 
     A no_plan plan holds no attention record, so the no-plan page never
@@ -355,7 +366,11 @@ def _capacity_notes(plan) -> str:
     ratio = capacity["declared_ratio"]
     if ratio is not None:
         if ratio["used"] and planner.is_rate_0(ratio["value"]):
-            out.append(_p("capacity", RATIO_ZERO))
+            declared = [site["name"] for site in plan.sites if site["ratio_source"] == "declared"]
+            if len(declared) == len(plan.sites):  # every site, or none planned: the no-plan page
+                out.append(_p("capacity", RATIO_ZERO))
+            elif declared:
+                out.append(_p("capacity", RATIO_ZERO_SITES.format(sites=", ".join(declared))))
         elif not ratio["used"] and ratio["reason"] is not None:
             out.append(_p("capacity", ratio["reason"]))
     budget = capacity["token_budget"]
@@ -447,6 +462,24 @@ def _unplanned(page):
     return f'<section id="unplanned">{"".join(out)}</section>'
 
 
+def _ratio_line(site) -> str:
+    """A site's attention-ratio line: its measured ratio and basis when its
+    ratio source is measured; else its source, and why it is not measured
+    when the plan holds its record; else its source alone."""
+    source, record = site["ratio_source"], site["measured_ratio"]
+    if source == "measured":
+        assert record is not None and record["value"] is not None, "a measured site's record holds its value"
+        text = RATIO_MEASURED.format(value=rate_text(planner.planned_rate(record["value"])), basis=record["basis"])
+        if planner.is_rate_0(record["value"]):
+            text += RATIO_ZERO_TAIL
+    elif record is not None:
+        reason = record["reason"] + measured.left_out_text(record["left_out_zero_agent"], record["left_out_unusable"])
+        text = RATIO_NOT_MEASURED.format(source=source, reason=reason)
+    else:
+        text = RATIO_SOURCE_ONLY.format(source=source)
+    return f'<p class="ratio" data-ratio-source="{esc(source)}">{esc(text)}</p>'
+
+
 def _per_site(page):
     plan = page.plan
     first = plan.horizon_days[0]
@@ -454,12 +487,13 @@ def _per_site(page):
     rows = []
     for s in plan.sites:
         share = s["shares"][0]["share"] if s["shares"] else None
-        cells = [s["name"], NO_SHARE if share is None else share_text(share),
+        cells = [NO_SHARE if share is None else share_text(share),
                  CHARGED.format(charged=hours_text(s["attention_hours_charged"]),
                                 target=hours_text(s["attention_hours_target"])),
                  CHARGED.format(charged=hours_text(s["lane_hours_charged"]),
                                 target=hours_text(s["lane_hours_target"]))]
-        rows.append("<tr>" + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
+        site_cell = f'<td><span class="site-name">{esc(s["name"])}</span>{_ratio_line(s)}</td>'
+        rows.append("<tr>" + site_cell + "".join(f"<td>{esc(c)}</td>" for c in cells) + "</tr>")
     head = "<tr>" + "".join(f"<th>{esc(h)}</th>" for h in heads) + "</tr>"
     return (f"<h2>{esc(PER_SITE_HEAD)}</h2>"
             f'<table id="per-site"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>')

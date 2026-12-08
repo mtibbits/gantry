@@ -43,14 +43,16 @@ STAMP = "built 2026-01-19 09:00"
 HORIZON = ["2026-01-19", "2026-01-20", "2026-01-21", "2026-01-22", "2026-01-23",
            "2026-01-26", "2026-01-27", "2026-01-28", "2026-01-29", "2026-01-30"]
 ATTENTION, LANES = "operator attention hours", "agent lanes"
-NEW_ATTRS = ("data-beyond", "data-block", "data-day", "data-figure", "data-lanes", "data-leaf", "data-site",
-             "data-source", "data-state", "data-tag", "data-tier", "data-today", "data-unplanned")
+NEW_ATTRS = ("data-beyond", "data-block", "data-day", "data-figure", "data-lanes", "data-leaf", "data-ratio-source",
+             "data-site", "data-source", "data-state", "data-tag", "data-tier", "data-today", "data-unplanned")
 # Classes that name a part of the page, never a record value.
 STRUCTURAL = frozenset({"wrap", "label", "stamp", "not-working", "rule", "mapping", "capacity", "invalid", "shareless",
                         "day", "later", "today", "hours", "reserved", "none", "block", "lanes", "left", "leaf", "title",
                         "unest", "state", "tier", "need", "basis", "cont", "site-unplanned", "beyond-list", "reason",
                         "held", "p0-leaf", "gone", "top", "key", "meta", "prio", "ttl", "tl", "facts", "bands", "band",
                         "lane-site", "sw", "xsite", "xsite-k",
+                        # The per-site attention-ratio line (#40).
+                        "ratio", "site-name",
                         # The workflow phase row (#173).
                         "phases", "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current",
                         "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown"})
@@ -128,7 +130,8 @@ def site_record(name, unplanned=(), p0=(), share=50.0, shareless=(), **kw):
               "unplanned": [{"key": key, "reason": reason, "state": "pending", "unresolved_local": 0}
                             for key, reason in unplanned],
               "shares": [{"date": d, "share": None if d in shareless else share} for d in HORIZON],
-              "shareless_days": list(shareless), "share_note": None, "p0": list(p0)}
+              "shareless_days": list(shareless), "share_note": None, "p0": list(p0),
+              "measured_ratio": None}
     record.update(kw)
     return record
 
@@ -1114,9 +1117,15 @@ def test_unknown_reason_as_text():
 
 
 def site_rows(t):
+    """Each per-site row's cells as text; the site cell's is its name, without the ratio line (#40)."""
     table = one(t, "id", "per-site")
-    return [[text_of(t, c) for c in find(t, "td", within=r)] for r in find(t, "tr", within=table)
-            if find(t, "td", within=r)]
+    rows = []
+    for r in find(t, "tr", within=table):
+        cells = find(t, "td", within=r)
+        if cells:
+            (name,) = texts(t, "span", ["site-name"], cells[0])
+            rows.append([name] + [text_of(t, c) for c in cells[1:]])
+    return rows
 
 
 def test_per_site_rows(tmp_path):
@@ -1953,6 +1962,144 @@ def test_demo_blocks_unchanged_by_sample_capacity(tmp_path, monkeypatch):
     assert sorted(declared) == sorted(bare)
     assert {name for name in declared if declared[name] != bare[name]} == {"week.html", "week-plan.json"}
     assert said["declared"] == said["bare"]
+
+
+# --- the measured attention ratio line (#40) -------------------------------------------------
+
+from helpers_measured import measured_record, not_measured_record  # noqa: E402
+
+MEASURED_7 = "measured from actuals as seen by this build machine (7 issues)"
+ZERO_TAIL = "; unscored leaves run in lanes without blocks"
+
+
+def ratio_page(*sites, **fields):
+    """The page of a constructed plan of `sites` (site_record keyword dicts, each with a name)."""
+    records = [site_record(**found) for found in sites]
+    plan = make_plan(sites=records, **fields)
+    return render_week(plan, make_result(pages=tuple(r["name"] for r in records)), STAMP)
+
+
+def ratio_lines(html):
+    """(data-ratio-source, text) of each attention-ratio line, in page order."""
+    t = tree(html)
+    return [(attr(t, i, "data-ratio-source"), text_of(t, i)) for i in with_attr(t, "data-ratio-source")]
+
+
+def test_ratio_line_measured():
+    html = ratio_page({"name": "alpha", "ratio_source": "measured",
+                       "measured_ratio": measured_record(0.5).plan_fields()})
+    assert ratio_lines(html) == [("measured", "attention ratio: 0.5 h per agent hour, " + MEASURED_7)]
+    t = tree(html)
+    (line,) = with_attr(t, "data-ratio-source")
+    assert t.elements[line]["tag"] == "p" and "ratio" in t.elements[line]["classes"]
+    # The table keeps four columns: the site cell holds the name and the line.
+    assert texts(t, "span", ["site-name"]) == ["alpha"]
+    assert len(site_rows(t)[0]) == 4 and site_rows(t)[0][0] == "alpha"
+
+
+def test_ratio_line_not_measured():
+    fewer = not_measured_record().plan_fields()
+    html = ratio_page({"name": "a", "ratio_source": "estimated", "measured_ratio": fewer},
+                      {"name": "b", "ratio_source": "declared", "measured_ratio": fewer})
+    assert ratio_lines(html) == [("estimated", "attention ratio: estimated (not measured: 4 issues, fewer than 5)"),
+                                 ("declared", "attention ratio: declared (not measured: 4 issues, fewer than 5)")]
+
+
+def test_ratio_line_left_out_clauses():
+    clauses = "; 1 left out with no agent time; 2 left out with unusable times"
+    html = ratio_page(
+        {"name": "a", "ratio_source": "measured", "measured_ratio": measured_record(0.5, zero=1, unusable=2).plan_fields()},
+        {"name": "b", "ratio_source": "estimated",
+         "measured_ratio": not_measured_record(zero=1, unusable=2).plan_fields()},
+        {"name": "c", "ratio_source": "estimated", "measured_ratio": not_measured_record().plan_fields()})
+    assert [text for _, text in ratio_lines(html)] == [
+        "attention ratio: 0.5 h per agent hour, " + MEASURED_7 + clauses,
+        "attention ratio: estimated (not measured: 4 issues, fewer than 5" + clauses + ")",
+        "attention ratio: estimated (not measured: 4 issues, fewer than 5)"]
+
+
+def test_ratio_line_measured_zero():
+    five = "measured from actuals as seen by this build machine (5 issues)"
+    for value in (0.0, 4e-7):  # 4e-7 plans as rate 0: under half a part per million
+        html = ratio_page({"name": "a", "ratio_source": "measured",
+                           "measured_ratio": measured_record(value, n=5).plan_fields()})
+        assert ratio_lines(html) == [("measured", "attention ratio: 0 h per agent hour, " + five + ZERO_TAIL)]
+    html = ratio_page({"name": "a", "ratio_source": "measured",
+                       "measured_ratio": measured_record(6e-7, n=5).plan_fields()})
+    assert ratio_lines(html) == [("measured", "attention ratio: 0.000001 h per agent hour, " + five)]
+
+
+def test_ratio_line_without_record():
+    html = ratio_page({"name": "a"}, {"name": "b", "ratio_source": "declared"})
+    assert ratio_lines(html) == [("estimated", "attention ratio: estimated"), ("declared", "attention ratio: declared")]
+
+
+def test_ratio_line_measured_source_needs_a_value():
+    with pytest.raises(AssertionError):
+        ratio_page({"name": "a", "ratio_source": "measured", "measured_ratio": not_measured_record().plan_fields()})
+
+
+def test_ratio_source_attr_matches_plan(tmp_path):
+    for base in FIXTURE_NAMES:
+        result, html = fixture_build(tmp_path / base, base)
+        if result.plan.status != "planned":
+            continue
+        assert [source for source, _ in ratio_lines(html)] == [s["ratio_source"] for s in result.plan.sites], base
+
+
+def test_measured_leaf_shows_rate_and_basis():
+    basis = "measured: site ratio 0.5; " + MEASURED_7
+    plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 1.0)])])],
+                     leaves=[leaf_record("alpha", "Issue-1", rate=0.5, need=None, tag="measured", basis=basis)],
+                     sites=[site_record("alpha", ratio_source="measured",
+                                        measured_ratio=measured_record(0.5).plan_fields())])
+    t = tree(render_week(plan, make_result([("alpha", "Issue-1", "Prune", None)]), STAMP))
+    (line,) = leaf_lines(t, "Issue-1")
+    assert texts(t, "span", ["need"], line) == ["0.5 h per agent hour, measured"]
+    (shown_basis,) = texts(t, "span", ["basis"], line)
+    assert "this build machine" in shown_basis and "(7 issues)" in shown_basis
+
+
+def test_no_plan_page_has_no_ratio_line(tmp_path):
+    plan = make_plan(status="no_plan", reason="no_portfolio_file", horizon_days=[], planned_week=[],
+                     binding={"pool": None, "first_day": None, "text": "no pool ran out"})
+    t = tree(render_week(plan, make_result(), STAMP))
+    assert with_attr(t, "data-ratio-source") == []
+    assert with_attr(t, "id", "per-site") == []
+
+
+def test_declared_zero_beside_measured_site():
+    zero = capacity_record(declared_ratio={"value": 0, "used": True, "reason": None})
+    fewer = not_measured_record().plan_fields()
+    measured_ = measured_record(0.4).plan_fields()
+    mixed = ratio_page({"name": "a", "ratio_source": "measured", "measured_ratio": measured_},
+                       {"name": "b", "ratio_source": "declared", "measured_ratio": fewer},
+                       {"name": "c", "ratio_source": "declared", "measured_ratio": fewer}, capacity=zero)
+    assert texts(tree(mixed), "p", ["capacity"])[-1] == (
+        "devagent declares 0 operator hours per agent hour; unscored leaves of b, c run in lanes without blocks")
+    every = ratio_page({"name": "b", "ratio_source": "declared", "measured_ratio": fewer}, capacity=zero)
+    assert texts(tree(every), "p", ["capacity"])[-1] == RATIO_ZERO_NOTE
+    none = ratio_page({"name": "a", "ratio_source": "measured", "measured_ratio": measured_}, capacity=zero)
+    assert RATIO_ZERO_NOTE not in texts(tree(none), "p", ["capacity"])
+    assert not any("unscored leaves" in text for text in texts(tree(none), "p", ["capacity"]))
+
+
+def test_week_hostile_measured(node, tmp_path):
+    h = HOSTILE
+    measured_ = dict(measured_record(0.5).plan_fields(), basis=h[9])
+    refused = dict(not_measured_record().plan_fields(), reason=h[5])
+    zero = capacity_record(declared_ratio={"value": 0, "used": True, "reason": None})
+    html = ratio_page({"name": h[3], "ratio_source": "measured", "measured_ratio": measured_},
+                      {"name": h[4], "ratio_source": h[6], "measured_ratio": refused},
+                      {"name": h[10], "ratio_source": "declared", "measured_ratio": refused}, capacity=zero)
+    assert_page_safe(html, [h[3], h[4], h[5], h[6], h[9], h[10]])
+    assert_no_external_resources(html)
+    t = tree(html)
+    assert texts(t, "span", ["site-name"]) == [h[3], h[4], h[10]]
+    assert texts(t, "p", ["capacity"])[-1] == (
+        f"devagent declares 0 operator hours per agent hour; unscored leaves of {h[10]} run in lanes without blocks")
+    assert [source for source, _ in ratio_lines(html)] == ["measured", h[6], "declared"]
+    assert ratio_lines(html)[1][1] == f"attention ratio: {h[6]} (not measured: {h[5]})"
 
 
 # --- the docs (AC 17) ---------------------------------------------------------------------
