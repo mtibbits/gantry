@@ -213,3 +213,84 @@ def test_a_linked_error_is_not_unlinked(tmp_path):
     got = verify(tmp_path, site_results("b", case(label("b"), "t", "errored", "b:FR-1")))
     assert got.sites["b"].unlinked_errors == 0
     assert got.requirements["b:FR-1"].notes == ()
+
+
+# --- Task 3: undefined_verifies --------------------------------------------------------
+
+UNDEFINED_ROWS = {
+    "a:FR-99": "verifies link a:FR-99 names no requirement: the requirements file of namespace 'a' defines no a:FR-99",
+    "nosuch:FR-1": ("verifies link nosuch:FR-1 names no requirement: "
+                    "namespace 'nosuch' is not a site of this installation, nor br_namespace"),
+    "c:FR-1": "verifies link c:FR-1 names no requirement: no requirements file is configured for namespace 'c'",
+    "d:FR-1": "verifies link d:FR-1 names no requirement: the requirements file of namespace 'd' could not be read",
+    "life:BR-9": "verifies link life:BR-9 names no requirement: the portfolio file defines no life:BR-9",
+    "life:BR-1": "verifies link life:BR-1 names a business requirement, which takes no verification state",
+}
+
+
+def undefined(site, file, message, name="t", classname="c"):
+    return v.ResultsEntry(site, file, "undefined_verifies", message, classname, name)
+
+
+@pytest.mark.parametrize("rid", UNDEFINED_ROWS)
+def test_undefined_links(tmp_path, rid):
+    reader = v.ResultsEntry("a", A1, "malformed_verifies", "from the reader", "c", "t")
+    got = verify(tmp_path, site_results("a", case(A1, "t", "passed", rid), report=(reader,)),
+                 site_results("b", case(label("b"), "u", "passed", "b:FR-1")))
+    assert got.sites["a"].report == (reader, undefined("a", A1, UNDEFINED_ROWS[rid]))
+    assert [got.sites[s].report for s in "bcd"] == [(), (), ()]
+    assert [k for k, state in got.requirements.items() if state.tests] == ["b:FR-1"]
+
+
+def test_a_link_into_a_site_named_as_br_namespace(tmp_path):
+    path = tree(tmp_path, {"a": "- FR-1: f\n", "life": "- FR-1: g\n"}, portfolio="- BR-1: one\n")
+    cat, sites = sites_and_catalog(path)
+    got = v.build_verification(cat, {"life": site_results("life", case(label("life"), "t", "passed", "life:FR-1"))},
+                               sites)
+    assert got.sites["life"].report == (undefined(
+        "life", label("life"), "verifies link life:FR-1 names no requirement: the portfolio file defines no life:FR-1"),)
+    assert got.sites["life"].requirements == ()
+    assert list(got.requirements) == ["a:FR-1"]
+
+
+def test_one_test_naming_a_requirement_and_nothing(tmp_path):
+    both = case(A1, "t", "failed", "b:FR-1", "b:FR-99")
+    got = verify(tmp_path, site_results("a", both))
+    assert got.requirements["b:FR-1"].tests == (both,)
+    assert got.requirements["b:FR-1"].state == "failing"
+    assert [e.message for e in got.sites["a"].report] == [
+        "verifies link b:FR-99 names no requirement: the requirements file of namespace 'b' defines no b:FR-99"]
+
+
+def test_undefined_links_are_capped_per_file(tmp_path):
+    first = [case(A1, f"t{n}", "passed", f"a:FR-{1000 + n}") for n in range(150)]
+    second = [case(A2, f"u{n}", "passed", f"a:FR-{2000 + n}") for n in range(3)]
+    got = verify(tmp_path, site_results("a", *first, *second, files=2))
+    report = got.sites["a"].report
+    assert [e.file for e in report] == [A1] * (v.REPORT_CAP + 1) + [A2] * 3
+    assert all(e.kind == "undefined_verifies" for e in report)
+    assert report[v.REPORT_CAP] == v.ResultsEntry("a", A1, "undefined_verifies", v.MORE_NOT_LISTED.format(n=50))
+    assert [e.name for e in report[:v.REPORT_CAP]] == [f"t{n}" for n in range(v.REPORT_CAP)]
+
+
+def test_identical_undefined_entries_are_kept_once(tmp_path):
+    got = verify(tmp_path, site_results("a", case(A1, "t", "passed", "a:FR-99"), case(A1, "t", "failed", "a:FR-99")))
+    assert len(got.sites["a"].report) == 1
+
+
+def test_messages():
+    assert v.UNDEFINED == "verifies link {rid} names no requirement: {why}"
+    assert v.BUSINESS == "verifies link {rid} names a business requirement, which takes no verification state"
+
+
+def test_names_are_carried_as_read(tmp_path):
+    from page_safety import HOSTILE
+
+    classname = "".join(HOSTILE).ljust(5000, "c")
+    name = "".join(reversed(HOSTILE)).ljust(5000, "n")
+    hostile = case(A1, name, "passed", "a:FR-1", "a:FR-99", classname=classname)
+    got = verify(tmp_path, site_results("a", hostile))
+    assert got.requirements["a:FR-1"].tests[0] is hostile
+    (entry,) = got.sites["a"].report
+    assert entry.classname is hostile.classname and entry.name is hostile.name
+    assert "gantrypwn" not in entry.message and len(entry.message) < 200
