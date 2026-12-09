@@ -7,8 +7,8 @@
 (<output_dir>/strategic.html, #23) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
 `--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
-from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file and
-the portfolio file. Both
+from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
+the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
 page whose site is in the trace or whose trace report has an entry (#20);
 the full build then prints one `fires:` line, the count of fires and of
@@ -192,7 +192,8 @@ def _build_site(config, roots, sites, name, flag, projects, document):
                                 project=projects.get(site.name), newer=site.name in newer)
     if problem is not None:
         return fail(f"cannot build: {problem}")
-    # The trace reads every requirements file and the portfolio file (#20).
+    # The trace reads every requirements file and the portfolio file (#20); the verification step
+    # reads every keyed site's results files next to it (#72).
     catalog = load_catalog(roots, config, sites)
     # Every keyed site's results files, by the full build's own step and site list, so the states
     # match (#72). Nothing reads them yet: #74 draws them on this page.

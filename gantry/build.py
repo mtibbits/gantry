@@ -14,7 +14,8 @@ traced site, each step per site in its own `try`, and returns one
 BuildResult that every view reads, with the week plan (#61) made from the
 built sites and devagent's capacity declaration (#39, read once from the
 devagent config), the portfolio file the trace's catalog read and its report
-entries (#23). It writes nothing; write_all writes the pages, the week view
+entries (#23), and each requirement's verification state from every keyed
+site's results files, read once beside the catalog (#72). It writes nothing; write_all writes the pages, the week view
 (week.html, #38), the strategic page (#23) and the index, and the command
 line writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an

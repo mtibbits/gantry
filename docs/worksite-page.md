@@ -1808,7 +1808,8 @@ every category in that order, zeros included; a site not in the trace
 counts `unserved` and `untraced` as 0. Last, one `fires:` line, the count of
 the installation's fires and of the sources not fully read
 ([daily-screen.md](daily-screen.md#the-stdout-line)). The catalog (every requirements
-file and the portfolio file) is read once per run. In a full build each
+file and the portfolio file) and every site's results files
+([verification.md](verification.md#when-the-files-are-read)) are read once per run. In a full build each
 site's trace is built before any render, in its own `try`: a fault there is
 that site's `render error:`, and the site is listed among the sites not read
 (#21). In a `--site` build the trace is built inside the render step
@@ -1916,7 +1917,8 @@ the full build's report line and stderr then has the full build's
 was written: …` line; the exit code is unchanged. It reads the portfolio JSON (that site's project), that
 site's inputs and devagent records (the site list still checks each
 planning directory), every
-requirements file and the portfolio file, which the trace needs. Its
+requirements file and the portfolio file, which the trace needs, and every
+site's results files ([verification.md](verification.md#when-the-files-are-read)). Its
 phase rows equal the full build's on every box both builds draw (#173). It creates `<output_dir>/sites/`
 when it is missing and writes the page the same way. Each of these exits 1
 with the reason and writes no page (an existing page is kept as it was):

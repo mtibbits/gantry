@@ -632,3 +632,27 @@ def test_pages_do_not_change(tmp_path):
     without = full_build(path, now=NOW)
     assert with_key.verification.sites["a"].evidence and without.verification.files == {}
     assert with_key.pages == without.pages
+
+
+# --- Task 8: the docs ------------------------------------------------------------------------
+
+
+def test_doc_states_the_state_rules():
+    from helpers_docs import markdown_text, section
+    from test_samples import ROOT
+
+    text = section(markdown_text(ROOT / "docs" / "verification.md"), "## Verification state")
+    assert text is not None
+    words = [v.STATE_WORDS[state] for state in v.STATES]
+    at = [text.find(f"**{word}**") for word in words]
+    assert -1 not in at and at == sorted(at), at
+    for term in (v.NOTE_UNREAD, "errored without a link", "`undefined_verifies`", "`no_workflow_test`",
+                 "business requirement", "once per run", "`--site`", "classname", "not escaped", "not decided"):
+        assert term in text, term
+
+
+def test_docs_no_longer_say_a_build_does_not_read():
+    from test_samples import ROOT
+
+    for doc in ("verification.md", "config.md"):
+        assert "does not read the files yet" not in (ROOT / "docs" / doc).read_bytes().decode("utf-8"), doc
