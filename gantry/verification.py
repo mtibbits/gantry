@@ -697,6 +697,18 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
         failing = tuple(key for key in keys if states[key] == FAILING)
         no_workflow_test = tuple(key for key in keys
                                  if reqs[key].layer == "UC" and states[key] in (UNVERIFIED, NOT_READ))
-        site_states[name] = SiteVerification(name, False, keys, failing, no_workflow_test, unlinked.get(name, 0),
-                                             report_of.get(name, ()))
-    return Verification(requirements, site_states, {}, ())
+        evidence = name in results or any(linked[key] for key in keys)
+        site_states[name] = SiteVerification(name, evidence, keys, failing, no_workflow_test,
+                                             unlinked.get(name, 0), report_of.get(name, ()))
+    files = {run.file: FileFacts(sr.site, run) for sr in keyed for run in sr.runs}
+    return Verification(requirements, site_states, files, tuple(_unread_entries(keyed)))
+
+
+def _unread_entries(keyed):
+    """Each unread run's results_unreadable entry, in file order. The run
+    decides: one with no entry in the report reads with message None."""
+    for sr in keyed:
+        said = {entry.file: entry for entry in sr.report if entry.kind == "results_unreadable"}
+        for run in sr.runs:
+            if not run.read:
+                yield said.get(run.file) or ResultsEntry(sr.site, run.file, "results_unreadable", None)

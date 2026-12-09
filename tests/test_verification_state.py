@@ -180,6 +180,7 @@ def test_a_link_in_another_sites_results_counts(tmp_path):
     got = verify(tmp_path, site_results("a", linked))
     assert got.requirements["b:FR-1"].state == "verified"
     assert got.requirements["b:FR-1"].tests[0] is linked
+    assert got.files[linked.file].site == "a"
     assert got.requirements["a:FR-1"].state == "unverified"
 
 
@@ -413,3 +414,65 @@ def test_failing_lists_a_sites_own_requirements(tmp_path):
     assert got.sites["b"].failing == ("b:FR-1", "b:FR-6")
     assert got.sites["a"].no_workflow_test == ("a:UC-2",)
     assert [got.sites[s].failing for s in "cd"] == [(), ()]
+
+
+# --- Task 6: run facts, unread files and the evidence flag -----------------------------------
+
+
+def test_run_facts_are_carried(tmp_path):
+    a, b = site_results("a", files=2, unread=1), site_results("b")
+    got = verify(tmp_path, a, b)
+    assert list(got.files) == [label("a", 1), label("a", 2), label("a", 3), label("b", 1)]
+    assert list(got.files.values()) == [v.FileFacts("a", run) for run in a.runs] + [v.FileFacts("b", b.runs[0])]
+    assert all(facts.run is run for facts, run in zip(got.files.values(), (*a.runs, *b.runs)))
+    assert got.files[label("a", 3)].run.read is False
+
+
+def test_unread_files_are_listed_for_the_installation(tmp_path):
+    a = site_results("a", case(A1, "t", "passed", "b:FR-1"), unread=1)
+    got = verify(tmp_path, a)
+    entry = v.ResultsEntry("a", label("a", 2), "results_unreadable", "unreadable")
+    assert got.unread == (entry,)
+    assert entry in got.sites["a"].report
+    assert got.requirements["b:FR-1"].notes == ()
+    assert [(got.requirements[k].state, got.requirements[k].notes) for k in ("b:FR-5", "b:UC-1")] == [
+        ("unverified", ()), ("unverified", ())]
+
+
+def test_the_run_decides_what_is_unread(tmp_path):
+    """A run that is unread with no report entry is listed, its message None; a
+    read run whose report holds a results_unreadable entry is not."""
+    stray = v.ResultsEntry("a", A1, "results_unreadable", "stray")
+    a = v.SiteResults("a", (), (v.RunFacts(A1, True, RUN_TIME, "timestamp", None),
+                                v.RunFacts(A2, False, None, None, None)), (stray,))
+    got = verify(tmp_path, a)
+    assert got.unread == (v.ResultsEntry("a", A2, "results_unreadable", None),)
+    assert got.requirements["a:FR-1"].state == "results_not_read"
+
+
+def test_evidence_flag(tmp_path):
+    one = "- FR-1: f\n"
+    path = tree(tmp_path, {name: one for name in ("a", "b", "c", "e", "f")})
+    cat, sites = sites_and_catalog(path)
+    a = site_results("a", case(A1, "t1", "passed", "b:FR-1"), case(A1, "t2", "skipped", "e:FR-1"),
+                     case(A1, "t3", "passed", "f:FR-99"), unread=1)
+    got = v.build_verification(cat, {"a": a}, sites)
+    assert {name: s.evidence for name, s in got.sites.items()} == {
+        "a": True,  # a key, no link to its own requirements
+        "b": True,  # no key; a read file of another site links it
+        "c": False,  # no key, no link, while a's second file is unread
+        "e": True,  # no key; its only link is a skipped test
+        "f": False,  # no key; its only link names an ID it does not define
+    }
+    assert got.unread == (v.ResultsEntry("a", A2, "results_unreadable", "unreadable"),)
+
+
+def test_a_sites_report_order(tmp_path):
+    reader = (v.ResultsEntry("a", A1, "duplicate_test", "d", "c", "x"),
+              v.ResultsEntry("a", A2, "malformed_verifies", "m", "c", "y"))
+    cases = (case(A1, "t1", "passed", "a:FR-98"), case(A1, "t2", "passed", "a:FR-97"),
+             case(A2, "t3", "passed", "a:FR-96"))
+    got = verify(tmp_path, site_results("a", *cases, files=2, report=reader))
+    assert [(e.kind, e.file, e.name) for e in got.sites["a"].report] == [
+        ("duplicate_test", A1, "x"), ("malformed_verifies", A2, "y"), ("undefined_verifies", A1, "t1"),
+        ("undefined_verifies", A1, "t2"), ("undefined_verifies", A2, "t3")]
