@@ -359,23 +359,40 @@ def test_shapes_the_issue_does_not_name(tmp_path):
     assert got.requirements["a:UC-3"].contributions == v.Contribution("refines", (("unverified", 1),), "1 unverified")
 
 
+def test_a_refines_loop_counts_what_hangs_from_it(tmp_path):
+    """FR-2 and FR-3 refine each other; FR-1 refines FR-2 and FR-4 refines FR-1.
+    Each loop member counts the other, FR-1 and FR-4; FR-1 counts FR-4."""
+    path = tree(tmp_path, {"a": "- FR-1: f {refines: FR-2}\n- FR-2: f {refines: FR-3}\n- FR-3: f {refines: FR-2}\n"
+                                "- FR-4: f {refines: FR-1}\n- UC-1: u {needs: [FR-1]}\n"})
+    cat, sites = sites_and_catalog(path)
+    got = v.build_verification(cat, {"a": site_results("a", case(A1, "t", "failed", "a:FR-4"))}, sites)
+    counts = {k: s.contributions.counts if s.contributions else () for k, s in got.requirements.items()}
+    assert counts == {"a:FR-1": (("failing", 1),), "a:FR-2": (("failing", 1), ("unverified", 2)),
+                      "a:FR-3": (("failing", 1), ("unverified", 2)), "a:FR-4": (),
+                      "a:UC-1": (("failing", 1), ("unverified", 1))}
+
+
+@pytest.mark.parametrize("n,uses", [(2000, 300), (5000, 0)], ids=["2000", "5000"])
 @pytest.mark.parametrize("closed", [False, True])
-def test_contribution_walk_budget(tmp_path, closed):
+def test_contribution_walk_budget(tmp_path, closed, n, uses):
+    """Counts below a requirement take one pass: a per-requirement walk is
+    quadratic in a refines: chain and misses the budget at 5,000. Only a use
+    case walks, once each (the 2,000 rows' 300)."""
     import time
 
     from test_trace import chain_text
 
-    path = tree(tmp_path, {"alpha": chain_text(2000, 300, closed)})
+    path = tree(tmp_path, {"alpha": chain_text(n, uses, closed)})
     cat, sites = sites_and_catalog(path)
     start = time.perf_counter()
     got = v.build_verification(cat, {}, sites)
     assert time.perf_counter() - start < 2
     below = {k: s.contributions.counts if s.contributions else () for k, s in got.requirements.items()}
-    assert below["alpha:UC-1"] == (("unverified", 2000),)
-    assert below["alpha:FR-2000"] == (("unverified", 1999),)
-    assert below["alpha:FR-1"] == ((("unverified", 1999),) if closed else ())
-    assert below["alpha:FR-1000"] == (("unverified", 1999 if closed else 999),)
-
+    assert below.get("alpha:UC-1", (("unverified", n),)) == (("unverified", n),)
+    assert below[f"alpha:FR-{n}"] == (("unverified", n - 1),)
+    assert below["alpha:FR-1"] == ((("unverified", n - 1),) if closed else ())
+    half = n // 2
+    assert below[f"alpha:FR-{half}"] == (("unverified", n - 1 if closed else half - 1),)
 
 # --- Task 5: use cases and each site's lists ------------------------------------------------
 

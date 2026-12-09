@@ -615,25 +615,74 @@ def _notes(state, unread, unlinked) -> tuple[str, ...]:
     return tuple(notes)
 
 
-def _contribution(via, below, states) -> Contribution | None:
+def _add(into, counts, n=1):
+    for state, k in counts.items():
+        into[state] = into.get(state, 0) + n * k
+
+
+def _counted(keys, states) -> dict[str, int]:
     counted = {}
-    for key in below:
-        state = states.get(key)  # None: a business requirement, never counted
-        if state is not None:
-            counted[state] = counted.get(state, 0) + 1
-    if not counted:
+    for key in keys:
+        if key in states:  # a business requirement has no state and is never counted
+            _add(counted, {states[key]: 1})
+    return counted
+
+
+def _contribution(via, counted) -> Contribution | None:
+    counts = tuple((state, counted[state]) for state in COUNT_ORDER if counted.get(state))
+    if not counts:
         return None
-    counts = tuple((state, counted[state]) for state in COUNT_ORDER if state in counted)
     return Contribution(via, counts, ", ".join(f"{n} {STATE_WORDS[state]}" for state, n in counts))
 
 
+def _refined_counts(reqs, refined_by, states) -> dict[str, dict[str, int]]:
+    """{key: the states of every requirement whose refines: chain reaches it},
+    every requirement in one pass. Each requirement refines at most one other,
+    so a requirement's count is its refiners' states plus their own counts,
+    leaves first. What that pass cannot reach lies on a refines: loop, whose
+    members all reach each other: each counts the loop and everything hanging
+    from it, but itself."""
+    def target(key):
+        t = reqs[key].refines
+        return str(t) if t is not None and str(t) in reqs else None
+
+    below = {key: {} for key in reqs}
+    waiting = {key: len(refined_by.get(key, ())) for key in reqs}
+    ready = [key for key, n in waiting.items() if n == 0]
+    done = set()
+    while ready:
+        key = ready.pop()
+        done.add(key)
+        up = target(key)
+        if up is not None:
+            _add(below[up], below[key])
+            _add(below[up], _counted((key,), states))
+            waiting[up] -= 1
+            if waiting[up] == 0:
+                ready.append(up)
+    for start in reqs:
+        if start in done:
+            continue
+        loop, node = [], start
+        while node not in done:
+            done.add(node)
+            loop.append(node)
+            node = target(node)
+        total = {}
+        for key in loop:
+            _add(total, below[key])
+            _add(total, _counted((key,), states))
+        for key in loop:
+            below[key] = dict(total)
+            _add(below[key], _counted((key,), states), -1)
+    return below
+
+
 def _below(key, r, reqs, refined_by) -> set[str]:
-    """Every requirement whose refines: chain reaches `key`; for a use case, also
+    """A use case's walk: every requirement whose refines: chain reaches it,
     what it needs and what refines that. A seen set ends a refines: loop."""
     seen = {key}
-    stack = list(refined_by.get(key, ()))
-    if r.layer == "UC":
-        stack += [str(n) for n in r.needs if str(n) in reqs]
+    stack = list(refined_by.get(key, ())) + [str(n) for n in r.needs if str(n) in reqs]
     while stack:
         nxt = stack.pop()
         if nxt not in seen:
@@ -684,12 +733,14 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
     for key, r in reqs.items():
         if r.refines is not None and str(r.refines) in reqs:
             refined_by.setdefault(str(r.refines), []).append(key)
+    refined = _refined_counts(reqs, refined_by, states)  # one pass; only use cases walk
     requirements = {}
     for key in own:
         r, site, state = reqs[key], reqs[key].id.namespace, states[key]
         via = "needs" if r.layer == "UC" and r.needs else "refines"
+        below = _counted(_below(key, r, reqs, refined_by), states) if r.layer == "UC" else refined[key]
         requirements[key] = ReqState(state, _notes(state, unread.get(site, False), unlinked.get(site, 0)),
-                                     tuple(linked[key]), _contribution(via, _below(key, r, reqs, refined_by), states))
+                                     tuple(linked[key]), _contribution(via, below))
     site_states = {}
     for entry in sites:
         name = entry.name
