@@ -374,3 +374,42 @@ def test_contribution_walk_budget(tmp_path, closed):
     assert below["alpha:FR-2000"] == (("unverified", 1999),)
     assert below["alpha:FR-1"] == ((("unverified", 1999),) if closed else ())
     assert below["alpha:FR-1000"] == (("unverified", 1999 if closed else 999),)
+
+
+# --- Task 5: use cases and each site's lists ------------------------------------------------
+
+B1 = label("b")
+
+
+def test_a_use_case_named_only_through_its_needs(tmp_path):
+    got = verify(tmp_path, site_results("b", case(B1, "t", "passed", "b:FR-1")))
+    assert got.requirements["b:UC-1"].state == "unverified"
+    assert got.sites["b"].no_workflow_test == ("b:UC-1",)
+    assert got.sites["b"].failing == ()
+
+
+def test_a_use_case_with_a_passing_test(tmp_path):
+    got = verify(tmp_path, site_results("b", case(B1, "t", "passed", "b:UC-1")))
+    assert got.requirements["b:UC-1"].state == "verified"
+    assert (got.sites["b"].failing, got.sites["b"].no_workflow_test) == ((), ())
+
+
+def test_a_use_case_whose_test_fails(tmp_path):
+    got = verify(tmp_path, site_results("b", case(B1, "t", "failed", "b:UC-1")))
+    assert got.requirements["b:UC-1"].state == "failing"
+    assert (got.sites["b"].failing, got.sites["b"].no_workflow_test) == (("b:UC-1",), ())
+
+
+def test_a_use_case_whose_results_are_not_read(tmp_path):
+    got = verify(tmp_path, site_results("b", files=0, unread=1))
+    assert got.requirements["b:UC-1"].state == "results_not_read"
+    assert got.sites["b"].no_workflow_test == ("b:UC-1",)
+
+
+def test_failing_lists_a_sites_own_requirements(tmp_path):
+    got = verify(tmp_path, site_results("a", case(A1, "t1", "failed", "a:QA-1"), case(A1, "t2", "errored", "b:FR-6"),
+                                        case(A1, "t3", "failed", "a:UC-1"), case(A1, "t4", "failed", "b:FR-1")))
+    assert got.sites["a"].failing == ("a:UC-1", "a:QA-1")
+    assert got.sites["b"].failing == ("b:FR-1", "b:FR-6")
+    assert got.sites["a"].no_workflow_test == ("a:UC-2",)
+    assert [got.sites[s].failing for s in "cd"] == [(), ()]

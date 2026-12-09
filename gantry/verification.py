@@ -694,6 +694,9 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
     for entry in sites:
         name = entry.name
         keys = () if name == br else tuple(by_site.get(name, ()))
-        site_states[name] = SiteVerification(name, False, keys, (), (), unlinked.get(name, 0),
+        failing = tuple(key for key in keys if states[key] == FAILING)
+        no_workflow_test = tuple(key for key in keys
+                                 if reqs[key].layer == "UC" and states[key] in (UNVERIFIED, NOT_READ))
+        site_states[name] = SiteVerification(name, False, keys, failing, no_workflow_test, unlinked.get(name, 0),
                                              report_of.get(name, ()))
     return Verification(requirements, site_states, {}, ())
