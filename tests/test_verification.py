@@ -3,7 +3,7 @@
 A test names the requirement IDs it verifies inside its JUnit XML results
 file: a testcase property named `verifies`, or a `[verifies: ...]` group that
 ends the test's name. gantry/verification.py reads them; nothing is shown on a
-page yet (#72).
+page yet (#73, #74).
 """
 
 import os
@@ -667,7 +667,7 @@ def test_results_files_labels():
 
 
 def test_output_shape_is_pinned():
-    """#72 binds to these shapes: a change here is a change to that contract."""
+    """build_verification (#72) binds to these shapes: a change here is a change to that contract."""
     assert v.ResultsFile._fields == ("key", "path")
     assert v.RunFacts._fields == ("file", "read", "time", "time_source", "commit")
     assert v.ResultsEntry._fields == ("site", "file", "kind", "message", "classname", "name")
@@ -678,7 +678,8 @@ def test_output_shape_is_pinned():
     assert v.TIME_SOURCES == ("timestamp", "timestamp_no_zone", "file_mtime")
     assert v.DUPLICATE == ("{n} entries share this classname and name with different links; "
                            "they are read as one test")
-    assert "provisional" in v.__doc__ and "#72" in v.__doc__
+    assert ("build_verification's own result is provisional until #73 and #74, its first readers, bind it"
+            in " ".join(v.__doc__.split()))
 
 
 def test_doc_lists_every_report_kind():

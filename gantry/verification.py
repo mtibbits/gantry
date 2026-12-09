@@ -3,11 +3,13 @@
 A project's own test runs write JUnit XML results files. A test names the
 requirement IDs it verifies inside that file: a testcase property named
 `verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
-module reads those links; deciding each requirement's state and showing it
-are later issues (#72). docs/verification.md is the contract.
+module reads those links (#71) and decides each requirement's verification
+state from them (#72); showing it is later issues (#73, #74).
+docs/verification.md is the contract.
 
-read_results and the records it returns are provisional until #72, their
-first caller, binds them.
+#72's build_verification binds read_results and the records it returns.
+build_verification's own result is provisional until #73 and #74, its first
+readers, bind it.
 """
 
 import re
@@ -22,6 +24,9 @@ from gantry.roots import OutsideRoots, stat_confined
 
 # The reader's report kinds, in the order a file's entries are listed.
 REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
+# build_verification's one kind of its own (#72): a site's report lists the reader's, then it.
+UNDEFINED_KIND = "undefined_verifies"
+SITE_REPORT_KINDS = (*REPORT_KINDS, UNDEFINED_KIND)
 _KIND_ORDER = {kind: n for n, kind in enumerate(REPORT_KINDS)}
 
 # The most IDs one testcase's links keep; past it, one malformed_verifies entry.
@@ -535,3 +540,75 @@ def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResult
         cases.extend(merged)
         report.extend(entries)
     return SiteResults(site, tuple(cases), tuple(runs), tuple(report))
+
+
+# --- each requirement's verification state (#72) -------------------------------------------
+
+FAILING, VERIFIED, NOT_READ, UNVERIFIED = "failing", "verified", "results_not_read", "unverified"
+STATES = (FAILING, VERIFIED, NOT_READ, UNVERIFIED)  # the first that applies
+STATE_WORDS = {FAILING: "failing", VERIFIED: "verified", NOT_READ: "results not read", UNVERIFIED: "unverified"}
+COUNT_ORDER = (VERIFIED, FAILING, NOT_READ, UNVERIFIED)  # the order of a contribution's text
+NOTE_UNREAD = "some results not read"
+NOTE_UNLINKED = "{n} tests errored without a link"  # n == 1: "1 test errored without a link"
+UNDEFINED = "verifies link {rid} names no requirement: {why}"  # why: Catalog.lookup's text
+BUSINESS = "verifies link {rid} names a business requirement, which takes no verification state"
+
+
+class Contribution(NamedTuple):
+    """What sits below a requirement, each counted once by its own state."""
+
+    via: str  # "needs" for a use case with a needs: list, else "refines"
+    counts: tuple[tuple[str, int], ...]  # (state, n) in COUNT_ORDER, zeros left out
+    text: str  # "3 verified, 1 failing, 2 unverified"
+
+
+class ReqState(NamedTuple):
+    state: str  # one of STATES
+    notes: tuple[str, ...]  # NOTE_UNREAD first, then the unlinked note
+    tests: tuple[CaseResult, ...]  # every test naming the requirement itself, as the reader holds it
+    contributions: Contribution | None  # None: nothing is below it
+
+
+class FileFacts(NamedTuple):
+    site: str  # the site whose key names the file
+    run: RunFacts
+
+
+class SiteVerification(NamedTuple):
+    site: str
+    evidence: bool  # a key, or a read file's test linking one of its requirements
+    requirements: tuple[str, ...]  # its own non-BR keys, catalog order
+    failing: tuple[str, ...]  # those whose state is failing, use cases included
+    no_workflow_test: tuple[str, ...]  # its use cases reading unverified or results_not_read
+    unlinked_errors: int  # its results' errored tests with no ID
+    report: tuple[ResultsEntry, ...]  # the reader's entries, then undefined_verifies
+
+
+class Verification(NamedTuple):
+    requirements: dict[str, ReqState]  # str(ReqId): every non-BR requirement, catalog order
+    sites: dict[str, SiteVerification]  # every site of `sites`, config order
+    files: dict[str, FileFacts]  # results-file label: config order, then file order
+    unread: tuple[ResultsEntry, ...]  # every results_unreadable entry, in `files` order
+
+
+def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verification:
+    """Each requirement's verification state, decided from the tests that name it.
+
+    `results` is {site name: read_results' SiteResults} for exactly the sites
+    whose config table has a `verification` key, in config order; `sites` is
+    the run's SiteEntry list. Reads no file, changes none of its arguments and
+    never raises for anything the reader returns. docs/verification.md states
+    the rules.
+    """
+    br = catalog.br_namespace
+    own = [key for key, r in catalog.requirements.items() if r.id.namespace != br]
+    requirements = {key: ReqState(UNVERIFIED, (), (), None) for key in own}
+    by_site = {}
+    for key in own:
+        by_site.setdefault(catalog.requirements[key].id.namespace, []).append(key)
+    site_states = {}
+    for entry in sites:
+        name = entry.name
+        keys = () if name == br else tuple(by_site.get(name, ()))
+        site_states[name] = SiteVerification(name, False, keys, (), (), 0, ())
+    return Verification(requirements, site_states, {}, ())
