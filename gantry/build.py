@@ -68,6 +68,7 @@ from gantry.sites import (
 )
 from gantry.stamp import public_text, sample_mode, stamp_text
 from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
+from gantry.verification import Verification, build_verification, read_results, results_files
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -183,6 +184,11 @@ class BuildResult:
     thieves_failed: dict[str, str] = field(default_factory=dict)
     # devagent's portfolio JSON as the run read it, once (#12).
     document: PortfolioInput | None = None
+    # Each requirement's verification state (#72), from every keyed site's results files read
+    # once per run; None with verification_error when the step faulted: "not decided", never
+    # "no evidence". No page draws it yet (#73, #74).
+    verification: Verification | None = None
+    verification_error: str | None = None
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
     # actuals' generation time out then, as the stamp leaves the build's and the document's out.
     sample_mode: bool = False
@@ -523,6 +529,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     # Every requirements file and the portfolio file, once per run (#20); a
     # file that cannot be read is a report entry, never an exception.
     catalog = load_catalog(roots, config, sites)
+    # Every keyed site's results files, once per run (#72): each requirement's state.
+    verification, verification_error = read_verification(roots, config, sites, catalog)
     # The clock is read once: the stamp and the fires' reference time share it.
     if now is None:
         now = datetime.now(timezone.utc)
@@ -549,12 +557,33 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
-                         sample_mode=sample)
+                         sample_mode=sample, verification=verification, verification_error=verification_error)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
     result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity, measured=measured))
     return collect_build_fires(result, config, sites, now)
+
+
+def read_verification(roots, config, sites, catalog):
+    """(Verification, None), or (None, reason) when the step raises (#72).
+
+    Reads the results files of each site of `sites` (the run's whole list, in
+    config order) whose config table has a `verification` key, then decides
+    every requirement's state. Both builds call it once, beside load_catalog,
+    so they give the same states. `reason` names the exception's type only,
+    never a path; None means "not decided", never "no evidence".
+    """
+    try:
+        results = {}
+        for site in sites:
+            override = config.sites.get(site.name)
+            value = None if override is None else override.verification
+            if value is not None:
+                results[site.name] = read_results(roots, results_files(site.name, value), site.name)
+        return build_verification(catalog, results, sites), None
+    except Exception as e:
+        return None, source_failed(e, "verification step")
 
 
 def devagent_by_project(document, roots) -> dict:

@@ -476,3 +476,159 @@ def test_a_sites_report_order(tmp_path):
     assert [(e.kind, e.file, e.name) for e in got.sites["a"].report] == [
         ("duplicate_test", A1, "x"), ("malformed_verifies", A2, "y"), ("undefined_verifies", A1, "t1"),
         ("undefined_verifies", A1, "t2"), ("undefined_verifies", A2, "t3")]
+
+
+# --- Task 7: read the results once per run in both builds -----------------------------------
+
+A_XML = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
+         b'<testsuite name="s" timestamp="2026-12-09T10:00:00+00:00">'
+         b'<testcase classname="c" name="t"><properties><property name="verifies" value="b:FR-1"/></properties>'
+         b'</testcase></testsuite>\n')
+VERIFICATION_LINE = "gantry: warning: verification states not decided: verification step failed: {kind}"
+NOW = __import__("datetime").datetime(2026, 12, 9, 12, 0, tzinfo=__import__("datetime").timezone.utc)
+
+
+def two_sites(tmp_path, key=True):
+    """Sites a (FR-1) and b (UC-1 needing FR-1, and FR-1), one leaf each; only a
+    has a `verification` key, and its one test links b:FR-1."""
+    import helpers_portfolio as hp
+    from helpers_config import add_site_key
+    from test_trace_page import installation
+
+    leaf = hp.source(b"# A\n\n- [ ] One {issue: Issue-1}\n", hp.node("One", issue="Issue-1"), start=3)
+    path = installation(tmp_path, {"a": leaf, "b": leaf},
+                        {"a": "- FR-1: f\n", "b": "- UC-1: u {needs: [FR-1]}\n- FR-1: f\n"})
+    if key:
+        add_site_key(path, "a", 'verification = "a.xml"\n')
+    (tmp_path / "a.xml").write_bytes(A_XML)
+    return path
+
+
+def full_build(path, **kw):
+    from gantry.build import build_all
+
+    return build_all(load_config(path), **kw)
+
+
+def test_the_full_build_carries_the_states(tmp_path):
+    result = full_build(two_sites(tmp_path))
+    assert result.verification_error is None
+    assert result.verification.requirements["b:FR-1"].state == "verified"
+    assert result.verification.requirements["b:UC-1"].contributions.text == "1 verified"
+    assert list(result.verification.files) == ["site.a.verification"]
+
+
+def test_a_site_build_and_a_full_build_agree(tmp_path, monkeypatch):
+    from gantry import build
+    from helpers_config import run_main
+    from test_build import spy_on
+
+    path = two_sites(tmp_path)
+    calls = spy_on(monkeypatch, build, "build_verification")
+    full = run_main("--config", str(path))
+    assert (full[0], len(calls)) == (0, 1)
+    site = run_main("--config", str(path), "--site", "b")
+    assert (site[0], len(calls)) == (0, 2)
+    (_, whole), (_, one) = calls
+    assert whole == one
+    assert whole.requirements["b:FR-1"].state == "verified"
+    assert whole.sites["b"].evidence is True
+
+
+def test_results_are_read_once_per_run(tmp_path, monkeypatch):
+    from gantry import build
+    from helpers_config import run_main
+    from test_build import spy_on
+
+    path = two_sites(tmp_path)
+    calls = spy_on(monkeypatch, build, "read_results")
+    assert run_main("--config", str(path))[0] == 0
+    assert [args[2] for args, _ in calls] == ["a"]
+    assert run_main("--config", str(path), "--site", "b")[0] == 0
+    assert [args[2] for args, _ in calls] == ["a", "a"]
+
+
+def test_a_key_on_a_site_that_names_no_project_is_not_read(tmp_path, monkeypatch):
+    from gantry import build
+    from helpers_config import add_site_key, run_main
+    from test_build import spy_on
+
+    path = two_sites(tmp_path)
+    add_site_key(path, "ghost", 'verification = "a.xml"\n')
+    calls = spy_on(monkeypatch, build, "read_results")
+    result = full_build(path)
+    assert [args[2] for args, _ in calls] == ["a"]
+    assert "ghost" not in result.verification.sites
+    assert result.verification.unread == ()
+    code, _, err = run_main("--config", str(path))
+    assert code == 0
+    assert "[site.ghost] names no project" in err
+
+
+def test_sample_states(tmp_path):
+    from gantry import build
+    from gantry.sites import config_roots
+    from sample_roles import RESULTS_NOT_READ, RESULTS_READ
+    from test_samples import GANTRY_SAMPLE, SAMPLES
+
+    config = load_config(GANTRY_SAMPLE)
+    roots = config_roots(config)
+    sites = load_sites(config, roots)[0]
+    cat = load_test_catalog(GANTRY_SAMPLE)
+    got, error = build.read_verification(roots, config, sites, cat)
+    assert error is None
+    read, unread_site = RESULTS_READ, RESULTS_NOT_READ
+    states = {k: s.state for k, s in got.requirements.items() if k.split(":")[0] in (read, unread_site)}
+    expected = {f"{read}:{code}": "verified" for code in ("UC-1", "SR-1", "FR-1")}
+    expected |= {f"{read}:{code}": "failing" for code in ("FR-2", "FR-3")}
+    expected |= {f"{read}:{code}": "unverified" for code in ("UC-2", "UC-3", "QA-1", "CON-1")}
+    own = got.sites[unread_site].requirements
+    expected |= {key: "results_not_read" for key in own}
+    expected[f"{unread_site}:FR-1"] = "failing"
+    assert len(own) == 6
+    assert states == expected
+    assert got.requirements[f"{unread_site}:FR-1"].notes == (v.NOTE_UNREAD,)
+    assert sorted(k for s in got.sites.values() for k in s.no_workflow_test) == sorted([
+        f"{read}:UC-2", f"{read}:UC-3", f"{unread_site}:UC-1"])
+    uses = (f"{read}:UC-1", f"{read}:UC-3", f"{unread_site}:UC-1")
+    assert {k: got.requirements[k].contributions.text for k in uses} == {
+        f"{read}:UC-1": "1 verified, 1 unverified", f"{read}:UC-3": "2 verified",
+        f"{unread_site}:UC-1": "1 failing, 1 results not read"}
+    assert [e.site for e in got.unread] == [unread_site]
+    assert sorted(name for name, s in got.sites.items() if s.evidence) == sorted([read, unread_site])
+    assert {name: len(s.report) for name, s in got.sites.items() if s.report} == {unread_site: 1}
+    assert str(SAMPLES) not in repr(got)
+
+
+@pytest.mark.parametrize("target,kind", [("build_verification", RuntimeError), ("read_results", MemoryError)],
+                         ids=["join", "reader"])
+def test_a_fault_does_not_stop_the_build(tmp_path, monkeypatch, target, kind):
+    from gantry import build
+    from helpers_config import run_main
+
+    def boom(*args, **kwargs):
+        raise kind("a message that is not shown")
+
+    path = two_sites(tmp_path)
+    monkeypatch.setattr(build, target, boom)
+    result = full_build(path)
+    assert result.verification is None
+    assert result.verification_error == f"verification step failed: {kind.__name__}"
+    assert sorted(result.pages) == ["a", "b"]
+    line = VERIFICATION_LINE.format(kind=kind.__name__)
+    for args in (("--config", str(path)), ("--config", str(path), "--site", "b")):
+        code, _, err = run_main(*args)
+        assert code == 0
+        assert err.splitlines().count(line) == 1
+        assert "not shown" not in err
+
+
+def test_pages_do_not_change(tmp_path):
+    """Green by design: no page draws the states yet (#73, #74 move it knowingly)."""
+    path = two_sites(tmp_path)
+    with_key = full_build(path, now=NOW)
+    text = path.read_bytes().decode("utf-8")
+    path.write_bytes(text.replace('verification = "a.xml"\n', "").encode("utf-8"))
+    without = full_build(path, now=NOW)
+    assert with_key.verification.sites["a"].evidence and without.verification.files == {}
+    assert with_key.pages == without.pages

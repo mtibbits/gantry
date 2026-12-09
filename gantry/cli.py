@@ -69,6 +69,7 @@ from gantry.build import (
     read_document,
     read_records,
     read_site,
+    read_verification,
     render_reason,
     render_site,
     site_list,
@@ -94,6 +95,8 @@ from gantry.views.index import devagent_unplaced
 # were not fully read. It names no fire; docs/daily-screen.md#fires states it.
 FIRES_LINE = "fires: {n}; sources not fully read: {m}"
 # devagent's shown report entries about a project with no page (#12): counted here, listed on the index.
+# A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
+VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
 UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries} a project with no page; "
                  "the index lists them")
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
@@ -191,6 +194,11 @@ def _build_site(config, roots, sites, name, flag, projects, document):
         return fail(f"cannot build: {problem}")
     # The trace reads every requirements file and the portfolio file (#20).
     catalog = load_catalog(roots, config, sites)
+    # Every keyed site's results files, by the full build's own step and site list, so the states
+    # match (#72). Nothing reads them yet: #74 draws them on this page.
+    verification, verification_error = read_verification(roots, config, sites, catalog)
+    if verification_error is not None:
+        print(VERIFICATION_LINE.format(reason=verification_error), file=sys.stderr)
     # This site's devagent records (#173), by the full build's own read, so the
     # phase rows match.
     records = read_records(roots, [site]).get(site.name, RECORDS_MISSING)
@@ -296,6 +304,8 @@ def _build_all(config, *, marker=False):
         if s.site is None and s.status == "not_read":
             what = "fires not collected" if s.source == FIRES_STEP else f"fires source {s.source} is not read"
             print(f"gantry: warning: {what}: {one_line(s.reason)}", file=sys.stderr)
+    if result.verification_error is not None:
+        print(VERIFICATION_LINE.format(reason=result.verification_error), file=sys.stderr)
     for s in result.summaries:
         if s.status != "built":
             print(f"gantry: warning: site {shown(s.name)} is not built: {_flagged(one_line(s.reason), marker)}",
