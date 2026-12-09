@@ -615,6 +615,34 @@ def _notes(state, unread, unlinked) -> tuple[str, ...]:
     return tuple(notes)
 
 
+def _contribution(via, below, states) -> Contribution | None:
+    counted = {}
+    for key in below:
+        state = states.get(key)  # None: a business requirement, never counted
+        if state is not None:
+            counted[state] = counted.get(state, 0) + 1
+    if not counted:
+        return None
+    counts = tuple((state, counted[state]) for state in COUNT_ORDER if state in counted)
+    return Contribution(via, counts, ", ".join(f"{n} {STATE_WORDS[state]}" for state, n in counts))
+
+
+def _below(key, r, reqs, refined_by) -> set[str]:
+    """Every requirement whose refines: chain reaches `key`; for a use case, also
+    what it needs and what refines that. A seen set ends a refines: loop."""
+    seen = {key}
+    stack = list(refined_by.get(key, ()))
+    if r.layer == "UC":
+        stack += [str(n) for n in r.needs if str(n) in reqs]
+    while stack:
+        nxt = stack.pop()
+        if nxt not in seen:
+            seen.add(nxt)
+            stack.extend(refined_by.get(nxt, ()))
+    seen.discard(key)
+    return seen
+
+
 def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verification:
     """Each requirement's verification state, decided from the tests that name it.
 
@@ -646,15 +674,22 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
         report_of[sr.site] = sr.report + tuple(entry for r in reports.values() for entry in r.done())
     unread = {sr.site: any(not run.read for run in sr.runs) for sr in keyed}
     unlinked = {sr.site: sum(1 for case in sr.cases if _unlinked(case.outcome, case.ids)) for sr in keyed}
-    requirements = {}
-    by_site = {}
+    states, by_site = {}, {}
     for key in own:
         site = catalog.requirements[key].id.namespace
-        tests = tuple(linked[key])
-        state = _state(tests, unread.get(site, False))
-        requirements[key] = ReqState(state, _notes(state, unread.get(site, False), unlinked.get(site, 0)),
-                                     tests, None)
+        states[key] = _state(linked[key], unread.get(site, False))
         by_site.setdefault(site, []).append(key)
+    reqs = catalog.requirements
+    refined_by = {}
+    for key, r in reqs.items():
+        if r.refines is not None and str(r.refines) in reqs:
+            refined_by.setdefault(str(r.refines), []).append(key)
+    requirements = {}
+    for key in own:
+        r, site, state = reqs[key], reqs[key].id.namespace, states[key]
+        via = "needs" if r.layer == "UC" and r.needs else "refines"
+        requirements[key] = ReqState(state, _notes(state, unread.get(site, False), unlinked.get(site, 0)),
+                                     tuple(linked[key]), _contribution(via, _below(key, r, reqs, refined_by), states))
     site_states = {}
     for entry in sites:
         name = entry.name

@@ -294,3 +294,83 @@ def test_names_are_carried_as_read(tmp_path):
     (entry,) = got.sites["a"].report
     assert entry.classname is hostile.classname and entry.name is hostile.name
     assert "gantrypwn" not in entry.message and len(entry.message) < 200
+
+
+# --- Task 4: contributions ----------------------------------------------------------------
+
+
+def test_an_sr_refined_by_two_frs(tmp_path):
+    got = verify(tmp_path, site_results("a", case(A1, "t1", "passed", "a:FR-1"), case(A1, "t2", "failed", "a:FR-2")))
+    assert got.requirements["a:SR-1"].state == "unverified"
+    assert got.requirements["a:SR-1"].contributions == v.Contribution(
+        "refines", (("verified", 1), ("failing", 1)), "1 verified, 1 failing")
+
+
+def test_a_use_case_counts_its_needs_through_refinement(tmp_path):
+    got = verify(tmp_path, site_results("a", case(A1, "t1", "passed", "a:FR-1"), case(A1, "t2", "failed", "a:FR-2")))
+    assert got.requirements["a:UC-1"].state == "unverified"
+    assert got.requirements["a:UC-1"].contributions == v.Contribution(
+        "needs", (("verified", 1), ("failing", 1), ("unverified", 2)), "1 verified, 1 failing, 2 unverified")
+
+
+def test_refinement_from_another_site_counts(tmp_path):
+    got = verify(tmp_path, site_results("a", case(A1, "t", "passed", "b:FR-1")))
+    assert got.requirements["a:SR-2"].contributions == v.Contribution("refines", (("verified", 1),), "1 verified")
+    assert got.requirements["b:UC-1"].contributions == v.Contribution("needs", (("verified", 1),), "1 verified")
+
+
+def test_a_refines_cycle_is_visited_once(tmp_path):
+    got = verify(tmp_path)
+    one = v.Contribution("refines", (("unverified", 1),), "1 unverified")
+    assert got.requirements["b:FR-5"].contributions == one
+    assert got.requirements["b:FR-6"].contributions == one
+
+
+def test_nothing_below_is_none(tmp_path):
+    got = verify(tmp_path)
+    assert [k for k, s in got.requirements.items() if s.contributions is None] == [
+        "a:UC-2", "a:FR-1", "a:FR-2", "a:QA-1", "b:FR-1"]
+
+
+def test_count_order_and_words(tmp_path):
+    path = tree(tmp_path, {"a": "- SR-1: s\n- FR-1: f {refines: SR-1}\n- FR-2: f {refines: SR-1}\n"
+                                "- FR-3: f {refines: SR-1}\n",
+                           "b": "- FR-1: f {refines: a:SR-1}\n"})
+    cat, sites = sites_and_catalog(path)
+    results = {"a": site_results("a", case(A1, "t1", "failed", "a:FR-1"), case(A1, "t2", "passed", "a:FR-2")),
+               "b": site_results("b", files=0, unread=1)}
+    got = v.build_verification(cat, results, sites)
+    assert got.requirements["a:SR-1"].contributions == v.Contribution(
+        "refines", (("verified", 1), ("failing", 1), ("results_not_read", 1), ("unverified", 1)),
+        "1 verified, 1 failing, 1 results not read, 1 unverified")
+
+
+def test_shapes_the_issue_does_not_name(tmp_path):
+    """A use case needing a use case counts it and what refines it, not its
+    needs; a requirement refining a use case counts below it."""
+    path = tree(tmp_path, {"a": "- UC-1: u {needs: [UC-2]}\n- UC-2: u {needs: [FR-1]}\n- UC-3: u\n- FR-1: f\n"
+                                "- FR-2: f {refines: UC-2}\n- FR-3: f {refines: UC-3}\n"})
+    cat, sites = sites_and_catalog(path)
+    got = v.build_verification(cat, {}, sites)
+    two = v.Contribution("needs", (("unverified", 2),), "2 unverified")
+    assert got.requirements["a:UC-1"].contributions == two  # UC-2 and FR-2, not FR-1
+    assert got.requirements["a:UC-2"].contributions == two  # FR-1 and FR-2
+    assert got.requirements["a:UC-3"].contributions == v.Contribution("refines", (("unverified", 1),), "1 unverified")
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_contribution_walk_budget(tmp_path, closed):
+    import time
+
+    from test_trace import chain_text
+
+    path = tree(tmp_path, {"alpha": chain_text(2000, 300, closed)})
+    cat, sites = sites_and_catalog(path)
+    start = time.perf_counter()
+    got = v.build_verification(cat, {}, sites)
+    assert time.perf_counter() - start < 2
+    below = {k: s.contributions.counts if s.contributions else () for k, s in got.requirements.items()}
+    assert below["alpha:UC-1"] == (("unverified", 2000),)
+    assert below["alpha:FR-2000"] == (("unverified", 1999),)
+    assert below["alpha:FR-1"] == ((("unverified", 1999),) if closed else ())
+    assert below["alpha:FR-1000"] == (("unverified", 1999 if closed else 999),)
