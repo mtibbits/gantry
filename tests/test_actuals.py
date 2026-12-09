@@ -1597,6 +1597,27 @@ def test_actuals_hostile(tmp_path):
             assert path_form_hits(page) == [], file
 
 
+def without_week_dates(text):
+    """A strategic page's text without the one legitimate use of the week of 2026-01-12 (#234): a
+    weekly row's label and its data entry's Monday. That week's Monday is the actuals' generation
+    date, so a leak of that date anywhere else on the page is still found."""
+    return text.replace("week of 2026-01-12", "").replace('"monday":"2026-01-12"', "")
+
+
+def without_weeks(text):
+    """A strategic page's text without its weekly rows (#234): its HTML with the blocks taken out,
+    then its data block without `pace` and `pace_all`. A week's Monday is a date of its own, which
+    can be the actuals' generation date."""
+    data = page_data(text)
+    for entry in data["panels"]:
+        entry.pop("pace")
+    data.pop("pace_all")
+    html = text.split('<script type="application/json" id="gantry-data">')[0]
+    html = re.sub(r'<div class="pace">.*?</div>|<section id="pace-all" class="effort">.*?</section>', "", html,
+                  flags=re.DOTALL)
+    return html + json.dumps(data)
+
+
 def test_sample_mode_leaves_the_time_out(tmp_path):
     from sample_roles import BUSY
     from test_strategic import samples
@@ -1623,7 +1644,7 @@ def test_sample_mode_leaves_the_time_out(tmp_path):
     # In sample mode the time is in neither the coverage text nor the data block, nor anywhere on the page.
     coverage, time, sample, text = coverage_and_time(copy, samples=copy)
     assert (coverage, time, sample) == (no_time, None, True)
-    assert "2026-01-12" not in text
+    assert "2026-01-12" not in without_week_dates(text)
     # The same copy outside sample mode names it, as the stamp names the document's.
     coverage, time, sample, text = coverage_and_time(copy)
     assert (coverage, time, sample) == (COVERAGE.format(hosts="h1"), "2026-01-12T09:00:00Z", False)
@@ -1745,7 +1766,7 @@ def test_demo_effort(tmp_path, monkeypatch):
     data = page_data(text)["actuals"]
     assert [data[key] for key in ("state", "no_data", "complete", "hosts", "gap_basis", "generated_at")] == [
         "read", None, True, ["gannet", "tern"], "effort", None]
-    assert "2026-01-12" not in text and "UTC" not in text
+    assert "2026-01-12" not in without_week_dates(text) and "UTC" not in text
     assert_data_matches_figures(text)
 
 

@@ -124,7 +124,7 @@ acknowledging a security report within seven days (BRule-6).
 - UC-2: An operator opens the strategic page to see, across sites, where
   agent capacity and their own attention are going against their intended
   shares, each site's time thieves, the autonomy milestone and the binding
-  resource. {needs: [FR-6, FR-13, FR-14, FR-15, FR-16, FR-19]}
+  resource. {needs: [FR-6, FR-13, FR-14, FR-15, FR-16, FR-19, FR-31]}
 - UC-3: An operator opens the daily screen on a phone and sees at a glance
   whether anything is on fire and what to start warming up on today.
   {needs: [FR-9, FR-10, FR-11, QA-1, QA-2, QA-3]}
@@ -267,6 +267,9 @@ acknowledging a security report within seven days (BRule-6).
   commit. A file that cannot be read, holds a DTD or an entity declaration,
   or is over 64 MiB is reported and yields nothing. A failure message,
   captured output and a host name are never kept. {refines: SR-9}
+- FR-31: The strategic page shows the agent's time, the operator's time
+  and the tokens per finished issue, for each site and across sites, week
+  by week, from devagent's per-issue actuals. {refines: SR-4}
 
 ## Quality attributes
 

@@ -224,9 +224,10 @@ narrower in three ways:
 
 Two consequences follow. A site whose done leaves carry no `issue:` ids is
 never measured, whatever its actuals hold. And the week plan's ratio and
-the strategic page's attention per finished issue rest on a different set
-and span: an `mr_merged`-only issue counts there and not here, and #25's
-six months differ from this ratio's span, every counted issue ever closed.
+the strategic page's attention per finished issue and its weekly rows rest
+on a different set and span: an `mr_merged`-only issue counts there and not
+here, and #25's six months and #234's eight weeks differ from this ratio's
+span, every counted issue ever closed.
 
 **Which counted issues are used.** A counted issue is left out, and
 tallied in `left_out_unusable`, when either time is unusable: not a finite

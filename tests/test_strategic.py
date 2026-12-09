@@ -314,7 +314,8 @@ def with_effort(result, weeks=4):
     """strategic_model(result) with the effort of `result` attached, as the build attaches it:
     the summary and the attention as of 2026-01-20, over `weeks`."""
     summary = actuals.effort_summary(result, DAY, weeks)
-    return attach_effort(strategic_model(result), summary, actuals.attention_per_finished_issue(result, DAY))
+    return attach_effort(strategic_model(result), summary, actuals.attention_per_finished_issue(result, DAY),
+                         pace=None, pace_all=None)
 
 
 def worked(**seconds):
@@ -357,7 +358,7 @@ def test_effort_gap_on_each_panel(tmp_path, monkeypatch):
     base = strategic_model(result)
     summary = actuals.effort_summary(result, DAY, 4)
     attention = actuals.attention_per_finished_issue(result, DAY)
-    model = attach_effort(base, summary, attention)
+    model = attach_effort(base, summary, attention, pace=None, pace_all=None)
     built = ("alpha", "beta", "gamma")
     assert [model.panels[name].effort.effort_share for name in built] == pytest.approx([75, 25, 0])
     # The comparable intended shares are over the built sites' 64: 62.5, none and 37.5.

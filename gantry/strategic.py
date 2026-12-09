@@ -10,7 +10,8 @@ and the headline. attach_effort (#25) adds the build's effort figures, which
 gantry.actuals derives: each built site's effort and attention, its effort
 gap against the same comparable intended share, the gap basis (effort only
 when effort share is complete, else backlog and why) and the effort
-headline. Everything is in config order or the business
+headline, and the weekly rows per finished issue (#234), each built site's
+and across them. Everything is in config order or the business
 requirements' file order, so the page is byte-repeatable. Shares and gaps
 stay unrounded here: the view rounds. Nothing here reads a file: the model is
 made from a BuildResult and the portfolio file the build read once.
@@ -95,6 +96,9 @@ class Panel:
     # Why a site with an effort share has no effort gap: NO_GAP_NO_SHARE or NO_GAP_SHARES_ZERO. None with
     # a gap, and with no effort share: the site's effort state says why then.
     effort_gap_reason: str | None = None
+    # Attached by attach_effort with the weekly rows (#234): the site's actuals.WeekRow tuple. None until
+    # then, and on a site that is not built.
+    pace: object = None
 
 
 @dataclass(frozen=True)
@@ -143,6 +147,9 @@ class StrategicModel:
     # The band (#24), attached by every full build; the None defaults are for direct test constructors only.
     milestone: object = None  # a milestone.MilestoneStatus
     binding: object = None  # a binding.BindingStatus
+    # The weekly rows across built sites (#234), an actuals.PaceAcross attached by attach_effort; None
+    # until then, and when no site is built.
+    pace_all: object = None
 
     @property
     def projects(self) -> tuple[str, ...]:
@@ -202,7 +209,7 @@ def _gap_basis(summary) -> GapBasis:
         reason=summary.effort_reason.removeprefix(NO_DATA_PREFIX)))
 
 
-def attach_effort(model, summary, attention) -> StrategicModel:
+def attach_effort(model, summary, attention, pace, pace_all) -> StrategicModel:
     """The model with the effort figures of its build attached (#25): `summary` is
     actuals.effort_summary's EffortSummary and `attention` is
     actuals.attention_per_finished_issue's {built site: SiteAttention}, both of the BuildResult
@@ -214,14 +221,21 @@ def attach_effort(model, summary, attention) -> StrategicModel:
     place an effort gap is computed and the basis decided: nothing else works either out again.
     The backlog figures and the headline are untouched. A built site missing from `summary` or
     `attention` is a KeyError: a fault, never a panel without effort.
+
+    `pace` is actuals.pace_per_finished_issue's {built site: week rows} and `pace_all`
+    actuals.pace_across's PaceAcross (#234): each built panel gets its site's rows (a built site
+    missing from `pace` is a KeyError too) and the model gets `pace_all` as given. Both are
+    required; `None, None` attaches no weekly rows.
     """
     panels = {name: _with_effort(panel, summary.sites[name], attention[name]) if panel.built else panel
               for name, panel in model.panels.items()}
+    if pace is not None:
+        panels = {name: replace(panel, pace=pace[name]) if panel.built else panel for name, panel in panels.items()}
     basis = _gap_basis(summary)
     headline = largest_gap(panels.values(), lambda panel: panel.effort_gap) if basis.kind == BASIS_EFFORT else None
     shown = summary.effort_shown or summary.token_shown
     return replace_panels(model, panels, effort=summary, gap_basis=basis, effort_headline=headline,
-                          incomplete_sites=summary.incomplete_sites if shown else 0)
+                          incomplete_sites=summary.incomplete_sites if shown else 0, pace_all=pace_all)
 
 
 def backlog_shares(result) -> dict[str, SiteBacklog]:

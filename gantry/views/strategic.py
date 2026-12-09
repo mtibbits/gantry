@@ -13,9 +13,11 @@ page script: the one script element is the gantry-data JSON block.
 The effort figures (#25) are read from the model the build attached them to
 (gantry.strategic's attach_effort): the coverage line, each built panel's
 operator-time and token share, its effort gap, the issues worked in the
-effort window and its attention per finished issue. A share with no value
-shows its reason, never a 0; a mark is a suffix inside its figure's text.
-Nothing here works a share, a gap or the gap basis out again.
+effort window and its attention per finished issue; then (#234) each built
+panel's weekly rows per finished issue and the block across built sites
+under the totals. A share with no value shows its reason, never a 0; a mark
+is a suffix inside its figure's text. Nothing here works a share, a gap or
+the gap basis out again.
 docs/strategic-page.md states the page.
 """
 
@@ -112,6 +114,20 @@ ATTENTION_NONE = "{month}: none"
 MONTH_TO_DATE = "{month} to {as_of}"  # the as-of date's month, which runs only to that date
 FINISHED_UNSEEN = "{n} finished without actuals"
 FINISHED_UNDATED = "{n} finished without a finish date"
+# Agent time, operator time and tokens per finished issue, week by week (#234, FR-31). `{count}` is
+# ISSUE_ONE or ISSUES in PACE, SITE_ONE or SITES in PACE_LEFT_OUT.
+PACE_HEADING = "per finished issue, week by week"
+PACE_ALL_HEADING = "per finished issue across built sites, week by week"
+WEEK = "week of {monday}"
+WEEK_TO_DATE = "week of {monday} to {as_of}"  # the as-of date's week, which runs only to that date
+PACE = "{week}: agent {agent} h, operator {operator} h, {tokens} tokens per finished issue ({count})"
+PACE_NONE = "{week}: none"
+PACE_NOTE = ("each issue counts whole in the week it finished; per issue, not per line of change; "
+             "weeks with few issues swing widely")
+PACE_LEFT_OUT = ", leaving out {count} whose finished issues cannot be dated here"
+SITES = "{n} sites"
+SITE_ONE = "1 site"
+PACE_NO_SITE = "no data: no site's finished issues can be dated here"
 
 # A leaf's hours come from its WBS.md est: (devagent's reading, #13); the estimates file gives none.
 SOURCE_HOURS = "WBS.md"
@@ -171,6 +187,8 @@ STRATEGIC_TEXTS = (
     TOKEN, EFFORT_GAP, MARK_PARTIAL, MARK_NO_WORK, MARK_INCOMPLETE, ISSUES, ISSUE_ONE, NO_SITE_ACTUALS,
     NO_SITE_EVENTS, NO_SITE_SESSIONS, ACTUALS_UNSEEN, ISSUE_ROW, ISSUE_ACTUALS, ISSUE_NO_ACTUALS, ATTENTION,
     ATTENTION_NONE, MONTH_TO_DATE, FINISHED_UNSEEN, FINISHED_UNDATED, SOURCE_ACTUALS, SOURCE_EFFORT_GAP,
+    PACE_HEADING, PACE_ALL_HEADING, WEEK, WEEK_TO_DATE, PACE, PACE_NONE, PACE_NOTE, PACE_LEFT_OUT, SITES, SITE_ONE,
+    PACE_NO_SITE,
     MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
     MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
     MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
@@ -186,9 +204,10 @@ DATA_TIME = "%Y-%m-%dT%H:%M:%SZ"
 
 # The kinds of the effort figures (#25): a panel's shares and effort gap, each row of its list of window
 # issues, each month row of its attention (or the one reason in their place), its three counts, and
-# the page's coverage and shares-incomplete lines.
+# the page's coverage and shares-incomplete lines; then (#234) each week row of a panel's weekly block
+# and of the block across built sites, or the one reason in their place.
 EFFORT_KINDS = ("effort", "token", "effort-gap", "issue-actuals", "attention", "actuals-unseen", "finished-unseen",
-                "finished-undated", "coverage", "shares-incomplete")
+                "finished-undated", "coverage", "shares-incomplete", "pace", "pace-all")
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
                 *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, "milestone", "binding", *EFFORT_KINDS)
 GROUP_CLASSES = {"br": "g-br", "no_requirement": "g-no-requirement", "no_share": "g-no-share",
@@ -522,7 +541,7 @@ def has_actuals(model) -> bool:
 def shows_attention(model, site) -> bool:
     """Whether a built site's attention per finished issue is shown: the page has actuals, and the
     site's event history was read (without it no finish date is known)."""
-    return has_actuals(model) and site.state != actuals.NO_EVENTS
+    return has_actuals(model) and actuals.dated_here(site)
 
 
 def issue_count(n) -> str:
@@ -628,7 +647,94 @@ def _effort(model, panel) -> str:
                  one("finished-undated", FINISHED_UNDATED.format(n=found.finished_undated))]
     else:
         rows.append(one("attention", attention_reason(model)))
+    if panel.pace is not None:
+        rows.append(f'<div class="pace"><p class="label">{esc(PACE_HEADING)}</p>'
+                    f'{_pace_body(model, "pace", panel.pace, pace_reason(model, site), PACE_NOTE)}</div>')
     return f'<div class="effort">{"".join(rows)}</div>'
+
+
+# --- agent time, operator time and tokens per finished issue, week by week (#234) --------------------
+
+
+def week_text(row, as_of) -> str:
+    """A week row's week: its Monday, and the as-of date on the as-of week."""
+    monday = row.monday.isoformat()
+    return WEEK_TO_DATE.format(monday=monday, as_of=as_of.isoformat()) if row.partial else WEEK.format(monday=monday)
+
+
+def pace_text(row, as_of) -> str:
+    """A week row as its figure reads: the three means, the hours to one decimal and the tokens
+    whole and comma-grouped, each half up; or that no issue finished in the week."""
+    week = week_text(row, as_of)
+    if not row.count:
+        return PACE_NONE.format(week=week)
+    return PACE.format(week=week, agent=_num1(row.agent_h), operator=_num1(row.operator_h),
+                       tokens=f"{_round(row.tokens):,}", count=issue_count(row.count))
+
+
+def pace_reason(model, site) -> str | None:
+    """Why a built site's weekly rows are not shown, as its attention's: None when they are."""
+    return None if shows_attention(model, site) else attention_reason(model)
+
+
+def pace_all_reason(model) -> str | None:
+    """Why the weekly rows across built sites are not shown: the page's reason for showing no
+    actuals, else that no built site's finished issues can be dated here; None when they are."""
+    if model.effort.no_data is not None:
+        return model.effort.no_data
+    return PACE_NO_SITE if model.pace_all.sites == 0 else None
+
+
+def pace_note(left_out) -> str:
+    """The note under the rows across built sites: the panel's note, then the sites left out."""
+    if not left_out:
+        return PACE_NOTE
+    return PACE_NOTE + PACE_LEFT_OUT.format(count=_count_line(left_out, SITES, SITE_ONE))
+
+
+def _pace_body(model, kind, rows, reason, note) -> str:
+    """A weekly block's rows and their note, or the one reason in their place, with no note."""
+    if reason is not None:
+        return _p(figure(kind, reason, SOURCE_ACTUALS))
+    items = "".join(f"<li>{figure(kind, pace_text(row, model.as_of), SOURCE_ACTUALS)}</li>" for row in rows)
+    return f'<ul class="pace">{items}</ul><p class="label">{esc(note)}</p>'
+
+
+def _pace_all(model) -> Markup:
+    """The block across built sites, under the totals; nothing when the build attached none."""
+    if model.effort is None or model.pace_all is None:
+        return Markup("")
+    found = model.pace_all
+    body = _pace_body(model, "pace-all", found.weeks, pace_all_reason(model), pace_note(found.left_out))
+    return Markup(f'<section id="pace-all" class="effort"><p class="label">{esc(PACE_ALL_HEADING)}</p>'
+                  f'{body}</section>')
+
+
+def _pace_weeks(rows, reason) -> list[dict]:
+    """The data block's week entries, unrounded; under a reason each has no count and no mean."""
+    def figures(row):
+        if reason:
+            return {"count": 0, "agent_h": None, "operator_h": None, "tokens": None}
+        return {"count": row.count, "agent_h": row.agent_h, "operator_h": row.operator_h, "tokens": row.tokens}
+    return [{"monday": row.monday.isoformat(), "partial": row.partial, **figures(row), "no_data": reason}
+            for row in rows]
+
+
+def _pace_data(model, panel) -> dict | None:
+    """A panel's `pace` in the data block: None on a panel with no weekly rows attached."""
+    if panel.pace is None:
+        return None
+    return {"weeks": _pace_weeks(panel.pace, pace_reason(model, panel.effort))}
+
+
+def _pace_all_data(model) -> dict | None:
+    """The data block's `pace_all`: None when no block across built sites is drawn. `left_out` is
+    0 on a page with no actuals to show, where no site is told apart."""
+    if model.effort is None or model.pace_all is None:
+        return None
+    found = model.pace_all
+    return {"weeks": _pace_weeks(found.weeks, pace_all_reason(model)),
+            "left_out": found.left_out if has_actuals(model) else 0}
 
 
 def coverage_text(result, model) -> str:
@@ -715,7 +821,7 @@ def _data(result, model, week_link) -> dict:
                 "intended": p.intended, "backlog_share": b.share if b else None, "comparable": p.comparable,
                 "gap": p.gap, "serves": list(p.serves), "thieves": _thieves_data(p.thieves),
                 "uncommitted": p.thieves.uncommitted if p.thieves is not None else None,
-                "effort": _effort_data(model, p)}
+                "effort": _effort_data(model, p), "pace": _pace_data(model, p)}
 
     allocation = model.allocation
     return {
@@ -735,6 +841,7 @@ def _data(result, model, week_link) -> dict:
                                                                    "text": model.fires_no_site.text},
         "actuals": _actuals_data(result, model),
         "band": _band_data(model, week_link),
+        "pace_all": _pace_all_data(model),
     }
 
 
@@ -755,6 +862,7 @@ def render_strategic(result, model, *, week_link) -> str:
         TOTALS=Markup(_totals(model)),
         OFF_PAGE=Markup(_off_page(model)),
         FIRES_NO_SITE=_fires_no_site(model),
+        PACE_ALL=_pace_all(model),
         GROUPS=Markup("".join(_group(model, g) for g in model.groups)),
         REPORT_HEADING=REPORT_HEADING,
         REPORT=Markup(_report(model)),

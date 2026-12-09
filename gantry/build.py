@@ -698,7 +698,9 @@ def _write_strategic(result, roots, out, *, week_link):
 
     The model carries the build's effort figures (#25): the effort summary
     and the attention per finished issue, as of the model's as-of date over
-    the portfolio file's effort window. A fault in them is a model fault.
+    the portfolio file's effort window, and the weekly rows per finished
+    issue, each site's and across them (#234). A fault in them is a model
+    fault.
 
     The band (#24) is attached inside the same `try`: the milestone's state
     and the binding resource of this build's plan, in memory, the week view's
@@ -717,7 +719,11 @@ def _write_strategic(result, roots, out, *, week_link):
         model = strategic.strategic_model(result)
         # The effort figures (#25) go on the model before the thieves are derived from it.
         summary = actuals.effort_summary(result, model.as_of, actuals.window_weeks(result.portfolio))
-        model = strategic.attach_effort(model, summary, actuals.attention_per_finished_issue(result, model.as_of))
+        # The weekly rows (#234): each built site's, and across them unless none is built.
+        pace = actuals.pace_per_finished_issue(result, model.as_of)
+        pace_all = actuals.pace_across(pace, summary, model.as_of) if pace else None
+        model = strategic.attach_effort(model, summary, actuals.attention_per_finished_issue(result, model.as_of),
+                                        pace, pace_all)
         model = replace(model, binding=binding.binding_from_plan(result.plan),
                         milestone=milestone.milestone_status(result.portfolio, result.portfolio_entries, result))
         limits = thieves.thresholds(result.portfolio)

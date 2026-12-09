@@ -9,6 +9,9 @@ document), the effort summary of a build (each built site's state, sums and
 shares over the effort window, and the hosts the actuals cover), and each
 built site's attention per finished issue: the operator hours per issue
 finished in each of six months, and the finished issues that are in no month.
+It also holds the weekly rows (#234): the agent's time, the operator's time and
+the tokens per finished issue in each of eight weeks, per built site and pooled
+over the sites whose finished issues can be dated here.
 
 Nothing here reads a file or the clock: the as-of date is passed. Nothing
 here renders.
@@ -16,7 +19,7 @@ here renders.
 
 import re
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from gantry import strategic
 from gantry.capacity import _calendar_date
@@ -65,6 +68,8 @@ SECONDS_PER_HOUR = 3600
 DONE = "done"
 # The calendar months attention per finished issue covers: the as-of date's and the ones before it.
 ATTENTION_MONTHS = 6
+# The Monday-to-Sunday weeks of the weekly rows (#234): the as-of date's and the ones before it.
+PACE_WEEKS = 8
 
 
 def event_date(at) -> date | None:
@@ -351,13 +356,14 @@ def _month_number(day) -> int:
     return day.year * 12 + day.month - 1
 
 
-def _site_attention(name, data, slots, as_of, months) -> SiteAttention:
-    """The built site `name`'s month rows and counts. `data` is its SiteData and `slots` the
-    document's {(project, issue): IssueActuals}."""
-    first = _month_number(as_of) - months + 1
-    spent = [[] for _ in range(months)]  # per month, the operator seconds of each issue finished in it
+def _finished(name, data, slots, as_of) -> tuple[int, int, list]:
+    """The built site `name`'s finished issues, each in one place: (finished_unseen,
+    finished_undated, [(issue, slot, finish day)] of the seen and dated ones, in line order).
+    `data` is its SiteData and `slots` the document's {(project, issue): IssueActuals}.
+    attention_per_finished_issue states the rules; the weekly rows use the same ones."""
     unseen = sum(leaf.state == DONE and leaf.issue is None for leaf in data.leaves)
     undated = 0
+    dated = []
     for issue, leaf in leaf_issues(data).items():
         if leaf.state != DONE:
             continue
@@ -368,7 +374,19 @@ def _site_attention(name, data, slots, as_of, months) -> SiteAttention:
         day = finish_date(slot.events, as_of) if slot.events is not None else None
         if day is None:
             undated += 1
-        elif _month_number(day) >= first:  # never after the as-of month: no finish date is after `as_of`
+        else:
+            dated.append((issue, slot, day))
+    return unseen, undated, dated
+
+
+def _site_attention(name, data, slots, as_of, months) -> SiteAttention:
+    """The built site `name`'s month rows and counts. `data` is its SiteData and `slots` the
+    document's {(project, issue): IssueActuals}."""
+    first = _month_number(as_of) - months + 1
+    spent = [[] for _ in range(months)]  # per month, the operator seconds of each issue finished in it
+    unseen, undated, dated = _finished(name, data, slots, as_of)
+    for _, slot, day in dated:
+        if _month_number(day) >= first:  # never after the as-of month: no finish date is after `as_of`
             spent[_month_number(day) - first].append(slot.operator_s)
     rows = []
     for at, seconds in enumerate(spent):
@@ -398,3 +416,114 @@ def attention_per_finished_issue(result, as_of, months=ATTENTION_MONTHS) -> dict
     slots = result.document.actuals.issues
     return {name: _site_attention(name, result.inputs[name].data, slots, as_of, months)
             for name in strategic.built_sites(result)}
+
+
+# --- agent time, operator time and tokens per finished issue, week by week (#234) --------------
+
+
+@dataclass(frozen=True)
+class Finished:
+    """A finished issue that is seen and dated, as a week row holds it."""
+
+    site: str
+    issue: str
+    slot: object  # the reader's IssueActuals, whole: later figures pool more of its fields
+
+
+@dataclass(frozen=True)
+class WeekRow:
+    """One Monday-to-Sunday week of agent time, operator time and tokens per finished issue."""
+
+    monday: date
+    partial: bool  # the as-of date's week, which runs only to that date
+    issues: tuple[Finished, ...]  # the issues that finished in the week: sites in config order, each in line order
+
+    @property
+    def count(self) -> int:
+        return len(self.issues)
+
+    def _mean(self, values, per=1):
+        """The sum of `values` over `per`, over the count, unrounded; None when the count is 0."""
+        return sum(values) / per / self.count if self.issues else None
+
+    @property
+    def agent_h(self) -> float | None:
+        """The agent's wall-clock hours (agent_wall_s) per issue."""
+        return self._mean((f.slot.agent_wall_s for f in self.issues), SECONDS_PER_HOUR)
+
+    @property
+    def operator_h(self) -> float | None:
+        return self._mean((f.slot.operator_s for f in self.issues), SECONDS_PER_HOUR)
+
+    @property
+    def tokens(self) -> float | None:
+        return self._mean(f.slot.tokens for f in self.issues)
+
+
+@dataclass(frozen=True)
+class PaceAcross:
+    """The weekly rows across built sites: each week's issues pooled over the sites whose finished
+    issues can be dated here (dated_here)."""
+
+    weeks: tuple[WeekRow, ...]  # oldest first; the last is the as-of date's week
+    sites: int  # the built sites pooled
+    left_out: int  # the built sites that are not: their event history was not read
+
+
+def week_monday(day) -> date:
+    """The Monday of `day`'s Monday-to-Sunday week."""
+    return day - timedelta(days=day.weekday())
+
+
+def _week_mondays(as_of, weeks) -> tuple[date, ...]:
+    """The Mondays of the `weeks` weeks that end with `as_of`'s, oldest first."""
+    last = week_monday(as_of)
+    return tuple(last - timedelta(days=7 * (weeks - 1 - at)) for at in range(weeks))
+
+
+def _week_rows(mondays, issues) -> tuple[WeekRow, ...]:
+    """A WeekRow per Monday, holding that week's list of `issues`; the last is the partial one."""
+    return tuple(WeekRow(monday, at == len(mondays) - 1, tuple(found))
+                 for at, (monday, found) in enumerate(zip(mondays, issues)))
+
+
+def dated_here(site) -> bool:
+    """Whether a built site's finished issues can be dated here (its SiteEffort): its event history
+    was read. The one rule for the attention rows and for leaving a site out of the weekly rows
+    across sites."""
+    return site.state != NO_EVENTS
+
+
+def pace_per_finished_issue(result, as_of, weeks=PACE_WEEKS) -> dict[str, tuple[WeekRow, ...]]:
+    """{built site: its week rows}, in config order, for a BuildResult (strategic.built_sites), from
+    the actuals of the portfolio JSON the build read: the `weeks` Monday-to-Sunday weeks that end
+    with the week of `as_of`, oldest first. The last is always partial, even on a Sunday.
+
+    A site's finished issues are attention_per_finished_issue's, by the same rules (_finished): each
+    seen issue with a finish date is in the week holding that date, its whole time and tokens
+    there, whenever they were spent; one finished before the first Monday is in no row. Nothing
+    here looks at a site's effort state or at why a page has no actuals.
+    """
+    slots = result.document.actuals.issues
+    mondays = _week_mondays(as_of, weeks)
+    out = {}
+    for name in strategic.built_sites(result):
+        found = [[] for _ in mondays]
+        _, _, dated = _finished(name, result.inputs[name].data, slots, as_of)
+        for issue, slot, day in dated:
+            if day >= mondays[0]:  # never after the as-of week: no finish date is after `as_of`
+                found[(day - mondays[0]).days // 7].append(Finished(name, issue, slot))
+        out[name] = _week_rows(mondays, found)
+    return out
+
+
+def pace_across(pace, summary, as_of, weeks=PACE_WEEKS) -> PaceAcross:
+    """The week rows across built sites: `pace` is pace_per_finished_issue's, of the same as-of date
+    and number of weeks, and `summary` the build's EffortSummary. Each week pools the issues of the
+    sites that are dated_here, in config order; the others are counted as left out. Its weeks are
+    dated from `as_of`, so with no site to pool they are still the `weeks` weeks, each empty.
+    Nothing here looks at why a page has no actuals.
+    """
+    pooled = [rows for name, rows in pace.items() if dated_here(summary.sites[name])]
+    issues = [[f for rows in pooled for f in rows[at].issues] for at in range(weeks)]
+    return PaceAcross(_week_rows(_week_mondays(as_of, weeks), issues), len(pooled), len(pace) - len(pooled))
