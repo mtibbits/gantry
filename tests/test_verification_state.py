@@ -139,3 +139,77 @@ def test_arguments_are_not_changed(tmp_path):
     before = (repr(cat), repr(results), repr(sites))
     v.build_verification(cat, results, sites)
     assert (repr(cat), repr(results), repr(sites)) == before
+
+
+# --- Task 2: the state rule, the notes and the linked tests ---------------------------
+
+UNREAD = v.NOTE_UNREAD
+A1, A2 = label("a"), label("a", 2)
+
+# id: (a's cases, a's extra files, a's unread files, other sites' results, a keyed, expected (state, notes))
+STATE_ROWS = {
+    "passed": ([("passed",)], 1, 0, (), True, ("verified", ())),
+    "failed": ([("failed",)], 1, 0, (), True, ("failing", ())),
+    "errored": ([("errored",)], 1, 0, (), True, ("failing", ())),
+    "passed-and-failed": ([("passed",), ("failed",)], 1, 0, (), True, ("failing", ())),
+    "two-files": ([("passed",), ("failed", A2)], 2, 0, (), True, ("failing", ())),
+    "skipped-only": ([("skipped",)], 1, 0, (), True, ("unverified", ())),
+    "no-link": ([], 1, 0, (), True, ("unverified", ())),
+    "no-link-unread": ([], 1, 1, (), True, ("results_not_read", ())),
+    "skipped-unread": ([("skipped",)], 1, 1, (), True, ("results_not_read", ())),
+    "failed-unread": ([("failed",)], 1, 1, (), True, ("failing", (UNREAD,))),
+    "passed-unread": ([("passed",)], 1, 1, (), True, ("verified", (UNREAD,))),
+    "other-site-unread": ([], 1, 0, ("b",), True, ("unverified", ())),
+    "no-key": ([], 1, 0, (), False, ("unverified", ())),
+}
+
+
+@pytest.mark.parametrize("row", STATE_ROWS, ids=list(STATE_ROWS))
+def test_states(tmp_path, row):
+    cases, files, unread, others, keyed, expected = STATE_ROWS[row]
+    a_cases = [case(spec[1] if len(spec) > 1 else A1, f"t{n}", spec[0], "a:FR-1") for n, spec in enumerate(cases)]
+    results = [site_results("a", *a_cases, files=files, unread=unread)] if keyed else []
+    results += [site_results(name, files=0, unread=1) for name in others]
+    got = verify(tmp_path, *results)
+    assert (got.requirements["a:FR-1"].state, got.requirements["a:FR-1"].notes) == expected
+    assert got.requirements["a:FR-1"].tests == tuple(a_cases)
+
+
+def test_a_link_in_another_sites_results_counts(tmp_path):
+    linked = case(A1, "t", "passed", "b:FR-1")
+    got = verify(tmp_path, site_results("a", linked))
+    assert got.requirements["b:FR-1"].state == "verified"
+    assert got.requirements["b:FR-1"].tests[0] is linked
+    assert got.requirements["a:FR-1"].state == "unverified"
+
+
+def test_tests_are_listed_in_order(tmp_path):
+    """Config order of the site holding them, then file order, then test order."""
+    a = [case(A1, "t1", "passed", "b:FR-1"), case(A1, "t2", "skipped", "b:FR-1"), case(A2, "t3", "passed", "b:FR-1")]
+    b = [case(label("b"), "t4", "passed", "b:FR-1")]
+    cat, sites = fixture_catalog(tmp_path)
+    results = {"b": site_results("b", *b), "a": site_results("a", *a, files=2)}  # out of config order
+    got = v.build_verification(cat, results, sites)
+    assert got.requirements["b:FR-1"].tests == (*a, *b)
+    assert all(x is y for x, y in zip(got.requirements["b:FR-1"].tests, (*a, *b)))
+
+
+def test_unlinked_error_note(tmp_path):
+    lone = [case(label("b"), "collect", "errored"), case(label("b"), "collect2", "errored")]
+    got = verify(tmp_path, site_results("b", *lone), site_results("a", case(A1, "t", "passed", "a:FR-1")))
+    two = "2 tests errored without a link"
+    assert got.requirements["b:FR-5"].state == "unverified"
+    assert [got.requirements[k].notes for k in NON_BR if k.startswith("b:")] == [(two,)] * 4
+    assert all(got.requirements[k].notes == () for k in NON_BR if k.startswith("a:"))
+    assert got.sites["b"].unlinked_errors == 2
+    assert got.sites["a"].unlinked_errors == 0
+    both = verify(tmp_path / "both", site_results("b", case(label("b"), "t", "passed", "b:FR-1"), *lone, unread=1))
+    assert both.requirements["b:FR-1"].notes == (UNREAD, two)
+    one = verify(tmp_path / "one", site_results("b", lone[0]))
+    assert one.requirements["b:FR-1"].notes == ("1 test errored without a link",)
+
+
+def test_a_linked_error_is_not_unlinked(tmp_path):
+    got = verify(tmp_path, site_results("b", case(label("b"), "t", "errored", "b:FR-1")))
+    assert got.sites["b"].unlinked_errors == 0
+    assert got.requirements["b:FR-1"].notes == ()

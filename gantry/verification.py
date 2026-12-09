@@ -490,6 +490,12 @@ class _Test:
         return self.first.ids if self.more is None else tuple(self.more)
 
 
+def _unlinked(outcome, ids) -> bool:
+    """An errored test that names no ID, as a collection error leaves: the
+    reader's unlinked_error and build_verification's note share this rule."""
+    return outcome == "errored" and not ids
+
+
 def _merge(rf, raw_cases, report):
     """One file's entries as tests, in first-entry order, and each entry's test index.
 
@@ -514,7 +520,7 @@ def _merge(rf, raw_cases, report):
         if test.differ:
             report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
         ids = test.ids()
-        if outcome == "errored" and not ids:
+        if _unlinked(outcome, ids):
             report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
         cases.append(CaseResult(rf.key, first.classname, first.name, outcome, ids))
     return cases, test_of
@@ -591,24 +597,57 @@ class Verification(NamedTuple):
     unread: tuple[ResultsEntry, ...]  # every results_unreadable entry, in `files` order
 
 
+def _state(tests, unread) -> str:
+    outcomes = {case.outcome for case in tests}
+    if outcomes & {"failed", "errored"}:
+        return FAILING
+    if "passed" in outcomes:
+        return VERIFIED
+    return NOT_READ if unread else UNVERIFIED
+
+
+def _notes(state, unread, unlinked) -> tuple[str, ...]:
+    notes = []
+    if unread and state in (FAILING, VERIFIED):
+        notes.append(NOTE_UNREAD)
+    if unlinked:
+        notes.append(NOTE_UNLINKED.format(n=unlinked) if unlinked != 1 else "1 test errored without a link")
+    return tuple(notes)
+
+
 def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verification:
     """Each requirement's verification state, decided from the tests that name it.
 
     `results` is {site name: read_results' SiteResults} for exactly the sites
-    whose config table has a `verification` key, in config order; `sites` is
-    the run's SiteEntry list. Reads no file, changes none of its arguments and
-    never raises for anything the reader returns. docs/verification.md states
-    the rules.
+    whose config table has a `verification` key; `sites` is the run's
+    SiteEntry list, whose order is config order. Reads no file, changes none
+    of its arguments and never raises for anything the reader returns.
+    docs/verification.md states the rules.
     """
     br = catalog.br_namespace
     own = [key for key, r in catalog.requirements.items() if r.id.namespace != br]
-    requirements = {key: ReqState(UNVERIFIED, (), (), None) for key in own}
+    keyed = [results[entry.name] for entry in sites if entry.name in results]  # config order
+    linked = {key: [] for key in own}
+    for sr in keyed:
+        for case in sr.cases:
+            for rid in case.ids:
+                found, _ = catalog.lookup(rid)
+                if found is not None and found.id.namespace != br:
+                    linked[str(found.id)].append(case)
+    unread = {sr.site: any(not run.read for run in sr.runs) for sr in keyed}
+    unlinked = {sr.site: sum(1 for case in sr.cases if _unlinked(case.outcome, case.ids)) for sr in keyed}
+    requirements = {}
     by_site = {}
     for key in own:
-        by_site.setdefault(catalog.requirements[key].id.namespace, []).append(key)
+        site = catalog.requirements[key].id.namespace
+        tests = tuple(linked[key])
+        state = _state(tests, unread.get(site, False))
+        requirements[key] = ReqState(state, _notes(state, unread.get(site, False), unlinked.get(site, 0)),
+                                     tests, None)
+        by_site.setdefault(site, []).append(key)
     site_states = {}
     for entry in sites:
         name = entry.name
         keys = () if name == br else tuple(by_site.get(name, ()))
-        site_states[name] = SiteVerification(name, False, keys, (), (), 0, ())
+        site_states[name] = SiteVerification(name, False, keys, (), (), unlinked.get(name, 0), ())
     return Verification(requirements, site_states, {}, ())
