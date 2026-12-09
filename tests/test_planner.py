@@ -1090,7 +1090,7 @@ def test_leaf_cut_at_attention_waits_on_attention_alone(tmp_path, h3):
         leaf(5, priority="P4", est="6h", h=0, depends_on="[Issue-3]"))})
     first = plan.days[0]
     in_block = ["Issue-1", "Issue-2", "Issue-3"] if h3 else ["Issue-1", "Issue-2"]
-    assert [entry["key"] for entry in first["blocks"][0]["leaves"]] == in_block
+    assert block_keys(first) == in_block
     assert row_keys(first) == ([] if h3 else [("alpha", "Issue-3")])
     assert first["left"]["lane_hours"] == 0.0
     third = placed(plan, "alpha", "Issue-3")
@@ -1102,29 +1102,28 @@ def test_leaf_cut_at_attention_waits_on_attention_alone(tmp_path, h3):
 TIER_BLOCK_CUTS = {
     # part: the block stops Issue-2 at the day's attention after 36 of its 40 minutes; Issue-3
     # takes the last 5 lane minutes.
-    "part": ("[0, 0.1, 0.25, 0.5, 2.0]", [("5.3167h", 1), ("0.6667h", 4), ("0.0833h", 1)], "P0", "P0"),
+    "part": ("[0, 0.1, 0.25, 0.5, 2.0]", [("5.3167h", 1, "P0"), ("0.6667h", 4, "P0"), ("0.0833h", 1, "P0")]),
     # none: the day's attention gives Issue-2 no minute at all; a leaf the day's attention gave no
-    # minute is cut too, the same leaf self.stopped counts. Issue-3 takes the last 2 lane minutes.
-    "none": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2), ("6h", 4), ("0.0333h", 1)], "P0", "P0"),
+    # minute is cut too. Issue-3 takes the last 2 lane minutes.
+    "none": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2, "P0"), ("6h", 4, "P0"), ("0.0333h", 1, "P0")]),
     # fair: the none leaves in tiers P0/P1/P2, so Issue-2 gets no minute inside the fair-share tier.
-    "fair": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2), ("6h", 4), ("0.0333h", 1)], "P1", "P2"),
+    "fair": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2, "P0"), ("6h", 4, "P1"), ("0.0333h", 1, "P2")]),
 }
 
 
 @pytest.mark.parametrize("case", list(TIER_BLOCK_CUTS))
 def test_leaf_cut_at_attention_in_a_tier_block_waits_on_attention_alone(tmp_path, case):
-    mapping, leaves, second, third = TIER_BLOCK_CUTS[case]
-    priorities = ["P0", second, third]
+    mapping, leaves = TIER_BLOCK_CUTS[case]
     plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(
         hours=2, lanes=1, more=f"attention_mapping = {mapping}\n"), wbs={"alpha": wbs_md(
-        *(leaf(n, priority=prio, est=est, h=h) for n, (prio, (est, h)) in enumerate(zip(priorities, leaves), 1)))})
+        *(leaf(n, priority=prio, est=est, h=h) for n, (est, h, prio) in enumerate(leaves, 1)))})
     first = plan.days[0]
     if case == "fair":
-        assert all("Issue-2" not in [entry["key"] for entry in block["leaves"]] for block in first["blocks"])
+        assert all("Issue-2" not in keys for _, keys in blocks_of(first))
         assert first["left"]["lane_hours"] == 0.0
     else:
         in_block = ["Issue-1", "Issue-2", "Issue-3"] if case == "part" else ["Issue-1", "Issue-3"]
-        assert [entry["key"] for entry in first["blocks"][0]["leaves"]] == in_block
+        assert block_keys(first) == in_block
         assert first["left"] == {"attention_hours": 0.0, "lane_hours": 0.0}
         assert placed(plan, "alpha", "Issue-3")["hours_after_horizon"] == 0
     assert first["ran_out"] == [ATTENTION]
