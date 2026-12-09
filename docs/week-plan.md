@@ -883,13 +883,17 @@ them, attention first:
 
 - **agent lanes**: no lane minute is left while a ready leaf with minutes
   to place, and less than a lane's day placed that day, waits for one, in a
-  block or in the lanes row;
+  block or in the lanes row. A leaf of rate above 0 on which its site's
+  block stopped at the day's attention, while a lane minute was free,
+  does not wait for a lane, even when the last lane minute is used later
+  that day;
 - **operator attention hours**: with a lane minute free, such a leaf of
   rate above 0 waits because its site's block stopped at the day's
   attention with work left, or because no block of its site could open.
   A block that stops at the day's attention counts when it stops, while
-  its leaf could still take a lane minute: a later leaf of the block that
-  takes the last lane minute does not hide it. No block opens when less than
+  its leaf could still take a lane minute: a later placement that takes
+  the last lane minute, in a block or in a lanes row, neither hides it
+  nor makes that leaf wait on lanes. No block opens when less than
   `block_min_hours` is left. By a deliberate reading of "a ready leaf that
   fits", a day also counts as attention running out when `block_min_hours`
   is left but the start cost plus one agent minute of the ready leaf no
@@ -910,13 +914,21 @@ their meaning, so [the version rule](#the-version-rule) is not triggered.
 A day's values can still differ from an earlier Gantry's for the same
 placements: the lanes rows of tiers 1 and 2 now come before the later
 tiers' blocks, so a leaf whose turn comes after such a row took the last
-lane waits on lanes alone where it used to wait on attention.
+lane waits on lanes alone where it used to wait on attention. A leaf on
+which its site's block stopped at the day's attention while a lane minute
+was free no longer records agent lanes when a later placement takes the
+last lane minute (#131).
 
-A leaf with no lane minute free waits on lanes alone, with one exception:
-when a single placement takes the last lane minute and the last of the
-attention its block had for that leaf, the day records both pools. A day's
-own list covers all 10 days; each pool's days run out, and the binding
-pool, read the planned week only. The **binding pool** is the
+A leaf with no lane minute free waits on lanes alone, with two
+exceptions. When a single placement takes the last lane minute and the
+last of the attention its block had for that leaf, the day records both
+pools. A leaf of rate above 0 on which its site's block stopped at the
+day's attention, while a lane minute was free, waits on attention alone,
+whichever placement then takes the last lane minute. Any other leaf of
+rate above 0 still waiting with no lane minute left waits on lanes, as
+before, including one whose site could not open a block. A day's own
+list covers all 10 days; each pool's days run out, and the binding pool,
+read the planned week only. The **binding pool** is the
 one that ran out on the earliest day; on the same day, the one that ran out
 on more days of the planned week; still tied, operator attention hours.
 When neither ran out, the binding pool is null and the plan says

@@ -717,10 +717,11 @@ class _Day:
         # Whether the placement that took the last lane minute also took the
         # last of the attention its block could give that leaf.
         self.tied = False
-        # Whether a block stopped at the day's attention while its leaf could
-        # still take a lane minute. Recorded then: a later placement that takes
-        # the last lane minute does not hide it.
-        self.stopped = False
+        # The ids of the leaves a block stopped at the day's attention while
+        # they could still take a lane minute. Recorded then: a later placement
+        # that takes the last lane minute does not hide it, and such a leaf
+        # waits on attention, never on lanes (block_pools_run_out).
+        self.cut = set()
         # Each site's ready leaves per tier in plan order, fixed for the day: a
         # leaf is ready when every predecessor finished on an earlier day.
         # Within a tier, leaves started on an earlier day go first.
@@ -886,7 +887,8 @@ class _Day:
         for item in rated:
             fit = _agent_fit(self.attention, item["ppm"])
             want = self.room(item)
-            self.stopped = self.stopped or fit < want
+            if fit < want:
+                self.cut.add(id(item))
             agent = min(want, fit)
             if agent > 0:
                 self.put(item, agent, fit)
@@ -978,7 +980,8 @@ class _Day:
                 cap, bound = self.cap(name, members)
             agent = min(want, _agent_fit(min(self.attention, cap), item["ppm"]))
             # Stopped at the day's attention only when it, not the cap, cut the leaf.
-            self.stopped = self.stopped or (fit < want and agent == fit)
+            if fit < want and agent == fit:
+                self.cut.add(id(item))
             if agent <= 0:
                 continue
             operator = self.put(item, agent, fit)
@@ -1039,8 +1042,9 @@ class _Day:
         after that tier's blocks and before its lanes row, against the block
         open then: a leaf of a tier is never placed after its blocks' phase.
 
-        Lanes: no lane minute is left. Attention: a block stopped at the
-        day's attention while its leaf could take a lane minute; or, with a
+        Lanes: no lane minute is left, for a leaf its block did not stop at
+        the day's attention. Attention: a block stopped at the day's
+        attention while its leaf could take a lane minute; or, with a
         lane minute free, the leaf's site's block is open without room for
         one more agent minute of it, or no block of its site could open now,
         for want of block_min_hours or of the start cost plus one agent minute
@@ -1048,11 +1052,12 @@ class _Day:
         only when one placement took the last of both pools.
         """
         ran = self.ran
-        if self.stopped:
+        if self.cut:
             ran.add(POOL_ATTENTION)
         for name in members:
             for item in self.order[name][tier]:
-                if not item["ppm"] or not self.waiting(item):
+                # A leaf in self.cut waits on attention alone, recorded above.
+                if not item["ppm"] or id(item) in self.cut or not self.waiting(item):
                     continue
                 if self.lanes == 0:
                     ran.add(POOL_LANES)

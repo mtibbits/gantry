@@ -1077,6 +1077,58 @@ def test_block_stopped_at_attention_counts_though_a_later_leaf_takes_the_last_la
     assert plan.binding == {"pool": ATTENTION, "first_day": "2026-01-19", "text": ATTENTION}
 
 
+@pytest.mark.parametrize("h3", [1, 0], ids=["block", "lanes_row"])
+def test_leaf_cut_at_attention_waits_on_attention_alone(tmp_path, h3):
+    # Issue-2 is cut at the day's attention while lane minutes are free; Issue-3 takes the last
+    # ones and finishes, in the block (H3 = 1) or in the lanes row (H3 = 0). Either way Issue-2
+    # waits on attention alone (#131).
+    plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(
+        hours=2, lanes=1, more="attention_mapping = [0, 0.1, 0.25, 0.5, 2.0]\n"), wbs={"alpha": wbs_md(
+        leaf(1, priority="P0", est="5.3167h", h=1), leaf(2, priority="P1", est="0.6667h", h=4),
+        leaf(3, priority="P2", est="0.0833h", h=h3),
+        leaf(4, priority="P3", est="12h", h=0, depends_on="[Issue-3]"),
+        leaf(5, priority="P4", est="6h", h=0, depends_on="[Issue-3]"))})
+    first = plan.days[0]
+    in_block = ["Issue-1", "Issue-2", "Issue-3"] if h3 else ["Issue-1", "Issue-2"]
+    assert block_keys(first) == in_block
+    assert row_keys(first) == ([] if h3 else [("alpha", "Issue-3")])
+    assert first["left"]["lane_hours"] == 0.0
+    third = placed(plan, "alpha", "Issue-3")
+    assert third["days"] == ["2026-01-19"] and third["hours_after_horizon"] == 0
+    assert first["ran_out"] == [ATTENTION]
+    assert plan.binding == {"pool": ATTENTION, "first_day": "2026-01-19", "text": ATTENTION}
+
+
+TIER_BLOCK_CUTS = {
+    # part: the block stops Issue-2 at the day's attention after 36 of its 40 minutes; Issue-3
+    # takes the last 5 lane minutes.
+    "part": ("[0, 0.1, 0.25, 0.5, 2.0]", [("5.3167h", 1, "P0"), ("0.6667h", 4, "P0"), ("0.0833h", 1, "P0")]),
+    # none: the day's attention gives Issue-2 no minute at all; a leaf the day's attention gave no
+    # minute is cut too. Issue-3 takes the last 2 lane minutes.
+    "none": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2, "P0"), ("6h", 4, "P0"), ("0.0333h", 1, "P0")]),
+    # fair: the none leaves in tiers P0/P1/P2, so Issue-2 gets no minute inside the fair-share tier.
+    "fair": ("[0, 0.1, 0.29, 0.5, 2.0]", [("5.9667h", 2, "P0"), ("6h", 4, "P1"), ("0.0333h", 1, "P2")]),
+}
+
+
+@pytest.mark.parametrize("case", list(TIER_BLOCK_CUTS))
+def test_leaf_cut_at_attention_in_a_tier_block_waits_on_attention_alone(tmp_path, case):
+    mapping, leaves = TIER_BLOCK_CUTS[case]
+    plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(
+        hours=2, lanes=1, more=f"attention_mapping = {mapping}\n"), wbs={"alpha": wbs_md(
+        *(leaf(n, priority=prio, est=est, h=h) for n, (est, h, prio) in enumerate(leaves, 1)))})
+    first = plan.days[0]
+    if case == "fair":
+        assert all("Issue-2" not in keys for _, keys in blocks_of(first))
+        assert first["left"]["lane_hours"] == 0.0
+    else:
+        in_block = ["Issue-1", "Issue-2", "Issue-3"] if case == "part" else ["Issue-1", "Issue-3"]
+        assert block_keys(first) == in_block
+        assert first["left"] == {"attention_hours": 0.0, "lane_hours": 0.0}
+        assert placed(plan, "alpha", "Issue-3")["hours_after_horizon"] == 0
+    assert first["ran_out"] == [ATTENTION]
+
+
 def test_below_block_min_opens_no_block(tmp_path):
     plan = plan_of(tmp_path, "binds_attention", portfolio=portfolio_md(hours=0.75, lanes=2),
                    wbs={"alpha": wbs_md(leaf(1, est="1h", h=2))})
@@ -3227,10 +3279,15 @@ def test_week_plan_doc_states_planner():
         planner.SHARE_NOTE, "no intended shares apply on", "one whole minute at a time", "exact fractions",
         "held by", "never two in a row", "accrues its whole share until it cannot",
         "judged when its tier's blocks have been planned",
+        "waits on lanes alone, with two exceptions",
+        "waits on attention alone, whichever placement then takes the last lane minute",
+        "on which its site's block stopped at the day's attention",
+        "including one whose site could not open a block",
     ]
     assert [w for w in wanted if w not in doc] == []
     # The interim rule is gone. Split, so this test is not itself a hit of the sweep's grep.
-    absent = ["Until " + "#37", "most urgent site " + "first", "at most one block a day", "planned like any other"]
+    absent = ["Until " + "#37", "most urgent site " + "first", "at most one block a day", "planned like any other",
+              "with one exception", "the day's attention could not give the agent minutes it wanted"]
     assert [a for a in absent if a in doc] == []
     assert len(planner.UNPLANNED_REASONS) == 9 and len(NO_PLAN) == 9
     # The planner's rules are in its section, the file's in its own.
