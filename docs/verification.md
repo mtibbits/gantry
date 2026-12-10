@@ -8,13 +8,15 @@ Gantry needs no parser per framework and runs nothing: it reads each test's
 outcome and its links, and reports what it cannot read. Gantry shows that
 evidence; it does not judge whether the tests are enough.
 
-A build does not read the files yet, and nothing is shown on a page: the
-reader is in place, and deciding each requirement's state from the links,
-and showing it, come later.
+A build reads each site's files once per run and decides each
+requirement's verification state from the links
+([Verification state](#verification-state)). No page shows it yet: the
+requirements traceability page and the worksite page draw it later.
 
 <!-- Editor note: the sections below keep this order: The config key, Linking
 a test, pytest, bats, Reading, Run facts, Refusals, What is not kept, The
-reader's report. tests/test_verification.py reads several of them by heading,
+reader's report, Verification state. tests/test_verification.py and
+tests/test_verification_state.py read several of them by heading,
 and runs the first python fence under "## pytest" verbatim: no python fence
 may come before it. -->
 
@@ -245,3 +247,109 @@ order each first appears, then in this table's order:
 Identical entries in one file are listed once. Entries of one test with
 the same links, such as pytest's failure and teardown error, are merged
 without a report.
+
+## Verification state
+
+Every build decides one verification state for each requirement outside
+the `br_namespace`, from the tests that name it in any site's results. The
+state is mechanical: it says what the results read show, never whether the
+tests are enough. The first of these that applies is the state:
+
+1. **failing**: a test naming the requirement itself failed or errored.
+2. **verified**: a test naming it passed.
+3. **results not read**: no test naming it failed or passed, and one of its
+   own site's results files was not read (`results_unreadable`).
+4. **unverified**: none of the above: no test names it, or every test
+   naming it was skipped.
+
+Only a test naming the requirement itself moves its state; what refines it
+or what it needs never does. A requirement's own site is its namespace: a
+link in site A's results to `b:FR-1` counts on site `b`'s requirement.
+
+Two notes can join a state, in this order:
+
+- "some results not read" joins a failing or verified requirement whose
+  own site has a results file that was not read: the missing file could
+  hold another outcome.
+- "N tests errored without a link" ("1 test errored without a link") joins
+  every requirement of a site whose results hold that many errored tests
+  that name no ID (`unlinked_error`): such a test never ran, so it could
+  have verified any of them.
+
+### Use cases
+
+A use case (`UC`) has a state of its own by the same rule: only a test
+naming the use case itself, a workflow test that walks it end to end,
+moves it. Tests of the requirements it needs do not. Each site lists, in
+catalog order, its own failing requirements, use cases included, and in
+`no_workflow_test` its use cases that read unverified or results not read.
+
+### What sits below
+
+Beside its own state, a requirement shows what sits below it, each
+requirement counted once by its own state, in the order verified, failing,
+results not read, unverified, zeros left out: "1 verified, 1 failing, 2
+unverified". Below a requirement is every requirement whose `refines:`
+chain reaches it. Below a use case is also every requirement it needs, and
+every requirement whose `refines:` chain reaches one of those. A use case
+it needs counts with what refines it, not with what that use case needs in
+turn. A requirement that refines a use case counts below it. The
+requirement itself and business requirements never count, and a
+`refines:` loop is walked once. A requirement with nothing below shows
+nothing. The count is for a use case with a `needs:` list "needs", for any
+other "refines". It never changes a state.
+
+### Business requirements and links that name nothing
+
+A business requirement takes no verification state. A link counts only
+when it names a requirement outside the `br_namespace` that the catalog
+defines. Any other link is one `undefined_verifies` entry on the report of
+the site whose results hold it, after the reader's entries, by file, then
+by test, with the reason the trace gives for an ID that names nothing (the
+reasons are listed under [the trace report](requirements-format.md#the-trace-report)).
+A link to a business requirement the portfolio file does define reads
+"names a business requirement, which takes no verification state". As the
+reader's kinds, identical entries in one file are listed once and at most
+100 per file, then one entry counting the rest.
+
+An entry carries no outcome, so a failed or errored test that names
+well-formed IDs, none of them a requirement outside the `br_namespace`, is
+also listed in `failing_undefined` on the site whose results hold it: a
+renamed or retired ID, or one mistyped into another full ID, does not hide
+a failure. The list is not capped. One link that counts keeps a test off
+it. So does a test that names no ID: a link that is not read whole is a
+`malformed_verifies` entry, which carries no outcome either, and only an
+errored test with no ID is counted, as an `unlinked_error`.
+
+### The installation and each site
+
+The build also keeps each results file's run facts by its label, and one
+installation-wide list of the results files that were not read, each with
+its `results_unreadable` entry. The reader writes that entry for every file
+it does not read; were one missing, the list would still hold the file,
+with a `None` message. A site has verification evidence when it
+has a `verification` key, or when a read results file of any site links
+one of its requirements, a skipped test included. A site with no key whose
+requirements no test links has none, whatever another site's files hold.
+
+### When the files are read
+
+Both builds read each keyed site's results files once per run, beside the
+catalog, and decide every state from the run's whole site list: a
+`--site` build gives that site the same states as a full build. A
+`verification` key on a `[site.<name>]` table that names no project is not
+read; the site list's "names no project" warning covers it. If the step
+itself fails, the states are not decided: the build prints one line,
+`gantry: warning: verification states not decided: verification step
+failed: <exception type>`, builds every page as before and keeps its exit
+code. The full build's result then holds no states (`None`), as does the
+`--site` build's. "Not decided" is not "unverified" and not "verified": a
+reader of the states fails closed on it and never draws it as either.
+
+With no `verification` key anywhere, every requirement reads unverified
+and has no tests, no notes and no report entries, and the list of unread
+files is empty.
+
+A linked test is kept as the reader holds it: its classname and shown name
+are the results file's own text, not cut and not escaped, of any length. A
+page that shows one cuts and escapes it.

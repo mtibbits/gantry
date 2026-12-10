@@ -3,11 +3,13 @@
 A project's own test runs write JUnit XML results files. A test names the
 requirement IDs it verifies inside that file: a testcase property named
 `verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
-module reads those links; deciding each requirement's state and showing it
-are later issues (#72). docs/verification.md is the contract.
+module reads those links (#71) and decides each requirement's verification
+state from them (#72); showing it is later issues (#73, #74).
+docs/verification.md is the contract.
 
-read_results and the records it returns are provisional until #72, their
-first caller, binds them.
+#72's build_verification binds read_results and the records it returns.
+build_verification's own result is provisional until #73 and #74, its first
+readers, bind it.
 """
 
 import re
@@ -22,7 +24,10 @@ from gantry.roots import OutsideRoots, stat_confined
 
 # The reader's report kinds, in the order a file's entries are listed.
 REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
-_KIND_ORDER = {kind: n for n, kind in enumerate(REPORT_KINDS)}
+# build_verification's one kind of its own (#72): a site's report lists the reader's, then it.
+UNDEFINED_KIND = "undefined_verifies"
+SITE_REPORT_KINDS = (*REPORT_KINDS, UNDEFINED_KIND)
+_KIND_ORDER = {kind: n for n, kind in enumerate(SITE_REPORT_KINDS)}
 
 # The most IDs one testcase's links keep; past it, one malformed_verifies entry.
 MAX_IDS_PER_CASE = 256
@@ -177,7 +182,7 @@ class RunFacts(NamedTuple):
 class ResultsEntry(NamedTuple):
     site: str
     file: str  # the results file's label, never its path
-    kind: str  # one of REPORT_KINDS
+    kind: str  # one of SITE_REPORT_KINDS: the reader writes REPORT_KINDS, build_verification UNDEFINED_KIND
     message: str
     classname: str | None = None
     name: str | None = None  # the shown name
@@ -485,6 +490,12 @@ class _Test:
         return self.first.ids if self.more is None else tuple(self.more)
 
 
+def _unlinked(outcome, ids) -> bool:
+    """An errored test that names no ID, as a collection error leaves: the
+    reader's unlinked_error and build_verification's note share this rule."""
+    return outcome == "errored" and not ids
+
+
 def _merge(rf, raw_cases, report):
     """One file's entries as tests, in first-entry order, and each entry's test index.
 
@@ -509,7 +520,7 @@ def _merge(rf, raw_cases, report):
         if test.differ:
             report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
         ids = test.ids()
-        if outcome == "errored" and not ids:
+        if _unlinked(outcome, ids):
             report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
         cases.append(CaseResult(rf.key, first.classname, first.name, outcome, ids))
     return cases, test_of
@@ -535,3 +546,227 @@ def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResult
         cases.extend(merged)
         report.extend(entries)
     return SiteResults(site, tuple(cases), tuple(runs), tuple(report))
+
+
+# --- each requirement's verification state (#72) -------------------------------------------
+
+FAILING, VERIFIED, NOT_READ, UNVERIFIED = "failing", "verified", "results_not_read", "unverified"
+STATES = (FAILING, VERIFIED, NOT_READ, UNVERIFIED)  # the first that applies
+STATE_WORDS = {FAILING: "failing", VERIFIED: "verified", NOT_READ: "results not read", UNVERIFIED: "unverified"}
+COUNT_ORDER = (VERIFIED, FAILING, NOT_READ, UNVERIFIED)  # the order of a contribution's text
+NOTE_UNREAD = "some results not read"
+NOTE_UNLINKED = "{n} tests errored without a link"
+NOTE_UNLINKED_ONE = "1 test errored without a link"
+UNDEFINED = "verifies link {rid} names no requirement: {why}"  # why: Catalog.lookup's text
+BUSINESS = "verifies link {rid} names a business requirement, which takes no verification state"
+
+
+class Contribution(NamedTuple):
+    """What sits below a requirement, each counted once by its own state."""
+
+    via: str  # "needs" for a use case with a needs: list, else "refines"
+    counts: tuple[tuple[str, int], ...]  # (state, n) in COUNT_ORDER, zeros left out
+    text: str  # "3 verified, 1 failing, 2 unverified"
+
+
+class ReqState(NamedTuple):
+    state: str  # one of STATES
+    notes: tuple[str, ...]  # NOTE_UNREAD first, then the unlinked note
+    tests: tuple[CaseResult, ...]  # every test naming the requirement itself, as the reader holds it
+    contributions: Contribution | None  # None: nothing is below it
+
+
+class FileFacts(NamedTuple):
+    site: str  # the site whose key names the file
+    run: RunFacts
+
+
+class SiteVerification(NamedTuple):
+    site: str
+    evidence: bool  # a key, or a read file's test linking one of its requirements
+    requirements: tuple[str, ...]  # its own non-BR keys, catalog order
+    failing: tuple[str, ...]  # those whose state is failing, use cases included
+    no_workflow_test: tuple[str, ...]  # its use cases reading unverified or results_not_read
+    unlinked_errors: int  # its results' errored tests with no ID
+    # its results' failed or errored tests that name IDs but no requirement outside BR: a mistyped or retired
+    # link must not hide a failure, and an undefined_verifies entry carries no outcome
+    failing_undefined: tuple[CaseResult, ...]
+    report: tuple[ResultsEntry, ...]  # the reader's entries, then undefined_verifies
+
+
+class Verification(NamedTuple):
+    requirements: dict[str, ReqState]  # str(ReqId): every non-BR requirement, catalog order
+    sites: dict[str, SiteVerification]  # every site of `sites`, config order
+    files: dict[str, FileFacts]  # results-file label: config order, then file order
+    unread: tuple[ResultsEntry, ...]  # every results_unreadable entry, in `files` order
+
+
+def _state(tests, unread) -> str:
+    outcomes = {case.outcome for case in tests}
+    if outcomes & {"failed", "errored"}:
+        return FAILING
+    if "passed" in outcomes:
+        return VERIFIED
+    return NOT_READ if unread else UNVERIFIED
+
+
+def _notes(state, unread, unlinked) -> tuple[str, ...]:
+    notes = []
+    if unread and state in (FAILING, VERIFIED):
+        notes.append(NOTE_UNREAD)
+    if unlinked:
+        notes.append(NOTE_UNLINKED_ONE if unlinked == 1 else NOTE_UNLINKED.format(n=unlinked))
+    return tuple(notes)
+
+
+def _add(into, counts, n=1):
+    for state, k in counts.items():
+        into[state] = into.get(state, 0) + n * k
+
+
+def _counted(keys, states) -> dict[str, int]:
+    counted = {}
+    for key in keys:
+        if key in states:  # a business requirement has no state and is never counted
+            _add(counted, {states[key]: 1})
+    return counted
+
+
+def _contribution(via, counted) -> Contribution | None:
+    counts = tuple((state, counted[state]) for state in COUNT_ORDER if counted.get(state))
+    if not counts:
+        return None
+    return Contribution(via, counts, ", ".join(f"{n} {STATE_WORDS[state]}" for state, n in counts))
+
+
+def _refined_counts(reqs, parent, refined_by, states) -> dict[str, dict[str, int]]:
+    """{key: the states of every requirement whose refines: chain reaches it},
+    every requirement in one pass. Each requirement refines at most one other,
+    so a requirement's count is its refiners' states plus their own counts,
+    leaves first. What that pass cannot reach lies on a refines: loop, whose
+    members all reach each other: each counts the loop and everything hanging
+    from it, but itself."""
+    below = {key: {} for key in reqs}
+    waiting = {key: len(refined_by.get(key, ())) for key in reqs}
+    ready = [key for key, n in waiting.items() if n == 0]
+    done = set()
+    while ready:
+        key = ready.pop()
+        done.add(key)
+        up = parent.get(key)
+        if up is not None:
+            _add(below[up], below[key])
+            _add(below[up], _counted((key,), states))
+            waiting[up] -= 1
+            if waiting[up] == 0:
+                ready.append(up)
+    for start in reqs:
+        if start in done:
+            continue
+        loop, node = [], start
+        while node not in done:
+            done.add(node)
+            loop.append(node)
+            node = parent.get(node)
+        total = {}
+        for key in loop:
+            _add(total, below[key])
+            _add(total, _counted((key,), states))
+        for key in loop:
+            below[key] = dict(total)
+            _add(below[key], _counted((key,), states), -1)
+    return below
+
+
+def _below(key, r, reqs, refined_by) -> set[str]:
+    """A use case's walk: every requirement whose refines: chain reaches it,
+    what it needs and what refines that. A seen set ends a refines: loop."""
+    seen = {key}
+    stack = list(refined_by.get(key, ())) + [str(n) for n in r.needs if str(n) in reqs]
+    while stack:
+        nxt = stack.pop()
+        if nxt not in seen:
+            seen.add(nxt)
+            stack.extend(refined_by.get(nxt, ()))
+    seen.discard(key)
+    return seen
+
+
+def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verification:
+    """Each requirement's verification state, decided from the tests that name it.
+
+    `results` is {site name: read_results' SiteResults} for exactly the sites
+    whose config table has a `verification` key; `sites` is the run's
+    SiteEntry list, whose order is config order. Reads no file, changes none
+    of its arguments and never raises for anything the reader returns.
+    docs/verification.md states the rules.
+    """
+    br = catalog.br_namespace
+    own = [key for key, r in catalog.requirements.items() if r.id.namespace != br]
+    keyed = [results[entry.name] for entry in sites if entry.name in results]  # config order
+    linked = {key: [] for key in own}
+    report_of = {}  # site -> the reader's entries, then each file's undefined_verifies
+    unlinked, failing_undefined = {}, {}
+    for sr in keyed:
+        reports = {}
+        unlinked[sr.site] = 0
+        failing_undefined[sr.site] = []
+        for case in sr.cases:
+            unlinked[sr.site] += _unlinked(case.outcome, case.ids)
+            hit = False
+            for rid in case.ids:
+                found, why = catalog.lookup(rid)
+                if found is not None and found.id.namespace != br:
+                    linked[str(found.id)].append(case)
+                    hit = True
+                    continue
+                message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
+                if case.file not in reports:
+                    reports[case.file] = _Report(sr.site, case.file)
+                reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
+            if case.ids and not hit and case.outcome in ("failed", "errored"):
+                failing_undefined[sr.site].append(case)
+        # sr.cases list by file, so `reports` is keyed in file order
+        report_of[sr.site] = sr.report + tuple(entry for r in reports.values() for entry in r.done())
+    unread = {sr.site: any(not run.read for run in sr.runs) for sr in keyed}
+    states, by_site = {}, {}
+    for key in own:
+        site = catalog.requirements[key].id.namespace
+        states[key] = _state(linked[key], unread.get(site, False))
+        by_site.setdefault(site, []).append(key)
+    reqs = catalog.requirements
+    parent = {key: str(r.refines) for key, r in reqs.items() if r.refines is not None and str(r.refines) in reqs}
+    refined_by = {}
+    for key, up in parent.items():
+        refined_by.setdefault(up, []).append(key)
+    refined = _refined_counts(reqs, parent, refined_by, states)  # one pass; only use cases walk
+    requirements = {}
+    for key in own:
+        r, site, state = reqs[key], reqs[key].id.namespace, states[key]
+        via = "needs" if r.layer == "UC" and r.needs else "refines"
+        below = _counted(_below(key, r, reqs, refined_by), states) if r.layer == "UC" else refined[key]
+        requirements[key] = ReqState(state, _notes(state, unread.get(site, False), unlinked.get(site, 0)),
+                                     tuple(linked[key]), _contribution(via, below))
+    site_states = {}
+    for entry in sites:
+        name = entry.name
+        keys = tuple(by_site.get(name, ()))
+        failing = tuple(key for key in keys if states[key] == FAILING)
+        no_workflow_test = tuple(key for key in keys
+                                 if reqs[key].layer == "UC" and states[key] in (UNVERIFIED, NOT_READ))
+        evidence = name in results or any(linked[key] for key in keys)
+        site_states[name] = SiteVerification(name, evidence, keys, failing, no_workflow_test,
+                                             unlinked.get(name, 0), tuple(failing_undefined.get(name, ())),
+                                             report_of.get(name, ()))
+    files = {run.file: FileFacts(sr.site, run) for sr in keyed for run in sr.runs}
+    return Verification(requirements, site_states, files, tuple(_unread_entries(keyed)))
+
+
+def _unread_entries(keyed):
+    """Each unread run's results_unreadable entry, in file order. The run
+    decides: one with no entry in the report reads with message None."""
+    for sr in keyed:
+        said = {entry.file: entry for entry in sr.report if entry.kind == "results_unreadable"}
+        for run in sr.runs:
+            if not run.read:
+                yield said.get(run.file) or ResultsEntry(sr.site, run.file, "results_unreadable", None)

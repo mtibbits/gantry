@@ -7,8 +7,8 @@
 (<output_dir>/strategic.html, #23) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
 `--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
-from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file and
-the portfolio file. Both
+from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
+the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
 page whose site is in the trace or whose trace report has an entry (#20);
 the full build then prints one `fires:` line, the count of fires and of
@@ -69,6 +69,7 @@ from gantry.build import (
     read_document,
     read_records,
     read_site,
+    read_verification,
     render_reason,
     render_site,
     site_list,
@@ -96,6 +97,8 @@ FIRES_LINE = "fires: {n}; sources not fully read: {m}"
 # devagent's shown report entries about a project with no page (#12): counted here, listed on the index.
 UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries} a project with no page; "
                  "the index lists them")
+# A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
+VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
 CAPACITY_INVALID_LINE = "gantry: warning: devagent's capacity declaration is invalid ({count}); it is not used"
@@ -189,8 +192,14 @@ def _build_site(config, roots, sites, name, flag, projects, document):
                                 project=projects.get(site.name), newer=site.name in newer)
     if problem is not None:
         return fail(f"cannot build: {problem}")
-    # The trace reads every requirements file and the portfolio file (#20).
+    # The trace reads every requirements file and the portfolio file (#20); the verification step
+    # reads every keyed site's results files next to it (#72).
     catalog = load_catalog(roots, config, sites)
+    # Every keyed site's results files, by the full build's own step and site list, so the states
+    # match (#72). Nothing reads them yet: #74 draws them on this page.
+    _, verification_error = read_verification(roots, config, sites, catalog)
+    if verification_error is not None:
+        print(VERIFICATION_LINE.format(reason=verification_error), file=sys.stderr)
     # This site's devagent records (#173), by the full build's own read, so the
     # phase rows match.
     records = read_records(roots, [site]).get(site.name, RECORDS_MISSING)
@@ -296,6 +305,8 @@ def _build_all(config, *, marker=False):
         if s.site is None and s.status == "not_read":
             what = "fires not collected" if s.source == FIRES_STEP else f"fires source {s.source} is not read"
             print(f"gantry: warning: {what}: {one_line(s.reason)}", file=sys.stderr)
+    if result.verification_error is not None:
+        print(VERIFICATION_LINE.format(reason=result.verification_error), file=sys.stderr)
     for s in result.summaries:
         if s.status != "built":
             print(f"gantry: warning: site {shown(s.name)} is not built: {_flagged(one_line(s.reason), marker)}",

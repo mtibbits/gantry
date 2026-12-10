@@ -129,6 +129,9 @@ class Catalog:
     link_report: dict[str, tuple[ReportEntry, ...]]  # namespace -> the cross-file entries attributed to it
     requirements: dict[str, Requirement]  # str(ReqId) -> requirement, every set merged, in catalog order
     flows: dict[str, list[str]]  # str(ReqId) -> what serving it also serves: what it refines, use cases needing it
+    # namespace in `sets` -> the WHY key of an ID it does not define, decided once: lookup runs per
+    # verifies link (#72), so a miss must not rescan a long report
+    miss: dict[str, str]
     # The portfolio file as read, whole: the run's one read, kept for the week
     # plan (#61). None when portfolio_file is not set.
     portfolio: Portfolio | None = None
@@ -146,14 +149,7 @@ class Catalog:
         found = rs.requirements.get(str(rid))
         if found is not None:
             return found, None
-        if ns == self.br_namespace:
-            for kind in ("portfolio_unreadable", "no_br_section"):
-                if any(e.kind == kind for e in self.portfolio_report):
-                    return None, WHY[kind]
-            return None, WHY["not_in_portfolio"].format(rid=rid)
-        if any(e.kind == "unreadable" for e in rs.report):
-            return None, WHY["unreadable"].format(ns=ns)
-        return None, WHY["not_in_file"].format(ns=ns, rid=rid)
+        return None, WHY[self.miss[ns]].format(ns=ns, rid=rid)
 
     def in_trace(self, site) -> bool:
         return site in self.sets and site != self.br_namespace
@@ -304,8 +300,21 @@ def load_catalog(roots, config, sites) -> Catalog:
         requirements=merged,
         flows=_flows(merged),
         portfolio=portfolio,
+        miss=_misses(sets, br, portfolio_report),
     )
     return replace(catalog, link_report=_links(catalog))
+
+
+def _misses(sets, br, portfolio_report) -> dict[str, str]:
+    """{namespace: why an ID that namespace's file does not define names nothing}."""
+    kinds = {e.kind for e in portfolio_report}
+    miss = {}
+    for ns, rs in sets.items():
+        if ns == br:
+            miss[ns] = next((k for k in ("portfolio_unreadable", "no_br_section") if k in kinds), "not_in_portfolio")
+        else:
+            miss[ns] = "unreadable" if any(e.kind == "unreadable" for e in rs.report) else "not_in_file"
+    return miss
 
 
 _KIND_ORDER = {kind: i for i, kind in enumerate(requirements.REPORT_KINDS + TRACE_KINDS)}
