@@ -488,12 +488,14 @@ def test_two_days_byte_identical(two_days):
     assert strategic_page.count(b'data-figure="effort"') == strategic_page.count(b'data-figure="token"') == 5
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT
-    assert set(first) == ({"index.html", "strategic.html", "week.html", "week-plan.json"}
+    assert set(first) == ({"index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html", "rtm.csv"}
                           | {f"sites/{s}.html" for s in sites})
     for name, data in first.items():
         assert b" UTC" not in data, name
         if name == "week-plan.json":
             assert json.loads(data.decode("utf-8"))["as_of"] == str(as_of)
+        elif name == "rtm.csv":
+            assert data.startswith(b"\xef\xbb\xbfID,")  # no stamp: the as-of date is on rtm.html (#73)
         else:
             assert stamps(data) == [f"sample data as of {as_of}"], name
 
