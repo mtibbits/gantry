@@ -30,7 +30,7 @@ from page_safety import HOSTILE, _strings, assert_no_external_resources, assert_
 from page_script.harness import Planted, PageScriptError, open_page, run_function
 from sample_roles import BUSY, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
-from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, run_module
+from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_TRACE_VERIFY, run_module
 from test_samples import GANTRY_SAMPLE, ROOT
 from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, rules_with, text_of, tree, visible_text
 
@@ -337,9 +337,10 @@ def test_full_build_prints_trace_line(tmp_path, monkeypatch):
     assert code == 0, err
     lines = stdout.splitlines()
     # The trace line, then the fires line last (#32).
-    assert lines[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
+    assert lines[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY, "fires: 8; sources not fully read: 1"]
     # orchard's trace line comes first, in config order (#71).
-    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_LINE_FULL]
+    assert [line for line in lines if line.startswith("trace ")] == [
+        SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY]
     assert os.path.samefile(lines[-5], out / "index.html")
     assert os.path.samefile(lines[-4], out / "week-plan.json")
 
@@ -349,7 +350,7 @@ def test_site_build_prints_trace_line(tmp_path, monkeypatch):
     code, out, stdout, err = demo_build(tmp_path, monkeypatch, "--site", SMALL, copy=copy)
     assert code == 0, err
     path, line = stdout.splitlines()
-    assert os.path.samefile(path, out / "sites" / f"{SMALL}.html") and line == SAMPLE_LINE_SITE
+    assert os.path.samefile(path, out / "sites" / f"{SMALL}.html") and line == SAMPLE_LINE_SITE + SAMPLE_TRACE_VERIFY
     code, out, stdout, err = demo_build(tmp_path, monkeypatch, "--site", BUSY, copy=copy)
     assert code == 0, err
     (path,) = stdout.splitlines()
@@ -392,7 +393,8 @@ def test_trace_line_bytes(tmp_path):
     result = run_module("build", "--config", str(copy / "gantry.sample.toml"))
     assert result.returncode == 0, result.stderr
     assert b"\r" not in result.stdout
-    assert result.stdout.decode("utf-8").splitlines()[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
+    assert result.stdout.decode("utf-8").splitlines()[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY,
+                                                               "fires: 8; sources not fully read: 1"]
 
 
 # --- Task 5: chips and the two panels ----------------------------------------------

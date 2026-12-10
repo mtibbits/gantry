@@ -11,14 +11,20 @@ evidence renders and prints exactly as before. docs/worksite-page.md
 from xml.sax.saxutils import quoteattr
 
 import helpers_portfolio as hp
+from gantry import build
 from gantry import verification as v
+from gantry.cli import main
+from gantry.config import load_config
 from gantry.model import SiteData
 from gantry.trace import (CATEGORIES, COUNTS_LINE, COUNTS_LINE_VERIFY, TEST_TEXT_MAX, VERIFY_CATEGORIES,
                           build_site_trace, counts_line, page_trace, page_verification)
-from helpers_config import add_site_key, sample_build
+from helpers_config import add_site_key, demo_build, sample_build
+from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_attention import make_leaf
 from test_trace import tree
-from test_trace_page import installation
+from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_TRACE_VERIFY
+from test_trace_page import SAMPLE_LINE_FULL, SAMPLE_LINE_SITE, installation, report_items
+from test_worksite_page import tree as page_tree
 from test_verification_state import case, fixture_catalog, label, sites_and_catalog, site_results
 
 # One open leaf with an issue id: a site's WBS.md when the test does not care about its leaves.
@@ -188,3 +194,96 @@ def test_unverified_membership(tmp_path):
     assert {r[0]: r[1] for r in unread["rows"]}["a:FR-2"] == "results_not_read"
     assert report_of(unread)["unverified"] == []
     assert unread["unread"] == [[label("a", 2), "unreadable"]]
+
+
+# --- Task 3: both builds carry the value ---------------------------------------------------------
+
+LIGHTHOUSE_VERIFY, ORCHARD_VERIFY = SAMPLE_TRACE_VERIFY, SAMPLE_OWN_UNIT_TRACE_VERIFY
+ORCHARD_UNREAD = ["site.orchard.verification", "the results file does not exist"]
+
+
+def trace_lines(stdout):
+    return [line for line in stdout.splitlines() if line.startswith("trace ")]
+
+
+def test_sample_models_carry_verification(tmp_path):
+    models = sample_models(tmp_path)
+    assert models[SMALL]["verification"]["decided"] is True
+    assert models[OWN_UNIT]["verification"]["decided"] is True
+    for name in (BUSY, UNESTIMATED):
+        assert models[name]["verification"] is None, name
+    # Installation-wide: lighthouse's page lists orchard's unread file.
+    assert models[SMALL]["verification"]["unread"] == [ORCHARD_UNREAD]
+    assert models[OWN_UNIT]["verification"]["unread"] == [ORCHARD_UNREAD]
+
+
+def test_full_build_lines(tmp_path, monkeypatch):
+    code, _, stdout, err = demo_build(tmp_path, monkeypatch)
+    assert code == 0, err
+    assert trace_lines(stdout) == [SAMPLE_OWN_UNIT_TRACE_LINE + ORCHARD_VERIFY, SAMPLE_LINE_FULL + LIGHTHOUSE_VERIFY]
+
+
+def test_site_build_line(tmp_path, monkeypatch):
+    code, _, stdout, err = demo_build(tmp_path, monkeypatch, "--site", SMALL)
+    assert code == 0, err
+    assert trace_lines(stdout) == [SAMPLE_LINE_SITE + LIGHTHOUSE_VERIFY]
+
+
+def evidence_only(tmp_path):
+    """Site a in the trace (FR-1); site v with a `verification` key, no
+    requirements key and no satisfies:, whose one passing test links a:FR-1."""
+    path = installation(tmp_path, {"a": ONE_LEAF, "v": ONE_LEAF}, {"a": "- FR-1: f\n"})
+    add_site_key(path, "v", 'verification = "v.xml"\n')
+    (tmp_path / "v.xml").write_bytes(results_xml(("c", "t", "passed", "a:FR-1")))
+    return path
+
+
+def test_evidence_without_trace_prints_line(tmp_path, capsys):
+    path = evidence_only(tmp_path)
+    result = build.build_all(load_config(path))
+    m = result.page_models["v"]
+    assert counts_line("v", m["trace"]) is None  # #20's rule alone prints nothing
+    assert main(["build", "--config", str(path)]) == 0
+    lines = trace_lines(capsys.readouterr().out)
+    assert "trace v: unreadable 0, malformed 0, duplicate 0, misplaced 0, cycle 0, undefined 0, unserved 0, " \
+           "untraced 0, failing 0, unverified 0, no_workflow_test 0, results_unreadable 0, malformed_verifies 0, " \
+           "duplicate_test 0, unlinked_error 0, undefined_verifies 0" in lines
+
+
+def test_rerender_keeps_verification(tmp_path, monkeypatch):
+    leaf_b = hp.source(b"# A\n\n- [ ] One {issue: Issue-1, satisfies: b:FR-1}\n",
+                       hp.node("One", issue="Issue-1", satisfies="b:FR-1"), start=3)
+    path = evidence_install(tmp_path, results_xml(("c", "t", "passed", "a:FR-1")),
+                            reqs={"a": "- FR-1: f\n", "b": "- FR-1: g\n"}, sites={"a": leaf_b, "b": ONE_LEAF})
+    real, calls = build.render_site, []
+
+    def flaky(name, *args, **kw):
+        calls.append(name)
+        if name == "b" and calls.count("b") == 1:
+            raise RuntimeError("render fault")
+        return real(name, *args, **kw)
+
+    monkeypatch.setattr(build, "render_site", flaky)
+    result = build.build_all(load_config(path))
+    assert calls.count("a") == 2  # a names b, so a is rendered again once b failed
+    assert result.page_models["a"]["verification"]["decided"] is True
+    (summary,) = [s for s in result.summaries if s.name == "a"]
+    assert ", failing 0, unverified 0, " in summary.trace_line
+
+
+def test_not_decided_line(tmp_path, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError("not shown")
+
+    monkeypatch.setattr(build, "build_verification", boom)
+    code, out, stdout, err = demo_build(tmp_path, monkeypatch)
+    assert code == 0, err
+    assert trace_lines(stdout) == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_LINE_FULL]
+    assert "gantry: warning: verification states not decided: verification step failed: RuntimeError" in \
+        err.splitlines()
+    models = sample_models(tmp_path / "again")
+    assert models[SMALL]["verification"] == {"decided": False}
+    assert models[OWN_UNIT]["verification"] == {"decided": False}
+    assert models[BUSY]["verification"] is None  # no key: link-only sites render as before
+    page = (out / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
+    assert "Untraced open leaves" in report_items(page_tree(page))  # #20's own categories are still drawn

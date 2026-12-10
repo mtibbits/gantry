@@ -196,8 +196,8 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     # reads every keyed site's results files next to it (#72).
     catalog = load_catalog(roots, config, sites)
     # Every keyed site's results files, by the full build's own step and site list, so the states
-    # match (#72). Nothing reads them yet: #74 draws them on this page.
-    _, verification_error = read_verification(roots, config, sites, catalog)
+    # match (#72); this page draws its site's part of them (#74).
+    verification, verification_error = read_verification(roots, config, sites, catalog)
     if verification_error is not None:
         print(VERIFICATION_LINE.format(reason=verification_error), file=sys.stderr)
     # This site's devagent records (#173), by the full build's own read, so the
@@ -206,7 +206,8 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     try:
         text, m = render_site(site.name, inputs, config, stamp_text(config, generated_at=document.generated_at, roots=roots),
                               catalog=catalog, records=records,
-                              devagent=devagent_by_project(document, roots).get(site.name, []))
+                              devagent=devagent_by_project(document, roots).get(site.name, []),
+                              verification=verification)
     except Exception as e:
         # One line, naming no configured root by its path.
         return fail(render_reason(e, roots))
@@ -218,7 +219,7 @@ def _build_site(config, roots, sites, name, flag, projects, document):
         # A refusal's own text names output_dir.
         return fail(f"cannot write {page}: {error_reason(e)}")
     print(page)
-    line = counts_line(site.name, m["trace"])
+    line = counts_line(site.name, m["trace"], m["verification"])
     if line is not None:
         print(line)
     _warn(wbs_newer_warnings([site], newer))

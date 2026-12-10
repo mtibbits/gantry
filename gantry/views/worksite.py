@@ -484,7 +484,7 @@ def devagent_line(entry) -> str:
 
 
 def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built=frozenset(),
-               br_namespace=None, records=phases.NO_RECORDS, devagent=()) -> dict:
+               br_namespace=None, records=phases.NO_RECORDS, devagent=(), verification=None) -> dict:
     """The page's data for one site's parsed WBS.md.
 
     `inputs` is apply_inputs's result for the site; without it every leaf is
@@ -500,6 +500,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     TypeError. `devagent` is the site's shown entries of devagent's parse
     report (portfolio_json.DevagentEntry, #12): each is a panel line, after
     Gantry's own. gantry.build.render_site always passes it.
+    `verification` is gantry.trace.page_verification's result (#74), stored as
+    the model's `verification`; None draws no state.
     """
     if records is not phases.NO_RECORDS and not isinstance(records, SiteRecords):
         raise TypeError(f"page_model records must be SiteRecords or NO_RECORDS, not {type(records).__name__}")
@@ -716,6 +718,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
         "req_links": [[r["id"], href] for r in (trace or {}).get("requirements", ())
                       if (rid := parse_id(r["id"])) is not None
                       and (href := id_href(rid, site, built, br_namespace)) is not None],
+        # The site's verification states and report (#74); None without evidence.
+        "verification": verification,
     }
 
 

@@ -690,17 +690,6 @@ def test_a_fault_does_not_stop_the_build(tmp_path, monkeypatch, target, kind):
         assert "not shown" not in err
 
 
-def test_pages_do_not_change(tmp_path):
-    """Green by design: no page draws the states yet (#73, #74 move it knowingly)."""
-    path = two_sites(tmp_path)
-    with_key = full_build(path, now=NOW)
-    text = path.read_bytes().decode("utf-8")
-    path.write_bytes(text.replace('verification = "a.xml"\n', "").encode("utf-8"))
-    without = full_build(path, now=NOW)
-    assert with_key.verification.sites["a"].evidence and without.verification.files == {}
-    assert with_key.pages == without.pages
-
-
 # --- Task 8: the docs ------------------------------------------------------------------------
 
 
