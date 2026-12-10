@@ -323,6 +323,8 @@ def test_expected_list_is_well_formed():
         ("view", "daily.html", None, 34, "pending"),
         ("view", "week.html", None, 38, "required"),
         ("data", "week-plan.json", None, 61, "required"),
+        ("view", "rtm.html", None, 73, "required"),
+        ("data", "rtm.csv", None, 73, "required"),
     ]
 
 

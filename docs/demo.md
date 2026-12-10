@@ -190,6 +190,8 @@ should hold, with the issue that owns it:
 | `daily.html` | #34 | `pending` |
 | `week.html` | #38 | `required` |
 | `week-plan.json` | #61 | `required` |
+| `rtm.html` | #73 | `required` |
+| `rtm.csv` | #73 | `required` |
 
 `required` means the build at this commit writes it: missing is a finding.
 `pending` means its issue is open: present is a finding, so a view cannot

@@ -80,6 +80,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Verification, build_verification, read_results, results_files
+from gantry.views import rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -96,6 +97,10 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
+# rtm.html and rtm.csv's (#73): a model or render fault, or a write fault; a warning, never the exit code.
+RTM_RENDER_ERROR = "cannot render rtm.html: {type}: {message}"
+RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
+RTM_WRITE_ERROR = "cannot write {file}: {why}"
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
 # page and a build warning, outside sample mode; the exit code is unchanged.
 WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
@@ -738,11 +743,37 @@ def write_all(result):
         written.append(out / views_strategic.STRATEGIC_FILE)
     result = replace(result, strategic_error=strategic_error, thieves_failed=thieves_failed)
     view_links += slots.pop("view_links", [])
+    paths, rtm_error = _write_rtm(result, roots, out)
+    written += paths
+    result = replace(result, rtm_error=rtm_error)
+    view_links.append(rtm.LINK if rtm_error is None else (rtm.NOT_BUILT.format(reason=rtm_error), None))
     try:
         write_page(roots, out, "index", render_index(result, view_links=view_links, **slots))
     except (OSError, OutsideRoots) as e:
         return result, written, why_not_written(e, roots)
     return result, written + [out / "index.html"], None
+
+
+def _write_rtm(result, roots, out):
+    """([rtm.html, rtm.csv], None) when both were written, else ([], the clause after
+    "RTM not built: ") (#73). The model and both texts are made in one `try`; the CSV is
+    written first, so a fresh page never links a stale CSV. A file left by an earlier
+    build is kept. The clause names no path; the exit code never reads it."""
+    try:
+        model = rtm.rtm_model(result)
+        text = rtm.render_rtm(model, result.stamp)
+        data = rtm.rtm_csv(model)
+    except Exception as e:
+        return [], render_reason(e, roots, (RTM_RENDER_ERROR, RTM_RENDER_ERROR_BARE))
+    try:
+        write_confined(roots, out / rtm.CSV_FILE, data, key="output_dir")
+    except (OSError, OutsideRoots) as e:
+        return [], RTM_WRITE_ERROR.format(file=rtm.CSV_FILE, why=why_not_written(e, roots))
+    try:
+        write_page(roots, out, rtm.PAGE.removesuffix(".html"), text)
+    except (OSError, OutsideRoots) as e:
+        return [], RTM_WRITE_ERROR.format(file=rtm.PAGE, why=why_not_written(e, roots))
+    return [out / rtm.PAGE, out / rtm.CSV_FILE], None
 
 
 def _write_strategic(result, roots, out, *, week_link):

@@ -60,6 +60,8 @@ EXPECTED = (
     Entry("view", "daily.html", None, 34, "pending"),
     Entry("view", "week.html", None, 38, "required"),
     Entry("data", "week-plan.json", None, 61, "required"),
+    Entry("view", "rtm.html", None, 73, "required"),
+    Entry("data", "rtm.csv", None, 73, "required"),
 )
 PENDING = "pending on the expected list (#{}) but present; mark its entry required in the same change"
 

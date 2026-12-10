@@ -306,7 +306,7 @@ def ignore_rule(repo, rev):
 
 # --- rules 1 and 2: generated output and installation configs ---------------------
 
-GENERATED_NAMES = {"week-plan.json", "build.json", "update.json"}
+GENERATED_NAMES = {"week-plan.json", "build.json", "update.json", "rtm.csv"}
 HTML_HOMES = ("gantry/templates/", "tests/page_script/known_bad/")
 FIXTURE_ROOT = "tests/fixtures/"
 

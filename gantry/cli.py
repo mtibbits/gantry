@@ -101,6 +101,7 @@ UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries}
 VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
+RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
 CAPACITY_INVALID_LINE = "gantry: warning: devagent's capacity declaration is invalid ({count}); it is not used"
 
 
@@ -311,6 +312,8 @@ def _build_all(config, *, marker=False):
         if s.status != "built":
             print(f"gantry: warning: site {shown(s.name)} is not built: {_flagged(one_line(s.reason), marker)}",
                   file=sys.stderr)
+    if result.rtm_error is not None:
+        print(RTM_LINE.format(reason=_flagged(result.rtm_error, marker)), file=sys.stderr)
     unplaced = len(devagent_unplaced(result))
     if unplaced:
         print(UNPLACED_LINE.format(n=unplaced, entries="entry names" if unplaced == 1 else "entries name"),

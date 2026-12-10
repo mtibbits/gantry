@@ -883,6 +883,177 @@ def test_names_are_cut_in_the_csv(tmp_path):
     assert any(cell.startswith("p" * 200 + "... [c]") for cell in cells)
 
 
+# --- Task 5: build, CLI, index and the demo check (D12) ---------------------------
+
+import os  # noqa: E402
+
+import check_demo  # noqa: E402
+from gantry.roots import OutsideRoots  # noqa: E402
+from helpers_config import demo_build  # noqa: E402
+from sample_roles import SMALL  # noqa: E402
+from test_build import view_links  # noqa: E402
+from test_worksite_page import text_of  # noqa: E402
+
+
+def stdout_paths(stdout):
+    return [line for line in stdout.splitlines() if line.startswith(("/", "\\")) or ":\\" in line[:3]]
+
+
+def index_items(out):
+    """[(text, href or None)] of the index's #view-links items."""
+    t = tree((out / "index.html").read_bytes().decode("utf-8"))
+    (box,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "view-links"]
+    items = []
+    for i in find(t, "li", within=box):
+        links = find(t, "a", within=i)
+        items.append((text_of(t, i) if not links else text_of(t, links[0]),
+                      t.elements[links[0]]["attrs"]["href"] if links else None))
+    return items
+
+
+def test_full_build_writes_and_prints_both(tmp_path, monkeypatch):
+    """AC 7."""
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    assert (out / rtm.PAGE).is_file() and (out / rtm.CSV_FILE).is_file()
+    paths = [line for line in stdout.splitlines() if line.startswith(str(out))]
+    sites = [p for p in paths if p.startswith(str(out / "sites"))]
+    assert paths == sites + [str(out / name) for name in ("week.html", "strategic.html", "rtm.html", "rtm.csv",
+                                                          "index.html", "week-plan.json")]
+
+
+def test_index_links_the_rtm(tmp_path, monkeypatch):
+    """AC 7."""
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    assert view_links(out)[-1] == (rtm.TITLE, "rtm.html")
+
+
+def test_site_build_writes_neither(tmp_path, monkeypatch):
+    """AC 7."""
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, "--site", SMALL)
+    assert code == 0, stderr
+    assert not (out / rtm.PAGE).exists() and not (out / rtm.CSV_FILE).exists()
+    assert rtm.PAGE not in stdout and rtm.CSV_FILE not in stdout
+
+
+@pytest.mark.parametrize("name", [rtm.CSV_FILE, rtm.PAGE])
+def test_write_failure_keeps_the_exit_code(tmp_path, monkeypatch, name):
+    """AC 7: a folder where the file goes makes the write fail."""
+    copy = copy_samples(tmp_path)
+    (copy / "out" / name).mkdir(parents=True)
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0, stderr
+    head = f"gantry: warning: RTM not built: cannot write {name}: "
+    lines = [line for line in stderr.splitlines() if line.startswith(head)]
+    assert len(lines) == 1, stderr
+    clause = lines[0].removeprefix("gantry: warning: RTM not built: ")
+    items = index_items(out)
+    assert (rtm.NOT_BUILT.format(reason=clause), None) in items
+    assert not [href for _, href in items if href == rtm.PAGE]
+    assert str(out / rtm.PAGE) not in stdout and str(out / rtm.CSV_FILE) not in stdout
+    index = (out / "index.html").read_bytes().decode("utf-8")
+    assert str(tmp_path) not in stderr and str(tmp_path) not in index
+
+
+@pytest.mark.parametrize(("error", "ending"), [(KeyError("x"), "cannot render rtm.html: KeyError: 'x'"),
+                                               (ValueError(), "cannot render rtm.html: ValueError")])
+def test_render_failure_is_a_warning(tmp_path, monkeypatch, error, ending):
+    copy = copy_samples(tmp_path)
+    (copy / "out").mkdir()
+    (copy / "out" / rtm.PAGE).write_bytes(b"an older matrix")
+
+    def broken(result):
+        raise error
+
+    monkeypatch.setattr(rtm, "rtm_model", broken)
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0, stderr
+    assert [line for line in stderr.splitlines() if "RTM not built" in line] == [
+        "gantry: warning: RTM not built: " + ending]
+    assert (out / rtm.PAGE).read_bytes() == b"an older matrix"
+    assert not [href for _, href in index_items(out) if href == rtm.PAGE]
+
+
+def test_no_rtm_without_an_output_folder(tmp_path, monkeypatch):
+    copy = copy_samples(tmp_path)
+    (copy / "out").write_bytes(b"a file where the folder goes")
+    code, _, _, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 1
+    assert "RTM not built" not in stderr
+    result, _, error = write_all(build_all(load_gantry_config(copy / "gantry.sample.toml"), samples=copy))
+    assert error is not None and result.wrote_nothing and result.rtm_error is None
+
+
+def test_output_dir_refusal_names_the_flag(tmp_path, monkeypatch):
+    real = build.write_confined
+
+    def refuse(roots, path, data, key):
+        if path.name == rtm.CSV_FILE:
+            raise OutsideRoots(key, "write")
+        return real(roots, path, data, key=key)
+
+    monkeypatch.setattr(build, "write_confined", refuse)
+    gen = tmp_path / "gen"
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, "--output-dir", str(gen))
+    assert code == 0, stderr
+    (line,) = [line for line in stderr.splitlines() if "RTM not built" in line]
+    assert "--output-dir" in line and "output_dir" not in line.replace("--output-dir", "")
+    (item,) = [text for text, href in index_items(gen) if href is None and text.startswith("RTM not built")]
+    assert "output_dir" in item
+
+
+READER_DROPS = ("gantry-drop-failure-message", "gantry-drop-failure-text", "gantry-drop-system-out",
+                "gantry-drop-system-err", "gantry-drop-hostname", "gantry-drop-file-attribute")
+
+
+def test_nothing_the_reader_drops_reaches_either_file(tmp_path, monkeypatch):
+    """AC 6."""
+    copy = copy_samples(tmp_path)
+    xml = copy / "lighthouse" / "results-pytest.xml"
+    text = xml.read_bytes().decode("utf-8")
+    m, t, o, e, h, f = READER_DROPS
+    text = text.replace('hostname="sample-host"', f'hostname="{h}"')
+    text = text.replace('<failure message="the lamp stayed dark">the lamp stayed dark</failure>',
+                        f'<failure message="{m}">{t}</failure><system-out>{o}</system-out>'
+                        f'<system-err>{e}</system-err>', 1)
+    text = text.replace('name="test_a_check_is_recorded"', f'name="test_a_check_is_recorded" file="{f}"', 1)
+    for needle in READER_DROPS:
+        assert needle and needle in text
+    xml.write_bytes(text.encode("utf-8"))
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0, stderr
+    for name in (rtm.PAGE, rtm.CSV_FILE):
+        written = (out / name).read_bytes().decode("utf-8")
+        for needle in READER_DROPS:
+            assert needle not in written, (name, needle)
+        assert str(xml) not in written and "results-pytest.xml" not in written
+
+
+def test_two_demo_builds_are_byte_identical(tmp_path, monkeypatch):
+    """AC 7."""
+    first = demo_build(tmp_path / "one", monkeypatch)
+    second = demo_build(tmp_path / "two", monkeypatch)
+    for name in (rtm.PAGE, rtm.CSV_FILE):
+        assert (first[1] / name).read_bytes() == (second[1] / name).read_bytes()
+    assert len(parsed((first[1] / rtm.CSV_FILE).read_bytes())) == 16
+    assert (first[1] / rtm.PAGE).read_bytes().count(b"<tr data-site=") >= 15
+
+
+def test_demo_check_knows_both(tmp_path, monkeypatch):
+    """AC 8."""
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    root = out.parent.parent  # the folder holding the samples copy
+    assert check_demo.check(out, root=root) == []
+    for name in (rtm.PAGE, rtm.CSV_FILE):
+        moved = out.parent / ("moved-" + name)
+        os.replace(out / name, moved)
+        findings = check_demo.check(out, root=root)
+        assert [f for f in findings if f.startswith(name + ":")], findings
+        os.replace(moved, out / name)
+
+
 # --- U6: the cost is linear -----------------------------------------------------
 
 

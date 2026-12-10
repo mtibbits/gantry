@@ -89,7 +89,8 @@ def render_index(result, *, headline="", extra=None, view_links=None) -> str:
     """The index page for a BuildResult, as one HTML text.
 
     `headline` and each `extra` value are text, or Markup a view built from
-    escaped parts; `view_links` is a list of (label, relative href).
+    escaped parts; `view_links` is a list of (label, relative href), an href of
+    None drawing the label as text with no link (a view that was not built, #73).
     """
     extra = extra or {}
     roots = result.roots
@@ -105,7 +106,8 @@ def render_index(result, *, headline="", extra=None, view_links=None) -> str:
         WARNINGS=Markup("".join(f"<li>{esc(text)}</li>" for _, text in warnings)),
         FINISH_LABEL=FINISH_LABEL.format(lanes=LANES_DEFAULT, label=SCHEDULE_LABEL),
         SITES=Markup("".join(_site_line(s, extra.get(s.name, "")) for s in result.summaries)),
-        VIEW_LINKS=Markup("".join(f'<li><a href="{esc(href)}">{esc(label)}</a></li>'
+        VIEW_LINKS=Markup("".join(f'<li>{esc(label)}</li>' if href is None
+                                  else f'<li><a href="{esc(href)}">{esc(label)}</a></li>'
                                   for label, href in (view_links or []))),
         DATA=embed_json(_data(result, warnings)),
     )
