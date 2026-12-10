@@ -20,9 +20,11 @@ elsewhere, is refused.
 function in SPANS and an `est_s` line. A span is matched by the base name of
 its file and its function name. `listing_lstat` counts the `lstat` calls made
 by list_confined itself, roots-level calls (os.path.realpath's own are not
-among them). `est_s` scales profiled seconds to the warm median: estimates for
-the plan's gate rules, not measurements. It reads `none` when the profiled
-run spent no measurable time in the records read.
+among them). `listing_lstat` and `plan_parse` read 0 on a tree that has #171;
+they are there to time a tree from before it. `est_s` scales profiled seconds
+to the warm median: rough shares of what each part costs, not measurements. It
+reads `none` when the profiled run spent no measurable time in the records
+read.
 
 Stdout is built from the words in WORDS and from numbers only, written as
 UTF-8 with LF line ends: it names no site, folder or path, so it can be pasted

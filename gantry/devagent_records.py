@@ -403,7 +403,7 @@ def _record(roots, folder, entries, name, reader, site) -> Record:
     return Record(PRESENT, reader(text), None)
 
 
-def _read_folder(roots, folder: str, issue: str, site, plans=True) -> IssueRecords:
+def _read_folder(roots, folder: str, issue: str, site, *, plans=True) -> IssueRecords:
     """The three records of a folder already known not to be a link. With plans=False the plan
     is never opened: a plain imPlan.md the listing shows is LISTED (#171)."""
     try:
@@ -420,7 +420,9 @@ def _read_folder(roots, folder: str, issue: str, site, plans=True) -> IssueRecor
     if plans:
         plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
     else:
-        plan = _by_listing(entries, PLAN_FILE) or Record(LISTED, None, None)
+        plan = _by_listing(entries, PLAN_FILE)
+        if plan is None:
+            plan = Record(LISTED, None, None)
     return IssueRecords(issue, stuck, checklist, plan)
 
 

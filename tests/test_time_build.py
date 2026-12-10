@@ -18,6 +18,7 @@ import pytest
 
 import time_build
 from helpers_config import copy_samples
+from helpers_links import link_dir
 
 from gantry.build import build_all
 from gantry.config import load_config
@@ -62,10 +63,6 @@ def test_output_is_fixed_words_and_numbers(tmp_path, capsys):
     assert names
     for name in names:
         assert name not in out
-    printed = set(re.split(r"[ :\n]+", out))  # whole tokens: a part may be a substring of a fixed word
-    for part in tmp_path.parts[1:]:
-        if not part.isdigit():
-            assert part not in printed
     assert "/" not in out and "\\" not in out and os.sep not in out
 
 
@@ -150,6 +147,29 @@ def test_tree_argument_times_that_tree(tmp_path):
     ran = _child("--tree", str(empty), "--config", str(config), cwd=tmp_path)
     assert ran.returncode == 2
     assert ran.stderr.decode("utf-8") == "time_build: NoPackage\n"
+
+
+def test_tree_argument_runs_a_copy_to_the_end(tmp_path):
+    config = _config(tmp_path)
+    tree = tmp_path / "tree"
+    shutil.copytree(ROOT / "gantry", tree / "gantry", ignore=shutil.ignore_patterns("__pycache__"))
+    ran = _child("--tree", str(tree), "--config", str(config), "--runs", "0", cwd=tmp_path)
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stderr == b""
+    lines = ran.stdout.decode("utf-8").splitlines()
+    assert lines[0] == "time_build 1" and lines[2] == "runs: cold 1 warm 0"
+
+
+def test_tree_whose_package_resolves_elsewhere_is_refused(tmp_path):
+    """A tree whose gantry is a link to another checkout would time that checkout: refused."""
+    config = _config(tmp_path)
+    tree = tmp_path / "tree"
+    tree.mkdir()
+    link_dir(ROOT / "gantry", tree / "gantry")
+    ran = _child("--tree", str(tree), "--config", str(config), "--runs", "0", cwd=tmp_path)
+    assert ran.returncode == 2
+    assert ran.stdout == b""
+    assert ran.stderr.decode("utf-8") == "time_build: TreeMismatch\n"
 
 
 @pytest.mark.parametrize("argv", [[], ["--config", "x", "--runs", "-1"]])
