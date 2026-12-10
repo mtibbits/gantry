@@ -37,6 +37,10 @@ NO_RESULTS = "no results file is configured"
 REQUIREMENTS_NOT_READ = "requirements file not read: {reason}"
 NO_REQUIREMENTS = "This installation has no requirements: no site is in the trace."
 NO_REQUIREMENT = "names no requirement"
+# An ID left unresolved because the file that would define it (a requirements file or the
+# portfolio file) could not be read: not worded as a mistyped ID.
+FILE_NOT_READ = "its file was not read"
+NOT_READ_MISSES = ("unreadable", "portfolio_unreadable")
 FAILING_UNDEFINED = "names no requirement that takes a verification state"
 UNTRACED, ALL_SITES = "untraced", "All sites"
 LEAVES_NOT_READ = "leaves of {sites} not read: they are not listed"
@@ -196,7 +200,8 @@ def _leaf_rows(reader) -> list:
         untraced = set(trace.report.untraced or ())
         unresolved = {}
         for key, _, rid, _ in trace.unresolved:
-            unresolved.setdefault(key, []).append(str(rid))
+            word = FILE_NOT_READ if reader.catalog.miss.get(rid.namespace) in NOT_READ_MISSES else NO_REQUIREMENT
+            unresolved.setdefault(key, []).append({"id": str(rid), "state": None, "word": word})
         for found in reader.result.inputs[site].data.leaves:
             if "satisfies" not in found.meta and found.key not in untraced:
                 continue
@@ -207,7 +212,7 @@ def _leaf_rows(reader) -> list:
                 else:
                     state, word, _ = reader.state(str(rid))
                     ids.append({"id": str(rid), "state": state, "word": word})
-            ids += [{"id": rid, "state": None, "word": NO_REQUIREMENT} for rid in unresolved.get(found.key, ())]
+            ids += unresolved.get(found.key, [])
             out.append({**reader.leaf(site, found.key), "ids": ids, "untraced": found.key in untraced})
     return out
 
@@ -318,7 +323,9 @@ def _section_html(section, served_head) -> str:
 
 
 def _leaf_row_html(leaf) -> str:
-    ids = _list([id_text(i) for i in leaf["ids"]]) or esc(UNTRACED if leaf["untraced"] else "")
+    # D10: an untraced leaf reads untraced, after any ID it names that names nothing.
+    words = [id_text(i) for i in leaf["ids"]]
+    ids = _list(words + [UNTRACED] if leaf["untraced"] else words) if words else esc(UNTRACED if leaf["untraced"] else "")
     title = _leaf_item(leaf, leaf["title"]).removeprefix("<li>").removesuffix("</li>")
     cls = ' class="untraced"' if leaf["untraced"] else ""
     cells = (f"<td>{esc(leaf['site'])}</td><td>{esc(leaf['issue'])}</td><td>{title}</td>"

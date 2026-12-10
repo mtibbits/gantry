@@ -82,8 +82,10 @@ Below the requirements, one row per leaf that names a requirement
 order and then WBS order. The columns are **Site**, **Issue**, **Title**,
 **State** and **Requirements**: each ID the leaf names with its state, as
 `lighthouse:FR-2 (failing)`; a business requirement's ID alone; an ID that
-names no requirement as `<ID> (names no requirement)`. An untraced leaf's
-row reads `untraced`. When sites could not be read, a line above the table
+names no requirement as `<ID> (names no requirement)`, or as
+`<ID> (its file was not read)` when the requirements file or portfolio file
+that would define it could not be read. An untraced leaf's row reads
+`untraced`, after any such IDs. When sites could not be read, a line above the table
 says `leaves of <sites> not read: they are not listed`.
 
 ## Results files not read

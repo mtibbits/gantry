@@ -37,8 +37,16 @@
       });
     });
   };
+  // The site comes from the select itself, at load and on pageshow: a browser going Back
+  // restores the select's choice, and no change event says so.
+  const fromSelect = () => {
+    const select = document.querySelector('select[data-control="site"]');
+    chosen.site = select === null ? "" : select.value;
+    update();
+  };
   all("[data-control]").forEach((el) => el.classList.remove("gone"));
-  update();
+  fromSelect();
+  window.addEventListener("pageshow", fromSelect);
   document.addEventListener("click", (event) => {
     const button = event.target instanceof Element ? event.target.closest("button[data-control]") : null;
     if (button === null || button.disabled) return;

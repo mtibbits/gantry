@@ -70,7 +70,8 @@ D_WBS = (("In d", {"issue": "Issue-1"}),)
 def fx(tmp_path, *, unreadable=None, not_read=(), verification="keep", extra=None, reqs=None):
     """A full build over sites a and b (in the trace) and c and d (outside it).
 
-    `unreadable` deletes that site's requirements file; each site in
+    `unreadable` deletes that site's requirements file ("portfolio": the
+    portfolio file); each site in
     `not_read` gets a WBS.md that is not UTF-8 (devagent's unreadable
     project, as the sample's marsh); `verification` replaces the result's
     value with build_verification over {site: SiteResults}, or None."""
@@ -82,7 +83,7 @@ def fx(tmp_path, *, unreadable=None, not_read=(), verification="keep", extra=Non
     requirements = reqs if reqs is not None else {"a": A_REQS, "b": B_REQS}
     config_path = installation(tmp_path, wbs, requirements, portfolio=BR_TEXT)
     if unreadable is not None:
-        (tmp_path / f"req-{unreadable}.md").unlink()
+        (tmp_path / ("portfolio.md" if unreadable == "portfolio" else f"req-{unreadable}.md")).unlink()
     result = build_all(load_gantry_config(config_path))
     if verification is None:
         result = replace(result, verification=None, verification_error="boom")
@@ -393,6 +394,28 @@ def test_leaf_table(tmp_path):
     assert model["leaf_note"] == rtm.LEAVES_NOT_READ.format(sites="marsh")
 
 
+def test_leaf_id_in_an_unread_file_says_so(tmp_path):
+    """Final review: an ID whose file was not read is not worded as a mistyped ID."""
+    def ids(model, site, issue):
+        (leaf,) = [leaf for leaf in model["leaves"] if (leaf["site"], leaf["issue"]) == (site, issue)]
+        return leaf["ids"]
+    model = rtm.rtm_model(fx(tmp_path / "b", unreadable="b"))
+    assert ids(model, "c", "Issue-1") == [{"id": "b:FR-1", "state": None, "word": rtm.FILE_NOT_READ}]
+    assert ids(model, "a", "Issue-3") == [{"id": "a:FR-90", "state": None, "word": rtm.NO_REQUIREMENT}]
+    model = rtm.rtm_model(fx(tmp_path / "p", unreadable="portfolio"))
+    assert ids(model, "a", "Issue-2") == [{"id": "life:BR-1", "state": None, "word": rtm.FILE_NOT_READ}]
+
+
+def test_untraced_leaf_always_reads_untraced(tmp_path):
+    """D10: an untraced leaf's row reads untraced, even when it names IDs that name nothing."""
+    _, model = sample(tmp_path)
+    untraced = [leaf for leaf in model["leaves"] if leaf["untraced"]]
+    assert any(leaf["ids"] for leaf in untraced)
+    for leaf in untraced:
+        cell = rtm._leaf_row_html(leaf).rsplit("<td>", 1)[1]
+        assert re.search(r"(^|<li>)untraced(</li>|</td>)", cell), cell
+
+
 def test_business_requirement_text_is_never_held(tmp_path):
     result, model = sample(tmp_path)
     text = result.catalog.requirements["life:BR-1"].text
@@ -692,6 +715,25 @@ def test_filter_counts_match_the_rows(tmp_path, which, node):
     if which == "sample":
         for value in ("unserved", "unverified", "failing", "results_not_read", "untraced"):
             assert shown_any[value] >= 1, value  # AC 1
+
+
+def test_restored_site_choice_filters_at_load(tmp_path, node):
+    """Final review: a site the browser restores into the select (Back) filters the page."""
+    result, model = sample(tmp_path)
+    text = rtm.render_rtm(model, STAMP)
+    all_rows = row_attrs(script_off(text))
+    site = "lighthouse"
+    option = f'<option value="{site}">'
+    assert text.count(option) == 1
+    path = tmp_path / "rtm.html"
+    path.write_bytes(text.replace(option, f'<option value="{site}" selected>').encode("utf-8"))
+    with open_page(path) as page:
+        for table, control in (("req", "req-filter"), ("leaf", "leaf-filter")):
+            want = _expected(all_rows, table, site, "all")
+            assert [r for r in _shown_rows(page) if r[0] == table] == want
+            (count, *_) = page.query(f'button[data-control="{control}"] span.count')
+            assert count.text == str(len(want))
+    assert len(want) < len(_expected(all_rows, "leaf", "", "all"))
 
 
 def test_filtering_changes_no_data(tmp_path, node):
