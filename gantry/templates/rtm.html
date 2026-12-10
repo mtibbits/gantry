@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{TITLE}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* The week view's sheet (#38), for two wide tables. */
+:root {
+  --bg: #f3f4f6; --sheet: #ffffff; --ink: #18202c; --muted: #5d6878; --rule: #d6dbe3; --link: #3a55c9;
+  --gap: #fbeaea; --gap-ink: #7a1f1f;
+  --f-display: "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --f-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f131a; --sheet: #161c25; --ink: #e5e9ef; --muted: #98a3b3; --rule: #2b3442; --link: #8fa3ff;
+          --gap: #3a1c1f; --gap-ink: #f3c2c2; }
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
+.wrap { max-width: 96rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; background: var(--sheet); min-height: 100vh; }
+h1 { font: 600 2rem/1.2 var(--f-display); margin: .25rem 0 1rem; }
+h2 { font: 600 1.15rem/1.3 var(--f-display); margin: 1.25rem 0 .25rem; }
+h3 { font-size: 1rem; font-weight: 600; margin: 1rem 0 .25rem; }
+.label { color: var(--muted); font-size: .85rem; margin: .25rem 0; }
+.not-read { color: var(--ink); font-weight: 600; }
+a { color: var(--link); }
+ul { padding-left: 1.1rem; margin: 0; }
+table { border-collapse: collapse; margin: .5rem 0; width: 100%; }
+th, td { border-bottom: 1px solid var(--rule); padding: .25rem .5rem; text-align: left; vertical-align: top;
+         font-size: .85rem; overflow-wrap: anywhere; }
+th { font-weight: 600; }
+tr.unserved td { background: var(--gap); color: var(--gap-ink); }
+tr.unserved a { color: var(--gap-ink); }
+td:first-child { font-family: var(--f-mono); white-space: nowrap; }
+.leaf-table td:first-child { font-family: var(--f-body); }
+button { font: inherit; font-size: .85rem; margin: .25rem .25rem .25rem 0; }
+button[aria-pressed="true"] { font-weight: 600; }
+.count { font-variant-numeric: tabular-nums; color: var(--muted); }
+select { font: inherit; font-size: .9rem; }
+.gone { display: none; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  {{STAMP}}
+  <h1>{{TITLE}}</h1>
+  {{BODY}}
+</main>
+<script type="application/json" id="gantry-data">{{DATA}}</script>
+<script id="gantry-page">{{PAGE_JS}}</script>
+</body>
+</html>

@@ -441,6 +441,329 @@ def test_model_needs_a_catalog(tmp_path):
         rtm.rtm_model(BuildResult(*[None] * 8))
 
 
+# --- Task 3: the page and its filters (D13) ------------------------------------
+
+from gantry.model import SiteData  # noqa: E402
+from gantry.requirements import ReportEntry  # noqa: E402
+from gantry.trace import build_installation_trace, build_site_trace  # noqa: E402
+from page_safety import assert_no_external_resources, assert_page_safe  # noqa: E402
+from page_script.harness import Planted, open_page  # noqa: E402
+from test_trace_page import ONE_LEAF, hostile_leaf  # noqa: E402
+from test_worksite_page import find, tree  # noqa: E402
+
+STAMP = "Built for the test"
+BAD_SITE = HOSTILE[3]  # a site name outside the token grammar: never read, so it lists as not read
+
+
+def page_of(result):
+    return rtm.render_rtm(rtm.rtm_model(result), STAMP)
+
+
+def hostile(tmp_path):
+    """(decided result, planted for it, not-decided result, planted for it): a HOSTILE value
+    in every slot the page fills with text Gantry did not write. Requirement text is planted on
+    disk; the leaves, the unreadable reason and the results are planted in memory."""
+    h = HOSTILE
+    lines = "".join(f"- FR-{i + 1}: {text}\n" for i, text in enumerate(h))
+    reqs = {"alpha": "# R\n\n## Functional requirements\n\n" + lines, "beta": "# B\n\n- FR-1: x.\n"}
+    config_path = installation(tmp_path, {"alpha": ONE_LEAF, "beta": ONE_LEAF, BAD_SITE: hp.source(b"\xff")}, reqs)
+    (tmp_path / "req-beta.md").unlink()
+    result = build_all(load_gantry_config(config_path))
+    catalog = result.catalog
+    kept = [r for r in catalog.requirements.values() if r.text in h]
+    assert len(kept) >= 8, [r.text for r in catalog.requirements.values()]
+    first = str(kept[0].id)
+    beta = catalog.sets["beta"]
+    assert [e.kind for e in beta.report] == ["unreadable"]
+    beta = replace(beta, report=[ReportEntry(e.source, e.line, e.kind, h[4]) for e in beta.report])
+    catalog = replace(catalog, sets={**catalog.sets, "beta": beta})
+    leaf = replace(hostile_leaf(h[1], h[2], 1, title=h[0], satisfies=first), state=h[9])
+    data = result.inputs["alpha"].data
+    inputs = {**result.inputs, "alpha": replace(result.inputs["alpha"], data=SiteData(
+        (leaf,), (), (), (), data.report, data.schema_models))}
+    traces = {name: build_site_trace(name, i.data.leaves, catalog) for name, i in inputs.items()}
+    traces = build_installation_trace(result.sites, inputs, traces, {BAD_SITE: "not read"}, catalog)
+    run = v.RunFacts(label("alpha"), True, "2026-01-19T08:00:00+00:00", "timestamp", h[8])
+    tests = v.SiteResults("alpha", (case(label("alpha"), h[6], "passed", first, classname=h[7]),), (run,), ())
+    failing = site_results(BAD_SITE, case(label(BAD_SITE), "fails", "failed", "alpha:FR-900"))
+    verification = v.build_verification(catalog, {"alpha": tests, BAD_SITE: failing}, result.sites)
+    decided = replace(result, catalog=catalog, inputs=inputs, traces=traces, pages={"alpha": "x"},
+                      verification=verification)
+    assert decided.sites_not_read == (BAD_SITE,)
+    common = [r.text for r in kept] + [h[0], h[1], h[2], h[9], BAD_SITE, h[4]]
+    not_decided = replace(decided, verification=None, verification_error=h[10])
+    return decided, common + [h[7], h[6], h[8]], not_decided, common + [h[10]]
+
+
+# Every slot of rtm.py's format strings and rtm.html's template, and what fills it: "gantry" for
+# text Gantry writes itself, else the planted sink that covers it in hostile().
+SINKS = {
+    "NOT_BUILT.reason": "gantry",  # a render_reason or why_not_written clause, naming no path
+    "UNKNOWN.sites": "site name",
+    "NOT_DECIDED_LINE.reason": "verification_error",
+    "REQUIREMENTS_NOT_READ.reason": "unreadable reason",
+    "LEAVES_NOT_READ.sites": "site name",
+    "{{STAMP}}": "gantry",
+    "{{TITLE}}": "gantry",
+    "{{BODY}}": "every sink",
+    "{{DATA}}": "every sink",
+    "{{PAGE_JS}}": "gantry",
+}
+PLANTED_SINKS = {"requirement text", "leaf title", "issue id", "raw leaf state", "leaf key", "site name",
+                 "unreadable reason", "test classname", "test name", "commit", "verification_error"}
+
+
+def test_sink_list_is_derived():
+    from gantry.render import PLACEHOLDER_RE, asset
+
+    found = set()
+    for name in dir(rtm):
+        value = getattr(rtm, name)
+        if name.isupper() and isinstance(value, str):
+            found |= {f"{name}.{slot}" for slot in re.findall(r"\{([a-z_]+)\}", value)}
+    found |= {"{{" + slot + "}}" for slot in PLACEHOLDER_RE.findall(asset("templates/rtm.html"))}
+    assert found == set(SINKS)
+    assert {s for s in SINKS.values() if s not in ("gantry", "every sink")} <= PLANTED_SINKS
+
+
+@pytest.mark.parametrize("which", ["decided", "not decided"])
+def test_page_is_safe_with_hostile_values(tmp_path, which):
+    """AC 4."""
+    decided, planted, not_decided, planted_nd = hostile(tmp_path)
+    result, planted = (decided, planted) if which == "decided" else (not_decided, planted_nd)
+    page = page_of(result)
+    assert_page_safe(page, planted)
+    assert_no_external_resources(page)
+
+
+@pytest.mark.parametrize("which", ["decided", "not decided"])
+def test_planted_nodes_is_empty(tmp_path, which, node):
+    """AC 4."""
+    decided, planted, not_decided, planted_nd = hostile(tmp_path / "x")
+    result, planted = (decided, planted) if which == "decided" else (not_decided, planted_nd)
+    path = tmp_path / "rtm.html"
+    path.write_bytes(page_of(result).encode("utf-8"))
+    options = [""] + [s["site"] for s in rtm.rtm_model(result)["sites"]]
+    assert ("alpha" in options) and ((BAD_SITE in options) == (which == "decided"))
+    with open_page(path) as page:
+        assert page.planted_nodes(planted) == Planted([], [], [])
+        for value in options:
+            page.drive("site", value)
+            assert page.planted_nodes(planted) == Planted([], [], [])
+
+
+def test_names_are_cut_on_the_page(tmp_path):
+    long = "p" * 5000
+    cases = [case(label("a"), long, "passed", "a:FR-1")]
+    page = page_of(fx(tmp_path, verification={"a": site_results("a", *cases)}))
+    assert long not in page
+    assert "p" * 200 + "..." in page
+
+
+def odd_fx(tmp_path):
+    """Site constructor in the trace; __proto__ (outside the token grammar) not read, with a failing test."""
+    reqs = {"constructor": "# C\n\n## Functional requirements\n\n- FR-1: x.\n- FR-2: y.\n"}
+    wbs = {"constructor": _wbs("C", ("One", {"issue": "Issue-1", "satisfies": "constructor:FR-1"})),
+           "__proto__": hp.source(b"\xff")}
+    result = build_all(load_gantry_config(installation(tmp_path, wbs, reqs)))
+    failing = site_results("__proto__", case(label("__proto__"), "fails", "failed", "constructor:FR-90"))
+    return replace(result, verification=v.build_verification(result.catalog, {"__proto__": failing},
+                                                             result.sites))
+
+
+def script_off(page):
+    """The page with its #gantry-page script cut out: what a reader without scripts gets."""
+    cut = re.sub(r'<script id="gantry-page">.*?</script>', "", page, flags=re.S)
+    assert cut != page
+    return cut
+
+
+def row_attrs(page):
+    """[(table, data-site, data-state, classes)] of every row a filter acts on, from the page itself."""
+    t = tree(page)
+    leaf_table = find(t, "table", ["leaf-table"])
+    out = []
+    for i in find(t, "tr"):
+        el = t.elements[i]
+        if "data-site" not in el["attrs"]:
+            continue
+        table = "leaf" if any(leaf_table[0] == a for a in _ancestors(t, i)) else "req"
+        out.append((table, el["attrs"]["data-site"], el["attrs"].get("data-state"), set(el["classes"])))
+    return out
+
+
+def _ancestors(t, i):
+    found = []
+    while (i := t.elements[i]["parent"]) is not None:
+        found.append(i)
+    return found
+
+
+def test_every_row_is_present_without_the_script(tmp_path):
+    """AC 3."""
+    result, model = sample(tmp_path)
+    page = script_off(rtm.render_rtm(model, STAMP))
+    got = row_attrs(page)
+    assert len([r for r in got if r[0] == "req"]) == sum(len(s["rows"]) for s in model["sections"])
+    assert len([r for r in got if r[0] == "leaf"]) == len(model["leaves"])
+    assert not any("gone" in r[3] for r in got)
+    t = tree(page)
+    controls = [el for el in t.elements if "data-control" in el["attrs"]]
+    assert len(controls) == 1 + len(rtm.FILTERS) + len(rtm.LEAF_FILTERS)
+    assert all("gone" in el["classes"] for el in controls)
+
+
+def _expected(rows_, table, site, value):
+    def picked(r):
+        if r[0] != table or (site and r[1] != site):
+            return False
+        if value == "all":
+            return True
+        if value in ("unserved", "untraced"):
+            return value in r[3]
+        return r[2] == value
+    return [r for r in rows_ if picked(r)]
+
+
+def _shown_rows(page):
+    """The rows without class gone, as row_attrs gives them, in a driven page."""
+    out = []
+    for table, selector in (("req", "section[data-site] tr[data-site]"), ("leaf", "table.leaf-table tr[data-site]")):
+        for el in page.query(selector):
+            if "gone" not in el.classes and not _hidden_section(page, el, table):
+                out.append((table, el.attrs["data-site"], el.attrs.get("data-state"), set(el.classes)))
+    return out
+
+
+def _hidden_section(page, el, table):
+    if table != "req":
+        return False
+    gone = {s.attrs["data-site"] for s in page.query("section[data-site]") if "gone" in s.classes}
+    return el.attrs["data-site"] in gone
+
+
+def _pressed(page, control):
+    return [b.attrs["data-value"] for b in page.query(f'button[data-control="{control}"]')
+            if b.attrs.get("aria-pressed") == "true"]
+
+
+@pytest.mark.parametrize("which", ["sample", "odd"])
+def test_filter_counts_match_the_rows(tmp_path, which, node):
+    """AC 3."""
+    if which == "sample":
+        result, model = sample(tmp_path / "s")
+    else:
+        result = odd_fx(tmp_path / "o")
+        model = rtm.rtm_model(result)
+    page_text = rtm.render_rtm(model, STAMP)
+    all_rows = row_attrs(script_off(page_text))
+    path = tmp_path / "rtm.html"
+    path.write_bytes(page_text.encode("utf-8"))
+    t = tree(page_text)
+    (select,) = [i for i in find(t, "select") if t.elements[i]["attrs"].get("data-control") == "site"]
+    options = [(t.elements[i]["attrs"]["value"], "".join(t.elements[i]["text"])) for i in find(t, "option")]
+    sites_with = [s.name for s in result.sites if s.name in {r[1] for r in all_rows}]
+    assert options == [("", rtm.ALL_SITES)] + [(name, name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name)
+                                                 else ascii(name)[1:-1]) for name in sites_with]
+    if which == "odd":
+        assert sites_with == ["constructor", "__proto__"]
+    shown_any = {}
+    with open_page(path) as page:
+        for site, _ in options:
+            page.drive("site", site)
+            for control, values, table in (("req-filter", rtm.FILTERS, "req"), ("leaf-filter", rtm.LEAF_FILTERS,
+                                                                                    "leaf")):
+                other = "leaf-filter" if control == "req-filter" else "req-filter"
+                kept = _pressed(page, other)
+                for value, _ in values:
+                    page.drive(control, value)
+                    want = _expected(all_rows, table, site, value)
+                    got = [r for r in _shown_rows(page) if r[0] == table]
+                    assert got == want, (site, control, value)
+                    (button,) = [b for b in page.query(f'button[data-control="{control}"]')
+                                 if b.attrs["data-value"] == value]
+                    counts = [c for c in page.query(f'button[data-control="{control}"] span.count')]
+                    index = [b.attrs["data-value"] for b in page.query(f'button[data-control="{control}"]')]
+                    assert counts[index.index(value)].text == str(len(want)), (site, control, value)
+                    assert _pressed(page, control) == [value]
+                    assert _pressed(page, other) == kept
+                    if site == "":
+                        shown_any[value] = len(want)
+    if which == "sample":
+        for value in ("unserved", "unverified", "failing", "results_not_read", "untraced"):
+            assert shown_any[value] >= 1, value  # AC 1
+
+
+def test_filtering_changes_no_data(tmp_path, node):
+    _, model = sample(tmp_path)
+    text = rtm.render_rtm(model, STAMP)
+    path = tmp_path / "rtm.html"
+    path.write_bytes(text.encode("utf-8"))
+    with open_page(path) as page:
+        (data,) = page.query("#gantry-data")
+        before = (data.text, len(page.query("section[data-site] tr[data-site]")),
+                  len(page.query("table.leaf-table tr[data-site]")))
+        for site in [""] + [s["site"] for s in model["sites"]]:
+            page.drive("site", site)
+            for value, _ in rtm.FILTERS:
+                page.drive("req-filter", value)
+            for value, _ in rtm.LEAF_FILTERS:
+                page.drive("leaf-filter", value)
+        (data,) = page.query("#gantry-data")
+        after = (data.text, len(page.query("section[data-site] tr[data-site]")),
+                 len(page.query("table.leaf-table tr[data-site]")))
+    assert after == before and before[1] > 0 and before[2] > 0
+
+
+def _visible(page):
+    return "".join(tree(page).visible)
+
+
+def test_not_decided_page(tmp_path):
+    result = sample_build(tmp_path)
+    page = page_of(replace(result, verification=None, verification_error="boom"))
+    t = tree(page)
+    buttons = {t.elements[i]["attrs"]["data-value"]: i for i in find(t, "button")
+               if t.elements[i]["attrs"].get("data-control") == "req-filter"}
+    for value in ("unverified", "failing", "results_not_read"):
+        el = t.elements[buttons[value]]
+        assert "disabled" in el["attrs"]
+        (count,) = find(t, "span", ["count"], within=buttons[value])
+        assert "".join(t.elements[count]["text"]) == ""
+    assert rtm.NOT_DECIDED_LINE.format(reason="boom") in page
+    assert rtm.UNREAD_NONE not in page
+    assert 'data-state="verified"' not in page and 'data-state="unverified"' not in page
+    labels = "".join(label for value, label in rtm.FILTERS)
+    seen = _visible(page)
+    for value, label in rtm.FILTERS:
+        seen = seen.replace(label, "")
+    assert "verified" not in seen  # "unverified" holds it too
+    assert labels
+
+    dropped = "lighthouse:FR-2"
+    kept = {k: s for k, s in result.verification.requirements.items() if k != dropped}
+    page = page_of(replace(result, verification=result.verification._replace(requirements=kept)))
+    t = tree(page)
+    (row_el,) = [i for i in find(t, "tr") if "data-state" in t.elements[i]["attrs"]
+                 and "".join(t.elements[find(t, "td", within=i)[0]]["text"]) == dropped]
+    assert t.elements[row_el]["attrs"]["data-state"] == "not_decided"
+    leaf_cells = [i for i in find(t, "li") if "".join(t.elements[i]["text"]).startswith(dropped)]
+    assert leaf_cells
+    assert all(rtm.NOT_DECIDED in "".join(t.elements[i]["text"]) for i in leaf_cells)
+
+
+def test_page_texts(tmp_path):
+    _, model = sample(tmp_path)
+    page = rtm.render_rtm(model, STAMP)
+    text = _visible(page)
+    assert "Served (not counted: marsh)" in text
+    assert "unknown: marsh not read" in text
+    assert page.count('class="label stamp"') == 1
+    t = tree(page)
+    assert [i for i in find(t, "a") if t.elements[i]["attrs"].get("href") == rtm.CSV_FILE]
+    assert "served only within this site" not in page
+
+
 # --- U6: the cost is linear -----------------------------------------------------
 
 
@@ -470,7 +793,8 @@ def _scaled(tmp_path, what, n):
                                                              result.sites))
 
 
-COST_STEPS = {"rtm_model": lambda result: rtm.rtm_model(result)}
+COST_STEPS = {"rtm_model": lambda result: rtm.rtm_model(result),
+              "render_rtm": lambda result: rtm.render_rtm(rtm.rtm_model(result), STAMP)}
 
 
 @pytest.mark.parametrize("step", sorted(COST_STEPS))

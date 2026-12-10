@@ -9,13 +9,15 @@ fail-closed rule and the served word have one definition. Reads no file.
 docs/rtm.md states the page and the CSV.
 """
 
+from gantry import render
 from gantry import verification as verification_mod
 from gantry.links import leaf_href
+from gantry.render import Markup, embed_json, esc, fill, stamp_html
 from gantry.requirements import LAYERS
 from gantry.sites import shown
 from gantry.stamp import public_text
 from gantry.trace import INSTALLATION_SCOPE
-from gantry.views.worksite import NO_ISSUE_ID, STATE_MARKS, scope_qualifier
+from gantry.views.worksite import NO_ISSUE_ID, STATE_MARKS, _script, scope_qualifier
 
 PAGE, CSV_FILE = "rtm.html", "rtm.csv"
 TITLE = "Requirements traceability matrix"
@@ -166,18 +168,20 @@ def _sections(reader) -> list:
     catalog, roots = reader.catalog, reader.result.roots
     sections = []
     for site in reader.order:
-        rows, not_read = [], None
+        rows, not_read, reason = [], None, None
         if catalog.in_trace(site):
             rs = catalog.sets[site]
             unreadable = [e for e in rs.report if e.kind == "unreadable"]
             if unreadable:
-                not_read = REQUIREMENTS_NOT_READ.format(reason=public_text(unreadable[0].message, roots))
+                reason = public_text(unreadable[0].message, roots)
+                not_read = REQUIREMENTS_NOT_READ.format(reason=reason)
             reqs = sorted((r for r in rs.requirements.values() if r.layer != "BR"),
                           key=lambda r: (_RANK[r.layer], r.id.number))
             rows = [_requirement_row(reader, site, r) for r in reqs]
         rows += _failure_rows(reader, site, bool(rows))
         if catalog.in_trace(site) or rows:
-            sections.append({"site": site, "shown": shown(site), "not_read": not_read, "rows": rows})
+            sections.append({"site": site, "shown": shown(site), "not_read": not_read, "not_read_reason": reason,
+                             "rows": rows})
     return sections
 
 
@@ -223,17 +227,148 @@ def rtm_model(result) -> dict:
     not_read = result.sites_not_read
     qualifier = scope_qualifier(INSTALLATION_SCOPE, tuple(shown(name) for name in not_read)) if result.traces else ""
     sections = _sections(reader)
+    leaves = _leaf_rows(reader)
     decided = result.verification is not None
+    listed = {section["site"] for section in sections} | {leaf["site"] for leaf in leaves}
     return {
         "title": TITLE,
         "served_head": f"{SERVED_HEAD} ({qualifier})" if qualifier else SERVED_HEAD,
         "decided": decided,
+        "not_read": list(not_read),
+        "verification_error": result.verification_error,
+        # the site select's options: every site with a section or a leaf row, config order
+        "sites": [{"site": site, "shown": shown(site)} for site in reader.order if site in listed],
         "unread": _unread(result),
         "unread_count": len(result.verification.unread) if decided else 0,
         "failing_undefined": sum(len(sv.failing_undefined) for sv in result.verification.sites.values())
         if decided else 0,
         "sections": sections,
         "empty": None if any(reader.catalog.in_trace(site) for site in reader.order) else NO_REQUIREMENTS,
-        "leaves": _leaf_rows(reader),
+        "leaves": leaves,
         "leaf_note": LEAVES_NOT_READ.format(sites=", ".join(shown(name) for name in not_read)) if not_read else None,
     }
+
+
+# --- the page (D13) ----------------------------------------------------------------
+# Every value from a file reaches the page through esc(), or as the model in #gantry-data
+# through embed_json(); every other fragment below is Gantry's own text.
+
+UNREAD_HEADING, REQUIREMENTS_HEADING, LEAVES_HEADING = "Results files not read", "Requirements", "Leaves"
+LEAF_HEADER = ("Site", "Issue", "Title", "State", "Requirements")
+SITE_LABEL = "Site"
+
+
+def _list(items) -> str:
+    """Escaped items as a list, or nothing."""
+    return "<ul>" + "".join(f"<li>{esc(item)}</li>" for item in items) + "</ul>" if items else ""
+
+
+def leaf_text(leaf) -> str:
+    """A serving leaf as the page and the CSV write it: "{site} {issue}: {title} ({state}, {how})"."""
+    return f"{leaf['site']} {leaf['issue']}: {leaf['title']} ({leaf['state']}, {leaf['how']})"
+
+
+def test_text(test) -> str:
+    """A test as the page and the CSV write it (D14): parts with nothing to say are left out."""
+    parts = [test["file"], test["outcome"]]
+    if test["time"]:
+        parts.append("run " + test["time"])
+    if test["commit"]:
+        parts.append("commit " + test["commit"])
+    classname = f" [{test['classname']}]" if test["classname"] else ""
+    return f"{test['name']}{classname} ({', '.join(parts)})"
+
+
+def id_text(entry) -> str:
+    """A leaf's requirement ID with its word, or the ID alone (a business requirement)."""
+    return f"{entry['id']} ({entry['word']})" if entry["word"] else entry["id"]
+
+
+def _leaf_item(leaf, text) -> str:
+    if leaf["href"] is None:
+        return f"<li>{esc(text)}</li>"
+    return f'<li><a href="{esc(leaf["href"])}">{esc(text)}</a></li>'
+
+
+def _row_html(row) -> str:
+    leaves = "".join(_leaf_item(leaf, leaf_text(leaf)) for leaf in row["leaves"])
+    cells = [", ".join(row["ids"]), row["text"], ", ".join(row["needed_by"]), ", ".join(row["refines"]),
+             ", ".join(row["refined_by"])]
+    head = "".join(f"<td>{esc(cell)}</td>" for cell in cells)
+    tail = "".join(f"<td>{esc(cell)}</td>" for cell in (row["state_word"], "; ".join(row["notes"]), row["below"]))
+    cls = ' class="unserved"' if row["unserved"] else ""
+    return (f'<tr data-site="{esc(row["site"])}" data-state="{esc(row["state"])}"{cls}>{head}'
+            f'<td>{"<ul>" + leaves + "</ul>" if leaves else ""}</td><td>{esc(row["served_text"])}</td>'
+            f'<td>{_list([test_text(t) for t in row["tests"]])}</td>{tail}</tr>')
+
+
+def _section_html(section, served_head) -> str:
+    head = list(CSV_HEADER[:11])
+    head[6] = served_head
+    line = f'<p class="label not-read">{esc(section["not_read"])}</p>' if section["not_read"] else ""
+    rows = "".join(_row_html(row) for row in section["rows"])
+    table = ""
+    if rows:
+        cells = "".join(f"<th>{esc(cell)}</th>" for cell in head)
+        table = f'<table class="req-table"><thead><tr>{cells}</tr></thead><tbody>{rows}</tbody></table>'
+    return f'<section data-site="{esc(section["site"])}"><h3>{esc(section["shown"])}</h3>{line}{table}</section>'
+
+
+def _leaf_row_html(leaf) -> str:
+    ids = _list([id_text(i) for i in leaf["ids"]]) or esc(UNTRACED if leaf["untraced"] else "")
+    title = _leaf_item(leaf, leaf["title"]).removeprefix("<li>").removesuffix("</li>")
+    cls = ' class="untraced"' if leaf["untraced"] else ""
+    cells = (f"<td>{esc(leaf['site'])}</td><td>{esc(leaf['issue'])}</td><td>{title}</td>"
+             f"<td>{esc(leaf['state'])}</td><td>{ids}</td>")
+    return f'<tr data-site="{esc(leaf["site"])}"{cls}>{cells}</tr>'
+
+
+def _buttons(control, filters, counts, disabled=()) -> str:
+    out = []
+    for value, text in filters:
+        off = value in disabled
+        pressed = "true" if value == "all" else "false"
+        count = "" if off else str(counts[value])
+        attrs = " disabled" if off else ""
+        out.append(f'<button type="button" class="gone" data-control="{esc(control)}" data-value="{esc(value)}" '
+                   f'aria-pressed="{pressed}"{attrs}>{esc(text)} <span class="count">{esc(count)}</span></button>')
+    return '<p class="filters">' + "".join(out) + "</p>"
+
+
+def _req_counts(rows) -> dict:
+    counts = {"all": len(rows), "unserved": sum(1 for r in rows if r["unserved"])}
+    for value, _ in FILTERS[2:]:
+        counts[value] = sum(1 for r in rows if r["state"] == value)
+    return counts
+
+
+def _body(model) -> str:
+    rows = [row for section in model["sections"] for row in section["rows"]]
+    unread = model["unread"]
+    unread_html = _list(unread["labels"]) or f"<p>{esc(unread['text'])}</p>"
+    options = [f'<option value="">{esc(ALL_SITES)}</option>']
+    options += [f'<option value="{esc(s["site"])}">{esc(s["shown"])}</option>' for s in model["sites"]]
+    select = (f'<p><select class="gone" data-control="site" aria-label="{esc(SITE_LABEL)}">{"".join(options)}'
+              "</select></p>")
+    disabled = () if model["decided"] else tuple(value for value, _ in FILTERS[2:])
+    sections = "".join(_section_html(section, model["served_head"]) for section in model["sections"])
+    empty = f"<p>{esc(model['empty'])}</p>" if model["empty"] else ""
+    leaves = model["leaves"]
+    leaf_counts = {"all": len(leaves), "untraced": sum(1 for leaf in leaves if leaf["untraced"])}
+    note = f'<p class="label">{esc(model["leaf_note"])}</p>' if model["leaf_note"] else ""
+    leaf_head = "".join(f"<th>{esc(cell)}</th>" for cell in LEAF_HEADER)
+    leaf_rows = "".join(_leaf_row_html(leaf) for leaf in leaves)
+    return (f'<p class="label"><a href="{esc(CSV_FILE)}">{esc(CSV_LINK)}</a></p>'
+            f'<section id="unread"><h2>{esc(UNREAD_HEADING)}</h2>{unread_html}</section>{select}'
+            f'<section id="requirements"><h2>{esc(REQUIREMENTS_HEADING)}</h2>{empty}'
+            f'{_buttons("req-filter", FILTERS, _req_counts(rows), disabled)}{sections}</section>'
+            f'<section id="leaves"><h2>{esc(LEAVES_HEADING)}</h2>{note}'
+            f'{_buttons("leaf-filter", LEAF_FILTERS, leaf_counts)}'
+            f'<table class="leaf-table"><thead><tr>{leaf_head}</tr></thead><tbody>{leaf_rows}</tbody></table>'
+            "</section>")
+
+
+def render_rtm(model, stamp) -> str:
+    """rtm.html from the model alone (D2): every row present with scripts off."""
+    return fill(render.asset("templates/rtm.html"), TITLE=TITLE, STAMP=stamp_html(stamp), BODY=Markup(_body(model)),
+                DATA=embed_json(model), PAGE_JS=_script("static/rtm.js"))
