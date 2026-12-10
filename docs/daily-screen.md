@@ -205,7 +205,9 @@ still most of a warm build. To time a build there, run
 `python3 tools/time_build.py --config <config> --profile`: it prints a cold
 build time, five warm build times, the records read's share of each and
 the input's counts, never a name or a path, so its output can be pasted
-into an issue.
+into an issue. The cold run is only the first in its process: it is
+disk-cold only when nothing has read the planning directories since the
+machine started.
 
 A full build prints one line last on stdout:
 

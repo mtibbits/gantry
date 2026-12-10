@@ -62,9 +62,10 @@ def test_output_is_fixed_words_and_numbers(tmp_path, capsys):
     assert names
     for name in names:
         assert name not in out
+    printed = set(re.split(r"[ :\n]+", out))  # whole tokens: a part may be a substring of a fixed word
     for part in tmp_path.parts[1:]:
         if not part.isdigit():
-            assert part not in out
+            assert part not in printed
     assert "/" not in out and "\\" not in out and os.sep not in out
 
 

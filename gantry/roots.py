@@ -346,8 +346,11 @@ def _resolved_as_written(path, resolved) -> bool:
     holds no link component that _refuse_links could refuse, inside a root or out of one. A root
     reached through a link, a short name, a mapped drive or a `..` makes the two differ, and the
     walk runs. The `..` clause is belt and braces: realpath collapses `..`, so such a path
-    already differs. A symlink loop is the one case realpath leaves unresolved: such a path can
-    pass, and its open then fails with the operating system's own error, not LinkRefused."""
+    already differs. Three cases pass where the walk would refuse. realpath leaves a symlink loop
+    unresolved, so such a path can pass, and its open then fails with the operating system's own
+    error, not LinkRefused. On Windows a volume mount point, which realpath keeps, and a `Link`
+    junction beside a `link` folder in a case-sensitive directory can pass too, and there the file
+    is opened where the walk raised LinkRefused, still inside the roots by _check."""
     text = _text(path)
     written = text if os.path.isabs(text) else os.path.join(os.getcwd(), text)
     pure = PurePath(written)
@@ -364,9 +367,11 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
     `follow_links=False` refuses a path with a link component below its root
     with LinkRefused, without opening the target (gantry/devagent_records.py). A
     write mode opens the refresh job's lock and log (#35). A read whose path is
-    already its own resolved form skips the walk, which could find nothing
-    (#171); through a symlink loop such a read fails with the operating
-    system's error instead of LinkRefused. Nothing is opened either way.
+    already its own resolved form skips the walk (#171). Where that differs
+    from the walk is named in _resolved_as_written: a symlink loop fails with
+    the operating system's error instead of LinkRefused, and on Windows a
+    volume mount point or a case-sensitive junction is opened, still inside
+    the roots.
     """
     write = any(c in mode for c in "wax+")
     resolved = _check(roots, path, key=key, site=site, write=write)

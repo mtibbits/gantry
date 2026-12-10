@@ -415,7 +415,8 @@ def _read_folder(roots, folder: str, issue: str, site, plans=True) -> IssueRecor
     except (OSError, ValueError, OutsideRoots) as e:
         return _all_unreadable(issue, FOLDER_CANNOT_READ.format(error=_why(e)))
     entries = {entry.name: entry for entry in listed}
-    stuck, checklist = (_record(roots, folder, entries, name, reader, site) for name, _, reader in RECORD_FILES[:2])
+    stuck, checklist = (_record(roots, folder, entries, name, reader, site)
+                        for name, _, reader in RECORD_FILES if name != PLAN_FILE)
     if plans:
         plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
     else:

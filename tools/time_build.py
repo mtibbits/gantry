@@ -3,10 +3,12 @@
     python3 tools/time_build.py --config FILE [--tree DIR] [--runs N] [--profile]
 
 Loads the installation config once, then calls build_all `1 + N` times in one
-process (N defaults to 5): the first run is the cold one, the rest warm. Each
-run is timed with time.perf_counter, and a wrapper on gantry.build's
-read_records gives the seconds spent in the records read. build_all writes
-nothing, so the tool needs no output folder.
+process (N defaults to 5): the first run is the cold one, the rest warm. The
+cold run is first in its process only, and disk-cold only when nothing has read
+the planning directories since the machine started. Each run is timed with
+time.perf_counter, and a wrapper on gantry.build's read_records gives the
+seconds spent in the records read. build_all writes nothing, so the tool needs
+no output folder.
 
 --tree DIR is the gantry checkout to time (default: this script's own
 repository). It goes first on sys.path before gantry is imported, so one copy
