@@ -282,3 +282,16 @@ def test_write_mode_always_walks(tmp_path, counting):
     with roots_module.open_confined(roots, folder / "job.log", "ab", key="state", follow_links=False) as handle:
         handle.write(b"x")
     assert counts["lstat"] > 0
+
+
+# --- Task 5: the docs say what the build reads ----------------------------------------------
+
+
+def test_docs_state_what_the_build_reads():
+    daily = (ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8")
+    assert "reads all three records" not in daily
+    assert "tools/time_build.py" in daily
+    formats = (ROOT / "docs" / "devagent-formats.md").read_bytes().decode("utf-8")
+    plans = formats[formats.index("### Plans in a build"):]
+    plans = plans[:plans.index("\n#", 1)]
+    assert "read_issue_records" in plans and "`listed`" in plans

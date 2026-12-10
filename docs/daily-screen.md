@@ -197,11 +197,15 @@ it, and so does a report with no status at all. For each source:
 
 ### The stdout line
 
-The build reads all three records in every issue folder, so a full build
-on an installation with hundreds of issue folders takes seconds longer, and
-much longer from a cold disk cache; mtibbits/gantry#171 follows up. The
-pages need every folder's checklist for their phase rows (#173), so reading
-only the folders that hold a STUCK file would not do.
+The build reads the STUCK marker and checklist of every issue folder and
+opens no plan (#171). The pages need every folder's checklist for their
+phase rows (#173), so reading only the folders that hold a STUCK file would
+not do. On an installation with hundreds of issue folders that read is
+still most of a warm build. To time a build there, run
+`python3 tools/time_build.py --config <config> --profile`: it prints a cold
+build time, five warm build times, the records read's share of each and
+the input's counts, never a name or a path, so its output can be pasted
+into an issue.
 
 A full build prints one line last on stdout:
 

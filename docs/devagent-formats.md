@@ -85,6 +85,18 @@ opened. An issue folder given to `read_issue_records` that is itself a link
 gives `issue folder is a link`. This is stricter than the rest of Gantry,
 which follows a link that stays inside the roots.
 
+A listing's entry data decides only how an entry is reported: every record
+file is opened through its own resolved and checked path, so a link there is
+refused at the open whatever the listing said. The plan is the one record
+the listing alone decides, since the site read never opens it
+([Plans in a build](#plans-in-a-build)). A read whose path is already its own
+resolved form skips the per-component link walk, which could find nothing
+there (#171). A path through a symlink loop is left unresolved, so such a
+read fails with the operating system's own error rather than as a link; on
+Windows a volume mount point and a case-sensitive folder are the same kind
+of departure. The records reader reaches none of them, because its listing
+reports each as a link first, and nothing is opened either way.
+
 ### What only this build machine sees
 
 Gantry reads whatever this build machine's copy of the planning directory
