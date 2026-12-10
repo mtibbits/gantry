@@ -340,6 +340,20 @@ def outside(roots, base) -> list[Root]:
 # --- reads ----------------------------------------------------------------------------
 
 
+def _resolved_as_written(path, resolved) -> bool:
+    """Whether `path`, made absolute and taken as written, is already `resolved`, its realpath
+    (#171). realpath replaces every link it can resolve, so a path equal to it under normcase
+    holds no link component that _refuse_links could refuse, inside a root or out of one. A root
+    reached through a link, a short name, a mapped drive or a `..` makes the two differ, and the
+    walk runs. The `..` clause is belt and braces: realpath collapses `..`, so such a path
+    already differs. A symlink loop is the one case realpath leaves unresolved: such a path can
+    pass, and its open then fails with the operating system's own error, not LinkRefused."""
+    text = _text(path)
+    written = text if os.path.isabs(text) else os.path.join(os.getcwd(), text)
+    pure = PurePath(written)
+    return ".." not in pure.parts and os.path.normcase(str(pure)) == os.path.normcase(resolved)
+
+
 def _nofollow(path, flags):
     return os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o666)
 
@@ -349,11 +363,16 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
 
     `follow_links=False` refuses a path with a link component below its root
     with LinkRefused, without opening the target (gantry/devagent_records.py). A
-    write mode opens the refresh job's lock and log (#35).
+    write mode opens the refresh job's lock and log (#35). A read whose path is
+    already its own resolved form skips the walk, which could find nothing
+    (#171); through a symlink loop such a read fails with the operating
+    system's error instead of LinkRefused. Nothing is opened either way.
     """
     write = any(c in mode for c in "wax+")
     resolved = _check(roots, path, key=key, site=site, write=write)
-    if not follow_links:
+    # A read of a path that is already its own resolved form has no link for the walk to find
+    # (#171, _resolved_as_written); a write always walks.
+    if not follow_links and (write or not _resolved_as_written(path, resolved)):
         _refuse_links(roots, path, key=key, site=site)
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
 

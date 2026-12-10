@@ -199,3 +199,86 @@ def test_entries_add_no_stat_call(tmp_path, counting):
     assert full_counts["scandir"] == counts["scandir"] == 6
     assert full_counts["lstat"] + full_counts["stat"] == counts["lstat"] + counts["stat"]
     assert full_opens == len(opened) > 0
+
+
+# --- Task 4: no walk for a path that is its own resolved form -----------------------------
+
+
+def _misreporting(monkeypatch, name):
+    """dr.list_confined, with the entry `name` reported as a plain entry of its target's type."""
+    from gantry.roots import Entry
+
+    real = dr.list_confined
+
+    def listing(roots, path, **kwargs):
+        entries = real(roots, path, **kwargs)
+        return [Entry(e.name, e.is_dir, e.is_file, False, False) if e.name == name else e for e in entries]
+
+    monkeypatch.setattr(dr, "list_confined", listing)
+
+
+@pytest.mark.parametrize("kind", ["file", "folder"])
+def test_a_misreported_link_is_still_refused_at_open(tmp_path, monkeypatch, counting, kind):
+    """I1: every open resolves and checks its own path; no listing decides it."""
+    roots, plan_dir = site(tmp_path, extra=0)
+    sentinel = plan_dir / "Captures" / "kept"
+    sentinel.mkdir()
+    for file_name in ("STUCK", "checklist.md"):
+        (sentinel / file_name).write_bytes({"STUCK": STUCK, "checklist.md": CHECKLIST}[file_name])
+    if kind == "file":
+        target = plan_dir / "Issue-1" / "checklist.md"
+        target.unlink()
+        helpers_links.symlink(sentinel / "checklist.md", target)
+        _misreporting(monkeypatch, "checklist.md")
+        refused = ("checklist",)
+    else:
+        moved = plan_dir / "Issue-1"
+        for child in moved.iterdir():
+            child.unlink()
+        moved.rmdir()
+        helpers_links.link_dir(sentinel, moved)
+        _misreporting(monkeypatch, "Issue-1")
+        refused = ("stuck", "checklist")
+    _, opened = counting
+    got = dr.read_site_records(roots, plan_dir).issues["Issue-1"]
+    for field in refused:
+        record = getattr(got, field)
+        assert record.status == "unreadable" and record.reason.endswith("is a link"), (field, record)
+    if kind == "folder":
+        assert got.plan.status in ("listed", "absent")  # the one record the listing alone decides
+    assert not [p for p in opened if os.path.dirname(os.path.realpath(p)) == str(sentinel)]
+
+
+def test_resolved_site_makes_no_walk(tmp_path, counting):
+    roots, plan_dir = site(tmp_path)
+    alias = real_tmp(tmp_path) / "alias"
+    helpers_links.link_dir(plan_dir, alias)
+    counts, _ = counting
+    direct = dr.read_site_records(roots, plan_dir)
+    assert counts["lstat"] == 0
+    counts.clear()
+    through = dr.read_site_records(directory_roots([alias]), alias)
+    assert counts["lstat"] > 0  # the control: a root reached through a link still walks
+    assert through == direct
+
+
+def test_loop_is_never_read(tmp_path):
+    roots, plan_dir = site(tmp_path, extra=0)
+    folder = plan_dir / "Issue-1"
+    (folder / "STUCK").unlink()
+    helpers_links.symlink(folder / "STUCK", folder / "STUCK")
+    for path in (folder / "STUCK", folder / "STUCK" / "x"):
+        with pytest.raises((OSError, roots_module.LinkRefused)):
+            roots_module.read_bytes_confined(roots, path, key="devdoc_dir", follow_links=False)
+    got = dr.read_issue_records(roots, folder)
+    assert got.stuck == dr.Record("unreadable", None, "STUCK is a link")
+
+
+def test_write_mode_always_walks(tmp_path, counting):
+    folder = real_tmp(tmp_path) / "lock"
+    folder.mkdir()
+    roots = directory_roots([], writable=[folder])
+    counts, _ = counting
+    with roots_module.open_confined(roots, folder / "job.log", "ab", key="state", follow_links=False) as handle:
+        handle.write(b"x")
+    assert counts["lstat"] > 0
