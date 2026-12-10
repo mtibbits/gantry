@@ -1054,6 +1054,77 @@ def test_demo_check_knows_both(tmp_path, monkeypatch):
         os.replace(moved, out / name)
 
 
+# --- Task 6: the docs (AC 9) ----------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def collapsed(path):
+    return " ".join((REPO / path).read_bytes().decode("utf-8").split())
+
+
+def _doc_form(text):
+    return re.sub(r"\{([a-z_]+)\}", r"<\1>", text)
+
+
+DOC_TEXTS = [_doc_form(getattr(rtm, name)) for name in (
+    "PAGE", "CSV_FILE", "TITLE", "NOT_BUILT", "CSV_LINK", "SERVED", "UNSERVED", "SERVED_HEAD", "UNKNOWN",
+    "CONSTRAINT", "NOT_DECIDED", "NOT_DECIDED_LINE", "UNREAD_NONE", "NO_RESULTS", "REQUIREMENTS_NOT_READ",
+    "NO_REQUIREMENTS", "NO_REQUIREMENT", "FAILING_UNDEFINED", "UNTRACED", "ALL_SITES", "LEAVES_NOT_READ")]
+DOC_TEXTS += [label for _, label in rtm.FILTERS + rtm.LEAF_FILTERS]
+NEUTRALISE_SENTENCE = ("A cell is prefixed with `'` when its first character is a tab or a carriage return, or when "
+                       "its first character other than spaces is `=`, `+`, `-` or `@`")
+
+
+def test_rtm_doc_states_the_texts():
+    doc = collapsed("docs/rtm.md")
+    assert len(DOC_TEXTS) >= 14
+    assert [t for t in DOC_TEXTS if t not in doc] == []
+    assert [h for h in rtm.CSV_HEADER if h not in doc] == []
+    assert NEUTRALISE_SENTENCE in doc
+
+
+HOMES = ("docs/worksite-page.md", "docs/config.md", "commands/build.md", "README.md", "docs/refresh-and-serve.md",
+         "gantry/cli.py", "gantry/build.py")
+
+
+@pytest.mark.parametrize("home", HOMES)
+def test_rtm_is_in_every_home(home):
+    text = collapsed(home)
+    assert "rtm.html" in text and "rtm.csv" in text
+    if home in HOMES[:2]:
+        assert "gantry: warning: RTM not built: <reason>" in text
+
+
+def test_worksite_page_index_section_links_the_rtm_doc():
+    text = (REPO / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    section = text.split("\n## The index", 1)[1].split("\n## ", 1)[0]
+    assert "(rtm.md)" in section
+
+
+STALE = ("no page shows it yet", "no page draws it yet", "no page draws the states yet",
+         "nothing is shown on a page yet", "showing it is later issues",
+         "the requirements traceability page and the worksite page draw it later", "provisional until #73")
+
+
+def _stale_homes():
+    homes = [p for folder in ("docs", "changelog.d", "gantry") for p in sorted((REPO / folder).rglob("*"))
+             if p.is_file() and p.suffix in (".md", ".py", ".html", ".js")]
+    return homes + [REPO / "tests" / "test_verification.py", REPO / "tests" / "test_verification_state.py"]
+
+
+@pytest.mark.parametrize("needle", STALE)
+def test_no_home_says_nothing_is_shown(needle):
+    """The RTM draws the states (#73): no home may still say no page shows them."""
+    homes = _stale_homes()
+    assert len(homes) > 20
+    found = [p.relative_to(REPO).as_posix() for p in homes
+             if needle in " ".join(p.read_bytes().decode("utf-8").split()).casefold()]
+    assert found == []
+
+
 # --- U6: the cost is linear -----------------------------------------------------
 
 

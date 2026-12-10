@@ -117,8 +117,9 @@ claude --plugin-dir <clone>
 What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
-  week view `week.html`, the strategic page (`strategic.html`) and the
-  index that links them, and writes the week plan to `week-plan.json`
+  week view `week.html`, the strategic page (`strategic.html`), the
+  requirements traceability matrix (`rtm.html`, with a spreadsheet copy
+  `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the
   installation's fires, `fires: N; sources not fully read: M`
   ([docs/daily-screen.md](docs/daily-screen.md#fires)); `--site <name>`
@@ -373,7 +374,7 @@ on fail. An installation depends on:
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
-- the output folder: its page paths (`index.html`, `strategic.html`,
+- the output folder: its page paths (`index.html`, `rtm.html`, `strategic.html`,
   `sites/<name>.html`, `week.html`), and
   `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));

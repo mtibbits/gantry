@@ -4,12 +4,12 @@ A project's own test runs write JUnit XML results files. A test names the
 requirement IDs it verifies inside that file: a testcase property named
 `verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
 module reads those links (#71) and decides each requirement's verification
-state from them (#72); showing it is later issues (#73, #74).
+state from them (#72); the traceability matrix shows it (#73, gantry/views/rtm.py).
 docs/verification.md is the contract.
 
 #72's build_verification binds read_results and the records it returns.
-build_verification's own result is provisional until #73 and #74, its first
-readers, bind it.
+build_verification's result is read by the traceability matrix (#73), its
+first reader; #74 is the next.
 """
 
 import re

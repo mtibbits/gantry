@@ -17,8 +17,9 @@ devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
 write_all writes the pages, the week view
-(week.html, #38), the strategic page (#23) and the index, and the command
-line writes the plan file. A site that cannot
+(week.html, #38), the strategic page (#23), the requirements traceability
+matrix (rtm.html and rtm.csv, #73) and the index, and the command line
+writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an
 absolute path. docs/worksite-page.md states the build.
 
@@ -202,7 +203,7 @@ class BuildResult:
     document: PortfolioInput | None = None
     # Each requirement's verification state (#72), from every keyed site's results files read
     # once per run; None with verification_error when the step faulted: "not decided", never
-    # "no evidence". No page draws it yet (#73, #74).
+    # "no evidence". The traceability matrix draws it (#73); the worksite page does not yet (#74).
     verification: Verification | None = None
     verification_error: str | None = None
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
@@ -698,7 +699,7 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 def write_all(result):
     """Write each page, then the week view, then strategic.html (#23), then
-    the index; delete nothing.
+    rtm.csv and rtm.html (#73, _write_rtm), then the index; delete nothing.
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result,
@@ -711,7 +712,10 @@ def write_all(result):
     sites/ cannot be, each page fails on its own and the index is written.
     The week view (#38) is written when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
-    the index is written without its "Week view" link.
+    the index is written without its "Week view" link. When the matrix
+    cannot be made or written, the result's `rtm_error` says why, neither of
+    its paths is returned, and the index names the reason in place of its
+    link; the exit code never reads it.
     """
     roots = result.roots
     out = result.config.output_dir

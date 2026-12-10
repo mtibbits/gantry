@@ -2,8 +2,8 @@
 
 A test names the requirement IDs it verifies inside its JUnit XML results
 file: a testcase property named `verifies`, or a `[verifies: ...]` group that
-ends the test's name. gantry/verification.py reads them; nothing is shown on a
-page yet (#73, #74).
+ends the test's name. gantry/verification.py reads them; the traceability
+matrix shows the states they decide (#73).
 """
 
 import os
@@ -678,7 +678,7 @@ def test_output_shape_is_pinned():
     assert v.TIME_SOURCES == ("timestamp", "timestamp_no_zone", "file_mtime")
     assert v.DUPLICATE == ("{n} entries share this classname and name with different links; "
                            "they are read as one test")
-    assert ("build_verification's own result is provisional until #73 and #74, its first readers, bind it"
+    assert ("build_verification's result is read by the traceability matrix (#73), its first reader; #74 is the next"
             in " ".join(v.__doc__.split()))
 
 

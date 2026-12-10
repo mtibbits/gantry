@@ -4,7 +4,9 @@
 
 `gantry build` builds every configured site's page, the week view
 (<output_dir>/week.html, #38), the strategic page
-(<output_dir>/strategic.html, #23) and the index, plans the week and writes
+(<output_dir>/strategic.html, #23), the requirements traceability matrix
+(<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
+warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
 `--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
 from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
@@ -116,7 +118,8 @@ def _parser():
         help="build every site's worksite page, the week view, the strategic page and the index, or one site's page",
         description="Build every site an installation config names: each site's page to "
         "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
-        "<output_dir>/strategic.html, then <output_dir>/index.html, then the week plan to "
+        "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
+        "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
         "strategic page with its reason. With --site, build only that site's page: no week view, no "
         "strategic page, no index and no plan.",
