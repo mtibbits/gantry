@@ -248,10 +248,10 @@ def test_undefined_links(tmp_path, rid):
 def test_a_link_into_a_site_named_as_br_namespace(tmp_path):
     path = tree(tmp_path, {"a": "- FR-1: f\n", "life": "- FR-1: g\n"}, portfolio="- BR-1: one\n")
     cat, sites = sites_and_catalog(path)
-    got = v.build_verification(cat, {"life": site_results("life", case(label("life"), "t", "passed", "life:FR-1"))},
-                               sites)
-    assert got.sites["life"].report == (undefined(
-        "life", label("life"), "verifies link life:FR-1 names no requirement: the portfolio file defines no life:FR-1"),)
+    results = {"life": site_results("life", case(label("life"), "t", "passed", "life:FR-1"))}
+    got = v.build_verification(cat, results, sites)
+    message = "verifies link life:FR-1 names no requirement: the portfolio file defines no life:FR-1"
+    assert got.sites["life"].report == (undefined("life", label("life"), message),)
     assert got.sites["life"].requirements == ()
     assert list(got.requirements) == ["a:FR-1"]
 
@@ -289,10 +289,11 @@ def test_a_failing_test_that_links_nothing_is_listed(tmp_path):
     failed = case(A1, "t1", "failed", "a:FR-99")
     errored = case(A1, "t2", "errored", "nosuch:FR-1", "life:BR-1")
     business = case(A1, "t3", "failed", "life:BR-1")
+    # t8: a failed test whose only link was malformed reaches the join with no ID
     others = [case(A1, "t4", "failed", "a:FR-1", "a:FR-98"), case(A1, "t5", "passed", "a:FR-97"),
-              case(A1, "t6", "skipped", "a:FR-96"), case(A1, "t7", "errored")]
+              case(A1, "t6", "skipped", "a:FR-96"), case(A1, "t7", "errored"), case(A1, "t8", "failed")]
     got = verify(tmp_path, site_results("a", failed, errored, business, *others),
-                 site_results("b", case(B1, "u", "passed", "b:FR-1")))
+                 site_results("b", case(label("b"), "u", "passed", "b:FR-1")))
     assert got.sites["a"].failing_undefined == (failed, errored, business)
     assert got.sites["a"].failing_undefined[0] is failed
     assert [got.sites[s].failing_undefined for s in "bcd"] == [(), (), ()]
@@ -713,7 +714,8 @@ def test_doc_states_the_state_rules():
     at = [text.find(f"**{word}**") for word in words]
     assert -1 not in at and at == sorted(at), at
     for term in (v.NOTE_UNREAD, "errored without a link", "`undefined_verifies`", "`no_workflow_test`",
-                 "business requirement", "`failing_undefined`", "once per run", "`--site`", "classname", "not escaped", "not decided"):
+                 "business requirement", "`failing_undefined`", "once per run", "`--site`", "classname",
+                 "not escaped", "not decided"):
         assert term in text, term
 
 

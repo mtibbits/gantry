@@ -197,7 +197,7 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     catalog = load_catalog(roots, config, sites)
     # Every keyed site's results files, by the full build's own step and site list, so the states
     # match (#72). Nothing reads them yet: #74 draws them on this page.
-    verification, verification_error = read_verification(roots, config, sites, catalog)
+    _, verification_error = read_verification(roots, config, sites, catalog)
     if verification_error is not None:
         print(VERIFICATION_LINE.format(reason=verification_error), file=sys.stderr)
     # This site's devagent records (#173), by the full build's own read, so the

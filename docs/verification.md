@@ -306,23 +306,28 @@ when it names a requirement outside the `br_namespace` that the catalog
 defines. Any other link is one `undefined_verifies` entry on the report of
 the site whose results hold it, after the reader's entries, by file, then
 by test, with the reason the trace gives for an ID that names nothing (the
-reasons are listed under [the trace report](requirements-format.md)).
+reasons are listed under [the trace report](requirements-format.md#the-trace-report)).
 A link to a business requirement the portfolio file does define reads
 "names a business requirement, which takes no verification state". As the
 reader's kinds, identical entries in one file are listed once and at most
 100 per file, then one entry counting the rest.
 
-An entry carries no outcome, so a failed or errored test that names IDs,
-none of them a requirement outside the `br_namespace`, is also listed in
-`failing_undefined` on the site whose results hold it: a mistyped,
-renamed or retired ID does not hide a failure. One link that counts keeps
-a test off the list, as does no ID at all, which is an `unlinked_error`.
+An entry carries no outcome, so a failed or errored test that names
+well-formed IDs, none of them a requirement outside the `br_namespace`, is
+also listed in `failing_undefined` on the site whose results hold it: a
+renamed or retired ID, or one mistyped into another full ID, does not hide
+a failure. The list is not capped. One link that counts keeps a test off
+it. So does a test that names no ID: a link that is not read whole is a
+`malformed_verifies` entry, which carries no outcome either, and only an
+errored test with no ID is counted, as an `unlinked_error`.
 
 ### The installation and each site
 
 The build also keeps each results file's run facts by its label, and one
 installation-wide list of the results files that were not read, each with
-its `results_unreadable` entry. A site has verification evidence when it
+its `results_unreadable` entry. The reader writes that entry for every file
+it does not read; were one missing, the list would still hold the file,
+with a `None` message. A site has verification evidence when it
 has a `verification` key, or when a read results file of any site links
 one of its requirements, a skipped test included. A site with no key whose
 requirements no test links has none, whatever another site's files hold.
