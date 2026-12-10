@@ -69,7 +69,16 @@ from gantry.sites import (
     wbs_path,
 )
 from gantry.stamp import public_text, sample_mode, stamp_text
-from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
+from gantry.trace import (
+    Catalog,
+    SiteTrace,
+    build_installation_trace,
+    build_site_trace,
+    counts_line,
+    load_catalog,
+    page_trace,
+    sites_not_read,
+)
 from gantry.verification import Verification, build_verification, read_results, results_files
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
@@ -194,6 +203,16 @@ class BuildResult:
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
     # actuals' generation time out then, as the stamp leaves the build's and the document's out.
     sample_mode: bool = False
+    # The trace as the full build made it, kept for the traceability matrix (#73): the catalog read
+    # once, {site: its installation-wide SiteTrace} exactly as build_installation_trace returned it,
+    # and the sites whose leaves could not be counted (config order). None, {} and () on a result
+    # not made by build_all.
+    catalog: Catalog | None = None
+    traces: dict[str, SiteTrace] = field(default_factory=dict)
+    sites_not_read: tuple[str, ...] = ()
+    # Set by write_all when rtm.html and rtm.csv were not both written (#73): the clause after
+    # "RTM not built: ", naming no path. A warning: the exit code never reads it.
+    rtm_error: str | None = None
 
 
 def site_list(config, roots=None):
@@ -545,7 +564,9 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     records = read_records(roots, sites)
     resolved, foreign = resolve_foreign(sites, raw, reasons)
     traces, trace_failed = site_traces(resolved, catalog, roots)
-    traces = build_installation_trace(sites, resolved, traces, {**reasons, **trace_failed}, catalog)
+    # Made once, before any render: rerender_failed changes `reasons` later (#73 keeps this value).
+    unbuilt = {**reasons, **trace_failed}
+    traces = build_installation_trace(sites, resolved, traces, unbuilt, catalog)
     built = frozenset(name for name in raw if name not in reasons and name not in trace_failed)
     devagent = devagent_by_project(document, roots)
     pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, stamp, roots=roots,
@@ -559,7 +580,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
-                         sample_mode=sample, verification=verification, verification_error=verification_error)
+                         sample_mode=sample, verification=verification, verification_error=verification_error,
+                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt))
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
