@@ -172,7 +172,8 @@ class BuildResult:
     # The fires list as the run read it: #34 reads its report from fires_list.report.
     fires_list: FiresList | None = None
     # {site: its devagent issue records}, every site with a planning directory, in config order,
-    # read once before the pages (#173); the pages' phase rows and the fires share it.
+    # read once before the pages (#173); the pages' phase rows and the fires share it. No plan is
+    # read (#171): a plan here is never `present`, and a caller needing one uses read_issue_records.
     records: dict[str, SiteRecords] = field(default_factory=dict)
     fires: FireReport | None = None
     # {site: its page_model}, every site rendered in this build; write_all keeps it
