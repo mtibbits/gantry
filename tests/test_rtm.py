@@ -764,6 +764,125 @@ def test_page_texts(tmp_path):
     assert "served only within this site" not in page
 
 
+# --- Task 4: the CSV (D14) ------------------------------------------------------
+
+import csv  # noqa: E402
+import io  # noqa: E402
+
+TRIGGERS_FILE = ("=1+1", "+1", "-1", "@x")  # kept whole by the requirements reader (U2)
+TRIGGERS_PLANTED = (chr(9) + "x", chr(13) + "x", "   =x")  # the reader strips or empties these: planted
+
+
+def parsed(data: bytes) -> list:
+    assert data.startswith(b"\xef\xbb\xbf")
+    return list(csv.reader(io.StringIO(data.decode("utf-8-sig"), newline="")))
+
+
+@pytest.mark.parametrize("cell", ["=1+1", "+1", "-1", "@x", chr(9) + "x", chr(13) + "x", "   =x"])
+def test_neutralise_prefixes_a_trigger(cell):
+    assert rtm.neutralise(cell) == "'" + cell
+
+
+@pytest.mark.parametrize("cell", ["x=1", " x", "", "1-2", "'=x"])
+def test_neutralise_keeps_other_text(cell):
+    assert rtm.neutralise(cell) == cell
+
+
+def test_csv_shape(tmp_path):
+    _, model = sample(tmp_path)
+    data = rtm.rtm_csv(model)
+    assert data.startswith(bytes([0xEF, 0xBB, 0xBF]))
+    lines = data[3:].split(b"\n")
+    assert lines[-1] == b"" and all(line.endswith(b"\r") for line in lines[:-1])
+    records = parsed(data)
+    assert tuple(records[0]) == rtm.CSV_HEADER
+    assert [r[0] for r in records[1:]] == [r["id"] for r in rows(model)]
+    assert len(records) == 16
+    assert all(len(r) == 13 for r in records)
+    assert all(r[-1] == "1" and r[-2] == "0" for r in records[1:])
+
+
+def _results_xml(names):
+    def attr(text):
+        return (text.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;")
+                .replace(chr(9), "&#9;").replace(chr(13), "&#13;"))
+    cases = "".join(f'<testcase classname="c" name="{attr(name)}"><properties><property name="verifies" '
+                    f'value="a:FR-{n + 1}" /></properties></testcase>' for n, name in enumerate(names))
+    return ('<?xml version="1.0" encoding="utf-8"?><testsuite name="t" timestamp="2026-01-19T08:00:00+00:00">'
+            + cases + "</testsuite>").encode("utf-8")
+
+
+def test_planted_cells_are_neutralised(tmp_path):
+    """AC 5, U2: four requirement texts and all seven test names come through the readers."""
+    texts = TRIGGERS_FILE + ("plain five", "plain six", "plain seven")
+    reqs = "# A\n\n## Functional requirements\n\n" + "".join(f"- FR-{n + 1}: {t}\n" for n, t in enumerate(texts))
+    names = TRIGGERS_FILE + TRIGGERS_PLANTED
+    config_path = installation(tmp_path, {"a": _wbs("A", *A_WBS[3:])}, {"a": reqs})
+    (tmp_path / "results-a.xml").write_bytes(_results_xml(names))
+    config = config_path.read_text(encoding="utf-8")
+    assert config.count('requirements = "req-a.md"\n') == 1
+    config_path.write_text(config.replace('requirements = "req-a.md"\n',
+                                          'requirements = "req-a.md"\nverification = "results-a.xml"\n'),
+                           encoding="utf-8")
+    result = build_all(load_gantry_config(config_path))
+    catalog = result.catalog
+    a = catalog.sets["a"]
+    assert [a.requirements[f"a:FR-{n + 1}"].text for n in range(4)] == list(TRIGGERS_FILE)
+    planted = {f"a:FR-{n + 5}": replace(a.requirements[f"a:FR-{n + 5}"], text=t)
+               for n, t in enumerate(TRIGGERS_PLANTED)}
+    catalog = replace(catalog, sets={**catalog.sets, "a": replace(a, requirements={**a.requirements, **planted})})
+    model = rtm.rtm_model(replace(result, catalog=catalog))
+    tests = [r["tests"] for r in rows(model)]
+    assert [t[0]["name"] for t in tests] == list(names)  # the reader kept all seven
+    records = {r[0]: r for r in parsed(rtm.rtm_csv(model))[1:]}
+    for n, text in enumerate(TRIGGERS_FILE + TRIGGERS_PLANTED):
+        assert records[f"a:FR-{n + 1}"][1] == "'" + text
+    for n, name in enumerate(names):
+        expected = f"{name} [c] (site.a.verification, passed, run 2026-01-19T08:00:00+00:00)"
+        assert records[f"a:FR-{n + 1}"][7] == "'" + expected
+
+
+def test_csv_round_trips(tmp_path):
+    """U3."""
+    _, model = sample(tmp_path)
+    values = list(HOSTILE) + ["a" + chr(13) + "b", "a" + chr(10) + "b", 'a"b', "a,b"]
+    reqs = rows(model)
+    assert len(reqs) >= len(values)
+    for r, value in zip(reqs, values):
+        r["text"] = value
+    records = parsed(rtm.rtm_csv(model))[1:]
+    assert [rec[1] for rec in records[:len(values)]] == [rtm.neutralise(value) for value in values]
+
+
+def test_csv_not_decided(tmp_path):
+    result = sample_build(tmp_path)
+    model = rtm.rtm_model(replace(result, verification=None, verification_error="boom"))
+    records = parsed(rtm.rtm_csv(model))[1:]
+    assert len(records) == 15
+    for rec in records:
+        assert (rec[8], rec[11], rec[12]) == (rtm.NOT_DECIDED,) * 3
+        assert (rec[7], rec[9], rec[10]) == ("", "", "")
+
+
+def test_csv_counts_failing_undefined(tmp_path):
+    records = parsed(rtm.rtm_csv(rtm.rtm_model(_failing_fx(tmp_path))))[1:]
+    assert records and all(rec[11] == "152" for rec in records)
+
+
+def test_csv_header_only(tmp_path):
+    data = rtm.rtm_csv(rtm.rtm_model(fx(tmp_path, reqs={})))
+    assert parsed(data) == [list(rtm.CSV_HEADER)]
+
+
+def test_names_are_cut_in_the_csv(tmp_path):
+    long = "p" * 5000
+    cases = [case(label("a"), long, "passed", "a:FR-1")]
+    records = parsed(rtm.rtm_csv(rtm.rtm_model(fx(tmp_path, verification={"a": site_results("a", *cases)}))))
+    cells = [cell for rec in records for cell in rec]
+    assert not any(long in cell for cell in cells)
+    assert any(cell.startswith("p" * 200 + "... [c]") for cell in cells)
+
+
 # --- U6: the cost is linear -----------------------------------------------------
 
 
@@ -794,7 +913,8 @@ def _scaled(tmp_path, what, n):
 
 
 COST_STEPS = {"rtm_model": lambda result: rtm.rtm_model(result),
-              "render_rtm": lambda result: rtm.render_rtm(rtm.rtm_model(result), STAMP)}
+              "render_rtm": lambda result: rtm.render_rtm(rtm.rtm_model(result), STAMP),
+              "rtm_csv": lambda result: rtm.rtm_csv(rtm.rtm_model(result))}
 
 
 @pytest.mark.parametrize("step", sorted(COST_STEPS))

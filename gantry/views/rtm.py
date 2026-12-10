@@ -9,6 +9,9 @@ fail-closed rule and the served word have one definition. Reads no file.
 docs/rtm.md states the page and the CSV.
 """
 
+import csv
+from io import StringIO
+
 from gantry import render
 from gantry import verification as verification_mod
 from gantry.links import leaf_href
@@ -372,3 +375,34 @@ def render_rtm(model, stamp) -> str:
     """rtm.html from the model alone (D2): every row present with scripts off."""
     return fill(render.asset("templates/rtm.html"), TITLE=TITLE, STAMP=stamp_html(stamp), BODY=Markup(_body(model)),
                 DATA=embed_json(model), PAGE_JS=_script("static/rtm.js"))
+
+
+# --- the CSV (D14) ------------------------------------------------------------------
+
+
+def neutralise(cell: str) -> str:
+    """A cell a spreadsheet would read as a formula, prefixed with ' so it reads as text."""
+    if cell[:1] in ("\t", "\r") or cell.lstrip(" ")[:1] in ("=", "+", "-", "@"):
+        return "'" + cell
+    return cell
+
+
+def _csv_cells(row, model) -> list:
+    decided = model["decided"]
+    return [row["id"], row["text"], "; ".join(row["needed_by"]), "; ".join(row["refines"]),
+            "; ".join(row["refined_by"]), "; ".join(leaf_text(leaf) for leaf in row["leaves"]),
+            row["served_text"], "; ".join(test_text(t) for t in row["tests"]), row["state_word"],
+            "; ".join(row["notes"]), row["below"],
+            str(model["failing_undefined"]) if decided else NOT_DECIDED,
+            str(model["unread_count"]) if decided else NOT_DECIDED]
+
+
+def rtm_csv(model) -> bytes:
+    """rtm.csv from the model alone (D2): one requirement per row, RFC 4180, UTF-8 with a BOM,
+    every cell neutralised at the one write call."""
+    buffer = StringIO(newline="")
+    writer = csv.writer(buffer, lineterminator="\r\n")
+    records = [list(CSV_HEADER)] + [_csv_cells(row, model) for section in model["sections"]
+                                    for row in section["rows"] if row["kind"] == "requirement"]
+    writer.writerows([neutralise(cell) for cell in record] for record in records)
+    return b"\xef\xbb\xbf" + buffer.getvalue().encode("utf-8")
