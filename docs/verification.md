@@ -305,14 +305,18 @@ A business requirement takes no verification state. A link counts only
 when it names a requirement outside the `br_namespace` that the catalog
 defines. Any other link is one `undefined_verifies` entry on the report of
 the site whose results hold it, after the reader's entries, by file, then
-by test, with the reason the trace gives for an ID that names nothing: an
-ID the requirements file does not define, a namespace that is no site of
-the installation, a site with no requirements file, a requirements file
-that could not be read, or a business requirement the portfolio file does
-not define. A link to a business requirement the portfolio file does
-define reads "names a business requirement, which takes no verification
-state". As the reader's kinds, identical entries in one file are listed
-once and at most 100 per file, then one entry counting the rest.
+by test, with the reason the trace gives for an ID that names nothing (the
+reasons are listed under [the trace report](requirements-format.md)).
+A link to a business requirement the portfolio file does define reads
+"names a business requirement, which takes no verification state". As the
+reader's kinds, identical entries in one file are listed once and at most
+100 per file, then one entry counting the rest.
+
+An entry carries no outcome, so a failed or errored test that names IDs,
+none of them a requirement outside the `br_namespace`, is also listed in
+`failing_undefined` on the site whose results hold it: a mistyped,
+renamed or retired ID does not hide a failure. One link that counts keeps
+a test off the list, as does no ID at all, which is an `unlinked_error`.
 
 ### The installation and each site
 

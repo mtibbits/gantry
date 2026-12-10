@@ -588,6 +588,9 @@ class SiteVerification(NamedTuple):
     failing: tuple[str, ...]  # those whose state is failing, use cases included
     no_workflow_test: tuple[str, ...]  # its use cases reading unverified or results_not_read
     unlinked_errors: int  # its results' errored tests with no ID
+    # its results' failed or errored tests that name IDs but no requirement outside BR: a mistyped or retired
+    # link must not hide a failure, and an undefined_verifies entry carries no outcome
+    failing_undefined: tuple[CaseResult, ...]
     report: tuple[ResultsEntry, ...]  # the reader's entries, then undefined_verifies
 
 
@@ -703,21 +706,26 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
     keyed = [results[entry.name] for entry in sites if entry.name in results]  # config order
     linked = {key: [] for key in own}
     report_of = {}  # site -> the reader's entries, then each file's undefined_verifies
-    unlinked = {}
+    unlinked, failing_undefined = {}, {}
     for sr in keyed:
         reports = {}
         unlinked[sr.site] = 0
+        failing_undefined[sr.site] = []
         for case in sr.cases:
             unlinked[sr.site] += _unlinked(case.outcome, case.ids)
+            hit = False
             for rid in case.ids:
                 found, why = catalog.lookup(rid)
                 if found is not None and found.id.namespace != br:
                     linked[str(found.id)].append(case)
+                    hit = True
                     continue
                 message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
                 if case.file not in reports:
                     reports[case.file] = _Report(sr.site, case.file)
                 reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
+            if case.ids and not hit and case.outcome in ("failed", "errored"):
+                failing_undefined[sr.site].append(case)
         # sr.cases list by file, so `reports` is keyed in file order
         report_of[sr.site] = sr.report + tuple(entry for r in reports.values() for entry in r.done())
     unread = {sr.site: any(not run.read for run in sr.runs) for sr in keyed}
@@ -748,7 +756,8 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                                  if reqs[key].layer == "UC" and states[key] in (UNVERIFIED, NOT_READ))
         evidence = name in results or any(linked[key] for key in keys)
         site_states[name] = SiteVerification(name, evidence, keys, failing, no_workflow_test,
-                                             unlinked.get(name, 0), report_of.get(name, ()))
+                                             unlinked.get(name, 0), tuple(failing_undefined.get(name, ())),
+                                             report_of.get(name, ()))
     files = {run.file: FileFacts(sr.site, run) for sr in keyed for run in sr.runs}
     return Verification(requirements, site_states, files, tuple(_unread_entries(keyed)))
 

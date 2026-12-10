@@ -91,7 +91,7 @@ def test_result_shape_is_pinned():
     assert v.ReqState._fields == ("state", "notes", "tests", "contributions")
     assert v.FileFacts._fields == ("site", "run")
     assert v.SiteVerification._fields == ("site", "evidence", "requirements", "failing", "no_workflow_test",
-                                          "unlinked_errors", "report")
+                                          "unlinked_errors", "failing_undefined", "report")
     assert v.Verification._fields == ("requirements", "sites", "files", "unread")
     assert v.STATES == ("failing", "verified", "results_not_read", "unverified")
     assert v.STATE_WORDS == {"failing": "failing", "verified": "verified", "results_not_read": "results not read",
@@ -281,6 +281,52 @@ def test_identical_undefined_entries_are_kept_once(tmp_path):
     assert len(got.sites["a"].report) == 1
 
 
+def test_a_failing_test_that_links_nothing_is_listed(tmp_path):
+    """A failed or errored test whose every link names no requirement outside
+    BR is listed on the site whose results hold it: its undefined_verifies
+    entry carries no outcome, and a mistyped or retired ID must not hide a
+    failure. One valid link, a pass, a skip or no ID at all keeps it off."""
+    failed = case(A1, "t1", "failed", "a:FR-99")
+    errored = case(A1, "t2", "errored", "nosuch:FR-1", "life:BR-1")
+    business = case(A1, "t3", "failed", "life:BR-1")
+    others = [case(A1, "t4", "failed", "a:FR-1", "a:FR-98"), case(A1, "t5", "passed", "a:FR-97"),
+              case(A1, "t6", "skipped", "a:FR-96"), case(A1, "t7", "errored")]
+    got = verify(tmp_path, site_results("a", failed, errored, business, *others),
+                 site_results("b", case(B1, "u", "passed", "b:FR-1")))
+    assert got.sites["a"].failing_undefined == (failed, errored, business)
+    assert got.sites["a"].failing_undefined[0] is failed
+    assert [got.sites[s].failing_undefined for s in "bcd"] == [(), (), ()]
+    assert got.sites["a"].unlinked_errors == 1  # t7 alone: t2 names IDs
+
+
+def test_undefined_link_budget(tmp_path):
+    """A miss's reason is decided once per namespace (Catalog.miss): the join
+    looks one up per link, so a requirements file with a long report must not
+    make each miss rescan it. Was ~7 s here as a scan per miss."""
+    import time
+
+    text = "- FR-1: f\n" + "- FR-1: again\n" * 20000
+    path = tree(tmp_path, {"a": text})
+    cat, sites = sites_and_catalog(path)
+    assert len(cat.sets["a"].report) == 20000
+    cases = [case(label("a"), f"t{n}", "failed", f"a:FR-{n + 2}") for n in range(20000)]
+    start = time.perf_counter()
+    got = v.build_verification(cat, {"a": site_results("a", *cases)}, sites)
+    assert time.perf_counter() - start < 2
+    assert len(got.sites["a"].failing_undefined) == 20000
+    assert got.sites["a"].report[0].message == UNDEFINED_ROWS["a:FR-99"].replace("FR-99", "FR-2")
+
+
+def test_a_business_requirement_below_is_never_counted(tmp_path):
+    """BR-1 refines a:SR-1: it is in the catalog, has no state, and counts
+    below nothing; SR-1 still counts FR-1."""
+    path = tree(tmp_path, {"a": "- SR-1: s\n- FR-1: f {refines: SR-1}\n"}, portfolio="- BR-1: one {refines: a:SR-1}\n")
+    cat, sites = sites_and_catalog(path)
+    assert cat.requirements["life:BR-1"].refines is not None
+    got = v.build_verification(cat, {}, sites)
+    assert got.requirements["a:SR-1"].contributions == v.Contribution("refines", (("unverified", 1),), "1 unverified")
+
+
 def test_messages():
     assert v.UNDEFINED == "verifies link {rid} names no requirement: {why}"
     assert v.BUSINESS == "verifies link {rid} names a business requirement, which takes no verification state"
@@ -395,6 +441,7 @@ def test_contribution_walk_budget(tmp_path, closed, n, uses):
     assert below["alpha:FR-1"] == ((("unverified", n - 1),) if closed else ())
     half = n // 2
     assert below[f"alpha:FR-{half}"] == (("unverified", n - 1 if closed else half - 1),)
+
 
 # --- Task 5: use cases and each site's lists ------------------------------------------------
 
@@ -666,7 +713,7 @@ def test_doc_states_the_state_rules():
     at = [text.find(f"**{word}**") for word in words]
     assert -1 not in at and at == sorted(at), at
     for term in (v.NOTE_UNREAD, "errored without a link", "`undefined_verifies`", "`no_workflow_test`",
-                 "business requirement", "once per run", "`--site`", "classname", "not escaped", "not decided"):
+                 "business requirement", "`failing_undefined`", "once per run", "`--site`", "classname", "not escaped", "not decided"):
         assert term in text, term
 
 
