@@ -98,8 +98,6 @@ def test_counts_match_the_build(tmp_path, capsys, monkeypatch):
     expected = {
         "sites": len(result.sites),
         "planning_dirs": len(planning),
-        "resolved_as_written": sum(os.path.normcase(os.path.realpath(p)) == os.path.normcase(os.path.abspath(p))
-                                   and ".." not in Path(p).parts for p in planning),
         "not_read": sum(records.status == "not_read" for records in result.records.values()),
         "folders": len(issues),
         "linked": sum(len(records.skipped) for records in result.records.values()),

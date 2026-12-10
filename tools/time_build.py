@@ -59,7 +59,7 @@ SPANS = (
     ("stuck_parse", "devagent_records", "read_stuck", "cum"),
 )
 
-COUNTS = ("sites", "planning_dirs", "resolved_as_written", "not_read", "folders", "linked", "stuck", "checklists",
+COUNTS = ("sites", "planning_dirs", "not_read", "folders", "linked", "stuck", "checklists",
           "plans_present", "plans_listed")
 
 # Every word stdout may hold. A test checks each printed word is here.
@@ -109,35 +109,12 @@ def _import_tree(tree):
     return gantry.build, gantry.config
 
 
-def resolved_as_written(text, resolved) -> bool:
-    """Whether path `text`, made absolute, has no `..` part and equals `resolved` under normcase.
-
-    A copy of gantry.roots._resolved_as_written, kept here so a --tree checkout that predates it
-    is counted by the same rule; tests/test_roots_cost.py checks that the two agree."""
-    written = PurePath(text if os.path.isabs(text) else os.path.join(os.getcwd(), text))
-    return ".." not in written.parts and os.path.normcase(str(written)) == os.path.normcase(os.fspath(resolved))
-
-
-def _resolved_count(result, planning_dirs) -> int:
-    from gantry.roots import resolve_confined
-
-    count = 0
-    for planning_dir in planning_dirs:
-        try:
-            resolved = resolve_confined(result.roots, planning_dir, key="devdoc_dir")
-        except Exception:
-            continue
-        count += resolved_as_written(os.fspath(planning_dir), resolved)
-    return count
-
-
 def counts(result) -> dict:
     """The input's shape: the COUNTS figures of one build's result."""
     planning_dirs = [site.planning_dir for site in result.sites if site.planning_dir is not None]
     found = dict.fromkeys(COUNTS, 0)
     found["sites"] = len(result.sites)
     found["planning_dirs"] = len(planning_dirs)
-    found["resolved_as_written"] = _resolved_count(result, planning_dirs)
     for site_records in result.records.values():
         found["not_read"] += site_records.status == "not_read"
         found["folders"] += len(site_records.issues)

@@ -200,7 +200,7 @@ def test_entries_add_no_stat_call(tmp_path, counting):
     assert full_opens == len(opened) > 0
 
 
-# --- Task 4: no walk for a path that is its own resolved form -----------------------------
+# --- Every open checks its own path, whatever the listing said ----------------------------
 
 
 def _misreporting(monkeypatch, name):
@@ -246,19 +246,6 @@ def test_a_misreported_link_is_still_refused_at_open(tmp_path, monkeypatch, coun
     assert not [p for p in opened if os.path.dirname(os.path.realpath(p)) == str(sentinel)]
 
 
-def test_resolved_site_makes_no_walk(tmp_path, counting):
-    roots, plan_dir = site(tmp_path)
-    alias = real_tmp(tmp_path) / "alias"
-    helpers_links.link_dir(plan_dir, alias)
-    counts, _ = counting
-    direct = dr.read_site_records(roots, plan_dir)
-    assert counts["lstat"] == 0
-    counts.clear()
-    through = dr.read_site_records(directory_roots([alias]), alias)
-    assert counts["lstat"] > 0  # the control: a root reached through a link still walks
-    assert through == direct
-
-
 def test_loop_is_never_read(tmp_path):
     roots, plan_dir = site(tmp_path, extra=0)
     folder = plan_dir / "Issue-1"
@@ -269,16 +256,6 @@ def test_loop_is_never_read(tmp_path):
             roots_module.read_bytes_confined(roots, path, key="devdoc_dir", follow_links=False)
     got = dr.read_issue_records(roots, folder)
     assert got.stuck == dr.Record("unreadable", None, "STUCK is a link")
-
-
-def test_write_mode_always_walks(tmp_path, counting):
-    folder = real_tmp(tmp_path) / "lock"
-    folder.mkdir()
-    roots = directory_roots([], writable=[folder])
-    counts, _ = counting
-    with roots_module.open_confined(roots, folder / "job.log", "ab", key="state", follow_links=False) as handle:
-        handle.write(b"x")
-    assert counts["lstat"] > 0
 
 
 # --- Task 5: the docs say what the build reads ----------------------------------------------

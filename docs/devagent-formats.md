@@ -89,15 +89,7 @@ A listing's entry data decides only how an entry is reported: every record
 file is opened through its own resolved and checked path, so a link there is
 refused at the open whatever the listing said. The plan is the one record
 the listing alone decides, since the site read never opens it
-([Plans in a build](#plans-in-a-build)). A read whose path is already its own
-resolved form skips the per-component link walk (#171). Three cases differ
-from the walk. A path through a symlink loop is left unresolved, so such a
-read fails with the operating system's own error rather than as a link, and
-nothing is opened. On Windows a volume mount point and a `Link` junction
-beside a `link` folder in a case-sensitive directory can pass too, and there
-the file is read where the walk refused it, still inside the roots. The
-records reader reaches none of these when no other root contains the
-planning directory, because its listing reports each as a link first.
+([Plans in a build](#plans-in-a-build)).
 
 ### What only this build machine sees
 
