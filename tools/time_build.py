@@ -108,10 +108,12 @@ def _import_tree(tree):
 
 
 def resolved_as_written(text, resolved) -> bool:
-    """Whether path `text`, made absolute, has no `..` part and equals `resolved` under normcase."""
-    written = text if os.path.isabs(text) else os.path.join(os.getcwd(), text)
-    return (".." not in PurePath(written).parts
-            and os.path.normcase(str(PurePath(written))) == os.path.normcase(os.fspath(resolved)))
+    """Whether path `text`, made absolute, has no `..` part and equals `resolved` under normcase.
+
+    A copy of gantry.roots._resolved_as_written, kept here so a --tree checkout that predates it
+    is counted by the same rule; tests/test_roots_cost.py checks that the two agree."""
+    written = PurePath(text if os.path.isabs(text) else os.path.join(os.getcwd(), text))
+    return ".." not in written.parts and os.path.normcase(str(written)) == os.path.normcase(os.fspath(resolved))
 
 
 def _resolved_count(result, planning_dirs) -> int:
@@ -257,9 +259,10 @@ def _profiled(build, config):
 
 
 def main(argv=None) -> int:
-    args = _parser().parse_args(argv)
+    parser = _parser()
+    args = parser.parse_args(argv)
     if args.runs < 0:
-        _parser().error("--runs must be 0 or more")
+        parser.error("--runs must be 0 or more")
     try:
         build, config_module = _import_tree(args.tree if args.tree is not None else ROOT)
         config = config_module.load_config(args.config)

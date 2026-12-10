@@ -87,9 +87,8 @@ def test_counts_match_the_build(tmp_path, capsys, monkeypatch):
     assert time_build.main(["--config", str(config), "--runs", "2"]) == 0
     rows = _rows(capsys.readouterr().out)
     warm = rows["warm_s"]
-    assert len(warm) == 2
     assert warm == ["0.75", "1.50"]
-    assert _pairs(["median_s", *rows["median_s"]])["median_s"] == f"{statistics.median(float(x) for x in warm):.2f}"
+    assert rows["median_s"][0] == f"{statistics.median(float(x) for x in warm):.2f}"
     printed = {name: int(value) for name, value in _pairs(rows["counts"]).items()}
 
     result = build_all(load_config(config))

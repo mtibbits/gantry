@@ -359,8 +359,8 @@ def _why(e: Exception) -> str:
 
 def _list(roots, path, site):
     """list_confined, tried twice on FileNotFoundError: an entry devagent
-    renames away between the listing and its lstat must not read as a
-    missing folder."""
+    renames away while the folder is listed must not read as a missing
+    folder."""
     try:
         return list_confined(roots, path, key=KEY, site=site)
     except FileNotFoundError:
@@ -415,9 +415,11 @@ def _read_folder(roots, folder: str, issue: str, site, plans=True) -> IssueRecor
     except (OSError, ValueError, OutsideRoots) as e:
         return _all_unreadable(issue, FOLDER_CANNOT_READ.format(error=_why(e)))
     entries = {entry.name: entry for entry in listed}
-    stuck, checklist, plan = (_record(roots, folder, entries, name, reader, site) if plans or name != PLAN_FILE
-                              else _by_listing(entries, name) or Record(LISTED, None, None)
-                              for name, _, reader in RECORD_FILES)
+    stuck, checklist = (_record(roots, folder, entries, name, reader, site) for name, _, reader in RECORD_FILES[:2])
+    if plans:
+        plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
+    else:
+        plan = _by_listing(entries, PLAN_FILE) or Record(LISTED, None, None)
     return IssueRecords(issue, stuck, checklist, plan)
 
 

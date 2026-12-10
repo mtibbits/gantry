@@ -25,7 +25,7 @@ from gantry import devagent_records as dr
 from gantry import roots as roots_module
 from gantry.build import build_all
 from gantry.config import load_config
-from gantry.roots import directory_roots
+from gantry.roots import Entry, directory_roots
 
 ROOT = Path(__file__).resolve().parents[1]
 WRITTEN = ROOT / "tests" / "fixtures" / "devagent_records" / "written"
@@ -57,11 +57,10 @@ def site(tmp_path, extra=22, name="plan"):
         path.mkdir(parents=True)
         for file_name, data in files.items():
             (path / file_name).write_bytes(data)
-        for i in range(extra):
-            if i == 0:
-                (path / "notes").mkdir()
-            else:
-                (path / f"filler-{i}.md").write_bytes(b"filler\n")
+        if extra:
+            (path / "notes").mkdir()
+        for i in range(1, extra):
+            (path / f"filler-{i}.md").write_bytes(b"filler\n")
     return directory_roots([plan_dir]), plan_dir
 
 
@@ -206,8 +205,6 @@ def test_entries_add_no_stat_call(tmp_path, counting):
 
 def _misreporting(monkeypatch, name):
     """dr.list_confined, with the entry `name` reported as a plain entry of its target's type."""
-    from gantry.roots import Entry
-
     real = dr.list_confined
 
     def listing(roots, path, **kwargs):
@@ -223,8 +220,8 @@ def test_a_misreported_link_is_still_refused_at_open(tmp_path, monkeypatch, coun
     roots, plan_dir = site(tmp_path, extra=0)
     sentinel = plan_dir / "Captures" / "kept"
     sentinel.mkdir()
-    for file_name in ("STUCK", "checklist.md"):
-        (sentinel / file_name).write_bytes({"STUCK": STUCK, "checklist.md": CHECKLIST}[file_name])
+    for file_name, data in (("STUCK", STUCK), ("checklist.md", CHECKLIST)):
+        (sentinel / file_name).write_bytes(data)
     if kind == "file":
         target = plan_dir / "Issue-1" / "checklist.md"
         target.unlink()

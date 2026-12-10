@@ -164,16 +164,16 @@ def _grid(tmp_path, kind):
 
 
 def _grid_rows(tmp_path, kind):
-    """Every (roots name, base name, path text, resolved) row _check admits, and the total row count."""
+    """Every (roots, base name, path text, resolved, fast) row _check admits, and the total row count."""
     import time_build
 
     g = _grid(tmp_path, kind)
-    root_sets = {"a+b": [g["a"], g["b"]], "alink+b": [g["alink"], g["b"]], "a": [g["a"]]}
+    root_sets = ([g["a"], g["b"]], [g["alink"], g["b"]], [g["a"]])
     bases = {"a": str(g["a"]), "alink": str(g["alink"]), "a/sub/..": str(g["a"] / "sub") + os.sep + "..",
              "b": str(g["b"]), "out": str(g["out"])}
     tails = TAILS + (WINDOWS_TAILS if os.name == "nt" else ())
     rows, total = [], 0
-    for roots_name, paths in root_sets.items():
+    for paths in root_sets:
         roots = directory_roots(paths)
         for base_name, base_text in bases.items():
             for tail in tails:
@@ -185,7 +185,7 @@ def _grid_rows(tmp_path, kind):
                     continue
                 fast = roots_module._resolved_as_written(text, resolved)
                 assert fast == time_build.resolved_as_written(text, resolved), text  # one predicate, two spellings
-                rows.append((roots, roots_name, base_name, text, resolved, fast))
+                rows.append((roots, base_name, text, resolved, fast))
     return rows, total
 
 
@@ -193,7 +193,7 @@ def _assert_grid(rows, loop):
     """Every fast-path row: the walk refuses nothing, except a row through the self-loop `loop`,
     whose open must then fail on its own (the named exception). The number of such rows."""
     loop_rows = 0
-    for roots, _, base_name, text, resolved, fast in rows:
+    for roots, base_name, text, resolved, fast in rows:
         if not fast:
             continue
         assert base_name != "alink", text  # a root reached through a link never takes the fast path

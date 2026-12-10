@@ -370,8 +370,6 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
     """
     write = any(c in mode for c in "wax+")
     resolved = _check(roots, path, key=key, site=site, write=write)
-    # A read of a path that is already its own resolved form has no link for the walk to find
-    # (#171, _resolved_as_written); a write always walks.
     if not follow_links and (write or not _resolved_as_written(path, resolved)):
         _refuse_links(roots, path, key=key, site=site)
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
@@ -488,11 +486,11 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     entries = []
     with os.scandir(resolved) as it:
         for e in it:
-            child = os.path.join(resolved, e.name)
             lst = e.stat(follow_symlinks=False)
             if not _is_link_stat(lst):
                 entries.append(Entry(e.name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False))
                 continue
+            child = os.path.join(resolved, e.name)
             target = os.path.realpath(child)
             if _admitting(roots, os.path.normcase(target), False) is None:
                 # Out of the roots: the target is never stat'd.
