@@ -181,3 +181,21 @@ def test_sample_build_reads_no_plan(tmp_path):
     assert not any(issue.plan.status == "present" for issue in issues)
     assert not any(record.status == "listed" for issue in issues for record in (issue.stuck, issue.checklist))
 
+
+# --- Task 3: the listing uses its own entry data ------------------------------------------
+
+
+def test_entries_add_no_stat_call(tmp_path, counting):
+    """Roots-level calls only: on POSIX a DirEntry's stat is still one lstat system call, which the
+    counts do not see. The count is compared between two sites at the same depth, never pinned."""
+    full_roots, full = site(tmp_path / "a", extra=22)
+    bare_roots, bare = site(tmp_path / "b", extra=0)
+    counts, opened = counting
+    dr.read_site_records(full_roots, full)
+    full_counts, full_opens = Counter(counts), len(opened)
+    counts.clear()
+    opened.clear()
+    dr.read_site_records(bare_roots, bare)
+    assert full_counts["scandir"] == counts["scandir"] == 6
+    assert full_counts["lstat"] + full_counts["stat"] == counts["lstat"] + counts["stat"]
+    assert full_opens == len(opened) > 0
