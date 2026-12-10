@@ -95,10 +95,10 @@ from gantry.views.index import devagent_unplaced
 # were not fully read. It names no fire; docs/daily-screen.md#fires states it.
 FIRES_LINE = "fires: {n}; sources not fully read: {m}"
 # devagent's shown report entries about a project with no page (#12): counted here, listed on the index.
-# A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
-VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
 UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries} a project with no page; "
                  "the index lists them")
+# A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
+VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
 CAPACITY_INVALID_LINE = "gantry: warning: devagent's capacity declaration is invalid ({count}); it is not used"

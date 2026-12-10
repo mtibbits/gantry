@@ -555,7 +555,8 @@ STATES = (FAILING, VERIFIED, NOT_READ, UNVERIFIED)  # the first that applies
 STATE_WORDS = {FAILING: "failing", VERIFIED: "verified", NOT_READ: "results not read", UNVERIFIED: "unverified"}
 COUNT_ORDER = (VERIFIED, FAILING, NOT_READ, UNVERIFIED)  # the order of a contribution's text
 NOTE_UNREAD = "some results not read"
-NOTE_UNLINKED = "{n} tests errored without a link"  # n == 1: "1 test errored without a link"
+NOTE_UNLINKED = "{n} tests errored without a link"
+NOTE_UNLINKED_ONE = "1 test errored without a link"
 UNDEFINED = "verifies link {rid} names no requirement: {why}"  # why: Catalog.lookup's text
 BUSINESS = "verifies link {rid} names a business requirement, which takes no verification state"
 
@@ -611,7 +612,7 @@ def _notes(state, unread, unlinked) -> tuple[str, ...]:
     if unread and state in (FAILING, VERIFIED):
         notes.append(NOTE_UNREAD)
     if unlinked:
-        notes.append(NOTE_UNLINKED.format(n=unlinked) if unlinked != 1 else "1 test errored without a link")
+        notes.append(NOTE_UNLINKED_ONE if unlinked == 1 else NOTE_UNLINKED.format(n=unlinked))
     return tuple(notes)
 
 
@@ -635,17 +636,13 @@ def _contribution(via, counted) -> Contribution | None:
     return Contribution(via, counts, ", ".join(f"{n} {STATE_WORDS[state]}" for state, n in counts))
 
 
-def _refined_counts(reqs, refined_by, states) -> dict[str, dict[str, int]]:
+def _refined_counts(reqs, parent, refined_by, states) -> dict[str, dict[str, int]]:
     """{key: the states of every requirement whose refines: chain reaches it},
     every requirement in one pass. Each requirement refines at most one other,
     so a requirement's count is its refiners' states plus their own counts,
     leaves first. What that pass cannot reach lies on a refines: loop, whose
     members all reach each other: each counts the loop and everything hanging
     from it, but itself."""
-    def target(key):
-        t = reqs[key].refines
-        return str(t) if t is not None and str(t) in reqs else None
-
     below = {key: {} for key in reqs}
     waiting = {key: len(refined_by.get(key, ())) for key in reqs}
     ready = [key for key, n in waiting.items() if n == 0]
@@ -653,7 +650,7 @@ def _refined_counts(reqs, refined_by, states) -> dict[str, dict[str, int]]:
     while ready:
         key = ready.pop()
         done.add(key)
-        up = target(key)
+        up = parent.get(key)
         if up is not None:
             _add(below[up], below[key])
             _add(below[up], _counted((key,), states))
@@ -667,7 +664,7 @@ def _refined_counts(reqs, refined_by, states) -> dict[str, dict[str, int]]:
         while node not in done:
             done.add(node)
             loop.append(node)
-            node = target(node)
+            node = parent.get(node)
         total = {}
         for key in loop:
             _add(total, below[key])
@@ -706,10 +703,12 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
     keyed = [results[entry.name] for entry in sites if entry.name in results]  # config order
     linked = {key: [] for key in own}
     report_of = {}  # site -> the reader's entries, then each file's undefined_verifies
+    unlinked = {}
     for sr in keyed:
-        reports, at = {}, {}
+        reports = {}
+        unlinked[sr.site] = 0
         for case in sr.cases:
-            at[case.file] = at.get(case.file, -1) + 1
+            unlinked[sr.site] += _unlinked(case.outcome, case.ids)
             for rid in case.ids:
                 found, why = catalog.lookup(rid)
                 if found is not None and found.id.namespace != br:
@@ -718,22 +717,21 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                 message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
                 if case.file not in reports:
                     reports[case.file] = _Report(sr.site, case.file)
-                reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name, at=at[case.file])
+                reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
         # sr.cases list by file, so `reports` is keyed in file order
         report_of[sr.site] = sr.report + tuple(entry for r in reports.values() for entry in r.done())
     unread = {sr.site: any(not run.read for run in sr.runs) for sr in keyed}
-    unlinked = {sr.site: sum(1 for case in sr.cases if _unlinked(case.outcome, case.ids)) for sr in keyed}
     states, by_site = {}, {}
     for key in own:
         site = catalog.requirements[key].id.namespace
         states[key] = _state(linked[key], unread.get(site, False))
         by_site.setdefault(site, []).append(key)
     reqs = catalog.requirements
+    parent = {key: str(r.refines) for key, r in reqs.items() if r.refines is not None and str(r.refines) in reqs}
     refined_by = {}
-    for key, r in reqs.items():
-        if r.refines is not None and str(r.refines) in reqs:
-            refined_by.setdefault(str(r.refines), []).append(key)
-    refined = _refined_counts(reqs, refined_by, states)  # one pass; only use cases walk
+    for key, up in parent.items():
+        refined_by.setdefault(up, []).append(key)
+    refined = _refined_counts(reqs, parent, refined_by, states)  # one pass; only use cases walk
     requirements = {}
     for key in own:
         r, site, state = reqs[key], reqs[key].id.namespace, states[key]
@@ -744,7 +742,7 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
     site_states = {}
     for entry in sites:
         name = entry.name
-        keys = () if name == br else tuple(by_site.get(name, ()))
+        keys = tuple(by_site.get(name, ()))
         failing = tuple(key for key in keys if states[key] == FAILING)
         no_workflow_test = tuple(key for key in keys
                                  if reqs[key].layer == "UC" and states[key] in (UNVERIFIED, NOT_READ))

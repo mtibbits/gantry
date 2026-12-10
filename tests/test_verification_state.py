@@ -6,6 +6,8 @@ lists and report, and the installation's unread results files. Nothing is
 shown on a page yet (#73, #74). docs/verification.md is the contract.
 """
 
+from datetime import datetime, timezone
+
 import pytest
 
 from gantry import verification as v
@@ -502,7 +504,7 @@ A_XML = (b'<?xml version="1.0" encoding="UTF-8"?>\n'
          b'<testcase classname="c" name="t"><properties><property name="verifies" value="b:FR-1"/></properties>'
          b'</testcase></testsuite>\n')
 VERIFICATION_LINE = "gantry: warning: verification states not decided: verification step failed: {kind}"
-NOW = __import__("datetime").datetime(2026, 12, 9, 12, 0, tzinfo=__import__("datetime").timezone.utc)
+NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 
 
 def two_sites(tmp_path, key=True):
