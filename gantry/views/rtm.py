@@ -281,7 +281,7 @@ def leaf_text(leaf) -> str:
     return f"{leaf['site']} {leaf['issue']}: {leaf['title']} ({leaf['state']}, {leaf['how']})"
 
 
-def test_text(test) -> str:
+def shown_test(test) -> str:
     """A test as the page and the CSV write it (D14): parts with nothing to say are left out."""
     parts = [test["file"], test["outcome"]]
     if test["time"]:
@@ -304,16 +304,20 @@ def _leaf_link(leaf, text) -> str:
     return f'<a href="{esc(leaf["href"])}">{esc(text)}</a>'
 
 
+def _ids_html(ids) -> str:
+    """IDs, each kept whole on its line (an ID breaks at its hyphen otherwise)."""
+    return ", ".join(f'<span class="id">{esc(rid)}</span>' for rid in ids)
+
+
 def _row_html(row) -> str:
     leaves = _ul([_leaf_link(leaf, leaf_text(leaf)) for leaf in row["leaves"]])
-    cells = [", ".join(row["ids"]), row["text"], ", ".join(row["needed_by"]), ", ".join(row["refines"]),
-             ", ".join(row["refined_by"])]
-    head = "".join(f"<td>{esc(cell)}</td>" for cell in cells)
+    head = (f'<td>{esc(", ".join(row["ids"]))}</td><td>{esc(row["text"])}</td>'
+            + "".join(f"<td>{_ids_html(row[key])}</td>" for key in ("needed_by", "refines", "refined_by")))
     tail = "".join(f"<td>{esc(cell)}</td>" for cell in (row["state_word"], "; ".join(row["notes"]), row["below"]))
     cls = ' class="unserved"' if row["unserved"] else ""
     return (f'<tr data-site="{esc(row["site"])}" data-state="{esc(row["state"])}"{cls}>{head}'
             f'<td>{leaves}</td><td>{esc(row["served_text"])}</td>'
-            f'<td>{_list([test_text(t) for t in row["tests"]])}</td>{tail}</tr>')
+            f'<td>{_list([shown_test(t) for t in row["tests"]])}</td>{tail}</tr>')
 
 
 def _section_html(section, served_head) -> str:
@@ -403,7 +407,7 @@ def neutralise(cell: str) -> str:
 def _csv_cells(row) -> list:
     return [row["id"], row["text"], "; ".join(row["needed_by"]), "; ".join(row["refines"]),
             "; ".join(row["refined_by"]), "; ".join(leaf_text(leaf) for leaf in row["leaves"]),
-            row["served_text"], "; ".join(test_text(t) for t in row["tests"]), row["state_word"],
+            row["served_text"], "; ".join(shown_test(t) for t in row["tests"]), row["state_word"],
             "; ".join(row["notes"]), row["below"]]
 
 

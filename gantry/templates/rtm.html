@@ -8,6 +8,7 @@
 <style>
 /* The week view's sheet (#38), for two wide tables. */
 :root {
+  color-scheme: light dark;
   --bg: #f3f4f6; --sheet: #ffffff; --ink: #18202c; --muted: #5d6878; --rule: #d6dbe3; --link: #3a55c9;
   --gap: #fbeaea; --gap-ink: #7a1f1f;
   --f-display: "Arial Narrow", "Segoe UI", system-ui, sans-serif;
@@ -37,10 +38,15 @@ tr.unserved td { background: var(--gap); color: var(--gap-ink); }
 tr.unserved a { color: var(--gap-ink); }
 td:first-child { font-family: var(--f-mono); white-space: nowrap; }
 .leaf-table td:first-child { font-family: var(--f-body); }
-button { font: inherit; font-size: .85rem; margin: .25rem .25rem .25rem 0; }
-button[aria-pressed="true"] { font-weight: 600; }
+/* Controls take the palette, as the worksite page's do: a native face stays light in the dark scheme. */
+button, select { font: inherit; color: var(--ink); background: var(--sheet); border: 1px solid var(--rule);
+                 border-radius: 3px; }
+button { font-size: .85rem; margin: .25rem .25rem .25rem 0; padding: 2px 10px; cursor: pointer; }
+button[aria-pressed="true"] { font-weight: 600; border-color: var(--ink); }
+button:disabled { opacity: .45; cursor: default; }
 .count { font-variant-numeric: tabular-nums; color: var(--muted); }
-select { font: inherit; font-size: .9rem; }
+select { font-size: .9rem; padding: 2px 6px; }
+.id { white-space: nowrap; }
 .gone { display: none; }
 </style>
 </head>

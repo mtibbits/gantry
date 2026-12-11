@@ -736,6 +736,22 @@ def test_restored_site_choice_filters_at_load(tmp_path, node):
     assert len(want) < len(_expected(all_rows, "leaf", "", "all"))
 
 
+def test_controls_take_the_palette_and_ids_stay_whole(tmp_path):
+    """Review: a native button face stays light in the dark scheme (counts read 2.2:1), and an ID
+    in Needed by, Refines or Refined by broke at its hyphen."""
+    from gantry.render import asset
+    sheet = re.sub(r"\s+", " ", asset("templates/rtm.html"))
+    assert "color-scheme: light dark;" in sheet
+    assert ("button, select { font: inherit; color: var(--ink); background: var(--sheet); "
+            "border: 1px solid var(--rule);") in sheet
+    assert ".id { white-space: nowrap; }" in sheet
+    _, model = sample(tmp_path)
+    row = next(r for s in model["sections"] for r in s["rows"] if r["needed_by"] and r["refines"])
+    html = rtm._row_html(row)
+    for rid in row["needed_by"] + row["refines"]:
+        assert f'<span class="id">{rid}</span>' in html
+
+
 def test_filtering_changes_no_data(tmp_path, node):
     _, model = sample(tmp_path)
     text = rtm.render_rtm(model, STAMP)
@@ -1114,7 +1130,7 @@ def _doc_form(text):
 DOC_TEXTS = [_doc_form(getattr(rtm, name)) for name in (
     "PAGE", "CSV_FILE", "TITLE", "NOT_BUILT", "CSV_LINK", "SERVED", "UNSERVED", "SERVED_HEAD", "UNKNOWN",
     "CONSTRAINT", "NOT_DECIDED", "NOT_DECIDED_LINE", "UNREAD_NONE", "NO_RESULTS", "REQUIREMENTS_NOT_READ",
-    "NO_REQUIREMENTS", "NO_REQUIREMENT", "FAILING_UNDEFINED", "UNTRACED", "ALL_SITES", "LEAVES_NOT_READ")]
+    "NO_REQUIREMENTS", "NO_REQUIREMENT", "FILE_NOT_READ", "FAILING_UNDEFINED", "UNTRACED", "ALL_SITES", "LEAVES_NOT_READ")]
 DOC_TEXTS += [label for _, label in rtm.FILTERS + rtm.LEAF_FILTERS]
 NEUTRALISE_SENTENCE = ("A cell is prefixed with `'` when its first character is a tab or a carriage return, or when "
                        "its first character other than spaces is `=`, `+`, `-` or `@`")
