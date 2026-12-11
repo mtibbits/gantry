@@ -277,6 +277,8 @@ STRUCTURAL = {
     "xleaf",
     # The leaf details pane (#80).
     "sheet", "docked", "pane", "pinned", "sr-only", "pin", "pane-sched",
+    # Verification on the page (#74).
+    "req-state", "req-notes", "req-tests-more", "req-tests",
 }
 VOID = {"meta", "br", "img", "input", "link", "hr"}
 

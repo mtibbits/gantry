@@ -8,24 +8,33 @@ evidence renders and prints exactly as before. docs/worksite-page.md
 "Reading the trace" is the contract.
 """
 
+import os
+import re
+from datetime import datetime, timezone
 from xml.sax.saxutils import quoteattr
 
 import helpers_portfolio as hp
+from commit_check import path_form_hits
 from gantry import build
 from gantry import verification as v
 from gantry.cli import main
-from gantry.config import load_config
+from gantry.config import load_config, quoted
 from gantry.model import SiteData
+from gantry.requirements import UNREAD_REASONS
 from gantry.trace import (CATEGORIES, COUNTS_LINE, COUNTS_LINE_VERIFY, TEST_TEXT_MAX, VERIFY_CATEGORIES,
-                          build_site_trace, counts_line, page_trace, page_verification)
-from helpers_config import add_site_key, demo_build, sample_build
+                          WHY, build_site_trace, counts_line, page_trace, page_verification)
+from gantry.views import worksite
+from helpers_config import add_site_key, demo_build, page_ids, sample_build
+from page_script.harness import open_page
 from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_attention import make_leaf
-from test_trace import tree
 from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_TRACE_VERIFY
+from test_samples import ROOT
+from test_trace import tree
 from test_trace_page import SAMPLE_LINE_FULL, SAMPLE_LINE_SITE, installation, report_items
+from test_verification_state import NOW, case, fixture_catalog, label, sites_and_catalog, site_results
+from test_worksite_page import find, text_of
 from test_worksite_page import tree as page_tree
-from test_verification_state import case, fixture_catalog, label, sites_and_catalog, site_results
 
 # One open leaf with an issue id: a site's WBS.md when the test does not care about its leaves.
 ONE_LEAF = hp.source(b"# A\n\n- [ ] One {issue: Issue-1}\n", hp.node("One", issue="Issue-1"), start=3)
@@ -287,3 +296,139 @@ def test_not_decided_line(tmp_path, monkeypatch):
     assert models[BUSY]["verification"] is None  # no key: link-only sites render as before
     page = (out / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
     assert "Untraced open leaves" in report_items(page_tree(page))  # #20's own categories are still drawn
+
+
+# --- Task 4: the requirements panel ---------------------------------------------------------------
+
+
+def req_of(t, rid):
+    (i,) = [i for i in find(t, "li", ["req"]) if t.elements[i]["attrs"].get("data-req") == rid]
+    return i
+
+
+def row_texts(t, cls):
+    """{row id: the text of its span.<cls>} for every requirements row that has one."""
+    out = {}
+    for li in find(t, "li", ["req"]):
+        spans = find(t, "span", [cls], within=li)
+        if spans:
+            (span,) = spans
+            out[t.elements[li]["attrs"]["data-req"]] = text_of(t, span)
+    return out
+
+
+def linked_lines(t, rid):
+    (ul,) = find(t, "ul", ["req-tests"], within=req_of(t, rid))
+    return [text_of(t, i) for i in find(t, "li", within=ul)]
+
+
+def test_sample_row_states(tmp_path):
+    result = sample_build(tmp_path)
+    small = page_tree(result.pages[SMALL])
+    states = row_texts(small, "req-state")
+    assert len(states) >= 9  # the positive control: the absence below is not vacuous
+    assert states == {f"lighthouse:{k}": word for k, word in (
+        ("UC-1", "verified"), ("UC-2", "unverified"), ("UC-3", "unverified"), ("SR-1", "verified"),
+        ("FR-1", "verified"), ("FR-2", "failing"), ("FR-3", "failing"), ("QA-1", "unverified"),
+        ("CON-1", "unverified"))}
+    assert find(small, "span", ["req-state"], within=req_of(small, "life:BR-1")) == []
+    own = row_texts(page_tree(result.pages[OWN_UNIT]), "req-state")
+    expected = {f"orchard:{k}": "results not read" for k in ("UC-1", "SR-1", "FR-2", "QA-1", "CON-1")}
+    assert own == {**expected, "orchard:FR-1": "failing"}
+
+
+def test_sample_row_notes(tmp_path):
+    result = sample_build(tmp_path)
+    assert row_texts(page_tree(result.pages[SMALL]), "req-notes") == {
+        "lighthouse:UC-1": " · below (needs): 1 verified, 1 unverified",
+        "lighthouse:UC-3": " · below (needs): 2 verified",
+        "lighthouse:SR-1": " · below (refines): 1 verified"}
+    own = row_texts(page_tree(result.pages[OWN_UNIT]), "req-notes")
+    assert own["orchard:FR-1"] == " · some results not read"
+    assert own["orchard:UC-1"] == " · below (needs): 1 failing, 1 results not read"
+
+
+def test_sample_row_tests_detail(tmp_path):
+    t = page_tree(sample_build(tmp_path).pages[SMALL])
+    assert linked_lines(t, "lighthouse:FR-3") == [
+        "tests.test_lamp_log · test_the_log_survives_a_power_cut · errored · site.lighthouse.verification[1]",
+        "lamp.bats · the log survives a power cut · skipped · site.lighthouse.verification[2]",
+        "site.lighthouse.verification[1]: run 2026-01-19T08:00:00+00:00, no commit",
+        "site.lighthouse.verification[2]: run 2026-01-19T08:05:00 (no zone, read as UTC), no commit"]
+    (button,) = find(t, "button", ["req-tests-more"], within=req_of(t, "lighthouse:FR-3"))
+    assert text_of(t, button) == "linked tests"
+    assert t.elements[button]["attrs"]["aria-expanded"] == "false"
+    assert find(t, "button", ["req-tests-more"], within=req_of(t, "lighthouse:CON-1")) == []
+
+
+def test_other_site_row_state(tmp_path):
+    leaf = hp.source(b"# A\n\n- [ ] One {issue: Issue-1, satisfies: b:FR-1}\n",
+                     hp.node("One", issue="Issue-1", satisfies="b:FR-1"), start=3)
+    path = evidence_install(tmp_path, results_xml(("c", "t", "passed", "b:FR-1")),
+                            reqs={"a": "- FR-1: f\n", "b": "- FR-1: g\n"}, sites={"a": leaf, "b": ONE_LEAF})
+    t = page_tree(build.build_all(load_config(path)).pages["a"])
+    assert row_texts(t, "req-state")["b:FR-1"] == "verified"
+
+
+def test_commit_and_mtime_run_lines(tmp_path):
+    path = evidence_install(tmp_path, results_xml(("c", "t", "passed", "a:FR-1"), commit="abc123", timestamp=None),
+                            reqs={"a": "- FR-1: f\n"})
+    when = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
+    os.utime(tmp_path / "a.xml", (when.timestamp(), when.timestamp()))
+    t = page_tree(build.build_all(load_config(path)).pages["a"])
+    assert linked_lines(t, "a:FR-1")[-1] == (
+        "site.a.verification: run 2026-01-02T03:04:05+00:00 (the file's modification time), commit abc123")
+
+
+def three_sites(tmp_path, key=True):
+    """Sites a, b and c, each in the trace with FR-1; a's results file links a:FR-1 and b:FR-1."""
+    return evidence_install(tmp_path, results_xml(("c", "t", "passed", "a:FR-1"), ("c", "u", "failed", "b:FR-1")),
+                            reqs={"a": "- FR-1: f\n", "b": "- FR-1: g\n", "c": "- FR-1: h\n"}, key=key)
+
+
+def test_no_evidence_has_no_column(tmp_path):
+    result = build.build_all(load_config(three_sites(tmp_path)))
+    for name, has in (("a", True), ("b", True), ("c", False)):
+        t = page_tree(result.pages[name])
+        assert bool(find(t, "span", ["req-state"])) is has, name
+        assert bool(find(t, "button", ["req-tests-more"])) is has, name
+        assert (result.page_models[name]["verification"] is None) is not has, name
+    assert find(page_tree(result.pages["c"]), "li", ["req"])  # c has rows, none with a state
+
+
+def test_pages_change_only_with_evidence(tmp_path):
+    keyed = build.build_all(load_config(three_sites(tmp_path / "k")), now=NOW)
+    plain = build.build_all(load_config(three_sites(tmp_path / "p", key=False)), now=NOW)
+    pages = {name: (keyed.pages[name].replace(str(tmp_path / "k"), "<root>"),
+                    plain.pages[name].replace(str(tmp_path / "p"), "<root>")) for name in "abc"}
+    assert pages["c"][0] == pages["c"][1]
+    assert pages["a"][0] != pages["a"][1] and pages["b"][0] != pages["b"][1]
+
+
+def test_tests_detail_toggles(node, tmp_path):
+    path = tmp_path / "lighthouse.html"
+    path.write_bytes(sample_build(tmp_path).pages[SMALL].encode("utf-8"))
+
+    def state(page, cls, more, rid):
+        # A test's own selector, from a constant: the page never builds one.
+        (box,) = page.query(f'li.req[data-req="{rid}"] ul.{cls}')
+        (button,) = [b for b in page.query(f"button.{more}") if b.attrs["data-value"] == rid]
+        return "gone" in box.classes, button.attrs["aria-expanded"]
+
+    with open_page(path) as page:
+        # #20's own detail runs in the same session: the shared toggleDetail must not break it.
+        for control, cls, more, rid in (("requirement-tests", "req-tests", "req-tests-more", "lighthouse:FR-3"),
+                                        ("requirement-detail", "req-detail", "req-more", "lighthouse:SR-1")):
+            assert state(page, cls, more, rid) == (True, "false")
+            page.drive(control, rid)
+            assert state(page, cls, more, rid) == (False, "true")
+            page.drive(control, rid)
+            assert state(page, cls, more, rid) == (True, "false")
+    # jsdom does no layout, so the CSS text: no rule gives .req-tests a display.
+    css = re.sub(r"/\*.*?\*/", "", (ROOT / "gantry" / "templates" / "worksite.html").read_bytes().decode("utf-8"),
+                 flags=re.S)
+    rules = re.findall(r"[^{}]*\.req-tests(?![\w-])[^{}]*\{[^}]*\}", css)
+    assert rules
+    for rule in rules:
+        assert "display" not in rule, rule
+
