@@ -1133,14 +1133,22 @@ def _finished(m):
 # --- the trace (#20) ---------------------------------------------------------------
 
 
-def unserved_label(scope, not_read=None):
-    """The unserved category's label, from the report's scope and, in a full
-    build, the sites not read (#21); an unknown scope is named, never a
-    KeyError, and an empty list never leaves a dangling "not counted: "."""
-    label = TRACE_LABELS["unserved"]
+def scope_qualifier(scope, not_read=None) -> str:
+    """What qualifies an unserved count, from the report's scope and, in a full
+    build, the sites not read (#21): "" when nothing does, "not counted: <sites>",
+    or the scope's text. An unknown scope is named, never a KeyError, and an
+    empty list never leaves a dangling "not counted: ". The worksite page's
+    label and the traceability matrix's Served head (#73) share it."""
     if scope == "installation":
-        return f"{label} ({UNSERVED_NOT_COUNTED.format(sites=', '.join(not_read))})" if not_read else label
-    return f"{label} ({UNSERVED_SCOPES.get(scope, UNSERVED_SCOPE_OTHER.format(scope=scope))})"
+        return UNSERVED_NOT_COUNTED.format(sites=", ".join(not_read)) if not_read else ""
+    return UNSERVED_SCOPES.get(scope, UNSERVED_SCOPE_OTHER.format(scope=scope))
+
+
+def unserved_label(scope, not_read=None):
+    """The unserved category's label: its name, then scope_qualifier's text in brackets when there is one."""
+    label = TRACE_LABELS["unserved"]
+    qualifier = scope_qualifier(scope, not_read)
+    return f"{label} ({qualifier})" if qualifier else label
 
 
 def _chip_label(label):

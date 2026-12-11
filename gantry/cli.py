@@ -4,7 +4,9 @@
 
 `gantry build` builds every configured site's page, the week view
 (<output_dir>/week.html, #38), the strategic page
-(<output_dir>/strategic.html, #23) and the index, plans the week and writes
+(<output_dir>/strategic.html, #23), the requirements traceability matrix
+(<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
+warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
 `--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
 from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
@@ -99,6 +101,7 @@ UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries}
                  "the index lists them")
 # A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
 VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
+RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
 CAPACITY_INVALID_LINE = "gantry: warning: devagent's capacity declaration is invalid ({count}); it is not used"
@@ -115,7 +118,8 @@ def _parser():
         help="build every site's worksite page, the week view, the strategic page and the index, or one site's page",
         description="Build every site an installation config names: each site's page to "
         "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
-        "<output_dir>/strategic.html, then <output_dir>/index.html, then the week plan to "
+        "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
+        "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
         "strategic page with its reason. With --site, build only that site's page: no week view, no "
         "strategic page, no index and no plan.",
@@ -311,6 +315,8 @@ def _build_all(config, *, marker=False):
         if s.status != "built":
             print(f"gantry: warning: site {shown(s.name)} is not built: {_flagged(one_line(s.reason), marker)}",
                   file=sys.stderr)
+    if result.rtm_error is not None:
+        print(RTM_LINE.format(reason=_flagged(result.rtm_error, marker)), file=sys.stderr)
     unplaced = len(devagent_unplaced(result))
     if unplaced:
         print(UNPLACED_LINE.format(n=unplaced, entries="entry names" if unplaced == 1 else "entries name"),

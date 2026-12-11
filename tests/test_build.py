@@ -17,7 +17,7 @@ from gantry import build
 from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
 from gantry.links import leaf_anchor, leaf_href, page_href
-from gantry.views import worksite
+from gantry.views import rtm, worksite
 from gantry.views.index import FINISH_NO_DATE
 from gantry.build import write_all
 from helpers_config import write_site_tree
@@ -242,17 +242,19 @@ def written_files(out):
 def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    assert written_files(out) == sorted(["index.html", "strategic.html", "week.html", "week-plan.json",
-                                         *(f"sites/{s}.html" for s in READABLE)])
+    assert written_files(out) == sorted(["index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html",
+                                         "rtm.csv", *(f"sites/{s}.html" for s in READABLE)])
     printed = stdout.splitlines()
     # The fires line is last (#32).
     assert printed[-1] == DEMO_FIRES_LINE
     printed = printed[:-1]
     projects = [p for p in sample_projects() if p in READABLE]
-    # The paths (the week view, #38, then strategic.html, #23, before the index; the plan file
-    # last, #61), then the in-trace sample sites' trace lines (#20, #71), in config order.
+    # The paths (the week view, #38, then strategic.html, #23, then rtm.html and rtm.csv, #73,
+    # before the index; the plan file last, #61), then the in-trace sample sites' trace lines
+    # (#20, #71), in config order.
     assert printed[:-2] == [str(out / "sites" / f"{s}.html") for s in projects] + [
-        str(out / "week.html"), str(out / "strategic.html"), str(out / "index.html"), str(out / "week-plan.json")]
+        str(out / "week.html"), str(out / "strategic.html"), str(out / "rtm.html"), str(out / "rtm.csv"),
+        str(out / "index.html"), str(out / "week-plan.json")]
     assert [line.partition(": ")[0] for line in printed[-2:]] == [f"trace {OWN_UNIT}", f"trace {SMALL}"]
     printed = printed[:-2]
     assert all(os.path.isabs(line) for line in printed)
@@ -261,9 +263,10 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
 def test_index_links_every_written_page(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     links = set(page_links((out / "index.html").read_bytes().decode("utf-8")))
-    # Each site page, the week view (#38) and the strategic page (#23).
-    assert links == {f"sites/{p.name}" for p in (out / "sites").iterdir()} | {"week.html", "strategic.html"}
-    assert len(links) == 6
+    # Each site page, the week view (#38), the strategic page (#23) and the traceability matrix (#73).
+    assert links == ({f"sites/{p.name}" for p in (out / "sites").iterdir()}
+                     | {"week.html", "strategic.html", "rtm.html"})
+    assert len(links) == 7
 
 
 def test_not_built_sites_listed_exit_0(tmp_path, monkeypatch):
@@ -284,6 +287,7 @@ def test_all_fail_writes_index_exit_1(tmp_path):
     assert (tmp_path / "out" / "index.html").is_file()
     assert not (tmp_path / "out" / "sites").exists() or not list((tmp_path / "out" / "sites").iterdir())
     assert stdout.splitlines() == [str(tmp_path / "out" / "week.html"), str(tmp_path / "out" / "strategic.html"),
+                                   str(tmp_path / "out" / "rtm.html"), str(tmp_path / "out" / "rtm.csv"),
                                    str(tmp_path / "out" / "index.html"),
                                    str(tmp_path / "out" / "week-plan.json"), "fires: 0; sources not fully read: 1"]
     assert stderr.splitlines()[-1] == "gantry: error: no site page was written"
@@ -356,6 +360,7 @@ def test_page_write_error_lists_site(tmp_path):
     assert code == 0
     assert stdout.splitlines() == [str(tmp_path / "out" / "sites" / "alpha.html"),
                                    str(tmp_path / "out" / "week.html"), str(tmp_path / "out" / "strategic.html"),
+                                   str(tmp_path / "out" / "rtm.html"), str(tmp_path / "out" / "rtm.csv"),
                                    str(tmp_path / "out" / "index.html"), str(tmp_path / "out" / "week-plan.json"),
                                    "fires: 0; sources not fully read: 1"]
     (line,) = [line for line in stderr.splitlines() if "beta" in line]
@@ -431,9 +436,12 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # worksite pages link their boxes on another site (#68), and the trace
     # links across sites (#21): lighthouse its panel's quarry leaf, quarry
     # its lighthouse:FR-2 row.
-    assert counts.pop("index.html") == 6
+    assert counts.pop("index.html") == 7
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
     assert counts.pop("strategic.html") == 7 + 6
+    # The traceability matrix (#73): its CSV, the 24 serving leaves of its requirement rows and the
+    # 17 rows of its leaf table on a built site, each linking that site's leaf.
+    assert counts.pop("rtm.html") == 1 + 24 + 17
     assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
                       f"sites/{SMALL}.html": 1}
 
@@ -464,7 +472,7 @@ def test_encoded_key_anchor_and_href_land(tmp_path):
 def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
-    assert len(pages) == 7
+    assert len(pages) == 8
     for rel, text in pages.items():
         assert_no_external_resources(text)
         assert_page_safe(text, [])
@@ -539,7 +547,7 @@ def test_unwritable_sites_folder_still_writes_index(tmp_path, monkeypatch):
     (copy / "out").mkdir()
     (copy / "out" / "sites").write_bytes(b"a file, not a folder")
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
-    assert (code, stdout) == (1, f"{out / 'week.html'}\n{out / 'strategic.html'}\n{out / 'index.html'}\n"
+    assert (code, stdout) == (1, f"{out / 'week.html'}\n{out / 'strategic.html'}\n{out / 'rtm.html'}\n{out / 'rtm.csv'}\n{out / 'index.html'}\n"
                                  f"{out / 'week-plan.json'}\n{DEMO_FIRES_LINE}\n")
     lines = stderr.splitlines()
     for name in READABLE:
@@ -741,7 +749,8 @@ def test_strategic_on_full_build_not_site(tmp_path):
     assert (out / "strategic.html").is_file()
     assert not index_shows_no_shares((out / "index.html").read_bytes().decode("utf-8"))  # the control
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "week.html"), str(out / "strategic.html"), str(out / "index.html"),
+                                   str(out / "week.html"), str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"),
                                    str(out / "week-plan.json"), "fires: 0; sources not fully read: 1"]
     single = plan_install(tmp_path)
     assert run_main("--config", str(single / "gantry.toml"), "--site", "a")[0] == 0
@@ -759,11 +768,13 @@ def test_strategic_write_failure(tmp_path):
     assert stderr.splitlines()[-1].startswith("gantry: error: cannot write strategic.html: ")
     assert str(copy) not in stderr
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "week.html"), str(out / "index.html"), str(out / "week-plan.json"),
+                                   str(out / "week.html"), str(out / "rtm.html"), str(out / "rtm.csv"),
+                                   str(out / "index.html"), str(out / "week-plan.json"),
                                    "fires: 0; sources not fully read: 1"]
-    # The index never links a page that was not written: no headline, no shares, and only the week view's link.
+    # The index never links a page that was not written: no headline, no shares, and only the week
+    # view's and the traceability matrix's links (#73).
     index = (out / "index.html").read_bytes().decode("utf-8")
-    assert headline_and_links(index) == ("", [("Week view", "week.html")])
+    assert headline_and_links(index) == ("", [("Week view", "week.html"), (rtm.TITLE, rtm.PAGE)])
     assert index_shows_no_shares(index)
     assert (out / "week-plan.json").is_file() and (out / "strategic.html").is_dir()
 
@@ -783,7 +794,7 @@ def test_strategic_render_failure(tmp_path, monkeypatch):
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
     assert copy / "out" / "strategic.html" not in written and not (copy / "out" / "strategic.html").exists()
     index = (copy / "out" / "index.html").read_bytes().decode("utf-8")
-    assert headline_and_links(index) == ("", [("Week view", "week.html")])
+    assert headline_and_links(index) == ("", [("Week view", "week.html"), (rtm.TITLE, rtm.PAGE)])
     assert index_shows_no_shares(index)
     code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
     assert code == 1
@@ -863,7 +874,7 @@ def test_band_fault_is_a_render_fault(tmp_path, monkeypatch, module_name, name):
     assert error is None and result.strategic_error == "cannot render strategic.html: ValueError: x"
     assert copy / "out" / "strategic.html" not in written and not (copy / "out" / "strategic.html").exists()
     index = (copy / "out" / "index.html").read_bytes().decode("utf-8")
-    assert headline_and_links(index) == ("", [("Week view", "week.html")])
+    assert headline_and_links(index) == ("", [("Week view", "week.html"), (rtm.TITLE, rtm.PAGE)])
 
 
 def test_strategic_error_prints_between_plan_and_index(tmp_path):
@@ -890,8 +901,10 @@ def test_every_output_failing_prints_in_order(tmp_path):
     assert [line.split(": ")[2] for line in stderr.splitlines()] == [
         "cannot write week.html", "cannot write week-plan.json", "cannot write strategic.html",
         f"cannot write {out / 'index.html'}"]
-    # The fires line (#32) still prints: it counts the build, whether or not anything was written.
-    assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"), "fires: 0; sources not fully read: 1"]
+    # The fires line (#32) still prints: it counts the build, whether or not anything was written. The
+    # traceability matrix (#73) was written, so its paths print though the index could not link it.
+    assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), "fires: 0; sources not fully read: 1"]
 
 
 def test_full_build_hands_same_plan_to_views_and_writes_it(tmp_path, monkeypatch):
@@ -916,7 +929,8 @@ def test_full_build_hands_same_plan_to_views_and_writes_it(tmp_path, monkeypatch
     assert result.plan.leaves[-1] == "view" and '"view"' not in texts[0]
     out = copy / "out"
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "week.html"), str(out / "strategic.html"), str(out / "index.html"),
+                                   str(out / "week.html"), str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"),
                                    str(out / "week-plan.json"), "fires: 0; sources not fully read: 1"]
 
 
@@ -959,7 +973,8 @@ def test_index_failure_still_writes_plan(tmp_path):
     assert code == 1
     # An older plan never stands in: the plan file is written though the index is not.
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "week.html"), str(out / "strategic.html"), str(out / "week-plan.json"),
+                                   str(out / "week.html"), str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "week-plan.json"),
                                    "fires: 0; sources not fully read: 1"]
     assert (out / "week-plan.json").read_bytes() == plan_to_json(
         build_all(load_config(copy / "gantry.toml")).plan).encode("utf-8")
@@ -1012,7 +1027,7 @@ def test_build_homes_name_the_plan_file(capsys):
         assert "plan file cannot be written" in text, rel
         assert "strategic.html cannot be made or written" in text, rel
     readme = " ".join((ROOT / "README.md").read_bytes().decode("utf-8").split())
-    assert "its page paths (`index.html`, `strategic.html`, `sites/<name>.html`, `week.html`)" in readme
+    assert "its page paths (`index.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`)" in readme
     doc = " ".join((ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").split())
     assert "Seven more lines can follow on stderr" in doc
     for rel in ("docs/worksite-page.md", "docs/config.md", "commands/build.md", "gantry/cli.py"):
@@ -1329,8 +1344,8 @@ def test_demo_writes_week_page(tmp_path, monkeypatch):
     text = (out / "week.html").read_bytes().decode("utf-8")
     assert '<p class="label stamp">sample data as of 2026-01-20</p>' in text
     printed = stdout.splitlines()
-    # The strategic page (#23) is written between the week view and the index.
-    assert printed.index(str(out / "week.html")) + 2 == printed.index(str(out / "index.html"))
+    # The strategic page (#23), then rtm.html and rtm.csv (#73), are written between the week view and the index.
+    assert printed.index(str(out / "week.html")) + 4 == printed.index(str(out / "index.html"))
 
 
 def view_links(out):
@@ -1352,9 +1367,11 @@ def test_week_write_failure_exits_1(tmp_path):
     assert line.startswith(prefix) and line[len(prefix):].strip()
     assert str(tmp_path) not in line and "/" not in line
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "strategic.html"), str(out / "index.html"), str(out / "week-plan.json"),
+                                   str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"), str(out / "week-plan.json"),
                                    "fires: 0; sources not fully read: 1"]  # no fires_list (#32)
-    assert view_links(out) == [("Strategic page", "strategic.html")]
+    assert view_links(out) == [("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
     assert (out / "week.html").is_dir() and list((out / "week.html").iterdir()) == []
 
 
@@ -1373,7 +1390,8 @@ def test_week_write_refused_outside_roots(tmp_path, monkeypatch):
     code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
     assert code == 1
     assert stderr.splitlines() == ["gantry: error: cannot write week.html: " + str(OutsideRoots("output_dir", "write"))]
-    assert view_links(copy / "out") == [("Strategic page", "strategic.html")]
+    assert view_links(copy / "out") == [("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
 
 
 @pytest.mark.parametrize(("error", "line"), [
@@ -1393,10 +1411,12 @@ def test_week_render_failure_exits_1(tmp_path, monkeypatch, error, line):
     assert code == 1
     assert stderr.splitlines() == [line]
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "strategic.html"), str(out / "index.html"), str(out / "week-plan.json"),
+                                   str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"), str(out / "week-plan.json"),
                                    "fires: 0; sources not fully read: 1"]  # no fires_list (#32)
     assert not (out / "week.html").exists()
-    assert view_links(out) == [("Strategic page", "strategic.html")]
+    assert view_links(out) == [("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
 
 
 def test_stale_week_page_survives_render_failure(tmp_path, monkeypatch):
@@ -1410,7 +1430,8 @@ def test_stale_week_page_survives_render_failure(tmp_path, monkeypatch):
     code, _, _ = run_main("--config", str(copy / "gantry.toml"))
     assert code == 1
     assert (out / "week.html").read_bytes() == b"an older week page"
-    assert view_links(out) == [("Strategic page", "strategic.html")]
+    assert view_links(out) == [("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
 
 
 def test_week_and_plan_errors_order(tmp_path):
@@ -1987,8 +2008,8 @@ def test_declared_plan_writes_byte_identical_files(tmp_path, monkeypatch):
     assert document["capacity"]["attention"]["factor"] != 1 and document["capacity"]["paused"] == ["c"]
     assert document["capacity"]["declared_ratio"]["used"] and document["capacity"]["token_budget"] is not None
     assert [entry["kind"] for entry in document["report"]] == ["capacity_unknown_key"]
-    assert sorted(runs[0]) == ["index.html", "sites/a.html", "sites/b.html", "sites/c.html", "strategic.html",
-                               "week-plan.json", "week.html"]
+    assert sorted(runs[0]) == ["index.html", "rtm.csv", "rtm.html", "sites/a.html", "sites/b.html", "sites/c.html",
+                               "strategic.html", "week-plan.json", "week.html"]
     assert runs[0] == runs[1]
     assert b"built 2026-01-19 09:00 UTC" in runs[0]["week.html"]
     assert all(str(tmp_path).encode("utf-8") not in data for data in runs[0].values())

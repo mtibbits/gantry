@@ -17,8 +17,9 @@ devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
 write_all writes the pages, the week view
-(week.html, #38), the strategic page (#23) and the index, and the command
-line writes the plan file. A site that cannot
+(week.html, #38), the strategic page (#23), the requirements traceability
+matrix (rtm.html and rtm.csv, #73) and the index, and the command line
+writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an
 absolute path. docs/worksite-page.md states the build.
 
@@ -69,8 +70,18 @@ from gantry.sites import (
     wbs_path,
 )
 from gantry.stamp import public_text, sample_mode, stamp_text
-from gantry.trace import build_installation_trace, build_site_trace, counts_line, load_catalog, page_trace
+from gantry.trace import (
+    Catalog,
+    SiteTrace,
+    build_installation_trace,
+    build_site_trace,
+    counts_line,
+    load_catalog,
+    page_trace,
+    sites_not_read,
+)
 from gantry.verification import Verification, build_verification, read_results, results_files
+from gantry.views import rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -87,6 +98,10 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
+# rtm.html and rtm.csv's (#73): a model or render fault, or a write fault; a warning, never the exit code.
+RTM_RENDER_ERROR = "cannot render rtm.html: {type}: {message}"
+RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
+RTM_WRITE_ERROR = "cannot write {file}: {why}"
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
 # page and a build warning, outside sample mode; the exit code is unchanged.
 WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
@@ -188,12 +203,22 @@ class BuildResult:
     document: PortfolioInput | None = None
     # Each requirement's verification state (#72), from every keyed site's results files read
     # once per run; None with verification_error when the step faulted: "not decided", never
-    # "no evidence". No page draws it yet (#73, #74).
+    # "no evidence". The traceability matrix draws it (#73); the worksite page does not yet (#74).
     verification: Verification | None = None
     verification_error: str | None = None
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
     # actuals' generation time out then, as the stamp leaves the build's and the document's out.
     sample_mode: bool = False
+    # The trace as the full build made it, kept for the traceability matrix (#73): the catalog read
+    # once, {site: its installation-wide SiteTrace} exactly as build_installation_trace returned it,
+    # and the sites whose leaves could not be counted (config order). None, {} and () on a result
+    # not made by build_all.
+    catalog: Catalog | None = None
+    traces: dict[str, SiteTrace] = field(default_factory=dict)
+    sites_not_read: tuple[str, ...] = ()
+    # Set by write_all when rtm.html and rtm.csv were not both written (#73): the clause after
+    # "RTM not built: ", naming no path. A warning: the exit code never reads it.
+    rtm_error: str | None = None
 
 
 def site_list(config, roots=None):
@@ -545,7 +570,9 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     records = read_records(roots, sites)
     resolved, foreign = resolve_foreign(sites, raw, reasons)
     traces, trace_failed = site_traces(resolved, catalog, roots)
-    traces = build_installation_trace(sites, resolved, traces, {**reasons, **trace_failed}, catalog)
+    # Made once, before any render: rerender_failed changes `reasons` later (#73 keeps this value).
+    unbuilt = {**reasons, **trace_failed}
+    traces = build_installation_trace(sites, resolved, traces, unbuilt, catalog)
     built = frozenset(name for name in raw if name not in reasons and name not in trace_failed)
     devagent = devagent_by_project(document, roots)
     pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, stamp, roots=roots,
@@ -559,7 +586,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
-                         sample_mode=sample, verification=verification, verification_error=verification_error)
+                         sample_mode=sample, verification=verification, verification_error=verification_error,
+                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt))
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
@@ -671,7 +699,7 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 def write_all(result):
     """Write each page, then the week view, then strategic.html (#23), then
-    the index; delete nothing.
+    rtm.csv and rtm.html (#73, _write_rtm), then the index; delete nothing.
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result,
@@ -684,7 +712,10 @@ def write_all(result):
     sites/ cannot be, each page fails on its own and the index is written.
     The week view (#38) is written when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
-    the index is written without its "Week view" link.
+    the index is written without its "Week view" link. When the matrix
+    cannot be made or written, the result's `rtm_error` says why, only a
+    file written is returned (rtm.csv, when only the page failed), and the
+    index names the reason in place of its link; the exit code never reads it.
     """
     roots = result.roots
     out = result.config.output_dir
@@ -716,11 +747,38 @@ def write_all(result):
         written.append(out / views_strategic.STRATEGIC_FILE)
     result = replace(result, strategic_error=strategic_error, thieves_failed=thieves_failed)
     view_links += slots.pop("view_links", [])
+    paths, rtm_error = _write_rtm(result, roots, out)
+    written += paths
+    result = replace(result, rtm_error=rtm_error)
+    view_links.append(rtm.LINK if rtm_error is None else (rtm.NOT_BUILT.format(reason=rtm_error), None))
     try:
         write_page(roots, out, "index", render_index(result, view_links=view_links, **slots))
     except (OSError, OutsideRoots) as e:
         return result, written, why_not_written(e, roots)
     return result, written + [out / "index.html"], None
+
+
+def _write_rtm(result, roots, out):
+    """(the paths written, None) when both were written, else (the paths written, the clause
+    after "RTM not built: ") (#73). The model and both texts are made in one `try`; the CSV
+    is written first, so a fresh page never links a stale CSV: when only the page fails,
+    the new rtm.csv is returned, and an rtm.html an earlier build left is kept. The clause
+    names no path; the exit code never reads it."""
+    try:
+        model = rtm.rtm_model(result)
+        text = rtm.render_rtm(model, result.stamp)
+        data = rtm.rtm_csv(model)
+    except Exception as e:
+        return [], render_reason(e, roots, (RTM_RENDER_ERROR, RTM_RENDER_ERROR_BARE))
+    try:
+        write_confined(roots, out / rtm.CSV_FILE, data, key="output_dir")
+    except (OSError, OutsideRoots) as e:
+        return [], RTM_WRITE_ERROR.format(file=rtm.CSV_FILE, why=why_not_written(e, roots))
+    try:
+        write_page(roots, out, rtm.PAGE.removesuffix(".html"), text)
+    except (OSError, OutsideRoots) as e:
+        return [out / rtm.CSV_FILE], RTM_WRITE_ERROR.format(file=rtm.PAGE, why=why_not_written(e, roots))
+    return [out / rtm.PAGE, out / rtm.CSV_FILE], None
 
 
 def _write_strategic(result, roots, out, *, week_link):

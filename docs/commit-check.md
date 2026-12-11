@@ -22,7 +22,7 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
 
 1. **Generated output, anywhere in the tree.** Refused: an `.html` file outside
    `gantry/templates/` and `tests/page_script/known_bad/`; a file named
-   `week-plan.json`, `build.json` or `update.json`; any file under a folder
+   `week-plan.json`, `build.json`, `update.json` or `rtm.csv`; any file under a folder
    named `out`. Why: a page or data file built from real data holds private
    project content. None is committed, not even from samples or fixtures.
 2. **Installation-config files.** Refused: a `.toml` file that parses and has a

@@ -194,7 +194,8 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     assert text_of(t, headline) == HEADLINE
     assert attrs["data-source"] and attrs["data-unestimated"] == "1"
     assert headline_and_links((out / "index.html").read_bytes().decode("utf-8"))[1] == [
-        ("Week view", "week.html"), ("Strategic page", "strategic.html")]
+        ("Week view", "week.html"), ("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
     page = tree((out / "strategic.html").read_bytes().decode("utf-8"))
     lines = site_lines(t)
     for name in sorted(READABLE):
@@ -593,7 +594,8 @@ def test_demo_index_links_week_view(tmp_path, monkeypatch):
 
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    assert index_view_links(out) == [("Week view", "week.html"), ("Strategic page", "strategic.html")]
+    assert index_view_links(out) == [("Week view", "week.html"), ("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
     assert lands(out, "index.html", "week.html")
 
 
@@ -605,7 +607,8 @@ def test_no_plan_index_still_links_week(tmp_path):
     code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
     assert code == 0, stderr
     out = copy / "out"
-    assert index_view_links(out) == [("Week view", "week.html"), ("Strategic page", "strategic.html")]
+    assert index_view_links(out) == [("Week view", "week.html"), ("Strategic page", "strategic.html"),
+        ("Requirements traceability matrix", "rtm.html")]
     assert lands(out, "index.html", "week.html")
     t = tree((out / "week.html").read_bytes().decode("utf-8"))
     assert text_of(t, by_id(t, "no-plan")) == "no week plan: no portfolio_file is configured"

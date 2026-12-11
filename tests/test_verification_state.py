@@ -2,8 +2,9 @@
 
 build_verification joins the reader's testcases (#71) to the catalog (#19):
 one mechanical answer per requirement outside the BR namespace, each site's
-lists and report, and the installation's unread results files. Nothing is
-shown on a page yet (#73, #74). docs/verification.md is the contract.
+lists and report, and the installation's unread results files. The
+traceability matrix shows them (#73); the worksite page does not yet (#74).
+docs/verification.md is the contract.
 """
 
 from datetime import datetime, timezone
@@ -691,7 +692,8 @@ def test_a_fault_does_not_stop_the_build(tmp_path, monkeypatch, target, kind):
 
 
 def test_pages_do_not_change(tmp_path):
-    """Green by design: no page draws the states yet (#73, #74 move it knowingly)."""
+    """Green by design: no worksite page draws the states yet (#74 moves it knowingly). The
+    traceability matrix (#73) draws them, and it is not one of result.pages."""
     path = two_sites(tmp_path)
     with_key = full_build(path, now=NOW)
     text = path.read_bytes().decode("utf-8")

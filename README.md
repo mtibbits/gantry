@@ -32,6 +32,10 @@ Every number on those pages comes from records already kept.
 - **Requirements trace**: an overlay on worksite pages linking each leaf to
   the requirements it satisfies. See
   [Reading the trace](docs/worksite-page.md#reading-the-trace).
+- **Requirements traceability matrix**: every requirement in the
+  installation with the leaves that serve it and the tests that verify it,
+  filterable to the gaps, and a CSV copy for a spreadsheet. See
+  [docs/rtm.md](docs/rtm.md).
 
 A live demo, built only from fictional sample projects, is at
 <https://mtibbits.github.io/gantry/demo/>.
@@ -117,8 +121,9 @@ claude --plugin-dir <clone>
 What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
-  week view `week.html`, the strategic page (`strategic.html`) and the
-  index that links them, and writes the week plan to `week-plan.json`
+  week view `week.html`, the strategic page (`strategic.html`), the
+  requirements traceability matrix (`rtm.html`, with a spreadsheet copy
+  `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the
   installation's fires, `fires: N; sources not fully read: M`
   ([docs/daily-screen.md](docs/daily-screen.md#fires)); `--site <name>`
@@ -373,9 +378,9 @@ on fail. An installation depends on:
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
-- the output folder: its page paths (`index.html`, `strategic.html`,
-  `sites/<name>.html`, `week.html`), and
-  `week-plan.json`, where a change that bumps `plan_version` is a break
+- the output folder: its page paths (`index.html`, `rtm.html`, `strategic.html`,
+  `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
+  columns), and `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));
 - the refresh folder: `current`, `generations/<id>` and `update.json`,
   where a change that bumps `record_version` is a break
