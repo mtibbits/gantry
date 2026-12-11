@@ -20,20 +20,23 @@ from gantry import verification as v
 from gantry.cli import main
 from gantry.config import load_config, quoted
 from gantry.model import SiteData
+from gantry.render import CLASS_TOKENS
 from gantry.requirements import UNREAD_REASONS
 from gantry.trace import (CATEGORIES, COUNTS_LINE, COUNTS_LINE_VERIFY, TEST_TEXT_MAX, VERIFY_CATEGORIES,
                           WHY, build_site_trace, counts_line, page_trace, page_verification)
 from gantry.views import worksite
-from helpers_config import add_site_key, demo_build, page_ids, sample_build
-from page_script.harness import open_page
+from helpers_config import add_site_key, copy_samples, demo_build, page_ids, sample_build
+from page_safety import HOSTILE, _strings, assert_no_external_resources, assert_page_safe
+from page_script.harness import Planted, open_page
 from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
 from test_attention import make_leaf
 from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_TRACE_VERIFY
 from test_samples import ROOT
 from test_trace import tree
-from test_trace_page import SAMPLE_LINE_FULL, SAMPLE_LINE_SITE, installation, report_items
+from test_trace_page import (MARK_SELECTOR, SAMPLE_LINE_FULL, SAMPLE_LINE_SITE, installation, lit_counts,
+                             report_items)
 from test_verification_state import NOW, case, fixture_catalog, label, sites_and_catalog, site_results
-from test_worksite_page import find, text_of
+from test_worksite_page import STRUCTURAL, find, text_of
 from test_worksite_page import tree as page_tree
 
 # One open leaf with an issue id: a site's WBS.md when the test does not care about its leaves.
@@ -545,3 +548,89 @@ def test_page_names_no_path_host_or_message(tmp_path):
                      "the lamp stayed dark", "the log was not found", "no stopwatch tonight"):
             assert text not in page, text
         assert path_form_hits(page) == []
+
+
+# --- Task 6: safety, selection and scale --------------------------------------------------------------
+
+
+def hostile_install(tmp_path):
+    """Site a: every HOSTILE string a linked test's name (classname HOSTILE[3], the file's commit
+    HOSTILE[0]), a failed test named HOSTILE[2] whose only link names no requirement, and an
+    errored test named HOSTILE[1] with no link."""
+    cases = [(HOSTILE[3], name, "passed", "a:FR-1") for name in HOSTILE]
+    cases += [("f", HOSTILE[2], "failed", "a:FR-99"), ("u", HOSTILE[1], "errored", None)]
+    return evidence_install(tmp_path, results_xml(*cases, commit=HOSTILE[0]), reqs={"a": "- FR-1: f\n"})
+
+
+def category(t, label):
+    """The item texts of the trace report's category `label`."""
+    return report_items(t)[label][1]
+
+
+def test_hostile_verification_page(tmp_path):
+    page = build.build_all(load_config(hostile_install(tmp_path))).pages["a"]
+    data = assert_page_safe(page, HOSTILE)
+    assert_no_external_resources(page)
+    planted = set(_strings(data["verification"]))
+    assert set(HOSTILE) <= planted  # every plant reached the data the page draws from
+    t = page_tree(page)
+    lines = linked_lines(t, "a:FR-1")
+    assert len(lines) == len(HOSTILE) + 1
+    for name, line in zip(HOSTILE, lines):
+        assert line.startswith(f"{HOSTILE[3]} · {name} · passed · "), name
+    assert HOSTILE[0] in lines[-1] and lines[-1].endswith(f"commit {HOSTILE[0]}")
+    (failing,) = [item for item in category(t, worksite.VERIFY_LABELS["failing"]) if HOSTILE[2] in item]
+    assert failing == f"f · {HOSTILE[2]} · failed · site.a.verification"
+    (unlinked,) = category(t, worksite.VERIFY_LABELS["unlinked_error"])
+    assert unlinked == f"site.a.verification · u · {HOSTILE[1]}: {v.UNLINKED}"
+    # NOT_AN_ID's piece is the file's text, ascii() and cut: HOSTILE[0] has no space or comma, so it
+    # stays one piece.
+    piece = evidence_install(tmp_path / "piece", results_xml(("c", "t", "passed", f"a:FR-1 {HOSTILE[0]}")),
+                             reqs={"a": "- FR-1: f\n"})
+    page = build.build_all(load_config(piece)).pages["a"]
+    assert_page_safe(page, [])
+    (malformed,) = category(page_tree(page), worksite.VERIFY_LABELS["malformed_verifies"])
+    assert HOSTILE[0] in malformed
+
+
+def test_hostile_detail_under_harness(node, tmp_path):
+    path = tmp_path / "hostile.html"
+    path.write_bytes(build.build_all(load_config(hostile_install(tmp_path))).pages["a"].encode("utf-8"))
+    with open_page(path) as page:
+        assert page.planted_nodes(HOSTILE) == Planted([], [], [])
+        page.drive("requirement-tests", "a:FR-1")
+        assert page.planted_nodes(HOSTILE) == Planted([], [], [])
+        (box,) = page.query('li.req[data-req="a:FR-1"] ul.req-tests')
+        assert "gone" not in box.classes
+        lines = page.query('li.req[data-req="a:FR-1"] ul.req-tests li')
+        assert len(lines) == len(HOSTILE) + 1  # one per test, then the one file's run line
+        assert not [e for e in lines if e.text.startswith("u · ")]  # the unlinked test is on no row
+        page.drive("requirement", "a:FR-1")
+        assert page.planted_nodes(HOSTILE) == Planted([], [], [])
+        used = {c for e in page.query("[class]") for c in e.classes}
+        assert used - CLASS_TOKENS - STRUCTURAL == set()
+
+
+def test_selection_unchanged(node, tmp_path):
+    keyed = sample_build(tmp_path / "keyed").pages[SMALL]
+    copy = copy_samples(tmp_path / "plain")
+    config = copy / "gantry.sample.toml"
+    text, n = re.subn(r"(?m)^verification = .*\r?\n", "", config.read_bytes().decode("utf-8"))
+    assert n == 2  # lighthouse's and orchard's keys
+    config.write_bytes(text.encode("utf-8"))
+    plain = build.build_all(load_config(config), samples=copy).pages[SMALL]
+    assert keyed != plain
+    marks = {}
+    for name, page_text in (("keyed", keyed), ("plain", plain)):
+        path = tmp_path / f"{name}.html"
+        path.write_bytes(page_text.encode("utf-8"))
+        with open_page(path) as page:
+            found = []
+            for rid in ("lighthouse:SR-1", "lighthouse:UC-1", "lighthouse:UC-3"):
+                page.drive("requirement", rid)
+                # Every marked element by all its attributes: a rail has no data-item, so its position.
+                found.append((sorted(tuple(sorted(e.attrs.items())) for e in page.query(MARK_SELECTOR)),
+                              lit_counts(page)))
+            marks[name] = found
+    assert all(sets for sets, _ in marks["keyed"])
+    assert marks["keyed"] == marks["plain"]
