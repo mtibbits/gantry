@@ -713,9 +713,9 @@ def write_all(result):
     The week view (#38) is written when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
     the index is written without its "Week view" link. When the matrix
-    cannot be made or written, the result's `rtm_error` says why, neither of
-    its paths is returned, and the index names the reason in place of its
-    link; the exit code never reads it.
+    cannot be made or written, the result's `rtm_error` says why, only a
+    file written is returned (rtm.csv, when only the page failed), and the
+    index names the reason in place of its link; the exit code never reads it.
     """
     roots = result.roots
     out = result.config.output_dir
@@ -759,10 +759,11 @@ def write_all(result):
 
 
 def _write_rtm(result, roots, out):
-    """([rtm.html, rtm.csv], None) when both were written, else ([], the clause after
-    "RTM not built: ") (#73). The model and both texts are made in one `try`; the CSV is
-    written first, so a fresh page never links a stale CSV. A file left by an earlier
-    build is kept. The clause names no path; the exit code never reads it."""
+    """(the paths written, None) when both were written, else (the paths written, the clause
+    after "RTM not built: ") (#73). The model and both texts are made in one `try`; the CSV
+    is written first, so a fresh page never links a stale CSV: when only the page fails,
+    the new rtm.csv is returned, and an rtm.html an earlier build left is kept. The clause
+    names no path; the exit code never reads it."""
     try:
         model = rtm.rtm_model(result)
         text = rtm.render_rtm(model, result.stamp)
@@ -776,7 +777,7 @@ def _write_rtm(result, roots, out):
     try:
         write_page(roots, out, rtm.PAGE.removesuffix(".html"), text)
     except (OSError, OutsideRoots) as e:
-        return [], RTM_WRITE_ERROR.format(file=rtm.PAGE, why=why_not_written(e, roots))
+        return [out / rtm.CSV_FILE], RTM_WRITE_ERROR.format(file=rtm.PAGE, why=why_not_written(e, roots))
     return [out / rtm.PAGE, out / rtm.CSV_FILE], None
 
 

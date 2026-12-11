@@ -19,9 +19,9 @@ The index links the page under its view links, after the strategic page
 
 A site is in the trace when its config table names a `requirements` file
 ([config.md](config.md)). Each such site has its own section, in config
-order, headed by its name. Its rows are its requirements, by layer (use
-cases, system requirements, functional requirements, quality attributes,
-external interfaces, constraints) and then by number. Business requirements
+order, headed by its name. Its rows are its requirements, by layer (business
+rules, use cases, system requirements, functional requirements, quality
+attributes, external interfaces, constraints) and then by number. Business requirements
 have no rows, and their text is never shown: a business requirement
 appears only as its ID.
 
@@ -61,7 +61,16 @@ not reach reads `not decided` too. Gantry never shows a state it did not
 decide.
 
 A site in the trace whose requirements file could not be read keeps its
-section, with no row, headed by `requirements file not read: <reason>`.
+section, with no row, headed by `requirements file not read: <reason>`. A
+site whose file was read but holds no requirement reads
+`no requirement was read from its requirements file`. When the reader
+reported entries for a site's file (a malformed or misplaced item, a
+duplicate ID, a link that names nothing, a `refines:` cycle; see
+[requirements-format.md](requirements-format.md)), the section reads
+`its requirements file has <count>: a line the reader dropped has no row; the site's page lists them`,
+linked to the site's page, where `<count>` is `1 report entry` or
+`N report entries`. When the site's page was not built it reads
+`its requirements file has <count>: a line the reader dropped has no row; the site was not built`.
 When no site is in the trace, the page says
 `This installation has no requirements: no site is in the trace.`
 
@@ -103,7 +112,7 @@ leaf filters are All and Untraced. Each button shows how many rows it would
 show for the chosen site. Unserved shows the rows that read `unserved` or
 `unknown`. When the states are not decided, Unverified, Failing and Results
 not read are disabled. A filter only hides rows: it never hides a section's
-heading or its "requirements file not read" line, and it never changes the
+heading or its lines about the site's requirements file, and it never changes the
 data. With scripts off, the controls are hidden and every row is shown.
 
 ## The CSV
@@ -149,9 +158,13 @@ When the matrix cannot be made or written, the build prints
 `gantry: warning: RTM not built: <reason>` on stderr, where `<reason>` is
 `cannot render rtm.html: <type>: <message>` (or without the message when it
 is empty) or `cannot write <file>: <why>` for `rtm.csv` or `rtm.html`. The
-CSV is written first, so a new page never links an old CSV. Neither path is
-printed; the index shows `RTM not built: <reason>` with no link in place of
-the matrix's link; a file an earlier build left is kept. The exit code is
+CSV is written first, so a new page never links an old CSV. The index shows
+`RTM not built: <reason>` with no link in place of the matrix's link. When
+`rtm.csv` cannot be written, neither path is printed and both files an
+earlier build left are kept (on Windows, an `rtm.csv` open in a spreadsheet
+can block the write). When only `rtm.html` cannot be written,
+`rtm.csv` is already the new one and its path is printed; an `rtm.html` an
+earlier build left is kept, and its CSV link now opens the new CSV. The exit code is
 unchanged. Nothing is attempted when the output folder cannot be made. With
 `--output-dir`, the warning names the flag where the reason would name
 `output_dir`; the index's copy of the reason keeps the key's name,

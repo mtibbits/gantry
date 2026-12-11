@@ -1878,9 +1878,9 @@ When the requirements traceability matrix cannot be made or written (#73),
 stderr also has `gantry: warning: RTM not built: <reason>`, after the
 not-built lines, where `<reason>` is `cannot render rtm.html: <type>: <message>`
 (or `cannot render rtm.html: <type>`) or `cannot write <file>: <why>` for
-`rtm.csv` or `rtm.html`. Neither path is printed, the index names the
-reason in place of the link, a file left by an earlier build is kept, and the
-exit code is unchanged ([rtm.md](rtm.md#when-it-cannot-be-built)).
+`rtm.csv` or `rtm.html`. The index names the reason in place of the link and
+the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
+failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
 path. Seven more lines can follow on stderr:

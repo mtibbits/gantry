@@ -14,7 +14,7 @@ from io import StringIO
 
 from gantry import render
 from gantry import verification as verification_mod
-from gantry.links import leaf_href
+from gantry.links import leaf_href, page_href
 from gantry.render import Markup, embed_json, esc, fill, stamp_html
 from gantry.requirements import LAYERS
 from gantry.sites import shown
@@ -44,8 +44,12 @@ NOT_READ_MISSES = ("unreadable", "portfolio_unreadable")
 FAILING_UNDEFINED = "names no requirement that takes a verification state"
 UNTRACED, ALL_SITES = "untraced", "All sites"
 LEAVES_NOT_READ = "leaves of {sites} not read: they are not listed"
-FILTERS = (("all", "All"), ("unserved", "Unserved"), ("unverified", "Unverified"),
-           ("failing", "Failing"), ("results_not_read", "Results not read"))
+# A site's requirements file read with report entries: a line the reader dropped has no row.
+REPORTED = "its requirements file has {count}: a line the reader dropped has no row; the site's page lists them"
+REPORTED_PAGE = "its requirements file has {count}: a line the reader dropped has no row; the site was not built"
+NONE_READ = "no requirement was read from its requirements file"
+FILTERS = (("all", "All"), ("unserved", "Unserved"), (verification_mod.UNVERIFIED, "Unverified"),
+           (verification_mod.FAILING, "Failing"), (verification_mod.NOT_READ, "Results not read"))
 LEAF_FILTERS = (("all", "All"), ("untraced", "Untraced"))
 CSV_HEADER = ("ID", "Requirement", "Needed by", "Refines", "Refined by", "Serving leaves",
               "Served", "Tests", "Verification", "Notes", "Below it",
@@ -132,7 +136,7 @@ def _served(r, leaves, not_read) -> tuple[str, str]:
 def _row(kind, site, **cells) -> dict:
     base = {"kind": kind, "site": site, "id": "", "ids": [], "text": "", "needed_by": [], "refines": [],
             "refined_by": [], "leaves": [], "served": None, "served_text": "", "unserved": False, "tests": [],
-            "state": "failing", "state_word": verification_mod.STATE_WORDS[verification_mod.FAILING],
+            "state": verification_mod.FAILING, "state_word": verification_mod.STATE_WORDS[verification_mod.FAILING],
             "notes": [], "below": ""}
     base.update(cells)
     return base
@@ -175,20 +179,27 @@ def _sections(reader) -> list:
     catalog, roots = reader.catalog, reader.result.roots
     sections = []
     for site in reader.order:
-        rows, not_read, reason = [], None, None
+        rows, not_read, reason, reported = [], None, None, None
         if catalog.in_trace(site):
             rs = catalog.sets[site]
             unreadable = [e for e in rs.report if e.kind == "unreadable"]
             if unreadable:
                 reason = public_text(unreadable[0].message, roots)
                 not_read = REQUIREMENTS_NOT_READ.format(reason=reason)
-            reqs = sorted((r for r in rs.requirements.values() if r.layer != "BR"),
-                          key=lambda r: (_RANK[r.layer], r.id.number))
+            entries = sum(1 for e in rs.report if e.kind != "unreadable")
+            if entries:
+                count = "1 report entry" if entries == 1 else f"{entries} report entries"
+                built = site in reader.result.pages
+                reported = {"text": (REPORTED if built else REPORTED_PAGE).format(count=count),
+                            "href": page_href(site, from_top=True) if built else None}
+            reqs = sorted(rs.requirements.values(), key=lambda r: (_RANK[r.layer], r.id.number))
             rows = [_requirement_row(reader, site, r) for r in reqs]
+            if not rows and not_read is None:
+                not_read = NONE_READ
         rows += _failure_rows(reader, site, bool(rows))
         if catalog.in_trace(site) or rows:
             sections.append({"site": site, "shown": shown(site), "not_read": not_read, "not_read_reason": reason,
-                             "rows": rows})
+                             "reported": reported, "rows": rows})
     return sections
 
 
@@ -239,7 +250,6 @@ def rtm_model(result) -> dict:
     decided = result.verification is not None
     listed = {section["site"] for section in sections} | {leaf["site"] for leaf in leaves}
     return {
-        "title": TITLE,
         "served_head": f"{SERVED_HEAD} ({qualifier})" if qualifier else SERVED_HEAD,
         "decided": decided,
         "not_read": list(not_read),
@@ -324,6 +334,8 @@ def _section_html(section, served_head) -> str:
     head = list(CSV_HEADER[:11])
     head[6] = served_head
     line = f'<p class="label not-read">{esc(section["not_read"])}</p>' if section["not_read"] else ""
+    if section["reported"]:
+        line += f'<p class="label not-read">{_leaf_link(section["reported"], section["reported"]["text"])}</p>'
     rows = "".join(_row_html(row) for row in section["rows"])
     table = ""
     if rows:

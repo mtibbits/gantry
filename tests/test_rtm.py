@@ -250,6 +250,28 @@ def test_served_words(tmp_path):
     assert [(leaf["site"], leaf["key"]) for leaf in served["leaves"]] == [("c", "Issue-1")]
 
 
+def test_reader_entries_and_an_empty_file_are_said(tmp_path):
+    """Red-team: a line the reader refused, or a file with no requirement, never leaves a bare section."""
+    model = rtm.rtm_model(fx(tmp_path / "clean"))
+    assert [section(model, s)["reported"] for s in ("a", "b")] == [None, None]
+    reqs = {"a": A_REQS + "- XX-4: Not a layer.\n- UC-1: Again.\n", "b": "# B\n"}
+    result = fx(tmp_path / "bad", reqs=reqs)
+    model = rtm.rtm_model(result)
+    a = section(model, "a")
+    n = sum(1 for e in result.catalog.sets["a"].report if e.kind != "unreadable")
+    assert n >= 2
+    assert a["reported"] == {"text": rtm.REPORTED.format(count=f"{n} report entries"), "href": "sites/a.html"}
+    assert a["not_read"] is None and len(a["rows"]) == 7
+    b = section(model, "b")
+    assert (b["rows"], b["not_read"], b["reported"]) == ([], rtm.NONE_READ, None)
+    page = rtm.render_rtm(model, STAMP)
+    assert f'<a href="sites/a.html">{rtm.esc(rtm.REPORTED.format(count=f"{n} report entries"))}</a>' in page
+    assert rtm.esc(rtm.NONE_READ) in page
+    unbuilt = rtm.rtm_model(replace(result, pages={k: p for k, p in result.pages.items() if k != "a"}))
+    assert section(unbuilt, "a")["reported"] == {"text": rtm.REPORTED_PAGE.format(count=f"{n} report entries"),
+                                                 "href": None}
+
+
 def test_unreadable_requirements_site_is_listed(tmp_path):
     """AC 2."""
     model = rtm.rtm_model(fx(tmp_path, unreadable="b"))
@@ -526,6 +548,8 @@ SINKS = {
     "NOT_DECIDED_LINE.reason": "verification_error",
     "REQUIREMENTS_NOT_READ.reason": "unreadable reason",
     "LEAVES_NOT_READ.sites": "site name",
+    "REPORTED.count": "gantry",  # "1 report entry" or "N report entries"
+    "REPORTED_PAGE.count": "gantry",
     "{{STAMP}}": "gantry",
     "{{TITLE}}": "gantry",
     "{{BODY}}": "every sink",
@@ -1009,7 +1033,11 @@ def test_write_failure_keeps_the_exit_code(tmp_path, monkeypatch, name):
     items = index_items(out)
     assert (rtm.NOT_BUILT.format(reason=clause), None) in items
     assert not [href for _, href in items if href == rtm.PAGE]
-    assert str(out / rtm.PAGE) not in stdout and str(out / rtm.CSV_FILE) not in stdout
+    assert str(out / rtm.PAGE) not in stdout
+    # Red-team: when only the page failed, the new CSV was written, so its path is printed.
+    assert (str(out / rtm.CSV_FILE) in stdout.splitlines()) == (name == rtm.PAGE)
+    if name == rtm.PAGE:
+        assert (out / rtm.CSV_FILE).read_bytes().startswith(b"\xef\xbb\xbfID,")
     index = (out / "index.html").read_bytes().decode("utf-8")
     assert str(tmp_path) not in stderr and str(tmp_path) not in index
 
@@ -1130,7 +1158,8 @@ def _doc_form(text):
 DOC_TEXTS = [_doc_form(getattr(rtm, name)) for name in (
     "PAGE", "CSV_FILE", "TITLE", "NOT_BUILT", "CSV_LINK", "SERVED", "UNSERVED", "SERVED_HEAD", "UNKNOWN",
     "CONSTRAINT", "NOT_DECIDED", "NOT_DECIDED_LINE", "UNREAD_NONE", "NO_RESULTS", "REQUIREMENTS_NOT_READ",
-    "NO_REQUIREMENTS", "NO_REQUIREMENT", "FILE_NOT_READ", "FAILING_UNDEFINED", "UNTRACED", "ALL_SITES", "LEAVES_NOT_READ")]
+    "NO_REQUIREMENTS", "NO_REQUIREMENT", "FILE_NOT_READ", "REPORTED", "REPORTED_PAGE", "NONE_READ",
+    "FAILING_UNDEFINED", "UNTRACED", "ALL_SITES", "LEAVES_NOT_READ")]
 DOC_TEXTS += [label for _, label in rtm.FILTERS + rtm.LEAF_FILTERS]
 NEUTRALISE_SENTENCE = ("A cell is prefixed with `'` when its first character is a tab or a carriage return, or when "
                        "its first character other than spaces is `=`, `+`, `-` or `@`")

@@ -32,6 +32,10 @@ Every number on those pages comes from records already kept.
 - **Requirements trace**: an overlay on worksite pages linking each leaf to
   the requirements it satisfies. See
   [Reading the trace](docs/worksite-page.md#reading-the-trace).
+- **Requirements traceability matrix**: every requirement in the
+  installation with the leaves that serve it and the tests that verify it,
+  filterable to the gaps, and a CSV copy for a spreadsheet. See
+  [docs/rtm.md](docs/rtm.md).
 
 A live demo, built only from fictional sample projects, is at
 <https://mtibbits.github.io/gantry/demo/>.
@@ -375,8 +379,8 @@ on fail. An installation depends on:
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
 - the output folder: its page paths (`index.html`, `rtm.html`, `strategic.html`,
-  `sites/<name>.html`, `week.html`), and
-  `week-plan.json`, where a change that bumps `plan_version` is a break
+  `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
+  columns), and `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));
 - the refresh folder: `current`, `generations/<id>` and `update.json`,
   where a change that bumps `record_version` is a break
