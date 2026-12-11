@@ -23,10 +23,10 @@ The full build reads each site's records once, before its pages: the
 pages draw each leaf's workflow phase row from its checklist
 ([worksite-page.md](worksite-page.md#the-phase-row), #173), the fire
 collector (#32) reads the STUCK markers and checklists from the same read
-([daily-screen.md](daily-screen.md#stuck-markers)), and the warm-up list
-(#33) will use the same result; the time thieves (#29) read each WIP
-leaf's checklist from it. A `--site` build
-reads its one site's records for its rows.
+([daily-screen.md](daily-screen.md#stuck-markers)), and the time thieves
+(#29) read each WIP leaf's checklist from it. That read opens no plan: each
+plan in it is `listed` ([Plans in a build](#plans-in-a-build)). A `--site`
+build reads its one site's records for its rows.
 
 ## The pinned release
 
@@ -50,13 +50,28 @@ folder** may hold three records: `STUCK`, `checklist.md` and `imPlan.md`.
 `read_site_records(roots, planning_dir, *, site=None)` lists the planning
 directory's direct subfolders and reads each one that holds at least one of
 the three, keyed by its name exactly as on disk. It does not descend further,
-so captures and other folders holding none of the three are left out. A
-subfolder that cannot be listed is kept, with all three records
-`unreadable`: it is not known to hold none of them, so the reader fails
-closed.
-`read_issue_records(roots, issue_dir, *, site=None)` reads one folder. Both
-read through the run's roots under the `devdoc_dir` key
+so captures and other folders holding none of the three are left out. It
+reads each folder's `STUCK` and `checklist.md` and never opens `imPlan.md`:
+a plan its listing shows as a plain file is `listed`. A folder holding only
+`imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
+three records `unreadable`: it is not known to hold none of them, so the
+reader fails closed.
+`read_issue_records(roots, issue_dir, *, site=None)` reads one folder, all
+three records, the plan included. Both read through the run's roots under
+the `devdoc_dir` key
 ([config reference](config.md#where-a-build-may-read-and-write)).
+
+### Plans in a build
+
+The site read opens no plan (#171): a full build reads several hundred issue
+folders, and no page or collector of the build reads a plan's text. A plain
+`imPlan.md` the folder's listing shows is `listed`, never `absent`, so no
+caller can take an unread plan for a missing one; a plan that is a link or
+not a file is `unreadable` with its reason, as before, decided by the
+listing alone. A caller that needs a plan reads that issue folder with
+`read_issue_records`. The warm-up list (#33) will read each of today's
+planned leaves that way (provisional until #33 lands). The time thieves
+(#29) read checklists from the build's records and no plan.
 
 ### Links
 
@@ -69,6 +84,12 @@ link is `unreadable` with `<name> is a link`, and its target is never
 opened. An issue folder given to `read_issue_records` that is itself a link
 gives `issue folder is a link`. This is stricter than the rest of Gantry,
 which follows a link that stays inside the roots.
+
+A listing's entry data decides only how an entry is reported: every record
+file is opened through its own resolved and checked path, so a link there is
+refused at the open whatever the listing said. The plan is the one record
+the listing alone decides, since the site read never opens it
+([Plans in a build](#plans-in-a-build)).
 
 ### What only this build machine sees
 
@@ -293,8 +314,9 @@ happens once, where a page renders them.
 
 `read_issue_records` returns the folder's name and a `Record` per file, with
 `status` `present` (and the parsed value), `absent`, or `unreadable` (and a
-reason). A STUCK marker with unparseable text is still `present`. No reason
-holds a path:
+reason). `read_site_records` gives the same, except that a plain plan file
+is `listed`, with no value and no reason: it was not opened. A STUCK marker
+with unparseable text is still `present`. No reason holds a path:
 
 | Case | Reason |
 |---|---|

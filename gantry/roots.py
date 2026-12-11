@@ -455,16 +455,25 @@ def stat_confined(roots, path, *, key, site=None) -> os.stat_result:
 
 
 def list_confined(roots, path, *, key, site=None) -> list[Entry]:
-    """The folder's entries; outside every root it raises, never answers empty."""
+    """The folder's entries; outside every root it raises, never answers empty.
+
+    Each entry's type comes from the listing's own entry data (#171): on
+    Windows that is the directory read itself, reparse tag included, with no
+    further system call; on POSIX it is one lstat, as before. So on Windows a
+    child that vanishes between the listing and this point is still reported
+    as listed, where an lstat would have raised. The listing data decides only
+    how an entry is reported: every confined open resolves and checks its own
+    path again, so nothing is opened on the listing's word.
+    """
     resolved = _check(roots, path, key=key, site=site)
     entries = []
     with os.scandir(resolved) as it:
         for e in it:
-            child = os.path.join(resolved, e.name)
-            lst = os.lstat(child)
+            lst = e.stat(follow_symlinks=False)
             if not _is_link_stat(lst):
                 entries.append(Entry(e.name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False))
                 continue
+            child = os.path.join(resolved, e.name)
             target = os.path.realpath(child)
             if _admitting(roots, os.path.normcase(target), False) is None:
                 # Out of the roots: the target is never stat'd.
