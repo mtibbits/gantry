@@ -23,10 +23,11 @@
     // A state filter never hides a section, its heading or its line: only the site does.
     all("section[data-site]").forEach((section) => section.classList.toggle("gone", !inSite(section)));
     groups.forEach((group) => {
-      const rows = all(group.rows).filter(inSite);
-      all(group.rows).forEach((row) => {
+      const groupRows = all(group.rows);
+      groupRows.forEach((row) => {
         row.classList.toggle("gone", !(inSite(row) && group.match(row, chosen[group.key])));
       });
+      const rows = groupRows.filter(inSite);
       all('button[data-control="' + group.control + '"]').forEach((button) => {
         const value = button.getAttribute("data-value");
         button.setAttribute("aria-pressed", String(value === chosen[group.key]));
@@ -58,7 +59,6 @@
   document.addEventListener("change", (event) => {
     const select = event.target;
     if (!(select instanceof HTMLSelectElement) || select.getAttribute("data-control") !== "site") return;
-    chosen.site = select.value;
-    update();
+    fromSelect();
   });
 })();

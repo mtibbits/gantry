@@ -610,12 +610,17 @@ def _state(tests, unread) -> str:
     return NOT_READ if unread else UNVERIFIED
 
 
+def unlinked_note(n: int) -> str:
+    """The note for n tests that errored without a link."""
+    return NOTE_UNLINKED_ONE if n == 1 else NOTE_UNLINKED.format(n=n)
+
+
 def _notes(state, unread, unlinked) -> tuple[str, ...]:
     notes = []
     if unread and state in (FAILING, VERIFIED):
         notes.append(NOTE_UNREAD)
     if unlinked:
-        notes.append(NOTE_UNLINKED_ONE if unlinked == 1 else NOTE_UNLINKED.format(n=unlinked))
+        notes.append(unlinked_note(unlinked))
     return tuple(notes)
 
 

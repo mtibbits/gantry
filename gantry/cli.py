@@ -101,9 +101,9 @@ UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries}
                  "the index lists them")
 # A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
 VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
+RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
-RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
 CAPACITY_INVALID_LINE = "gantry: warning: devagent's capacity declaration is invalid ({count}); it is not used"
 
 

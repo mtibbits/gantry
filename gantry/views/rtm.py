@@ -143,15 +143,17 @@ def _requirement_row(reader, site, r) -> dict:
     leaves = reader.serving(site, key)
     served, served_text = _served(r, leaves, reader.result.sites_not_read)
     state, word, found = reader.state(key)
-    files = reader.verification.files if reader.verification is not None else {}
+    cells = {}
+    if found is not None:
+        files = reader.verification.files
+        cells = {"tests": [_test(c, files) for c in found.tests], "notes": list(found.notes),
+                 "below": found.contributions.text if found.contributions else ""}
     return _row("requirement", site, id=key, ids=[key], text=r.text,
                 needed_by=list(reader.needed_by.get(key, ())),
                 refines=[str(r.refines)] if r.refines is not None else [],
                 refined_by=list(reader.refined_by.get(key, ())), leaves=leaves,
                 served=served, served_text=served_text, unserved=served in ("unserved", "unknown"),
-                tests=[_test(c, files) for c in found.tests] if found is not None else [],
-                state=state, state_word=word, notes=list(found.notes) if found is not None else [],
-                below=found.contributions.text if found is not None and found.contributions else "")
+                state=state, state_word=word, **cells)
 
 
 def _failure_rows(reader, site, has_rows) -> list:
@@ -165,9 +167,7 @@ def _failure_rows(reader, site, has_rows) -> list:
     out = [_row("failing_undefined", site, ids=[str(rid) for rid in c.ids], text=FAILING_UNDEFINED,
                 tests=[_test(c, files)]) for c in sv.failing_undefined]
     if not has_rows and sv.unlinked_errors:
-        n = sv.unlinked_errors
-        text = verification_mod.NOTE_UNLINKED_ONE if n == 1 else verification_mod.NOTE_UNLINKED.format(n=n)
-        out.append(_row("unlinked", site, text=text))
+        out.append(_row("unlinked", site, text=verification_mod.unlinked_note(sv.unlinked_errors)))
     return out
 
 
@@ -266,9 +266,14 @@ LEAF_HEADER = ("Site", "Issue", "Title", "State", "Requirements")
 SITE_LABEL = "Site"
 
 
+def _ul(items_html) -> str:
+    """Already-escaped list items as a list, or nothing."""
+    return "<ul>" + "".join(f"<li>{item}</li>" for item in items_html) + "</ul>" if items_html else ""
+
+
 def _list(items) -> str:
     """Escaped items as a list, or nothing."""
-    return "<ul>" + "".join(f"<li>{esc(item)}</li>" for item in items) + "</ul>" if items else ""
+    return _ul([esc(item) for item in items])
 
 
 def leaf_text(leaf) -> str:
@@ -292,21 +297,22 @@ def id_text(entry) -> str:
     return f"{entry['id']} ({entry['word']})" if entry["word"] else entry["id"]
 
 
-def _leaf_item(leaf, text) -> str:
+def _leaf_link(leaf, text) -> str:
+    """text, linked to the leaf when its site's page was written."""
     if leaf["href"] is None:
-        return f"<li>{esc(text)}</li>"
-    return f'<li><a href="{esc(leaf["href"])}">{esc(text)}</a></li>'
+        return esc(text)
+    return f'<a href="{esc(leaf["href"])}">{esc(text)}</a>'
 
 
 def _row_html(row) -> str:
-    leaves = "".join(_leaf_item(leaf, leaf_text(leaf)) for leaf in row["leaves"])
+    leaves = _ul([_leaf_link(leaf, leaf_text(leaf)) for leaf in row["leaves"]])
     cells = [", ".join(row["ids"]), row["text"], ", ".join(row["needed_by"]), ", ".join(row["refines"]),
              ", ".join(row["refined_by"])]
     head = "".join(f"<td>{esc(cell)}</td>" for cell in cells)
     tail = "".join(f"<td>{esc(cell)}</td>" for cell in (row["state_word"], "; ".join(row["notes"]), row["below"]))
     cls = ' class="unserved"' if row["unserved"] else ""
     return (f'<tr data-site="{esc(row["site"])}" data-state="{esc(row["state"])}"{cls}>{head}'
-            f'<td>{"<ul>" + leaves + "</ul>" if leaves else ""}</td><td>{esc(row["served_text"])}</td>'
+            f'<td>{leaves}</td><td>{esc(row["served_text"])}</td>'
             f'<td>{_list([test_text(t) for t in row["tests"]])}</td>{tail}</tr>')
 
 
@@ -324,9 +330,9 @@ def _section_html(section, served_head) -> str:
 
 def _leaf_row_html(leaf) -> str:
     # D10: an untraced leaf reads untraced, after any ID it names that names nothing.
-    words = [id_text(i) for i in leaf["ids"]]
-    ids = _list(words + [UNTRACED] if leaf["untraced"] else words) if words else esc(UNTRACED if leaf["untraced"] else "")
-    title = _leaf_item(leaf, leaf["title"]).removeprefix("<li>").removesuffix("</li>")
+    words = [id_text(i) for i in leaf["ids"]] + ([UNTRACED] if leaf["untraced"] else [])
+    ids = _list(words) if leaf["ids"] else esc("".join(words))
+    title = _leaf_link(leaf, leaf["title"])
     cls = ' class="untraced"' if leaf["untraced"] else ""
     cells = (f"<td>{esc(leaf['site'])}</td><td>{esc(leaf['issue'])}</td><td>{title}</td>"
              f"<td>{esc(leaf['state'])}</td><td>{ids}</td>")
@@ -394,14 +400,11 @@ def neutralise(cell: str) -> str:
     return cell
 
 
-def _csv_cells(row, model) -> list:
-    decided = model["decided"]
+def _csv_cells(row) -> list:
     return [row["id"], row["text"], "; ".join(row["needed_by"]), "; ".join(row["refines"]),
             "; ".join(row["refined_by"]), "; ".join(leaf_text(leaf) for leaf in row["leaves"]),
             row["served_text"], "; ".join(test_text(t) for t in row["tests"]), row["state_word"],
-            "; ".join(row["notes"]), row["below"],
-            str(model["failing_undefined"]) if decided else NOT_DECIDED,
-            str(model["unread_count"]) if decided else NOT_DECIDED]
+            "; ".join(row["notes"]), row["below"]]
 
 
 def rtm_csv(model) -> bytes:
@@ -409,7 +412,9 @@ def rtm_csv(model) -> bytes:
     every cell neutralised at the one write call."""
     buffer = StringIO(newline="")
     writer = csv.writer(buffer, lineterminator="\r\n")
-    records = [list(CSV_HEADER)] + [_csv_cells(row, model) for section in model["sections"]
+    totals = ([str(model["failing_undefined"]), str(model["unread_count"])] if model["decided"]
+              else [NOT_DECIDED, NOT_DECIDED])
+    records = [list(CSV_HEADER)] + [_csv_cells(row) + totals for section in model["sections"]
                                     for row in section["rows"] if row["kind"] == "requirement"]
     writer.writerows([neutralise(cell) for cell in record] for record in records)
     return b"\xef\xbb\xbf" + buffer.getvalue().encode("utf-8")
