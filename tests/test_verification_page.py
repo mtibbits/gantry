@@ -295,7 +295,20 @@ def test_not_decided_line(tmp_path, monkeypatch):
     assert models[OWN_UNIT]["verification"] == {"decided": False}
     assert models[BUSY]["verification"] is None  # no key: link-only sites render as before
     page = (out / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
-    assert "Untraced open leaves" in report_items(page_tree(page))  # #20's own categories are still drawn
+    t = page_tree(page)
+    assert "Untraced open leaves" in report_items(t)  # #20's own categories are still drawn
+    (trace,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "trace"]
+    (note,) = [i for i in find(t, "p", ["label"], within=trace) if text_of(t, i) == worksite.NOT_DECIDED]
+    (panel,) = find(t, "ul", ["panel", "trace"], within=trace)
+    assert note < panel  # the line comes before the categories
+    # None of the decided build's marks; the control: the same selectors hit on the decided build.
+    monkeypatch.undo()  # the control decides the states
+    decided = page_tree(sample_build(tmp_path / "decided").pages[SMALL])
+    for tree_, has in ((t, False), (decided, True)):
+        assert bool(find(tree_, "span", ["req-state"])) is has
+        assert bool(find(tree_, "button", ["req-tests-more"])) is has
+        assert bool(set(verify_labels()) & set(report_items(tree_))) is has
+    assert worksite.NOT_DECIDED not in "".join(decided.visible)
 
 
 # --- Task 4: the requirements panel ---------------------------------------------------------------
@@ -432,3 +445,103 @@ def test_tests_detail_toggles(node, tmp_path):
     for rule in rules:
         assert "display" not in rule, rule
 
+
+# --- Task 5: the trace report panel ----------------------------------------------------------------
+
+TRACE_ORDER = ("unreadable", "malformed", "duplicate", "misplaced", "cycle", "undefined", "undefined_foreign")
+MISSING = UNREAD_REASONS["missing"].format(label=v.LABEL)
+ORCHARD_ITEM = f"site.orchard.verification: {MISSING}"
+
+
+def verify_labels():
+    return [worksite.VERIFY_LABELS[name] for name in VERIFY_CATEGORIES] + [worksite.UNREAD_LABEL]
+
+
+def empty(items, label):
+    assert items[label] == (f"{label}:", []), label
+
+
+def test_sample_report_categories(tmp_path):
+    result = sample_build(tmp_path)
+    t = page_tree(result.pages[SMALL])
+    items = report_items(t)
+    unserved = "Unserved requirements (not counted: marsh)"
+    assert list(items) == ([worksite.TRACE_LABELS[k] for k in TRACE_ORDER] + [unserved, "Untraced open leaves"]
+                           + verify_labels())
+    labels = worksite.VERIFY_LABELS
+    assert items[labels["failing"]] == ("Failing requirements: 2", ["FR-2", "FR-3"])
+    assert items[labels["unverified"]] == ("Unverified requirements: 4", ["UC-2", "UC-3", "QA-1", "CON-1"])
+    assert items[labels["no_workflow_test"]] == ("Use cases with no workflow test run: 2", ["UC-2", "UC-3"])
+    assert items[worksite.UNREAD_LABEL] == ("Results files not read, any site: 1", [ORCHARD_ITEM])
+    for name in VERIFY_CATEGORIES[3:]:
+        empty(items, labels[name])
+        (li,) = [i for i in find(t, "li", ["trace-cat"]) if text_of(t, i).startswith(labels[name] + ":")]
+        assert text_of(t, li) == f"{labels[name]}: none"
+    own = report_items(page_tree(result.pages[OWN_UNIT]))
+    assert own[labels["results_unreadable"]] == ("Unreadable results files: 1", [ORCHARD_ITEM])
+    assert own[labels["failing"]] == ("Failing requirements: 1", ["FR-1"])
+    empty(own, labels["unverified"])
+
+
+FIXTURE_REQS = "- UC-1: u {needs: [FR-1]}\n- FR-1: f\n- FR-2: g\n"
+
+
+def fixture_categories(tmp_path):
+    """Site a: two results files, gone.xml missing; a.xml yields one entry of each reader kind and
+    one failing test whose only link names no requirement."""
+    xml = results_xml(("c", "pass", "passed", "a:FR-1"), ("c", "malformed", "passed", "a:FR-1 FR-2"),
+                      ("c", "twice", "passed", "a:FR-1"), ("c", "twice", "passed", "a:UC-1"),
+                      ("c", "unlinked", "errored", None), ("c", "renamed", "failed", "a:FR-99"))
+    return evidence_install(tmp_path, xml, reqs={"a": FIXTURE_REQS}, key='["a.xml", "gone.xml"]')
+
+
+def test_fixture_categories(tmp_path, capsys):
+    path = fixture_categories(tmp_path)
+    result = build.build_all(load_config(path))
+    t = page_tree(result.pages["a"])
+    items = report_items(t)
+    labels, one = worksite.VERIFY_LABELS, "site.a.verification[1]"
+    why = WHY["not_in_file"].format(ns="a", rid="a:FR-99")
+    assert items[labels["malformed_verifies"]][1] == [f"{one} · c · malformed: {v.NOT_AN_ID.format(piece=quoted('FR-2'))}"]
+    assert items[labels["duplicate_test"]][1] == [f"{one} · c · twice: {v.DUPLICATE.format(n=2)}"]
+    assert items[labels["unlinked_error"]][1] == [f"{one} · c · unlinked: {v.UNLINKED}"]
+    assert items[labels["undefined_verifies"]][1] == [
+        f"{one} · c · renamed: {v.UNDEFINED.format(rid='a:FR-99', why=why)}"]
+    assert items[labels["results_unreadable"]][1] == [f"site.a.verification[2]: {MISSING}"]
+    assert items[labels["failing"]] == ("Failing requirements: 1", [f"c · renamed · failed · {one}"])
+    notes = row_texts(t, "req-notes")
+    assert sorted(notes) == ["a:FR-1", "a:FR-2", "a:UC-1"]
+    for rid, text in notes.items():
+        assert v.NOTE_UNLINKED_ONE in text, rid
+    assert main(["build", "--config", str(path)]) == 0
+    (line,) = trace_lines(capsys.readouterr().out)
+    assert line.endswith("failing 1, unverified 0, no_workflow_test 0, results_unreadable 1, malformed_verifies 1, "
+                         "duplicate_test 1, unlinked_error 1, undefined_verifies 1")
+
+
+def test_evidence_without_trace_has_report_panel(tmp_path):
+    page = build.build_all(load_config(evidence_only(tmp_path))).pages["v"]
+    ids = page_ids(page)
+    assert "trace" in ids and "requirements" not in ids  # A5: #20's panel condition stays
+    items = report_items(page_tree(page))
+    assert list(items)[-len(verify_labels()):] == verify_labels()
+
+
+def test_no_evidence_has_no_new_categories(tmp_path):
+    result = build.build_all(load_config(three_sites(tmp_path)))
+    c = report_items(page_tree(result.pages["c"]))
+    assert c and set(c) <= set(worksite.TRACE_LABELS.values()) | {"Unserved requirements"}
+    assert not set(c) & set(verify_labels())
+    assert set(verify_labels()) <= set(report_items(page_tree(result.pages["a"])))  # the control
+    lines = {s.name: s.trace_line for s in result.summaries}
+    assert ", failing " not in lines["c"] and ", failing " in lines["a"]
+
+
+def test_page_names_no_path_host_or_message(tmp_path):
+    pages = list(sample_build(tmp_path / "s").pages.values())
+    pages.append(build.build_all(load_config(fixture_categories(tmp_path / "f"))).pages["a"])
+    for page in pages:
+        for text in ("results-pytest.xml", "results-bats.xml", "a.xml", "gone.xml", str(tmp_path), "sample-host",
+                     "the lamp stayed dark", "the log was not found", "no stopwatch tonight"):
+            assert text not in page, text
+        assert path_form_hits(page) == []

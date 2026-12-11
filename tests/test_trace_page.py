@@ -22,7 +22,8 @@ from gantry.render import CLASS_TOKENS
 from gantry.phases import NO_RECORDS
 from gantry.sites import config_roots, load_sites
 from gantry.trace import (CATEGORIES, COUNT_FINISHED, COUNT_HELD, COUNT_OPEN, COUNTS_LINE, MESSAGES,
-                          REQUIREMENTS_LABEL, build_site_trace, counts_line, load_catalog, page_trace)
+                          REQUIREMENTS_LABEL, VERIFY_CATEGORIES, build_site_trace, counts_line, load_catalog,
+                          page_trace)
 from gantry.views import worksite
 from gantry.views.worksite import BH, BW, ROWH, page_model
 from helpers_config import copy_samples, demo_build, matched_sites, page_ids, sample_build, write_site_tree
@@ -536,9 +537,11 @@ def test_sample_report_panel(tmp_path):
     items = report_items(t)
     # A full build (#21): marsh is not read, so its leaves are not counted.
     unserved = "Unserved requirements (not counted: marsh)"
+    # #74's verification categories follow #20's: lighthouse has evidence (tests/test_verification_page.py).
     assert list(items) == [worksite.TRACE_LABELS[k] for k in ("unreadable", "malformed", "duplicate", "misplaced", "cycle",
                                                      "undefined", "undefined_foreign")] + [unserved,
-                                                                                           "Untraced open leaves"]
+                                                                                           "Untraced open leaves"] + [
+        worksite.VERIFY_LABELS[k] for k in VERIFY_CATEGORIES] + [worksite.UNREAD_LABEL]
     assert items["Undefined IDs"][0] == "Undefined IDs: 1"
     (undefined,) = items["Undefined IDs"][1]
     assert undefined.startswith("WBS.md line 13: satisfies entry lighthouse:FR-90 names no requirement")

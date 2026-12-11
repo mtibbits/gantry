@@ -1304,19 +1304,49 @@ def _trace_item(name, item):
     return esc(form.format(source=source, line=line, message=message))
 
 
+def _verify_item(name, item):
+    """One item of a verification category (#74): a requirement by its label,
+    a failing test as its test line, a report entry by file, test and message."""
+    if name in ("failing", "unverified", "no_workflow_test"):
+        if len(item) == 2:
+            return esc(item[1])
+        file, classname, test, outcome = item
+        return _test_line(classname, test, outcome, file)
+    file, classname, test, message = item
+    test = DOT.join(part for part in (classname, test) if part)
+    form = VERIFY_ENTRY_TEST if test else VERIFY_ENTRY
+    return esc(form.format(file=file, test=test, message=message))
+
+
+def _category(label, items):
+    """One report category: its count and items, or `<label>: none` (#116)."""
+    count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
+    head = f'<span class="k">{esc(count)}</span>'
+    body = "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>" if items else f" {esc(TRACE_NONE)}"
+    return f'<li class="trace-cat">{head}{body}</li>'
+
+
 def _trace_panel(trace, verify=None):
-    """The trace report panel: drawn when any category has an item (D2)."""
-    if trace is None or not any(items for _, items in trace["report"]):
+    """The trace report panel: drawn when any category has an item (D2), or
+    when the site has verification data (#74). Decided data adds its
+    categories after #20's, then the unread list; on a keyed site whose states
+    were not decided, NOT_DECIDED comes before the categories instead."""
+    if trace is None or not (any(items for _, items in trace["report"]) or verify is not None):
         return Markup("")
     cats = []
     for name, items in trace["report"]:
         label = unserved_label(trace["scope"], trace.get("not_read")) if name == "unserved" else TRACE_LABELS[name]
-        count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
-        head = f'<span class="k">{esc(count)}</span>'
-        body = ("<ul>" + "".join(f"<li>{_trace_item(name, item)}</li>" for item in items) + "</ul>"
-                if items else f" {esc(TRACE_NONE)}")
-        cats.append(f'<li class="trace-cat">{head}{body}</li>')
-    return Markup(f'<section class="prose" id="trace"><h2>{esc(TRACE_HEADING)}</h2>'
+        cats.append(_category(label, [_trace_item(name, item) for item in items]))
+    note = ""
+    if _decided(verify):
+        for name, items in verify["report"]:
+            cats.append(_category(VERIFY_LABELS[name], [_verify_item(name, item) for item in items]))
+        cats.append(_category(UNREAD_LABEL, [esc(VERIFY_ENTRY.format(file=file, message=UNREAD_NONE if message is None
+                                                                       else message))
+                                             for file, message in verify["unread"]]))
+    elif verify is not None:
+        note = f'<p class="label">{esc(NOT_DECIDED)}</p>'
+    return Markup(f'<section class="prose" id="trace"><h2>{esc(TRACE_HEADING)}</h2>{note}'
                   f'<ul class="panel trace">{"".join(cats)}</ul></section>')
 
 
