@@ -148,7 +148,7 @@ CONTRIBUTION = "below ({via}): {text}"  # via is "refines" or "needs", text is #
 TESTS_DETAIL = "linked tests"  # the row's toggle button
 RUN_LINE = "{file}: run {time}{zone}, {commit}"
 RUN_NO_TIME = "{file}: no run time, {commit}"
-RUN_ZONES = {"timestamp": "", "timestamp_no_zone": " (no zone, read as UTC)",
+RUN_ZONES = {"timestamp": "", "timestamp_no_zone": " (no zone, read as +00:00)",
              "file_mtime": " (the file's modification time)"}
 COMMIT, NO_COMMIT = "commit {commit}", "no commit"
 NOT_DECIDED = ("Verification states not decided: this build read no states, so no requirement is shown as "

@@ -1327,7 +1327,7 @@ evidence (below), which gives it the trace report.
   per results file those tests come from, in config order:
   `{file}: run {time}{zone}, {commit}`, or `{file}: no run time, {commit}`
   when the file gave no time. `{zone}` is empty for a timestamp with a
-  zone, `(no zone, read as UTC)` for one without, and
+  zone, `(no zone, read as +00:00)` for one without, and
   `(the file's modification time)` when the time is the file's;
   `{commit}` reads `commit {commit}` or `no commit`. A results file is
   named by its label (`site.<name>.verification[2]`), never its path. A

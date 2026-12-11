@@ -370,7 +370,7 @@ def test_sample_row_tests_detail(tmp_path):
         "tests.test_lamp_log · test_the_log_survives_a_power_cut · errored · site.lighthouse.verification[1]",
         "lamp.bats · the log survives a power cut · skipped · site.lighthouse.verification[2]",
         "site.lighthouse.verification[1]: run 2026-01-19T08:00:00+00:00, no commit",
-        "site.lighthouse.verification[2]: run 2026-01-19T08:05:00 (no zone, read as UTC), no commit"]
+        "site.lighthouse.verification[2]: run 2026-01-19T08:05:00 (no zone, read as +00:00), no commit"]
     (button,) = find(t, "button", ["req-tests-more"], within=req_of(t, "lighthouse:FR-3"))
     assert text_of(t, button) == "linked tests"
     assert t.elements[button]["attrs"]["aria-expanded"] == "false"
