@@ -634,3 +634,32 @@ def test_selection_unchanged(node, tmp_path):
             marks[name] = found
     assert all(sets for sets, _ in marks["keyed"])
     assert marks["keyed"] == marks["plain"]
+
+
+# --- Task 7: the docs -------------------------------------------------------------------------------
+
+VERIFY_TEXTS = [getattr(worksite, name) for name in (
+    "UNREAD_LABEL", "UNREAD_NONE", "VERIFY_ENTRY", "VERIFY_ENTRY_TEST", "CONTRIBUTION", "TESTS_DETAIL", "RUN_LINE",
+    "RUN_NO_TIME", "COMMIT", "NO_COMMIT", "NOT_DECIDED")] + list(worksite.VERIFY_LABELS.values()) + [
+    zone.strip() for zone in worksite.RUN_ZONES.values() if zone]
+STDOUT_FORM_VERIFY = (COUNTS_LINE + COUNTS_LINE_VERIFY).format(
+    site="<site>", **dict.fromkeys(CATEGORIES + VERIFY_CATEGORIES, "N"))
+
+
+def doc_text(rel):
+    return (ROOT / rel).read_bytes().decode("utf-8")
+
+
+def test_doc_states_verification_texts():
+    doc = doc_text("docs/worksite-page.md")
+    assert [text for text in VERIFY_TEXTS if f"`{text}`" not in doc] == []
+    assert f"{TEST_TEXT_MAX} characters" in doc
+    assert f"`{STDOUT_FORM_VERIFY}`" in doc
+    assert "`requirement-tests`" in doc and "`verification`" in doc
+
+
+def test_docs_drop_not_shown_claims():
+    for rel in ("docs/config.md", "docs/verification.md"):
+        assert "no page shows it yet" not in doc_text(rel).lower(), rel
+    assert "Nothing is shown on a page yet" not in doc_text("changelog.d/72.changed.md")
+    assert "builds every page as before" not in doc_text("docs/verification.md")

@@ -10,7 +10,8 @@ the plan to <output_dir>/week-plan.json (#61); with
 from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
 the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
-page whose site is in the trace or whose trace report has an entry (#20);
+page whose site is in the trace, whose trace report has an entry (#20) or that
+has verification evidence (#74);
 the full build then prints one `fires:` line, the count of fires and of
 sources not fully read (#32, docs/daily-screen.md). `gantry portfolio` checks the
 portfolio file the config names, without building (#22); `gantry fires`
