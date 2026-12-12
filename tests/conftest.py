@@ -46,17 +46,24 @@ def built_sample_history(request):
     """Rebuild the real, ignored samples/history/out once per session (#28).
 
     Only the real checkout has the gantry repository above the samples, so
-    the sample legs run there; one pytest session per checkout at a time.
-    On an xdist worker the build and the read-back each leave a record (#240)."""
+    the sample legs run there. The workers of one parallel (pytest-xdist) run
+    build it once: the first that needs it, behind a claim in the run's shared
+    folder, and the rest wait for it (#240, tests/helpers_parallel.py). Still
+    one pytest session per checkout at a time."""
     from helpers_history import require_git, run_sample_history
     from test_samples import SAMPLES
 
     name, config = "built_sample_history", request.config
-    require_git()
-    par.record(config, "attempt", name, par.HISTORY_OUT)
-    code, head, err = run_sample_history()
-    assert code == 0, err
-    par.record(config, "built", name, par.HISTORY_OUT, "head=" + head.strip())
+    require_git()  # every worker for itself: a skip here is never another worker's failure
+
+    def build():
+        par.record(config, "attempt", name, par.HISTORY_OUT)
+        code, head, err = run_sample_history()
+        assert code == 0, err
+        par.record(config, "built", name, par.HISTORY_OUT, "head=" + head.strip())
+        return par.HISTORY_OUT
+
+    par.build_once(config, name, build)
     par.record(config, "read", name, par.HISTORY_OUT, lambda: par.fingerprint_history(SAMPLES / "history" / "out"))
 
 
@@ -78,20 +85,26 @@ def real_sample_document(request):
     once per session, over what a developer's aggregator run left there. Only after require_git
     (skip locally, fail under CI) and sp.guard_out (git ignores devagent/out and tracks nothing
     in it; a Refused fails); an archive copy of the tree, with no git work tree, skips.
-    On an xdist worker the build and the read-back each leave a record (#240)."""
+    The workers of one parallel run write it once, as built_sample_history says (#240)."""
     import sample_portfolio as sp
     from helpers_config import install_sample_document
     from helpers_history import require_git
     from test_samples import ROOT, SAMPLES, git_work_tree
 
     name, config = "real_sample_document", request.config
-    require_git()
+    require_git()  # the checks come first, in every worker: each skips or fails for itself
     if not git_work_tree(ROOT):
         pytest.skip("the gantry root is not a git work tree")
     sp.guard_out(SAMPLES)
-    par.record(config, "attempt", name, par.DOCUMENT)
-    document = install_sample_document(SAMPLES)
-    par.record(config, "built", name, par.DOCUMENT, lambda: par.fingerprint_file(document))
+    document = SAMPLES.joinpath("devagent", "out", *sp.DOCUMENT)
+
+    def build():
+        par.record(config, "attempt", name, par.DOCUMENT)
+        assert install_sample_document(SAMPLES) == document
+        par.record(config, "built", name, par.DOCUMENT, lambda: par.fingerprint_file(document))
+        return par.DOCUMENT
+
+    par.build_once(config, name, build)
     par.record(config, "read", name, par.DOCUMENT, lambda: par.fingerprint_file(document))
     return document
 

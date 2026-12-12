@@ -20,12 +20,20 @@ holding one LF-terminated UTF-8 line,
 succeeded) or read (a requester read the output back). `relpath` is POSIX,
 relative to the checkout root. `fingerprint` is head=<40 hex>, sha256=<64 hex>
 or `-`. A plain run writes no record and makes no folder.
+
+The claim (build_once): the first worker to need a shared output creates
+<shared>/<fixture>.claim exclusively, builds, and publishes <fixture>.done;
+the others wait for it. A build that raises publishes <fixture>.failed, which
+holds the exception's type name and the worker id and never its message, so no
+path reaches another worker's failure text. A worker killed while it holds a
+claim publishes nothing: the others wait out SHARED_WAIT and fail.
 """
 
 import hashlib
 import os
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -38,6 +46,8 @@ POLL = 0.1  # seconds between looks at another worker's build
 # document 0.03 s on Linux, and the history build 1 to 2 s as a Windows CI step.
 SHARED_WAIT = 60
 NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conftest.py pytest_configure_node)"
+BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
+BUILD_STALLED = "{fixture}: worker {holder} claimed the build and has not finished in {timeout:g} s"
 USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
 HISTORY_OUT = "samples/history/out"
 DOCUMENT = "samples/devagent/out/portfolio/portfolio.json"
@@ -88,6 +98,65 @@ def fingerprint_history(out) -> str:
 def fingerprint_file(path) -> str:
     """sha256=<hex> of the file's bytes."""
     return "sha256=" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# --- build once behind a claim ---------------------------------------------------------------
+
+
+def claim(shared, fixture, workerid) -> bool:
+    """Create <shared>/<fixture>.claim, holding the worker id; False when it already exists.
+    The create is exclusive across processes, so one worker of a run wins."""
+    try:
+        fd = os.open(Path(shared) / f"{fixture}.claim", os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "wb") as out:
+        out.write(workerid.encode("utf-8"))
+    return True
+
+
+def _publish(shared, name, text, workerid):
+    """Write <shared>/<name> whole: a reader sees all of it or no file."""
+    temporary = Path(shared) / f"{name}.{workerid}.tmp"
+    temporary.write_bytes(text.encode("utf-8"))
+    os.replace(temporary, Path(shared) / name)
+
+
+def wait_done(shared, fixture, timeout=SHARED_WAIT) -> str:
+    """Wait for the claim holder's build: the text of <fixture>.done. A <fixture>.failed, or
+    neither within `timeout` seconds, fails the test that asked."""
+    shared = Path(shared)
+    done, failed = shared / f"{fixture}.done", shared / f"{fixture}.failed"
+    deadline = time.monotonic() + timeout
+    while True:
+        if done.is_file():
+            return done.read_bytes().decode("utf-8")
+        if failed.is_file():
+            kind, _, holder = failed.read_bytes().decode("utf-8").strip().partition(" ")
+            pytest.fail(BUILD_FAILED.format(fixture=fixture, holder=holder, type=kind), pytrace=False)
+        if time.monotonic() >= deadline:
+            holder = (shared / f"{fixture}.claim").read_bytes().decode("utf-8")
+            pytest.fail(BUILD_STALLED.format(fixture=fixture, holder=holder, timeout=timeout), pytrace=False)
+        time.sleep(POLL)
+
+
+def build_once(config, fixture, build) -> str:
+    """Run `build` once per parallel run, and return its text: in the worker that wins the
+    claim, which then publishes the text; every other worker waits for that. A plain run has
+    no claim and calls `build` itself."""
+    shared = shared_dir(config, fixture)
+    if shared is None:
+        return build()
+    workerid = config.workerinput["workerid"]
+    if not claim(shared, fixture, workerid):
+        return wait_done(shared, fixture)
+    try:
+        text = build()
+    except BaseException as error:
+        _publish(shared, f"{fixture}.failed", f"{type(error).__name__} {workerid}\n", workerid)
+        raise
+    _publish(shared, f"{fixture}.done", text, workerid)
+    return text
 
 
 # --- the controller's side (tests/conftest.py's hooks) --------------------------------------

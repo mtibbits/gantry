@@ -178,6 +178,91 @@ def test_controller_makes_one_folder_for_every_worker(tmp_path):
     conftest.pytest_unconfigure(FakeConfig())  # a config that made none: nothing to remove
 
 
+# --- build once behind a claim ----------------------------------------------------------------
+
+
+def test_claim_is_exclusive(tmp_path):
+    assert par.claim(tmp_path, "built_sample_history", "gw1") is True
+    assert par.claim(tmp_path, "built_sample_history", "gw0") is False
+    assert (tmp_path / "built_sample_history.claim").read_bytes() == b"gw1"
+    # Another fixture's claim is its own.
+    assert par.claim(tmp_path, "real_sample_document", "gw0") is True
+
+
+def test_wait_returns_done_text(tmp_path):
+    (tmp_path / "built_sample_history.done").write_bytes(b"samples/history/out")
+    assert par.wait_done(tmp_path, "built_sample_history", timeout=0.3) == "samples/history/out"
+
+
+def test_wait_fails_on_failed_marker(tmp_path):
+    (tmp_path / "real_sample_document.failed").write_bytes(b"Refused gw1\n")
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "real_sample_document", timeout=0.3)
+    assert str(caught.value) == "real_sample_document: the build failed in worker gw1 (Refused)"
+
+
+def test_wait_times_out(tmp_path):
+    assert par.claim(tmp_path, "built_sample_history", "gw1")
+    started = time.monotonic()
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "built_sample_history", timeout=0.3)
+    assert time.monotonic() - started >= 0.3
+    assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 0.3 s"
+
+
+def test_won_claim_builds_and_publishes(tmp_path):
+    calls = []
+
+    def build():
+        calls.append(1)
+        return "samples/history/out"
+
+    assert par.build_once(worker(tmp_path, "gw0"), "built_sample_history", build) == "samples/history/out"
+    assert (tmp_path / "built_sample_history.done").read_bytes() == b"samples/history/out"
+    # A second worker finds the claim taken: it does not build, and reads what the first published.
+    assert par.build_once(worker(tmp_path, "gw1"), "built_sample_history", build) == "samples/history/out"
+    assert calls == [1]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["built_sample_history.claim", "built_sample_history.done"]
+
+
+def test_failed_build_writes_marker_and_reraises(tmp_path):
+    def build():
+        raise ValueError("no")
+
+    with pytest.raises(ValueError, match="^no$"):
+        par.build_once(worker(tmp_path, "gw1"), "built_sample_history", build)
+    assert not (tmp_path / "built_sample_history.done").exists()
+    # The worker that lost the claim fails with the holder and the type, never waiting out the limit.
+    started = time.monotonic()
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.build_once(worker(tmp_path, "gw0"), "built_sample_history", lambda: pytest.fail("never built here"))
+    assert str(caught.value) == "built_sample_history: the build failed in worker gw1 (ValueError)"
+    assert time.monotonic() - started < par.SHARED_WAIT / 2
+
+
+def test_failed_marker_holds_no_message(tmp_path):
+    # The absolute path is assembled at run time, as tests/test_commit_check.py does.
+    secret = os.sep + os.path.join("home", "alice", "private", "portfolio.json")
+
+    def build():
+        raise OSError(f"cannot write {secret}")
+
+    with pytest.raises(OSError):
+        par.build_once(worker(tmp_path, "gw0"), "real_sample_document", build)
+    assert (tmp_path / "real_sample_document.failed").read_bytes() == b"OSError gw0\n"
+
+
+def test_plain_build_once_calls_build_directly(tmp_path):
+    calls = []
+
+    def build():
+        calls.append(1)
+        return "built"
+
+    assert par.build_once(FakeConfig(), "built_sample_history", build) == "built"
+    assert calls == [1] and list(tmp_path.iterdir()) == []
+
+
 # --- the child run in a clean clone -----------------------------------------------------------
 
 
@@ -321,3 +406,17 @@ def test_plain_run_with_xdist_blocked_writes_no_record(parallel_clone, tmp_path)
     code, outcomes, shared, _, output = run_child(parallel_clone, tmp_path, ["-p", "no:xdist"], [PROBE_FILE])
     assert code == 0 and sorted(outcomes.values()) == ["passed"] * 2, output
     assert records(shared) == {} and not shared.exists()
+
+
+def test_parallel_run_without_git_skips_cleanly(parallel_clone, tmp_path):
+    """Each worker checks for git itself, before any claim: without git every test skips, and
+    one worker's skip is never another's failure."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    env = child_environment(PATH=str(empty))
+    env.pop("CI", None)  # under CI a missing git fails; this run is about the skip
+    code, outcomes, shared, _, output = run_child(parallel_clone, tmp_path, ["-n", "2", "--dist", DIST],
+                                                  [PROBE_FILE, *DEMO_TESTS], env=env)
+    assert code == 0 and sorted(outcomes.values()) == ["skipped"] * 4, output
+    assert shared.is_dir() and records(shared) == {}
+    assert [p.name for p in shared.iterdir() if p.suffix in (".claim", ".failed", ".done")] == []
