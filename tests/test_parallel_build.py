@@ -278,7 +278,8 @@ def test_second_worker_cannot_hold_a_fixture_alone(tmp_path):
     with pytest.raises(pytest.fail.Exception) as failed:
         par.hold_alone(second, "demo_runs")
     assert str(failed.value) == ("demo_runs: worker gw0 already has it in this run, and its output cannot be "
-                                 "shared; run the workers with --dist loadfile, which keeps its tests on one worker")
+                                 "shared; run the workers with --dist loadfile, which keeps its tests on one worker "
+                                 "(if the run already does, worker gw0 crashed and its tests moved to this one)")
     assert (tmp_path / "demo_runs.claim").read_bytes() == b"gw0"
 
 
@@ -449,7 +450,9 @@ def expected_head(clone, tmp_path):
 
 def announce(request, capsys, text):
     """Write `text` into the run's own output: the workflow runs pytest with -q -rs, which
-    shows nothing a passing test prints. A worker has no terminal reporter; there it is dropped."""
+    shows nothing a passing test prints. Nothing is written where there is no terminal
+    reporter (-p no:terminal). An xdist worker has one, but its output is not forwarded,
+    so the line is lost there."""
     if request.config.pluginmanager.get_plugin("terminalreporter") is None:
         return
     writer = request.config.get_terminal_writer()

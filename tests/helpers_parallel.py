@@ -47,7 +47,7 @@ KEY = "gantry_shared_dir"
 POLL = 0.1  # seconds between looks at another worker's build
 # Seconds a worker waits for another worker's build: at least 20 times the slowest build
 # measured, and never below 60. Measured for #240: the history build took 0.12 s and the
-# document 0.03 s on Linux, and the history build 1 to 2 s as a Windows CI step.
+# document 0.03 s on Linux, and the history build about 1 s as a Windows CI step.
 SHARED_WAIT = 60
 NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conftest.py pytest_configure_node)"
 BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
@@ -57,7 +57,8 @@ USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empt
 # module-scoped fixture that hold_alone guards has one writer.
 DIST = "loadfile"
 ONE_WORKER = ("{fixture}: worker {holder} already has it in this run, and its output cannot be shared; "
-              f"run the workers with --dist {DIST}, which keeps its tests on one worker")
+              f"run the workers with --dist {DIST}, which keeps its tests on one worker "
+              "(if the run already does, worker {holder} crashed and its tests moved to this one)")
 HISTORY_OUT = "samples/history/out"
 DOCUMENT_OUT = "samples/devagent/out"
 DOCUMENT = DOCUMENT_OUT + "/portfolio/portfolio.json"
@@ -160,7 +161,8 @@ def hold_alone(config, fixture):
     so the --dist mode must keep its tests on one worker (tests/test_demo_reads.py's demo_runs).
     The first worker to ask holds the claim for the rest of the run, and may ask again. Any
     other worker that asks fails, naming the mode: under xdist's default mode two workers would
-    otherwise build over each other, with every test green."""
+    otherwise build over each other, with every test green. Under the mode itself a second
+    worker asks only when the holder crashed and xdist moved its tests, and the message says so."""
     shared = shared_dir(config, fixture)
     if shared is None:
         return
