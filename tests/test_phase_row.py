@@ -81,6 +81,7 @@ def test_row_drawn_per_leaf():
     assert find(t, "g", ["ph-row"], within=found["Issue-3"]) == []
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_tooltip_states_row():
     data = chain_site("Issue-1", "Issue-2", "Issue-3")
     unread = dr.Record(dr.UNREADABLE, None, "checklist.md is a link")

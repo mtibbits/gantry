@@ -342,6 +342,7 @@ def test_no_plan_cases_cover_every_reason():
                              "invalid_no_attention", "invalid_no_lanes", "no_attention", "no_lanes", "no_sites"]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize(("key", "case", "changes"), NO_PLAN_CASES, ids=[f"{k}: {c}" for k, c, _ in NO_PLAN_CASES])
 def test_no_plan_reasons(tmp_path, key, case, changes):
     plan = plan_of(tmp_path, "binds_lanes", **changes)
@@ -860,6 +861,7 @@ def subject_plan(tmp_path, subject):
     return plan_week(*built(copy)), copy / "portfolio.md"
 
 
+@pytest.mark.verifies("gantry:FR-17", "gantry:SR-4")
 @pytest.mark.parametrize("subject", invariant_subjects())
 def test_invariants_hold(tmp_path, subject):
     plan, path = subject_plan(tmp_path, subject)

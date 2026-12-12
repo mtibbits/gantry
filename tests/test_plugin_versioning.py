@@ -157,6 +157,7 @@ def release_problems(root):
 
 # --- the real tree -----------------------------------------------------------------
 
+@pytest.mark.verifies("gantry:EI-10", "gantry:BRule-2")
 def test_release_files_have_no_problems():
     assert release_problems(ROOT) == []
     plugin = json.loads((ROOT / PLUGIN).read_text(encoding="utf-8"))
@@ -249,6 +250,7 @@ def test_planted_non_object_entry(release_tree):
     assert authorship_problems(release_tree) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 @pytest.mark.parametrize("version", ["0.0.0", "99.0.0"])
 def test_planted_version_without_changelog_section(release_tree, version):
     plant_json(release_tree, PLUGIN, _set("version", version))
@@ -345,6 +347,7 @@ def test_planted_unreadable_manifest(release_tree, rel, content, expected):
         assert changelog_problems(release_tree) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 def test_release_keeps_versioning_checks(release_tree):
     """tools/changelog.py's release writes a section changelog_problems accepts (#160).
 

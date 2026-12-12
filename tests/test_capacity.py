@@ -217,6 +217,7 @@ def test_token_budget_is_whole_tokens(week, window, windows, budget, binding):
     assert declared.token_binding_term == binding
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_capacity_table_is_not_declared():
     declared = read("not_declared")
     assert declared.declared is False
@@ -600,6 +601,7 @@ def test_document_text_is_devagents_stdout_form():
 # --- the read ----------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_reader_reads_through_roots(tmp_path):
     inside, outside = tmp_path / "in", tmp_path / "out"
     for folder in (inside, outside):

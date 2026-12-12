@@ -9,6 +9,8 @@ import re
 from pathlib import PurePath
 from urllib.parse import quote, unquote
 
+import pytest
+
 import helpers_portfolio as hp
 from gantry import build, links, sites
 from gantry.config import load_config
@@ -96,6 +98,7 @@ def test_not_read_samples(real_sample_document):
 # --- Task 3: the installation trace -------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_out_of_date_site_is_not_read_not_unserved(tmp_path):
     """A site listed out of date (#12) contributes no leaves: the trace names it in sites_not_read,
     so what it serves is "not counted", never unserved."""
@@ -138,6 +141,7 @@ def installation_trace(cat, leaves, *, order=None, unbuilt=None):
 ALPHA = "- FR-1: a\n- FR-2: b\n"
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_foreign_leaf_found_without_config(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": ALPHA, "beta": None, "gamma": None}))
     before, _ = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 2)], "gamma": [leaf("G1", 2)]})
@@ -419,6 +423,7 @@ def test_whole_installation_uses_unscoped_texts(tmp_path):
 # --- Task 6: the full build ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-5", "gantry:FR-20")
 def test_samples_installation_trace(tmp_path):
     trace = trace_of(sample(tmp_path).pages[SMALL])
     assert trace["foreign"][0][:5] == ["quarry", "Issue-3", "Issue-3", "Grade the road", "pending"]
@@ -519,6 +524,7 @@ def test_foreign_id_target_failed_rerenders(tmp_path, monkeypatch):
     assert [i[0] for i in trace_of(result.pages["alpha"])["foreign"][0][6]] == ["alpha:FR-1", "gamma:FR-1"]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_trace_fault_site_not_read(tmp_path, monkeypatch):
     real = build.build_site_trace
 
@@ -758,6 +764,7 @@ def test_no_stale_cross_site_promises():
 # --- Final review fixes -----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-25", "gantry:SR-6")
 def test_finished_elsewhere_with_unread_site(tmp_path):
     # Only another site's finished leaf serves FR-1 and a third site is unreadable:
     # nothing on alpha serves it, so the status may not say "on this site".

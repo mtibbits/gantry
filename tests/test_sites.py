@@ -32,6 +32,7 @@ def site_list(config_path):
     return st.load_sites(cfg.load_config(config_path))
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_sites_are_parsed_project_keys_in_order(tmp_path):
     sites, warnings = site_list(GANTRY_SAMPLE)
     assert [s.name for s in sites] == sample_projects()
@@ -58,6 +59,7 @@ def test_subtables_are_fields_not_sites(tmp_path):
     assert len(sample_sites) == len(sample_projects()) == 6
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_added_project_appears_without_gantry_config_change(tmp_path):
     copy = copy_samples(tmp_path)
     gantry_config = copy / GANTRY_SAMPLE.name
@@ -70,6 +72,7 @@ def test_added_project_appears_without_gantry_config_change(tmp_path):
     assert [s.name for s in sites] == sample_projects() + [FERRY]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_problem_sites_listed_run_exits_0(tmp_path, capsys):
     copy = copy_samples(tmp_path)
     gantry_config = copy / GANTRY_SAMPLE.name

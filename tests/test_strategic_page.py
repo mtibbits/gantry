@@ -288,6 +288,7 @@ def test_report_panel_lists_entries(tmp_path):
         assert str(tmp_path) not in s and tmp_path.as_posix() not in s
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_report_panel_names_the_file(tmp_path):
     """An entry about the whole file (no section) is labelled "the portfolio file", never by its path."""
     copy = samples(tmp_path)

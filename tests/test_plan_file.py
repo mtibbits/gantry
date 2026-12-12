@@ -609,6 +609,7 @@ def test_fixture_builds_byte_identical(tmp_path, base):
     assert str(tmp_path).encode("utf-8") not in files[0]
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_plan_written_only_in_output_folder(tmp_path):
     folder = install(tmp_path, "states")
     before = snapshot(folder)

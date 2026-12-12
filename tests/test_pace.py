@@ -430,6 +430,7 @@ def test_across_fallback_reason(tmp_path):
     (None, NO_SEEN_SLOT, NO_ACTUALS),
     (None, None, NO_ACTUALS),
 ], ids=["invalid", "unreadable", "missing", "stale", "no-seen-slot", "without-actuals"])
+@pytest.mark.verifies("gantry:FR-31", "gantry:SR-6")
 def test_pace_no_data_pages(tmp_path, message, slots, reason):
     path = actuals_path(tmp_path)
     edit = None if message is None else (lambda doc: hp.unavailable(doc, message.format(path=path)))
@@ -442,6 +443,7 @@ def test_pace_no_data_pages(tmp_path, message, slots, reason):
     assert data["pace_all"]["left_out"] == 0
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_events_site_reads_its_reason(tmp_path):
     text, _ = page_of(tmp_path, "no_events")
     t = tree(text)

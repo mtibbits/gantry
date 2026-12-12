@@ -396,6 +396,7 @@ def test_constructed_today_column():
     assert not [text for text in all_texts(t) if "is not a working day" in text]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_constructed_not_built_listed():
     plan = make_plan()
     t = tree(render_week(plan, make_result(not_built=[("bakery", "no WBS.md in the planning directory")]), STAMP))
@@ -1199,6 +1200,7 @@ def test_render_does_not_change_plan(tmp_path):
     assert asdict(result.plan) == before
 
 
+@pytest.mark.verifies("gantry:QA-5", "gantry:SR-2")
 def test_page_is_safe_static(tmp_path):
     pages = built_week_pages(tmp_path)
     assert len(pages) == 17

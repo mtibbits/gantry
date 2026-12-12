@@ -804,6 +804,7 @@ UNREADABLE = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("case", ["missing", "under-file", "directory", "not-utf8", "nul"])
 def test_read_unreadable(tmp_path, case):
     path = _unreadable(tmp_path, case)

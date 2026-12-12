@@ -258,6 +258,7 @@ def test_extremes(tmp_path):
 # --- why a panel has no gap (#29 D1) -----------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_gap_reason_names_why_no_gap(tmp_path):
     from gantry.strategic import NO_GAP_NO_OPEN_WORK, NO_GAP_NO_SHARE, NO_GAP_SHARES_ZERO
 

@@ -339,6 +339,7 @@ def test_uncommitted_labels():
     assert no_data.wip.label == thieves.NOT_CHECKED.format(reason="shallow history")
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_missing_history_and_records_fail_closed(monkeypatch):
     got = thieves.derive_thieves(result_of({SITE: leaves(("~", "Issue-1"))}), model_of(panel()),
                                  thieves.thresholds(None), all_read(SITE), {}, {}, AS_OF)[SITE]
@@ -435,6 +436,7 @@ def test_unplanned_counts_every_fire():
     assert unplanned.source == thieves.SOURCE_UNPLANNED
 
 
+@pytest.mark.verifies("gantry:FR-14", "gantry:SR-6")
 def test_unplanned_incomplete():
     got = derive(leaves(), hist=history(), fires=report([fire("p0_leaf"), fire("p0_leaf")], fires_list="not_read"))
     assert (got.unplanned.text, got.unplanned.value, got.unplanned.flagged) == (

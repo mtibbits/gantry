@@ -416,6 +416,7 @@ def test_shows_title_joins_a_boxs_title_lines():
     assert page.shows_title()
 
 
+@pytest.mark.verifies("gantry:FR-22", "gantry:CON-3")
 def test_staged_artifact_holds_no_portfolio_document(demo_out, tmp_path):
     """The Pages artifact is the demo output folder plus the holding page: the sample document the
     portfolio step wrote (samples/devagent/out/portfolio/) is never published (#12)."""

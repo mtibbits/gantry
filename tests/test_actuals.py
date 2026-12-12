@@ -522,6 +522,7 @@ def test_issue_on_two_leaves_counts_once(tmp_path):
     assert per_site(got, "token_share") == pytest.approx([40, 60])
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_sessions_site(tmp_path):
     got = summary_of(tmp_path, "no_sessions")
     alpha, beta = got.sites.values()
@@ -1317,6 +1318,7 @@ NO_SEEN_SLOT = {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): hp.EM
     (None, NO_SEEN_SLOT, NO_ACTUALS),
     (hp.ACTUALS_STALE, NO_SEEN_SLOT, "no data: actuals stale"),
 ], ids=["invalid", "unreadable", "missing", "stale", "no-seen-slot", "stale-no-seen-slot"])
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_data_pages(tmp_path, message, slots, reason):
     path = actuals_path(tmp_path)
     edit = None if message is None else (lambda doc: hp.unavailable(doc, message.format(path=path)))

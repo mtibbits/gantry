@@ -282,6 +282,7 @@ BAD_ROWS = [
 ]
 
 
+@pytest.mark.verifies("gantry:SR-6", "gantry:EI-7")
 def test_bad_entries():
     text = fixture_text("bad_entries.md")
     result = parse(text)
@@ -539,6 +540,7 @@ NOT_READ = {"missing": _missing, "directory": _directory, "under_file": _under_f
             "outside_roots": _outside_roots, "permission": _permission}
 
 
+@pytest.mark.verifies("gantry:SR-3", "gantry:EI-7")
 def test_not_read(tmp_path, monkeypatch):
     ran = 0
     for case, make in NOT_READ.items():
@@ -990,6 +992,7 @@ ALSO_REPORTED = [
 ]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_also_reported_shapes_are_reported():
     assert len(ALSO_REPORTED) == 13
     for line in ALSO_REPORTED:

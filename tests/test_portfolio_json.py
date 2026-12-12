@@ -884,6 +884,7 @@ def test_bad_priority_is_gantrys_and_p0_is_legal():
 BAD_PRIORITIES = 10  # ids 4, rows 5, refs 5, est 13 and 14, h_values 11, edges 14 and 15, fires 2 and 3
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_statuses_are_returned_as_written():
     doc = hp.written_doc()
     reason = doc["projects"][NOT_UTF8]["status_reason"]
@@ -919,6 +920,7 @@ def test_map_document_equals_read_portfolio(tmp_path):
     assert len(read.projects) == 18 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 167
 
 
+@pytest.mark.verifies("gantry:SR-7")
 def test_reader_imports_no_parser_of_its_own():
     """The reader's texts are its own (#12 deleted the stopgap they were copied from)."""
     assert tuple(pj.MESSAGES) == ("key_collision", "bad_priority", "no_nodes", "no_issue", "duplicate_issue")

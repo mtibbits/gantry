@@ -269,6 +269,7 @@ def test_index_links_every_written_page(tmp_path, monkeypatch):
     assert len(links) == 7
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_not_built_sites_listed_exit_0(tmp_path, monkeypatch):
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0
@@ -396,6 +397,7 @@ def test_index_mode_follows_umask(tmp_path):
     assert (tmp_path / "out" / "index.html").stat().st_mode & 0o777 == 0o644
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_added_project_with_its_document_appears(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
     before = (copy / "gantry.sample.toml").read_bytes()
@@ -419,6 +421,7 @@ def written_pages(out):
     return {p.relative_to(out).as_posix(): p.read_bytes().decode("utf-8") for p in sorted(out.rglob("*.html"))}
 
 
+@pytest.mark.verifies("gantry:SR-2")
 def test_every_link_lands(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
@@ -469,6 +472,7 @@ def test_encoded_key_anchor_and_href_land(tmp_path):
     assert not lands(out, "index.html", leaf_href("absent", "x y", from_top=True))
 
 
+@pytest.mark.verifies("gantry:SR-2", "gantry:QA-5")
 def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
@@ -1182,6 +1186,7 @@ def without_strategic(pages):
     return {name: data for name, data in pages.items() if name != "strategic.html"}
 
 
+@pytest.mark.verifies("gantry:SR-6", "gantry:QA-3")
 def test_fires_never_change_exit_status(tmp_path, monkeypatch):
     plain = fires_install(tmp_path, "plain")
     missing = fires_install(tmp_path, "missing", fires_list="nope.md")
@@ -1588,6 +1593,7 @@ def harbor_failure(monkeypatch, leg):
     return "records read failed: RuntimeError" if leg == "raises" else reason
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("leg", ["raises", "fails"])
 def test_records_read_failure_keeps_every_page(tmp_path, monkeypatch, leg):
     plain = sample_build(tmp_path / "plain")
@@ -1771,6 +1777,7 @@ DOING_A = hp.source(b"# A\n\n- [~] Doing {issue: Issue-1}\n", hp.node("Doing", g
 TODO_B = hp.source(b"# B\n\n- [ ] Todo {issue: Issue-2}\n", hp.node("Todo", issue="Issue-2"), start=3)
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_build_without_git(tmp_path, monkeypatch):
     empty = tmp_path / "empty-path"
     empty.mkdir()
@@ -2135,6 +2142,7 @@ def test_sample_statuses_agree_with_site_resolution(tmp_path):
     assert set(projects) == set(statuses)
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_added_project_appears(tmp_path):
     """D1's new form: a project added to devagent's config is out of date until the aggregator
     re-runs, then built, with no edit to the Gantry config."""
@@ -2157,6 +2165,7 @@ def test_added_project_appears(tmp_path):
     assert gantry_config.read_bytes() == before
 
 
+@pytest.mark.verifies("gantry:FR-24", "gantry:SR-7")
 def test_build_opens_no_working_tree_wbs(tmp_path, monkeypatch):
     """Every open of a file named WBS.md fails, and the sample build still succeeds (#12, AC 10)."""
     copy = copy_samples(tmp_path)

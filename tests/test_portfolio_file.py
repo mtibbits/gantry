@@ -316,6 +316,7 @@ def _unreadable(tmp_path, case):
         ("not_utf8", f"the portfolio file is not valid UTF-8 at byte {NOT_UTF8_AT}"),
     ],
 )
+@pytest.mark.verifies("gantry:EI-9", "gantry:SR-6")
 def test_unreadable(tmp_path, case, message):
     p = read_portfolio_file(directory_roots([tmp_path]), _unreadable(tmp_path, case), br_namespace=NS)
     (e,) = p.report

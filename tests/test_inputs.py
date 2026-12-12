@@ -83,6 +83,7 @@ def test_non_time_with_row_takes_default_and_stays_in_non_time(tmp_path):
     assert got.totals.non_time["pr"] == {"quantity": 50.5, "leaves": 2}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unparseable_is_listed(tmp_path):
     got = run(tmp_path, est_data())
     line = leaf(got, "Issue-7").line
@@ -167,6 +168,7 @@ def test_non_leaf_and_finished_rows_ignored(tmp_path):
     assert not [e for e in got.data.report if "#1 " in e.message or "#13 " in e.message]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unmatched_row_reported(tmp_path):
     got = run(tmp_path, est_data())
     lines = (INPUTS / "estimates.md").read_text(encoding="utf-8").split("\n")
@@ -217,6 +219,7 @@ def test_tableless_later_file_does_not_fall_back(tmp_path):
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_configured_missing_every_leaf_default(tmp_path):
     got = run(tmp_path, est_data(), configured=tmp_path / "plan" / "gone.md")
     assert [e.kind for e in got.data.report if e.line is None][:1] == ["estimates_unreadable"]
@@ -225,6 +228,7 @@ def test_configured_missing_every_leaf_default(tmp_path):
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_priority_counts_open_leaves(tmp_path):
     got = run(tmp_path, est_data())
     assert [(e.line, e.message) for e in entries(got, "no_priority")] == [
@@ -242,6 +246,7 @@ def sample(tmp_path, site):
     return apply_inputs(directory_roots([folder]), SiteEntry(site, folder, None), hp.sample_site(site), config)
 
 
+@pytest.mark.verifies("gantry:FR-3", "gantry:SR-6")
 def test_no_model_tiers_entry_iff_no_tiers(tmp_path):
     quarry, harbor = sample(tmp_path, UNESTIMATED), sample(tmp_path, BUSY)
     assert [e.message for e in entries(quarry, "no_model_tiers")] == [NO_TIERS]
@@ -492,6 +497,7 @@ def test_token_value_ignored(tmp_path):
     assert "k" not in est_json_run(tmp_path / "b").totals.non_time
 
 
+@pytest.mark.verifies("gantry:FR-7", "gantry:SR-6")
 def test_unknown_class_unestimated_and_listed(tmp_path):
     got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("sixth", raw="7q"))))
     assert (leaf(got, "Issue-1").estimate.source, leaf(got, "Issue-1").estimate.est_kind) == ("default", "unparseable")

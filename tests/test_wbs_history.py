@@ -320,6 +320,7 @@ def test_missing_history_directory_makes_no_git_call(tmp_path, monkeypatch, git_
     assert len(calls) == 1
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_history_outside_the_roots_is_refused_before_git(tmp_path, monkeypatch, git_ready):
     calls = spy_git(monkeypatch)
     _, planning = repo_below(tmp_path, "plans")
@@ -328,6 +329,7 @@ def test_history_outside_the_roots_is_refused_before_git(tmp_path, monkeypatch, 
     assert calls == []
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_history_at_or_above_gantry_root_is_refused_before_git(tmp_path, monkeypatch, git_ready):
     gantry = fixture_checkout(tmp_path)
     calls = spy_git(monkeypatch)
@@ -694,6 +696,7 @@ NO_DATA_CASES = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("case", list(NO_DATA_CASES))
 def test_no_data_cases_never_raise(tmp_path, monkeypatch, case, git_ready):
     make, expected = NO_DATA_CASES[case]

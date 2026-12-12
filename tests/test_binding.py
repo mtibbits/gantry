@@ -31,6 +31,7 @@ def test_none_ran_out(tmp_path):
     assert got.as_of == AS_OF
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_plan_gives_the_planners_reason(tmp_path):
     plan = plan_of(tmp_path, "binds_attention", config={"portfolio_file": None})
     # A no_plan plan's binding also says no pool ran out (planner._binding([])): status is read first.

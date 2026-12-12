@@ -341,6 +341,7 @@ def demo_kwargs(planted=()):
 # --- the demo build ---------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3", "gantry:FR-22", "gantry:CON-3")
 def test_demo_build_reads_only_samples_and_the_package(demo_runs):
     planted = demo_runs["planted"]
     record = planted.record
@@ -360,6 +361,7 @@ def test_demo_build_reads_only_samples_and_the_package(demo_runs):
                and any(g[0] == "roots.py" for g in e["gantry"]) for e in record["events"])
 
 
+@pytest.mark.verifies("gantry:SR-3", "gantry:FR-22", "gantry:CON-3")
 def test_planted_configs_change_nothing(demo_runs):
     baseline, planted = demo_runs["baseline"], demo_runs["planted"]
     # All but the record. Both builds write samples/out uncleared, so the tree
@@ -431,6 +433,7 @@ def test_real_git_call_record_is_classified(tmp_path, built_sample_history):
 # --- the demo's git reads (AC 3) -----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_sample_installation_git_reads_stay_in_the_sample_directory(tmp_path, monkeypatch, built_sample_history):
     """In process, over the sample installation: every git call the history
     reader makes stays in the sample directory."""
@@ -637,6 +640,7 @@ def lookup_name_hits(folder):
     return hits
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_no_gantry_module_names_a_default_lookup_variable():
     assert len([p for p in PACKAGE.rglob("*.py") if "__pycache__" not in p.parts]) >= 20
     assert lookup_name_hits(PACKAGE) == {}
@@ -674,6 +678,7 @@ def test_config_doc_states_the_git_history_rule():
 # --- the sample results' reads (#71) -------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_sample_results_reads_stay_in_the_sample_directory(tmp_path, monkeypatch):
     """In process, over the sample installation: every results file the reader
     opens lies in the sample directory; one outside the roots is never opened."""

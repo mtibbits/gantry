@@ -146,6 +146,7 @@ def test_no_concrete_path_crosses_the_boundary(tree):
             assert not isinstance(value, (os.DirEntry, Path)), entry
 
 
+@pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("call", [exists_confined, stat_confined, list_confined])
 def test_outside_every_root_raises_not_false_or_empty(tree, call):
     _, roots, elsewhere = tree
@@ -164,6 +165,7 @@ def test_inside_missing_is_false_or_file_not_found(tree):
             call(roots, missing, key="x")
 
 
+@pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("mode", ["w", "x", "a", "r+", "wb"])
 def test_write_modes_need_a_writable_root(tree, mode):
     copy, roots, _ = tree
@@ -200,6 +202,7 @@ def test_nul_raises_value_error_before_the_root_check(tree):
         assert str(e.value) == NUL_MESSAGE
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_dotdot_leaving_a_root_is_refused(tree, tmp_path):
     copy, roots, _ = tree
     with pytest.raises(OutsideRoots) as e:
@@ -209,6 +212,7 @@ def test_dotdot_leaving_a_root_is_refused(tree, tmp_path):
         assert part not in str(e.value)
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_write_and_remove_outside_are_refused_and_untouched(tree):
     _, roots, elsewhere = tree
     with recording() as record:
@@ -231,6 +235,7 @@ def test_write_and_remove_outside_are_refused_and_untouched(tree):
     assert not (elsewhere / "made").exists()
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_symlink_below_a_root_is_refused(tree):
     copy, roots, elsewhere = tree
     wbs = copy / "harbor" / "WBS.md"
@@ -590,6 +595,7 @@ def roots_of(config_path):
     return config_roots(load_config(config_path))
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_sample_roots_lie_inside_the_sample_directory():
     from gantry.config import load_config
     from gantry.sites import config_roots
@@ -659,6 +665,7 @@ def test_outside_names_the_root_changed(tmp_path, case):
     assert [(r.key, r.site) for r in outside(roots_of(copy / "gantry.sample.toml"), copy)] == expected
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_writable_root_may_not_contain_an_input(tmp_path):
     from gantry.config import ConfigError
 
@@ -752,6 +759,7 @@ def test_nul_devdoc_dir_adds_no_root_and_is_a_problem(tmp_path):
     assert sites[1].problem is None
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_bootstrap_reads_only_what_each_step_names(tmp_path):
     from gantry.config import load_config
     from gantry.roots import bootstrap_roots, with_file
@@ -843,6 +851,7 @@ def test_stamp_agrees_with_outside(tmp_path, monkeypatch):
     assert agree(PurePath(copy)) == {"sample": False, "copy": True, "output_dir": False, "devdoc_dir": False}
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_build_lists_linked_site_outside_roots(tmp_path):
     from helpers_config import run_main
 
@@ -858,6 +867,7 @@ def test_build_lists_linked_site_outside_roots(tmp_path):
     assert "orchard.html" in out and "index.html" in out
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_sites_folder_linked_out_fails_site_build(tmp_path):
     from helpers_config import run_main
 

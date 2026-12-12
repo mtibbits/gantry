@@ -231,6 +231,7 @@ def test_p0_state_only_leaves():
     assert [f.leaf_key for f in a.fires] == [f.leaf_key for f in b.fires]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_p0_statuses():
     from gantry.build import CLASH
     from gantry.sites import NO_WBS

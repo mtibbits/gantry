@@ -10,6 +10,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from commit_check import path_form_hits
 import helpers_portfolio as hp
 from gantry.build import build_all, write_all
@@ -111,6 +113,7 @@ def test_no_finish_line(tmp_path):
         day=0, date=result.config.as_of.isoformat())
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_not_built_lines_show_reason(tmp_path):
     t = tree(render_index(sample_build(tmp_path)))
     lines = site_lines(t)
@@ -467,6 +470,7 @@ def test_effort_no_gap_headline(tmp_path):
         {"data-figure": "headline", "data-source": "the portfolio file", "data-unestimated": "0"})
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_warnings_listed_at_top(tmp_path):
     page = hp.fixture_source("page")
     tail = '[site.ghost]\n[site.life]\nrequirements = "l.md"\n'
@@ -629,6 +633,7 @@ def _with_entries(folder, *entries):
     path.write_bytes(hp.sp.dumps(doc))
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unplaced_devagent_entries_are_on_the_index(tmp_path):
     import helpers_portfolio as hp
     from helpers_config import run_main, write_site_tree

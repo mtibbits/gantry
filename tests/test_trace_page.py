@@ -88,6 +88,7 @@ def sample_catalog():
 # --- Task 1: the samples ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_sample_trace_shapes(tmp_path):
     result = sample(tmp_path)
     inputs = result.inputs[SMALL]
@@ -319,6 +320,7 @@ def test_trace_failure_stops_only_its_site(tmp_path, monkeypatch):
     assert busy.status == "not_built" and busy.reason == "render error: RuntimeError: trace fault"
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_catalog_fault_does_not_end_run(tmp_path):
     config_path = installation(tmp_path, {"alpha": ONE_LEAF}, {"alpha": "unused"})
     (tmp_path / "req-alpha.md").unlink()
@@ -528,6 +530,7 @@ def report_items(t):
     return out
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_sample_report_panel(tmp_path):
     page = sample(tmp_path).pages[SMALL]
     t = tree(page)

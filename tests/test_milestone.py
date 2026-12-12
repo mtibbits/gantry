@@ -100,6 +100,7 @@ NOT_READ = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("case", list(NOT_READ))
 def test_settings_not_read_is_not_known(tmp_path, case):
     got, _, portfolio = status(tmp_path, NOT_READ[case], result_of(DONE))
@@ -166,6 +167,7 @@ def test_bad_milestone_beats_unknown_project(tmp_path):
     assert got.state == "not_readable"
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_site_not_built_gives_its_reason(tmp_path):
     got, entries, _ = status(tmp_path, settings(tables=table()), result_of(DONE, built=False, reason="no WBS.md: x"))
     assert got.state == "site_not_built"

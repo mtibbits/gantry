@@ -411,6 +411,7 @@ def assert_no_path(reasons, tmp_path):
         assert not reason.endswith(": "), reason
 
 
+@pytest.mark.verifies("gantry:EI-4", "gantry:SR-6")
 def test_issue_records_present_absent_unreadable(tmp_path):
     plan_dir = tmp_path / "plan"
     folder = issue_folder(plan_dir)
@@ -514,6 +515,7 @@ def test_link_record_file_is_unreadable(tmp_path, name):
     assert "SENTINEL" not in repr(got)
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_path_outside_roots_is_reported_not_raised(tmp_path):
     inside = tmp_path / "inside"
     inside.mkdir()

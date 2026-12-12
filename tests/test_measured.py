@@ -252,6 +252,7 @@ def test_median_independent_of_order(tmp_path):
     assert sorted_ == shuffled and figures(shuffled) == (0.3, 5, 0, 1, None)
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("cause", ["missing", "invalid", "stale", "unreadable"])
 def test_actuals_cause_gives_no_ratio(tmp_path, cause):
     path = actuals_path(tmp_path)

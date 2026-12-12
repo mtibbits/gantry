@@ -51,6 +51,7 @@ def test_refs_fixture():
     assert not [link for link in data.links if "Issue-3" in link]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_finished_leaf_still_reported():
     data = parse("refs")
     found = at(data, 5)

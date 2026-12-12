@@ -505,6 +505,7 @@ def built_pages():
     return pages
 
 
+@pytest.mark.verifies("gantry:QA-5", "gantry:SR-2")
 def test_no_external_resources_on_built_pages():
     pages = built_pages()
     assert len(pages) == 9
@@ -1153,6 +1154,7 @@ def inputs_page(site):
     return inputs, render_page(site, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs)
 
 
+@pytest.mark.verifies("gantry:FR-5", "gantry:FR-7", "gantry:SR-6")
 def test_non_time_sample_site(real_sample_document):
     inputs, page = inputs_page(OWN_UNIT)
     assert "Not in any hour figure: 13 pt (2 leaves)" in visible_text(page)

@@ -519,6 +519,7 @@ def serving_trace(tmp_path, leaves=SERVING_LEAVES, text=SERVING_REQ):
     return build_site_trace("alpha", leaves, catalog(tree(tmp_path, {"alpha": text})))
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_serving_table(tmp_path):
     t = serving_trace(tmp_path)
     assert t.serving == {
@@ -548,6 +549,7 @@ def test_direct_wins(tmp_path):
     assert only.serving == {"alpha:SR-1": (Serving("S1", D),)}
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_use_case_serving_via_needs_and_refinement(tmp_path):
     t = serving_trace(tmp_path)
     assert t.serving["alpha:UC-2"] == (Serving("L2", I),)  # FR-2 -> SR-2 -> UC-2
@@ -572,6 +574,7 @@ def test_con_never_unserved(tmp_path):
     assert serving_trace(tmp_path / "b", every).report.unserved == ()
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_serving_across_namespaces(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": "- FR-1: a {refines: beta:SR-1}\n",
                                   "beta": "- SR-1: b\n- UC-1: u {needs: [alpha:FR-1]}\n"}))

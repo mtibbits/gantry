@@ -24,6 +24,7 @@ RANK_TABLE = [
 INVALID = {None, "P5", "P-1", "P7", "p1", "[P1]", "P" + "9" * 5000, '"P2"', "[P1"}
 
 
+@pytest.mark.verifies("gantry:FR-8", "gantry:FR-9", "gantry:SR-6")
 @pytest.mark.parametrize(("raw", "expected"), RANK_TABLE)
 def test_rank_scale(raw, expected):
     assert rank(raw) == expected
