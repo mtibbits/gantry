@@ -508,6 +508,18 @@ def test_uncommitted_graded_files_fail_the_child_run_tests(monkeypatch):
     assert str(failed.value) == "git status failed at the gantry root, so the parallel-run tests cannot tell what HEAD lacks"
 
 
+def test_the_results_tool_refuses_a_full_run_without_xdist(monkeypatch):
+    """require_xdist is a skip gate of the suite, and tools/suite_results.py refuses a run
+    that a missing gate would thin: it must know this one too."""
+    import suite_results
+
+    gate = "pytest-xdist (pip install -e .[dev])"
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert gate in suite_results.missing_gates()
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    assert gate not in suite_results.missing_gates()
+
+
 @pytest.fixture
 def parallel_clone(tmp_path):
     """A clean clone of HEAD with the probe file written into it; never the real checkout.

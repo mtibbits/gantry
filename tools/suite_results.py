@@ -13,11 +13,12 @@ the file.
 A run thinned by skips is a partial run, so it refuses before running when
 any of the suite's skip gates is missing: `node`, jsdom at the page-script
 harness's pin, the `gantry` console script on PATH, `bash` (POSIX), `git`
-and a git work tree at the repository root, or a devagent checkout at the
+and a git work tree at the repository root, a devagent checkout at the
 commit the fixtures were made from (GANTRY_DEVAGENT_DIR, read from the
-repository root). These are the suite's skip gates it knows: a new gate in
-the suite needs its check here too. One run per checkout at a time:
-out/test-results/.lock holds it, and a killed run's lock names its pid.
+repository root), or pytest-xdist. These are the suite's skip gates it
+knows: a new gate in the suite needs its check here too. One run per
+checkout at a time: out/test-results/.lock holds it, and a killed run's
+lock names its pid.
 
 Exit codes. 0 and 1 mean the file was written, and are pytest's own code;
 anything else means it was not written:
@@ -33,6 +34,7 @@ anything else means it was not written:
 It imports nothing from gantry and only the standard library.
 """
 
+import importlib.util
 import json
 import os
 import shutil
@@ -117,6 +119,8 @@ def missing_gates():
             ).stdout.strip()
             if got != want:
                 missing.append(f"GANTRY_DEVAGENT_DIR at {got[:12]}, not the pinned devagent {want[:12]}")
+    if importlib.util.find_spec("xdist") is None:  # the parallel-run tests skip without it (#240)
+        missing.append("pytest-xdist (pip install -e .[dev])")
     return missing
 
 
