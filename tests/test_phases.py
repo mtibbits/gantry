@@ -355,6 +355,7 @@ def folder(issue, checklist):
     return dr.IssueRecords(issue, absent, checklist, absent)
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_leaf_row_causes():
     unread = site(dr.NOT_READ, dr.PLANNING_CANNOT_LIST.format(error="Permission denied"))
     assert phases.leaf_row(unread, "Issue-1") == phases.PhaseRow(

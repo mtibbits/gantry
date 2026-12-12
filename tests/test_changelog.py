@@ -390,6 +390,7 @@ def released_tree(tmp_path):
     return root
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 def test_release_fixture(tmp_path, capsys):
     root = make_tree(tmp_path / "t", FIXTURE_CHANGELOG, FIXTURE_FILES)
     assert run(capsys, root, "release", "9.9.9", "2026-12-01") == (
@@ -398,6 +399,7 @@ def test_release_fixture(tmp_path, capsys):
     assert list((root / "changelog.d").iterdir()) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 def test_preview_matches_release(tmp_path, capsys):
     root = make_tree(tmp_path / "t", FIXTURE_CHANGELOG, FIXTURE_FILES)
     rc, shown, _ = run(capsys, root, "preview")
@@ -671,6 +673,7 @@ def test_fold_fixture(tmp_path, capsys):
     assert list((root / "changelog.d").iterdir()) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 def test_fold_carries_unreleased_lines(tmp_path, capsys):
     root = released_tree(tmp_path)
     replant(root, f"{POINTER_TEXT}\n\n", f"{POINTER_TEXT}\n\n### Fixed\n\n- Carried late.\n\n")

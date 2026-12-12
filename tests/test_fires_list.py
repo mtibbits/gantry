@@ -120,6 +120,7 @@ def test_final_cr_with_no_lf_is_dropped():
     assert result.entries[0].raw == ENTRY
 
 
+@pytest.mark.verifies("gantry:FR-12", "gantry:EI-7")
 def test_bom_and_crlf_read_alike():
     text = fixture_text("well_formed.md")
     plain = parse(text)
@@ -250,6 +251,7 @@ def one(text, **kw):
     return result.entries[0], result
 
 
+@pytest.mark.verifies("gantry:EI-7")
 def test_reads_every_field():
     e, result = one("- [ ] 2026-10-24 09:40 @harbor the release build is red")
     assert (e.state, e.ended, e.date, e.time, e.site) == ("open", False, date(2026, 10, 24), time(9, 40), "harbor")
@@ -282,6 +284,7 @@ BAD_ROWS = [
 ]
 
 
+@pytest.mark.verifies("gantry:SR-6", "gantry:EI-7")
 def test_bad_entries():
     text = fixture_text("bad_entries.md")
     result = parse(text)
@@ -539,6 +542,7 @@ NOT_READ = {"missing": _missing, "directory": _directory, "under_file": _under_f
             "outside_roots": _outside_roots, "permission": _permission}
 
 
+@pytest.mark.verifies("gantry:SR-3", "gantry:EI-7")
 def test_not_read(tmp_path, monkeypatch):
     ran = 0
     for case, make in NOT_READ.items():
@@ -624,6 +628,7 @@ def read_sample():
     return config, reference, fl.read_fires_list(roots, config.fires_list, [s.name for s in sites], reference)
 
 
+@pytest.mark.verifies("gantry:EI-7")
 def test_sample_reads_clean():
     config, reference, result = read_sample()
     assert config.as_of_pinned and reference == datetime(2026, 1, 20)
@@ -952,6 +957,7 @@ def test_column_zero_box_like_keeps_its_date():
         assert [r.message for r in result.report] == [box_not(glyph)], glyph
 
 
+@pytest.mark.verifies("gantry:FR-12", "gantry:EI-7")
 def test_box_like_glued_to_its_date_is_reported():
     # Two phone typos at once: an empty or wide box, and no space before the
     # date. The one-character [ ]2026-... is already reported.
@@ -990,6 +996,7 @@ ALSO_REPORTED = [
 ]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_also_reported_shapes_are_reported():
     assert len(ALSO_REPORTED) == 13
     for line in ALSO_REPORTED:

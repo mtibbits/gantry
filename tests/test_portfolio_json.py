@@ -129,6 +129,7 @@ def test_constants():
         assert not pj.TIME_RE.fullmatch(bad), bad
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_unknown_major_names_both_versions(tmp_path):
     for found in ("2.0", "0.9", "10.1"):
         doc = hp.written_doc()
@@ -144,6 +145,7 @@ def test_unknown_major_names_both_versions(tmp_path):
         assert str(info.value).startswith(f'the portfolio document: portfolio schema_version "{found}"')
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_newer_minor_with_unknown_fields_is_read(tmp_path):
     plain = hp.read_doc(tmp_path, hp.written_doc())
     assert isinstance(plain, PortfolioInput) and plain.schema_version == "1.3"
@@ -250,6 +252,7 @@ def without_models(got):
     return dataclasses.replace(got, projects=tuple(projects))
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_wbs_classes_become_leaf_models():
     got = map_document(hp.written_doc())
     wbs = {
@@ -868,6 +871,7 @@ def test_rows_parents_and_epics():
     assert len([e for e in cycle.report if e.kind == "waits_on_cycle"]) == 3
 
 
+@pytest.mark.verifies("gantry:FR-9")
 def test_bad_priority_is_gantrys_and_p0_is_legal():
     got = mapped()
     (entry,) = at(project(got, "h_values").data, 11, "bad_priority")
@@ -884,6 +888,7 @@ def test_bad_priority_is_gantrys_and_p0_is_legal():
 BAD_PRIORITIES = 10  # ids 4, rows 5, refs 5, est 13 and 14, h_values 11, edges 14 and 15, fires 2 and 3
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_statuses_are_returned_as_written():
     doc = hp.written_doc()
     reason = doc["projects"][NOT_UTF8]["status_reason"]
@@ -919,6 +924,7 @@ def test_map_document_equals_read_portfolio(tmp_path):
     assert len(read.projects) == 18 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 167
 
 
+@pytest.mark.verifies("gantry:SR-7")
 def test_reader_imports_no_parser_of_its_own():
     """The reader's texts are its own (#12 deleted the stopgap they were copied from)."""
     assert tuple(pj.MESSAGES) == ("key_collision", "bad_priority", "no_nodes", "no_issue", "duplicate_issue")
@@ -1454,6 +1460,7 @@ def wired_doc():
     return copy.deepcopy(_wired())
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_actuals_slots_read(tmp_path):
     filled = hp.slot(
         sessions=(("h1", "-planted-cwd-one", "planted-session-one"), ("h2", "-planted-cwd-two", "planted-session-two"),
@@ -1737,6 +1744,7 @@ EST_JSON_KINDS = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_est_classes_map_to_kinds():
     data = hp.fixture_site("est_json")
     got = {leaf.line: (leaf.est.kind, leaf.est.lo_h, leaf.est.hi_h, leaf.est.quantity, leaf.est.unit, leaf.est.src)

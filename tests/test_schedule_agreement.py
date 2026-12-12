@@ -78,6 +78,7 @@ def page_path(tmp_path):
     return write_page(tmp_path, render_page("alpha", hp.fixture_site("page"), default_unit_hours=6), "page")
 
 
+@pytest.mark.verifies("gantry:FR-4")
 def test_agreement_on_sample_sites(node, tmp_path):
     for site in sorted(READABLE):
         for unit in ("6", "2.7"):
@@ -121,6 +122,7 @@ def test_refusals_agree(node, page_path):
             run_function(page_path, "gantrySchedule.plan", [items, lanes])
 
 
+@pytest.mark.verifies("gantry:FR-4")
 def test_constructed_sets_plan_in_python():
     for name, items, lanes in constructed():
         p = plan(items, lanes)

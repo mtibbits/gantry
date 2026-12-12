@@ -168,6 +168,7 @@ def test_text_constants():
     assert cap.SHARED_KEYS == SHARED_KEYS and cap.PROJECT_KEYS == PROJECT_KEYS
 
 
+@pytest.mark.verifies("gantry:EI-1")
 def test_full_reads_every_value():
     declared = read("full")
     assert declared.declared is True and declared.usable is True
@@ -217,6 +218,7 @@ def test_token_budget_is_whole_tokens(week, window, windows, budget, binding):
     assert declared.token_binding_term == binding
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_capacity_table_is_not_declared():
     declared = read("not_declared")
     assert declared.declared is False
@@ -600,6 +602,7 @@ def test_document_text_is_devagents_stdout_form():
 # --- the read ----------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_reader_reads_through_roots(tmp_path):
     inside, outside = tmp_path / "in", tmp_path / "out"
     for folder in (inside, outside):
@@ -727,6 +730,7 @@ def test_agreement_set():
     assert sorted((*AGREES, *DIFFERS)) == AGREEMENT
 
 
+@pytest.mark.verifies("gantry:EI-1")
 @pytest.mark.parametrize("name", AGREES)
 def test_reader_agrees_with_devagent(name, tmp_path):
     checkout = hd.require_devagent()

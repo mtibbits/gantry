@@ -714,6 +714,7 @@ def seed(config, data=None):
     (folder / "update.json").write_bytes(data)
 
 
+@pytest.mark.verifies("gantry:BRule-3")
 def test_three_commands_run_in_order(tmp_path, stand_in, append):
     config = installation(tmp_path, [append(1), append(2), append(3)])
     assert run(config, stand_in) == 0
@@ -1238,6 +1239,7 @@ def test_build_exit_1_on_purpose_is_swapped_in(tmp_path, capsys):
     assert "gantry: error: build exited 1; its generation was swapped in\n" in capsys.readouterr().err
 
 
+@pytest.mark.verifies("gantry:SR-1")
 def test_removed_project_has_no_page_after_the_next_refresh(tmp_path, capsys):
     from gantry.cli import main
     from sample_roles import READABLE, SMALL

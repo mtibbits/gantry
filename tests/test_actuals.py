@@ -270,6 +270,7 @@ def test_not_wired_and_no_session():
     assert actuals.seen(IssueActuals(("h1",), 610.0, 4980.5, None, ())) is False
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_read():
     doc = hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot()})
     got = map_document(doc).actuals
@@ -283,6 +284,7 @@ def test_read():
     assert actuals.seen(IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, ())) is True
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_causes_match_the_pinned_aggregator(tmp_path):
     """The pinned aggregator's own message for an absent, a non-JSON, a wrong-version and an 8-day-old
     actuals.json, one run each over a scratch home: every project's entry has its cause, never None,
@@ -470,6 +472,7 @@ def shown(summary):
     return (summary.effort_shown, summary.effort_reason, summary.token_shown, summary.token_reason)
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_sums_and_shares(tmp_path):
     got = summary_of(tmp_path, "complete")
     assert list(got.sites) == ["alpha", "beta", "gamma"]
@@ -522,6 +525,7 @@ def test_issue_on_two_leaves_counts_once(tmp_path):
     assert per_site(got, "token_share") == pytest.approx([40, 60])
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_sessions_site(tmp_path):
     got = summary_of(tmp_path, "no_sessions")
     alpha, beta = got.sites.values()
@@ -727,6 +731,7 @@ def counts(site):
     return (site.finished_unseen, site.finished_undated)
 
 
+@pytest.mark.verifies("gantry:FR-16")
 def test_month_value(tmp_path):
     sites = {"alpha": done("Issue-1", "Issue-2", "Issue-3"), "beta": done("Issue-1", "Issue-2", "Issue-3")}
     slots = {
@@ -862,6 +867,7 @@ def test_finished_issue_counts_once_per_site(tmp_path):
     assert counts(beta) == (0, 0)
 
 
+@pytest.mark.verifies("gantry:FR-16")
 def test_six_rows(tmp_path, monkeypatch):
     sites = {"alpha": done("Issue-1", "Issue-2"), "beta": wbs("Issue-1"), "delta": done("Issue-1")}
     slots = {
@@ -949,6 +955,7 @@ def issue_entry(issue, tokens=None, agent_hours=None, operator_hours=None):
             "agent_hours": agent_hours, "operator_hours": operator_hours}
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_data_block_holds_effort(tmp_path, monkeypatch):
     # Complete, on the effort basis: alpha 1.5 h of 3 h against an intended 70, beta against 20, gamma 0 against 10.
     not_rendered(monkeypatch, "delta")
@@ -1055,6 +1062,7 @@ def notes(t):
     return [text_of(t, li) for li in find(t, "li", within=by_id(t, "notes"))]
 
 
+@pytest.mark.verifies("gantry:FR-13", "gantry:EI-5")
 def test_complete_page(tmp_path):
     text, _ = page_of(tmp_path, "complete", shares="alpha = 70, beta = 20, gamma = 10")
     t = tree(text)
@@ -1317,6 +1325,7 @@ NO_SEEN_SLOT = {("alpha", "Issue-1"): unseen_slot(), ("alpha", "Issue-2"): hp.EM
     (None, NO_SEEN_SLOT, NO_ACTUALS),
     (hp.ACTUALS_STALE, NO_SEEN_SLOT, "no data: actuals stale"),
 ], ids=["invalid", "unreadable", "missing", "stale", "no-seen-slot", "stale-no-seen-slot"])
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_data_pages(tmp_path, message, slots, reason):
     path = actuals_path(tmp_path)
     edit = None if message is None else (lambda doc: hp.unavailable(doc, message.format(path=path)))
@@ -1362,6 +1371,7 @@ def test_new_figures_have_kind_and_source(tmp_path):
             assert text_of(t, after) == attrs["data-source"], kind
 
 
+@pytest.mark.verifies("gantry:FR-16")
 def test_attention_on_page(tmp_path):
     sites = {
         "alpha": done("Issue-1", "Issue-2", "Issue-3"), "beta": done("Issue-1", "Issue-2", "Issue-3"),
@@ -1537,6 +1547,7 @@ def written_pages(folder):
     return pages
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_actuals_hostile(tmp_path):
     h = HOSTILE
     # Hostile ids on two leaves worked in the window, one seen: each reaches a list row's link, its

@@ -57,6 +57,7 @@ def test_value_type_fields():
     assert [f.name for f in fields(Totals)] == ["hours", "hours_lo", "hours_hi", "unestimated_count", "non_time"]
 
 
+@pytest.mark.verifies("gantry:FR-7", "gantry:EI-3")
 def test_time_est_else_default_row_hours_unread(tmp_path):
     # A leaf's time value, else the default unit (#13): a row's hours are never read.
     got = run(tmp_path, est_data())
@@ -75,6 +76,7 @@ def test_time_value_beats_default_and_ignores_row_hours(tmp_path):
     assert (p.source, p.lo_h, p.hi_h) == ("default", 6, 6)  # no est; its row says 5
 
 
+@pytest.mark.verifies("gantry:FR-5", "gantry:FR-7")
 def test_non_time_with_row_takes_default_and_stays_in_non_time(tmp_path):
     got = run(tmp_path, est_data())
     c = leaf(got, "Issue-4").estimate
@@ -83,6 +85,7 @@ def test_non_time_with_row_takes_default_and_stays_in_non_time(tmp_path):
     assert got.totals.non_time["pr"] == {"quantity": 50.5, "leaves": 2}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unparseable_is_listed(tmp_path):
     got = run(tmp_path, est_data())
     line = leaf(got, "Issue-7").line
@@ -105,6 +108,7 @@ def test_range_schedules_at_midpoint(tmp_path):
     assert (alone.totals.hours, alone.totals.hours_lo, alone.totals.hours_hi) == (20, 16, 24)
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_est_fixture_totals(tmp_path):
     # est.md's totals from devagent's reading of it (written.json): Issue-2 3h, Issue-3 1.5d (12) and
     # Issue-5 2-3d (16-24) are time; the 13 other scheduled leaves count at the 6-hour default unit.
@@ -135,11 +139,13 @@ def test_non_time_without_row_counts_default(tmp_path):
     assert got.totals.non_time == {"pr": {"quantity": 48, "leaves": 1}}
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_default_unit_follows_config(tmp_path):
     got = run(tmp_path, hp.site(hp.node("J", issue="Issue-12")), unit=2.5)
     assert (leaf(got, "Issue-12").estimate.lo_h, got.totals.hours) == (2.5, 2.5)
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_unestimated_entries_one_per_leaf_with_class(tmp_path):
     got = run(tmp_path, est_data())
     found = entries(got, "unestimated")
@@ -152,6 +158,7 @@ def test_unestimated_entries_one_per_leaf_with_class(tmp_path):
     assert MESSAGES["unestimated"] == "WBS.md line {line}: {key!r} has {what}; it is scheduled at the default unit"
 
 
+@pytest.mark.verifies("gantry:FR-3", "gantry:EI-3")
 def test_models_flags_and_inherit(tmp_path):
     got = run(tmp_path, est_data())
     assert leaf(got, "Issue-21").models == Models("inherit", "sonnet", "estimates_file")
@@ -167,6 +174,7 @@ def test_non_leaf_and_finished_rows_ignored(tmp_path):
     assert not [e for e in got.data.report if "#1 " in e.message or "#13 " in e.message]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unmatched_row_reported(tmp_path):
     got = run(tmp_path, est_data())
     lines = (INPUTS / "estimates.md").read_text(encoding="utf-8").split("\n")
@@ -217,6 +225,7 @@ def test_tableless_later_file_does_not_fall_back(tmp_path):
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_configured_missing_every_leaf_default(tmp_path):
     got = run(tmp_path, est_data(), configured=tmp_path / "plan" / "gone.md")
     assert [e.kind for e in got.data.report if e.line is None][:1] == ["estimates_unreadable"]
@@ -225,6 +234,7 @@ def test_configured_missing_every_leaf_default(tmp_path):
     assert {x.estimate.source for x in scheduled(got.data) if x.key not in timed} == {"default"}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_priority_counts_open_leaves(tmp_path):
     got = run(tmp_path, est_data())
     assert [(e.line, e.message) for e in entries(got, "no_priority")] == [
@@ -242,6 +252,7 @@ def sample(tmp_path, site):
     return apply_inputs(directory_roots([folder]), SiteEntry(site, folder, None), hp.sample_site(site), config)
 
 
+@pytest.mark.verifies("gantry:FR-3", "gantry:SR-6")
 def test_no_model_tiers_entry_iff_no_tiers(tmp_path):
     quarry, harbor = sample(tmp_path, UNESTIMATED), sample(tmp_path, BUSY)
     assert [e.message for e in entries(quarry, "no_model_tiers")] == [NO_TIERS]
@@ -331,6 +342,7 @@ def row_models(key):
     return Models(thinking, checking, "estimates_file")
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_json_tiers_win_per_leaf(tmp_path):
     got = models_run(tmp_path)
     # Neither takes the row's tiers, nor the class the row has and the leaf lacks.
@@ -349,6 +361,7 @@ def test_inherit_in_json_blocks_the_row(tmp_path):
     assert leaf(models_run(tmp_path), "Issue-6").models == Models("inherit", None, "wbs", ("wbs", None))
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_leaves_without_json_tiers_take_the_row(tmp_path):
     variants = {
         "project-only": hp.set_models(models_doc(), "alpha", 2, thinking=("opus", "project"),
@@ -468,6 +481,7 @@ def test_estimate_invariant():
     assert Estimate(0, 4, "est", "time", None).hi_h == 4
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_text_and_class_disagree_json_wins(tmp_path):
     got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est="3h", est_json=hp.est("time", lo=10, hi=10, raw="3h"))))
     assert leaf(got, "Issue-1").estimate.lo_h == 10
@@ -492,6 +506,7 @@ def test_token_value_ignored(tmp_path):
     assert "k" not in est_json_run(tmp_path / "b").totals.non_time
 
 
+@pytest.mark.verifies("gantry:FR-7", "gantry:SR-6")
 def test_unknown_class_unestimated_and_listed(tmp_path):
     got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est_json=hp.est("sixth", raw="7q"))))
     assert (leaf(got, "Issue-1").estimate.source, leaf(got, "Issue-1").estimate.est_kind) == ("default", "unparseable")
@@ -500,6 +515,7 @@ def test_unknown_class_unestimated_and_listed(tmp_path):
     assert "an unparseable est:" in unest.message
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_zero_hour_time_is_unestimated_and_listed(tmp_path):
     got = run(tmp_path, est_data())
     zero = leaf(got, "Issue-8").estimate
@@ -516,6 +532,7 @@ def test_zero_hour_time_is_unestimated_and_listed(tmp_path):
     assert (small.source, small.est_kind, small.lo_h, small.hi_h) == ("default", "zero_hour", 6, 6)
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_provenance_labels(tmp_path):
     got = est_json_run(tmp_path)
     assert PROVENANCE_LABELS == {"confirmed": "confirmed estimate", "derived": "derived from history",
@@ -537,6 +554,7 @@ ROW_INPUTS = {
 }
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_row_hours_disagree_tiers_effort_flags_kept(tmp_path):
     got = run(tmp_path, est_data())
     for key, (thinking, checking, effort, flags) in ROW_INPUTS.items():
@@ -574,6 +592,7 @@ def test_est_unparseable_messages(tmp_path):
 
 @pytest.mark.parametrize("text, quantity, unit", [("3H", 3, "H"), ("3D", 3, "D"), ("3W", 3, "W"), ("2k", 2, "k"),
                                                   ("0pr", 0, "pr")])
+@pytest.mark.verifies("gantry:FR-5")
 def test_shapes_devagent_accepts(tmp_path, text, quantity, unit):
     # The stopgap listed these as unparseable; devagent reads each as a non-time quantity (#13).
     got = run(tmp_path, hp.site(hp.node("A", issue="Issue-1", est=text)))

@@ -14,8 +14,18 @@ def pytest_addoption(parser):
                           "record (#240); a new or empty folder; default: a new temporary folder, removed at the end")
 
 
+# verifies hooks: copied from the first python fence under "## pytest" in docs/verification.md; edit them together.
+# pytest_configure holds one more line, its last: the parallel run's check of the shared folder (#240).
 def pytest_configure(config):
+    config.addinivalue_line("markers", "verifies(*ids): the requirement IDs this test verifies")
     par.refuse_used_folder(config)
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        ids = [str(arg) for mark in item.iter_markers(name="verifies") for arg in mark.args]
+        if ids:
+            item.user_properties.append(("verifies", " ".join(ids)))
 
 
 @pytest.hookimpl(optionalhook=True)

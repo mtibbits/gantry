@@ -11,8 +11,9 @@ evidence; it does not judge whether the tests are enough.
 A build reads each site's files once per run and decides each
 requirement's verification state from the links
 ([Verification state](#verification-state)). The requirements traceability
-matrix shows each state, its tests and its notes ([rtm.md](rtm.md)); the
-worksite page does not draw them yet (#74).
+matrix shows each state, its tests and its notes ([rtm.md](rtm.md)); each
+worksite page shows its site's states, linked tests and verification report
+([worksite-page.md](worksite-page.md#reading-the-trace), #74).
 
 <!-- Editor note: the sections below keep this order: The config key, Linking
 a test, pytest, bats, Reading, Run facts, Refusals, What is not kept, The
@@ -342,8 +343,11 @@ catalog, and decide every state from the run's whole site list: a
 read; the site list's "names no project" warning covers it. If the step
 itself fails, the states are not decided: the build prints one line,
 `gantry: warning: verification states not decided: verification step
-failed: <exception type>`, builds every page as before and keeps its exit
-code. The full build's result then holds no states (`None`), as does the
+failed: <exception type>`, builds every page and keeps its exit code; a
+site with a `verification` key then says on its page that the states were
+not decided ([worksite-page.md](worksite-page.md#reading-the-trace)), and
+every other page renders as before. The full build's result then holds no
+states (`None`), as does the
 `--site` build's. "Not decided" is not "unverified" and not "verified": a
 reader of the states fails closed on it and never draws it as either.
 

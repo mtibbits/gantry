@@ -302,6 +302,7 @@ def workflow_text():
     return WORKFLOW.read_bytes().decode("utf-8").replace("\r\n", "\n")
 
 
+@pytest.mark.verifies("gantry:FR-22", "gantry:CON-3")
 def test_workflow_has_no_problems():
     assert workflow_problems(workflow_text()) == []
 

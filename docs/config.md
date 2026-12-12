@@ -65,7 +65,7 @@ Keys of a `[site.<name>]` table:
 | `requirements` | path | no | none | the site's requirements file ([format](requirements-format.md)); the site is in the trace only when this is set | #15 |
 | `estimates` | path, or `false` | no | discovery | the site's estimates file, read whatever its name and never replaced by discovery; `false` turns discovery off; absent, the planning directory's latest `estimates-YYYY-MM-DD*.md` is read ([the rules](worksite-page.md#the-estimates-file)). It gives every open leaf its effort bucket and flags, and model tiers only to a leaf with none in the portfolio JSON ([the per-leaf rule](worksite-page.md#which-estimate-a-leaf-uses), #14); it gives no hours: a leaf's hours come from its own `est:` (#13) | #10 |
 | `history` | path | no | the planning directory | the directory whose `WBS.md` git history is read ([the rules](wbs-history.md)); it must lie in a git work tree, whose top level may lie above it; the strategic page's time thieves read it ([the thieves](strategic-page.md#time-thieves), #29) | #28 |
-| `verification` | path, or a non-empty list of paths (at most 64, no file named twice) | no | none | the site's test results files: JUnit XML that the site's own test runs write ([the conventions](verification.md)). Gantry reads each test's outcome and the requirement IDs it verifies, and runs no test. Pages and reports name a results file by its site and key, `site.<name>.verification` for one path or `site.<name>.verification[2]` for a list's second entry (counted from 1), never by its path. Absent, the site has no results. Each build reads the files once per run and decides each requirement's verification state ([Verification state](verification.md#verification-state)); the requirements traceability matrix shows it ([rtm.md](rtm.md)) | #71 |
+| `verification` | path, or a non-empty list of paths (at most 64, no file named twice) | no | none | the site's test results files: JUnit XML that the site's own test runs write ([the conventions](verification.md)). Gantry reads each test's outcome and the requirement IDs it verifies, and runs no test. Pages and reports name a results file by its site and key, `site.<name>.verification` for one path or `site.<name>.verification[2]` for a list's second entry (counted from 1), never by its path. Absent, the site has no results. Each build reads the files once per run and decides each requirement's verification state ([Verification state](verification.md#verification-state)); the requirements traceability matrix shows it ([rtm.md](rtm.md)), and each worksite page shows its site's part ([Reading the trace](worksite-page.md#reading-the-trace), #74) | #71 |
 
 Keys of the `[refresh]` table:
 
@@ -347,8 +347,9 @@ lists every site with its open leaves, finish and report count, or why it
 was not built, then the week plan, `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints one absolute path
 per file written, then one
-`trace <site>:` line per written page whose site is in the trace or whose
-trace report has an item ([worksite-page.md](worksite-page.md#reading-the-trace)), then one
+`trace <site>:` line per written page whose site is in the trace, whose
+trace report has an item or that has verification evidence
+([worksite-page.md](worksite-page.md#reading-the-trace)), then one
 `fires:` line ([daily-screen.md](daily-screen.md#the-stdout-line)). A site that
 cannot be built is listed on the index and on stderr with its reason, and
 does not stop the others; a name that fails the pattern above is printed

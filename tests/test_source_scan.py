@@ -110,6 +110,7 @@ def scan(root, hermetic=False):
 # --- the tree ------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_tree_has_no_hard_coded_paths():
     assert scan(ROOT) == []
     files = set(code_files(ROOT))
@@ -260,6 +261,7 @@ def non_stdlib_imports(pkg_dir):
     return found
 
 
+@pytest.mark.verifies("gantry:BRule-4")
 def test_gantry_imports_stdlib_only(tmp_path):
     pkg = ROOT / "gantry"
     assert len(list(pkg.rglob("*.py"))) >= 5

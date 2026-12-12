@@ -223,6 +223,7 @@ def placed(**leaf_kw):
 # --- AC 1: days, blocks and hours (constructed) --------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_constructed_days_blocks_and_hours():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 2.0)], length=135 / 60),
                                             block(2, "beta", [("Issue-1", 1.0)])], left=(0.5, 7 / 60))],
@@ -251,6 +252,7 @@ def test_constructed_merged_block_one_start_cost():
     assert sum(text.count("start cost") for text in texts(t, "h3")) == 1
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_constructed_lanes_row_under_blocks():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 1.0)])], [lane("alpha", "Issue-2", 4.0)])],
                      leaves=[leaf_record("alpha", "Issue-1"), leaf_record("alpha", "Issue-2", need=0, rate=0.0)],
@@ -358,6 +360,7 @@ def test_constructed_reserved_block_shown():
     assert not [text for text in all_texts(t) if text.rstrip().endswith(":")]
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_constructed_unestimated_labels():
     keys = ("Issue-1", "Issue-2", "Issue-3", "Issue-4")
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
@@ -396,6 +399,7 @@ def test_constructed_today_column():
     assert not [text for text in all_texts(t) if "is not a working day" in text]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_constructed_not_built_listed():
     plan = make_plan()
     t = tree(render_week(plan, make_result(not_built=[("bakery", "no WBS.md in the planning directory")]), STAMP))
@@ -875,6 +879,7 @@ def test_as_of_not_working_day(tmp_path):
 # --- AC 4: needs, rates, tags and bases ------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_tags_and_bases(tmp_path):
     alpha = wbs_md(leaf(1, est="2h", h=2), leaf(2, est="2h"))
     t = tree(fixture_page(tmp_path, "binds_lanes", wbs={"alpha": alpha}))
@@ -915,6 +920,7 @@ def test_rate_text():
 # --- AC 5: the count line -------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_count_line():
     def page(n):
         days = [day(d, [block(1, "alpha", [("Issue-1", 1.0)])]) for d in HORIZON[:3]]
@@ -935,6 +941,7 @@ def test_count_line():
 # --- AC 7: binding, rule and capacity ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-19")
 @pytest.mark.parametrize(("base", "pool"), [("binds_attention", ATTENTION), ("binds_lanes", LANES)])
 def test_binding_on_fixtures(tmp_path, base, pool):
     t = tree(fixture_page(tmp_path, base))
@@ -943,6 +950,7 @@ def test_binding_on_fixtures(tmp_path, base, pool):
     assert attr(t, line, "data-source") == "week plan as of 2026-01-19"
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_no_pool_ran_out(tmp_path):
     t = tree(fixture_page(tmp_path, "continues"))
     assert text_of(t, one(t, "data-figure", "binding")) == "no pool ran out in the planned week"
@@ -1128,6 +1136,7 @@ def site_rows(t):
     return rows
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_per_site_rows(tmp_path):
     t = tree(fixture_page(tmp_path, "two_sites"))
     assert texts(t, "th", within=one(t, "id", "per-site")) == [
@@ -1199,6 +1208,7 @@ def test_render_does_not_change_plan(tmp_path):
     assert asdict(result.plan) == before
 
 
+@pytest.mark.verifies("gantry:QA-5", "gantry:SR-2")
 def test_page_is_safe_static(tmp_path):
     pages = built_week_pages(tmp_path)
     assert len(pages) == 17
@@ -1371,6 +1381,7 @@ def hostile_plan_and_result(page_models=None):
     return plan, result
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_week_hostile(node, tmp_path):
     plan, result = hostile_plan_and_result()
     html = render_week(plan, result, STAMP)
@@ -1491,6 +1502,7 @@ def test_capacity_source_lines(tmp_path):
         ("p", {"class": "label stamp"}), ("h1", {}), ("p", {"id": "no-plan"})]
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_scaling_note(tmp_path):
     plan, html = capacity_build(tmp_path, declares(total=30), portfolio=unscaled())
     assert plan.capacity["attention"] == {"rule": "scaled", "total_hours": 30, "weekday_sum_hours": 20.0,
@@ -1881,6 +1893,7 @@ def test_week_hostile_capacity_fields(node, tmp_path):
 # --- the demo build (AC 12) --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_demo_week_page_byte_identical(tmp_path, monkeypatch):
     from helpers_config import demo_build
 
@@ -2047,6 +2060,7 @@ def test_ratio_source_attr_matches_plan(tmp_path):
         assert [source for source, _ in ratio_lines(html)] == [s["ratio_source"] for s in result.plan.sites], base
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_measured_leaf_shows_rate_and_basis():
     basis = "measured: site ratio 0.5; " + MEASURED_7
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 1.0)])])],

@@ -44,6 +44,7 @@ def test_box_texts():
     assert leafbox.box("k", "", "t", None).priority == ""
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_band():
     assert leafbox.box("k", None, "t", ["opus", None]).band == (("think opus", "m-opus"), ("check none", "m-none"))
     assert leafbox.box("k", None, "t", None).band is None
@@ -177,6 +178,7 @@ def test_phase_text_literals():
         leafbox.phase_text(PhaseRow((D, "unknown", A, A, A), None))
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_phase_svg_escapes():
     svg = leafbox.phase_svg(PhaseRow(("unknown",) * 5, HOSTILE[3]))
     assert svg.startswith('<svg class="ph-svg" viewBox="0 0 62 10" width="62" height="10" role="img" aria-label="')

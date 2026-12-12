@@ -830,6 +830,7 @@ def by_file(report, file):
 # --- the tree --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-3", "gantry:BRule-3", "gantry:BRule-4")
 def test_tree_is_confined():
     assert tree_failures(ROOT / "gantry") == []
 

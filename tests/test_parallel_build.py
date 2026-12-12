@@ -80,6 +80,9 @@ class FakeConfig:
         assert name == par.OPTION
         return self.option
 
+    def addinivalue_line(self, name, line):
+        """tests/conftest.py's pytest_configure also registers the verifies mark; not read here."""
+
 
 def worker(shared, workerid="gw0"):
     return FakeConfig(workerinput={"workerid": workerid, par.KEY: str(shared)})

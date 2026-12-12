@@ -78,6 +78,7 @@ from gantry.trace import (
     counts_line,
     load_catalog,
     page_trace,
+    page_verification,
     sites_not_read,
 )
 from gantry.verification import Verification, build_verification, read_results, results_files
@@ -98,6 +99,9 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
+# render_site's `verification` for a direct render that ran no verification step (#74): its page draws no
+# states. Both builds always pass read_verification's value, None ("not decided") included.
+NO_STEP = object()
 # rtm.html and rtm.csv's (#73): a model or render fault, or a write fault; a warning, never the exit code.
 RTM_RENDER_ERROR = "cannot render rtm.html: {type}: {message}"
 RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
@@ -204,7 +208,8 @@ class BuildResult:
     document: PortfolioInput | None = None
     # Each requirement's verification state (#72), from every keyed site's results files read
     # once per run; None with verification_error when the step faulted: "not decided", never
-    # "no evidence". The traceability matrix draws it (#73); the worksite page does not yet (#74).
+    # "no evidence". The traceability matrix draws it (#73); each worksite page draws its site's
+    # part (#74).
     verification: Verification | None = None
     verification_error: str | None = None
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
@@ -390,7 +395,8 @@ def site_traces(inputs, catalog, roots):
     return traces, failed
 
 
-def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trace=None, built=frozenset()):
+def render_site(name, inputs, config, stamp, *, catalog, records, devagent, verification, trace=None,
+                built=frozenset()):
     """(html, page model) of one read site. `trace` is its installation
     trace in a full build (#21); without one (a --site build) its trace is
     built here from the run's `catalog` (#20), and a fault in it raises, which
@@ -398,13 +404,18 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trac
     sites with a page in this build, which the page may link to. `records`
     is the site's SiteRecords, read before any page (#173), or
     phases.NO_RECORDS for a page with no phase rows. `devagent` is the site's
-    shown entries of devagent's parse report (#12), panel lines on the page."""
+    shown entries of devagent's parse report (#12), panel lines on the page.
+    `verification` is read_verification's Verification, or None when the
+    states were not decided (#74), always given; NO_STEP, for direct renders only, draws none."""
     if trace is None:
         trace = build_site_trace(name, inputs.data.leaves, catalog, rows=inputs.data.rows)
     trace = page_trace(trace, catalog, inputs.data, built=built)
+    verify = None
+    if verification is not NO_STEP:
+        verify = page_verification(verification, name, trace, keyed=_verification_key(config, name) is not None)
     m = worksite.page_model(name, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs,
                             trace=trace, built=built, br_namespace=catalog.br_namespace, records=records,
-                            devagent=tuple(devagent))
+                            devagent=tuple(devagent), verification=verify)
     return worksite.render_model(m, stamp=stamp), m
 
 
@@ -423,10 +434,12 @@ def read_sites(config, sites, *, roots, projects, newer):
     return inputs, reasons
 
 
-def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, traces=None, built=frozenset()):
+def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, verification, traces=None,
+                 built=frozenset()):
     """({name: html}, {name: page model}, {name: reason}) over the read sites, each in its own try.
     `traces` is the full build's {name: installation trace} (#21); `records`
-    its {name: SiteRecords} (#173). A site missing from `records` draws
+    its {name: SiteRecords} (#173); `verification` its read_verification
+    value, None when not decided (#74). A site missing from `records` draws
     unknown rows: a site with no planning_dir never renders, so that is a
     fault, and it fails closed with the page kept."""
     pages, models, reasons = {}, {}, {}
@@ -435,7 +448,8 @@ def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, tr
             pages[name], models[name] = render_site(name, site_inputs, config, stamp, catalog=catalog,
                                                     records=records.get(name, RECORDS_MISSING),
                                                     devagent=devagent.get(name, ()),
-                                                    trace=(traces or {}).get(name), built=built)
+                                                    trace=(traces or {}).get(name), built=built,
+                                                    verification=verification)
         except Exception as e:
             reasons[name] = render_reason(e, roots)
     return pages, models, reasons
@@ -473,7 +487,7 @@ def _summary(name, inputs, m, as_of):
         open_leaves=sum(leaf.open for leaf in inputs.data.leaves),
         finish_day=day, finish_date=working_day(as_of, day) if day is not None else None,
         unestimated_count=totals.unestimated_count, report_count=len(m["panel"]),
-        hours=totals.hours, non_time=totals.non_time, trace_line=counts_line(name, m["trace"]),
+        hours=totals.hours, non_time=totals.non_time, trace_line=counts_line(name, m["trace"], m["verification"]),
     )
 
 
@@ -494,7 +508,7 @@ def _trace_sites(trace) -> set[str]:
 
 
 def rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models, failed, stamp, *, roots,
-                    catalog, records, devagent, traces=None):
+                    catalog, records, devagent, verification, traces=None):
     """Re-resolve and re-render after render failures, until no new page fails (#68).
 
     `resolved` and `foreign` are resolve_foreign's result for the last
@@ -521,7 +535,8 @@ def rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, model
                    if any(o.target_site in new for o in foreign[name])
                    or (traces is not None and not _trace_sites(traces[name]).isdisjoint(new))}
         again, remodels, new = render_sites(config, waiting, stamp, roots=roots, catalog=catalog, records=records,
-                                            devagent=devagent, traces=traces, built=built)
+                                            devagent=devagent, verification=verification, traces=traces,
+                                            built=built)
         pages.update(again)
         models.update(remodels)
     return resolved, foreign
@@ -577,11 +592,12 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     built = frozenset(name for name in raw if name not in reasons and name not in trace_failed)
     devagent = devagent_by_project(document, roots)
     pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, stamp, roots=roots,
-                                         catalog=catalog, records=records, devagent=devagent, traces=traces,
-                                         built=built)
+                                         catalog=catalog, records=records, devagent=devagent,
+                                         verification=verification, traces=traces, built=built)
     resolved, foreign = rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models,
                                         {**trace_failed, **failed}, stamp, roots=roots, catalog=catalog,
-                                        records=records, devagent=devagent, traces=traces)
+                                        records=records, devagent=devagent, verification=verification,
+                                        traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)
     warnings = [*warnings, *wbs_newer_warnings([s for s in sites if s.name in pages], newer)]
@@ -596,6 +612,12 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     return collect_build_fires(result, config, sites, now)
 
 
+def _verification_key(config, name):
+    """The site's config `verification` value (#72), None when it has none: a keyed site's test."""
+    override = config.sites.get(name)
+    return None if override is None else override.verification
+
+
 def read_verification(roots, config, sites, catalog):
     """(Verification, None), or (None, reason) when the step raises (#72).
 
@@ -608,8 +630,7 @@ def read_verification(roots, config, sites, catalog):
     try:
         results = {}
         for site in sites:
-            override = config.sites.get(site.name)
-            value = None if override is None else override.verification
+            value = _verification_key(config, site.name)
             if value is not None:
                 results[site.name] = read_results(roots, results_files(site.name, value), site.name)
         return build_verification(catalog, results, sites), None

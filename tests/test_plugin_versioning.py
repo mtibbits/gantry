@@ -157,6 +157,7 @@ def release_problems(root):
 
 # --- the real tree -----------------------------------------------------------------
 
+@pytest.mark.verifies("gantry:EI-10", "gantry:BRule-2")
 def test_release_files_have_no_problems():
     assert release_problems(ROOT) == []
     plugin = json.loads((ROOT / PLUGIN).read_text(encoding="utf-8"))
@@ -218,6 +219,7 @@ ABSENT = object()
                                    "1\u0662.0.0", 1, ABSENT],  # U+0662 ARABIC-INDIC DIGIT TWO
                          ids=["two-part", "v-prefix", "leading-zero", "four-part", "trailing-newline",
                               "prerelease", "non-ascii-digit", "not-a-string", "absent"])
+@pytest.mark.verifies("gantry:EI-10")
 def test_planted_bad_version(release_tree, value):
     if value is ABSENT:
         plant_json(release_tree, PLUGIN, lambda doc: doc.pop("version"))
@@ -227,6 +229,7 @@ def test_planted_bad_version(release_tree, value):
     assert version_problems(release_tree) == [f"{PLUGIN}: version {shown!r} is not a semver string"]
 
 
+@pytest.mark.verifies("gantry:EI-10")
 def test_planted_marketplace_entry_version(release_tree):
     plant_json(release_tree, MARKETPLACE, lambda doc: doc["plugins"][0].__setitem__("version", "0.1.0"))
     assert marketplace_problems(release_tree) == [
@@ -249,6 +252,7 @@ def test_planted_non_object_entry(release_tree):
     assert authorship_problems(release_tree) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 @pytest.mark.parametrize("version", ["0.0.0", "99.0.0"])
 def test_planted_version_without_changelog_section(release_tree, version):
     plant_json(release_tree, PLUGIN, _set("version", version))
@@ -345,6 +349,7 @@ def test_planted_unreadable_manifest(release_tree, rel, content, expected):
         assert changelog_problems(release_tree) == []
 
 
+@pytest.mark.verifies("gantry:BRule-2")
 def test_release_keeps_versioning_checks(release_tree):
     """tools/changelog.py's release writes a section changelog_problems accepts (#160).
 

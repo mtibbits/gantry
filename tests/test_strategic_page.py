@@ -205,6 +205,7 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
 # --- figures (AC7) -----------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_figures_found_by_kind(tmp_path):
     text, _ = plans_only_demo(tmp_path)
     t = tree(text)
@@ -288,6 +289,7 @@ def test_report_panel_lists_entries(tmp_path):
         assert str(tmp_path) not in s and tmp_path.as_posix() not in s
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_report_panel_names_the_file(tmp_path):
     """An entry about the whole file (no section) is labelled "the portfolio file", never by its path."""
     copy = samples(tmp_path)
@@ -301,6 +303,7 @@ def test_report_panel_names_the_file(tmp_path):
     assert [r["section"] for r in page_data(text)["report"]] == ["the portfolio file"]
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_data_block_matches_model(tmp_path):
     """The gantry-data block is the page's machine-readable contract: each panel's entry carries the
     model's unrounded figures, and the totals, as-of date and report carry theirs."""
@@ -364,6 +367,7 @@ def test_report_panel_empty(tmp_path):
 ODD_ESTIMATES = 'estimates-2026-01-15-"<b>odd.md'
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile(tmp_path):
     copy = samples(tmp_path, f"harbor = 40, orchard = 30, quarry = 20, {toml_key(HOSTILE[7])} = 5, "
                              f"{toml_key(HOSTILE[10])} = 5")
@@ -395,6 +399,7 @@ def test_no_page_script(tmp_path):
     assert '<script type="application/json" id="gantry-data">' in text
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_strategic_repeatable(tmp_path):
     first, _ = demo(tmp_path / "one")
     second, _ = demo(tmp_path / "two")
@@ -440,6 +445,7 @@ def test_non_time_texts(tmp_path):
     assert any(line.endswith("2 leaves, 2 of them at the default unit (counted as unestimated)") for line in lines), lines
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_rendered_texts(tmp_path):
     gaps_note = "Gaps compare each intended share rescaled over built sites."
     # The off-page line (AC4's fixture) and the gaps note.
@@ -644,6 +650,7 @@ def test_shows_flag_only_with_something_to_judge():
     assert _thief("neglect", quiet).endswith(f"{thieves.FLAGGED}</p>")
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_thieves_row_on_constructed_page(tmp_path, monkeypatch):
     from gantry import thieves
     from gantry.views.strategic import FIGURE_KINDS
@@ -730,6 +737,7 @@ def test_no_thieves_no_row(tmp_path):
     assert all(p["thieves"] is None for p in page_data(text)["panels"])
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_demo_thieves(tmp_path, built_sample_history):
     from gantry import thieves
     from sample_roles import HISTORY_LESS, HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG
@@ -767,6 +775,7 @@ def test_demo_thieves(tmp_path, built_sample_history):
     assert text_of(t, no_site) == "Fires with no site: 2" and data["fires_no_site"]["count"] == 2
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile_thieves(tmp_path, monkeypatch):
     from gantry import build, wbs_history
     from gantry.fires import Fire, FireReport, SourceStatus
@@ -934,6 +943,7 @@ def plan_page(tmp_path, base, **changes):
     return (copy / "out" / "strategic.html").read_bytes().decode("utf-8"), result
 
 
+@pytest.mark.verifies("gantry:FR-15", "gantry:FR-19")
 def test_demo_band(tmp_path):
     from helpers_config import lands
 
@@ -983,6 +993,7 @@ def test_no_portfolio_file_band(tmp_path):
 
 @pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
                                        ("binds_lanes", "agent lanes")])
+@pytest.mark.verifies("gantry:FR-19")
 def test_band_names_the_plans_pool(tmp_path, base, pool):
     text, result = plan_page(tmp_path, base)
     assert result.plan.binding["pool"] == pool
@@ -998,6 +1009,7 @@ BINDING_PARSE = {"week.html": r"^binding: (.+) \(ran out first on ", "strategic.
 
 @pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
                                        ("binds_lanes", "agent lanes")])
+@pytest.mark.verifies("gantry:FR-19")
 def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
     # One build: #38's week view, the band and the index headline name one pool from one source.
     import re
@@ -1171,6 +1183,7 @@ def test_band_names_no_leaf_on_the_page(tmp_path):
     assert milestone == f"keeper's door repainted ({SMALL} Issue-99): names no leaf"
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile_band(tmp_path, demo_model):
     import json
     from dataclasses import replace
@@ -1217,6 +1230,7 @@ def written_page_path(copy):
     return copy / "out" / "strategic.html"
 
 
+@pytest.mark.verifies("gantry:FR-15")
 def test_band_line_words_only(tmp_path):
     from test_milestone import REACHED
 

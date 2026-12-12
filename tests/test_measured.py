@@ -69,6 +69,7 @@ def figures(record):
 # --- counting and the median ------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_median_of_seven_used_issues(tmp_path):
     got = one(tmp_path, [0.1, 0.2, 0.25, 0.4, 0.5, 0.75, 1.0])
     assert figures(got) == (0.4, 7, 0, 0, None)
@@ -132,6 +133,7 @@ def test_duplicate_issue_counted_once_by_first_leaf(tmp_path):
     assert first_open.n == 5
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_four_used_issues_fewer_than_five(tmp_path):
     got = one(tmp_path, [0.1, 0.2, 0.3, 0.4])
     assert figures(got) == (None, 4, 0, 0, "4 issues, fewer than 5")
@@ -252,6 +254,7 @@ def test_median_independent_of_order(tmp_path):
     assert sorted_ == shuffled and figures(shuffled) == (0.3, 5, 0, 1, None)
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("cause", ["missing", "invalid", "stale", "unreadable"])
 def test_actuals_cause_gives_no_ratio(tmp_path, cause):
     path = actuals_path(tmp_path)
@@ -347,6 +350,7 @@ def demo_lines(html):
     return lines
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_demo_has_measured_and_fewer_sites(tmp_path):
     from helpers_config import sample_build
     from gantry.views.week import render_week
@@ -381,6 +385,7 @@ def test_new_sample_issues_stay_out_of_25s_figures():
         assert leaves[issue].glyph == "x", issue
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_two_demo_builds_same_plan_and_page(tmp_path, monkeypatch):
     from helpers_config import demo_build
 

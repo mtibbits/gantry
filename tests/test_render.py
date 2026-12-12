@@ -22,11 +22,13 @@ from gantry.model import EST_ABSENT, EstValue
 from page_safety import HOSTILE
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_esc_escapes_five():
     assert esc("&<>\"'") == "&amp;&lt;&gt;&quot;&#x27;"
     assert esc(3) == "3"
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_fill_single_pass():
     assert fill("{{A}}|{{B}}", A="{{B}}", B=Markup("<i>x</i>")) == "{{B}}|<i>x</i>"
     assert fill("{{A}}", A="<i>") == "&lt;i&gt;"
@@ -41,6 +43,7 @@ def test_fill_refuses_missing_and_unused():
     assert str(exc.value) == "template value C is not used"
 
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("value", [*HOSTILE, {"__proto__": {"polluted": HOSTILE[0]}, "k": [HOSTILE[6]]}])
 def test_embed_json_round_trip(value):
     text = embed_json(value)

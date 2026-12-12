@@ -34,6 +34,11 @@ needed; a contributor outside those roles asks one of them to.
   renumbers: it updates every reference on its branch and the claim in its
   issue's body.
 
+A use case reads verified only through a workflow test, one that walks it
+end to end ([verification.md](verification.md#use-cases)). The issue that
+builds a use case adds its workflow test, linked to the use case; a use
+case that is not built has none, and reads unverified.
+
 `tests/test_own_requirements.py` reads this file; keep every requirement a
 top-level `- ID: text` item.
 
