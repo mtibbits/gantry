@@ -9,6 +9,7 @@ a two-worker child pytest in a clean clone of HEAD and reads the record: who
 built each shared output, and what each reader saw.
 """
 
+import ast
 import importlib.util
 import inspect
 import os
@@ -27,8 +28,7 @@ import pytest
 import conftest
 import helpers_parallel as par
 from helpers_config import written_bytes
-from helpers_demo import clean_clone
-from helpers_history import require_git, run_sample_history
+from helpers_history import commit, git, make_repo, require_git, run_sample_history, shallow_clone, write
 from test_roots import recording
 from test_samples import ROOT, git_work_tree, sample_files
 from test_samples import git as plain_git
@@ -39,10 +39,12 @@ CI_SUFFIX = " (CI is set, so the parallel-run test fails instead of skipping)"
 # Once the workflow's pytest line runs in parallel, a pin holds that line's --dist equal to this.
 DIST = par.DIST
 CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 3 on Linux
-GRADED_TESTS = ("tests/conftest.py", "tests/helpers_parallel.py", "tests/helpers_history.py",
-                "tests/test_demo_reads.py")
-UNCOMMITTED = (f"commit {', '.join(GRADED_TESTS[:-1])} and {GRADED_TESTS[-1]} first: "
-               "the parallel-run test grades HEAD")
+# What the child run reads from its clone, so what the tree must hold committed: the tools, the
+# samples, and under tests/ every file but the test modules the child never imports. gantry/ is
+# not here: these tests grade the claim code, the fixtures and the record, and none is under it.
+GRADED = ("tools", "samples", "tests")
+# The test modules the child runs or imports; test_child_test_modules_are_... reads the imports.
+CHILD_TEST_MODULES = ("tests/test_demo_reads.py", "tests/test_samples.py")
 # Written into the clone: one test per shared session fixture, in a file of its own, so the
 # distribution mode gives it to another worker than tests/test_demo_reads.py's.
 PROBE_FILE = "tests/test_shared_probe.py"
@@ -378,6 +380,134 @@ def test_missing_xdist_skips_or_fails_under_ci(monkeypatch):
     require_xdist(env={"CI": "true"})  # installed: it returns
 
 
+def graded(path):
+    """Whether the child run reads `path`, a POSIX path from the gantry root."""
+    top, _, rest = path.partition("/")
+    if top != "tests":
+        return top in GRADED
+    other_test_module = "/" not in rest and rest.startswith("test_") and rest.endswith(".py")
+    return not other_test_module or path in CHILD_TEST_MODULES
+
+
+def child_imports():
+    """The files under tests/ that the child run's modules import, from tests/conftest.py and
+    CHILD_TEST_MODULES on: sorted POSIX paths from the gantry root. Read from the source, so
+    an import inside a function counts too."""
+    tests = ROOT / "tests"
+    seen, todo = set(), [tests / "conftest.py", *(ROOT / name for name in CHILD_TEST_MODULES)]
+    while todo:
+        file = todo.pop()
+        if file in seen:
+            continue
+        seen.add(file)
+        for node in ast.walk(ast.parse(file.read_bytes())):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module, *(f"{node.module}.{alias.name}" for alias in node.names)]
+            else:
+                continue
+            for name in names:
+                module = tests.joinpath(*name.split("."))
+                todo.extend(f for f in (module.with_suffix(".py"), module / "__init__.py") if f.is_file())
+    return sorted(file.relative_to(ROOT).as_posix() for file in seen)
+
+
+def uncommitted(root):
+    """The graded paths git status lists for `root`, untracked files too, sorted; None when
+    git status fails."""
+    status = plain_git(root, "status", "--porcelain", "-z", "--untracked-files=all", "--", *GRADED)
+    if status.returncode != 0:
+        return None
+    fields = status.stdout.decode("utf-8", "surrogateescape").split("\0")
+    paths, n = set(), 0
+    while n < len(fields) and fields[n]:
+        code, path = fields[n][:2], fields[n][3:]
+        paths.add(path)
+        if "R" in code or "C" in code:  # a rename or a copy: the next field is the path it came from
+            n += 1
+            paths.add(fields[n])
+        n += 1
+    return sorted(path for path in paths if graded(path))
+
+
+def require_committed(root=ROOT):
+    """Fail when the tree holds an uncommitted change the child run would read: the clone is
+    of HEAD, so the run would grade the committed copy and could pass on stale code."""
+    paths = uncommitted(root)
+    if paths is None:
+        pytest.fail("git status failed at the gantry root, so the parallel-run tests cannot tell what HEAD lacks",
+                    pytrace=False)
+    if paths:
+        shown = ", ".join(paths[:3]) + (f" and {len(paths) - 3} more" if len(paths) > 3 else "")
+        pytest.fail(f"commit {shown} first: the parallel-run tests grade a clean clone of HEAD, "
+                    "which would not hold these changes", pytrace=False)
+
+
+@pytest.mark.parametrize("path, read", [
+    ("tools/sample_history.py", True),
+    ("samples/lighthouse/wbs.md", True),
+    ("tests/conftest.py", True),
+    ("tests/helpers_parallel.py", True),
+    ("tests/demo_reads_runner.py", True),
+    ("tests/page_script/gate.py", True),
+    ("tests/test_demo_reads.py", True),
+    ("tests/test_samples.py", True),
+    ("tests/test_cli.py", False),
+    ("tests/test_not_written_yet.py", False),
+    ("gantry/cli.py", False),
+    ("README.md", False),
+])
+def test_graded_is_what_the_child_run_reads(path, read):
+    assert graded(path) is read
+
+
+def test_child_test_modules_are_the_test_modules_the_child_imports():
+    """graded() leaves a test module out only when the child run never imports it."""
+    imported = child_imports()
+    assert {"tests/conftest.py", "tests/helpers_parallel.py", *CHILD_TEST_MODULES} <= set(imported)
+    assert [name for name in imported if not graded(name)] == []
+
+
+def test_uncommitted_lists_only_what_the_child_run_reads(tmp_path):
+    require_git()
+    repo = make_repo(tmp_path / "repo")
+    for rel in ("gantry/cli.py", "tools/tool.py", "samples/site/wbs.md", "tests/conftest.py",
+                "tests/test_cli.py", "tests/test_samples.py"):
+        commit(repo, rel, f"{rel} as committed\n", "2026-01-01")
+    assert uncommitted(repo) == []
+    write(repo, "gantry/cli.py", "edited\n")  # the child's claim code never reads gantry/
+    write(repo, "tests/test_cli.py", "edited\n")  # a test module the child never imports
+    write(repo, "tests/test_new.py", "new\n")  # the same, untracked
+    write(repo, "tests/conftest.py", "edited\n")
+    write(repo, "tests/helpers_new.py", "new\n")
+    write(repo, "tools/new tool.py", "new\n")
+    git(repo, "mv", "samples/site/wbs.md", "samples/site/plan.md")  # a staged rename: both names
+    (repo / "tests" / "test_samples.py").unlink()
+    assert uncommitted(repo) == ["samples/site/plan.md", "samples/site/wbs.md", "tests/conftest.py",
+                                 "tests/helpers_new.py", "tests/test_samples.py", "tools/new tool.py"]
+
+
+def test_uncommitted_graded_files_fail_the_child_run_tests(monkeypatch):
+    here = sys.modules[__name__]
+    monkeypatch.setattr(here, "uncommitted", lambda root: [])
+    require_committed()  # nothing uncommitted: it returns
+    monkeypatch.setattr(here, "uncommitted", lambda root: ["tests/conftest.py", "tools/sample_history.py"])
+    with pytest.raises(pytest.fail.Exception) as failed:
+        require_committed()
+    assert str(failed.value) == ("commit tests/conftest.py, tools/sample_history.py first: the parallel-run tests "
+                                 "grade a clean clone of HEAD, which would not hold these changes")
+    monkeypatch.setattr(here, "uncommitted", lambda root: [f"samples/{n}.md" for n in range(5)])
+    with pytest.raises(pytest.fail.Exception) as failed:
+        require_committed()
+    assert str(failed.value) == ("commit samples/0.md, samples/1.md, samples/2.md and 2 more first: the parallel-run "
+                                 "tests grade a clean clone of HEAD, which would not hold these changes")
+    monkeypatch.setattr(here, "uncommitted", lambda root: None)
+    with pytest.raises(pytest.fail.Exception) as failed:
+        require_committed()
+    assert str(failed.value) == "git status failed at the gantry root, so the parallel-run tests cannot tell what HEAD lacks"
+
+
 @pytest.fixture
 def parallel_clone(tmp_path):
     """A clean clone of HEAD with the probe file written into it; never the real checkout.
@@ -386,10 +516,8 @@ def parallel_clone(tmp_path):
     require_xdist()
     if not git_work_tree(ROOT):
         pytest.skip("the gantry root is not a git work tree")
-    status = plain_git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", *GRADED_TESTS)
-    if status.returncode != 0 or status.stdout.strip():
-        pytest.fail(UNCOMMITTED, pytrace=False)
-    clone = clean_clone(tmp_path)
+    require_committed()
+    clone = shallow_clone(ROOT, tmp_path / "clone")
     (clone / PROBE_FILE).write_bytes(PROBE)
     return clone
 
