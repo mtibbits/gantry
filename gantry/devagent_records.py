@@ -8,10 +8,11 @@ read_site_records) read through gantry.roots and follow no link. Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),
 and keeps the SiteRecords on its result; the pages' workflow phase rows
 (gantry.phases, #173) and the fire collector (#32) read them, a --site build
-reads its one site's for its rows, the time thieves (#29) read each WIP
-leaf's checklist from them, and the warm-up list (#33) will read the same
-ones. Record
-text comes back verbatim: escaping happens once, where a page renders it.
+reads its one site's for its rows, and the time thieves (#29) read each WIP
+leaf's checklist from them and no plan. The site read opens no plan (#171):
+each plan in it is LISTED, and a caller that needs one, as the warm-up list
+(#33) will (provisional), reads its issue folder with read_issue_records.
+Record text comes back verbatim: escaping happens once, where a page renders it.
 """
 
 import os
@@ -305,6 +306,9 @@ RECORD_FILES = ((STUCK_FILE, "stuck", read_stuck), (CHECKLIST_FILE, "checklist",
 PRESENT = "present"
 ABSENT = "absent"
 UNREADABLE = "unreadable"
+# A plain imPlan.md the site read's listing shows, not opened (#171): never ABSENT, so a caller
+# cannot read "no plan" from it. read_issue_records reads the plan; read_site_records lists it.
+LISTED = "listed"
 READ = "read"
 NOT_READ = "not_read"
 
@@ -328,7 +332,7 @@ REASONS = (FILE_IS_LINK, FILE_NOT_FILE, FILE_CANNOT_READ, FILE_NOT_UTF8, FOLDER_
 
 @dataclass(frozen=True)
 class Record:
-    status: str  # PRESENT, ABSENT or UNREADABLE
+    status: str  # PRESENT, ABSENT, UNREADABLE, or LISTED (a plan the site read did not open)
     value: object  # the parsed StuckMarker, ChecklistState or PlanState when present
     reason: str | None  # why it is unreadable; never an absolute path
 
@@ -355,8 +359,8 @@ def _why(e: Exception) -> str:
 
 def _list(roots, path, site):
     """list_confined, tried twice on FileNotFoundError: an entry devagent
-    renames away between the listing and its lstat must not read as a
-    missing folder."""
+    renames away while the folder is listed must not read as a missing
+    folder."""
     try:
         return list_confined(roots, path, key=KEY, site=site)
     except FileNotFoundError:
@@ -368,7 +372,8 @@ def _all_unreadable(issue: str, reason: str) -> IssueRecords:
     return IssueRecords(issue, record, record, record)
 
 
-def _record(roots, folder, entries, name, reader, site) -> Record:
+def _by_listing(entries, name) -> Record | None:
+    """The record the folder's listing alone decides; None for a plain file, which must be opened."""
     entry = entries.get(name)
     if entry is None:
         return Record(ABSENT, None, None)
@@ -376,6 +381,13 @@ def _record(roots, folder, entries, name, reader, site) -> Record:
         return Record(UNREADABLE, None, FILE_IS_LINK.format(name=name))
     if not entry.is_file:
         return Record(UNREADABLE, None, FILE_NOT_FILE.format(name=name))
+    return None
+
+
+def _record(roots, folder, entries, name, reader, site) -> Record:
+    listed = _by_listing(entries, name)
+    if listed is not None:
+        return listed
     try:
         data = read_bytes_confined(roots, os.path.join(folder, name), key=KEY, site=site, follow_links=False)
     except FileNotFoundError:
@@ -391,8 +403,9 @@ def _record(roots, folder, entries, name, reader, site) -> Record:
     return Record(PRESENT, reader(text), None)
 
 
-def _read_folder(roots, folder: str, issue: str, site) -> IssueRecords:
-    """The three records of a folder already known not to be a link."""
+def _read_folder(roots, folder: str, issue: str, site, *, plans=True) -> IssueRecords:
+    """The three records of a folder already known not to be a link. With plans=False the plan
+    is never opened: a plain imPlan.md the listing shows is LISTED (#171)."""
     try:
         listed = _list(roots, folder, site)
     except FileNotFoundError:
@@ -402,8 +415,14 @@ def _read_folder(roots, folder: str, issue: str, site) -> IssueRecords:
     except (OSError, ValueError, OutsideRoots) as e:
         return _all_unreadable(issue, FOLDER_CANNOT_READ.format(error=_why(e)))
     entries = {entry.name: entry for entry in listed}
-    stuck, checklist, plan = (_record(roots, folder, entries, name, reader, site)
-                              for name, _, reader in RECORD_FILES)
+    stuck, checklist = (_record(roots, folder, entries, name, reader, site)
+                        for name, _, reader in RECORD_FILES if name != PLAN_FILE)
+    if plans:
+        plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
+    else:
+        plan = _by_listing(entries, PLAN_FILE)
+        if plan is None:
+            plan = Record(LISTED, None, None)
     return IssueRecords(issue, stuck, checklist, plan)
 
 
@@ -449,7 +468,12 @@ def read_site_records(roots, planning_dir, *, site=None) -> SiteRecords:
     """The records of every direct subfolder of a planning directory that
     holds at least one of the three files, keyed by its name on disk. A
     linked subfolder is not read and is listed in `skipped`; nothing deeper
-    is listed."""
+    is listed.
+
+    STUCK and checklist.md are read; imPlan.md is never opened (#171). Its
+    record comes from the folder's listing: ABSENT, UNREADABLE for a link or
+    a non-file, else LISTED. A caller that needs a plan reads its issue
+    folder with read_issue_records."""
     try:
         listed = _list(roots, planning_dir, site)
     except FileNotFoundError:
@@ -466,7 +490,8 @@ def read_site_records(roots, planning_dir, *, site=None) -> SiteRecords:
             continue
         if not entry.is_dir:
             continue
-        records = _read_folder(roots, os.path.join(os.fspath(planning_dir), entry.name), entry.name, site)
+        records = _read_folder(roots, os.path.join(os.fspath(planning_dir), entry.name), entry.name, site,
+                               plans=False)
         if any(record.status != ABSENT for record in (records.stuck, records.checklist, records.plan)):
             issues[entry.name] = records
     return SiteRecords(READ, None, issues, skipped)

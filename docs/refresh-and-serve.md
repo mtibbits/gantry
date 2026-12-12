@@ -115,8 +115,8 @@ they are pointed (the data clones).
 - `current`: the live generation's id and nothing else (no path, no
   newline).
 - `generations/<id>`: one folder per generation, each a complete output
-  folder (`index.html`, `sites/`, `week.html`, `strategic.html`,
-  `week-plan.json`, `build.json`). An id is the run's UTC time and a random
+  folder (`index.html`, `sites/`, `week.html`, `strategic.html`, `rtm.html`,
+  `rtm.csv`, `week-plan.json`, `build.json`). An id is the run's UTC time and a random
   suffix, such as `20261119T124503Z-0a1b2c3d`, made only of ASCII letters,
   digits and `-`, and never reused. The live generation and the one before
   it are kept.

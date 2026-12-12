@@ -477,7 +477,8 @@ def test_site_records_direct_subfolders_only(tmp_path):
     assert list(got.issues) == ["ISSUE-x", "Issue-13"]
     assert len(got.issues) == 2
     assert got.issues["ISSUE-x"].issue == "ISSUE-x"
-    assert got.issues["ISSUE-x"].stuck.status == "absent" and got.issues["ISSUE-x"].plan.status == "present"
+    # The site read lists a plan and never opens it (#171).
+    assert got.issues["ISSUE-x"].stuck.status == "absent" and got.issues["ISSUE-x"].plan.status == "listed"
 
 
 def test_site_not_read(tmp_path):
@@ -707,9 +708,12 @@ def test_sample_site_records_shapes():
     assert sorted(got.issues) == sorted(SAMPLE_ISSUES)
     issues = got.issues
     assert issues["Issue-6"].checklist.value.next_step.glyph == "~"
-    assert (issues["Issue-6"].plan.value.shape, issues["Issue-6"].plan.value.marks_done) == ("checkbox", True)
-    assert issues["Issue-7"].plan.value.shape == "headings"
-    assert issues["Issue-8"].plan.value.shape == "numbered"
+    # The site read opens no plan (#171): the plan shapes come from each issue folder's own read.
+    plans = {issue: dr.read_issue_records(roots, os.path.join(site.planning_dir, issue), site="harbor").plan
+             for issue in ("Issue-6", "Issue-7", "Issue-8")}
+    assert (plans["Issue-6"].value.shape, plans["Issue-6"].value.marks_done) == ("checkbox", True)
+    assert plans["Issue-7"].value.shape == "headings"
+    assert plans["Issue-8"].value.shape == "numbered"
     assert issues["Issue-12"].checklist.value.parked
     assert issues["Issue-13"].stuck.value.created_format == "local_minutes"
     assert issues["Issue-14"].stuck.value.created_format == "iso_offset"
@@ -720,8 +724,10 @@ def test_sample_site_records_shapes():
         assert marker.created.date() < config.as_of
     for records in issues.values():
         for record in (records.stuck, records.checklist, records.plan):
-            assert record.status in ("present", "absent") and record.reason is None
-            assert record.status == "absent" or record.value.problems == ()
+            allowed = ("present", "absent", "listed") if record is records.plan else ("present", "absent")
+            assert record.status in allowed and record.reason is None
+            assert record.status in ("absent", "listed") or record.value.problems == ()
+        assert records.plan.status != "present"
 
 
 def test_sample_stuck_folders_name_open_leaves():
@@ -746,7 +752,7 @@ def test_doc_names_every_problem_and_reason():
     shown = [r.format(name="<name>", error="<error>", offset="<offset>") for r in dr.REASONS]
     assert len(shown) == 12
     assert [reason for reason in shown if f"`{reason}`" not in text] == []
-    for word in (dr.PRESENT, dr.ABSENT, dr.UNREADABLE, dr.READ, dr.NOT_READ, dr.UNKNOWN_ERROR,
+    for word in (dr.PRESENT, dr.ABSENT, dr.UNREADABLE, dr.LISTED, dr.READ, dr.NOT_READ, dr.UNKNOWN_ERROR,
                  dr.LOCAL_MINUTES, dr.ISO_OFFSET, dr.UNPARSEABLE, dr.CHECKBOX, dr.HEADINGS, dr.NUMBERED,
                  dr.UNRECOGNISED, dr.NONE):
         assert f"`{word}`" in text, word

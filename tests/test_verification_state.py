@@ -2,9 +2,9 @@
 
 build_verification joins the reader's testcases (#71) to the catalog (#19):
 one mechanical answer per requirement outside the BR namespace, each site's
-lists and report, and the installation's unread results files. Each worksite
-page shows them (#74, tests/test_verification_page.py). docs/verification.md
-is the contract.
+lists and report, and the installation's unread results files. The
+traceability matrix shows them (#73), and each worksite page shows them (#74,
+tests/test_verification_page.py). docs/verification.md is the contract.
 """
 
 from datetime import datetime, timezone

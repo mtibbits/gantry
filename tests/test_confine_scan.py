@@ -80,6 +80,7 @@ PLAIN_MODULES = {
     "datetime": "dates and times",
     "dataclasses": "record types",
     "html": "escaping text",
+    "csv": "writes rows to a text buffer handed to it; opens nothing by name (the RTM's CSV, #73)",
     "string": "string constants and templates",
     "itertools": "iteration helpers",
     "functools": "function helpers",

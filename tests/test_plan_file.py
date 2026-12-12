@@ -618,8 +618,8 @@ def test_plan_written_only_in_output_folder(tmp_path):
     # The copy's devagent portfolio document (#197) is an input, there before the build.
     assert "portfolio.json" in before
     assert sorted(rel for rel in after if rel.endswith(".json") and rel not in before) == [f"out/{PLAN_FILE}"]
-    assert sorted(written_bytes(folder / "out")) == ["index.html", "sites/a.html", "sites/b.html", "strategic.html",
-                                                     PLAN_FILE, "week.html"]
+    assert sorted(written_bytes(folder / "out")) == ["index.html", "rtm.csv", "rtm.html", "sites/a.html",
+                                                     "sites/b.html", "strategic.html", PLAN_FILE, "week.html"]
 
 
 def test_write_failure_exits_1(tmp_path, monkeypatch):
@@ -642,12 +642,14 @@ def test_write_failure_exits_1(tmp_path, monkeypatch):
     assert line.startswith("gantry: error: cannot write week-plan.json: ")
     assert len(line) > len("gantry: error: cannot write week-plan.json: ")
     assert str(tmp_path) not in line and "/" not in line
-    # No partial or temporary file; the pages, the week view, the strategic page and the index are
-    # written and printed.
-    assert sorted(p.name for p in out.iterdir()) == ["index.html", "sites", "strategic.html", PLAN_FILE, "week.html"]
+    # No partial or temporary file; the pages, the week view, the strategic page, the traceability
+    # matrix and its CSV (#73) and the index are written and printed.
+    assert sorted(p.name for p in out.iterdir()) == ["index.html", "rtm.csv", "rtm.html", "sites", "strategic.html",
+                                                     PLAN_FILE, "week.html"]
     assert list((out / PLAN_FILE).iterdir()) == []
     assert stdout.splitlines() == [str(out / "sites" / "a.html"), str(out / "sites" / "b.html"),
-                                   str(out / "week.html"), str(out / "strategic.html"), str(out / "index.html"),
+                                   str(out / "week.html"), str(out / "strategic.html"),
+                                   str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"),
                                    "fires: 0; sources not fully read: 1"]
     # The view still received the plan.
     assert len(seen) == 1 and isinstance(seen[0], planner.WeekPlan) and seen[0].status == "planned"

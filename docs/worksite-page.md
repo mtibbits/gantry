@@ -1856,7 +1856,10 @@ one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
 (`#view-links`) holds "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), and "Strategic
-page", to `strategic.html`, each when the build wrote it. When
+page", to `strategic.html`, each when the build wrote it, then
+"Requirements traceability matrix", to `rtm.html`
+([rtm.md](rtm.md)). When the matrix was not written, that item is
+`RTM not built: <reason>` as text, with no link. When
 `strategic.html` was not written, the headline and line slots stay empty.
 The index has no
 script; its data block holds the stamp, the as-of date, each site's
@@ -1880,11 +1883,14 @@ and re-renders the pages that wait on or link to the failed site, and writes `<o
 each, then the week view, `<output_dir>/week.html`
 ([week-plan.md](week-plan.md#the-week-view-page)), then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then
+the requirements traceability matrix, `<output_dir>/rtm.csv` and then
+`<output_dir>/rtm.html` ([rtm.md](rtm.md)), then
 `<output_dir>/index.html` ([The index](#the-index)). It then
 writes the week plan to `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints
 one absolute path per file it wrote: the pages in config order, then
-`week.html`, then the strategic page, then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
+`week.html`, then the strategic page, then `rtm.html` and `rtm.csv` (both
+or neither), then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
 trace report has an item, in config order, one line
 `trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N`,
 every category in that order, zeros included; a site not in the trace
@@ -1955,6 +1961,14 @@ after the not-built lines, where `<count>` is `1 violation` or
 `N violations`. The week is then planned from the portfolio file's capacity,
 so a site the declaration pauses is planned again; the week view lists the
 violations ([week-plan.md](week-plan.md)). The exit code is unchanged.
+
+When the requirements traceability matrix cannot be made or written (#73),
+stderr also has `gantry: warning: RTM not built: <reason>`, after the
+not-built lines, where `<reason>` is `cannot render rtm.html: <type>: <message>`
+(or `cannot render rtm.html: <type>`) or `cannot write <file>: <why>` for
+`rtm.csv` or `rtm.html`. The index names the reason in place of the link and
+the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
+failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
 path. Seven more lines can follow on stderr:

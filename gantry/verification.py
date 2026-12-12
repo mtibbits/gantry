@@ -4,13 +4,13 @@ A project's own test runs write JUnit XML results files. A test names the
 requirement IDs it verifies inside that file: a testcase property named
 `verifies`, or a `[verifies: <IDs>]` group that ends the test's name. This
 module reads those links (#71) and decides each requirement's verification
-state from them (#72); each worksite page shows it (#74), and the matrix
-page will (#73).
+state from them (#72); the traceability matrix shows it (#73, gantry/views/rtm.py),
+and each worksite page shows it (#74).
 docs/verification.md is the contract.
 
 #72's build_verification binds read_results and the records it returns.
-#74's gantry.trace.page_verification binds build_verification's result;
-its shape is provisional until #73, its other reader, binds it.
+build_verification's result is read by the traceability matrix (#73), its
+first reader, and by #74's gantry.trace.page_verification.
 """
 
 import re
@@ -611,12 +611,17 @@ def _state(tests, unread) -> str:
     return NOT_READ if unread else UNVERIFIED
 
 
+def unlinked_note(n: int) -> str:
+    """The note for n tests that errored without a link."""
+    return NOTE_UNLINKED_ONE if n == 1 else NOTE_UNLINKED.format(n=n)
+
+
 def _notes(state, unread, unlinked) -> tuple[str, ...]:
     notes = []
     if unread and state in (FAILING, VERIFIED):
         notes.append(NOTE_UNREAD)
     if unlinked:
-        notes.append(NOTE_UNLINKED_ONE if unlinked == 1 else NOTE_UNLINKED.format(n=unlinked))
+        notes.append(unlinked_note(unlinked))
     return tuple(notes)
 
 

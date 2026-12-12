@@ -10,10 +10,10 @@ evidence; it does not judge whether the tests are enough.
 
 A build reads each site's files once per run and decides each
 requirement's verification state from the links
-([Verification state](#verification-state)). Each worksite page shows its
-site's states, linked tests and verification report
-([worksite-page.md](worksite-page.md#reading-the-trace), #74); the
-requirements traceability page will draw them too (#73).
+([Verification state](#verification-state)). The requirements traceability
+matrix shows each state, its tests and its notes ([rtm.md](rtm.md)); each
+worksite page shows its site's states, linked tests and verification report
+([worksite-page.md](worksite-page.md#reading-the-trace), #74).
 
 <!-- Editor note: the sections below keep this order: The config key, Linking
 a test, pytest, bats, Reading, Run facts, Refusals, What is not kept, The

@@ -15,6 +15,9 @@ and how to try the demo.
   issue from devagent's actuals, its agent time, operator time and tokens per
   finished issue week by week, the autonomy milestone and the binding
   resource, and what it adds to the index.
+- [rtm.md](rtm.md): the requirements traceability matrix, `rtm.html` and
+  its spreadsheet copy `rtm.csv`: every requirement, what serves it and
+  what verifies it, with the gaps filterable.
 - [requirements-format.md](requirements-format.md): the requirements file
   format, its layers and IDs, and what its reader reports.
 - [requirements.md](requirements.md): Gantry's own requirements, in that

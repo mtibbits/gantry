@@ -11,7 +11,9 @@ allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/tools/gantry-build.sh"), Bash(ba
 Loads the installation config, checks it, and builds every site that
 devagent's config names: each site's worksite page under
 `<output_dir>/sites/`, then the week view, `<output_dir>/week.html`, then
-the strategic page, `<output_dir>/strategic.html`, then
+the strategic page, `<output_dir>/strategic.html`, then the requirements
+traceability matrix, `<output_dir>/rtm.html` with its spreadsheet copy
+`<output_dir>/rtm.csv`, then
 `<output_dir>/index.html`, which links them, then the week plan,
 `<output_dir>/week-plan.json`. It
 prints one absolute path per file written, then one `trace <site>:` line
@@ -60,4 +62,5 @@ cannot be read (run `/devagent:portfolio`, then build again), no site page was w
 output folder cannot be written, the week page cannot be rendered or
 written, the plan file cannot be written, or strategic.html cannot be
 made or written;
-2 is a usage error.
+2 is a usage error. A matrix that cannot be made or written prints
+`gantry: warning: RTM not built: <reason>` and leaves the exit code alone.

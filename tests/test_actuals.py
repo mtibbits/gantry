@@ -1832,7 +1832,7 @@ def test_demo_repeatable_on_fresh_documents(tmp_path, monkeypatch):
     assert first_at == (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert second_at == now.strftime("%Y-%m-%dT%H:%M:%SZ") and first_at != second_at
     assert first["strategic.html"] == second["strategic.html"] and first["index.html"] == second["index.html"]
-    assert first == second and len(first) == 8
+    assert first == second and len(first) == 10  # with rtm.html and rtm.csv (#73)
     # The pages show the effort figures, and they are the committed document's pages, byte for byte.
     assert texts(tree(first["strategic.html"].decode("utf-8")), "coverage") == [DEMO_COVERAGE]
     code, out, _, stderr = demo_build(tmp_path / "committed", monkeypatch)
