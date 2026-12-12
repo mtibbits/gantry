@@ -1333,8 +1333,9 @@ evidence (below), which gives it the trace report.
   named by its label (`site.<name>.verification[2]`), never its path. A
   test's classname and name are each cut to 200 characters, a longer one
   keeping 199 and ending with `…`, before they are escaped. Neither list
-  is capped: a results file at the reader's 64 MiB limit makes a page of
-  about the same size, still linear in the tests.
+  is capped: a page grows linearly in the tests, each drawn in the HTML
+  and in the embedded data, so a results file at the reader's 64 MiB
+  limit makes a page of about 90 MiB.
 - **Verification categories.** On a site with decided evidence, the trace
   report lists eight more categories after #20's, in #20's forms, in this
   order: `Failing requirements`, `Unverified requirements`,

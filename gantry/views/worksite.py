@@ -1309,6 +1309,7 @@ def _verify_item(name, item):
     """One item of a verification category (#74): a requirement by its label,
     a failing test as its test line, a report entry by file, test and message."""
     if name in ("failing", "unverified", "no_workflow_test"):
+        # [id, label] for a requirement; "failing" also holds [file, classname, name, outcome] tests.
         if len(item) == 2:
             return esc(item[1])
         file, classname, test, outcome = item
