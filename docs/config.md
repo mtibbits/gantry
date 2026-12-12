@@ -346,7 +346,8 @@ was not built, then the week plan, `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints one absolute path
 per file written, then one
 `trace <site>:` line per written page whose site is in the trace, whose
-trace report has an item or that has verification evidence ([worksite-page.md](worksite-page.md#reading-the-trace)), then one
+trace report has an item or that has verification evidence
+([worksite-page.md](worksite-page.md#reading-the-trace)), then one
 `fires:` line ([daily-screen.md](daily-screen.md#the-stdout-line)). A site that
 cannot be built is listed on the index and on stderr with its reason, and
 does not stop the others; a name that fails the pattern above is printed

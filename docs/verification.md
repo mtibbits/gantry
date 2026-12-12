@@ -346,7 +346,8 @@ itself fails, the states are not decided: the build prints one line,
 failed: <exception type>`, builds every page and keeps its exit code; a
 site with a `verification` key then says on its page that the states were
 not decided ([worksite-page.md](worksite-page.md#reading-the-trace)), and
-every other page renders as before. The full build's result then holds no states (`None`), as does the
+every other page renders as before. The full build's result then holds no
+states (`None`), as does the
 `--site` build's. "Not decided" is not "unverified" and not "verified": a
 reader of the states fails closed on it and never draws it as either.
 

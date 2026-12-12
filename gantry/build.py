@@ -88,8 +88,8 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
 STRATEGIC_RENDER_ERROR_BARE = "cannot render strategic.html: {type}"
-# render_site's default for direct renders (#74): no verification step ran, so its page draws no states.
-# Both builds always pass read_verification's value, None ("not decided") included.
+# render_site's `verification` for a direct render that ran no verification step (#74): its page draws no
+# states. Both builds always pass read_verification's value, None ("not decided") included.
 NO_STEP = object()
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
 # page and a build warning, outside sample mode; the exit code is unchanged.
@@ -368,8 +368,8 @@ def site_traces(inputs, catalog, roots):
     return traces, failed
 
 
-def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trace=None, built=frozenset(),
-                verification=NO_STEP):
+def render_site(name, inputs, config, stamp, *, catalog, records, devagent, verification, trace=None,
+                built=frozenset()):
     """(html, page model) of one read site. `trace` is its installation
     trace in a full build (#21); without one (a --site build) its trace is
     built here from the run's `catalog` (#20), and a fault in it raises, which
@@ -379,7 +379,7 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trac
     phases.NO_RECORDS for a page with no phase rows. `devagent` is the site's
     shown entries of devagent's parse report (#12), panel lines on the page.
     `verification` is read_verification's Verification, or None when the
-    states were not decided (#74); NO_STEP, for direct renders only, draws none."""
+    states were not decided (#74), always given; NO_STEP, for direct renders only, draws none."""
     if trace is None:
         trace = build_site_trace(name, inputs.data.leaves, catalog, rows=inputs.data.rows)
     trace = page_trace(trace, catalog, inputs.data, built=built)

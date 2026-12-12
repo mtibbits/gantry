@@ -1333,9 +1333,11 @@ evidence (below), which gives it the trace report.
   named by its label (`site.<name>.verification[2]`), never its path. A
   test's classname and name are each cut to 200 characters, a longer one
   keeping 199 and ending with `…`, before they are escaped. Neither list
-  is capped: a page grows linearly in the tests, each drawn in the HTML
-  and in the embedded data, so a results file at the reader's 64 MiB
-  limit makes a page of about 90 MiB.
+  is capped: a page costs about 100 bytes per drawn test, each drawn in
+  the HTML and in the embedded data, linear in the tests. One 62 MiB
+  results file of 938,528 tests made a 90 MiB page; the reader's 64 MiB
+  limit is per results file, and a requirement's tests are drawn again
+  on every page that shows its row.
 - **Verification categories.** On a site with decided evidence, the trace
   report lists eight more categories after #20's, in #20's forms, in this
   order: `Failing requirements`, `Unverified requirements`,
@@ -1890,7 +1892,8 @@ counts `unserved` and `untraced` as 0. A site with decided verification
 evidence ([Reading the trace](#reading-the-trace), #74) gets its line
 whether or not it is in the trace, with eight counts after `untraced`:
 `trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N, failing N, unverified N, no_workflow_test N, results_unreadable N, malformed_verifies N, duplicate_test N, unlinked_error N, undefined_verifies N`,
-each the number of items in that verification category. Last, one `fires:` line, the count of
+each the number of items in that verification category. Last, one
+`fires:` line, the count of
 the installation's fires and of the sources not fully read
 ([daily-screen.md](daily-screen.md#the-stdout-line)). The catalog (every requirements
 file and the portfolio file) and every site's results files
@@ -1995,7 +1998,8 @@ path. Seven more lines can follow on stderr:
 `gantry build --config FILE --site NAME` writes only that site's page to
 `<output_dir>/sites/<NAME>.html`, and no index and no plan, and prints the page's
 absolute path, then that site's `trace <site>:` line when the full build
-would print one, in the same form. Outside sample mode, when the site's `WBS.md` was modified
+would print one, in the same form. Outside sample mode, when the site's
+`WBS.md` was modified
 in a later second than the portfolio JSON's `generated_at`, the page carries
 the full build's report line and stderr then has the full build's
 `gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON
