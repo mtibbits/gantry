@@ -5,6 +5,18 @@ import pytest
 from page_script.gate import require_node
 
 
+# verifies hooks: copied from the first python fence under "## pytest" in docs/verification.md; edit them together.
+def pytest_configure(config):
+    config.addinivalue_line("markers", "verifies(*ids): the requirement IDs this test verifies")
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        ids = [str(arg) for mark in item.iter_markers(name="verifies") for arg in mark.args]
+        if ids:
+            item.user_properties.append(("verifies", " ".join(ids)))
+
+
 @pytest.fixture
 def node():
     """Skip the test without Node and jsdom, or fail it under CI."""
