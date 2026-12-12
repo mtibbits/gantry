@@ -172,6 +172,7 @@ def test_outcomes(tmp_path):
     assert v.OUTCOMES == ("errored", "failed", "skipped", "passed")
 
 
+@pytest.mark.verifies("gantry:EI-11")
 def test_shapes(tmp_path):
     """AC 2: Node's testcases directly under <testsuites>, two nested suites, a lone suite."""
     from gantry.roots import directory_roots

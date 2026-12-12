@@ -1138,6 +1138,7 @@ def test_demo_build_collects_fires(tmp_path, monkeypatch):
     assert (len(report.fires), report.not_fully_read) == (8, 1)
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_demo_build_prints_fires_line(tmp_path, monkeypatch):
     first = demo_build(tmp_path / "a", monkeypatch)
     second = demo_build(tmp_path / "b", monkeypatch)
@@ -1996,6 +1997,7 @@ def test_capacity_missing_line_is_true_beside_a_declared_plan(tmp_path):
             if "capacity_missing" in line] == missing
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_declared_plan_writes_byte_identical_files(tmp_path, monkeypatch):
     from gantry import cli
     from test_planner import PAUSED_C, RATIO, declares

@@ -129,6 +129,7 @@ def test_constants():
         assert not pj.TIME_RE.fullmatch(bad), bad
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_unknown_major_names_both_versions(tmp_path):
     for found in ("2.0", "0.9", "10.1"):
         doc = hp.written_doc()
@@ -144,6 +145,7 @@ def test_unknown_major_names_both_versions(tmp_path):
         assert str(info.value).startswith(f'the portfolio document: portfolio schema_version "{found}"')
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_newer_minor_with_unknown_fields_is_read(tmp_path):
     plain = hp.read_doc(tmp_path, hp.written_doc())
     assert isinstance(plain, PortfolioInput) and plain.schema_version == "1.3"
@@ -1458,6 +1460,7 @@ def wired_doc():
     return copy.deepcopy(_wired())
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_actuals_slots_read(tmp_path):
     filled = hp.slot(
         sessions=(("h1", "-planted-cwd-one", "planted-session-one"), ("h2", "-planted-cwd-two", "planted-session-two"),

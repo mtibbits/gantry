@@ -751,6 +751,7 @@ def hostile_trace_site(tmp_path):
     return page, trace, planted, first
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_trace_page_is_safe(tmp_path):
     page, trace, planted, first = hostile_trace_site(tmp_path)
     data = assert_page_safe(page, planted)
@@ -1125,6 +1126,7 @@ def test_escape_clears_through_listener(node, sample_page):
         assert pressed(page, "lighthouse:UC-3") == "false"
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_trace_under_harness(node, tmp_path):
     page_text, trace, planted, first = hostile_trace_site(tmp_path)
     path = tmp_path / "hostile.html"

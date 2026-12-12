@@ -706,6 +706,7 @@ def hostile_foreign_site(tmp_path):
     return page, trace, [HOSTILE[0], HOSTILE[2], HOSTILE[4], "__proto__"]
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_foreign_page_is_safe(tmp_path):
     page, trace, planted = hostile_foreign_site(tmp_path)
     data = assert_page_safe(page, planted)
@@ -719,6 +720,7 @@ def test_hostile_foreign_page_is_safe(tmp_path):
     assert len(find(t, "li", ["xleaf"])) == 2
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_foreign_under_harness(node, tmp_path):
     page_text, _, planted = hostile_foreign_site(tmp_path)
     path = tmp_path / "hostile.html"

@@ -157,6 +157,7 @@ def test_stamp_doc():
 # --- repeatability --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_demo_builds_byte_identical(tmp_path, monkeypatch):
     first = demo_build(tmp_path / "a", monkeypatch, copy=copy_samples(tmp_path / "a"))
     second = demo_build(tmp_path / "b", monkeypatch, copy=copy_samples(tmp_path / "b"))
@@ -176,6 +177,7 @@ def test_demo_builds_byte_identical(tmp_path, monkeypatch):
         assert " UTC" not in text, rel
 
 
+@pytest.mark.verifies("gantry:QA-3")
 def test_outside_root_stamp_has_time(tmp_path):
     copy = copy_samples(tmp_path)
     elsewhere = tmp_path / "elsewhere"

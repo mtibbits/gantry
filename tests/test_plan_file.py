@@ -482,6 +482,7 @@ def test_shape_lists_measured_ratio_at_v1(tmp_path):
     assert shape_errors(document) == ["plan.sites[1].measured_ratio.n: not an integer"]
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_measured_plan_is_byte_identical(tmp_path):
     records = {"a": measured_record(0.5, zero=1, unusable=2), "c": not_measured_record()}
     copies = [install(tmp_path / n, CAPACITY_INSTALL) for n in ("1", "2")]
@@ -569,6 +570,7 @@ def test_plan_file_mode_follows_umask(tmp_path):
 # --- the build writes it --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_demo_builds_byte_identical(tmp_path, monkeypatch):
     first = demo_build(tmp_path / "a", monkeypatch, copy=copy_samples(tmp_path / "a"))
     second = demo_build(tmp_path / "b", monkeypatch, copy=copy_samples(tmp_path / "b"))
@@ -590,6 +592,7 @@ FIXTURE_FIRES_LINES = {"cross_site": "fires: 1; sources not fully read: 1", "p0"
                        "leaf_boxes": "fires: 0; sources not fully read: 2"}
 
 
+@pytest.mark.verifies("gantry:QA-4")
 @pytest.mark.parametrize("base", FIXTURE_NAMES)
 def test_fixture_builds_byte_identical(tmp_path, base):
     files = []

@@ -270,6 +270,7 @@ def test_not_wired_and_no_session():
     assert actuals.seen(IssueActuals(("h1",), 610.0, 4980.5, None, ())) is False
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_read():
     doc = hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot()})
     got = map_document(doc).actuals
@@ -283,6 +284,7 @@ def test_read():
     assert actuals.seen(IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, ())) is True
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_causes_match_the_pinned_aggregator(tmp_path):
     """The pinned aggregator's own message for an absent, a non-JSON, a wrong-version and an 8-day-old
     actuals.json, one run each over a scratch home: every project's entry has its cause, never None,
@@ -1545,6 +1547,7 @@ def written_pages(folder):
     return pages
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_actuals_hostile(tmp_path):
     h = HOSTILE
     # Hostile ids on two leaves worked in the window, one seen: each reaches a list row's link, its

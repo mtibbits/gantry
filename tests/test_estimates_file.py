@@ -205,6 +205,7 @@ def test_row_joins_issue():
     assert "#2" not in rows and "2" not in rows
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_p_and_tier_columns_not_read():
     rows = read(ESTIMATES).rows
     assert (rows["Issue-20"].thinking, rows["Issue-20"].checking) == ("opus", "opus")
@@ -248,6 +249,7 @@ def test_file_without_hours_column_raises_nothing(tmp_path):
     assert (got.rows["Issue-3"].effort, got.rows["Issue-3"].thinking) == ("S", "opus")
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_hours_column_not_read(tmp_path):
     path = tmp_path / "e.md"
     path.write_bytes(b"| # | effort | hours | thinking | checking | flags |\n| #3 | S | abc | | | |\n")

@@ -618,6 +618,7 @@ def test_pace_changes_nothing_else(tmp_path, monkeypatch):
     assert all(assert_only_pace_differs(*found) > 0 for found in pages)
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_pace_hostile(tmp_path):
     h = HOSTILE
     sites = {"alpha": done(h[1], h[6], "Issue-3"), "beta": done("Issue-1")}

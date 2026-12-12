@@ -30,6 +30,7 @@ def at(data, line, kind=None):
         ("alpha:", DepRef("alpha:", "malformed", None, None)),
     ],
 )
+@pytest.mark.verifies("gantry:EI-1")
 def test_classify_table(entry, expected):
     assert classify(entry, "alpha") == expected
 
@@ -37,6 +38,7 @@ def test_classify_table(entry, expected):
 # --- resolution --------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:EI-1")
 def test_refs_fixture():
     data = parse("refs")
     assert data.links == (("Issue-1", "Issue-2"),)
@@ -61,6 +63,7 @@ def test_finished_leaf_still_reported():
     assert not [link for link in data.links if "Issue-4" in link]
 
 
+@pytest.mark.verifies("gantry:EI-1")
 def test_entry_naming_row_means_its_open_leaves():
     data = parse("rows")
     assert data.links == (("Issue-2", "Issue-11"), ("Issue-2", "Issue-12"), ("Issue-41", "Issue-50"))

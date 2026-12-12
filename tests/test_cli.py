@@ -70,6 +70,7 @@ def test_no_subcommand_is_usage_error():
     assert exc.value.code == 2
 
 
+@pytest.mark.verifies("gantry:EI-10")
 def test_versions_agree():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -1061,6 +1062,7 @@ def rewrite(document, fn):
     document.write_bytes(hp.sp.dumps(fn(doc)))
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_unknown_major_exits_1_naming_both_versions(tmp_path):
     config, document, out = document_tree(tmp_path)
     rewrite(document, lambda doc: {**doc, "schema_version": "2.0"})

@@ -385,6 +385,7 @@ def test_new_sample_issues_stay_out_of_25s_figures():
         assert leaves[issue].glyph == "x", issue
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_two_demo_builds_same_plan_and_page(tmp_path, monkeypatch):
     from helpers_config import demo_build
 

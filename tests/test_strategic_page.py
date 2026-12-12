@@ -367,6 +367,7 @@ def test_report_panel_empty(tmp_path):
 ODD_ESTIMATES = 'estimates-2026-01-15-"<b>odd.md'
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile(tmp_path):
     copy = samples(tmp_path, f"harbor = 40, orchard = 30, quarry = 20, {toml_key(HOSTILE[7])} = 5, "
                              f"{toml_key(HOSTILE[10])} = 5")
@@ -398,6 +399,7 @@ def test_no_page_script(tmp_path):
     assert '<script type="application/json" id="gantry-data">' in text
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_strategic_repeatable(tmp_path):
     first, _ = demo(tmp_path / "one")
     second, _ = demo(tmp_path / "two")
@@ -773,6 +775,7 @@ def test_demo_thieves(tmp_path, built_sample_history):
     assert text_of(t, no_site) == "Fires with no site: 2" and data["fires_no_site"]["count"] == 2
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile_thieves(tmp_path, monkeypatch):
     from gantry import build, wbs_history
     from gantry.fires import Fire, FireReport, SourceStatus
@@ -1180,6 +1183,7 @@ def test_band_names_no_leaf_on_the_page(tmp_path):
     assert milestone == f"keeper's door repainted ({SMALL} Issue-99): names no leaf"
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_strategic_hostile_band(tmp_path, demo_model):
     import json
     from dataclasses import replace

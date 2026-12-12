@@ -1381,6 +1381,7 @@ def hostile_plan_and_result(page_models=None):
     return plan, result
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_week_hostile(node, tmp_path):
     plan, result = hostile_plan_and_result()
     html = render_week(plan, result, STAMP)
@@ -1892,6 +1893,7 @@ def test_week_hostile_capacity_fields(node, tmp_path):
 # --- the demo build (AC 12) --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_demo_week_page_byte_identical(tmp_path, monkeypatch):
     from helpers_config import demo_build
 

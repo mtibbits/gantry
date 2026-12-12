@@ -589,6 +589,7 @@ def hostile_threshold_site(tmp_path):
     return page, [h[0], h[1], h[2], h[3], h[5]], malformed
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_threshold_page_is_safe(tmp_path):
     page, planted, malformed = hostile_threshold_site(tmp_path)
     # HOSTILE[5] is only ever inside its malformed entry's message, so not a whole embedded value.
@@ -604,6 +605,7 @@ def test_hostile_threshold_page_is_safe(tmp_path):
     assert malformed in visible_text(page)
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_threshold_under_harness(node, tmp_path):
     page_text, planted, _ = hostile_threshold_site(tmp_path)
     path = tmp_path / "hostile.html"

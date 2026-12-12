@@ -1234,6 +1234,7 @@ def test_planner_orders_through_schedule_pick_ready(tmp_path, monkeypatch):
     assert placed_keys(plan_week(*args), "alpha") == ["Issue-4", "Issue-3", "Issue-2", "Issue-1"]
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_same_inputs_same_plan(tmp_path):
     for base in FIXTURE_NAMES:
         first, second = plan_of(tmp_path, base), plan_of(tmp_path, base)
@@ -2069,6 +2070,7 @@ def test_other_sites_fit_is_judged_at_the_bound(tmp_path):
     assert [(entry["key"], mins(entry["agent_hours"])) for entry in block["leaves"]] == [("Issue-1", 270)]
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_equal_shares_byte_identical_under_hash_seeds(tmp_path):
     import os
     import subprocess

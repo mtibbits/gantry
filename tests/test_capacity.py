@@ -168,6 +168,7 @@ def test_text_constants():
     assert cap.SHARED_KEYS == SHARED_KEYS and cap.PROJECT_KEYS == PROJECT_KEYS
 
 
+@pytest.mark.verifies("gantry:EI-1")
 def test_full_reads_every_value():
     declared = read("full")
     assert declared.declared is True and declared.usable is True
@@ -729,6 +730,7 @@ def test_agreement_set():
     assert sorted((*AGREES, *DIFFERS)) == AGREEMENT
 
 
+@pytest.mark.verifies("gantry:EI-1")
 @pytest.mark.parametrize("name", AGREES)
 def test_reader_agrees_with_devagent(name, tmp_path):
     checkout = hd.require_devagent()

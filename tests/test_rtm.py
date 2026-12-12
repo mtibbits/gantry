@@ -582,6 +582,7 @@ def test_sink_list_is_derived():
     assert {s for s in SINKS.values() if s not in ("gantry", "every sink")} <= PLANTED_SINKS
 
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("which", ["decided", "not decided"])
 def test_page_is_safe_with_hostile_values(tmp_path, which):
     """AC 4."""
@@ -1126,6 +1127,7 @@ def test_nothing_the_reader_drops_reaches_either_file(tmp_path, monkeypatch):
         assert str(xml) not in written and "results-pytest.xml" not in written
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_two_demo_builds_are_byte_identical(tmp_path, monkeypatch):
     """AC 7."""
     first = demo_build(tmp_path / "one", monkeypatch)

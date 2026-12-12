@@ -17,6 +17,7 @@ def fake_demo(tmp_path):
     return demo
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_holding_page_loads_nothing():
     page = pages_artifact.holding_page(URL)
     assert page.count(f'href="{URL}"') == 1

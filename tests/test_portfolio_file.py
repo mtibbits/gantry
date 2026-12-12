@@ -935,6 +935,7 @@ def test_undated_allocation():
     assert p.allocations == []
 
 
+@pytest.mark.verifies("gantry:EI-9")
 def test_bad_allocation(tmp_path):
     p = read("bad_allocation.md")
     assert entries(p) == [
@@ -977,6 +978,7 @@ def test_shares_within_tolerance(tmp_path):
     assert [a.shares for a in p.allocations] == [{BUSY: 33.33, OWN_UNIT: 33.33, UNESTIMATED: 33.33}]
 
 
+@pytest.mark.verifies("gantry:EI-9")
 def test_bad_between_good():
     p = read("allocations.md")
     assert entries(p) == [
@@ -1302,6 +1304,7 @@ def sample():
     return config, read_portfolio_file(config_roots(config), config.portfolio_file, br_namespace=config.requirements.br_namespace)
 
 
+@pytest.mark.verifies("gantry:EI-9")
 def test_sample_reads_clean():
     config, p = sample()
     assert config.portfolio_file.name == "portfolio.md"
@@ -1331,6 +1334,7 @@ def test_sample_checks_clean():
     assert leaf.is_open
 
 
+@pytest.mark.verifies("gantry:EI-9")
 def test_sample_intended_shares():
     config, p = sample()
     assert config.as_of == date(2026, 1, 20)

@@ -406,6 +406,7 @@ DETAIL = {HOSTILE[7]: [HOSTILE[6], HOSTILE[9]], HOSTILE[1]: [HOSTILE[3]], "Issue
 INPUT_DETAIL = {**DETAIL, "Issue-4": [HOSTILE[2], HOSTILE[8], HOSTILE[6], HOSTILE[10]]}
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_data_page_is_safe():
     data = assert_page_safe(render_page("alpha", hostile_site(), default_unit_hours=6), HOSTILE)
     leaves = {leaf["key"]: leaf for leaf in data["leaves"]}
@@ -493,6 +494,7 @@ def hostile_inputs(tmp_path):
     return dataclasses.replace(inputs, estimates=EstimatesSource(h[1], None))
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_inputs_page_is_safe(tmp_path):
     inputs = hostile_inputs(tmp_path)
     data = assert_page_safe(page_with(inputs), HOSTILE)
@@ -1803,6 +1805,7 @@ def test_no_finished_leaves_says_so():
     assert find(tree(page), "ul", ("finished",)) == []
 
 
+@pytest.mark.verifies("gantry:QA-3")
 def test_stamp_slot():
     t = tree(render_page("alpha", fixture("page"), default_unit_hours=6, stamp="X"))
     (stamp,) = find(t, "p", ("stamp",))

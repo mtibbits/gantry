@@ -501,6 +501,7 @@ def test_two_days_byte_identical(two_days):
             assert stamps(data) == [f"sample data as of {as_of}"], name
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_frozen_day_behind_the_system_clock_builds_the_same_demo(two_days):
     """The sample actuals are stamped from the system clock, never the frozen one (#25). devagent runs
     as a child process on the system clock and takes no actuals file more than seven days older than

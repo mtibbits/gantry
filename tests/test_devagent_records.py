@@ -31,6 +31,7 @@ def bom_crlf(text):
 # --- read_stuck (Task 3) -------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_stuck_sh_fixture():
     got = dr.read_stuck(written("Issue-13", "STUCK"))
     assert got.step == 2 and got.step_name == "draft"
@@ -41,6 +42,7 @@ def test_stuck_sh_fixture():
     assert got.problems == ()
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_checklist_stuck_sh_fixture():
     text = written("Issue-14", "STUCK")
     got = dr.read_stuck(text)
@@ -172,6 +174,7 @@ def test_stuck_line_separators_are_not_line_ends():
 # --- read_checklist (Task 4) ---------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_next_step_is_first_not_done_or_skipped():
     got = dr.read_checklist(written("Issue-6", "checklist.md"))
     assert got.next_step == dr.Step(2, "draft", "~") and got.revision == 1
@@ -194,6 +197,7 @@ def test_done_checklist_gives_all_done():
     assert got.next_step is None and got.all_done and got.problems == ()
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_parked_and_resumed():
     parked = dr.read_checklist(written("Issue-12", "checklist.md"))
     assert parked.parked and parked.parked_step == dr.Step(2, "draft", "P")
@@ -291,6 +295,7 @@ def plan(name):
     return (PLANS / name).read_bytes().decode("utf-8")
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_checkbox_plan_first_unticked():
     one = dr.read_plan(plan("checkbox_one_ticked.md"))
     assert one == dr.PlanState("checkbox", "Task 2: Order the crane part", True, ())
@@ -303,6 +308,7 @@ def test_checkbox_all_ticked():
     assert got.shape == "checkbox" and got.next_task is None and got.marks_done
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_headings_plan_with_and_without_section():
     inside = dr.read_plan(plan("headings_in_section.md"))
     assert inside == dr.PlanState("headings", "Task 1: Survey the north quay", False, ())
@@ -310,6 +316,7 @@ def test_headings_plan_with_and_without_section():
     assert outside == dr.PlanState("headings", "Task 1 — Survey the north quay", False, ())
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_numbered_plan():
     text = plan("numbered.md")
     assert dr.read_plan(text) == dr.PlanState("numbered", "Survey the north quay", False, ())
@@ -651,6 +658,7 @@ def record_name_hits(pkg_dir):
     return hits, len(modules)
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_only_the_adapter_names_record_files():
     hits, scanned = record_name_hits(ROOT / "gantry")
     assert scanned >= 20
@@ -703,6 +711,7 @@ def test_sample_records_are_fixture_copies():
     assert sorted(r.issue for r in RECIPES if r.sample and r.site == "harbor") == sorted(SAMPLE_ISSUES)
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_sample_site_records_shapes():
     config, roots, site = sample_site("harbor")
     got = dr.read_site_records(roots, site.planning_dir, site="harbor")

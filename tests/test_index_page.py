@@ -516,6 +516,7 @@ def test_index_doc_states_texts():
 # --- page safety on the index -----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_index_hostile(node, tmp_path, monkeypatch):
     page = hp.fixture_source("page")
     tail = f"[site.{toml_key(HOSTILE[0])}]\n"

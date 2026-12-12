@@ -94,6 +94,7 @@ def test_fractional_hours_are_exact():
     assert p["b"] == (0.1, 0.1 + 0.2, 0)
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_plan_is_pure():
     items = chain_set()
     before = copy.deepcopy(items)

@@ -251,6 +251,7 @@ def one(text, **kw):
     return result.entries[0], result
 
 
+@pytest.mark.verifies("gantry:EI-7")
 def test_reads_every_field():
     e, result = one("- [ ] 2026-10-24 09:40 @harbor the release build is red")
     assert (e.state, e.ended, e.date, e.time, e.site) == ("open", False, date(2026, 10, 24), time(9, 40), "harbor")
@@ -627,6 +628,7 @@ def read_sample():
     return config, reference, fl.read_fires_list(roots, config.fires_list, [s.name for s in sites], reference)
 
 
+@pytest.mark.verifies("gantry:EI-7")
 def test_sample_reads_clean():
     config, reference, result = read_sample()
     assert config.as_of_pinned and reference == datetime(2026, 1, 20)

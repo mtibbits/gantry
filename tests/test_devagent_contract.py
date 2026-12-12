@@ -221,6 +221,7 @@ def committed_record_files():
     return sorted(p for p in WRITTEN.rglob("*") if p.is_file() and p.name in fx.RECORD_FILES)
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_fixtures_regenerate_byte_for_byte():
     checkout = hd.require_devagent()
     diffs = fx.check(checkout, WRITTEN)
@@ -261,6 +262,7 @@ def test_changed_fixture_fails_naming_fixture_script_and_line(tmp_path):
     ]
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_plan_template_lists_tasks_under_tasks_heading():
     checkout = hd.require_devagent()
     lines = (checkout / "templates" / "imPlan_template.md").read_bytes().decode("utf-8").split("\n")
@@ -454,6 +456,7 @@ def migrate_schemes(checkout):
     return found
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_checklist_templates_match_phase_table():
     checkout = hd.require_devagent()
     files = sorted(p.name for p in (checkout / "templates").glob("checklist-*.md")) + ["revision_block.md"]

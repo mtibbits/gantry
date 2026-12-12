@@ -643,6 +643,7 @@ def test_without_clock_items_need_no_timer(node, tmp_path):
 # --- page safety on every sample, and QA-4 ----------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_every_sample_page_pane_safe_under_harness(node, tmp_path, real_sample_document):
     checked = 0
     for site in sorted(READABLE):
@@ -658,6 +659,7 @@ def test_every_sample_page_pane_safe_under_harness(node, tmp_path, real_sample_d
     assert checked >= 1
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_pane_page_byte_identical():
     work, again = page_for(), page_for()
     assert work == again

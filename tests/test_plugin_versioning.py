@@ -219,6 +219,7 @@ ABSENT = object()
                                    "1\u0662.0.0", 1, ABSENT],  # U+0662 ARABIC-INDIC DIGIT TWO
                          ids=["two-part", "v-prefix", "leading-zero", "four-part", "trailing-newline",
                               "prerelease", "non-ascii-digit", "not-a-string", "absent"])
+@pytest.mark.verifies("gantry:EI-10")
 def test_planted_bad_version(release_tree, value):
     if value is ABSENT:
         plant_json(release_tree, PLUGIN, lambda doc: doc.pop("version"))
@@ -228,6 +229,7 @@ def test_planted_bad_version(release_tree, value):
     assert version_problems(release_tree) == [f"{PLUGIN}: version {shown!r} is not a semver string"]
 
 
+@pytest.mark.verifies("gantry:EI-10")
 def test_planted_marketplace_entry_version(release_tree):
     plant_json(release_tree, MARKETPLACE, lambda doc: doc["plugins"][0].__setitem__("version", "0.1.0"))
     assert marketplace_problems(release_tree) == [

@@ -596,6 +596,7 @@ def retitle(monkeypatch, site, key, title):
     monkeypatch.setattr(build, "read_site", read_site)
 
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("h", HOSTILE)
 def test_hostile_target_title(tmp_path, monkeypatch, h):
     retitle(monkeypatch, "beta", "Issue-1", h)
@@ -605,6 +606,7 @@ def test_hostile_target_title(tmp_path, monkeypatch, h):
     assert len(find(tree(page), "a", ["fbox"])) == 1
 
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("h", HOSTILE)
 def test_hostile_render_reason(tmp_path, monkeypatch, h):
     force_render(monkeypatch, lambda site, n: site == "beta", why=h)

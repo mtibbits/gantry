@@ -554,6 +554,7 @@ ROW_INPUTS = {
 }
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_row_hours_disagree_tiers_effort_flags_kept(tmp_path):
     got = run(tmp_path, est_data())
     for key, (thinking, checking, effort, flags) in ROW_INPUTS.items():

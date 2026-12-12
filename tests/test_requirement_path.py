@@ -946,6 +946,7 @@ def hostile_path_site(tmp_path):
     return page, [h[0], h[1], h[2], h[3], "__proto__"]
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_path_page_is_safe(tmp_path):
     page, planted = hostile_path_site(tmp_path)
     # HOSTILE[3] is only ever inside its unresolved sentence, so not a whole embedded value.
