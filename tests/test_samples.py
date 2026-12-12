@@ -10,6 +10,7 @@ import sys
 if sys.version_info < (3, 11):
     raise RuntimeError("tests/test_samples.py needs Python 3.11+ (tomllib)")
 
+import fnmatch
 import functools
 import json
 import os
@@ -27,6 +28,7 @@ import sample_roles
 # One form list for the samples check, the source scan and the commit check (#44).
 from gantry.estimates_file import DATED_RE
 from commit_check import ABSOLUTE_START_RE, PATH_FORMS, decode_bytes, walk_strings, path_form_hits
+from helpers_parallel import walk_outside_out
 from sample_roles import (
     BUSY,
     HOSTILE_SITE,
@@ -789,12 +791,8 @@ def sample_files(root, hermetic=False):
         )
         assert result.returncode == 0, decode_bytes(result.stderr)
         return sorted(p for p in decode_bytes(result.stdout).split("\0") if p)
-    samples = root / "samples"
-    return sorted(
-        p.relative_to(root).as_posix()
-        for p in samples.rglob("*")
-        if p.is_file() and "out" not in p.relative_to(samples).parts[:-1]
-    )
+    # No folder named out is entered: in the real tree another worker may be building one (#240).
+    return sorted(p.relative_to(root).as_posix() for p in walk_outside_out(root / "samples") if p.is_file())
 
 
 def cr_offenders(root, files):
@@ -1215,7 +1213,8 @@ RESULTS_TEXTS = {"the lamp stayed dark", "the log was not found", "no stopwatch 
 
 
 def results_subjects():
-    return (sorted((ROOT / "samples").glob("**/results-*.xml"))
+    # The samples are walked outside their out folders: another worker may be building one (#240).
+    return ([p for p in walk_outside_out(ROOT / "samples") if fnmatch.fnmatch(p.name, "results-*.xml")]
             + sorted((ROOT / "tests" / "fixtures" / "verification").glob("*.xml")))
 
 

@@ -22,6 +22,7 @@ import pytest
 
 import commit_check
 import helpers_devagent as hd
+import helpers_parallel as par
 import helpers_portfolio as hp
 import sample_portfolio as sp
 import update_expected_leaves as ue
@@ -785,11 +786,12 @@ def test_aggregator_writes_only_under_out(sample_document):
     assert {**copied, "generated_at": source["generated_at"]} == source and copied != source
     # Everything else is the samples as committed: no file added, changed or removed.
     rest = {rel: data for rel, data in written_bytes(copy).items() if not rel.startswith("devagent/out/")}
-    source = {rel: data for rel, data in written_bytes(SAMPLES).items() if "out" not in Path(rel).parts}
+    # The real tree is walked outside its out folders: another worker may be building one (#240).
+    real = par.walk_outside_out(SAMPLES)
+    source = {p.relative_to(SAMPLES).as_posix(): p.read_bytes() for p in real if p.is_file() and p.name != "out"}
     assert rest == source and len(rest) >= 10
     folders = {p.relative_to(copy).as_posix() for p in copy.rglob("*") if p.is_dir()}
-    kept = {p.relative_to(SAMPLES).as_posix() for p in SAMPLES.rglob("*")
-            if p.is_dir() and "out" not in p.relative_to(SAMPLES).parts}
+    kept = {p.relative_to(SAMPLES).as_posix() for p in real if p.is_dir()}
     assert folders - {"devagent/out", "devagent/out/home", "devagent/out/portfolio"} == kept
 
 

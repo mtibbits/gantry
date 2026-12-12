@@ -10,6 +10,7 @@ built each shared output, and what each reader saw.
 """
 
 import importlib.util
+import inspect
 import os
 import re
 import shutil
@@ -27,7 +28,8 @@ import conftest
 import helpers_parallel as par
 from helpers_demo import clean_clone
 from helpers_history import require_git, run_sample_history
-from test_samples import ROOT, git_work_tree
+from test_roots import recording
+from test_samples import ROOT, git_work_tree, sample_files
 from test_samples import git as plain_git
 
 XDIST_MISSING = "pytest-xdist is not installed; install .[dev]"
@@ -261,6 +263,64 @@ def test_plain_build_once_calls_build_directly(tmp_path):
 
     assert par.build_once(FakeConfig(), "built_sample_history", build) == "built"
     assert calls == [1] and list(tmp_path.iterdir()) == []
+
+
+# --- walks of the real samples tree -----------------------------------------------------------
+
+# The tests that walk the real samples tree and own none of its out folders.
+WALKERS = ("test_portfolio_equivalence::test_aggregator_writes_only_under_out",
+           "test_samples::test_sample_results_are_scrubbed",
+           "test_devagent_records::test_sample_records_are_fixture_copies")
+
+
+def plant(root, *files):
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(b"x")
+
+
+def test_walk_outside_out_lists_everything_else(tmp_path):
+    plant(tmp_path, "a/x.txt", "a/out/y.txt", "a/out/deep/z.txt", "out/w.txt", "b/c/v.txt", "b/c/out/u.txt",
+          "b/keep/out")  # the last is a file named out
+    found = [path.relative_to(tmp_path).as_posix() for path in par.walk_outside_out(tmp_path)]
+    assert found == ["a", "a/x.txt", "b", "b/c", "b/c/v.txt", "b/keep", "b/keep/out"]
+
+
+def test_walk_outside_out_never_lists_an_out_folder(tmp_path):
+    plant(tmp_path, "a/x.txt", "a/out/deep/z.txt", "out/w.txt")
+    with recording() as record:
+        par.walk_outside_out(tmp_path)
+    listed = [Path(path).relative_to(tmp_path).as_posix() for event, path in record
+              if event in ("os.scandir", "os.listdir") and Path(path).is_relative_to(tmp_path)]
+    assert sorted(listed) == [".", "a"]  # the control: the walk's own listings are recorded
+
+
+def test_sample_files_outside_git_never_list_an_out_folder(tmp_path):
+    """Where the tree is no git work tree, sample_files walks it itself."""
+    plant(tmp_path, "samples/harbor/WBS.md", "samples/harbor/out.md", "samples/harbor/out/x.txt", "samples/out/y.txt")
+    with recording() as record:
+        files = sample_files(tmp_path, hermetic=True)
+    assert files == ["samples/harbor/WBS.md", "samples/harbor/out.md"]
+    listed = [Path(path).relative_to(tmp_path).as_posix() for event, path in record
+              if event in ("os.scandir", "os.listdir") and Path(path).is_relative_to(tmp_path)]
+    assert sorted(listed) == ["samples", "samples/harbor"]
+
+
+@pytest.mark.parametrize("walker", WALKERS)
+def test_tree_walkers_stay_out_of_the_out_folders(walker, request, built_sample_history, real_sample_document):
+    """A test that walks the real samples tree and owns none of its out folders never lists or
+    opens one: another worker of a parallel run may be building it. The two fixtures make two of
+    the folders exist here; samples/out is seen only where a demo build has left one."""
+    module, name = walker.split("::")
+    test = getattr(importlib.import_module(module), name)
+    arguments = [request.getfixturevalue(parameter) for parameter in inspect.signature(test).parameters]
+    outs = [os.path.normcase(str(ROOT.joinpath(*folder.split("/")))) for folder in par.OUT_FOLDERS]
+    with recording() as record:
+        test(*arguments)
+    inside = sorted({(event, os.path.relpath(path, ROOT).replace(os.sep, "/")) for event, path in record
+                     if any(os.path.normcase(path) == out or os.path.normcase(path).startswith(out + os.sep)
+                            for out in outs)})
+    assert inside == []
 
 
 # --- the child run in a clean clone -----------------------------------------------------------

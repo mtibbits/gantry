@@ -50,8 +50,11 @@ BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
 BUILD_STALLED = "{fixture}: worker {holder} claimed the build and has not finished in {timeout:g} s"
 USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
 HISTORY_OUT = "samples/history/out"
-DOCUMENT = "samples/devagent/out/portfolio/portfolio.json"
+DOCUMENT_OUT = "samples/devagent/out"
+DOCUMENT = DOCUMENT_OUT + "/portfolio/portfolio.json"
 DEMO_OUT = "samples/out"
+# The folders of the real samples tree that a fixture builds; git ignores each.
+OUT_FOLDERS = (HISTORY_OUT, DOCUMENT_OUT, DEMO_OUT)
 
 _FOLDER = pytest.StashKey[Path]()
 _TEMPORARY = pytest.StashKey[bool]()
@@ -59,6 +62,21 @@ _TEMPORARY = pytest.StashKey[bool]()
 
 def is_worker(config) -> bool:
     return hasattr(config, "workerinput")
+
+
+def walk_outside_out(root):
+    """Every file and folder under `root`, sorted, but for the folders named out and what is in them.
+
+    For a test that walks the real samples tree and owns none of its out folders: a worker of a
+    parallel run may be building one, and a walk that enters it reads half a tree, or fails on an
+    entry that has gone (pathlib's glob on Python 3.11 lets that error through). The walk never
+    lists a folder named out; a file of that name is listed like any other.
+    """
+    found = []
+    for folder, folders, files in os.walk(root):
+        folders[:] = [name for name in folders if name != "out"]
+        found += [Path(folder, name) for name in (*folders, *files)]
+    return sorted(found)
 
 
 def shared_dir(config, fixture):

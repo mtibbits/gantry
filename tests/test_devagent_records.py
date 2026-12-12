@@ -686,7 +686,9 @@ def sample_site(name):
 def test_sample_records_are_fixture_copies():
     from devagent_record_fixtures import RECIPES
 
-    copies = sorted(p for p in (ROOT / "samples").glob("*/Issue-*/*")
+    # samples/out is left out of the walk: another worker's demo build may be rewriting it (#240).
+    sites = sorted(p for p in (ROOT / "samples").iterdir() if p.name != "out" and p.is_dir())
+    copies = sorted(p for site in sites for p in site.glob("Issue-*/*")
                     if p.is_file() and p.name in ("STUCK", "checklist.md"))
     recipes = {(r.site, r.issue) for r in RECIPES if r.sample}
     assert {(p.parent.parent.name, p.parent.name) for p in copies} == recipes | HAND_WRITTEN
