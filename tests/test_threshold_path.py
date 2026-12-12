@@ -78,6 +78,7 @@ def split_row(tmp_path, wbs, reqs=FR1):
 # --- the data: split_paths ------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_two_sections_figures(tmp_path):
     r = split_row(tmp_path / "split", PATHS)
     t = r["threshold_path"]
@@ -91,6 +92,7 @@ def test_two_sections_figures(tmp_path):
     assert r["path"] == split_row(tmp_path / "plain", no_objective(PATHS))["path"]
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_threshold_waits_on_objective_only(tmp_path):
     r = split_row(tmp_path, WAITS)
     t = r["threshold_path"]
@@ -174,6 +176,7 @@ def test_other_site_open_objective_only_leaf_splits_the_row(tmp_path):
     assert r["threshold_path"]["incomplete"] == []
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_no_open_objective_only_leaf_keeps_77(tmp_path):
     finished = hp.source(PATHS.text.replace(b"- [ ] Tail", b"- [x] Tail"),
                          hp.node("Core", issue="Issue-1", est="4h", satisfies="alpha:FR-1"),
@@ -400,6 +403,7 @@ def shape(page):
     return [(tag, cls) for tag, cls, _ in children(page)]
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_split_box_on_fixture(node, tmp_path):
     path, trace, _ = page_file(tmp_path, PATHS)
     with open_page(path) as page:
@@ -433,6 +437,7 @@ def test_two_chains(node, tmp_path):
         assert box_items(page, "path-list")[0] == "Issue-1 · Issue-1 · Core · 4 h · direct · chain"
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_e_t_follows_lanes(node, tmp_path):
     path, trace, data = page_file(tmp_path, PATHS)
     t = row(trace, "alpha:FR-1")["threshold_path"]
@@ -493,6 +498,7 @@ def test_objective_mark_on_page_through_pin_and_unpin(node, tmp_path):
     (FR1 + "  - Threshold: t\n", [("p", "path-section", "Threshold"), ("p", "path-statement", "t")]),
     (FR1 + "  - Objective:\n", [("p", "path-section", "Objective")]),
 ])
+@pytest.mark.verifies("gantry:FR-27")
 def test_unsplit_box_shows_statements(node, tmp_path, reqs, above):
     def box_of(case, reqs_):
         path, trace, _ = page_file(tmp_path / case, no_objective(PATHS), reqs_)
@@ -618,6 +624,7 @@ def test_hostile_threshold_under_harness(node, tmp_path):
 # --- the sample ------------------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_sample_split_box(node, sample_page):
     path, trace, _ = sample_page
     r = row(trace, "lighthouse:FR-3")

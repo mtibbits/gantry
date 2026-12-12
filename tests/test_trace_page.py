@@ -139,6 +139,7 @@ def leaf_ids_of(page, key):
     return found
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_light_sets(real_sample_document):
     sr1 = row(traced(GANTRY_SAMPLE, SMALL)[0], "lighthouse:SR-1")
     assert sr1["label"] == "SR-1" and sr1["layer"] == "SR"
@@ -151,6 +152,7 @@ def test_sample_light_sets(real_sample_document):
     assert sr1["counts"] == "4 open, 2 finished"
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_use_case_light_set(real_sample_document):
     page = traced(GANTRY_SAMPLE, SMALL)[0]
     uc3 = row(page, "lighthouse:UC-3")
@@ -160,6 +162,7 @@ def test_sample_use_case_light_set(real_sample_document):
     assert leaf_ids_of(page, "Issue-10") == [["lighthouse:FR-1", "FR-1"]]
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_leaf_chips_data(real_sample_document):
     page = traced(GANTRY_SAMPLE, SMALL)[0]
     assert leaf_ids_of(page, "Issue-7") == [["lighthouse:FR-1", "FR-1"], ["life:BR-1", "life:BR-1"],
@@ -438,6 +441,7 @@ def page_of(config_path, site):
     return result.pages[site]
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_box_chips(tmp_path):
     t = tree(sample(tmp_path).pages[SMALL])
     seven = node_of(t, "Issue-7")
@@ -801,6 +805,7 @@ def select(rid):
     return {"type": "select", "id": rid}
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_select_marks_direct_and_indirect(node, sample_page):
     path, trace, _ = sample_page
     marks = marks_after(path, trace, [select("lighthouse:SR-1")])
@@ -830,6 +835,7 @@ def test_enter_and_space_select(node, sample_page):
     assert marks_after(path, trace, [{"type": "key", "key": "a", "id": "lighthouse:SR-1"}]) == EMPTY_MARKS
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_use_case_marks_needs(node, sample_page):
     path, trace, _ = sample_page
     marks = marks_after(path, trace, [select("lighthouse:UC-3")])
@@ -1034,6 +1040,7 @@ def test_marks_survive_schedule_redraw(node, sample_page):
         assert pressed(page, "lighthouse:SR-1") == "false"
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_use_case_marks_rows_and_chips(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
@@ -1042,6 +1049,7 @@ def test_use_case_marks_rows_and_chips(node, sample_page):
         assert needed == [("g", "lighthouse:SR-1"), ("li", "lighthouse:SR-1")]
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_detail_lists_satisfies(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
@@ -1081,6 +1089,7 @@ def test_row_detail_toggles(node, sample_page):
         assert "display" not in rule, rule
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_chip_click_selects(node, sample_page):
     path, _, _ = sample_page
     with open_page(path) as page:
@@ -1221,6 +1230,7 @@ OBJECTIVE_WBS = hp.source(("# A\n\n"
                           start=3, report=((5, "dep_cycle", "dependency cycle: Issue-3 (line 5), Issue-4 (line 6)"),))
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_row_objective_only_keys(tmp_path):
     page, _ = traced(installation(tmp_path, {"alpha": OBJECTIVE_WBS}, {"alpha": "- FR-1: a\n"}), "alpha")
     fr1 = row(page, "alpha:FR-1")

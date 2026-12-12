@@ -1102,6 +1102,7 @@ READER_DROPS = ("gantry-drop-failure-message", "gantry-drop-failure-text", "gant
                 "gantry-drop-system-err", "gantry-drop-hostname", "gantry-drop-file-attribute")
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_nothing_the_reader_drops_reaches_either_file(tmp_path, monkeypatch):
     """AC 6."""
     copy = copy_samples(tmp_path)

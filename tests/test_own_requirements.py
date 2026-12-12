@@ -7,6 +7,8 @@ import functools
 import re
 from collections import Counter
 
+import pytest
+
 from gantry.config import ID_TOKEN_RE
 from gantry.requirements import DEFAULT_BR_NAMESPACE, LAYERS, PROJECT_LAYERS, read_requirements
 from test_samples import ROOT
@@ -68,6 +70,7 @@ def normalised(text):
     return " ".join(text.split()).casefold()
 
 
+@pytest.mark.verifies("gantry:FR-23")
 def test_own_requirements_read_clean():
     rs = own_set()
     assert rs.report == [], "\n".join(f"{e.kind}:{e.line}:{e.message}" for e in rs.report)

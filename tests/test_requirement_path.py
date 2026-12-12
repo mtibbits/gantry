@@ -84,6 +84,7 @@ def one_row(items, lit, held=(), finished=0, *, unestimated=(), links=None, fore
                        foreign=foreign or {})["R"]
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_walk_collects_scheduled_predecessors():
     items = [it("C", 1, ix=0), it("A", 1, ["C"], ix=1), it("B", 1, ix=2), it("T", 1, ["A", "B"], ix=3),
              it("X", 1, ix=4)]
@@ -93,6 +94,7 @@ def test_walk_collects_scheduled_predecessors():
     assert p.targets == ("T",)
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_order_respects_waits_and_priority():
     items = [it("C", 1, eff=3, ix=0), it("B", 1, eff=1, ix=1), it("A", 1, ["C"], ix=2),
              it("T", 1, ["A", "B"], ix=3)]
@@ -103,6 +105,7 @@ def test_order_respects_waits_and_priority():
         assert all(keys.index(pred) < keys.index(item["key"]) for pred in item["preds"])
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_chain_weighs_hours():
     items = [it("a", 1, ix=0), it("b", 1, ["a"], ix=1), it("c", 1, ["b"], ix=2), it("big", 10, ix=3),
              it("T", 1, ["c", "big"], ix=4)]
@@ -292,6 +295,7 @@ def path_of(m, rid):
     return row(m["trace"], rid)["path"]
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_sample_fr1_path(tmp_path, real_sample_document):
     m = render_traced(GANTRY_SAMPLE, SMALL)[1]
     p = path_of(m, "lighthouse:FR-1")
@@ -330,6 +334,7 @@ def test_fixture_site_path_set_and_order(tmp_path):
         assert all(keys.index(pred) < keys.index(k) for pred in items[k]["preds"])
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_use_case_path_from_serving_set(tmp_path):
     reqs = ("# R\n\n## Use cases\n\n- UC-1: Needs FR-1. {needs: [FR-1]}\n\n"
             "## Functional requirements\n\n- FR-1: Needed.\n")
@@ -342,6 +347,7 @@ def test_use_case_path_from_serving_set(tmp_path):
     assert uc1["path"]["order"] == [["Issue-1", "direct"], ["Issue-2", "indirect"]] == uc1["light"]
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_heading_counts_unestimated_and_carries_label(tmp_path):
     m = site_model(tmp_path, hp.source(b"# Alpha\n\n- [ ] No est {issue: Issue-1, satisfies: alpha:FR-1}\n",
                                        hp.node("No est", issue="Issue-1", satisfies="alpha:FR-1"), start=3))
@@ -377,6 +383,7 @@ CYCLE_UP = hp.source(("# Alpha\n\n"
                      report=((3, "dep_cycle", "dependency cycle: Issue-1 (line 3), Issue-2 (line 4)"),))
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_all_held_has_no_end_day(tmp_path):
     p = path_of(site_model(tmp_path, CYCLE_UP), "alpha:FR-1")
     assert p["order"] == [["Issue-3", "upstream"]] and p["targets"] == []
@@ -386,6 +393,7 @@ def test_all_held_has_no_end_day(tmp_path):
     assert p["incomplete"] == [worksite.PATH_HELD.format(key="Issue-1")]
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_site_build_names_foreign_waits_unchecked(tmp_path):
     wbs = hp.source(("# Alpha\n\n"
                      "- [ ] Epic {issue: Issue-10, depends_on: [beta:Issue-8]}\n"
@@ -473,6 +481,7 @@ def test_path_keys_exact_and_argument_unchanged(real_sample_document):
     assert all("path" not in r for r in trace["requirements"])
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_constraint_row_has_no_box(real_sample_document):
     m = render_traced(GANTRY_SAMPLE, SMALL)[1]
     assert path_of(m, "lighthouse:CON-1") == {"state": "constraint", "lines": [], "order": [], "chain": [],
@@ -676,6 +685,7 @@ def box_items(page, ul):
     return [e.text for e in page.query(f"#req-path ul.{ul} li")]
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_path_box_on_sample(node, sample_page):
     path, trace, _ = sample_page
     p = row(trace, "lighthouse:FR-1")["path"]
@@ -696,6 +706,7 @@ def test_path_box_on_sample(node, sample_page):
         assert end.attrs.get("aria-live") == "polite" and "aria-live" not in box(page).attrs
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_end_day_follows_lanes(node, sample_page):
     path, trace, data = sample_page
     p = row(trace, "lighthouse:FR-1")["path"]

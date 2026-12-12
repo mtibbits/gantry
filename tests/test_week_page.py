@@ -223,6 +223,7 @@ def placed(**leaf_kw):
 # --- AC 1: days, blocks and hours (constructed) --------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_constructed_days_blocks_and_hours():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 2.0)], length=135 / 60),
                                             block(2, "beta", [("Issue-1", 1.0)])], left=(0.5, 7 / 60))],
@@ -251,6 +252,7 @@ def test_constructed_merged_block_one_start_cost():
     assert sum(text.count("start cost") for text in texts(t, "h3")) == 1
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_constructed_lanes_row_under_blocks():
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 1.0)])], [lane("alpha", "Issue-2", 4.0)])],
                      leaves=[leaf_record("alpha", "Issue-1"), leaf_record("alpha", "Issue-2", need=0, rate=0.0)],
@@ -877,6 +879,7 @@ def test_as_of_not_working_day(tmp_path):
 # --- AC 4: needs, rates, tags and bases ------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_tags_and_bases(tmp_path):
     alpha = wbs_md(leaf(1, est="2h", h=2), leaf(2, est="2h"))
     t = tree(fixture_page(tmp_path, "binds_lanes", wbs={"alpha": alpha}))
@@ -938,6 +941,7 @@ def test_count_line():
 # --- AC 7: binding, rule and capacity ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-19")
 @pytest.mark.parametrize(("base", "pool"), [("binds_attention", ATTENTION), ("binds_lanes", LANES)])
 def test_binding_on_fixtures(tmp_path, base, pool):
     t = tree(fixture_page(tmp_path, base))
@@ -946,6 +950,7 @@ def test_binding_on_fixtures(tmp_path, base, pool):
     assert attr(t, line, "data-source") == "week plan as of 2026-01-19"
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_no_pool_ran_out(tmp_path):
     t = tree(fixture_page(tmp_path, "continues"))
     assert text_of(t, one(t, "data-figure", "binding")) == "no pool ran out in the planned week"
@@ -1131,6 +1136,7 @@ def site_rows(t):
     return rows
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_per_site_rows(tmp_path):
     t = tree(fixture_page(tmp_path, "two_sites"))
     assert texts(t, "th", within=one(t, "id", "per-site")) == [
@@ -1495,6 +1501,7 @@ def test_capacity_source_lines(tmp_path):
         ("p", {"class": "label stamp"}), ("h1", {}), ("p", {"id": "no-plan"})]
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_scaling_note(tmp_path):
     plan, html = capacity_build(tmp_path, declares(total=30), portfolio=unscaled())
     assert plan.capacity["attention"] == {"rule": "scaled", "total_hours": 30, "weekday_sum_hours": 20.0,
@@ -2051,6 +2058,7 @@ def test_ratio_source_attr_matches_plan(tmp_path):
         assert [source for source, _ in ratio_lines(html)] == [s["ratio_source"] for s in result.plan.sites], base
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_measured_leaf_shows_rate_and_basis():
     basis = "measured: site ratio 0.5; " + MEASURED_7
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [("Issue-1", 1.0)])])],

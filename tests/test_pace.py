@@ -67,6 +67,7 @@ def members(rows):
 # --- the derivation (Task 1) ----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-31")
 def test_pace_eight_weeks(tmp_path):
     sites = {"alpha": done("Issue-1", "Issue-2", "Issue-3", "Issue-4")}
     slots = {
@@ -105,6 +106,7 @@ def test_pace_eight_weeks(tmp_path):
     assert placed(one) == [(date(2026, 1, 19), True, [("alpha", "Issue-2")])]
 
 
+@pytest.mark.verifies("gantry:FR-31", "gantry:EI-5")
 def test_pace_means_unrounded(tmp_path):
     sites = {"alpha": done("Issue-1", "Issue-2")}
     slots = {  # time is (operator_s, agent_wall_s)
@@ -173,6 +175,7 @@ def test_rows_keep_their_issues(tmp_path):
     assert got["beta"][5].issues[0].slot is read["beta", "Issue-1"]
 
 
+@pytest.mark.verifies("gantry:FR-31")
 def test_pace_across_pools_dated_sites(tmp_path):
     sites = {"alpha": done("Issue-1", "Issue-2"), "beta": done("Issue-1", "Issue-2"),
              "gamma": done("Issue-1", "Issue-2")}
@@ -333,6 +336,7 @@ def siblings(t, i):
     return [j for j, el in enumerate(t.elements) if el["parent"] == parent]
 
 
+@pytest.mark.verifies("gantry:FR-31")
 def test_site_block_rows_on_page(tmp_path):
     t = tree(dated_page(tmp_path, {"sun": done("Issue-1")},
                         {("sun", "Issue-1"): spent(3600, closed("2026-01-18T23:59:59Z"))}))
@@ -385,6 +389,7 @@ def test_pace_note_text(tmp_path):
     assert texts(t, "pace-all", section) == [NO_SITE] and NOTE not in text_of(t, section)
 
 
+@pytest.mark.verifies("gantry:FR-31")
 def test_across_block_on_page(tmp_path):
     for name, extra in (("two", ({}, {})), ("events", no_events("gamma"))):
         t = tree(dated_page(tmp_path / name, *extra))

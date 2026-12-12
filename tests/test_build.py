@@ -239,6 +239,7 @@ def written_files(out):
     return sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
 
 
+@pytest.mark.verifies("gantry:FR-22")
 def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
@@ -1858,6 +1859,7 @@ def capacity_install(tmp_path, **changes):
     return install(tmp_path, CAPACITY_INSTALL, **changes)
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_build_passes_declared_capacity(tmp_path, monkeypatch):
     from gantry import capacity
     from gantry.planner import CAPACITY_SOURCE, CAPACITY_SOURCE_DEVAGENT

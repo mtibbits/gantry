@@ -990,6 +990,7 @@ def test_no_portfolio_file_band(tmp_path):
 
 @pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
                                        ("binds_lanes", "agent lanes")])
+@pytest.mark.verifies("gantry:FR-19")
 def test_band_names_the_plans_pool(tmp_path, base, pool):
     text, result = plan_page(tmp_path, base)
     assert result.plan.binding["pool"] == pool
@@ -1005,6 +1006,7 @@ BINDING_PARSE = {"week.html": r"^binding: (.+) \(ran out first on ", "strategic.
 
 @pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
                                        ("binds_lanes", "agent lanes")])
+@pytest.mark.verifies("gantry:FR-19")
 def test_binding_agrees_with_the_week_view(tmp_path, base, pool):
     # One build: #38's week view, the band and the index headline name one pool from one source.
     import re

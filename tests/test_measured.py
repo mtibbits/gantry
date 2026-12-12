@@ -69,6 +69,7 @@ def figures(record):
 # --- counting and the median ------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_median_of_seven_used_issues(tmp_path):
     got = one(tmp_path, [0.1, 0.2, 0.25, 0.4, 0.5, 0.75, 1.0])
     assert figures(got) == (0.4, 7, 0, 0, None)
@@ -132,6 +133,7 @@ def test_duplicate_issue_counted_once_by_first_leaf(tmp_path):
     assert first_open.n == 5
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_four_used_issues_fewer_than_five(tmp_path):
     got = one(tmp_path, [0.1, 0.2, 0.3, 0.4])
     assert figures(got) == (None, 4, 0, 0, "4 issues, fewer than 5")
@@ -348,6 +350,7 @@ def demo_lines(html):
     return lines
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_demo_has_measured_and_fewer_sites(tmp_path):
     from helpers_config import sample_build
     from gantry.views.week import render_week

@@ -274,6 +274,7 @@ def weekday(text):
 # --- days and capacity ----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-17")
 def test_as_of_on_non_working_day_starts_next_working_day(tmp_path):
     plan = plan_of(tmp_path, "binds_lanes", config={"as_of": "2026-01-17"})  # a Saturday
     assert plan.status == "planned"
@@ -448,6 +449,7 @@ def test_default_unit_hours_changes_hours(tmp_path):
     assert (entry["agent_hours"], entry["unestimated"]) == (4.0, True)
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_leaf_record_carries_its_attention(tmp_path):
     entry = placed(plan_of(tmp_path, "binds_attention"), "alpha", "Issue-1")
     assert (entry["rate"], entry["need"], entry["tag"], entry["basis"]) == (1.0, 4, "scored", "scored: h: 4")
@@ -894,6 +896,7 @@ def run_out(plan, pool):
     return next(p for p in plan.pools if p["name"] == pool)["days_run_out"]
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_binds_attention_names_pool_and_first_day(tmp_path):
     plan = plan_of(tmp_path, "binds_attention")
     assert plan.binding == {"pool": ATTENTION, "first_day": "2026-01-19", "text": ATTENTION}
@@ -912,6 +915,7 @@ def test_binds_attention_names_pool_and_first_day(tmp_path):
     assert plan.days[3]["ran_out"] == []
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_binds_lanes_names_pool_and_first_day(tmp_path):
     plan = plan_of(tmp_path, "binds_lanes")
     assert plan.binding == {"pool": LANES, "first_day": "2026-01-19", "text": LANES}
@@ -932,6 +936,7 @@ def test_binds_lanes_names_pool_and_first_day(tmp_path):
     assert site["ratio_source"] == "estimated"
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_ample_capacity_no_pool_ran_out(tmp_path):
     plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
     assert plan.binding == {"pool": None, "first_day": None, "text": planner.NO_POOL}
@@ -1053,6 +1058,7 @@ def test_binding_tie_more_days_then_attention(tmp_path):
     assert plan.binding == {"pool": LANES, "first_day": "2026-01-19", "text": LANES}
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_binding_is_the_pool_that_ran_out_first(tmp_path):
     # Lanes run out on day 1 only; attention on days 2 and 3: the earlier day wins over more days.
     plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(hours=2, lanes=1), wbs={"alpha": wbs_md(
@@ -1365,6 +1371,7 @@ def shares_of(plan, name):
     return [entry["share"] for entry in site_record(plan, name)["shares"]]
 
 
+@pytest.mark.verifies("gantry:FR-26", "gantry:EI-9")
 def test_day_shares_recorded(tmp_path):
     plan = plan_of(tmp_path, "two_sites")
     days = plan.horizon_days
@@ -1489,6 +1496,7 @@ def test_states_started_blocks_site_by_site(tmp_path):
     assert blocks_of(plan.days[0]) == [("a", ["Issue-1", "Issue-2", "Issue-3"]), ("b", ["Issue-1"])]
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_started_leaves_go_before_other_leaves_of_their_site(tmp_path):
     plan = plan_of(tmp_path, "states", wbs={"a": wbs_md(
         leaf(1, priority="P1", est="1h", h=1), leaf(2, "~", priority="P3", est="1h", h=1),
@@ -1498,12 +1506,14 @@ def test_started_leaves_go_before_other_leaves_of_their_site(tmp_path):
         "started", "started", "fair_share"]
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_started_blocks_go_to_more_urgent_site_first(tmp_path):
     plan = plan_of(tmp_path, "states", wbs={"a": wbs_md(leaf(1, "~", priority="P3", est="1h", h=1)),
                                             "b": wbs_md(leaf(1, "~", priority="P1", est="1h", h=1))})
     assert block_sites(plan.days[0]) == ["b", "a"]
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_p0_blocks_first_in_config_order(tmp_path):
     plan = plan_of(tmp_path, "p0")
     first = plan.days[0]["blocks"]
@@ -1664,6 +1674,7 @@ def dated_portfolio(days):
     return two_sites_portfolio(allocation("2026-01-05", a=50, b=50), allocation(days[2], a=75, b=25))
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_two_sites_within_one_block_of_shares(tmp_path):
     days = plan_of(tmp_path, "two_sites").horizon_days
     for portfolio in (None, SEVENTY_FIVE, dated_portfolio(days)):
@@ -1681,6 +1692,7 @@ def test_two_sites_within_one_block_of_shares(tmp_path):
             assert mins(site["attention_hours_charged"]) == ends[-1][ATTENTION][site["name"]][0]
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_shares_move_both_splits(tmp_path):
     even = {site["name"]: site for site in plan_of(tmp_path, "two_sites").sites}
     more = {site["name"]: site for site in plan_of(tmp_path, "two_sites", portfolio=SEVENTY_FIVE).sites}
@@ -1820,6 +1832,7 @@ def test_shareless_started_leaf_accrues_to_both_classes(tmp_path, trace):
     assert gained == {"a": 195, "c": 195, "d": 0}
 
 
+@pytest.mark.verifies("gantry:FR-26")
 def test_p0_planned_first_though_share_used_up(tmp_path):
     plan = plan_of(tmp_path, "p0")
     charged, target = replay(plan)[0][ATTENTION]["b"]
@@ -2396,6 +2409,7 @@ def test_capacity_install_states_its_premises(tmp_path):
     assert intended_shares(other_portfolio, config.as_of).shares == {"a": 50, "b": 30, "c": 20}
 
 
+@pytest.mark.verifies("gantry:FR-17", "gantry:EI-1")
 def test_weekly_total_scales_net_hours(tmp_path):
     portfolio = capacity_portfolio("shape_20h")
     before = file_plan(tmp_path, portfolio)
@@ -2553,6 +2567,7 @@ def test_tiny_total_is_no_plan_not_a_hang(tmp_path):
     assert plan.capacity["lanes"]["working_days"] == 2
 
 
+@pytest.mark.verifies("gantry:FR-17", "gantry:EI-1")
 def test_lanes_from_declaration(tmp_path):
     portfolio = capacity_portfolio("shape_20h")
     wbs = {"a": wbs_md(leaf(1, priority="P0", est="10h", h=0))}
@@ -2592,6 +2607,7 @@ def test_lane_day_capped_at_24h(tmp_path):
     assert [day["lane_hours"] for day in plan.days] == [48] * 10
 
 
+@pytest.mark.verifies("gantry:FR-17", "gantry:EI-1")
 def test_valid_declaration_plans_without_portfolio_capacity(tmp_path):
     portfolio = capacity_portfolio("no_capacity")
     assert file_plan(tmp_path, portfolio).reason == NO_PLAN["no_attention"]
@@ -3460,6 +3476,7 @@ def sources_of(plan):
     return {site["name"]: site["ratio_source"] for site in plan.sites}
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_measured_ratio_tags_unscored_leaves(tmp_path):
     copy = install(tmp_path, CAPACITY_INSTALL)
     unscored = unscored_leaves(copy)
@@ -3497,6 +3514,7 @@ def test_measured_basis_carries_left_out_clauses(tmp_path):
         "1 left out with no agent time; 2 left out with unusable times")
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_site_below_minimum_falls_back(tmp_path):
     fewer = {"a": not_measured_record()}
     plan = measured_plan(install(tmp_path, CAPACITY_INSTALL), fewer)
@@ -3538,6 +3556,7 @@ def test_measured_tiny_value_plans_as_zero(tmp_path):
     assert plan.sites[0]["measured_ratio"]["value"] == 4e-7  # the record keeps the median as measured
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_measured_beats_declared(tmp_path):
     copy = install(tmp_path, CAPACITY_INSTALL, devagent=capacity_config("ratio"))
     plan = measured_plan(copy, {"a": measured_record(0.5)})

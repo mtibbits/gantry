@@ -467,6 +467,7 @@ def two_days(tmp_path_factory):
     return clone, config, runs
 
 
+@pytest.mark.verifies("gantry:FR-22", "gantry:QA-4")
 def test_two_days_byte_identical(two_days):
     clone, config, runs = two_days
     as_of = config["as_of"]

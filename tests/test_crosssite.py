@@ -97,6 +97,7 @@ def foreign_report(resolved, site):
     return [e for e in resolved[site].data.report if e.kind in FOREIGN_KINDS]
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_open_leaf_outcome(tmp_path):
     resolved, foreign = resolve_tree(tmp_path, {
         "alpha": WAIT_ON_BETA,
@@ -149,6 +150,7 @@ def test_row_target_first_open_leaf(tmp_path):
     assert (o.status, o.target_is_row, o.href) == ("satisfied", True, None)
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_absent_and_case(tmp_path):
     resolved, foreign = resolve_tree(tmp_path, {
         "alpha": hp.source(b"- [ ] Wait {issue: Issue-1, depends_on: [gamma:Issue-1, Beta:Issue-1]}\n",
@@ -179,6 +181,7 @@ UNRESOLVED = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-21")
 @pytest.mark.parametrize("case", UNRESOLVED)
 def test_unresolved_reasons(tmp_path, case):
     others, entry, reason = UNRESOLVED[case]
@@ -412,6 +415,7 @@ def box_texts(t):
     return [text_of(t, find(t, "text", ["fid"], within=i)[0]) for i in fboxes(t)]
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_box_drawn_and_linked(tmp_path):
     result = full_build(tmp_path, {
         "alpha": hp.source(b"- [ ] Lay the deck {issue: Issue-1, depends_on: [beta:Issue-1]}\n"
@@ -433,6 +437,7 @@ def test_box_drawn_and_linked(tmp_path):
     assert [el["attrs"].get("data-item") for el in t.elements if "xsite" in el["classes"]] == ["Issue-1"]
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_unlinked_box_has_no_href(tmp_path):
     result = full_build(tmp_path, {
         "alpha": hp.source(b"- [ ] Lay {issue: Issue-1, depends_on: [ferry:Issue-1, beta:Issue-9]}\n",
@@ -656,6 +661,7 @@ def outcome(result, site, raw):
     return o
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_sample_open_leaf_box(tmp_path):
     result = sample_build(tmp_path)
     o = outcome(result, UNESTIMATED, f"{BUSY}:Issue-7")
@@ -721,6 +727,7 @@ def test_sample_every_entry_has_outcome(tmp_path):
     assert list(result.foreign) == [s.name for s in result.sites if s.name in result.inputs]
 
 
+@pytest.mark.verifies("gantry:FR-21")
 def test_sample_absent_unresolved(tmp_path):
     result = sample_build(tmp_path)
     m = model_of(result, OWN_UNIT)

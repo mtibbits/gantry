@@ -282,6 +282,7 @@ def test_check_missing_folder(tmp_path, capsys):
     assert check_demo.main([str(tmp_path / "absent")]) == 1
 
 
+@pytest.mark.verifies("gantry:FR-22")
 def test_demo_output_passes(demo_out, capsys):
     assert check_demo.check(demo_out) == []
     assert check_demo.main([str(demo_out)]) == 0

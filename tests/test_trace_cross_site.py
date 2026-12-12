@@ -391,6 +391,7 @@ def path_of(m, rid_):
 NOT_READ_MARSH = worksite.PATH_NOT_READ.format(sites=UNREADABLE)
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_sample_own_rows_installation_scope(real_sample_document):
     models = installation_models()
     fr2 = path_of(models[SMALL], "lighthouse:FR-2")
@@ -547,6 +548,7 @@ def panel_items(page):
     return t, [i for i in find(t, "li", ["xleaf"])]
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_panel_rendered(tmp_path):
     page = sample(tmp_path).pages[SMALL]
     t, items = panel_items(page)
@@ -638,6 +640,7 @@ def test_marks_foreign_from_row(node, tmp_path):
     assert EMPTY_MARKS["foreign"] == []
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_select_lights_foreign_leaf(node, tmp_path):
     path = tmp_path / "lighthouse.html"
     path.write_bytes(sample(tmp_path).pages[SMALL].encode("utf-8"))
@@ -655,6 +658,7 @@ def test_select_lights_foreign_leaf(node, tmp_path):
 UC_REQS = "# R\n\n## Use cases\n\n- UC-1: Use. {needs: [FR-1]}\n\n## Functional requirements\n\n- FR-1: One.\n"
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_use_case_lights_foreign_through_needs(node, tmp_path):
     wbs = {"alpha": hp.source(b"# Alpha\n\n- [ ] One {issue: Issue-1}\n", hp.node("One", issue="Issue-1"),
                               start=3),

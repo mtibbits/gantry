@@ -100,6 +100,7 @@ def site_of(*leaves, rows=()):
 # --- h: ----------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-18")
 @pytest.mark.parametrize("i", range(len(H_CASES)), ids=CASE_IDS)
 def test_h_parsed_forms(i):
     _, form, expected = H_CASES[i]
@@ -358,6 +359,7 @@ def attention_of(h=None, **slots):
     return leaf_attention(leaf, data, mapping_in_use(None), **slots)
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_scored_wins():
     assert attention_of("3", measured=M, declared=D) == Attention(3, 0.5, "scored", "scored: h: 3")
 
@@ -366,6 +368,7 @@ def test_scored_zero():
     assert attention_of("0", measured=M, declared=D) == Attention(0, 0.0, "scored", "scored: h: 0")
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_measured_over_declared():
     assert attention_of(measured=M, declared=D) == Attention(
         None, 0.3, "measured", "measured: site ratio 0.3; 12 closed issues")
@@ -375,6 +378,7 @@ def test_declared_only():
     assert attention_of(declared=D) == Attention(None, 0.2, "declared", "declared: site ratio 0.2")
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_estimated_without_ratios():
     found = attention_of()
     assert (found.need, found.rate, found.tag) == (2, 0.25, "estimated")
@@ -383,6 +387,7 @@ def test_estimated_without_ratios():
     assert found.basis == "estimated: " + heuristic_need(node(data, "Issue-2"), data)[1]
 
 
+@pytest.mark.verifies("gantry:FR-18")
 def test_bad_h_takes_next_source():
     assert attention_of("high", declared=D).tag == "declared"
     assert attention_of("high").tag == "estimated"

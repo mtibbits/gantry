@@ -14,6 +14,7 @@ AS_OF = "2026-01-19"
 
 @pytest.mark.parametrize("base,pool", [("binds_attention", "operator attention hours"),
                                        ("binds_lanes", "agent lanes")])
+@pytest.mark.verifies("gantry:FR-19")
 def test_binding_fixtures(tmp_path, base, pool):
     plan = plan_of(tmp_path, base)
     assert plan.status == "planned" and plan.binding["pool"] == pool
@@ -23,6 +24,7 @@ def test_binding_fixtures(tmp_path, base, pool):
     assert got.none_ran_out is False and got.no_data is False and got.reason is None
 
 
+@pytest.mark.verifies("gantry:FR-19")
 def test_none_ran_out(tmp_path):
     plan = plan_of(tmp_path, "binds_lanes", portfolio=portfolio_md(lanes=5))
     assert plan.status == "planned" and plan.binding["pool"] is None

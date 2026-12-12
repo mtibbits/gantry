@@ -27,6 +27,7 @@ def test_holding_page_loads_nothing():
     assert "\r" not in page
 
 
+@pytest.mark.verifies("gantry:FR-22")
 def test_stage_layout(tmp_path):
     demo = fake_demo(tmp_path)
     stage = tmp_path / "stage"
