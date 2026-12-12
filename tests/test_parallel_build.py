@@ -4,17 +4,58 @@ Under pytest-xdist every worker runs the session and module fixtures itself, so
 the fixtures that write into the real checkout (tests/conftest.py's
 built_sample_history and real_sample_document, tests/test_demo_reads.py's
 demo_runs) need one writer per run. tests/helpers_parallel.py holds the run's
-shared folder and the build record; these tests pin its grammar.
+shared folder and the build record; these tests pin its grammar, and one runs
+a two-worker child pytest in a clean clone of HEAD and reads the record: who
+built each shared output, and what each reader saw.
 """
 
+import importlib.util
+import os
 import re
+import shutil
+import subprocess
+import sys
+import time
 import types
+import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 import conftest
 import helpers_parallel as par
+from helpers_demo import clean_clone
+from helpers_history import require_git, run_sample_history
+from test_samples import ROOT, git_work_tree
+from test_samples import git as plain_git
+
+XDIST_MISSING = "pytest-xdist is not installed; install .[dev]"
+CI_SUFFIX = " (CI is set, so the parallel-run test fails instead of skipping)"
+# The distribution mode of the child run. It keeps every test of one file on one worker, so
+# the module-scoped demo_runs has one writer. Once the workflow's pytest line runs in
+# parallel, a pin holds that line's --dist equal to this.
+DIST = "loadfile"
+CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 10
+GRADED_TESTS = ("tests/conftest.py", "tests/helpers_parallel.py", "tests/helpers_history.py",
+                "tests/test_demo_reads.py")
+UNCOMMITTED = ("commit tests/conftest.py, tests/helpers_parallel.py, tests/helpers_history.py and "
+               "tests/test_demo_reads.py first: the parallel-run test grades HEAD")
+# Written into the clone: one test per shared session fixture, in a file of its own, so the
+# distribution mode gives it to another worker than tests/test_demo_reads.py's.
+PROBE_FILE = "tests/test_shared_probe.py"
+PROBE = b'''"""One test per shared session fixture (written by tests/test_parallel_build.py)."""
+
+
+def test_history_probe(built_sample_history):
+    pass
+
+
+def test_document_probe(real_sample_document):
+    pass
+'''
+DEMO_TESTS = ("tests/test_demo_reads.py::test_demo_build_starts_git",
+              "tests/test_demo_reads.py::test_planted_configs_change_nothing")
 
 # The record grammar, stated here on its own: one file per event, named
 # <event>.<fixture>.<workerid>.<pid>, holding the same four fields, the path
@@ -135,3 +176,148 @@ def test_controller_makes_one_folder_for_every_worker(tmp_path):
     conftest.pytest_unconfigure(config)
     assert not made.exists()  # a temporary folder is removed at the end
     conftest.pytest_unconfigure(FakeConfig())  # a config that made none: nothing to remove
+
+
+# --- the child run in a clean clone -----------------------------------------------------------
+
+
+def require_xdist(env=None):
+    """Return when pytest-xdist can be imported; else skip, or fail under a truthy CI. By
+    import, never by the parent's plugin list: a parent run with xdist blocked still runs
+    these tests, since the child loads xdist itself."""
+    env = os.environ if env is None else env
+    if importlib.util.find_spec("xdist") is not None:
+        return
+    if env.get("CI"):
+        pytest.fail(XDIST_MISSING + CI_SUFFIX, pytrace=False)
+    pytest.skip(XDIST_MISSING)
+
+
+def test_missing_xdist_skips_or_fails_under_ci(monkeypatch):
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        require_xdist(env={})
+    assert str(skipped.value) == "pytest-xdist is not installed; install .[dev]"
+    with pytest.raises(pytest.fail.Exception) as failed:
+        require_xdist(env={"CI": "true"})
+    assert str(failed.value) == ("pytest-xdist is not installed; install .[dev] "
+                                 "(CI is set, so the parallel-run test fails instead of skipping)")
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: object())
+    require_xdist(env={"CI": "true"})  # installed: it returns
+
+
+@pytest.fixture
+def parallel_clone(tmp_path):
+    """A clean clone of HEAD with the probe file written into it; never the real checkout.
+    One per test, so a child run that breaks its clone's outputs fails only its own test."""
+    require_git()
+    require_xdist()
+    if not git_work_tree(ROOT):
+        pytest.skip("the gantry root is not a git work tree")
+    status = plain_git(ROOT, "status", "--porcelain", "--untracked-files=all", "--", *GRADED_TESTS)
+    if status.returncode != 0 or status.stdout.strip():
+        pytest.fail(UNCOMMITTED, pytrace=False)
+    clone = clean_clone(tmp_path)
+    (clone / PROBE_FILE).write_bytes(PROBE)
+    return clone
+
+
+def child_environment(**changes):
+    """os.environ without PYTEST_ADDOPTS and the PYTEST_XDIST_* names a worker parent sets."""
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() != "PYTEST_ADDOPTS" and not k.upper().startswith("PYTEST_XDIST_")}
+    env.update(changes)
+    return env
+
+
+def run_child(clone, tmp_path, options, tests, env=None):
+    """A child pytest in the clone with its own new shared folder, outside the clone:
+    (exit code, junit outcomes by test name, the shared folder, wall seconds, output)."""
+    shared, xml = tmp_path / "shared", tmp_path / "child.xml"
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *options,
+               "--gantry-shared-dir", str(shared), "--junitxml", str(xml), *tests]
+    started = time.monotonic()
+    try:
+        ran = subprocess.run(command, cwd=clone, env=child_environment() if env is None else env,
+                             capture_output=True, timeout=CHILD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"the child run did not finish in {CHILD_TIMEOUT} s", pytrace=False)
+    wall = time.monotonic() - started
+    outcomes = {}
+    if xml.is_file():
+        for case in ET.parse(xml).getroot().iter("testcase"):
+            outcomes[case.get("name")] = next((c.tag for c in case if c.tag in ("skipped", "failure", "error")),
+                                              "passed")
+    output = (ran.stdout + ran.stderr).decode("utf-8", "replace")
+    return ran.returncode, outcomes, shared, wall, output
+
+
+def read_records(shared):
+    """([(event, fixture, workerid, fingerprint)], [names of files outside the grammar])."""
+    rows, broken = [], []
+    for name, data in records(shared).items():
+        line = RECORD_LINE_RE.fullmatch(data)
+        if not RECORD_NAME_RE.fullmatch(name) or line is None:
+            broken.append(name)
+            continue
+        event, fixture, workerid, pid, _, fingerprint = (g.decode("utf-8") for g in line.groups())
+        if name != f"{event}.{fixture}.{workerid}.{pid}":
+            broken.append(name)
+            continue
+        rows.append((event, fixture, workerid, fingerprint))
+    return rows, broken
+
+
+def expected_head(clone, tmp_path):
+    """The history HEAD the clone's samples give, built here from a copy without its out folders."""
+    copy = tmp_path / "expected" / "samples"
+    shutil.copytree(clone / "samples", copy, ignore=shutil.ignore_patterns("out"))
+    code, head, err = run_sample_history("--samples", copy)
+    assert code == 0, err
+    return "head=" + head.strip()
+
+
+def announce(request, capsys, text):
+    """Write `text` into the run's own output: the workflow runs pytest with -q -rs, which
+    shows nothing a passing test prints. A worker has no terminal reporter; there it is dropped."""
+    reporter = request.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter is not None:
+        with capsys.disabled():
+            reporter.write_line(text)
+
+
+def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, request, capsys):
+    """Two workers each need the history and the document; one builds each, both read it whole."""
+    clone = parallel_clone
+    expected = {"built_sample_history": expected_head(clone, tmp_path),
+                "real_sample_document": par.fingerprint_file(clone / "tests" / "fixtures" / "portfolio" / "samples.json")}
+    code, outcomes, shared, wall, output = run_child(clone, tmp_path, ["-n", "2", "--dist", DIST],
+                                                     [PROBE_FILE, *DEMO_TESTS])
+    announce(request, capsys, f"parallel-run test: the -n 2 --dist {DIST} child run took {wall:.1f} s")
+    rows, broken = read_records(shared)
+    count = Counter((event, fixture) for event, fixture, _, _ in rows)
+    problems = []
+    if not rows or broken:
+        problems.append(f"records: {len(rows)} read, {len(broken)} outside the grammar {sorted(broken)}")
+    for leg, fixture in (("history", "built_sample_history"), ("document", "real_sample_document")):
+        reads = [(workerid, fingerprint) for event, name, workerid, fingerprint in rows
+                 if event == "read" and name == fixture]
+        readers = sorted({workerid for workerid, _ in reads})
+        wrong = sorted({workerid for workerid, fingerprint in reads if fingerprint != expected[fixture]})
+        attempts, built = count["attempt", fixture], count["built", fixture]
+        if attempts != 1 or built != 1 or len(readers) < 2 or wrong:
+            problems.append(f"{leg}: {attempts} attempt and {built} built records (1 and 1 wanted); read by "
+                            f"workers {readers} (2 wanted); a wrong fingerprint read by {wrong}")
+    attempts, built = count["attempt", "demo_runs"], count["built", "demo_runs"]
+    if attempts != 1 or built != 1:
+        problems.append(f"demo: {attempts} attempt and {built} built records (1 and 1 wanted)")
+    if code != 0 or sorted(outcomes.values()) != ["passed"] * 4:
+        problems.append(f"outcome: the child exited {code}; its cases: {sorted(outcomes.items())}")
+    assert problems == [], "\n".join(problems) + "\n--- the child's output ---\n" + output
+
+
+def test_plain_run_with_xdist_blocked_writes_no_record(parallel_clone, tmp_path):
+    """With xdist blocked the run is plain: it builds as before and records nothing."""
+    code, outcomes, shared, _, output = run_child(parallel_clone, tmp_path, ["-p", "no:xdist"], [PROBE_FILE])
+    assert code == 0 and sorted(outcomes.values()) == ["passed"] * 2, output
+    assert records(shared) == {} and not shared.exists()
