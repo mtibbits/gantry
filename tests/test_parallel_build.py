@@ -38,7 +38,7 @@ CI_SUFFIX = " (CI is set, so the parallel-run test fails instead of skipping)"
 # The distribution mode of the child run: the one a second worker's demo_runs failure names.
 # Once the workflow's pytest line runs in parallel, a pin holds that line's --dist equal to this.
 DIST = par.DIST
-CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 10
+CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 3 on Linux
 GRADED_TESTS = ("tests/conftest.py", "tests/helpers_parallel.py", "tests/helpers_history.py",
                 "tests/test_demo_reads.py")
 UNCOMMITTED = (f"commit {', '.join(GRADED_TESTS[:-1])} and {GRADED_TESTS[-1]} first: "
@@ -341,6 +341,10 @@ def test_tree_walkers_stay_out_of_the_out_folders(walker, request, built_sample_
                      if any(os.path.normcase(path) == out or os.path.normcase(path).startswith(out + os.sep)
                             for out in outs)})
     assert inside == []
+    # The control: the walk's own listing of samples/ is in the record, so an empty `inside` is a finding.
+    samples = os.path.normcase(str(ROOT / "samples"))
+    assert [path for event, path in record
+            if event in ("os.scandir", "os.listdir") and os.path.normcase(path) == samples]
 
 
 # --- the child run in a clean clone -----------------------------------------------------------

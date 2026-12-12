@@ -118,9 +118,10 @@ def test_build_at_max_hours_is_fast(tmp_path):
                     hp.node("Huge", issue="Issue-1", est_json=huge),
                     hp.node("Small", issue="Issue-2", est="3h", depends_on=["Issue-1"]), start=3)
     config = load_config(write_site_tree(tmp_path, {"alpha": wbs}))
-    t0 = time.process_time()
+    # The wall clock here: the block starts a git child, whose time process_time() would not count (#240).
+    t0 = time.perf_counter()
     result, _, error = write_all(build_all(config))
-    assert time.process_time() - t0 < 2 and error is None
+    assert time.perf_counter() - t0 < 2 and error is None
     (summary,) = result.summaries
     assert summary.status == "built" and summary.finish_date is None and summary.finish_day > 10**9
     index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")
