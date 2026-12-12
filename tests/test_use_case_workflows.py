@@ -14,19 +14,17 @@ import re
 import pytest
 
 import helpers_portfolio as hp
-from gantry.trace import COUNTS_LINE
 from helpers_config import copy_samples, demo_build, page_links, run_main
 from helpers_strategic import page_data
 from sample_roles import SMALL
 from test_cli import fires_run
-from test_own_requirements import NAMESPACE, own_set, own_text
+from test_own_requirements import own_set, own_text
 from test_rtm import parsed
 from test_trace_page import installation
 
 FIRES_LINE = re.compile(r"^fires: (\d+); sources not fully read: (\d+)$")
 FIRE = f"- [ ] 2026-01-20 @{SMALL} the lamp room door will not lock\n".encode("utf-8")
-CLEAN_TRACE = COUNTS_LINE.partition(" unserved")[0].format(
-    site=NAMESPACE, **dict.fromkeys(("unreadable", "malformed", "duplicate", "misplaced", "cycle", "undefined"), 0))
+CLEAN_TRACE = "trace gantry: unreadable 0, malformed 0, duplicate 0, misplaced 0, cycle 0, undefined 0,"
 
 
 def rtm_rows(out):
@@ -92,7 +90,6 @@ def test_uc8_a_recorded_fire_reaches_the_pages(tmp_path, monkeypatch, capsys):
     thief_b, thief_a = small_unplanned(out_b), small_unplanned(out_a)
     assert thief_a["value"] == thief_b["value"] + 1
     assert (thief_b["flagged"], thief_a["flagged"]) == (False, True)
-    assert (after / "fires.md").read_bytes() == listed_before + FIRE
 
     code, listed, err = fires_run(capsys, after / "gantry.sample.toml")
     assert code == 0, err
@@ -100,3 +97,4 @@ def test_uc8_a_recorded_fire_reaches_the_pages(tmp_path, monkeypatch, capsys):
     assert f"line {len(listed_before.splitlines()) + 1}: @{SMALL}, 2026-01-20, 0d" in lines
     assert "status: read" in lines
     assert "lamp room door" not in listed
+    assert (after / "fires.md").read_bytes() == listed_before + FIRE
