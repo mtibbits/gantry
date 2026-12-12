@@ -104,23 +104,30 @@ def take_lock():
 
 
 def run_pytest(partial):
-    """Run the whole suite; return (pytest's code, whether a signal ended it)."""
-    child = subprocess.Popen(
-        [sys.executable, "-m", "pytest", "-q", "-rs", "--junitxml", str(partial)],
-        cwd=ROOT,
-    )
-    stopped = []
+    """Run the whole suite; return (pytest's code, whether a signal ended it).
+
+    The handlers go in before pytest starts: a caught signal is reset to its
+    default in the child, while an ignored one (as in a shell's background
+    job) would stay ignored there, and pytest would never see the forward."""
+    stopped, children = [], []
 
     def forward(signum, _frame):
         stopped.append(signum)
-        try:
-            child.send_signal(signum)
-        except OSError:
-            pass
+        for child in children:
+            try:
+                child.send_signal(signum)
+            except OSError:
+                pass
 
     previous = {sig: signal.signal(sig, forward) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        code = child.wait()
+        children.append(subprocess.Popen(
+            [sys.executable, "-m", "pytest", "-q", "-rs", "--junitxml", str(partial)],
+            cwd=ROOT,
+        ))
+        if stopped:  # a signal came while pytest was starting
+            children[0].send_signal(stopped[0])
+        code = children[0].wait()
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
