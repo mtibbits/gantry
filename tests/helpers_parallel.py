@@ -27,6 +27,10 @@ the others wait for it. A build that raises publishes <fixture>.failed, which
 holds the exception's type name and the worker id and never its message, so no
 path reaches another worker's failure text. A worker killed while it holds a
 claim publishes nothing: the others wait out SHARED_WAIT and fail.
+
+One worker only (hold_alone): a fixture whose output cannot be shared claims
+<fixture>.claim for its worker and publishes nothing; a second worker that
+asks fails, naming the --dist mode that keeps the fixture's tests on one worker.
 """
 
 import hashlib
@@ -49,6 +53,8 @@ NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conf
 BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
 BUILD_STALLED = "{fixture}: worker {holder} claimed the build and has not finished in {timeout:g} s"
 USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
+ONE_WORKER = ("{fixture}: worker {holder} already has it in this run, and its output cannot be shared; "
+              "run the workers with --dist loadfile, which keeps its tests on one worker")
 HISTORY_OUT = "samples/history/out"
 DOCUMENT_OUT = "samples/devagent/out"
 DOCUMENT = DOCUMENT_OUT + "/portfolio/portfolio.json"
@@ -133,6 +139,37 @@ def claim(shared, fixture, workerid) -> bool:
     return True
 
 
+def _holder(shared, fixture) -> str:
+    """The worker id in <fixture>.claim. The holder writes it just after it creates the file,
+    so an empty claim is read again for up to a second."""
+    path = Path(shared) / f"{fixture}.claim"
+    for _ in range(10):
+        text = path.read_bytes().decode("utf-8")
+        if text:
+            return text
+        time.sleep(POLL)
+    return "?"
+
+
+def hold_alone(config, fixture):
+    """Keep `fixture` to one worker of a parallel run; nothing in a plain run.
+
+    For a fixture that writes into the real checkout and whose output the workers cannot share,
+    so the --dist mode must keep its tests on one worker (tests/test_demo_reads.py's demo_runs).
+    The first worker to ask holds the claim for the rest of the run, and may ask again. Any
+    other worker that asks fails, naming the mode: under xdist's default mode two workers would
+    otherwise build over each other, with every test green."""
+    shared = shared_dir(config, fixture)
+    if shared is None:
+        return
+    workerid = config.workerinput["workerid"]
+    if claim(shared, fixture, workerid):
+        return
+    holder = _holder(shared, fixture)
+    if holder != workerid:
+        pytest.fail(ONE_WORKER.format(fixture=fixture, holder=holder), pytrace=False)
+
+
 def _publish(shared, name, text, workerid):
     """Write <shared>/<name> whole: a reader sees all of it or no file."""
     temporary = Path(shared) / f"{name}.{workerid}.tmp"
@@ -153,7 +190,7 @@ def wait_done(shared, fixture, timeout=SHARED_WAIT) -> str:
             kind, _, holder = failed.read_bytes().decode("utf-8").strip().partition(" ")
             pytest.fail(BUILD_FAILED.format(fixture=fixture, holder=holder, type=kind), pytrace=False)
         if time.monotonic() >= deadline:
-            holder = (shared / f"{fixture}.claim").read_bytes().decode("utf-8")
+            holder = _holder(shared, fixture)
             pytest.fail(BUILD_STALLED.format(fixture=fixture, holder=holder, timeout=timeout), pytrace=False)
         time.sleep(POLL)
 

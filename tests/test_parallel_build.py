@@ -265,6 +265,26 @@ def test_plain_build_once_calls_build_directly(tmp_path):
     assert calls == [1] and list(tmp_path.iterdir()) == []
 
 
+# --- one worker for a fixture that cannot be shared --------------------------------------------
+
+
+def test_second_worker_cannot_hold_a_fixture_alone(tmp_path):
+    first, second = worker(tmp_path, "gw0"), worker(tmp_path, "gw1")
+    par.hold_alone(first, "demo_runs")
+    par.hold_alone(first, "demo_runs")  # the holder may ask again
+    with pytest.raises(pytest.fail.Exception) as failed:
+        par.hold_alone(second, "demo_runs")
+    assert str(failed.value) == ("demo_runs: worker gw0 already has it in this run, and its output cannot be "
+                                 "shared; run the workers with --dist loadfile, which keeps its tests on one worker")
+    assert (tmp_path / "demo_runs.claim").read_bytes() == b"gw0"
+
+
+def test_plain_run_holds_nothing(tmp_path):
+    config = FakeConfig(option=str(tmp_path))
+    par.hold_alone(config, "demo_runs")
+    assert sorted(tmp_path.iterdir()) == []
+
+
 # --- walks of the real samples tree -----------------------------------------------------------
 
 # The tests that walk the real samples tree and own none of its out folders.
@@ -462,6 +482,18 @@ def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, r
     if code != 0 or sorted(outcomes.values()) != ["passed"] * 4:
         problems.append(f"outcome: the child exited {code}; its cases: {sorted(outcomes.items())}")
     assert problems == [], "\n".join(problems) + "\n--- the child's output ---\n" + output
+
+
+def test_parallel_run_in_load_mode_fails_loudly(parallel_clone, tmp_path):
+    """xdist's default mode gives each of two workers a test that uses demo_runs. One worker
+    builds; the other's test fails, naming the mode, where both once built over each other."""
+    code, outcomes, shared, _, output = run_child(parallel_clone, tmp_path, ["-n", "2", "--dist", "load"], DEMO_TESTS)
+    rows, broken = read_records(shared)
+    count = Counter((event, fixture) for event, fixture, _, _ in rows)
+    holder = (shared / "demo_runs.claim").read_bytes().decode("utf-8") if (shared / "demo_runs.claim").is_file() else ""
+    assert broken == [] and (count["attempt", "demo_runs"], count["built", "demo_runs"]) == (1, 1), output
+    assert code == 1 and sorted(outcomes.values()) == ["error", "passed"], output
+    assert par.ONE_WORKER.format(fixture="demo_runs", holder=holder) in output, output
 
 
 def test_plain_run_with_xdist_blocked_writes_no_record(parallel_clone, tmp_path):

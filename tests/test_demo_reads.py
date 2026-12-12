@@ -312,13 +312,15 @@ def wbs_opens(record):
 def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_document):
     """The baseline, planted and control runs.
 
-    Builds into the real samples/out. In a parallel run the --dist mode keeps
-    every test that uses it on one worker, so one process writes it, and its
-    record shows that (#240, tests/test_parallel_build.py). Still one pytest
+    Builds into the real samples/out. A parallel run must use --dist loadfile,
+    which keeps every test that uses it on one worker, so one process writes
+    it: a second worker that asks for it fails, naming the mode, and the record
+    shows who built (#240, tests/test_parallel_build.py). Still one pytest
     session per checkout at a time, as tests/conftest.py's
     built_sample_history says. The build is not deleted between runs."""
     import helpers_parallel as par
 
+    par.hold_alone(request.config, "demo_runs")
     par.record(request.config, "attempt", "demo_runs", par.DEMO_OUT)
     base = tmp_path_factory.mktemp("demo_reads")
     b, p, c = base / "b", base / "p", base / "c"
