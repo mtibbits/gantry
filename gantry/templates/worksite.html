@@ -250,11 +250,11 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .reqs { list-style: none; padding-left: 0; }
 .req-row { font: inherit; color: inherit; text-align: left; background: none; border: 1px solid transparent; border-radius: 3px; padding: 2px 6px; cursor: pointer; }
 .req-row:hover { border-color: var(--rule); }
-.req-row:focus-visible, .req-more:focus-visible { outline: 2px solid var(--cross); outline-offset: 2px; }
+.req-row:focus-visible, .req-more:focus-visible, .req-tests-more:focus-visible { outline: 2px solid var(--cross); outline-offset: 2px; }
 .req-count { color: var(--muted); font-size: 13px; white-space: nowrap; }
-.req-more { font: 13px var(--f-body); color: var(--muted); background: none; border: none; padding: 0 6px; cursor: pointer; text-decoration: underline; }
-/* No display here: .gone alone hides the detail. */
-.req-detail { margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
+.req-more, .req-tests-more { font: 13px var(--f-body); color: var(--muted); background: none; border: none; padding: 0 6px; cursor: pointer; text-decoration: underline; }
+/* No display here: .gone alone hides the detail and the linked tests (#74). */
+.req-detail, .req-tests { margin: 4px 0 0; padding-left: 20px; font-size: 14px; }
 .trace ul { margin: 4px 0 0; padding-left: 20px; }
 /* A selection: fixed classes set by the page's script. Direct and indirect
    differ by a solid or dashed outline, not by colour alone; while a leaf's

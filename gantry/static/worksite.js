@@ -666,9 +666,10 @@
     else if (svg !== null) svg.classList.toggle("tracing", sel.hover !== null);
   }
 
-  function toggleDetail(button) {
+  // A row's detail list: #20's serving leaves not drawn, or its linked tests (#74).
+  function toggleDetail(button, cls = "req-detail") {
     const li = button.closest("li");
-    const box = li === null ? undefined : Array.from(li.children).find((c) => c.classList.contains("req-detail"));
+    const box = li === null ? undefined : Array.from(li.children).find((c) => c.classList.contains(cls));
     if (box === undefined) return;
     const shown = box.classList.toggle("gone") === false;
     button.setAttribute("aria-expanded", String(shown));
@@ -899,6 +900,7 @@
       if (control === "group") setGroup(value);
       if (control === "requirement") choose({ type: "select", id: value });
       if (control === "requirement-detail") toggleDetail(button);
+      if (control === "requirement-tests") toggleDetail(button, "req-tests");
       if (control === "unpin") unpin();
       if (control === "expand") {
         if (value === "all") lanes.forEach((_, i) => open.add(i));

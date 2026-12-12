@@ -441,7 +441,7 @@ def test_site_build_keeps_site_scope(tmp_path, monkeypatch):
     trace = trace_of(page)
     assert trace["scope"] == "site" and trace["not_read"] is None and trace["foreign"] == []
     assert "Unserved requirements (served only within this site)" in report_items(page_tree(page))
-    assert stdout.splitlines()[-1].endswith(", unserved 2, untraced 3")
+    assert ", unserved 2, untraced 3, failing 2, " in stdout.splitlines()[-1]
 
 
 HREF_RE = re.compile(r'^([^/#?:]+)\.html(?:#(.+))?$')
