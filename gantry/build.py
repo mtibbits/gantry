@@ -385,8 +385,7 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, trac
     trace = page_trace(trace, catalog, inputs.data, built=built)
     verify = None
     if verification is not NO_STEP:
-        keyed = (o := config.sites.get(name)) is not None and o.verification is not None
-        verify = page_verification(verification, name, trace, keyed=keyed)
+        verify = page_verification(verification, name, trace, keyed=_verification_key(config, name) is not None)
     m = worksite.page_model(name, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs,
                             trace=trace, built=built, br_namespace=catalog.br_namespace, records=records,
                             devagent=tuple(devagent), verification=verify)
@@ -583,6 +582,12 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     return collect_build_fires(result, config, sites, now)
 
 
+def _verification_key(config, name):
+    """The site's config `verification` value (#72), None when it has none: a keyed site's test."""
+    override = config.sites.get(name)
+    return None if override is None else override.verification
+
+
 def read_verification(roots, config, sites, catalog):
     """(Verification, None), or (None, reason) when the step raises (#72).
 
@@ -595,8 +600,7 @@ def read_verification(roots, config, sites, catalog):
     try:
         results = {}
         for site in sites:
-            override = config.sites.get(site.name)
-            value = None if override is None else override.verification
+            value = _verification_key(config, site.name)
             if value is not None:
                 results[site.name] = read_results(roots, results_files(site.name, value), site.name)
         return build_verification(catalog, results, sites), None

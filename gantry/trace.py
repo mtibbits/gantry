@@ -60,7 +60,7 @@ from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, re
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
                                  parse_id, read_requirements)
 from gantry.sites import NO_LEAVES, shown
-from gantry.verification import UNVERIFIED
+from gantry.verification import SITE_REPORT_KINDS, UNVERIFIED
 
 UNSERVED_SCOPE = "site"  # a --site build, and build_site_trace alone: only this site's leaves are counted
 INSTALLATION_SCOPE = "installation"  # a full build (#21): every read site's leaves are counted
@@ -119,8 +119,7 @@ COUNT_OPEN, COUNT_HELD, COUNT_FINISHED = "{n} open", "{n} waiting on a cycle", "
 REQUIREMENTS_LABEL = "the requirements file"
 CATEGORIES = (*FIELDS, "unserved", "untraced")
 # The page's `verification` data and the line's suffix (#74): a site with decided evidence only.
-VERIFY_CATEGORIES = ("failing", "unverified", "no_workflow_test", "results_unreadable", "malformed_verifies",
-                     "duplicate_test", "unlinked_error", "undefined_verifies")
+VERIFY_CATEGORIES = ("failing", "unverified", "no_workflow_test", *SITE_REPORT_KINDS)
 COUNTS_LINE_VERIFY = (", failing {failing}, unverified {unverified}, no_workflow_test {no_workflow_test}, "
                       "results_unreadable {results_unreadable}, malformed_verifies {malformed_verifies}, "
                       "duplicate_test {duplicate_test}, unlinked_error {unlinked_error}, "
@@ -634,12 +633,8 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
 
 
 def _cut_test(text):
-    """A test's classname or name within TEST_TEXT_MAX characters (#74)."""
-    return text if len(text) <= TEST_TEXT_MAX else text[:TEST_TEXT_MAX - 1] + "…"
-
-
-def _test_text(text):
-    return None if text is None else _cut_test(text)
+    """A test's classname or name within TEST_TEXT_MAX characters (#74); None stays None."""
+    return text if text is None or len(text) <= TEST_TEXT_MAX else text[:TEST_TEXT_MAX - 1] + "…"
 
 
 def page_verification(verification, site: str, trace_page: dict, *, keyed: bool) -> dict | None:
@@ -673,8 +668,8 @@ def page_verification(verification, site: str, trace_page: dict, *, keyed: bool)
     report = [["failing", failing],
               ["unverified", labelled(key for key in sv.requirements if reqs[key].state == UNVERIFIED)],
               ["no_workflow_test", labelled(sv.no_workflow_test)]]
-    for kind in VERIFY_CATEGORIES[3:]:
-        report.append([kind, [[e.file, _test_text(e.classname), _test_text(e.name), e.message]
+    for kind in SITE_REPORT_KINDS:
+        report.append([kind, [[e.file, _cut_test(e.classname), _cut_test(e.name), e.message]
                               for e in sv.report if e.kind == kind]])
     return {
         "decided": True,

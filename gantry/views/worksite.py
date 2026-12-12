@@ -1218,10 +1218,10 @@ def _run_line(f):
     return esc(RUN_LINE.format(file=file, time=time, zone=RUN_ZONES.get(source, ""), commit=commit))
 
 
-def _req_row(r, href=None, vrow=None, files=()):
+def _req_row(r, href=None, vrow=None, runs=None):
     """One requirements row: #20's control, link and detail; with `vrow`, its
     `verification` record (#74), the state, notes and the linked-tests detail,
-    whose run lines come from `files`."""
+    whose run lines come from `runs`, {file: its run line} in `files` order."""
     rid = esc(r["id"])
     text = f" {esc(r['text'])}" if r["text"] is not None else ""
     out = (f'<li class="req" data-req="{rid}"><button type="button" class="req-row" data-control="requirement" '
@@ -1244,7 +1244,7 @@ def _req_row(r, href=None, vrow=None, files=()):
                 f'aria-expanded="false">{esc(ROW_DETAIL)}</button><ul class="req-detail gone">{lines}</ul>')
     if vrow is not None and vrow[4]:
         named = {test[3] for test in vrow[4]}
-        lines = [_test_line(*test) for test in vrow[4]] + [_run_line(f) for f in files if f[0] in named]
+        lines = [_test_line(*test) for test in vrow[4]] + [line for file, line in runs.items() if file in named]
         out += (f'<button type="button" class="req-tests-more" data-control="requirement-tests" data-value="{rid}" '
                 f'aria-expanded="false">{esc(TESTS_DETAIL)}</button><ul class="req-tests gone">'
                 + "".join(f"<li>{line}</li>" for line in lines) + "</ul>")
@@ -1262,15 +1262,16 @@ def _requirements(trace, links=(), verify=None):
     if trace is None or not (trace["in_trace"] or trace["requirements"]):
         return Markup("")
     groups, hrefs = {}, dict(map(tuple, links))
-    vrows = {row[0]: row for row in verify["rows"]} if _decided(verify) else {}
-    files = verify["files"] if _decided(verify) else ()
+    decided = _decided(verify)
+    vrows = {row[0]: row for row in verify["rows"]} if decided else {}
+    runs = {f[0]: _run_line(f) for f in verify["files"]} if decided else {}
     for r in trace["requirements"]:
         groups.setdefault(r["layer"], []).append(r)
     parts = [f'<section class="prose" id="requirements"><h2>{esc(REQUIREMENTS_HEADING)}</h2>'
              f'<p class="label">{esc(SELECT_NOTE)}</p><p class="label">{esc(PATH_NOTE)}</p>']
     for layer, rows in groups.items():
         parts.append(f'<h3>{esc(LAYER_HEADINGS[layer])}</h3><ul class="panel reqs">'
-                     + "".join(_req_row(r, hrefs.get(r["id"]), vrows.get(r["id"]), files) for r in rows) + "</ul>")
+                     + "".join(_req_row(r, hrefs.get(r["id"]), vrows.get(r["id"]), runs) for r in rows) + "</ul>")
     # The path box (#77): after the lists, so selecting never moves a row; the script fills it.
     parts.append('<div class="req-path gone" id="req-path"></div>')
     return Markup("".join(parts) + "</section>")
