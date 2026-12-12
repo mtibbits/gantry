@@ -787,6 +787,7 @@ def test_aggregator_writes_only_under_out(sample_document):
     # Everything else is the samples as committed: no file added, changed or removed.
     rest = {rel: data for rel, data in written_bytes(copy).items() if not rel.startswith("devagent/out/")}
     # The real tree is walked outside its out folders: another worker may be building one (#240).
+    # A file named out is dropped too, as copy_samples leaves it out of the copy.
     real = par.walk_outside_out(SAMPLES)
     source = {p.relative_to(SAMPLES).as_posix(): p.read_bytes() for p in real if p.is_file() and p.name != "out"}
     assert rest == source and len(rest) >= 10

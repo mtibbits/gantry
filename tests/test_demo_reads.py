@@ -23,6 +23,7 @@ from typing import NamedTuple
 import pytest
 
 from gantry.roots import gantry_root
+import helpers_parallel as par
 import helpers_portfolio as hp
 from helpers_config import install_sample_document, settle_wbs, written_bytes
 from test_samples import GANTRY_SAMPLE
@@ -318,8 +319,6 @@ def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_docum
     shows who built (#240, tests/test_parallel_build.py). Still one pytest
     session per checkout at a time, as tests/conftest.py's
     built_sample_history says. The build is not deleted between runs."""
-    import helpers_parallel as par
-
     par.hold_alone(request.config, "demo_runs")
     par.record(request.config, "attempt", "demo_runs", par.DEMO_OUT)
     base = tmp_path_factory.mktemp("demo_reads")

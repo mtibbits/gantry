@@ -26,6 +26,7 @@ import pytest
 
 import conftest
 import helpers_parallel as par
+from helpers_config import written_bytes
 from helpers_demo import clean_clone
 from helpers_history import require_git, run_sample_history
 from test_roots import recording
@@ -34,15 +35,14 @@ from test_samples import git as plain_git
 
 XDIST_MISSING = "pytest-xdist is not installed; install .[dev]"
 CI_SUFFIX = " (CI is set, so the parallel-run test fails instead of skipping)"
-# The distribution mode of the child run. It keeps every test of one file on one worker, so
-# the module-scoped demo_runs has one writer. Once the workflow's pytest line runs in
-# parallel, a pin holds that line's --dist equal to this.
-DIST = "loadfile"
+# The distribution mode of the child run: the one a second worker's demo_runs failure names.
+# Once the workflow's pytest line runs in parallel, a pin holds that line's --dist equal to this.
+DIST = par.DIST
 CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 10
 GRADED_TESTS = ("tests/conftest.py", "tests/helpers_parallel.py", "tests/helpers_history.py",
                 "tests/test_demo_reads.py")
-UNCOMMITTED = ("commit tests/conftest.py, tests/helpers_parallel.py, tests/helpers_history.py and "
-               "tests/test_demo_reads.py first: the parallel-run test grades HEAD")
+UNCOMMITTED = (f"commit {', '.join(GRADED_TESTS[:-1])} and {GRADED_TESTS[-1]} first: "
+               "the parallel-run test grades HEAD")
 # Written into the clone: one test per shared session fixture, in a file of its own, so the
 # distribution mode gives it to another worker than tests/test_demo_reads.py's.
 PROBE_FILE = "tests/test_shared_probe.py"
@@ -63,8 +63,8 @@ DEMO_TESTS = ("tests/test_demo_reads.py::test_demo_build_starts_git",
 # <event>.<fixture>.<workerid>.<pid>, holding the same four fields, the path
 # relative to the checkout root and the fingerprint, on one LF-terminated line.
 RECORD_NAME_RE = re.compile(r"(attempt|built|read)\.([a-z_]+)\.(gw[0-9]+)\.([0-9]+)")
-RECORD_LINE_RE = re.compile(
-    rb"(attempt|built|read) ([a-z_]+) (gw[0-9]+) ([0-9]+) (samples/[a-z/._]+) (head=[0-9a-f]{40}|sha256=[0-9a-f]{64}|-)\n")
+RECORD_LINE_RE = re.compile(rb"(attempt|built|read) ([a-z_]+) (gw[0-9]+) ([0-9]+) (samples/[a-z/._]+) "
+                            rb"(head=[0-9a-f]{40}|sha256=[0-9a-f]{64}|-)\n")
 
 
 class FakeConfig:
@@ -87,8 +87,13 @@ def worker(shared, workerid="gw0"):
 
 def records(shared):
     """{file name: bytes} of the record folder; {} when there is none."""
-    folder = shared / "record"
-    return {p.name: p.read_bytes() for p in sorted(folder.iterdir())} if folder.is_dir() else {}
+    return written_bytes(shared / "record")
+
+
+def listings(record, root):
+    """The folders under `root` that the recorded events list, relative to it."""
+    return sorted(Path(path).relative_to(root).as_posix() for event, path in record
+                  if event in ("os.scandir", "os.listdir") and Path(path).is_relative_to(root))
 
 
 @pytest.mark.parametrize(("event", "fixture", "relpath", "fingerprint"), [
@@ -97,8 +102,6 @@ def records(shared):
     ("read", "built_sample_history", "samples/history/out", "head=" + "0f" * 20),
 ])
 def test_record_line_format(tmp_path, event, fixture, relpath, fingerprint):
-    import os
-
     par.record(worker(tmp_path, "gw3"), event, fixture, relpath, fingerprint)
     pid = os.getpid()
     want = f"{event} {fixture} gw3 {pid} {relpath} {fingerprint}\n".encode("utf-8")
@@ -310,9 +313,7 @@ def test_walk_outside_out_never_lists_an_out_folder(tmp_path):
     plant(tmp_path, "a/x.txt", "a/out/deep/z.txt", "out/w.txt")
     with recording() as record:
         par.walk_outside_out(tmp_path)
-    listed = [Path(path).relative_to(tmp_path).as_posix() for event, path in record
-              if event in ("os.scandir", "os.listdir") and Path(path).is_relative_to(tmp_path)]
-    assert sorted(listed) == [".", "a"]  # the control: the walk's own listings are recorded
+    assert listings(record, tmp_path) == [".", "a"]  # the control: the walk's own listings are recorded
 
 
 def test_sample_files_outside_git_never_list_an_out_folder(tmp_path):
@@ -321,9 +322,7 @@ def test_sample_files_outside_git_never_list_an_out_folder(tmp_path):
     with recording() as record:
         files = sample_files(tmp_path, hermetic=True)
     assert files == ["samples/harbor/WBS.md", "samples/harbor/out.md"]
-    listed = [Path(path).relative_to(tmp_path).as_posix() for event, path in record
-              if event in ("os.scandir", "os.listdir") and Path(path).is_relative_to(tmp_path)]
-    assert sorted(listed) == ["samples", "samples/harbor"]
+    assert listings(record, tmp_path) == ["samples", "samples/harbor"]
 
 
 @pytest.mark.parametrize("walker", WALKERS)
@@ -422,15 +421,21 @@ def read_records(shared):
     rows, broken = [], []
     for name, data in records(shared).items():
         line = RECORD_LINE_RE.fullmatch(data)
-        if not RECORD_NAME_RE.fullmatch(name) or line is None:
+        if line is None:
             broken.append(name)
             continue
         event, fixture, workerid, pid, _, fingerprint = (g.decode("utf-8") for g in line.groups())
-        if name != f"{event}.{fixture}.{workerid}.{pid}":
+        if name != f"{event}.{fixture}.{workerid}.{pid}":  # the line's fields, so the name's grammar too
             broken.append(name)
             continue
         rows.append((event, fixture, workerid, fingerprint))
     return rows, broken
+
+
+def builds(rows, fixture):
+    """(attempt records, built records) of `fixture` among read_records' rows."""
+    count = Counter((event, name) for event, name, _, _ in rows)
+    return count["attempt", fixture], count["built", fixture]
 
 
 def expected_head(clone, tmp_path):
@@ -457,13 +462,13 @@ def announce(request, capsys, text):
 def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, request, capsys):
     """Two workers each need the history and the document; one builds each, both read it whole."""
     clone = parallel_clone
+    document = clone / "tests" / "fixtures" / "portfolio" / "samples.json"
     expected = {"built_sample_history": expected_head(clone, tmp_path),
-                "real_sample_document": par.fingerprint_file(clone / "tests" / "fixtures" / "portfolio" / "samples.json")}
+                "real_sample_document": par.fingerprint_file(document)}
     code, outcomes, shared, wall, output = run_child(clone, tmp_path, ["-n", "2", "--dist", DIST],
                                                      [PROBE_FILE, *DEMO_TESTS])
     announce(request, capsys, f"parallel-run test: the -n 2 --dist {DIST} child run took {wall:.1f} s")
     rows, broken = read_records(shared)
-    count = Counter((event, fixture) for event, fixture, _, _ in rows)
     problems = []
     if not rows or broken:
         problems.append(f"records: {len(rows)} read, {len(broken)} outside the grammar {sorted(broken)}")
@@ -472,11 +477,11 @@ def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, r
                  if event == "read" and name == fixture]
         readers = sorted({workerid for workerid, _ in reads})
         wrong = sorted({workerid for workerid, fingerprint in reads if fingerprint != expected[fixture]})
-        attempts, built = count["attempt", fixture], count["built", fixture]
+        attempts, built = builds(rows, fixture)
         if attempts != 1 or built != 1 or len(readers) < 2 or wrong:
             problems.append(f"{leg}: {attempts} attempt and {built} built records (1 and 1 wanted); read by "
                             f"workers {readers} (2 wanted); a wrong fingerprint read by {wrong}")
-    attempts, built = count["attempt", "demo_runs"], count["built", "demo_runs"]
+    attempts, built = builds(rows, "demo_runs")
     if attempts != 1 or built != 1:
         problems.append(f"demo: {attempts} attempt and {built} built records (1 and 1 wanted)")
     if code != 0 or sorted(outcomes.values()) != ["passed"] * 4:
@@ -489,9 +494,8 @@ def test_parallel_run_in_load_mode_fails_loudly(parallel_clone, tmp_path):
     builds; the other's test fails, naming the mode, where both once built over each other."""
     code, outcomes, shared, _, output = run_child(parallel_clone, tmp_path, ["-n", "2", "--dist", "load"], DEMO_TESTS)
     rows, broken = read_records(shared)
-    count = Counter((event, fixture) for event, fixture, _, _ in rows)
     holder = (shared / "demo_runs.claim").read_bytes().decode("utf-8") if (shared / "demo_runs.claim").is_file() else ""
-    assert broken == [] and (count["attempt", "demo_runs"], count["built", "demo_runs"]) == (1, 1), output
+    assert broken == [] and builds(rows, "demo_runs") == (1, 1), output
     assert code == 1 and sorted(outcomes.values()) == ["error", "passed"], output
     assert par.ONE_WORKER.format(fixture="demo_runs", holder=holder) in output, output
 

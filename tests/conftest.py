@@ -1,5 +1,7 @@
 """Fixtures shared by the test modules, and the hooks of a parallel run (#240)."""
 
+import functools
+
 import pytest
 
 import helpers_parallel as par
@@ -97,15 +99,16 @@ def real_sample_document(request):
         pytest.skip("the gantry root is not a git work tree")
     sp.guard_out(SAMPLES)
     document = SAMPLES.joinpath("devagent", "out", *sp.DOCUMENT)
+    fingerprint = functools.partial(par.fingerprint_file, document)
 
     def build():
         par.record(config, "attempt", name, par.DOCUMENT)
         assert install_sample_document(SAMPLES) == document
-        par.record(config, "built", name, par.DOCUMENT, lambda: par.fingerprint_file(document))
+        par.record(config, "built", name, par.DOCUMENT, fingerprint)
         return par.DOCUMENT
 
     par.build_once(config, name, build)
-    par.record(config, "read", name, par.DOCUMENT, lambda: par.fingerprint_file(document))
+    par.record(config, "read", name, par.DOCUMENT, fingerprint)
     return document
 
 

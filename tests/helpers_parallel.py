@@ -53,8 +53,11 @@ NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conf
 BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
 BUILD_STALLED = "{fixture}: worker {holder} claimed the build and has not finished in {timeout:g} s"
 USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
+# The --dist mode of a parallel run. It keeps every test of one file on one worker, so a
+# module-scoped fixture that hold_alone guards has one writer.
+DIST = "loadfile"
 ONE_WORKER = ("{fixture}: worker {holder} already has it in this run, and its output cannot be shared; "
-              "run the workers with --dist loadfile, which keeps its tests on one worker")
+              f"run the workers with --dist {DIST}, which keeps its tests on one worker")
 HISTORY_OUT = "samples/history/out"
 DOCUMENT_OUT = "samples/devagent/out"
 DOCUMENT = DOCUMENT_OUT + "/portfolio/portfolio.json"
@@ -63,7 +66,6 @@ DEMO_OUT = "samples/out"
 OUT_FOLDERS = (HISTORY_OUT, DOCUMENT_OUT, DEMO_OUT)
 
 _FOLDER = pytest.StashKey[Path]()
-_TEMPORARY = pytest.StashKey[bool]()
 
 
 def is_worker(config) -> bool:
@@ -240,11 +242,11 @@ def run_folder(config) -> Path:
             folder = Path(os.path.abspath(given))
             folder.mkdir(parents=True, exist_ok=True)
             config.stash[_FOLDER] = folder
-        config.stash[_TEMPORARY] = given is None
     return config.stash[_FOLDER]
 
 
 def remove_run_folder(config):
-    """Remove the temporary folder this config made, if it made one."""
-    if config.stash.get(_TEMPORARY, False):
+    """Remove the temporary folder this config made, if it made one: a folder the option
+    names is never removed."""
+    if config.getoption(OPTION) is None and _FOLDER in config.stash:
         shutil.rmtree(config.stash[_FOLDER], ignore_errors=True)
