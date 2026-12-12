@@ -48,6 +48,7 @@ def read(path, name=None):
 # --- discovery ---------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:EI-3", "gantry:SR-6")
 def test_later_dated_file_read_other_ignored(tmp_path):
     folder = site_dir(tmp_path, "estimates-2026-01-10.md", "estimates-2026-01-20-late.md")
     found = find(folder)
@@ -106,6 +107,7 @@ def test_top_level_only(tmp_path):
     assert found.report == ()
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_file(tmp_path):
     found = find(site_dir(tmp_path))
     assert (found.path, found.name, found.date) == (None, None, None)
@@ -141,6 +143,7 @@ def test_false_turns_discovery_off(tmp_path):
     ]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_configured_missing_is_unreadable_no_absolute_path(tmp_path):
     folder = site_dir(tmp_path, "estimates-2026-01-10.md")
     found = find(folder, folder / "gone.md")
@@ -156,6 +159,7 @@ def test_configured_missing_is_unreadable_no_absolute_path(tmp_path):
 # --- reading -----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_not_utf8_is_unreadable(tmp_path):
     got = read(NOT_UTF8)
     at = NOT_UTF8.read_bytes().index(b"\xe9")
@@ -201,6 +205,7 @@ def test_row_joins_issue():
     assert "#2" not in rows and "2" not in rows
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_p_and_tier_columns_not_read():
     rows = read(ESTIMATES).rows
     assert (rows["Issue-20"].thinking, rows["Issue-20"].checking) == ("opus", "opus")
@@ -222,6 +227,7 @@ def test_duplicate_row_reported_first_used():
     assert kinds(got.report) == ["estimates_row_duplicate"]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_missing_column_reported():
     # Its #2 row's hours cell, `abc`, is not read (#13), so the column is the only entry.
     path = INPUTS / "estimates-missing-column.md"
@@ -243,6 +249,7 @@ def test_file_without_hours_column_raises_nothing(tmp_path):
     assert (got.rows["Issue-3"].effort, got.rows["Issue-3"].thinking) == ("S", "opus")
 
 
+@pytest.mark.verifies("gantry:EI-3")
 def test_hours_column_not_read(tmp_path):
     path = tmp_path / "e.md"
     path.write_bytes(b"| # | effort | hours | thinking | checking | flags |\n| #3 | S | abc | | | |\n")
@@ -292,6 +299,7 @@ def test_header_ends_at_a_non_table_line(tmp_path):
     "  | # | effort | hours |\n  |---|---|---|\n  | #3 | S | 1 |\n",
     "> | # | effort | hours |\n> |---|---|---|\n> | #3 | S | 1 |\n",
 ], ids=["prose", "id-table", "empty", "indented", "quoted"])
+@pytest.mark.verifies("gantry:SR-6")
 def test_no_hash_table_reported(tmp_path, text):
     # A table starts only where a line's first column is `|`, so an indented or
     # quoted `#` table is no table to the reader (#108).

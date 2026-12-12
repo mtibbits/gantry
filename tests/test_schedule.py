@@ -16,6 +16,7 @@ def it(key, hours, preds=(), eff=3, ix=0):
     return {"key": key, "hours": hours, "preds": list(preds), "eff_priority": eff, "wbs_index": ix}
 
 
+@pytest.mark.verifies("gantry:FR-8")
 def test_priority_beats_wbs_order():
     p = plan([it("a", 6, eff=3, ix=0), it("b", 4, eff=1, ix=5)], 1)
     assert p["b"] == (0.0, 4.0, 0)
@@ -93,6 +94,7 @@ def test_fractional_hours_are_exact():
     assert p["b"] == (0.1, 0.1 + 0.2, 0)
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_plan_is_pure():
     items = chain_set()
     before = copy.deepcopy(items)

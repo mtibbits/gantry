@@ -923,6 +923,7 @@ def test_snapshot_records_what_each_consumer_reads():
 SATISFYING = 8  # lighthouse's leaves that name a requirement
 
 
+@pytest.mark.verifies("gantry:SR-7", "gantry:FR-24")
 def test_reader_matches_the_fixture_snapshots():
     # Ungated, and it survives #12: the reader against its committed output on every fixture project.
     made = ue.snapshots(map_document(hp.written_doc()), hd.read_pin()[0])
@@ -1005,6 +1006,7 @@ def read_sample(sample_document):
     return read_portfolio(directory_roots([copy]), document)
 
 
+@pytest.mark.verifies("gantry:SR-7", "gantry:FR-24")
 def test_reader_matches_the_snapshots(sample_document):
     made = ue.snapshots(read_sample(sample_document), hd.read_pin()[0])
     assert list(made) == sample_projects()
@@ -1172,6 +1174,7 @@ def slot_keys(slot):
             sorted(slot["time"]), sorted(slot["tokens"]), [sorted(row) for row in slot["tokens"]["raw"]])
 
 
+@pytest.mark.verifies("gantry:EI-5", "gantry:SR-7")
 def test_devagent_filled_slots_are_read(tmp_path):
     """The pinned aggregator, given a usable actuals.json in its throwaway home, copies each issue's object
     into its slot; the reader reads the document devagent writes, with the values the file holds."""

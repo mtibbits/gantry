@@ -225,6 +225,7 @@ def gitignore_without(repo, line):
     return "\n".join(l for l in lines if l != line)
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_ignore_rule_fails_without_out(repo):
     stage(repo, ".gitignore", gitignore_without(repo, "out/"))
@@ -311,6 +312,7 @@ def stage_all(repo, cases):
     run_git(repo, "add", "-f", "--", *cases)
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_generated_and_config(repo):
     expected = {
@@ -373,6 +375,7 @@ def test_rule2_fixture_dotdot_fails(repo):
 
 # --- staged: rule 3 and the index (Task 5) ----------------------------------------
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_every_form_in_every_shape(repo):
     files = {}
@@ -545,6 +548,7 @@ def head(repo):
     return run_git(repo, "rev-parse", "HEAD").strip()
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_range_names_commit_that_added_then_deleted_page(repo):
     base = head(repo)
@@ -813,6 +817,7 @@ def names(repo, denylist, *args, env=None):
     return counts[0], out, err
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_names_staged_case_insensitive_count_only(repo, denylist):
     stage(repo, "notes/a.md", f"one\nmet {ENTRY.upper()} today\n")
@@ -1052,6 +1057,7 @@ def test_hook_stops_commit_when_denylist_deleted(hooked, denylist):
     assert head(hooked) == start
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_hook_stops_commit_with_denylist_name(hooked):
     start = head(hooked)
@@ -1062,6 +1068,7 @@ def test_hook_stops_commit_with_denylist_name(hooked):
     assert head(hooked) == start
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_hook_stops_commit_with_flagged_path(hooked):
     start = head(hooked)
@@ -1144,6 +1151,7 @@ def test_bomless_utf16_is_skipped_as_documented():
     assert "UTF-16" in section and "byte-order mark" in section
 
 
+@pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_repo_tree_is_clean():
     if not git_work_tree(ROOT):

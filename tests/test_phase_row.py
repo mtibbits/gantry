@@ -81,6 +81,7 @@ def test_row_drawn_per_leaf():
     assert find(t, "g", ["ph-row"], within=found["Issue-3"]) == []
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_tooltip_states_row():
     data = chain_site("Issue-1", "Issue-2", "Issue-3")
     unread = dr.Record(dr.UNREADABLE, None, "checklist.md is a link")
@@ -278,6 +279,7 @@ def test_page_classes_are_structural():
 
 # --- safety -----------------------------------------------------------------------------
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("hostile", HOSTILE)
 def test_hostile_titles_with_rows(hostile):
     nodes_ = [hp.node(hostile, issue="Issue-1", priority="P1", depends_on=["Issue-2"]),
@@ -289,6 +291,7 @@ def test_hostile_titles_with_rows(hostile):
     assert_no_external_resources(page)
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_checklist_text_never_reaches_page():
     planted = "".join(f"# {h}\n" for h in HOSTILE)
     text = planted + IMPLEMENTING + "\n## Log\n" + "".join(f"- {h}\n" for h in HOSTILE)
@@ -348,6 +351,7 @@ def drawn(m):
     return set(m["network"]["nodes"]) | set(m["network"]["foreign_only"])
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_sample_rows(tmp_path):
     result = sample_build(tmp_path)
     found, states, no_row = {}, {}, set()

@@ -121,6 +121,7 @@ def test_hidden_work_page_has_no_pane():
         assert t.elements[sheet]["attrs"]["class"] == "sheet"
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_pane_css_breakpoint_and_sizes():
     css = css_text()
     top = blocks(css)
@@ -216,6 +217,7 @@ def after_pin_line(page):
     return pane_text(page)[len(page.query("#pane .pin")[0].text):]
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_click_box_pins_at_once(node, tmp_path):
     with opened(tmp_path) as page:
         key = next(e.attrs["data-item"] for e in page.query("g.node") if "compact" not in e.classes)
@@ -227,6 +229,7 @@ def test_click_box_pins_at_once(node, tmp_path):
         assert hot(page) and set(hot(page)) == {key}
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_focus_bar_pins_and_leaving_changes_nothing(node, tmp_path):
     with opened(tmp_path) as page:
         page.focus(bar(A))
@@ -250,6 +253,7 @@ def test_refocus_same_item_does_not_pin_click_variant(node, tmp_path):
         assert pinned_key(page) == A
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_same_content_from_box_and_bar(node, tmp_path):
     with opened(tmp_path) as page:
         page.click(box(P))
@@ -478,6 +482,7 @@ def dot(key):
     return f'circle.pmark[data-item="{key}"]'
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_touch_never_rests(node, tmp_path):
     with opened(tmp_path) as page:
         page.pointer("pointerover", bar(A), "touch")
@@ -490,6 +495,7 @@ def test_touch_never_rests(node, tmp_path):
         assert pinned_key(page) == A
 
 
+@pytest.mark.verifies("gantry:FR-28")
 @pytest.mark.parametrize("kind", ["mouse", "pen"])
 def test_rest_pins_at_300_ms(node, tmp_path, kind):
     with opened(tmp_path) as page:
@@ -503,6 +509,7 @@ def test_rest_pins_at_300_ms(node, tmp_path, kind):
         assert (pane_text(page), hot(page)) == before
 
 
+@pytest.mark.verifies("gantry:FR-28")
 def test_crossing_keeps_pin(node, tmp_path):
     with opened(tmp_path) as page:
         page.click(box(A))
@@ -636,6 +643,7 @@ def test_without_clock_items_need_no_timer(node, tmp_path):
 # --- page safety on every sample, and QA-4 ----------------------------------------------
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_every_sample_page_pane_safe_under_harness(node, tmp_path, real_sample_document):
     checked = 0
     for site in sorted(READABLE):
@@ -651,6 +659,7 @@ def test_every_sample_page_pane_safe_under_harness(node, tmp_path, real_sample_d
     assert checked >= 1
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_pane_page_byte_identical():
     work, again = page_for(), page_for()
     assert work == again
@@ -671,6 +680,7 @@ HOURS_LINES = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-5", "gantry:FR-7")
 def test_hours_line_names_provenance(node, tmp_path):
     from test_worksite_page import inputs_for, page_with
 

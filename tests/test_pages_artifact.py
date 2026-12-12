@@ -17,6 +17,7 @@ def fake_demo(tmp_path):
     return demo
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_holding_page_loads_nothing():
     page = pages_artifact.holding_page(URL)
     assert page.count(f'href="{URL}"') == 1
@@ -27,6 +28,7 @@ def test_holding_page_loads_nothing():
     assert "\r" not in page
 
 
+@pytest.mark.verifies("gantry:FR-22")
 def test_stage_layout(tmp_path):
     demo = fake_demo(tmp_path)
     stage = tmp_path / "stage"

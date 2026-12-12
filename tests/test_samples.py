@@ -871,6 +871,7 @@ def test_no_bom():
     assert bom_offenders(ROOT, sample_files(ROOT)) == []
 
 
+@pytest.mark.verifies("gantry:CON-3")
 def test_no_path_forms_in_samples():
     assert path_form_offenders(ROOT, sample_files(ROOT)) == []
 
@@ -1252,6 +1253,7 @@ def results_scrub_problems(path, data, host):
     return problems
 
 
+@pytest.mark.verifies("gantry:CON-3")
 def test_sample_results_are_scrubbed():
     """AC 5: no recorded results file keeps a path, a host name or a real run's text."""
     import socket

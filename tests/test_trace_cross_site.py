@@ -9,6 +9,8 @@ import re
 from pathlib import PurePath
 from urllib.parse import quote, unquote
 
+import pytest
+
 import helpers_portfolio as hp
 from gantry import build, links, sites
 from gantry.config import load_config
@@ -96,6 +98,7 @@ def test_not_read_samples(real_sample_document):
 # --- Task 3: the installation trace -------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_out_of_date_site_is_not_read_not_unserved(tmp_path):
     """A site listed out of date (#12) contributes no leaves: the trace names it in sites_not_read,
     so what it serves is "not counted", never unserved."""
@@ -138,6 +141,7 @@ def installation_trace(cat, leaves, *, order=None, unbuilt=None):
 ALPHA = "- FR-1: a\n- FR-2: b\n"
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_foreign_leaf_found_without_config(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": ALPHA, "beta": None, "gamma": None}))
     before, _ = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 2)], "gamma": [leaf("G1", 2)]})
@@ -387,6 +391,7 @@ def path_of(m, rid_):
 NOT_READ_MARSH = worksite.PATH_NOT_READ.format(sites=UNREADABLE)
 
 
+@pytest.mark.verifies("gantry:FR-25")
 def test_sample_own_rows_installation_scope(real_sample_document):
     models = installation_models()
     fr2 = path_of(models[SMALL], "lighthouse:FR-2")
@@ -419,6 +424,7 @@ def test_whole_installation_uses_unscoped_texts(tmp_path):
 # --- Task 6: the full build ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-5", "gantry:FR-20")
 def test_samples_installation_trace(tmp_path):
     trace = trace_of(sample(tmp_path).pages[SMALL])
     assert trace["foreign"][0][:5] == ["quarry", "Issue-3", "Issue-3", "Grade the road", "pending"]
@@ -519,6 +525,7 @@ def test_foreign_id_target_failed_rerenders(tmp_path, monkeypatch):
     assert [i[0] for i in trace_of(result.pages["alpha"])["foreign"][0][6]] == ["alpha:FR-1", "gamma:FR-1"]
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_trace_fault_site_not_read(tmp_path, monkeypatch):
     real = build.build_site_trace
 
@@ -541,6 +548,7 @@ def panel_items(page):
     return t, [i for i in find(t, "li", ["xleaf"])]
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_sample_panel_rendered(tmp_path):
     page = sample(tmp_path).pages[SMALL]
     t, items = panel_items(page)
@@ -632,6 +640,7 @@ def test_marks_foreign_from_row(node, tmp_path):
     assert EMPTY_MARKS["foreign"] == []
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_select_lights_foreign_leaf(node, tmp_path):
     path = tmp_path / "lighthouse.html"
     path.write_bytes(sample(tmp_path).pages[SMALL].encode("utf-8"))
@@ -649,6 +658,7 @@ def test_select_lights_foreign_leaf(node, tmp_path):
 UC_REQS = "# R\n\n## Use cases\n\n- UC-1: Use. {needs: [FR-1]}\n\n## Functional requirements\n\n- FR-1: One.\n"
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_use_case_lights_foreign_through_needs(node, tmp_path):
     wbs = {"alpha": hp.source(b"# Alpha\n\n- [ ] One {issue: Issue-1}\n", hp.node("One", issue="Issue-1"),
                               start=3),
@@ -696,6 +706,7 @@ def hostile_foreign_site(tmp_path):
     return page, trace, [HOSTILE[0], HOSTILE[2], HOSTILE[4], "__proto__"]
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_foreign_page_is_safe(tmp_path):
     page, trace, planted = hostile_foreign_site(tmp_path)
     data = assert_page_safe(page, planted)
@@ -709,6 +720,7 @@ def test_hostile_foreign_page_is_safe(tmp_path):
     assert len(find(t, "li", ["xleaf"])) == 2
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_foreign_under_harness(node, tmp_path):
     page_text, _, planted = hostile_foreign_site(tmp_path)
     path = tmp_path / "hostile.html"
@@ -758,6 +770,7 @@ def test_no_stale_cross_site_promises():
 # --- Final review fixes -----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-25", "gantry:SR-6")
 def test_finished_elsewhere_with_unread_site(tmp_path):
     # Only another site's finished leaf serves FR-1 and a third site is unreadable:
     # nothing on alpha serves it, so the status may not say "on this site".

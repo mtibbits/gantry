@@ -124,6 +124,7 @@ def test_unread_plan_is_listed_never_absent(tmp_path):
     assert only_plan.stuck.status == "absent" and only_plan.checklist.status == "absent"
 
 
+@pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("kind", ["link", "folder"])
 def test_plan_link_or_folder_is_still_unreadable(tmp_path, counting, kind):
     roots, plan_dir = site(tmp_path, extra=0)
@@ -155,6 +156,7 @@ def test_issue_read_still_reads_the_plan(tmp_path, counting):
     assert names(opened).count("imPlan.md") == 1
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unlistable_folder_keeps_all_three_unreadable(tmp_path, monkeypatch):
     roots, plan_dir = site(tmp_path, extra=0)
     real = dr.list_confined

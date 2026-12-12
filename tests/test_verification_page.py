@@ -13,6 +13,8 @@ import re
 from datetime import datetime, timezone
 from xml.sax.saxutils import quoteattr
 
+import pytest
+
 import helpers_portfolio as hp
 from commit_check import path_form_hits
 from gantry import build
@@ -229,12 +231,14 @@ def test_sample_models_carry_verification(tmp_path):
     assert models[OWN_UNIT]["verification"]["unread"] == [ORCHARD_UNREAD]
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_full_build_lines(tmp_path, monkeypatch):
     code, _, stdout, err = demo_build(tmp_path, monkeypatch)
     assert code == 0, err
     assert trace_lines(stdout) == [SAMPLE_OWN_UNIT_TRACE_LINE + ORCHARD_VERIFY, SAMPLE_LINE_FULL + LIGHTHOUSE_VERIFY]
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_site_build_line(tmp_path, monkeypatch):
     code, _, stdout, err = demo_build(tmp_path, monkeypatch, "--site", SMALL)
     assert code == 0, err
@@ -283,6 +287,7 @@ def test_rerender_keeps_verification(tmp_path, monkeypatch):
     assert ", failing 0, unverified 0, " in summary.trace_line
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_not_decided_line(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("not shown")
@@ -338,6 +343,7 @@ def linked_lines(t, rid):
     return [text_of(t, i) for i in find(t, "li", within=ul)]
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_sample_row_states(tmp_path):
     result = sample_build(tmp_path)
     small = page_tree(result.pages[SMALL])
@@ -353,6 +359,7 @@ def test_sample_row_states(tmp_path):
     assert own == {**expected, "orchard:FR-1": "failing"}
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_sample_row_notes(tmp_path):
     result = sample_build(tmp_path)
     assert row_texts(page_tree(result.pages[SMALL]), "req-notes") == {
@@ -364,6 +371,7 @@ def test_sample_row_notes(tmp_path):
     assert own["orchard:UC-1"] == " · below (needs): 1 failing, 1 results not read"
 
 
+@pytest.mark.verifies("gantry:SR-9", "gantry:FR-30")
 def test_sample_row_tests_detail(tmp_path):
     t = page_tree(sample_build(tmp_path).pages[SMALL])
     assert linked_lines(t, "lighthouse:FR-3") == [
@@ -377,6 +385,7 @@ def test_sample_row_tests_detail(tmp_path):
     assert find(t, "button", ["req-tests-more"], within=req_of(t, "lighthouse:CON-1")) == []
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_other_site_row_state(tmp_path):
     leaf = hp.source(b"# A\n\n- [ ] One {issue: Issue-1, satisfies: b:FR-1}\n",
                      hp.node("One", issue="Issue-1", satisfies="b:FR-1"), start=3)
@@ -386,6 +395,7 @@ def test_other_site_row_state(tmp_path):
     assert row_texts(t, "req-state")["b:FR-1"] == "verified"
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_commit_and_mtime_run_lines(tmp_path):
     path = evidence_install(tmp_path, results_xml(("c", "t", "passed", "a:FR-1"), commit="abc123", timestamp=None),
                             reqs={"a": "- FR-1: f\n"})
@@ -464,6 +474,7 @@ def empty(items, label):
     assert items[label] == (f"{label}:", []), label
 
 
+@pytest.mark.verifies("gantry:SR-6", "gantry:SR-9", "gantry:FR-30")
 def test_sample_report_categories(tmp_path):
     result = sample_build(tmp_path)
     t = page_tree(result.pages[SMALL])
@@ -498,6 +509,7 @@ def fixture_categories(tmp_path):
     return evidence_install(tmp_path, xml, reqs={"a": FIXTURE_REQS}, key='["a.xml", "gone.xml"]')
 
 
+@pytest.mark.verifies("gantry:SR-9", "gantry:FR-29", "gantry:FR-30")
 def test_fixture_categories(tmp_path, capsys):
     path = fixture_categories(tmp_path)
     result = build.build_all(load_config(path))
@@ -540,6 +552,7 @@ def test_no_evidence_has_no_new_categories(tmp_path):
     assert ", failing " not in lines["c"] and ", failing " in lines["a"]
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_page_names_no_path_host_or_message(tmp_path):
     pages = list(sample_build(tmp_path / "s").pages.values())
     pages.append(build.build_all(load_config(fixture_categories(tmp_path / "f"))).pages["a"])
@@ -567,6 +580,7 @@ def category(t, label):
     return report_items(t)[label][1]
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_verification_page(tmp_path):
     page = build.build_all(load_config(hostile_install(tmp_path))).pages["a"]
     data = assert_page_safe(page, HOSTILE)
@@ -593,6 +607,7 @@ def test_hostile_verification_page(tmp_path):
     assert HOSTILE[0] in malformed
 
 
+@pytest.mark.verifies("gantry:QA-5")
 def test_hostile_detail_under_harness(node, tmp_path):
     path = tmp_path / "hostile.html"
     path.write_bytes(build.build_all(load_config(hostile_install(tmp_path))).pages["a"].encode("utf-8"))
@@ -611,6 +626,7 @@ def test_hostile_detail_under_harness(node, tmp_path):
         assert used - CLASS_TOKENS - STRUCTURAL == set()
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_selection_unchanged(node, tmp_path):
     keyed = sample_build(tmp_path / "keyed").pages[SMALL]
     copy = copy_samples(tmp_path / "plain")

@@ -51,6 +51,7 @@ NAME_ROWS = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-29")
 @pytest.mark.parametrize("row", list(NAME_ROWS))
 def test_links(row):
     """AC 1 on the pure helpers: the suffix convention, near misses and the shown name."""
@@ -75,6 +76,7 @@ PROPERTY_ROWS = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-29")
 @pytest.mark.parametrize("row", list(PROPERTY_ROWS))
 def test_property_links(row):
     """The property convention: IDs separated by commas or whitespace, stray ones harmless."""
@@ -154,6 +156,7 @@ def by_name(read):
     return {case.name: case for case in read.cases}
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_outcomes(tmp_path):
     """AC 2: each outcome is read from the case's own children; the worst wins."""
     read = read_text(tmp_path, suite(
@@ -170,6 +173,7 @@ def test_outcomes(tmp_path):
     assert v.OUTCOMES == ("errored", "failed", "skipped", "passed")
 
 
+@pytest.mark.verifies("gantry:EI-11")
 def test_shapes(tmp_path):
     """AC 2: Node's testcases directly under <testsuites>, two nested suites, a lone suite."""
     from gantry.roots import directory_roots
@@ -225,6 +229,7 @@ REFUSALS = {"missing": _missing, "directory": _directory, "not_utf8": _not_utf8,
             "dtd": _dtd, "other_root": _other_root, "error_after_ten": _error_after_ten}
 
 
+@pytest.mark.verifies("gantry:FR-30")
 @pytest.mark.parametrize("row", list(REFUSALS))
 def test_refusals(tmp_path, row):
     """AC 3: each refusal is one results_unreadable entry and nothing else; none raises."""
@@ -239,6 +244,7 @@ def test_refusals(tmp_path, row):
         assert read.report[0].message.startswith("the results file is not well-formed XML: ")
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_too_large_is_refused_without_opening(tmp_path):
     from test_roots import recording, touched
 
@@ -261,6 +267,7 @@ BILLION_LAUGHS = (
 )
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_billion_laughs_is_refused_without_expanding(tmp_path, monkeypatch):
     """AC 3: the DOCTYPE stops the parse before any entity is declared, let alone expanded."""
     calls = []
@@ -301,6 +308,7 @@ def facts(tmp_path, text, *, mtime=EPOCH, name="r.xml"):
     return read.run
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_run_facts(tmp_path, monkeypatch):
     """AC 6: the earliest timestamp as written, an unzoned one marked, else the file's mtime."""
     zoned = facts(tmp_path, suite(attrs=' timestamp="2026-01-19T08:00:00+01:00"'))
@@ -367,6 +375,7 @@ def test_a_commit_that_is_not_printable_is_not_kept(tmp_path):
 MARK = "planted-marker-7f3a"
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_nothing_else_survives(tmp_path):
     """AC 6: no hostname, failure text or message, captured output or file= is kept."""
     text = (f'<testsuites><testsuite name="x" hostname="{MARK}h">'
@@ -476,6 +485,7 @@ def test_report_cap_per_kind(tmp_path):
     assert {e.kind for e in many.report} == {"malformed_verifies"}
 
 
+@pytest.mark.verifies("gantry:FR-29", "gantry:EI-11")
 def test_bats_suffix_fixture_is_read():
     from gantry.roots import directory_roots
 
@@ -599,6 +609,7 @@ NAME_MESSAGES = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-29")
 def test_links_through_read_results(tmp_path):
     """AC 1 through the reader: merged IDs, the shown name, and each malformed entry."""
     from xml.sax.saxutils import quoteattr
@@ -792,6 +803,7 @@ def test_doc_snippet_is_the_first_python_fence():
     assert before.endswith(PYTEST_NOTE)
 
 
+@pytest.mark.verifies("gantry:FR-29", "gantry:EI-11")
 def test_doc_snippet_links_a_real_pytest_run(tmp_path):
     """AC 7: the doc's hooks, run by a real pytest, write links read_results reads."""
     import subprocess
@@ -824,6 +836,7 @@ def test_doc_snippet_links_a_real_pytest_run(tmp_path):
 # --- the sample results (Task 8) ----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_sample_results_cover_every_shape(tmp_path):
     """The sample installation's results: every outcome linked, both conventions, and a missing file."""
     from gantry.config import load_config

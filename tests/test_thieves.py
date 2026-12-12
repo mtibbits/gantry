@@ -155,6 +155,7 @@ def test_thieves_imports_no_view_and_reads_no_clock():
     assert "today(" not in source and "now(" not in source
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_wip_counts_started_glyphs():
     specs = [("~", "Issue-1"), ("!", "Issue-2"), ("?", "Issue-3"), ("P", "Issue-4"), ("x", "Issue-5"),
              ("-", "Issue-6"), (" ", "Issue-7")]
@@ -339,6 +340,7 @@ def test_uncommitted_labels():
     assert no_data.wip.label == thieves.NOT_CHECKED.format(reason="shallow history")
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_missing_history_and_records_fail_closed(monkeypatch):
     got = thieves.derive_thieves(result_of({SITE: leaves(("~", "Issue-1"))}), model_of(panel()),
                                  thieves.thresholds(None), all_read(SITE), {}, {}, AS_OF)[SITE]
@@ -369,6 +371,7 @@ def deps_site():
         hp.node("B", issue="Issue-4", depends_on=["twice", "twice"]))
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_unknown_deps_open_leaves_only():
     data = deps_site()
     lines = sorted(e.line for e in data.report if e.kind == "unresolved_ref")
@@ -384,6 +387,7 @@ def test_unknown_deps_open_leaves_only():
     assert (calm.value, calm.flagged) == (0, False) and texts(calm) == [thieves.CROSS_SITE_NONE]
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_unknown_deps_cross_site():
     from gantry.model import ForeignOutcome
 
@@ -426,6 +430,7 @@ def report(fires=(), **statuses):
     return FireReport(tuple(fires), tuple(out))
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_unplanned_counts_every_fire():
     fires = report([fire("p0_leaf"), fire("p0_leaf", "stuck"), fire("fires_list", site="beta"),
                     fire("fires_list", site=None)])
@@ -435,6 +440,7 @@ def test_unplanned_counts_every_fire():
     assert unplanned.source == thieves.SOURCE_UNPLANNED
 
 
+@pytest.mark.verifies("gantry:FR-14", "gantry:SR-6")
 def test_unplanned_incomplete():
     got = derive(leaves(), hist=history(), fires=report([fire("p0_leaf"), fire("p0_leaf")], fires_list="not_read"))
     assert (got.unplanned.text, got.unplanned.value, got.unplanned.flagged) == (
@@ -494,6 +500,7 @@ def test_fires_without_site():
 # --- conflicting priorities (AC3) --------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_priorities_take_the_panel_gap():
     from gantry.strategic import NO_GAP_NO_OPEN_WORK, NO_GAP_NO_SHARE, NO_GAP_SHARES_ZERO
 
@@ -514,6 +521,7 @@ def test_priorities_take_the_panel_gap():
         assert (got.text, got.flagged, got.no_data, got.value) == (f"no data: {reason}", False, reason, None)
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_priorities_read_the_model_basis():
     """The thief reads the model's gap basis (#25): the panel's effort gap on the effort basis, its
     backlog gap on the backlog basis, by one threshold and one flag rule. Each leg gives the panel
@@ -618,6 +626,7 @@ def neglect(day, *, start=False, weeks=None):
     return derive(leaves(), hist=history(day=day, start=start), portfolio=portfolio).neglect
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_neglect_window_boundary():
     day = AS_OF - timedelta(days=27)
     got = neglect(day)
@@ -628,6 +637,7 @@ def test_neglect_window_boundary():
     assert neglect(AS_OF).flagged is False
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_neglect_no_change():
     got = neglect(None)
     assert (got.text, got.flagged, got.no_data) == ("no state change in 4 weeks", True, None)

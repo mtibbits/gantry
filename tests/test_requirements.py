@@ -804,6 +804,7 @@ UNREADABLE = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("case", ["missing", "under-file", "directory", "not-utf8", "nul"])
 def test_read_unreadable(tmp_path, case):
     path = _unreadable(tmp_path, case)
@@ -1335,6 +1336,7 @@ def fields(r):
     return (r.threshold, r.objective, r.text)
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_statements_read_and_removed():
     s = parse("- SR-1: The tool reads each site's work breakdown.\n"
               "- FR-21: A dependency on another site's leaf is shown and\n"

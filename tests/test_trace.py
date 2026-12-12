@@ -106,6 +106,7 @@ NS = frozenset({"gantry", "life"})
     (["gantry:FR-1", "gantry:QA-2"], ["gantry:FR-1", "gantry:QA-2"]),
     ("gantry:FR-1", ["gantry:FR-1"]),
 ], ids=["list", "str"])
+@pytest.mark.verifies("gantry:FR-20")
 def test_satisfies_forms_agree(raw, ids):
     got, problems = satisfies_ids(leaf("L1", 2, satisfies=raw), NS)
     assert problems == []
@@ -131,6 +132,7 @@ def test_satisfies_unbracketed_list_reported():
     assert satisfies_ids(leaf("L2", 5, gantry="QA-2"), NS) == ([], [])
 
 
+@pytest.mark.verifies("gantry:FR-20")
 def test_satisfies_from_parsed_meta():
     data = hp.site(hp.node("a", issue="Issue-7", satisfies="a:FR-1", a="QA-2"),
                    hp.node("b", issue="Issue-8", satisfies=["a:FR-1", "a:QA-2"]), name="a")
@@ -519,6 +521,7 @@ def serving_trace(tmp_path, leaves=SERVING_LEAVES, text=SERVING_REQ):
     return build_site_trace("alpha", leaves, catalog(tree(tmp_path, {"alpha": text})))
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_serving_table(tmp_path):
     t = serving_trace(tmp_path)
     assert t.serving == {
@@ -548,6 +551,7 @@ def test_direct_wins(tmp_path):
     assert only.serving == {"alpha:SR-1": (Serving("S1", D),)}
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_use_case_serving_via_needs_and_refinement(tmp_path):
     t = serving_trace(tmp_path)
     assert t.serving["alpha:UC-2"] == (Serving("L2", I),)  # FR-2 -> SR-2 -> UC-2
@@ -572,6 +576,7 @@ def test_con_never_unserved(tmp_path):
     assert serving_trace(tmp_path / "b", every).report.unserved == ()
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_serving_across_namespaces(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": "- FR-1: a {refines: beta:SR-1}\n",
                                   "beta": "- SR-1: b\n- UC-1: u {needs: [alpha:FR-1]}\n"}))
@@ -692,6 +697,7 @@ def gate_trace(tmp_path, *leaves, text=GATE_REQ):
     return build_site_trace("gantry", list(leaves), catalog(tree(tmp_path, {"gantry": text})))
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_objective_gates_by_entry(tmp_path):
     t = gate_trace(tmp_path, leaf("L1", 2, satisfies=["gantry:FR-1", "gantry:FR-2"], objective=["gantry:FR-2"]))
     g = gating_of(t)
@@ -708,6 +714,7 @@ def test_objective_no_effect_when_gating_entry_reaches(tmp_path):
     assert g["gantry:FR-2"] == [("L1", D, True)]
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_objective_through_use_case_needs(tmp_path):
     t = gate_trace(tmp_path, leaf("L1", 2, satisfies=["gantry:FR-1", "gantry:FR-2"], objective="gantry:FR-1"))
     g = gating_of(t)
@@ -733,6 +740,7 @@ def test_objective_malformed_entry_reported(tmp_path):
     assert all(gating for found in gating_of(t).values() for _, _, gating in found)
 
 
+@pytest.mark.verifies("gantry:FR-27")
 def test_all_objective_leaf_still_serves(tmp_path):
     ids = ["gantry:FR-1", "gantry:FR-2"]
     t = gate_trace(tmp_path, leaf("L1", 2, satisfies=ids, objective=ids), leaf("L2", 3))

@@ -188,6 +188,7 @@ def test_resolve_path_reasons(tmp_path, monkeypatch):
     assert norm(cfg.resolve_path("~", tmp_path, flavour=os.name)) == norm(home)
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_relative_paths_resolve_against_config_dir(tmp_path, monkeypatch):
     folder = tmp_path / "cfg"
     cwd = tmp_path / "cwd"
@@ -303,6 +304,7 @@ def test_rooted_output_dir_is_error_on_windows(tmp_path, capsys):
 
 # fires_list (#30, gantry fires only), portfolio_file (#22, gantry portfolio only),
 # requirements (#15) and estimates (#10) are live. Every path key resolves alike.
+@pytest.mark.verifies("gantry:SR-3")
 def test_path_keys_load_and_resolve(tmp_path):
     folder = tmp_path / "cfg"
     p = write_config(

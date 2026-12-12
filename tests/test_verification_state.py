@@ -106,6 +106,7 @@ def test_result_shape_is_pinned():
     assert v.REPORT_KINDS == ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_every_non_br_requirement_has_a_state(tmp_path):
     cat, sites = fixture_catalog(tmp_path)
     got = v.build_verification(cat, {}, sites)
@@ -167,6 +168,7 @@ STATE_ROWS = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-9")
 @pytest.mark.parametrize("row", STATE_ROWS, ids=list(STATE_ROWS))
 def test_states(tmp_path, row):
     cases, files, unread, others, keyed, expected = STATE_ROWS[row]
@@ -578,6 +580,7 @@ def full_build(path, **kw):
     return build_all(load_config(path), **kw)
 
 
+@pytest.mark.verifies("gantry:SR-9", "gantry:FR-29", "gantry:FR-30", "gantry:EI-11")
 def test_the_full_build_carries_the_states(tmp_path):
     result = full_build(two_sites(tmp_path))
     assert result.verification_error is None
@@ -633,6 +636,7 @@ def test_a_key_on_a_site_that_names_no_project_is_not_read(tmp_path, monkeypatch
     assert "[site.ghost] names no project" in err
 
 
+@pytest.mark.verifies("gantry:SR-9", "gantry:FR-30", "gantry:EI-11")
 def test_sample_states(tmp_path):
     from gantry import build
     from gantry.sites import config_roots

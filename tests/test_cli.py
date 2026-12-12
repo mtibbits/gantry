@@ -70,6 +70,7 @@ def test_no_subcommand_is_usage_error():
     assert exc.value.code == 2
 
 
+@pytest.mark.verifies("gantry:EI-10")
 def test_versions_agree():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -139,6 +140,7 @@ def check_written(stdout_bytes, out_dir):
     assert os.path.samefile(lines[-1], out_dir / "week-plan.json")
 
 
+@pytest.mark.verifies("gantry:SR-8")
 def test_python_m_builds_sample_sites(tmp_path):
     copy = copy_samples(tmp_path)
     result = run_module("build", "--config", str(copy / "gantry.sample.toml"))
@@ -146,6 +148,7 @@ def test_python_m_builds_sample_sites(tmp_path):
     check_written(result.stdout, copy / "out")
 
 
+@pytest.mark.verifies("gantry:SR-8")
 @pytest.mark.skipif(not shutil.which("gantry"), reason="gantry is not installed on PATH (CI runs it on Linux)")
 def test_console_script_builds_sample_sites(tmp_path):
     copy = copy_samples(tmp_path)
@@ -164,6 +167,7 @@ def test_main_in_process_builds_sample_sites(tmp_path, capsys):
     check_written(capsys.readouterr().out.encode("utf-8"), copy / "out")
 
 
+@pytest.mark.verifies("gantry:SR-7", "gantry:FR-24")
 def test_write_site_tree_builds_sites(tmp_path, capsys):
     page = hp.fixture_source("page")
     empty = hp.fixture_source("empty")
@@ -348,6 +352,7 @@ def test_config_file_errors_keep_their_key_with_the_flag(tmp_path):
     assert code == 1 and "missing required key 'output_dir'" in err and "--output-dir" not in err
 
 
+@pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("site", [None, SMALL])
 def test_output_dir_write_refusal_names_the_flag(tmp_path, site):
     from helpers_links import symlink
@@ -489,6 +494,7 @@ def test_portfolio_file_does_not_change_page(tmp_path, capsys, monkeypatch):
     assert page.read_bytes() == plain
 
 
+@pytest.mark.verifies("gantry:EI-3", "gantry:SR-6")
 def test_site_page_reads_estimates_file(tmp_path, capsys):
     copy = copy_samples(tmp_path)
     config = copy / "gantry.sample.toml"
@@ -508,6 +514,7 @@ def test_site_page_reads_estimates_file(tmp_path, capsys):
 # it changes only the fires line of stdout. The
 # requirements key and the portfolio file are the trace's (#20): each changes
 # the pages whose trace it reaches, and no other page, and neither warns.
+@pytest.mark.verifies("gantry:SR-6")
 def test_unread_keys_leave_pages_and_trace_inputs_change_them(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
     config = copy / "gantry.sample.toml"
@@ -1062,6 +1069,7 @@ def rewrite(document, fn):
     document.write_bytes(hp.sp.dumps(fn(doc)))
 
 
+@pytest.mark.verifies("gantry:EI-2")
 def test_unknown_major_exits_1_naming_both_versions(tmp_path):
     config, document, out = document_tree(tmp_path)
     rewrite(document, lambda doc: {**doc, "schema_version": "2.0"})

@@ -69,6 +69,7 @@ def changes(old, new):
 # --- scan_nodes --------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:EI-6")
 def test_glyph_change_on_issue_leaf_is_a_change():
     old = "# T\n- [ ] Epic\n  - [ ] A {issue: Issue-7}\n"
     new = "# T\n- [ ] Epic\n  - [x] A {issue: Issue-7}\n"
@@ -320,6 +321,7 @@ def test_missing_history_directory_makes_no_git_call(tmp_path, monkeypatch, git_
     assert len(calls) == 1
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_history_outside_the_roots_is_refused_before_git(tmp_path, monkeypatch, git_ready):
     calls = spy_git(monkeypatch)
     _, planning = repo_below(tmp_path, "plans")
@@ -328,6 +330,7 @@ def test_history_outside_the_roots_is_refused_before_git(tmp_path, monkeypatch, 
     assert calls == []
 
 
+@pytest.mark.verifies("gantry:SR-3")
 def test_history_at_or_above_gantry_root_is_refused_before_git(tmp_path, monkeypatch, git_ready):
     gantry = fixture_checkout(tmp_path)
     calls = spy_git(monkeypatch)
@@ -465,6 +468,7 @@ def blob_reads(calls):
     return [a[-1] for a, _, _ in calls if a[0] == "cat-file"]
 
 
+@pytest.mark.verifies("gantry:EI-6")
 def test_change_on_window_first_day_is_returned(tmp_path, git_ready):
     repo = make_repo(tmp_path / "plans")
     commit(repo, "WBS.md", wbs(), "2025-12-01")
@@ -494,6 +498,7 @@ def test_change_behind_the_stop_commit_is_not_read(tmp_path, monkeypatch, git_re
     assert f"{c0}:WBS.md" not in resolved_versions(calls)
 
 
+@pytest.mark.verifies("gantry:EI-6")
 def test_latest_date_wins_when_chain_order_differs(tmp_path, git_ready):
     repo = make_repo(tmp_path / "plans")
     commit(repo, "WBS.md", wbs(), "2025-11-01")
@@ -511,6 +516,7 @@ def test_commit_after_as_of_is_skipped_and_older_one_read(tmp_path, git_ready):
     assert (got.date, got.commits_read) == (date(2026, 1, 10), 2)
 
 
+@pytest.mark.verifies("gantry:EI-6")
 def test_merge_counts_side_branch_change_at_the_merge(tmp_path, git_ready):
     repo = make_repo(tmp_path / "plans")
     commit(repo, "WBS.md", wbs(), "2025-11-01")
@@ -694,6 +700,7 @@ NO_DATA_CASES = {
 }
 
 
+@pytest.mark.verifies("gantry:SR-6")
 @pytest.mark.parametrize("case", list(NO_DATA_CASES))
 def test_no_data_cases_never_raise(tmp_path, monkeypatch, case, git_ready):
     make, expected = NO_DATA_CASES[case]
@@ -1074,6 +1081,7 @@ def shape(result):
             None if result.no_data is None else result.no_data.text)
 
 
+@pytest.mark.verifies("gantry:EI-6")
 @pytest.mark.parametrize("role", list(SAMPLE_ROLES))
 def test_sample_roles_answer(role, built_sample_history):
     site, expected = SAMPLE_ROLES[role]

@@ -162,6 +162,7 @@ def test_one_trace_call_per_read_site(tmp_path, monkeypatch):
 # --- Task 2: the model (D2 to D11) ---------------------------------------------
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_every_sample_requirement_has_one_row(tmp_path):
     """AC 1."""
     result, model = sample(tmp_path)
@@ -191,6 +192,7 @@ def test_links_between_requirements(tmp_path):
     assert row(model, "a:SR-1")["refined_by"] == ["a:FR-1", "b:FR-1"]
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_serving_leaves_match_the_trace(tmp_path):
     """AC 1, U5: the RTM counts what the worksite page counts (#21)."""
     result, model = sample(tmp_path)
@@ -212,6 +214,7 @@ def test_serving_leaves_match_the_trace(tmp_path):
     assert indirect >= 1
 
 
+@pytest.mark.verifies("gantry:SR-5")
 def test_gap_rows_equal_the_report(tmp_path):
     """U5."""
     result, model = sample(tmp_path)
@@ -272,6 +275,7 @@ def test_reader_entries_and_an_empty_file_are_said(tmp_path):
                                                  "href": None}
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_unreadable_requirements_site_is_listed(tmp_path):
     """AC 2."""
     model = rtm.rtm_model(fx(tmp_path, unreadable="b"))
@@ -284,6 +288,7 @@ def test_unreadable_requirements_site_is_listed(tmp_path):
     assert not holds(model, str(tmp_path))
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_states_are_the_builds(tmp_path):
     """AC 1."""
     result, model = sample(tmp_path)
@@ -298,6 +303,7 @@ def test_states_are_the_builds(tmp_path):
     assert seen == set(v.STATES)
 
 
+@pytest.mark.verifies("gantry:SR-6")
 def test_not_decided_fails_closed(tmp_path):
     result = sample_build(tmp_path)
     model = rtm.rtm_model(replace(result, verification=None, verification_error="boom"))
@@ -323,6 +329,7 @@ def test_not_decided_fails_closed(tmp_path):
     assert named and all((i["state"], i["word"]) == ("not_decided", rtm.NOT_DECIDED) for i in named)
 
 
+@pytest.mark.verifies("gantry:SR-9", "gantry:FR-30")
 def test_tests_show_label_and_run_facts(tmp_path):
     """AC 1."""
     _, model = sample(tmp_path)
@@ -362,6 +369,7 @@ def _failing_fx(tmp_path, **kw):
     return fx(tmp_path, verification={"a": site_results("a", *a_cases), "c": site_results("c", *c_cases)}, **kw)
 
 
+@pytest.mark.verifies("gantry:SR-9")
 def test_failing_undefined_is_drawn(tmp_path):
     model = rtm.rtm_model(_failing_fx(tmp_path))
     c, a = section(model, "c"), section(model, "a")
@@ -461,6 +469,7 @@ def test_leaf_links_only_to_built_sites(tmp_path):
     assert all(leaf["href"] is None for leaf in table_c)
 
 
+@pytest.mark.verifies("gantry:SR-6", "gantry:FR-30")
 def test_unread_results(tmp_path):
     _, model = sample(tmp_path / "sample")
     assert model["unread"] == {"labels": ["site.orchard.verification"], "text": None}
@@ -573,6 +582,7 @@ def test_sink_list_is_derived():
     assert {s for s in SINKS.values() if s not in ("gantry", "every sink")} <= PLANTED_SINKS
 
 
+@pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("which", ["decided", "not decided"])
 def test_page_is_safe_with_hostile_values(tmp_path, which):
     """AC 4."""
@@ -1093,6 +1103,7 @@ READER_DROPS = ("gantry-drop-failure-message", "gantry-drop-failure-text", "gant
                 "gantry-drop-system-err", "gantry-drop-hostname", "gantry-drop-file-attribute")
 
 
+@pytest.mark.verifies("gantry:FR-30")
 def test_nothing_the_reader_drops_reaches_either_file(tmp_path, monkeypatch):
     """AC 6."""
     copy = copy_samples(tmp_path)
@@ -1116,6 +1127,7 @@ def test_nothing_the_reader_drops_reaches_either_file(tmp_path, monkeypatch):
         assert str(xml) not in written and "results-pytest.xml" not in written
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_two_demo_builds_are_byte_identical(tmp_path, monkeypatch):
     """AC 7."""
     first = demo_build(tmp_path / "one", monkeypatch)
