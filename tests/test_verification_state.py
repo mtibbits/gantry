@@ -3,8 +3,8 @@
 build_verification joins the reader's testcases (#71) to the catalog (#19):
 one mechanical answer per requirement outside the BR namespace, each site's
 lists and report, and the installation's unread results files. The
-traceability matrix shows them (#73); the worksite page does not yet (#74).
-docs/verification.md is the contract.
+traceability matrix shows them (#73), and each worksite page shows them (#74,
+tests/test_verification_page.py). docs/verification.md is the contract.
 """
 
 from datetime import datetime, timezone
@@ -693,18 +693,6 @@ def test_a_fault_does_not_stop_the_build(tmp_path, monkeypatch, target, kind):
         assert code == 0
         assert err.splitlines().count(line) == 1
         assert "not shown" not in err
-
-
-def test_pages_do_not_change(tmp_path):
-    """Green by design: no worksite page draws the states yet (#74 moves it knowingly). The
-    traceability matrix (#73) draws them, and it is not one of result.pages."""
-    path = two_sites(tmp_path)
-    with_key = full_build(path, now=NOW)
-    text = path.read_bytes().decode("utf-8")
-    path.write_bytes(text.replace('verification = "a.xml"\n', "").encode("utf-8"))
-    without = full_build(path, now=NOW)
-    assert with_key.verification.sites["a"].evidence and without.verification.files == {}
-    assert with_key.pages == without.pages
 
 
 # --- Task 8: the docs ------------------------------------------------------------------------

@@ -15,8 +15,9 @@ and its TraceReport. In a full build, build_installation_trace widens every
 SiteTrace with the leaves of other sites that serve its requirements (#21);
 sites_not_read names the sites whose leaves could not be counted.
 page_trace binds a SiteTrace to the worksite page's `trace` data (#20),
+page_verification binds #72's Verification to its `verification` data (#74),
 and counts_line gives the build's `trace <site>:` line
-from that data. This module renders and prints nothing.
+from those. This module renders and prints nothing.
 
 Identifiers: requirement maps (`serving`, `use_cases`, Catalog.requirements,
 Catalog.flows) are keyed by `str(ReqId)`; `leaf_ids` by leaf key; Catalog.sets
@@ -59,6 +60,7 @@ from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, re
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
                                  parse_id, read_requirements)
 from gantry.sites import NO_LEAVES, shown
+from gantry.verification import SITE_REPORT_KINDS, UNVERIFIED
 
 UNSERVED_SCOPE = "site"  # a --site build, and build_site_trace alone: only this site's leaves are counted
 INSTALLATION_SCOPE = "installation"  # a full build (#21): every read site's leaves are counted
@@ -116,6 +118,13 @@ COUNT_OPEN, COUNT_HELD, COUNT_FINISHED = "{n} open", "{n} waiting on a cycle", "
 # A requirements file's entries name it by kind on the page, never by its path.
 REQUIREMENTS_LABEL = "the requirements file"
 CATEGORIES = (*FIELDS, "unserved", "untraced")
+# The page's `verification` data and the line's suffix (#74): a site with decided evidence only.
+VERIFY_CATEGORIES = ("failing", "unverified", "no_workflow_test", *SITE_REPORT_KINDS)
+COUNTS_LINE_VERIFY = (", failing {failing}, unverified {unverified}, no_workflow_test {no_workflow_test}, "
+                      "results_unreadable {results_unreadable}, malformed_verifies {malformed_verifies}, "
+                      "duplicate_test {duplicate_test}, unlinked_error {unlinked_error}, "
+                      "undefined_verifies {undefined_verifies}")
+TEST_TEXT_MAX = 200  # characters of a test's classname or name the page keeps; a longer one ends "…"
 
 
 @dataclass(frozen=True)
@@ -623,13 +632,68 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
     }
 
 
-def counts_line(site: str, page: dict) -> str | None:
+def _cut_test(text):
+    """A test's classname or name within TEST_TEXT_MAX characters (#74); None stays None."""
+    return text if text is None or len(text) <= TEST_TEXT_MAX else text[:TEST_TEXT_MAX - 1] + "…"
+
+
+def page_verification(verification, site: str, trace_page: dict, *, keyed: bool) -> dict | None:
+    """The worksite page's `verification` data for one site (#74), from #72's
+    Verification and the site's page_trace result. None for a site without
+    evidence, and when the states were not decided (`verification` None) on a
+    site with no `verification` key; {"decided": False} when they were not
+    decided on a keyed site. Records are arrays; every test classname and
+    name is cut by _cut_test. docs/worksite-page.md states it."""
+    if verification is None:
+        return {"decided": False} if keyed else None
+    sv = verification.sites.get(site)
+    if sv is None or not sv.evidence:
+        return None
+    reqs = verification.requirements
+    rows, named = [], set()
+    for r in trace_page["requirements"]:
+        state = reqs.get(r["id"])
+        if state is None:  # a business requirement takes no state
+            continue
+        tests = [[_cut_test(t.classname), _cut_test(t.name), t.outcome, t.file] for t in state.tests]
+        named.update(t.file for t in state.tests)
+        c = state.contributions
+        rows.append([r["id"], state.state, list(state.notes), None if c is None else [c.via, c.text], tests])
+
+    def labelled(keys):
+        return [[key, _label(parse_id(key), site)] for key in keys]
+
+    failing = labelled(sv.failing) + [[t.file, _cut_test(t.classname), _cut_test(t.name), t.outcome]
+                                      for t in sv.failing_undefined]
+    report = [["failing", failing],
+              ["unverified", labelled(key for key in sv.requirements if reqs[key].state == UNVERIFIED)],
+              ["no_workflow_test", labelled(sv.no_workflow_test)]]
+    for kind in SITE_REPORT_KINDS:
+        report.append([kind, [[e.file, _cut_test(e.classname), _cut_test(e.name), e.message]
+                              for e in sv.report if e.kind == kind]])
+    return {
+        "decided": True,
+        "rows": rows,
+        "files": [[file, f.site, f.run.time, f.run.time_source, f.run.commit]
+                  for file, f in verification.files.items() if file in named],
+        "report": report,
+        "unread": [[e.file, e.message] for e in verification.unread],
+    }
+
+
+def counts_line(site: str, page: dict, verify: dict | None = None) -> str | None:
     """The build's `trace <site>:` line from the page's `trace` data, every
     category in CATEGORIES order and a left-out one as 0; None for a site
-    not in the trace whose report has no entry."""
+    not in the trace whose report has no entry. With `verify`, the page's
+    decided `verification` data (#74), COUNTS_LINE_VERIFY follows, each
+    category's item count, and the line is never None."""
     counts = dict.fromkeys(CATEGORIES, 0)
     for name, items in page["report"]:
         counts[name] = len(items)
-    if not page["in_trace"] and not any(counts.values()):
+    with_verify = verify is not None and verify["decided"]
+    if not page["in_trace"] and not any(counts.values()) and not with_verify:
         return None
-    return COUNTS_LINE.format(site=site, **counts)
+    line = COUNTS_LINE.format(site=site, **counts)
+    if with_verify:
+        line += COUNTS_LINE_VERIFY.format(**{name: len(items) for name, items in verify["report"]})
+    return line

@@ -107,6 +107,12 @@ SAMPLE_TRACE_LINE = ("trace lighthouse: unreadable 0, malformed 0, duplicate 0, 
 # its line prints before lighthouse's, in config order.
 SAMPLE_OWN_UNIT_TRACE_LINE = (f"trace {OWN_UNIT}: unreadable 0, malformed 0, duplicate 0, misplaced 0, cycle 0, "
                               "undefined 0, unserved 5, untraced 6")
+# #74 appends each site's verification counts: lighthouse reads both its results files; orchard's one
+# file is missing, so its other requirements read results not read and none is unverified.
+SAMPLE_TRACE_VERIFY = (", failing 2, unverified 4, no_workflow_test 2, results_unreadable 0, malformed_verifies 0, "
+                       "duplicate_test 0, unlinked_error 0, undefined_verifies 0")
+SAMPLE_OWN_UNIT_TRACE_VERIFY = (", failing 1, unverified 0, no_workflow_test 1, results_unreadable 1, "
+                                "malformed_verifies 0, duplicate_test 0, unlinked_error 0, undefined_verifies 0")
 SAMPLE_FIRES_LINE = "fires: 8; sources not fully read: 1"  # the demo's fires (#32; harbor Issue-16's STUCK, #173)
 
 
@@ -120,7 +126,8 @@ def check_written(stdout_bytes, out_dir):
     pages = [name for name in sample_projects() if name in READABLE]
     # Then the two sample sites in the trace print their trace lines (#20, #71), and the fires line is last.
     assert len(lines) == len(pages) + 9 == 13
-    assert lines[10:] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_TRACE_LINE, SAMPLE_FIRES_LINE]
+    assert lines[10:] == [SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY,
+                          SAMPLE_TRACE_LINE + SAMPLE_TRACE_VERIFY, SAMPLE_FIRES_LINE]
     lines = lines[:10]
     assert all(os.path.isabs(line) for line in lines), lines
     for line, name in zip(lines, pages):

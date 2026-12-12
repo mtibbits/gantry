@@ -1160,7 +1160,8 @@ writes carries the site's trace (#20) in its data, as `trace`, built from
 the `SiteTrace` that `gantry/trace.py` computes from the leaves'
 `satisfies:` keys; the page never walks the links itself. A site not in
 the trace whose leaves name no requirement renders as before: no chips, no
-requirements panel and no trace report.
+requirements panel and no trace report, unless it has verification
+evidence (below), which gives it the trace report.
 
 - **Chips.** Each full box in the network carries, in the gap under it, a
   chip for each ID its leaf's `satisfies:` names that resolves, in the
@@ -1268,7 +1269,8 @@ requirements panel and no trace report.
   trace and not the selection's marks, so a selection shows in the network
   only after `Unpin`: with a selection showing, `Escape` clears it instead.
 - **Trace report** (element id `trace`, headed `Trace report`). Shown on
-  any site whose report has an item, in the trace or not; a site in the
+  any site whose report has an item, in the trace or not, or with
+  verification evidence (below); a site in the
   trace with nothing to report has no `trace` element, though the build
   still prints its line. One line per category, `{label}: {n}`, then its
   items (an empty category reads `{label}:` then `none`, as in
@@ -1291,6 +1293,83 @@ requirements panel and no trace report.
   Gantry does not know reads `scope: {scope}`. A requirements
   file is named `the requirements file`, never by its path. Nothing in the
   report stops the page rendering.
+- **Verification** (#74). A site has verification evidence when its
+  `[site.<name>]` table has a `verification` key, or another site's results
+  file holds a test linking one of its requirements
+  ([verification.md](verification.md#verification-state)). Only such a
+  site's page shows verification; a page without evidence renders and
+  prints as before: no state, no `linked tests` and no verification
+  category, and its `trace <site>:` line keeps #20's form. Its embedded data
+  still gains `"verification": null`, so its bytes differ from a page made
+  before #74 while what it shows does not. The requirements panel keeps the
+  condition above: a site with evidence and no requirements row gets the
+  trace report and the line, but no requirements panel. When the build
+  could not decide the states ([verification.md](verification.md#verification-state)),
+  a site with a `verification` key shows
+  `Verification states not decided: this build read no states, so no requirement is shown as verified or unverified.`
+  in its trace report, before #20's categories, and no state, no
+  `linked tests` and no verification category; its line keeps #20's form.
+  A site with no key renders as before.
+- **A row's state.** On a site with evidence, each requirements row with a
+  state shows it after its button and site link: one of #72's words,
+  `verified`, `failing`, `results not read` or `unverified`. Then, each
+  after ` · `, the row's notes in #72's texts (`some results not read`,
+  `1 test errored without a link` or `{n} tests errored without a link`)
+  and what sits below it, `below ({via}): {text}`, `{via}` being `needs`
+  or `refines` and `{text}` #72's counts (`1 verified, 1 unverified`). A
+  business requirement's row has no state. A row of another site's
+  requirement, which a leaf of this site names, shows that requirement's
+  state, decided across the installation.
+- **Linked tests.** A row with at least one test linking it ends with a
+  `linked tests` button (`requirement-tests`, `aria-expanded`) that opens
+  its list: one line per test, its classname, name, outcome and results
+  file joined by ` · ` (an empty classname or name left out), then one line
+  per results file those tests come from, in config order:
+  `{file}: run {time}{zone}, {commit}`, or `{file}: no run time, {commit}`
+  when the file gave no time. `{zone}` is empty for a timestamp with a
+  zone, `(no zone, read as +00:00)` for one without, and
+  `(the file's modification time)` when the time is the file's;
+  `{commit}` reads `commit {commit}` or `no commit`. A results file is
+  named by its label (`site.<name>.verification[2]`), never its path. A
+  test's classname and name are each cut to 200 characters, a longer one
+  keeping 199 and ending with `…`, before they are escaped. Neither list
+  is capped: a page costs about 100 bytes per drawn test, each drawn in
+  the HTML and in the embedded data, linear in the tests. One 62 MiB
+  results file of 938,528 tests made a 90 MiB page; the reader's 64 MiB
+  limit is per results file, and a requirement's tests are drawn again
+  on every page that shows its row.
+- **Verification categories.** On a site with decided evidence, the trace
+  report lists eight more categories after #20's, in #20's forms, in this
+  order: `Failing requirements`, `Unverified requirements`,
+  `Use cases with no workflow test run`, `Unreadable results files`,
+  `Malformed verifies links`, `Duplicate tests`,
+  `Errored tests with no link` and `Verifies links naming no requirement`;
+  then `Results files not read, any site`. A requirement item is its
+  label. `Failing requirements` lists the site's failing requirements,
+  then each of its failed or errored tests whose links name no requirement,
+  as its test line. `Unverified requirements` lists the site's own
+  requirements whose state is `unverified`, in catalog order, constraints
+  included; one reading `results not read` is in no category. A report
+  item is `{file} · {test}: {message}`, `{test}` being its classname and
+  name joined by ` · `, or `{file}: {message}` for a whole file. The last
+  category lists every results file of the installation that was not
+  read, each `{file}: {message}`, the message `not read` when #72 gives
+  none. A category's count is its items: a reader's closing "more entries"
+  line is one item.
+- **The `verification` data.** `null` on a page without evidence, and
+  `{"decided": false}` on a keyed site whose states were not decided.
+  Otherwise an object with exactly the keys `decided` (true), `rows`,
+  `files`, `report` and `unread`, every record an array. `rows` has
+  `[id, state, notes, contribution, tests]` for each requirements row
+  that is not a business requirement's, in row order: `state` is #72's
+  key (`results_not_read`, not its word), `contribution` is
+  `[via, text]` or null, and `tests` holds `[classname, name, outcome, file]`
+  per linked test. `files` has `[file, site, time, time_source, commit]`
+  for each results file a row's test names. `report` has
+  `[category, items]` per category in the order above: a requirement
+  item is `[id, label]`, a failing test `[file, classname, name, outcome]`
+  and a report entry `[file, classname, name, message]`, null for a part
+  it does not have. `unread` has `[file, message]`.
 - **The `trace` data.** An object with exactly the keys `in_trace`,
   `scope`, `requirements` (one record per row: `id`, `label`, `layer`,
   `text`, `threshold` and `objective` (the row's statements, null when it
@@ -1675,7 +1754,9 @@ tests use that document's checkers and harness. This page applies them so:
 
 - **Text, never markup.** Every record-derived string (titles, ids and
   outline-position names, epic and site names, priorities, metadata values,
-  model tiers, flags) reaches the page as text. `gantry/render.py`'s `esc`
+  model tiers, flags, and a results file's test classnames, names and
+  commit, each classname and name cut to 200 characters first, #74)
+  reaches the page as text. `gantry/render.py`'s `esc`
   escapes `&`, `<`, `>`, `"` and `'`; attributes are double-quoted, and a
   text is cut before it is escaped. `fill` replaces each `{{NAME}}` in one
   pass, so a value is never read again as a placeholder, escapes every value
@@ -1716,7 +1797,9 @@ tests use that document's checkers and harness. This page applies them so:
   requirement's ID, and the chips (`g.chip`, keyed by `data-req`, read with
   `getAttribute`). A selection sets only fixed classes: `req-direct`,
   `req-indirect`, `req-upstream`, `req-chain`, `req-objective`, `req-on`,
-  `req-need`, `selecting` and `g-lit`.
+  `req-need`, `selecting` and `g-lit`. Verification (#74) adds a button
+  `data-control="requirement-tests"` on each row with linked tests, valued
+  by the requirement's ID, which only shows or hides that row's list.
   Listeners are delegated on `document`; there are no inline handlers.
 - **No resource from any URL.** The head opens with
   `<meta charset="utf-8">`, then the CSP meta with the content
@@ -1811,7 +1894,12 @@ or neither), then the index, then the plan file. Then, for each page it wrote wh
 trace report has an item, in config order, one line
 `trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N`,
 every category in that order, zeros included; a site not in the trace
-counts `unserved` and `untraced` as 0. Last, one `fires:` line, the count of
+counts `unserved` and `untraced` as 0. A site with decided verification
+evidence ([Reading the trace](#reading-the-trace), #74) gets its line
+whether or not it is in the trace, with eight counts after `untraced`:
+`trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N, failing N, unverified N, no_workflow_test N, results_unreadable N, malformed_verifies N, duplicate_test N, unlinked_error N, undefined_verifies N`,
+each the number of items in that verification category. Last, one
+`fires:` line, the count of
 the installation's fires and of the sources not fully read
 ([daily-screen.md](daily-screen.md#the-stdout-line)). The catalog (every requirements
 file and the portfolio file) and every site's results files
@@ -1924,7 +2012,8 @@ path. Seven more lines can follow on stderr:
 `gantry build --config FILE --site NAME` writes only that site's page to
 `<output_dir>/sites/<NAME>.html`, and no index and no plan, and prints the page's
 absolute path, then that site's `trace <site>:` line when the full build
-would print one. Outside sample mode, when the site's `WBS.md` was modified
+would print one, in the same form. Outside sample mode, when the site's
+`WBS.md` was modified
 in a later second than the portfolio JSON's `generated_at`, the page carries
 the full build's report line and stderr then has the full build's
 `gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON

@@ -19,6 +19,7 @@ from gantry.links import id_href, leaf_anchor
 from gantry.model import HOURS_PER_DAY, Estimate
 from gantry.path import build_paths, split_paths
 from gantry.requirements import parse_id
+from gantry.verification import STATE_WORDS
 from gantry.views import leafbox
 from gantry.views.leafbox import ELLIPSIS, cut as _cut, wrap as _wrap
 from gantry.render import MODEL_CLASSES, Markup, embed_json, esc, fill, model_class, slack_class, state_class
@@ -133,6 +134,25 @@ TRACE_COUNT = "{label}: {n}"
 TRACE_NONE = "none"
 TRACE_EMPTY = "{label}:"  # an empty category's head, before TRACE_NONE (#116)
 ENTRY_LINE, ENTRY_WHOLE = "{source} line {line}: {message}", "{source}: {message}"
+# Verification on the page (#74): each row's state and linked tests, and the report's categories.
+VERIFY_LABELS = {"failing": "Failing requirements", "unverified": "Unverified requirements",
+                 "no_workflow_test": "Use cases with no workflow test run",
+                 "results_unreadable": "Unreadable results files", "malformed_verifies": "Malformed verifies links",
+                 "duplicate_test": "Duplicate tests", "unlinked_error": "Errored tests with no link",
+                 "undefined_verifies": "Verifies links naming no requirement"}
+UNREAD_LABEL = "Results files not read, any site"
+UNREAD_NONE = "not read"  # an unread entry whose message is None
+VERIFY_ENTRY = "{file}: {message}"  # a whole-file entry
+VERIFY_ENTRY_TEST = "{file} \u00b7 {test}: {message}"  # test: classname \u00b7 name, empty parts left out
+CONTRIBUTION = "below ({via}): {text}"  # via is "refines" or "needs", text is #72's
+TESTS_DETAIL = "linked tests"  # the row's toggle button
+RUN_LINE = "{file}: run {time}{zone}, {commit}"
+RUN_NO_TIME = "{file}: no run time, {commit}"
+RUN_ZONES = {"timestamp": "", "timestamp_no_zone": " (no zone, read as +00:00)",
+             "file_mtime": " (the file's modification time)"}
+COMMIT, NO_COMMIT = "commit {commit}", "no commit"
+NOT_DECIDED = ("Verification states not decided: this build read no states, so no requirement is shown as "
+               "verified or unverified.")
 # The docked leaf details pane (#80): its name, its resting line, and the
 # pin line, button and status texts the page script writes.
 PANE_LABEL = "Leaf details"
@@ -484,7 +504,7 @@ def devagent_line(entry) -> str:
 
 
 def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built=frozenset(),
-               br_namespace=None, records=phases.NO_RECORDS, devagent=()) -> dict:
+               br_namespace=None, records=phases.NO_RECORDS, devagent=(), verification=None) -> dict:
     """The page's data for one site's parsed WBS.md.
 
     `inputs` is apply_inputs's result for the site; without it every leaf is
@@ -500,6 +520,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     TypeError. `devagent` is the site's shown entries of devagent's parse
     report (portfolio_json.DevagentEntry, #12): each is a panel line, after
     Gantry's own. gantry.build.render_site always passes it.
+    `verification` is gantry.trace.page_verification's result (#74), stored as
+    the model's `verification`; None draws no state.
     """
     if records is not phases.NO_RECORDS and not isinstance(records, SiteRecords):
         raise TypeError(f"page_model records must be SiteRecords or NO_RECORDS, not {type(records).__name__}")
@@ -716,6 +738,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
         "req_links": [[r["id"], href] for r in (trace or {}).get("requirements", ())
                       if (rid := parse_id(r["id"])) is not None
                       and (href := id_href(rid, site, built, br_namespace)) is not None],
+        # The site's verification states and report (#74); None without evidence.
+        "verification": verification,
     }
 
 
@@ -1188,7 +1212,24 @@ def _chips(ids, x, y):
     return out
 
 
-def _req_row(r, href=None):
+def _test_line(classname, name, outcome, file):
+    """A linked test as one line (#74): its parts joined by DOT, an empty classname or name left out."""
+    return DOT.join(esc(part) for part in (classname, name, outcome, file) if part)
+
+
+def _run_line(f):
+    """A results file's run facts as one line (#74), from a `files` record."""
+    file, _site, time, source, commit = f
+    commit = NO_COMMIT if commit is None else COMMIT.format(commit=commit)
+    if time is None:
+        return esc(RUN_NO_TIME.format(file=file, commit=commit))
+    return esc(RUN_LINE.format(file=file, time=time, zone=RUN_ZONES.get(source, ""), commit=commit))
+
+
+def _req_row(r, href=None, vrow=None, runs=None):
+    """One requirements row: #20's control, link and detail; with `vrow`, its
+    `verification` record (#74), the state, notes and the linked-tests detail,
+    whose run lines come from `runs`, {file: its run line} in `files` order."""
     rid = esc(r["id"])
     text = f" {esc(r['text'])}" if r["text"] is not None else ""
     out = (f'<li class="req" data-req="{rid}"><button type="button" class="req-row" data-control="requirement" '
@@ -1197,28 +1238,48 @@ def _req_row(r, href=None):
     if href is not None:
         # The ID is another built site's (#21): a link to its page, after the control, never inside it.
         out += f' <a href="{esc(href)}">{esc(parse_id(r["id"]).namespace)}</a>'
+    if vrow is not None:
+        _, state, notes, contribution, _ = vrow
+        out += f' <span class="req-state">{esc(STATE_WORDS[state])}</span>'
+        parts = [*notes, *([CONTRIBUTION.format(via=contribution[0], text=contribution[1])] if contribution else [])]
+        if parts:
+            out += f'<span class="req-notes">{"".join(DOT + esc(part) for part in parts)}</span>'
     rows = [(row, ROW_HELD) for row in r["held"]] + [(row, ROW_FINISHED) for row in r["finished"]]
     if rows:
         lines = "".join(f"<li>{_leaf_line(key, issue, title)}{DOT}{esc(what)}</li>"
                         for (key, issue, title, _), what in rows)
         out += (f'<button type="button" class="req-more" data-control="requirement-detail" data-value="{rid}" '
                 f'aria-expanded="false">{esc(ROW_DETAIL)}</button><ul class="req-detail gone">{lines}</ul>')
+    if vrow is not None and vrow[4]:
+        named = {test[3] for test in vrow[4]}
+        lines = [_test_line(*test) for test in vrow[4]] + [line for file, line in runs.items() if file in named]
+        out += (f'<button type="button" class="req-tests-more" data-control="requirement-tests" data-value="{rid}" '
+                f'aria-expanded="false">{esc(TESTS_DETAIL)}</button><ul class="req-tests gone">'
+                + "".join(f"<li>{line}</li>" for line in lines) + "</ul>")
     return out + "</li>"
 
 
-def _requirements(trace, links=()):
+def _decided(verify):
+    return verify is not None and verify["decided"]
+
+
+def _requirements(trace, links=(), verify=None):
     """The requirements panel: on a site in the trace, or one whose leaves name an
-    ID that resolves and a leaf serves (#116). `links` is the model's req_links."""
+    ID that resolves and a leaf serves (#116). `links` is the model's req_links;
+    `verify` its `verification`, whose rows add each row's state (#74)."""
     if trace is None or not (trace["in_trace"] or trace["requirements"]):
         return Markup("")
     groups, hrefs = {}, dict(map(tuple, links))
+    decided = _decided(verify)
+    vrows = {row[0]: row for row in verify["rows"]} if decided else {}
+    runs = {f[0]: _run_line(f) for f in verify["files"]} if decided else {}
     for r in trace["requirements"]:
         groups.setdefault(r["layer"], []).append(r)
     parts = [f'<section class="prose" id="requirements"><h2>{esc(REQUIREMENTS_HEADING)}</h2>'
              f'<p class="label">{esc(SELECT_NOTE)}</p><p class="label">{esc(PATH_NOTE)}</p>']
     for layer, rows in groups.items():
         parts.append(f'<h3>{esc(LAYER_HEADINGS[layer])}</h3><ul class="panel reqs">'
-                     + "".join(_req_row(r, hrefs.get(r["id"])) for r in rows) + "</ul>")
+                     + "".join(_req_row(r, hrefs.get(r["id"]), vrows.get(r["id"]), runs) for r in rows) + "</ul>")
     # The path box (#77): after the lists, so selecting never moves a row; the script fills it.
     parts.append('<div class="req-path gone" id="req-path"></div>')
     return Markup("".join(parts) + "</section>")
@@ -1252,19 +1313,50 @@ def _trace_item(name, item):
     return esc(form.format(source=source, line=line, message=message))
 
 
-def _trace_panel(trace):
-    """The trace report panel: drawn when any category has an item (D2)."""
-    if trace is None or not any(items for _, items in trace["report"]):
+def _verify_item(name, item):
+    """One item of a verification category (#74): a requirement by its label,
+    a failing test as its test line, a report entry by file, test and message."""
+    if name in ("failing", "unverified", "no_workflow_test"):
+        # [id, label] for a requirement; "failing" also holds [file, classname, name, outcome] tests.
+        if len(item) == 2:
+            return esc(item[1])
+        file, classname, test, outcome = item
+        return _test_line(classname, test, outcome, file)
+    file, classname, test, message = item
+    test = DOT.join(part for part in (classname, test) if part)
+    form = VERIFY_ENTRY_TEST if test else VERIFY_ENTRY
+    return esc(form.format(file=file, test=test, message=message))
+
+
+def _category(label, items):
+    """One report category: its count and items, or `<label>: none` (#116)."""
+    count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
+    head = f'<span class="k">{esc(count)}</span>'
+    body = "<ul>" + "".join(f"<li>{item}</li>" for item in items) + "</ul>" if items else f" {esc(TRACE_NONE)}"
+    return f'<li class="trace-cat">{head}{body}</li>'
+
+
+def _trace_panel(trace, verify=None):
+    """The trace report panel: drawn when any category has an item (D2), or
+    when the site has verification data (#74). Decided data adds its
+    categories after #20's, then the unread list; on a keyed site whose states
+    were not decided, NOT_DECIDED comes before the categories instead."""
+    if trace is None or not (any(items for _, items in trace["report"]) or verify is not None):
         return Markup("")
     cats = []
     for name, items in trace["report"]:
         label = unserved_label(trace["scope"], trace.get("not_read")) if name == "unserved" else TRACE_LABELS[name]
-        count = TRACE_COUNT.format(label=label, n=len(items)) if items else TRACE_EMPTY.format(label=label)
-        head = f'<span class="k">{esc(count)}</span>'
-        body = ("<ul>" + "".join(f"<li>{_trace_item(name, item)}</li>" for item in items) + "</ul>"
-                if items else f" {esc(TRACE_NONE)}")
-        cats.append(f'<li class="trace-cat">{head}{body}</li>')
-    return Markup(f'<section class="prose" id="trace"><h2>{esc(TRACE_HEADING)}</h2>'
+        cats.append(_category(label, [_trace_item(name, item) for item in items]))
+    note = ""
+    if _decided(verify):
+        for name, items in verify["report"]:
+            cats.append(_category(VERIFY_LABELS[name], [_verify_item(name, item) for item in items]))
+        cats.append(_category(UNREAD_LABEL, [esc(VERIFY_ENTRY.format(file=file, message=UNREAD_NONE if message is None
+                                                                       else message))
+                                             for file, message in verify["unread"]]))
+    elif verify is not None:
+        note = f'<p class="label">{esc(NOT_DECIDED)}</p>'
+    return Markup(f'<section class="prose" id="trace"><h2>{esc(TRACE_HEADING)}</h2>{note}'
                   f'<ul class="panel trace">{"".join(cats)}</ul></section>')
 
 
@@ -1364,9 +1456,9 @@ def render_model(m, *, stamp="") -> str:
         HELD_ANCHORS=_anchors(m["anchors"]["held"]),
         FINISHED_HEADING=FINISHED_HEADING,
         FINISHED=_finished(m),
-        REQUIREMENTS=_requirements(m["trace"], m.get("req_links", ())),
+        REQUIREMENTS=_requirements(m["trace"], m.get("req_links", ()), m.get("verification")),
         FOREIGN=_served_elsewhere(m["trace"]),
-        TRACE=_trace_panel(m["trace"]),
+        TRACE=_trace_panel(m["trace"], m.get("verification")),
         DATA=embed_json(_embedded(m)),
         SCHEDULE_JS=_script("static/schedule.js"),
         PAGE_JS=_script("static/worksite.js"),

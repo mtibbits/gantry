@@ -22,7 +22,8 @@ from gantry.render import CLASS_TOKENS
 from gantry.phases import NO_RECORDS
 from gantry.sites import config_roots, load_sites
 from gantry.trace import (CATEGORIES, COUNT_FINISHED, COUNT_HELD, COUNT_OPEN, COUNTS_LINE, MESSAGES,
-                          REQUIREMENTS_LABEL, build_site_trace, counts_line, load_catalog, page_trace)
+                          REQUIREMENTS_LABEL, VERIFY_CATEGORIES, build_site_trace, counts_line, load_catalog,
+                          page_trace)
 from gantry.views import worksite
 from gantry.views.worksite import BH, BW, ROWH, page_model
 from helpers_config import copy_samples, demo_build, matched_sites, page_ids, sample_build, write_site_tree
@@ -30,7 +31,7 @@ from page_safety import HOSTILE, _strings, assert_no_external_resources, assert_
 from page_script.harness import Planted, PageScriptError, open_page, run_function
 from sample_roles import BUSY, OWN_UNIT, READABLE, SMALL, UNESTIMATED
 from test_build import heading_slugs
-from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, run_module
+from test_cli import SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_TRACE_VERIFY, run_module
 from test_samples import GANTRY_SAMPLE, ROOT
 from test_worksite_page import FOUR_REQS, STRUCTURAL, box_of, chip_boxes, find, rules_with, text_of, tree, visible_text
 
@@ -342,9 +343,10 @@ def test_full_build_prints_trace_line(tmp_path, monkeypatch):
     assert code == 0, err
     lines = stdout.splitlines()
     # The trace line, then the fires line last (#32).
-    assert lines[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
+    assert lines[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY, "fires: 8; sources not fully read: 1"]
     # orchard's trace line comes first, in config order (#71).
-    assert [line for line in lines if line.startswith("trace ")] == [SAMPLE_OWN_UNIT_TRACE_LINE, SAMPLE_LINE_FULL]
+    assert [line for line in lines if line.startswith("trace ")] == [
+        SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY]
     assert os.path.samefile(lines[-5], out / "index.html")
     assert os.path.samefile(lines[-4], out / "week-plan.json")
 
@@ -354,7 +356,7 @@ def test_site_build_prints_trace_line(tmp_path, monkeypatch):
     code, out, stdout, err = demo_build(tmp_path, monkeypatch, "--site", SMALL, copy=copy)
     assert code == 0, err
     path, line = stdout.splitlines()
-    assert os.path.samefile(path, out / "sites" / f"{SMALL}.html") and line == SAMPLE_LINE_SITE
+    assert os.path.samefile(path, out / "sites" / f"{SMALL}.html") and line == SAMPLE_LINE_SITE + SAMPLE_TRACE_VERIFY
     code, out, stdout, err = demo_build(tmp_path, monkeypatch, "--site", BUSY, copy=copy)
     assert code == 0, err
     (path,) = stdout.splitlines()
@@ -397,7 +399,8 @@ def test_trace_line_bytes(tmp_path):
     result = run_module("build", "--config", str(copy / "gantry.sample.toml"))
     assert result.returncode == 0, result.stderr
     assert b"\r" not in result.stdout
-    assert result.stdout.decode("utf-8").splitlines()[-2:] == [SAMPLE_LINE_FULL, "fires: 8; sources not fully read: 1"]
+    assert result.stdout.decode("utf-8").splitlines()[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY,
+                                                               "fires: 8; sources not fully read: 1"]
 
 
 # --- Task 5: chips and the two panels ----------------------------------------------
@@ -541,9 +544,11 @@ def test_sample_report_panel(tmp_path):
     items = report_items(t)
     # A full build (#21): marsh is not read, so its leaves are not counted.
     unserved = "Unserved requirements (not counted: marsh)"
+    # #74's verification categories follow #20's: lighthouse has evidence (tests/test_verification_page.py).
     assert list(items) == [worksite.TRACE_LABELS[k] for k in ("unreadable", "malformed", "duplicate", "misplaced", "cycle",
                                                      "undefined", "undefined_foreign")] + [unserved,
-                                                                                           "Untraced open leaves"]
+                                                                                           "Untraced open leaves"] + [
+        worksite.VERIFY_LABELS[k] for k in VERIFY_CATEGORIES] + [worksite.UNREAD_LABEL]
     assert items["Undefined IDs"][0] == "Undefined IDs: 1"
     (undefined,) = items["Undefined IDs"][1]
     assert undefined.startswith("WBS.md line 13: satisfies entry lighthouse:FR-90 names no requirement")
@@ -581,7 +586,7 @@ def render_traced(config_path, site, trace=True):
     inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][site]
     if trace:
         return build.render_site(site, inputs, config, "", catalog=load_catalog(roots, config, sites),
-                                 records=NO_RECORDS, devagent=())
+                                 records=NO_RECORDS, devagent=(), verification=build.NO_STEP)
     m = page_model(site, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs)
     return worksite.render_model(m, stamp=""), m
 
