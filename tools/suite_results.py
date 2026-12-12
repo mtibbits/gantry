@@ -44,6 +44,7 @@ STABLE = RESULTS / "pytest.xml"
 LOCK = RESULTS / ".lock"
 PROVENANCE = Path("tests/fixtures/devagent_records/written/Issue-6/provenance.json")
 STABLE_TEXT = STABLE.as_posix()
+REPLACE_TRIES = 6  # a replace can meet a reader's open handle on Windows
 USAGE = (
     "usage: python tools/suite_results.py  (no arguments: it runs the whole suite"
     " and writes out/test-results/pytest.xml)"
@@ -109,42 +110,42 @@ def run_pytest(partial):
     The handlers go in before pytest starts: a caught signal is reset to its
     default in the child, while an ignored one (as in a shell's background
     job) would stay ignored there, and pytest would never see the forward."""
-    stopped, children = [], []
+    stopped, proc = [], None
 
     def forward(signum, _frame):
         stopped.append(signum)
-        for child in children:
+        if proc is not None:
             try:
-                child.send_signal(signum)
+                proc.send_signal(signum)
             except OSError:
                 pass
 
     previous = {sig: signal.signal(sig, forward) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:
-        children.append(subprocess.Popen(
+        proc = subprocess.Popen(
             [sys.executable, "-m", "pytest", "-q", "-rs", "--junitxml", str(partial)],
             cwd=ROOT,
-        ))
+        )
         if stopped:  # a signal came while pytest was starting
-            children[0].send_signal(stopped[0])
-        code = children[0].wait()
+            proc.send_signal(stopped[0])
+        code = proc.wait()
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     return code, bool(stopped)
 
 
-def publish(partial, code):
-    for attempt in range(6):
+def publish(partial):
+    for attempt in range(REPLACE_TRIES):
+        if attempt:
+            time.sleep(0.2)
         try:
             os.replace(partial, ROOT / STABLE)
             return
         except PermissionError as exc:
-            if attempt == 5:
-                partial.unlink(missing_ok=True)
-                say(f"could not replace {STABLE_TEXT}: {exc.strerror}; it was not written", err=True)
-                raise Done(3) from None
-            time.sleep(0.2)
+            error = exc.strerror
+    say(f"could not replace {STABLE_TEXT}: {error}; it was not written", err=True)
+    raise Done(3)
 
 
 def run():
@@ -173,7 +174,7 @@ def run():
         if not partial.exists():
             say(f"pytest exited {code} but wrote no results file; {STABLE_TEXT} was not written", err=True)
             raise Done(7)
-        publish(partial, code)
+        publish(partial)
         say(f"wrote {STABLE_TEXT} (pytest exited {code})")
         return code
     finally:
