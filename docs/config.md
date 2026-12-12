@@ -377,9 +377,9 @@ pages, the index, the reasons and the errors. The page's durations use
 ## Supported platforms
 
 Windows and Linux, on Python 3.11 or later (for `tomllib`), with no
-third-party package at run time; pytest is a development dependency only.
-CI runs the tests on both, on Python 3.11 and the newest release. macOS is
-not tested, though nothing here is meant to prevent it.
+third-party package at run time; pytest and pytest-xdist are development
+dependencies only. CI runs the tests on both, on Python 3.11 and the newest
+release. macOS is not tested, though nothing here is meant to prevent it.
 
 `gantry build` needs devagent's portfolio JSON (`portfolio_json`, #12), and
 devagent's aggregator that writes it needs bash and GNU coreutils, which
