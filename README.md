@@ -336,7 +336,8 @@ It needs everything a full run needs: Node.js with the harness installed,
 the `gantry` console script on `PATH` (an active virtual environment),
 `bash`, `git` and a git work tree, and the devagent checkout above. When any
 is missing it refuses before running, since a run thinned by skips is a
-partial run; only platform-only skips remain. It writes
+partial run. It checks the suite's skip gates it knows, so a new skip gate
+in the suite needs its check in the tool too. It writes
 the git-ignored `out/test-results/pytest.xml`, and only when every test ran
 to the end, passed or failed. It takes no arguments, so a run of some tests
 (`-k`, one file) is plain `python -m pytest` and never writes that file.
@@ -352,7 +353,8 @@ measured on Linux. Its exit code says whether it wrote the file:
 - 4: an argument was given, or `PYTEST_ADDOPTS` is set;
 - 5: not a full run (the line names what is missing);
 - 6: another run in this checkout holds `out/test-results/.lock` (the line
-  names its pid; delete the file if that run is gone);
+  names its pid; delete the file once that run, and any pytest it started,
+  is gone);
 - 7: pytest ended without a publishable file (interrupted, or another
   pytest code);
 - 8: an internal error.

@@ -14,6 +14,7 @@ import re
 import pytest
 
 import helpers_portfolio as hp
+from gantry.links import leaf_anchor
 from helpers_config import copy_samples, demo_build, page_links, run_main
 from helpers_strategic import page_data
 from sample_roles import SMALL
@@ -21,6 +22,8 @@ from test_cli import fires_run
 from test_own_requirements import own_set, own_text
 from test_rtm import parsed
 from test_trace_page import installation
+from test_worksite_page import by_id, placement
+from test_worksite_page import tree as page_tree
 
 FIRES_LINE = re.compile(r"^fires: (\d+); sources not fully read: (\d+)$")
 FIRE = f"- [ ] 2026-01-20 @{SMALL} the lamp room door will not lock\n".encode("utf-8")
@@ -36,7 +39,8 @@ def rtm_rows(out):
 @pytest.mark.verifies("gantry:UC-6")
 def test_uc6_gantry_plans_its_own_work_as_a_site(tmp_path):
     """UC-6: Gantry's own requirements file, as a site's requirements, beside
-    another site; the build reads it clean and the trace serves FR-23."""
+    another site; the build reads it clean, plans the site's open leaf on its
+    page, and the trace serves FR-23."""
     wbs = {
         "gantry": hp.source(b"# Gantry\n\n- [x] Own requirements {issue: Issue-1, satisfies: gantry:FR-23}\n"
                             b"- [ ] Next {issue: Issue-2}\n",
@@ -52,7 +56,9 @@ def test_uc6_gantry_plans_its_own_work_as_a_site(tmp_path):
     (trace,) = [line for line in stdout.splitlines() if line.startswith("trace gantry: ")]
     assert trace.startswith(CLEAN_TRACE)
     out = tmp_path / "out"
-    assert (out / "sites" / "gantry.html").is_file()
+    site = page_tree((out / "sites" / "gantry.html").read_bytes().decode("utf-8"))
+    assert placement(site, by_id(site, leaf_anchor("Issue-2"))) in ("node", "schedule")
+    assert placement(site, by_id(site, leaf_anchor("Issue-1"))) == "finished"
     assert "sites/gantry.html" in page_links((out / "index.html").read_bytes().decode("utf-8"))
     rows = rtm_rows(out)
     assert {rid for rid in rows if rid.startswith("gantry:")} == set(own_set().requirements)

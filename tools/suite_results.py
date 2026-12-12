@@ -15,8 +15,9 @@ any of the suite's skip gates is missing: `node`, jsdom at the page-script
 harness's pin, the `gantry` console script on PATH, `bash` (POSIX), `git`
 and a git work tree at the repository root, or a devagent checkout at the
 commit the fixtures were made from (GANTRY_DEVAGENT_DIR, read from the
-repository root). Platform-only skips remain. One run per checkout at a
-time: out/test-results/.lock holds it, and a killed run's lock names its pid.
+repository root). These are the suite's skip gates it knows: a new gate in
+the suite needs its check here too. One run per checkout at a time:
+out/test-results/.lock holds it, and a killed run's lock names its pid.
 
 Exit codes. 0 and 1 mean the file was written, and are pytest's own code;
 anything else means it was not written:
@@ -120,6 +121,7 @@ def missing_gates():
 
 
 def take_lock():
+    """Create the lock or refuse; the caller's try writes it and removes it."""
     try:
         fd = os.open(ROOT / LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
@@ -129,14 +131,12 @@ def take_lock():
             holder = "unknown"
         say(
             f"another run (pid {holder}) holds {LOCK.as_posix()}; one pytest session per checkout"
-            " at a time. If that run is gone, delete the file",
+            " at a time. If that run is gone, and no pytest it started is still running, delete"
+            " the file",
             err=True,
         )
         raise Done(6) from None
-    with os.fdopen(fd, "w", encoding="utf-8") as lock:
-        lock.write(f"{os.getpid()}\n")
-    for stray in (ROOT / RESULTS).glob("pytest.xml.*.partial"):  # left by a killed run
-        stray.unlink(missing_ok=True)
+    return fd
 
 
 def run_pytest(partial):
@@ -199,9 +199,13 @@ def run():
         say(f"not a full run: {', '.join(missing)}; {STABLE_TEXT} was not written", err=True)
         raise Done(5)
     (ROOT / RESULTS).mkdir(parents=True, exist_ok=True)
-    take_lock()
+    fd = take_lock()
     partial = ROOT / RESULTS / f"pytest.xml.{os.getpid()}.partial"
     try:
+        with os.fdopen(fd, "w", encoding="utf-8") as lock:
+            lock.write(f"{os.getpid()}\n")
+        for stray in (ROOT / RESULTS).glob("pytest.xml.*.partial"):  # left by a killed run
+            stray.unlink(missing_ok=True)
         code, stopped = run_pytest(partial)
         if stopped or code not in (0, 1):
             say(f"pytest exited {code}; {STABLE_TEXT} was not written", err=True)
