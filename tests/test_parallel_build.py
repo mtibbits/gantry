@@ -365,10 +365,13 @@ def expected_head(clone, tmp_path):
 def announce(request, capsys, text):
     """Write `text` into the run's own output: the workflow runs pytest with -q -rs, which
     shows nothing a passing test prints. A worker has no terminal reporter; there it is dropped."""
-    reporter = request.config.pluginmanager.get_plugin("terminalreporter")
-    if reporter is not None:
-        with capsys.disabled():
-            reporter.write_line(text)
+    if request.config.pluginmanager.get_plugin("terminalreporter") is None:
+        return
+    writer = request.config.get_terminal_writer()
+    with capsys.disabled():
+        if writer.width_of_current_line:
+            writer.line()
+        writer.line(text)
 
 
 def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, request, capsys):
