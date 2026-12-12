@@ -1,0 +1,126 @@
+"""What the workers of one parallel run share (#240): a folder, and the build record in it.
+
+A plain module, not a test module; it resolves like helpers_config (see
+sample_roles's import contract). Under pytest-xdist every worker runs the
+session and module fixtures itself, so a fixture that writes into the real
+checkout needs the workers of one run to agree on who builds. They agree in a
+folder unique to that run: the controller makes it (tests/conftest.py
+pytest_configure_node) and hands it to each worker in `workerinput`.
+
+A process's role comes only from `config.workerinput`, which a worker has and
+a plain run or the controller does not; never from the PYTEST_XDIST_*
+variables, which a child pytest inherits (tests/helpers_gate.py).
+
+The record: each event writes one file <shared>/record/<event>.<fixture>.<workerid>.<pid>
+holding one LF-terminated UTF-8 line,
+
+    <event> <fixture> <workerid> <pid> <relpath> <fingerprint>
+
+`event` is attempt (a build starts, before it writes anything), built (it
+succeeded) or read (a requester read the output back). `relpath` is POSIX,
+relative to the checkout root. `fingerprint` is head=<40 hex>, sha256=<64 hex>
+or `-`. A plain run writes no record and makes no folder.
+"""
+
+import hashlib
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import pytest
+
+OPTION = "--gantry-shared-dir"
+KEY = "gantry_shared_dir"
+POLL = 0.1  # seconds between looks at another worker's build
+# Seconds a worker waits for another worker's build: at least 20 times the slowest build
+# measured, and never below 60. Measured for #240: the history build took 0.12 s and the
+# document 0.03 s on Linux, and the history build 1 to 2 s as a Windows CI step.
+SHARED_WAIT = 60
+NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conftest.py pytest_configure_node)"
+USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
+HISTORY_OUT = "samples/history/out"
+DOCUMENT = "samples/devagent/out/portfolio/portfolio.json"
+DEMO_OUT = "samples/out"
+
+_FOLDER = pytest.StashKey[Path]()
+_TEMPORARY = pytest.StashKey[bool]()
+
+
+def is_worker(config) -> bool:
+    return hasattr(config, "workerinput")
+
+
+def shared_dir(config, fixture):
+    """The run's shared folder on an xdist worker; None in a plain run and on the controller.
+    A worker that was handed none fails the test that asked, naming `fixture`."""
+    if not is_worker(config):
+        return None
+    if KEY not in config.workerinput:
+        pytest.fail(NO_SHARED.format(fixture=fixture), pytrace=False)
+    return Path(config.workerinput[KEY])
+
+
+def record(config, event, fixture, relpath, fingerprint="-"):
+    """Write one record line on a worker; nothing in a plain run. `fingerprint` is the text,
+    or a function that reads it back, called only when a line is written. A second same
+    event of one process appends a second line, which a reader of the record sees as a
+    broken file."""
+    shared = shared_dir(config, fixture)
+    if shared is None:
+        return
+    if callable(fingerprint):
+        fingerprint = fingerprint()
+    workerid, pid = config.workerinput["workerid"], os.getpid()
+    folder = shared / "record"
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / f"{event}.{fixture}.{workerid}.{pid}", "ab") as out:
+        out.write(f"{event} {fixture} {workerid} {pid} {relpath} {fingerprint}\n".encode("utf-8"))
+
+
+def fingerprint_history(out) -> str:
+    """head=<id>: the HEAD of the history repository at `out` itself, never of one above it."""
+    from helpers_history import git
+
+    return "head=" + git(out, "--git-dir", ".git", "rev-parse", "--verify", "HEAD").strip()
+
+
+def fingerprint_file(path) -> str:
+    """sha256=<hex> of the file's bytes."""
+    return "sha256=" + hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+# --- the controller's side (tests/conftest.py's hooks) --------------------------------------
+
+
+def refuse_used_folder(config):
+    """A folder the option names must be new or empty: an old claim or record in it would be
+    read as this run's. Only where the folder is chosen, never on a worker."""
+    given = config.getoption(OPTION)
+    if given is None or is_worker(config):
+        return
+    folder = Path(given)
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise pytest.UsageError(USED_FOLDER)
+
+
+def run_folder(config) -> Path:
+    """The controller's shared folder for this run, made on first use: the option's (kept at
+    the end), else a new temporary one (removed at the end). Kept on the config, so a worker
+    that replaces a crashed one is handed the same folder."""
+    if _FOLDER not in config.stash:
+        given = config.getoption(OPTION)
+        if given is None:
+            config.stash[_FOLDER] = Path(tempfile.mkdtemp(prefix="gantry-xdist-"))
+        else:
+            folder = Path(os.path.abspath(given))
+            folder.mkdir(parents=True, exist_ok=True)
+            config.stash[_FOLDER] = folder
+        config.stash[_TEMPORARY] = given is None
+    return config.stash[_FOLDER]
+
+
+def remove_run_folder(config):
+    """Remove the temporary folder this config made, if it made one."""
+    if config.stash.get(_TEMPORARY, False):
+        shutil.rmtree(config.stash[_FOLDER], ignore_errors=True)

@@ -309,12 +309,15 @@ def wbs_opens(record):
 
 
 @pytest.fixture(scope="module")
-def demo_runs(tmp_path_factory, built_sample_history, real_sample_document):
+def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_document):
     """The baseline, planted and control runs.
 
     Builds into the real samples/out, so one pytest session per checkout at a
     time, as tests/conftest.py's built_sample_history says. The build is not
-    deleted between runs."""
+    deleted between runs. On an xdist worker it leaves a record (#240)."""
+    import helpers_parallel as par
+
+    par.record(request.config, "attempt", "demo_runs", par.DEMO_OUT)
     base = tmp_path_factory.mktemp("demo_reads")
     b, p, c = base / "b", base / "p", base / "c"
     for folder in (b / "home", b / "cwd"):
@@ -328,6 +331,7 @@ def demo_runs(tmp_path_factory, built_sample_history, real_sample_document):
     copy = copy_with_history(c)
     control = build(base / "control.json", copy / "gantry.sample.toml", cwd=folders["cwd"], env=planted_env(folders),
                     out=copy / "out")
+    par.record(request.config, "built", "demo_runs", par.DEMO_OUT)
     return {"baseline": baseline, "planted": planted, "control": control, "folders": folders, "configs": configs,
             "copy": copy}
 
