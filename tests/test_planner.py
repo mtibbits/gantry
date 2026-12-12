@@ -2753,9 +2753,10 @@ def test_declared_extremes_still_plan(tmp_path, case, portfolio, table, status):
     capacity = read_declared_capacity(result.roots, config.devagent_config)
     # Each extreme is a valid declaration: it reaches the planner.
     assert capacity.usable, capacity.violations
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     plan = plan_week(result, read, config, capacity=capacity)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 2, elapsed
     assert plan.status == status and shape_problems(plan) == []
     if status == "no_plan":
@@ -3427,9 +3428,9 @@ def test_degenerate_block_keys_plan_fast(tmp_path, keys, bad, in_use, bound, per
     result, portfolio, _ = built(folder)
     plan = result.plan
     if bound is not None:
-        start = time.perf_counter()
+        start = time.process_time()
         plan = plan_week(result, portfolio, config)
-        elapsed = time.perf_counter() - start
+        elapsed = time.process_time() - start
         assert elapsed < bound, elapsed
     assert plan.status == "planned"
     blocks = [len(day["blocks"]) for day in plan.days]

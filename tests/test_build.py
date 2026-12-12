@@ -100,9 +100,10 @@ def test_working_day_is_arithmetic_and_bounded():
             assert working_day(start, n) == _stepped(start, n), (start, n)
     # A day count past the last calendar date has no date, and costs no loop over the days.
     huge = 4 * 10**10
-    t0 = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    t0 = time.process_time()
     assert working_day(date(2026, 1, 20), huge) is None
-    assert time.perf_counter() - t0 < 0.1
+    assert time.process_time() - t0 < 0.1
     assert working_day(date(9999, 12, 31), 1) == date(9999, 12, 31)
     assert working_day(date(9999, 12, 31), 2) is None
 
@@ -117,9 +118,9 @@ def test_build_at_max_hours_is_fast(tmp_path):
                     hp.node("Huge", issue="Issue-1", est_json=huge),
                     hp.node("Small", issue="Issue-2", est="3h", depends_on=["Issue-1"]), start=3)
     config = load_config(write_site_tree(tmp_path, {"alpha": wbs}))
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     result, _, error = write_all(build_all(config))
-    assert time.perf_counter() - t0 < 2 and error is None
+    assert time.process_time() - t0 < 2 and error is None
     (summary,) = result.summaries
     assert summary.status == "built" and summary.finish_date is None and summary.finish_day > 10**9
     index = (tmp_path / "out" / "index.html").read_bytes().decode("utf-8")

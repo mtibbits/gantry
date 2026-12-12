@@ -193,16 +193,17 @@ def test_meta_split_matches_devagent_regex():
 def test_hostile_shapes_are_linear():
     spaces = " " * 30_000
     line = "- [ ] a" + spaces + "b"
-    started = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    started = time.process_time()
     nodes = scan_nodes(line + "\n" + "- [x] c {" + spaces + "\n" + spaces + "\n")
-    assert time.perf_counter() - started < 1
+    assert time.process_time() - started < 1
     assert nodes == {text("a" + spaces + "b"): " ", text("c {"): "x"}
 
     # Openers with an info string can never be closed: no pairing rescans the file.
     openers = "".join(("`" if i % 2 else "~") * (3 + i % 5) + "info\n" for i in range(20_000))
-    started = time.perf_counter()
+    started = time.process_time()
     nodes = scan_nodes(openers + "- [ ] tail\n")
-    assert time.perf_counter() - started < 1
+    assert time.process_time() - started < 1
     assert nodes == {text("tail"): " "}
 
 

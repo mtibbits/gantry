@@ -312,9 +312,10 @@ def test_undefined_link_budget(tmp_path):
     cat, sites = sites_and_catalog(path)
     assert len(cat.sets["a"].report) == 20000
     cases = [case(label("a"), f"t{n}", "failed", f"a:FR-{n + 2}") for n in range(20000)]
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     got = v.build_verification(cat, {"a": site_results("a", *cases)}, sites)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
     assert len(got.sites["a"].failing_undefined) == 20000
     assert got.sites["a"].report[0].message == UNDEFINED_ROWS["a:FR-99"].replace("FR-99", "FR-2")
 
@@ -434,9 +435,9 @@ def test_contribution_walk_budget(tmp_path, closed, n, uses):
 
     path = tree(tmp_path, {"alpha": chain_text(n, uses, closed)})
     cat, sites = sites_and_catalog(path)
-    start = time.perf_counter()
+    start = time.process_time()
     got = v.build_verification(cat, {}, sites)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
     below = {k: s.contributions.counts if s.contributions else () for k, s in got.requirements.items()}
     assert below.get("alpha:UC-1", (("unverified", n),)) == (("unverified", n),)
     assert below[f"alpha:FR-{n}"] == (("unverified", n - 1),)

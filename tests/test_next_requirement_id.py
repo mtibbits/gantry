@@ -191,10 +191,11 @@ def test_scan_is_linear_on_hostile_text():
         "a-" * (size // 2),
         "_a." * (size // 3),
     ]
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     for text in hostile:
         nri.mentions(text, "FR")
-    assert time.perf_counter() - start < 2.0
+    assert time.process_time() - start < 2.0
 
 
 # --- the CLI and the git sources (AC Codes, Sources read, Fails closed) -------------

@@ -376,11 +376,12 @@ def test_hostile_input_is_fast(tmp_path):
         "key.md": "## Settings\n\n```toml\n" + "a" * 20_000 + "\n" + "a" * 20_000 + " = 1\n" + "[" + "a" * 20_000 + "\n```\n",
         "fences.md": "```a\n" * 20_000,
     }
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     for name, text in hostile.items():
         (tmp_path / name).write_bytes(text.encode("utf-8"))
         read_portfolio_file(directory_roots([tmp_path]), tmp_path / name, br_namespace=NS)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 # --- the settings block: TOML, its line, the version, unknown keys -------------

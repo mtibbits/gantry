@@ -601,9 +601,10 @@ def chain_text(n_fr, n_uc, closed):
 def test_serving_walk_budget(tmp_path, closed):
     cat = catalog(tree(tmp_path, {"alpha": chain_text(2000, 300, closed)}))
     leaves = [leaf(f"L{i}", i + 2, satisfies="alpha:FR-1") for i in range(50)]
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     t = build_site_trace("alpha", leaves, cat)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
     assert len(t.serving) == 2300
     assert all(len(held) == 50 for held in t.serving.values())
     assert [e.kind for e in t.report.cycle] == (["refines_cycle"] if closed else [])
