@@ -250,6 +250,7 @@ def without_models(got):
     return dataclasses.replace(got, projects=tuple(projects))
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_wbs_classes_become_leaf_models():
     got = map_document(hp.written_doc())
     wbs = {
@@ -868,6 +869,7 @@ def test_rows_parents_and_epics():
     assert len([e for e in cycle.report if e.kind == "waits_on_cycle"]) == 3
 
 
+@pytest.mark.verifies("gantry:FR-9")
 def test_bad_priority_is_gantrys_and_p0_is_legal():
     got = mapped()
     (entry,) = at(project(got, "h_values").data, 11, "bad_priority")
@@ -1739,6 +1741,7 @@ EST_JSON_KINDS = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_est_classes_map_to_kinds():
     data = hp.fixture_site("est_json")
     got = {leaf.line: (leaf.est.kind, leaf.est.lo_h, leaf.est.hi_h, leaf.est.quantity, leaf.est.unit, leaf.est.src)

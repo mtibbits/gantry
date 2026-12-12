@@ -5,6 +5,8 @@ Every literal is hand-derived from tests/fixtures/wbs/page.md and cycle.md.
 
 import time
 
+import pytest
+
 import helpers_portfolio as hp
 from gantry.network import build, critical_chain, heaviest_chain
 from gantry.render import slack_class
@@ -17,12 +19,14 @@ def network(name):
     return build(keys, data.links, {leaf.key: leaf.epic for leaf in data.leaves}), data
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_nodes_are_open_linked_leaves():
     net, _ = network("page")
     assert net.nodes == ("Issue-2", "Issue-3", "Issue-4", "Issue-5", "Issue-9", "1.7",
                          "Issue-11", "Issue-12", "Issue-13", "Issue-7", "Issue-14")
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_transitive_reduction():
     net, data = network("page")
     assert len(data.links) == 10
@@ -41,6 +45,7 @@ def test_earliest_slots():
     assert net.length == 6
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_slack_classes():
     net, _ = network("page")
     classes = {key: slack_class(net.slack[key]) for key in net.nodes}
@@ -51,6 +56,7 @@ def test_slack_classes():
     assert {net.slack[k] for k in ("Issue-11", "Issue-12")} == {4}
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_critical_path():
     net, _ = network("page")
     assert net.critical == CRITICAL

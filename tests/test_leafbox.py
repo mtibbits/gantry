@@ -44,6 +44,7 @@ def test_box_texts():
     assert leafbox.box("k", "", "t", None).priority == ""
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_band():
     assert leafbox.box("k", None, "t", ["opus", None]).band == (("think opus", "m-opus"), ("check none", "m-none"))
     assert leafbox.box("k", None, "t", None).band is None

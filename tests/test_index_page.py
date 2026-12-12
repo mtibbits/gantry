@@ -76,6 +76,7 @@ def test_index_label(tmp_path):
     assert page.index(label) < page.index('id="sites"')
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_site_line_fields(tmp_path):
     result = sample_build(tmp_path)
     t = tree(render_index(result))

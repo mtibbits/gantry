@@ -671,6 +671,7 @@ HOURS_LINES = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-5", "gantry:FR-7")
 def test_hours_line_names_provenance(node, tmp_path):
     from test_worksite_page import inputs_for, page_with
 

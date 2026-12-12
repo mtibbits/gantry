@@ -112,6 +112,7 @@ def status(value, source="p0_leaf", site="harbor"):
     (("not_configured", "read"), False, 1),
     (("not_read", "read_with_problems", "absent"), False, 2),
 ])
+@pytest.mark.verifies("gantry:FR-10", "gantry:QA-3")
 def test_report_properties(values, all_read, others):
     sources = tuple(status(v) for v in values)
     empty = FireReport((), sources, {}, {})
@@ -193,6 +194,7 @@ def by_source(report, source):
 # --- the P0-leaf source -----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-9")
 @pytest.mark.parametrize("state", sorted(model.STATE_GLYPHS.values()))
 def test_p0_open_states_are_fires(state):
     report = p0(fake_result(site("harbor", [leaf("Issue-1", state, "P0"), leaf("Issue-2", state, "P1")])))
@@ -204,6 +206,7 @@ def test_p0_open_states_are_fires(state):
         assert fire.this_machine is False and fire.still_a_fire is None
 
 
+@pytest.mark.verifies("gantry:FR-9")
 def test_p0_inherited_is_not_a_fire():
     leaves = [leaf("Issue-1", "pending", "P0"), leaf("Issue-2", "pending", "P1")]
     data = model.SiteData(tuple(leaves), (), (("Issue-2", "Issue-1"),), (), (), schema_models=True)
@@ -212,6 +215,7 @@ def test_p0_inherited_is_not_a_fire():
 
 
 # devagent has already unquoted `"P0"` (#12): a stored value that still holds the quotes is not P0.
+@pytest.mark.verifies("gantry:FR-9")
 @pytest.mark.parametrize("raw", ["P0", model.ParsedValue("P0"), '"P0"', "p0", "P00", "[P0]", None])
 def test_p0_goes_through_priority_rule(raw):
     from gantry import priority
@@ -491,6 +495,7 @@ def fires_of(text, **kw):
     return collect_one(fires.FiresListSource(), context(fake_result(), fires_list=fires_list_of(text), **kw))
 
 
+@pytest.mark.verifies("gantry:FR-10")
 def test_fires_list_entries_are_fires():
     parsed = fires_list_of(FIRES_TEXT)
     report = fires_of(FIRES_TEXT)
@@ -610,6 +615,7 @@ def outcome_table():
     return result, records
 
 
+@pytest.mark.verifies("gantry:FR-10")
 def test_stuck_outcomes():
     report = stuck(*outcome_table())
     assert [(f.site, f.issue, f.fail_closed) for f in report.fires] == [
@@ -807,6 +813,7 @@ def test_stuck_ages():
     assert sorted(f.since for f in report.fires) == [offset.since, local.since, future.since]
 
 
+@pytest.mark.verifies("gantry:FR-10")
 def test_open_p0_leaf_with_parked_checklist():
     result = fake_result(site("harbor", [leaf("Issue-1", "pending", "P0")]))
     records = {"harbor": site_records(folder("Issue-1", checklist=PARKED))}
@@ -858,6 +865,7 @@ def every_kind():
     return result, records, fires_list_of(EVERY_KIND_FIRES)
 
 
+@pytest.mark.verifies("gantry:FR-10")
 def test_order_on_every_kind():
     result, records, listed = every_kind()
     report = collect(result, records, listed)
@@ -1020,6 +1028,7 @@ def test_hostile_text_is_kept_verbatim(hostile):
     assert folder_fire.issue == hostile and hostile in folder_fire.why[0]
 
 
+@pytest.mark.verifies("gantry:FR-10", "gantry:QA-3")
 def test_confirmed_none():
     from gantry.sites import NO_WBS
 

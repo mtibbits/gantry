@@ -1107,6 +1107,7 @@ def fires_install(tmp_path, name="samples", fires_list=None):
     return copy
 
 
+@pytest.mark.verifies("gantry:FR-10")
 def test_demo_build_collects_fires(tmp_path, monkeypatch):
     from gantry import fires_list
 

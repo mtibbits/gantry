@@ -120,6 +120,7 @@ def test_final_cr_with_no_lf_is_dropped():
     assert result.entries[0].raw == ENTRY
 
 
+@pytest.mark.verifies("gantry:FR-12", "gantry:EI-7")
 def test_bom_and_crlf_read_alike():
     text = fixture_text("well_formed.md")
     plain = parse(text)
@@ -954,6 +955,7 @@ def test_column_zero_box_like_keeps_its_date():
         assert [r.message for r in result.report] == [box_not(glyph)], glyph
 
 
+@pytest.mark.verifies("gantry:FR-12", "gantry:EI-7")
 def test_box_like_glued_to_its_date_is_reported():
     # Two phone typos at once: an empty or wide box, and no space before the
     # date. The one-character [ ]2026-... is already reported.

@@ -1178,6 +1178,7 @@ def test_fifteen_hour_leaf_over_three_days(tmp_path):
     assert hours == [6.0, 6.0, 3.0]
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_unestimated_counts(tmp_path):
     plan = plan_of(tmp_path, "states", config={"default_unit_hours": "15"})
     entry = placed(plan, "b", "Issue-2")
@@ -2171,6 +2172,7 @@ def fixture_build(copy):
     return args[0], plan_week(*args)
 
 
+@pytest.mark.verifies("gantry:FR-8")
 def test_raising_priority_never_delays_first_placement(tmp_path):
     from helpers_config import copy_samples
 
@@ -2194,6 +2196,7 @@ def test_raising_priority_never_delays_first_placement(tmp_path):
     assert total >= 73, total
 
 
+@pytest.mark.verifies("gantry:FR-8")
 def test_raising_priority_moves_a_tied_leaf_earlier(tmp_path):
     copy = install(tmp_path, "two_sites")
     result, before = fixture_build(copy)

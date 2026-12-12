@@ -48,6 +48,7 @@ def gaps(model):
 # --- the backlog share (AC3) -----------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_backlog_share_is_hours_over_built_sum(tmp_path):
     shares = backlog_shares(build(samples(tmp_path)))
     assert list(shares) == [BUSY, OWN_UNIT, UNESTIMATED, SMALL]
@@ -65,12 +66,14 @@ def test_site_counted_once(tmp_path):
     assert math.isclose(model.total_hours, sum(s.hours for s in result.summaries if s.status == "built"))
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_unestimated_site_at_default_unit(tmp_path):
     quarry = backlog_shares(build(samples(tmp_path)))[UNESTIMATED]
     assert math.isclose(quarry.hours, 5 * 6)
     assert quarry.unestimated_count == 5
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_own_unit_at_default_unit(tmp_path):
     orchard = backlog_shares(build(samples(tmp_path)))[OWN_UNIT]
     assert orchard.non_time == {"pt": {"quantity": 13.0, "leaves": 2}}
@@ -113,6 +116,7 @@ def test_default_unit_hours_moves_both_shares(tmp_path):
 # --- intended shares and the gap (AC4) ---------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_off_page_share_and_comparable_gap(tmp_path):
     result = build(samples(tmp_path, "harbor = 35, orchard = 30, quarry = 20, bakery = 10, ferry = 5"))
     model = strategic_model(result)
@@ -346,6 +350,7 @@ def test_nothing_attached_is_the_backlog_basis(tmp_path):
                for p in model.panels.values())
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_effort_gap_on_each_panel(tmp_path, monkeypatch):
     import test_actuals as ta
     from gantry.strategic import NO_GAP_NO_SHARE, NO_GAP_SHARES_ZERO
@@ -422,6 +427,7 @@ def in_states(*states):
     return sites, slots
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_gap_basis(tmp_path):
     import test_actuals as ta
 
@@ -536,6 +542,7 @@ def spied(monkeypatch, module, name, seen):
     monkeypatch.setattr(module, name, spy)
 
 
+@pytest.mark.verifies("gantry:FR-13", "gantry:FR-16")
 def test_build_attaches_effort(tmp_path, monkeypatch):
     import test_actuals as ta
     from gantry import thieves

@@ -53,6 +53,7 @@ def test_effective_ignores_foreign_entry():
     assert (eff["Issue-7"], eff["Issue-8"]) == (3, 1)
 
 
+@pytest.mark.verifies("gantry:FR-8")
 def test_row_priority_not_inherited_and_reported():
     data = parse("rows")
     eff = effective(schedulable(data), data.links)
@@ -88,6 +89,7 @@ P0_NODES = (
 )
 
 
+@pytest.mark.verifies("gantry:FR-8", "gantry:FR-9")
 def test_p0_sorts_before_p1_in_schedule():
     data = hp.site(*P0_NODES)
     work = schedulable(data)

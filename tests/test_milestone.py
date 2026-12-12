@@ -187,6 +187,7 @@ def test_no_leaf_carries_the_issue(tmp_path, nodes):
     assert no_leaf_messages(entries) == [f"no leaf on '{SITE}' has issue 'Issue-1'"]
 
 
+@pytest.mark.verifies("gantry:FR-15")
 def test_done_leaf_is_reached(tmp_path):
     got, entries, _ = status(tmp_path, settings(tables=table()), result_of(DONE))
     assert got.state == "reached"
@@ -195,6 +196,7 @@ def test_done_leaf_is_reached(tmp_path):
     assert no_leaf_messages(entries) == []
 
 
+@pytest.mark.verifies("gantry:FR-15")
 def test_skipped_leaf_is_skipped(tmp_path):
     got, _, _ = status(tmp_path, settings(tables=table()), result_of(hp.node("Strip", issue="Issue-1", glyph="-")))
     assert got.state == "skipped"
@@ -203,6 +205,7 @@ def test_skipped_leaf_is_skipped(tmp_path):
 
 @pytest.mark.parametrize("glyph,leaf_state", [(" ", "pending"), ("~", "in_progress"), ("!", "stuck"),
                                               ("?", "blocked_external"), ("P", "parked")])
+@pytest.mark.verifies("gantry:FR-15")
 def test_open_leaf_is_not_reached(tmp_path, glyph, leaf_state):
     got, entries, _ = status(tmp_path, settings(tables=table()),
                              result_of(hp.node("Strip", issue="Issue-1", glyph=glyph)))
@@ -266,6 +269,7 @@ def written(copy):
     return result
 
 
+@pytest.mark.verifies("gantry:FR-15")
 def test_link_lands_on_a_written_page(tmp_path):
     copy = copy_samples(tmp_path / "open")
     got = build_status(written(copy))

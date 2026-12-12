@@ -358,6 +358,7 @@ def test_constructed_reserved_block_shown():
     assert not [text for text in all_texts(t) if text.rstrip().endswith(":")]
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_constructed_unestimated_labels():
     keys = ("Issue-1", "Issue-2", "Issue-3", "Issue-4")
     plan = make_plan(days=[day(HORIZON[0], [block(1, "alpha", [(key, 1.0) for key in keys])])],
@@ -916,6 +917,7 @@ def test_rate_text():
 # --- AC 5: the count line -------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_count_line():
     def page(n):
         days = [day(d, [block(1, "alpha", [("Issue-1", 1.0)])]) for d in HORIZON[:3]]

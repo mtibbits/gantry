@@ -205,6 +205,7 @@ def test_intended_names_allocation_and_no_portfolio(tmp_path):
 # --- figures (AC7) -----------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_figures_found_by_kind(tmp_path):
     text, _ = plans_only_demo(tmp_path)
     t = tree(text)
@@ -302,6 +303,7 @@ def test_report_panel_names_the_file(tmp_path):
     assert [r["section"] for r in page_data(text)["report"]] == ["the portfolio file"]
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_data_block_matches_model(tmp_path):
     """The gantry-data block is the page's machine-readable contract: each panel's entry carries the
     model's unrounded figures, and the totals, as-of date and report carry theirs."""
@@ -441,6 +443,7 @@ def test_non_time_texts(tmp_path):
     assert any(line.endswith("2 leaves, 2 of them at the default unit (counted as unestimated)") for line in lines), lines
 
 
+@pytest.mark.verifies("gantry:FR-13")
 def test_rendered_texts(tmp_path):
     gaps_note = "Gaps compare each intended share rescaled over built sites."
     # The off-page line (AC4's fixture) and the gaps note.
@@ -645,6 +648,7 @@ def test_shows_flag_only_with_something_to_judge():
     assert _thief("neglect", quiet).endswith(f"{thieves.FLAGGED}</p>")
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_thieves_row_on_constructed_page(tmp_path, monkeypatch):
     from gantry import thieves
     from gantry.views.strategic import FIGURE_KINDS
@@ -731,6 +735,7 @@ def test_no_thieves_no_row(tmp_path):
     assert all(p["thieves"] is None for p in page_data(text)["panels"])
 
 
+@pytest.mark.verifies("gantry:FR-14")
 def test_demo_thieves(tmp_path, built_sample_history):
     from gantry import thieves
     from sample_roles import HISTORY_LESS, HISTORY_RECENT, HISTORY_STALE, HISTORY_YOUNG
@@ -935,6 +940,7 @@ def plan_page(tmp_path, base, **changes):
     return (copy / "out" / "strategic.html").read_bytes().decode("utf-8"), result
 
 
+@pytest.mark.verifies("gantry:FR-15", "gantry:FR-19")
 def test_demo_band(tmp_path):
     from helpers_config import lands
 
@@ -1218,6 +1224,7 @@ def written_page_path(copy):
     return copy / "out" / "strategic.html"
 
 
+@pytest.mark.verifies("gantry:FR-15")
 def test_band_line_words_only(tmp_path):
     from test_milestone import REACHED
 

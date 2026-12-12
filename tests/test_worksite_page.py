@@ -95,6 +95,7 @@ def with_leaf(data, key, **changes):
 # --- the page model ------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-4")
 def test_page_fixture_plan_at_4_lanes():
     m = model()
     assert planned(m, 4) == {
@@ -108,6 +109,7 @@ def test_page_fixture_plan_at_4_lanes():
     assert limit(m["schedule"]["items"], 1) == "capacity"
 
 
+@pytest.mark.verifies("gantry:FR-2")
 def test_rolling_wave_set():
     leaves = by_key(model())
     boxes = {k for k, leaf in leaves.items() if leaf["linked"] and leaf["wave_full"]}
@@ -181,6 +183,7 @@ def test_cycle_fixture():
         assert len(planned(m, lanes)) == 4
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_default_unit_hours_drive_durations():
     from sample_roles import UNESTIMATED
 
@@ -196,6 +199,7 @@ def test_default_unit_hours_drive_durations():
     assert end(other) != end(six)
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_estimate_midpoint():
     data = with_leaf(fixture("page"), "Issue-2", estimate=Estimate(2, 5, "est", "time", "S", "confirmed estimate"))
     m = model(data=data)
@@ -208,6 +212,7 @@ def test_estimate_midpoint():
     assert by_key(default)["Issue-2"]["unestimated"] is True
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_model_tiers_table_and_line():
     tiers = Models("opus", "fable", "estimates_file")
     m = model(data=with_leaf(fixture("page"), "Issue-11", models=tiers))
@@ -587,6 +592,7 @@ def test_sample_page_lane_default_4():
     assert [o["value"] for o in options if "selected" in o] == ["4"]
 
 
+@pytest.mark.verifies("gantry:FR-4")
 def test_page_texts_present():
     page = visible_text(page_for("page"))
     assert SCHEDULE_LABEL in page
@@ -604,6 +610,7 @@ def bands(t, node):
     return [set(t.elements[i]["classes"]) for i in find(t, "rect", ["band"], within=node)]
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_model_band_and_table():
     t = tree(page_for(data=with_tiers(fixture("page"))))
     nodes = find(t, "g", ["node"])
@@ -735,6 +742,7 @@ def assert_labels_follow_n(t):
     return found
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_unestimated_sample_every_leaf_marked():
     inputs = sample_inputs(UNESTIMATED)
     m = model_with(inputs, UNESTIMATED)
@@ -746,6 +754,7 @@ def test_unestimated_sample_every_leaf_marked():
     assert all(title.endswith(" · unestimated") for title in titles)
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_unestimated_sample_labels():
     inputs = sample_inputs(UNESTIMATED)
     m = model_with(inputs, UNESTIMATED)
@@ -780,6 +789,7 @@ def test_mixed_epics_fixture(tmp_path):
     assert found[by_id(t, "g-dates")] == 13 == inputs.totals.unestimated_count
 
 
+@pytest.mark.verifies("gantry:FR-7")
 def test_includes_unestimated_after_hours_leave_file(tmp_path):
     # est.md with estimates.md: only Issue-2 (3h), Issue-3 (1.5d) and Issue-5 (2-3d) are time values; the
     # other 13 scheduled open leaves are unestimated though nine of them have rows with hours (#13).
@@ -833,6 +843,7 @@ def test_no_table_file_has_no_estimates_line(tmp_path):
     assert "no estimates file" not in m["panel"]
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_non_time_line(tmp_path):
     assert "Not in any hour figure: 50.5 pr (2 leaves)" in visible_text(page_with(est_inputs(tmp_path)))
     assert "Not in any hour figure" not in visible_text(page_with(sample_inputs(UNESTIMATED), UNESTIMATED))
@@ -851,6 +862,7 @@ def test_panel_groups_unestimated_by_class(tmp_path):
     assert not [line for line in panel if "scheduled at the default unit" in line]
 
 
+@pytest.mark.verifies("gantry:FR-5")
 def test_provenance_in_leaf_records(tmp_path):
     from gantry.inputs import PROVENANCE_LABELS
 
@@ -933,6 +945,7 @@ def test_interim_note_gone():
 # --- P0 on the page (#10) -------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-2")
 def test_p0_keeps_full_box():
     # Issue-13 is the page fixture's only circle at unit 24 (test_rolling_wave_set).
     m = model(data=with_leaf(fixture("page"), "Issue-13", priority="P0"))
@@ -1170,6 +1183,7 @@ def test_non_time_sample_site(real_sample_document):
     assert "6 open leaves have no priority and count as P3" in m["panel"]
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_model_tier_sample_site(real_sample_document):
     inputs, page = inputs_page(BUSY)
     found = find_estimates_file(SAMPLE_ROOTS, SiteEntry(BUSY, SAMPLES / BUSY, None), SimpleNamespace(sites={}))
@@ -1237,6 +1251,7 @@ def keys_of(elements):
     return {e.attrs["data-item"] for e in elements}
 
 
+@pytest.mark.verifies("gantry:FR-2")
 def test_wave_toggle(node, tmp_path):
     with open_page(write(tmp_path, page_for(unit=24))) as page:
         (net,) = page.query("svg.net")
@@ -1596,6 +1611,7 @@ FORK = (hp.node("A", issue="Issue-1"), hp.node("B", issue="Issue-2", depends_on=
         hp.node("C", issue="Issue-3", depends_on=["Issue-1"]))
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_fork_critical_path_is_one_chain():
     m = model(data=hp.site(*FORK))
     assert m["network"]["critical"] == ["Issue-1", "Issue-2", "Issue-3"]
@@ -1667,6 +1683,7 @@ def test_two_leaf_summary_unchanged():
     assert " ".join(text_of(t, by_id(t, "g-sum")).split()) == TWO_SUMMARY
 
 
+@pytest.mark.verifies("gantry:FR-1")
 def test_critical_line_names_every_critical_leaf():
     m = model(data=hp.site(*FOUR), unit=6)
     assert m["network"]["critical"] == ["Issue-1", "Issue-2", "Issue-3", "Issue-4"]
@@ -2162,6 +2179,7 @@ def test_table_counts_named_models_only():
     assert bands(t, node_of(t, "Issue-3"))[0] == {"band", "m-other"}
 
 
+@pytest.mark.verifies("gantry:FR-3")
 def test_wbs_tiers_band_and_table(tmp_path):
     m, page = models_page(tmp_path)
     t = tree(page)
