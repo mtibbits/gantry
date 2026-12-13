@@ -460,8 +460,7 @@ def plant_options(options):
 ], ids=["serial", "parallel", "dist-first", "no-dist", "dist-load", "dist-loadscope", "numprocesses",
         "numprocesses-equals", "trailing-comment", "two-steps", "no-step", "commented-step"])
 def test_workflow_dist_check_planted(plant, expected):
-    # The plants start from the real pytest step, whatever its options, so they hold at every
-    # head, the temporary serial one included.
+    # The plants start from the real pytest step, so they pass whatever options it carries.
     lines = WORKFLOW.read_bytes().decode("utf-8").split("\n")
     steps = [n for n, line in enumerate(lines) if PYTEST_STEP_RE.fullmatch(line.strip())]
     assert len(steps) == 1
@@ -706,7 +705,8 @@ def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, r
                 "real_sample_document": par.fingerprint_file(document)}
     code, outcomes, shared, wall, output = run_child(clone, tmp_path, ["-n", "2", "--dist", DIST],
                                                      [PROBE_FILE, *DEMO_TESTS])
-    # A property in the run's JUnit XML, where the evidence scripts read the child run's time.
+    # A property in the run's JUnit XML, for timing the child run from a --junitxml file;
+    # nothing in gantry reads it.
     # Appended as tests/conftest.py appends `verifies`: the record_property fixture warns
     # under pytest's default junit_family (xunit2), and the property is written either way.
     request.node.user_properties.append(("child_run_seconds", round(wall, 1)))

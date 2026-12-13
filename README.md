@@ -351,8 +351,8 @@ was on. An installation reads it through the `verification` key
 ([docs/verification.md](docs/verification.md#the-config-key)), and the RTM
 page shows each requirement's state ([docs/rtm.md](docs/rtm.md)). CI runs
 `python -m pytest -q -rs -n 4 --dist loadfile` and writes no results file;
-`tools/suite_results.py` runs the suite serially, since it refuses
-`PYTEST_ADDOPTS`. The command was measured on Linux. Its exit code says
+`tools/suite_results.py` runs the suite serially: its own command has no
+`-n`, and it refuses arguments and `PYTEST_ADDOPTS`. The command was measured on Linux. Its exit code says
 whether it wrote the file:
 
 - 0 or 1: written, and pytest's own code (1: some tests failed);
@@ -387,7 +387,8 @@ xdist's default mode a `demo_runs` test can land on a second worker, which
 fails and names `--dist loadfile`, so a bare `-n auto` can fail.
 
 A bare `python -m pytest` stays serial whether or not xdist is installed.
-In a shell whose `PYTEST_ADDOPTS` carries `-n` (a lane host), add `-n 0` for
+In a shell whose `PYTEST_ADDOPTS` carries `-n` (on a devagent lane host, a
+machine that runs devagent's issue lanes for gantry, as below), add `-n 0` for
 a serial run, or clear the variable (`PYTEST_ADDOPTS= python -m pytest`):
 `-p no:xdist` there makes `-n` and `--dist` unknown arguments. With
 `PYTEST_ADDOPTS` free of them, `-p no:xdist` rules xdist out entirely.
