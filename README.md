@@ -308,8 +308,12 @@ it the page-script tests skip, except under `CI`, where they fail. See
 The WBS.md history tests need `git` on the path, and follow the same rule:
 without it they skip, except under `CI`, where they fail. Those tests
 rebuild the git-ignored `samples/history/out` in the checkout once per
-pytest session (`python tools/sample_history.py` builds it by hand), so run
-one pytest session per checkout at a time. See
+pytest session (`python tools/sample_history.py` builds it by hand). The
+workers of one parallel session share the checkout's outputs safely: the
+first worker that needs `samples/history/out` or the sample portfolio
+builds it, and the rest wait. Two pytest sessions in one checkout at once
+are still unsafe, so run one pytest session per checkout at a time, with
+any number of workers inside it (see [Parallel runs](#parallel-runs)). See
 [docs/wbs-history.md](docs/wbs-history.md).
 
 The devagent contract test, and the portfolio tests that run devagent's
@@ -346,8 +350,10 @@ The file reflects the last full run in that checkout, whichever branch it
 was on. An installation reads it through the `verification` key
 ([docs/verification.md](docs/verification.md#the-config-key)), and the RTM
 page shows each requirement's state ([docs/rtm.md](docs/rtm.md)). CI runs
-`python -m pytest -q -rs` and writes no results file. The command was
-measured on Linux. Its exit code says whether it wrote the file:
+`python -m pytest -q -rs -n 4 --dist loadfile` and writes no results file;
+`tools/suite_results.py` runs the suite serially: its own command has no
+`-n`, and it refuses arguments and `PYTEST_ADDOPTS`. The command was measured on Linux. Its exit code says
+whether it wrote the file:
 
 - 0 or 1: written, and pytest's own code (1: some tests failed);
 - 3: the file could not be replaced;
@@ -365,6 +371,51 @@ measured on Linux. Its exit code says whether it wrote the file:
 adds a view turns its line above into a link.
 `.github/workflows/quickstart.yml` runs the quickstart above verbatim on a
 fresh clone.
+
+### Parallel runs
+
+With the `dev` extra installed (it brings pytest-xdist), the suite runs on
+several workers; 4 is an example:
+
+```
+python -m pytest -n 4 --dist loadfile
+```
+
+`--dist loadfile` is required. `demo_runs` (`tests/test_demo_reads.py`)
+builds into the real `samples/out` and needs its tests on one worker. Under
+xdist's default mode a `demo_runs` test can land on a second worker, which
+fails and names `--dist loadfile`, so a bare `-n auto` can fail.
+
+A bare `python -m pytest` stays serial whether or not xdist is installed.
+In a shell whose `PYTEST_ADDOPTS` carries `-n` (on a devagent lane host, a
+machine that runs devagent's issue lanes for gantry, as below), add `-n 0` for
+a serial run, or clear the variable (`PYTEST_ADDOPTS= python -m pytest`):
+`-p no:xdist` there makes `-n` and `--dist` unknown arguments. With
+`PYTEST_ADDOPTS` free of them, `-p no:xdist` rules xdist out entirely.
+
+The parallel-run tests in `tests/test_parallel_build.py` grade a clean clone
+of HEAD. They fail with "commit <paths> first: …" while `tools/`,
+`samples/` or a `tests/` module the child run imports has an uncommitted
+change or an untracked file. Commit or stash it, then run them again.
+
+A devagent lane host runs the suite in parallel through its config's
+`suite_env` table:
+
+```
+[project.gantry.suite_env]
+PYTEST_ADDOPTS = "-n <N> --dist loadfile"
+```
+
+For N, take the cores the host can spare for one suite while its other
+lanes work, and check its memory: each worker may start its own Node.js
+page-script driver, so measure one run's peak at that N against the host's
+free memory. The value holds only `-n` and `--dist`, never `-q`: devagent's
+run-suite (4.0.0) passes `-q` itself, and a second one hides the summary
+line it counts (mtibbits/devagent#709). Before adding the line, reinstall
+`.[dev]` in every virtual environment run-suite uses. Without pytest-xdist,
+`-n` is an unknown argument: run-suite (4.0.0) records `pytest: (error)`,
+and claims-check reports its pytest counts NOT CHECKED. The line goes in
+the host's devagent config (`config.toml` in devagent's home).
 
 ## Versioning & releases
 

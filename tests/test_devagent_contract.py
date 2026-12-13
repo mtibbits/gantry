@@ -292,7 +292,7 @@ def fetch_order_problems(text):
     lines = workflow_steps(text)
     problems = []
     try:
-        pytest_at = lines.index("- run: python -m pytest -q -rs")
+        pytest_at = lines.index("- run: python -m pytest -q -rs -n 4 --dist loadfile")
     except ValueError:
         return ["no pytest step"]
     clone = [i for i, line in enumerate(lines) if line.startswith("git clone ") and "tests/devagent.pin" in line]
