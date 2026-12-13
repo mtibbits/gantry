@@ -395,6 +395,10 @@ def test_missing_xdist_skips_or_fails_under_ci(monkeypatch):
     require_xdist(env={"CI": "true"})  # installed: it returns
 
 
+NO_DIST = "the pytest step runs -n {workers} without --dist; tests/helpers_parallel.py's DIST is " + DIST
+WRONG_DIST = "the pytest step's --dist is {dist}; tests/helpers_parallel.py's DIST is " + DIST
+
+
 def workflow_dist_problems(text):
     """Why the workflow's pytest step does not run with DIST, or []. It holds the mode only
     when the step names a worker count: a serial step gives no problem, and the pins in
@@ -422,9 +426,9 @@ def workflow_dist_problems(text):
     if workers is None:
         return []
     if dist is None:
-        return [f"the pytest step runs -n {workers} without --dist; tests/helpers_parallel.py's DIST is {DIST}"]
+        return [NO_DIST.format(workers=workers)]
     if dist != DIST:
-        return [f"the pytest step's --dist is {dist}; tests/helpers_parallel.py's DIST is {DIST}"]
+        return [WRONG_DIST.format(dist=dist)]
     return []
 
 
@@ -438,20 +442,13 @@ def plant_options(options):
                               *lines[at + 1:]]
 
 
-NO_DIST = f"the pytest step runs -n 4 without --dist; tests/helpers_parallel.py's DIST is {DIST}"
-
-
-def wrong_dist(dist):
-    return f"the pytest step's --dist is {dist}; tests/helpers_parallel.py's DIST is {DIST}"
-
-
 @pytest.mark.parametrize(("plant", "expected"), [
     (plant_options("-q -rs"), []),
     (plant_options("-q -rs -n 4 --dist loadfile"), []),
     (plant_options("-q -rs --dist=loadfile -n 4"), []),
-    (plant_options("-q -rs -n 4"), [NO_DIST]),
-    (plant_options("-q -rs -n 4 --dist load"), [wrong_dist("load")]),
-    (plant_options("-q -rs -n4 --dist loadscope"), [wrong_dist("loadscope")]),
+    (plant_options("-q -rs -n 4"), [NO_DIST.format(workers=4)]),
+    (plant_options("-q -rs -n 4 --dist load"), [WRONG_DIST.format(dist="load")]),
+    (plant_options("-q -rs -n4 --dist loadscope"), [WRONG_DIST.format(dist="loadscope")]),
     (lambda lines, at: [*lines[:at + 1], "      - run: python -m pytest -q", *lines[at + 1:]], ["2 pytest steps"]),
     (lambda lines, at: [*lines[:at], *lines[at + 1:]], ["no pytest step"]),
     (lambda lines, at: [*lines[:at + 1], "      # - run: python -m pytest -q -rs -n 4 --dist load", *lines[at + 1:]],
