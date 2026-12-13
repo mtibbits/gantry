@@ -697,21 +697,7 @@ def expected_head(clone, tmp_path):
     return "head=" + head.strip()
 
 
-def announce(request, capsys, text):
-    """Write `text` into the run's own output: the workflow runs pytest with -q -rs, which
-    shows nothing a passing test prints. Nothing is written where there is no terminal
-    reporter (-p no:terminal). An xdist worker has one, but its output is not forwarded,
-    so the line is lost there."""
-    if request.config.pluginmanager.get_plugin("terminalreporter") is None:
-        return
-    writer = request.config.get_terminal_writer()
-    with capsys.disabled():
-        if writer.width_of_current_line:
-            writer.line()
-        writer.line(text)
-
-
-def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, request, capsys):
+def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, request):
     """Two workers each need the history and the document; one builds each, both read it whole."""
     clone = parallel_clone
     document = clone / "tests" / "fixtures" / "portfolio" / "samples.json"
@@ -719,7 +705,10 @@ def test_parallel_run_builds_each_shared_output_once(parallel_clone, tmp_path, r
                 "real_sample_document": par.fingerprint_file(document)}
     code, outcomes, shared, wall, output = run_child(clone, tmp_path, ["-n", "2", "--dist", DIST],
                                                      [PROBE_FILE, *DEMO_TESTS])
-    announce(request, capsys, f"parallel-run test: the -n 2 --dist {DIST} child run took {wall:.1f} s")
+    # A property in the run's JUnit XML, where the evidence scripts read the child run's time.
+    # Appended as tests/conftest.py appends `verifies`: the record_property fixture warns
+    # under pytest's default junit_family (xunit2), and the property is written either way.
+    request.node.user_properties.append(("child_run_seconds", round(wall, 1)))
     rows, broken = read_records(shared)
     problems = []
     if not rows or broken:
