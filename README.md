@@ -382,13 +382,15 @@ python -m pytest -n 4 --dist loadfile
 ```
 
 `--dist loadfile` is required. `demo_runs` (`tests/test_demo_reads.py`)
-builds into the real `samples/out` and keeps its tests on one worker. Under
+builds into the real `samples/out` and needs its tests on one worker. Under
 xdist's default mode a `demo_runs` test can land on a second worker, which
 fails and names `--dist loadfile`, so a bare `-n auto` can fail.
 
 A bare `python -m pytest` stays serial whether or not xdist is installed.
-`-p no:xdist` is for a shell whose `PYTEST_ADDOPTS` carries `-n` (a lane
-host), or to rule xdist out entirely.
+In a shell whose `PYTEST_ADDOPTS` carries `-n` (a lane host), add `-n 0` for
+a serial run, or clear the variable (`PYTEST_ADDOPTS= python -m pytest`):
+`-p no:xdist` there makes `-n` and `--dist` unknown arguments. With
+`PYTEST_ADDOPTS` free of them, `-p no:xdist` rules xdist out entirely.
 
 The parallel-run tests in `tests/test_parallel_build.py` grade a clean clone
 of HEAD. They fail with "commit <paths> first: …" while `tools/`,

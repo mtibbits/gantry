@@ -402,14 +402,14 @@ WRONG_DIST = "the pytest step's --dist is {dist}; tests/helpers_parallel.py's DI
 def workflow_dist_problems(text):
     """Why the workflow's pytest step does not run with DIST, or []. It holds the mode only
     when the step names a worker count: a serial step gives no problem, and the pins in
-    tests/test_page_checkers.py and tests/test_devagent_contract.py hold the count itself."""
-    steps = [m for line in text.split("\n")
-             if not line.strip().startswith("#") and (m := PYTEST_STEP_RE.fullmatch(line.strip()))]
+    tests/test_page_checkers.py and tests/test_devagent_contract.py hold the count itself.
+    A comment line never matches PYTEST_STEP_RE, which starts at "- run:"."""
+    steps = [m for line in text.split("\n") if (m := PYTEST_STEP_RE.fullmatch(line.strip()))]
     if not steps:
         return ["no pytest step"]
     if len(steps) > 1:
         return [f"{len(steps)} pytest steps"]
-    options = (steps[0].group(1) or "").split()
+    options = (steps[0].group(1) or "").split(" #")[0].split()  # YAML ends a plain scalar at " #"
     workers = dist = None
     for n, option in enumerate(options):
         following = options[n + 1] if n + 1 < len(options) else None
@@ -446,15 +446,19 @@ def plant_options(options):
     (plant_options("-q -rs"), []),
     (plant_options("-q -rs -n 4 --dist loadfile"), []),
     (plant_options("-q -rs --dist=loadfile -n 4"), []),
-    (plant_options("-q -rs -n 4"), [NO_DIST.format(workers=4)]),
+    (plant_options("-q -rs -n 4"),
+     ["the pytest step runs -n 4 without --dist; tests/helpers_parallel.py's DIST is loadfile"]),
     (plant_options("-q -rs -n 4 --dist load"), [WRONG_DIST.format(dist="load")]),
     (plant_options("-q -rs -n4 --dist loadscope"), [WRONG_DIST.format(dist="loadscope")]),
+    (plant_options("-q -rs --numprocesses 4"), [NO_DIST.format(workers=4)]),
+    (plant_options("-q -rs --numprocesses=2 --dist load"), [WRONG_DIST.format(dist="load")]),
+    (plant_options("-q -rs -n 4 # --dist loadfile"), [NO_DIST.format(workers=4)]),
     (lambda lines, at: [*lines[:at + 1], "      - run: python -m pytest -q", *lines[at + 1:]], ["2 pytest steps"]),
     (lambda lines, at: [*lines[:at], *lines[at + 1:]], ["no pytest step"]),
     (lambda lines, at: [*lines[:at + 1], "      # - run: python -m pytest -q -rs -n 4 --dist load", *lines[at + 1:]],
      []),
-], ids=["serial", "parallel", "dist-first", "no-dist", "dist-load", "dist-loadscope", "two-steps", "no-step",
-        "commented-step"])
+], ids=["serial", "parallel", "dist-first", "no-dist", "dist-load", "dist-loadscope", "numprocesses",
+        "numprocesses-equals", "trailing-comment", "two-steps", "no-step", "commented-step"])
 def test_workflow_dist_check_planted(plant, expected):
     # The plants start from the real pytest step, whatever its options, so they hold at every
     # head, the temporary serial one included.
