@@ -1197,7 +1197,7 @@ def test_test_workflow_installs_node():
         lambda line: (m := SETUP_NODE_RE.fullmatch(line)) is not None and int(m.group(1)) >= 4,
         lambda line: line == 'node-version: "24"',
         lambda line: line == "- run: npm ci --prefix tests/page_script",
-        lambda line: line == "- run: python -m pytest -q -rs -n 4 --dist loadfile",
+        lambda line: line == "- run: python -m pytest -q -rs",
     ]
     at = -1
     for i, step in enumerate(steps):

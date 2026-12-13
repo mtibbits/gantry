@@ -42,7 +42,7 @@ jobs:
           echo "GANTRY_DEVAGENT_DIR=$RUNNER_TEMP/devagent" >> "$GITHUB_ENV"
       # Four workers, fixed here so the count is known from this file (#240); --dist loadfile
       # keeps each test file on one worker (tests/helpers_parallel.py DIST, README Development).
-      - run: python -m pytest -q -rs -n 4 --dist loadfile
+      - run: python -m pytest -q -rs
       # The sample portfolio JSON the sample config reads (#12), written by the
       # pinned devagent's own aggregator. Linux only: devagent's toolchain is
       # bash and GNU coreutils (docs/demo.md).
