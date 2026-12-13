@@ -37,8 +37,12 @@ from test_samples import git as plain_git
 XDIST_MISSING = "pytest-xdist is not installed; install .[dev]"
 CI_SUFFIX = " (CI is set, so the parallel-run test fails instead of skipping)"
 # The distribution mode of the child run: the one a second worker's demo_runs failure names.
-# Once the workflow's pytest line runs in parallel, a pin holds that line's --dist equal to this.
+# When the workflow's pytest line names a worker count, its --dist must equal this
+# (workflow_dist_problems).
 DIST = par.DIST
+WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
+# The workflow's pytest step, fullmatched against a stripped line; group 1 is its options.
+PYTEST_STEP_RE = re.compile(r"- run: python -m pytest(?: (.*))?")
 CHILD_TIMEOUT = 600  # seconds; a measured two-worker child run takes about 3 on Linux
 # What these tests grade, so what the tree must hold committed: the tools, the samples, and the
 # modules under tests/ that the child run imports (child_imports). The child reads more from
@@ -389,6 +393,78 @@ def test_missing_xdist_skips_or_fails_under_ci(monkeypatch):
                                  "(CI is set, so the parallel-run test fails instead of skipping)")
     xdist_is(monkeypatch, installed=True)
     require_xdist(env={"CI": "true"})  # installed: it returns
+
+
+def workflow_dist_problems(text):
+    """Why the workflow's pytest step does not run with DIST, or []. It holds the mode only
+    when the step names a worker count: a serial step gives no problem, and the pins in
+    tests/test_page_checkers.py and tests/test_devagent_contract.py hold the count itself."""
+    steps = [m for line in text.split("\n")
+             if not line.strip().startswith("#") and (m := PYTEST_STEP_RE.fullmatch(line.strip()))]
+    if not steps:
+        return ["no pytest step"]
+    if len(steps) > 1:
+        return [f"{len(steps)} pytest steps"]
+    options = (steps[0].group(1) or "").split()
+    workers = dist = None
+    for n, option in enumerate(options):
+        following = options[n + 1] if n + 1 < len(options) else None
+        if option in ("-n", "--numprocesses"):
+            workers = following
+        elif option.startswith("--numprocesses="):
+            workers = option.partition("=")[2]
+        elif option.startswith("-n") and not option.startswith("--"):
+            workers = option[2:]
+        elif option == "--dist":
+            dist = following
+        elif option.startswith("--dist="):
+            dist = option.partition("=")[2]
+    if workers is None:
+        return []
+    if dist is None:
+        return [f"the pytest step runs -n {workers} without --dist; tests/helpers_parallel.py's DIST is {DIST}"]
+    if dist != DIST:
+        return [f"the pytest step's --dist is {dist}; tests/helpers_parallel.py's DIST is {DIST}"]
+    return []
+
+
+def test_workflow_pytest_step_uses_the_parallel_tests_dist():
+    assert workflow_dist_problems(WORKFLOW.read_bytes().decode("utf-8")) == []
+
+
+def plant_options(options):
+    """The real pytest step with its options replaced by `options`."""
+    return lambda lines, at: [*lines[:at], lines[at].split("- run:")[0] + f"- run: python -m pytest {options}",
+                              *lines[at + 1:]]
+
+
+NO_DIST = f"the pytest step runs -n 4 without --dist; tests/helpers_parallel.py's DIST is {DIST}"
+
+
+def wrong_dist(dist):
+    return f"the pytest step's --dist is {dist}; tests/helpers_parallel.py's DIST is {DIST}"
+
+
+@pytest.mark.parametrize(("plant", "expected"), [
+    (plant_options("-q -rs"), []),
+    (plant_options("-q -rs -n 4 --dist loadfile"), []),
+    (plant_options("-q -rs --dist=loadfile -n 4"), []),
+    (plant_options("-q -rs -n 4"), [NO_DIST]),
+    (plant_options("-q -rs -n 4 --dist load"), [wrong_dist("load")]),
+    (plant_options("-q -rs -n4 --dist loadscope"), [wrong_dist("loadscope")]),
+    (lambda lines, at: [*lines[:at + 1], "      - run: python -m pytest -q", *lines[at + 1:]], ["2 pytest steps"]),
+    (lambda lines, at: [*lines[:at], *lines[at + 1:]], ["no pytest step"]),
+    (lambda lines, at: [*lines[:at + 1], "      # - run: python -m pytest -q -rs -n 4 --dist load", *lines[at + 1:]],
+     []),
+], ids=["serial", "parallel", "dist-first", "no-dist", "dist-load", "dist-loadscope", "two-steps", "no-step",
+        "commented-step"])
+def test_workflow_dist_check_planted(plant, expected):
+    # The plants start from the real pytest step, whatever its options, so they hold at every
+    # head, the temporary serial one included.
+    lines = WORKFLOW.read_bytes().decode("utf-8").split("\n")
+    steps = [n for n, line in enumerate(lines) if PYTEST_STEP_RE.fullmatch(line.strip())]
+    assert len(steps) == 1
+    assert workflow_dist_problems("\n".join(plant(lines, steps[0]))) == expected
 
 
 def graded(path):
