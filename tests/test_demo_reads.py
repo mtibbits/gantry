@@ -23,6 +23,7 @@ from typing import NamedTuple
 import pytest
 
 from gantry.roots import gantry_root
+import helpers_parallel as par
 import helpers_portfolio as hp
 from helpers_config import install_sample_document, settle_wbs, written_bytes
 from test_samples import GANTRY_SAMPLE
@@ -309,12 +310,17 @@ def wbs_opens(record):
 
 
 @pytest.fixture(scope="module")
-def demo_runs(tmp_path_factory, built_sample_history, real_sample_document):
+def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_document):
     """The baseline, planted and control runs.
 
-    Builds into the real samples/out, so one pytest session per checkout at a
-    time, as tests/conftest.py's built_sample_history says. The build is not
-    deleted between runs."""
+    Builds into the real samples/out. A parallel run must use --dist loadfile,
+    which keeps every test that uses it on one worker, so one process writes
+    it: a second worker that asks for it fails, naming the mode, and the record
+    shows who built (#240, tests/test_parallel_build.py). Still one pytest
+    session per checkout at a time, as tests/conftest.py's
+    built_sample_history says. The build is not deleted between runs."""
+    par.hold_alone(request.config, "demo_runs")
+    par.record(request.config, "attempt", "demo_runs", par.DEMO_OUT)
     base = tmp_path_factory.mktemp("demo_reads")
     b, p, c = base / "b", base / "p", base / "c"
     for folder in (b / "home", b / "cwd"):
@@ -328,6 +334,7 @@ def demo_runs(tmp_path_factory, built_sample_history, real_sample_document):
     copy = copy_with_history(c)
     control = build(base / "control.json", copy / "gantry.sample.toml", cwd=folders["cwd"], env=planted_env(folders),
                     out=copy / "out")
+    par.record(request.config, "built", "demo_runs", par.DEMO_OUT)
     return {"baseline": baseline, "planted": planted, "control": control, "folders": folders, "configs": configs,
             "copy": copy}
 

@@ -734,17 +734,18 @@ def test_hostile_comment_files_are_fast():
         "<!--\n```\n-->\n" * 20_000,
         "- a\n\n" + "  - FR-1: x\n\n" * 25_000,
     ]
-    start = time.perf_counter()
+    # The test process's own CPU time, not the wall clock: other workers' load does not count (#240).
+    start = time.process_time()
     for text in texts:
         parse(text)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 def test_many_blocks_on_one_item_are_fast():
     # Each block is checked against the item's line ends once (#112): never per block, per line.
-    start = time.perf_counter()
+    start = time.process_time()
     parse("- FR-1: x {refines: SR-1}\n" + "  {a: b}\n" * 20_000)
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 HOSTILE = [
@@ -769,10 +770,10 @@ HOSTILE = [
 
 
 def test_hostile_lines_are_fast():
-    start = time.perf_counter()
+    start = time.process_time()
     for line in HOSTILE:
         parse(line + "\n")
-    assert time.perf_counter() - start < 2
+    assert time.process_time() - start < 2
 
 
 def _unreadable(tmp_path, case):

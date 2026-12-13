@@ -334,7 +334,8 @@ python tools/suite_results.py
 
 It needs everything a full run needs: Node.js with the harness installed,
 the `gantry` console script on `PATH` (an active virtual environment),
-`bash`, `git` and a git work tree, and the devagent checkout above. When any
+`bash`, `git` and a git work tree, the devagent checkout above, and
+pytest-xdist (the `dev` extra installs it). When any
 is missing it refuses before running, since a run thinned by skips is a
 partial run. It checks the suite's skip gates it knows, so a new skip gate
 in the suite needs its check in the tool too. It writes
