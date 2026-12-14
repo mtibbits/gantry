@@ -487,7 +487,10 @@ jsdom <found> is installed, but package.json pins <pinned>: run npm ci --prefix 
 workflow installs Node.js 24 and runs `npm ci --prefix tests/page_script` on
 every leg, so a CI run can never pass on skipped Node tests. Tests run the
 page-checker module and `tests/test_page_harness_time.py` with an empty
-`PATH` to show both behaviours end to end.
+`PATH` to show both behaviours end to end. Each such child run is bounded by
+`GATE_TIMEOUT` (600 seconds) in `tests/helpers_gate.py`, and a child that
+times out or writes no junit file fails the test with its exit code and the
+end of its stdout and stderr.
 
 ## How a view's tests use the harness
 
