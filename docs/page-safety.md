@@ -438,7 +438,9 @@ The page listens with delegated listeners on `document`, never inline
 handlers, which the page rules refuse. A control name with no match, with
 matches of more than one kind, or of none of these kinds, a value it does
 not offer, and a disabled `select`, option or button are each a
-`PageScriptError`.
+`PageScriptError`. A name shared by two `select`s, or by two buttons with
+the same `data-value`, is ambiguous too: `drive` never picks one of them,
+and raises `PageScriptError` with `control "<name>" is ambiguous`.
 
 ## Node.js
 

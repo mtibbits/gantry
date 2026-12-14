@@ -45,6 +45,7 @@ from page_script.harness import (
     open_page,
     run_function,
 )
+from helpers_docs import section
 from helpers_gate import gate_run
 from test_samples import ROOT
 from test_source_scan import ALLOW
@@ -566,6 +567,12 @@ def test_page_safety_doc_states_contract():
     readme = repo_text("README.md")
     for text in ("Node.js 24", "npm ci --prefix tests/page_script", "docs/page-safety.md"):
         assert text in readme, text
+
+
+def test_page_safety_doc_states_ambiguity_rule():
+    text = " ".join(section(repo_text(DOC), "## Control convention").split())
+    for phrase in ('control "<name>" is ambiguous', "two `select`s", "same `data-value`"):
+        assert phrase in text, phrase
 
 
 def test_node_major_agrees():
@@ -1091,7 +1098,12 @@ DISABLED_LANES = LISTENER_BODY.replace('<select data-control="lanes">', '<select
     ("lanes", "3", DISABLED_LANES, "is disabled"),
     ("lanes", "3", LISTENER_BODY + '\n<button data-control="lanes" data-value="3">3</button>', "is ambiguous"),
     ("bare", "x", LISTENER_BODY + '\n<div data-control="bare">x</div>', "is not a select"),
-], ids=["option", "button", "item", "disabled_select", "ambiguous", "not_a_control"])
+    ("lanes", "3", LISTENER_BODY + '\n<select data-control="lanes"><option value="3">3</option></select>',
+     re.escape('control "lanes" is ambiguous')),
+    ("zoom", "all", LISTENER_BODY + '\n<button data-control="zoom" data-value="all">all</button>',
+     re.escape('control "zoom" is ambiguous')),
+], ids=["option", "button", "item", "disabled_select", "ambiguous", "not_a_control", "two_selects",
+        "two_buttons_one_value"])
 def test_drive_unknown_value_raises(node, tmp_path, control, value, body, pattern):
     with open_page(listener_page(tmp_path, body)) as page:
         with pytest.raises(PageScriptError, match=pattern):

@@ -602,6 +602,8 @@ async function drive(page, control, value) {
   if (kinds.size > 1) throw new PageError("control " + name + " is ambiguous");
   const [kind] = kinds;
   if (kind === "select") {
+    // Two selects under one name: drive never picks one of them.
+    if (matches.length > 1) throw new PageError("control " + name + " is ambiguous");
     const select = matches[0];
     const option = Array.from(select.options).find((o) => o.value === value);
     if (option === undefined) throw new PageError("control " + name + ' has no option "' + value + '"');
@@ -609,8 +611,10 @@ async function drive(page, control, value) {
     select.value = value;
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
   } else if (kind === "button") {
-    const button = matches.find((b) => b.getAttribute("data-value") === value);
-    if (button === undefined) throw new PageError("control " + name + ' has no button "' + value + '"');
+    const buttons = matches.filter((b) => b.getAttribute("data-value") === value);
+    if (buttons.length === 0) throw new PageError("control " + name + ' has no button "' + value + '"');
+    if (buttons.length > 1) throw new PageError("control " + name + " is ambiguous");
+    const [button] = buttons;
     if (button.disabled) throw new PageError("control " + name + " is disabled");
     button.click();
   } else if (kind === "items") {
