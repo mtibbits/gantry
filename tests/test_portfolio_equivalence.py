@@ -715,7 +715,7 @@ def test_committed_fixtures_hold_no_absolute_path():
     planted["actuals"]["unassigned"][0]["cwd"] = temporary
     planted["projects"][0]["issues"][2]["actuals"]["sessions"][0]["cwd_slug"] = temporary
     assert absolute_actuals(planted) == [temporary, temporary]
-    # The stored trees (#197) are made by a script outside the tools: it leaves the kind out.
+    # The stored trees (#197) are made by tools/week_plan_trees.py (#206): it leaves the kind out.
     trees = hp._parsed(hp.TREES)["trees"]
     assert len(trees) == 16 and sum(len(tree["projects"]) for tree in trees.values()) == 33
     for key, tree in trees.items():

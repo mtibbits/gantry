@@ -135,7 +135,6 @@ def test_usage_and_preflight_exit_2(tmp_path, monkeypatch, capsys):
     assert "week_plan_trees: --devagent is not a devagent checkout" in capsys.readouterr().err
 
 
-@pytest.mark.xfail(strict=True, reason="alias lands in C2")
 def test_trees_is_the_helpers_constant():
     import helpers_portfolio as hp
 
