@@ -293,8 +293,10 @@ Two errors keep the page's failures apart from the harness's own:
   defined, is not a function, throws, returns what JSON cannot carry, or
   returns a value that throws while it is read;
 - `HarnessError`: Node or jsdom is not ready, `package.json` pins no jsdom,
-  the driver could not start, exited or sent no reply within `REPLY_TIMEOUT`
-  seconds, the reply broke the protocol, a selector is invalid, a `same`
+  the installed jsdom's `package.json` is not an object with a string
+  `version`, the driver could not start, exited or sent no reply within
+  `REPLY_TIMEOUT` seconds, the reply broke the protocol or had the wrong
+  shape, a selector is invalid, a `same`
   name nothing was remembered under, a time control on a page opened
   without a clock, a URL `open_url` refuses, or a served page that answers
   outside 2xx or not at all (on a reload this also closes the page). A new
@@ -478,7 +480,8 @@ finds one of four states:
 | ready | runs | runs |
 
 A `package.json` that cannot be read or pins no jsdom is a `HarnessError`,
-not a skip.
+not a skip, and so is an installed jsdom whose `package.json` is not an
+object with a string `version`.
 
 The reasons, verbatim (the CI failure adds a note that `CI` is set):
 

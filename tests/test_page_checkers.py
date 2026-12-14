@@ -8,9 +8,12 @@ twin of the commit-check test.
 
 import copy
 import html
+import io
 import json
 import os
+import queue
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -705,6 +708,15 @@ def test_gate_bad_package_json_is_harness_error(tmp_path, spoil):
         node_status(env={}, which=some_node, root=root)
 
 
+@pytest.mark.parametrize("content", ["[]", "{}", '{"version": 3}'], ids=["list", "no_version", "int_version"])
+def test_gate_installed_jsdom_without_version_is_harness_error(tmp_path, content):
+    root = gate_root(tmp_path, installed="1.2.3")
+    installed = root / "node_modules" / "jsdom" / "package.json"
+    installed.write_text(content)
+    with pytest.raises(HarnessError, match=re.escape(str(installed))):
+        node_status(env={}, which=some_node, root=root)
+
+
 def test_jsdom_pin_is_exact():
     package = json.loads((ROOT / PAGE_SCRIPT / "package.json").read_bytes())
     assert list(package["dependencies"]) == ["jsdom"]
@@ -883,6 +895,80 @@ def test_checkers_diverge_where_documented(node, tmp_path, extra):
     static = finding_set(text)
     # Both still fail the page: the divergence is in the detail, not the verdict.
     assert live and static and live != static
+
+
+def stub(cls, reply):
+    """A driver of `cls` with no process, whose one reply is `reply`, fed through the real _request."""
+    driver = object.__new__(cls)
+    driver.dead = False
+    driver._proc = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(), poll=lambda: 0, wait=lambda: 0)
+    driver._stderr = io.BytesIO()
+    driver._reader = SimpleNamespace(join=lambda timeout=None: None)
+    driver._replies = queue.Queue()
+    driver._replies.put(json.dumps({"ok": True, "result": reply}).encode() + b"\n")
+    return driver
+
+
+ELEMENT = {"tag": "p", "attrs": [], "classes": [], "text": ""}
+REQUEST = {"method": "GET", "url": "/x", "cache": None, "api": "fetch"}
+
+
+def _query(monkeypatch, reply):
+    page = stub(harness.Page, reply)
+    return page, lambda: page.query("p")
+
+
+def _planted(monkeypatch, reply):
+    page = stub(harness.Page, reply)
+    return page, lambda: page.planted_nodes([])
+
+
+def _active(monkeypatch, reply):
+    page = stub(harness.Page, reply)
+    return page, page.active
+
+
+def _requests(monkeypatch, reply):
+    page = stub(harness.Page, reply)
+    page._clock = True
+    return page, page.requests
+
+
+def _version(monkeypatch, reply):
+    driver = stub(harness._Driver, reply)
+    monkeypatch.setattr(harness, "_shared_driver", lambda: driver)
+    return driver, harness.node_version
+
+
+@pytest.mark.parametrize("call,reply", [
+    (_query, 5),
+    (_query, [{"tag": "p"}]),
+    (_query, [{"tag": "p", "attrs": [["a"]], "classes": [], "text": ""}]),
+    (_query, [{**ELEMENT, "tag": 5}]),
+    (_query, [{**ELEMENT, "text": None}]),
+    (_query, [{**ELEMENT, "classes": "c"}]),
+    (_query, [{**ELEMENT, "attrs": [["a", 1]]}]),
+    (_planted, 5),
+    (_planted, {"created": [], "violations": []}),
+    (_planted, {"created": 5, "violations": [], "unrendered": []}),
+    (_active, 5),
+    (_active, {"tag": "p"}),
+    (_requests, 5),
+    (_requests, [{**REQUEST, "method": 5}]),
+    (_requests, [{**REQUEST, "url": 5}]),
+    (_requests, [{**REQUEST, "cache": 5}]),
+    (_requests, [{**REQUEST, "api": None}]),
+    (_version, 5),
+    (_version, {"node": 24}),
+], ids=["query_int", "query_partial", "query_attr_pair", "query_tag", "query_text", "query_classes",
+        "query_attr_member", "planted_int", "planted_missing", "planted_not_list", "active_int", "active_partial",
+        "requests_int", "requests_method", "requests_url", "requests_cache", "requests_api", "version_int",
+        "version_node"])
+def test_malformed_reply_is_harness_error(monkeypatch, call, reply):
+    driver, run = call(monkeypatch, reply)
+    with pytest.raises(HarnessError, match="protocol error"):
+        run()
+    assert driver.dead
 
 
 def test_harness_errors_are_harness_errors(node, tmp_path, monkeypatch):

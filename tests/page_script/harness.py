@@ -107,10 +107,57 @@ def node_status(env=None, which=None, root=None):
     pinned = package.get("dependencies", {}).get("jsdom") if isinstance(package, dict) else None
     if not isinstance(pinned, str):
         raise HarnessError(f"{root / 'package.json'} pins no jsdom version")
-    found = _read_json(installed).get("version")
+    metadata = _read_json(installed)
+    found = metadata.get("version") if isinstance(metadata, dict) else None
+    if not isinstance(found, str):
+        raise HarnessError(f"{installed} names no jsdom version")
     if found != pinned:
         return JSDOM_STALE.format(found=found, pinned=pinned)
     return None
+
+
+# --- the shapes of the driver's replies ------------------------------------------------
+
+
+def _wrong_shape(op, value):
+    """The protocol-error message for a reply to `op` that is valid JSON of the wrong shape."""
+    return f"page-script driver protocol error: {op} reply has the wrong shape: {json.dumps(value)[:200]}"
+
+
+def _str_or_none(value):
+    return value is None or isinstance(value, str)
+
+
+def _str_list(value):
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _element_shape(e):
+    return (isinstance(e, dict) and isinstance(e.get("tag"), str) and isinstance(e.get("text"), str)
+            and _str_list(e.get("classes")) and isinstance(e.get("attrs"), list)
+            and all(isinstance(pair, list) and len(pair) == 2 and _str_list(pair) for pair in e["attrs"]))
+
+
+def _query_shape(value):
+    return isinstance(value, list) and all(_element_shape(e) for e in value)
+
+
+def _active_shape(value):
+    return value is None or _element_shape(value)
+
+
+def _planted_shape(value):
+    return isinstance(value, dict) and all(isinstance(value.get(k), list) for k in Planted._fields)
+
+
+def _requests_shape(value):
+    return isinstance(value, list) and all(
+        isinstance(r, dict) and all(_str_or_none(r.get(k, 0)) for k in ("method", "url", "cache"))
+        and isinstance(r.get("api"), str) for r in value)
+
+
+def _version_shape(value):
+    return isinstance(value, dict) and isinstance(value.get("node"), str)
 
 
 # --- the driver process -------------------------------------------------------------
@@ -199,6 +246,12 @@ class _Driver:
                 raise HarnessError(reply["error"])
         self._fail(f"page-script driver protocol error: reply {raw[:200]!r}")
 
+    def _shaped(self, op, value, shape):
+        """The reply, once `shape` accepts it; otherwise a protocol error, which retires the driver."""
+        if not shape(value):
+            self._fail(_wrong_shape(op, value))
+        return value
+
     def kill(self):
         """Stop the driver outright."""
         self.dead = True
@@ -275,7 +328,7 @@ class Page(_Driver):
 
     def query(self, selector):
         """The elements matching a CSS selector, in document order."""
-        found = self._request({"op": "query", "selector": selector})
+        found = self._shaped("query", self._request({"op": "query", "selector": selector}), _query_shape)
         return [Element(e["tag"], dict(e["attrs"]), e["classes"], e["text"]) for e in found]
 
     def planted_nodes(self, planted, rules=None):
@@ -293,6 +346,7 @@ class Page(_Driver):
             "planted": planted,
             "rules": {key: sorted(items) for key, items in checked.items()},
         })
+        self._shaped("planted", result, _planted_shape)
         return Planted(result["created"], result["violations"], result["unrendered"])
 
     def drive(self, control, value):
@@ -353,7 +407,7 @@ class Page(_Driver):
 
     def active(self):
         """The focused element, or None when nothing (or the body) has focus."""
-        found = self._request({"op": "active"})
+        found = self._shaped("active", self._request({"op": "active"}), _active_shape)
         return None if found is None else Element(found["tag"], dict(found["attrs"]), found["classes"], found["text"])
 
     def remember(self, name, selector):
@@ -397,7 +451,8 @@ class Page(_Driver):
     def requests(self):
         """Every request the page made, refused ones included, in order."""
         self._need_clock("requests")
-        return [Request(r["method"], r["url"], r["cache"], r["api"]) for r in self._request({"op": "requests"})]
+        found = self._shaped("requests", self._request({"op": "requests"}), _requests_shape)
+        return [Request(r["method"], r["url"], r["cache"], r["api"]) for r in found]
 
     def reloads(self):
         """How many times the page called location.reload() or history.go(0)."""
@@ -481,7 +536,8 @@ def _stop_shared():
 
 def node_version():
     """The version of the Node the harness runs, such as 24.20.0."""
-    return _shared_driver()._request({"op": "version"})["node"]
+    driver = _shared_driver()
+    return driver._shaped("version", driver._request({"op": "version"}), _version_shape)["node"]
 
 
 def run_function(page_path, name, args=()):
