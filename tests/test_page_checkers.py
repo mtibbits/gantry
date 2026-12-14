@@ -1123,6 +1123,11 @@ GANTRY_TEST = "\n".join([
     "  spin: () => { for (;;) {} },",
     '  rej: () => Promise.reject(new Error("gantry-later")),',
     '  bare: () => { throw "gantry-bare"; },',
+    "  cyclic: () => { const o = {}; o.self = o; return o; },",
+    '  getter: () => ({ get x() { throw new Error("gantry-getter-boom"); } }),',
+    '  fakeMap: () => ({ [Symbol.toStringTag]: "Map" }),',
+    "  shared: () => { const o = { a: 1 }; return [o, o]; },",
+    "  args: function () { return arguments; },",
     "});",
 ])
 
@@ -1151,6 +1156,24 @@ def test_run_function_args_in_page_realm(node, tmp_path):
 def test_run_function_errors(node, tmp_path, name, pattern):
     with pytest.raises(PageScriptError, match=pattern):
         run_function(gantry_test_page(tmp_path), name)
+
+
+@pytest.mark.parametrize("name,message", [
+    ("cyclic", "run_function: gantryTest.cyclic returned a value JSON cannot carry at result.self: cycle"),
+    ("getter", "run_function: gantryTest.getter returned a value that threw while it was read: Error: gantry-getter-boom"),
+    ("fakeMap", 'run_function: gantryTest.fakeMap returned a value JSON cannot carry at result: object tagged "Map"'),
+], ids=["cyclic", "getter", "fakeMap"])
+def test_run_function_bad_return_is_page_error(node, tmp_path, name, message):
+    with pytest.raises(PageScriptError, match="^" + re.escape(message) + "$"):
+        run_function(gantry_test_page(tmp_path), "gantryTest." + name)
+
+
+def test_run_function_shared_value_encodes_twice(node, tmp_path):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest.shared") == [{"a": 1}, {"a": 1}]
+
+
+def test_run_function_arguments_object_still_encodes(node, tmp_path):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest.args", [1, 2]) == {"0": 1, "1": 2}
 
 
 def test_run_function_rejection_stays_with_its_call(node, tmp_path):

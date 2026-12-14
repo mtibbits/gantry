@@ -8,6 +8,7 @@ const http = require("http");
 const { createRequire } = require("module");
 const readline = require("readline");
 const { pathToFileURL } = require("url");
+const { types } = require("util");
 
 // Each open page's record, by its window: jsdom's own calls name a window,
 // and an inline script runs inside the JSDOM constructor, before it returns.
@@ -233,11 +234,16 @@ function settle() {
 }
 
 // A thrown value, named: an error's name and message, anything else as text.
+// A value whose own reads throw is named as such, never rethrown.
 function describe(value) {
-  if (value !== null && (typeof value === "object" || typeof value === "function") && "message" in value) {
-    return value.name + ": " + value.message;
+  try {
+    if (value !== null && (typeof value === "object" || typeof value === "function") && "message" in value) {
+      return value.name + ": " + value.message;
+    }
+    return String(value);
+  } catch (e) {
+    return "a thrown value that could not be described";
   }
-  return String(value);
 }
 
 // The errors of the page the current step runs on. A promise the page leaves
@@ -765,32 +771,47 @@ function kindName(value) {
 }
 
 // The return value as JSON can carry it: null, booleans, finite numbers,
-// strings, arrays and plain objects, with a Map as [key, value] pairs.
-function encode(value, path, pageObject) {
+// strings, arrays and plain objects, with a Map as [key, value] pairs. `walking`
+// holds the containers on the current path, so a cycle is refused while a value
+// shared by two places encodes at each.
+function encode(value, path, pageObject, walking = new Set()) {
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (Array.isArray(value)) {
-    const out = [];
-    for (let i = 0; i < value.length; i++) out.push(encode(value[i], path + "[" + i + "]", pageObject));
-    return out;
-  }
   if (typeof value === "object") {
-    // A page-realm Map is not instanceof this realm's Map (spike.md U5).
-    if (Object.prototype.toString.call(value) === "[object Map]") {
-      return Array.from(value, ([k, v], i) => [
-        encode(k, path + ".key(" + i + ")", pageObject),
-        encode(v, path + ".get(" + i + ")", pageObject),
-      ]);
-    }
-    const proto = Object.getPrototypeOf(value);
-    if (proto === null || proto === Object.prototype || proto === pageObject) {
-      // A null prototype, so an own __proto__ key stays a key.
-      const out = Object.create(null);
-      for (const key of Object.keys(value)) out[key] = encode(value[key], path + "." + key, pageObject);
-      return out;
+    if (walking.has(value)) throw new Unencodable(path, "cycle");
+    walking.add(value);
+    try {
+      const out = encodeContainer(value, path, pageObject, walking);
+      if (out !== undefined) return out;
+    } finally {
+      walking.delete(value);
     }
   }
   throw new Unencodable(path, kindName(value));
+}
+
+function encodeContainer(value, path, pageObject, walking) {
+  if (Array.isArray(value)) {
+    const out = [];
+    for (let i = 0; i < value.length; i++) out.push(encode(value[i], path + "[" + i + "]", pageObject, walking));
+    return out;
+  }
+  // A page-realm Map is not instanceof this realm's Map (spike.md U5); isMap reads the slot, not the tag.
+  if (types.isMap(value)) {
+    return Array.from(value, ([k, v], i) => [
+      encode(k, path + ".key(" + i + ")", pageObject, walking),
+      encode(v, path + ".get(" + i + ")", pageObject, walking),
+    ]);
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto === null || proto === Object.prototype || proto === pageObject) {
+    if (Object.prototype.toString.call(value) === "[object Map]") throw new Unencodable(path, 'object tagged "Map"');
+    // A null prototype, so an own __proto__ key stays a key.
+    const out = Object.create(null);
+    for (const key of Object.keys(value)) out[key] = encode(value[key], path + "." + key, pageObject, walking);
+    return out;
+  }
+  return undefined;
 }
 
 async function call(path, name, args) {
@@ -820,8 +841,15 @@ async function call(path, name, args) {
     try {
       return encode(result, "result", page.window.Object.prototype);
     } catch (e) {
-      if (!(e instanceof Unencodable)) throw e;
-      throw new PageError("run_function: " + name + " returned a value JSON cannot carry at " + e.path + ": " + e.kind);
+      if (e instanceof Unencodable) {
+        throw new PageError("run_function: " + name + " returned a value JSON cannot carry at " + e.path + ": " + e.kind);
+      }
+      // A throw from the page's own value (a getter, a proxy) is a page fault; a
+      // Node-realm Error is a defect in encode, a harness fault.
+      if (e instanceof page.window.Error || !(e instanceof Error)) {
+        throw new PageError("run_function: " + name + " returned a value that threw while it was read: " + describe(e));
+      }
+      throw e;
     }
   } finally {
     page.window.close();

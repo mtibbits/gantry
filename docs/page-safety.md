@@ -277,7 +277,9 @@ page with `open_page` (or a served one with `open_url`), works it with
   reach: a view assigns `globalThis.<name>`, or uses `function` or `var`.
   The return value comes back as JSON would carry it, with a `Map` as a list
   of `[key, value]` pairs in its order; `undefined`, a function, a `Set` or a
-  non-finite number fails.
+  non-finite number fails. A cyclic value, an object tagged as another type
+  (such as a fake `Map`), or a value that throws while it is read fails as a
+  `PageScriptError`.
 
 Two errors keep the page's failures apart from the harness's own:
 
@@ -288,7 +290,8 @@ Two errors keep the page's failures apart from the harness's own:
   clock page (raised at the end of the step even when the page caught it), a
   refused navigation, a missing or disabled control or value, a `remember`
   selector that matches nothing, or a `run_function` name that is not
-  defined, is not a function, throws or returns what JSON cannot carry;
+  defined, is not a function, throws, returns what JSON cannot carry, or
+  returns a value that throws while it is read;
 - `HarnessError`: Node or jsdom is not ready, `package.json` pins no jsdom,
   the driver could not start, exited or sent no reply within `REPLY_TIMEOUT`
   seconds, the reply broke the protocol, a selector is invalid, a `same`
