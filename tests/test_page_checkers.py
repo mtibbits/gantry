@@ -795,6 +795,69 @@ def test_harness_lists_unrendered(node, tmp_path):
     assert found == Planted([], [], ["{{DATA}}"])
 
 
+UNQUOTED = "x disabled"
+UNQUOTED_DISABLED = {"node": "attribute", "tag": "button", "attr": "disabled", "value": UNQUOTED}
+
+
+def test_planted_unquoted_value_skips_template_attribute(node, tmp_path):
+    # hostile_page's own <button disabled> carries no attribute valued "x" (#121).
+    with open_page(write_page(tmp_path, hostile_page())) as page:
+        assert page.planted_nodes([UNQUOTED]) == Planted([], [], [UNQUOTED])
+
+
+def test_planted_unquoted_value_written_raw_by_builder(node, tmp_path):
+    extra = f"<p>{UNQUOTED}</p>\n<button data-v={UNQUOTED}>b</button>"
+    with open_page(write_page(tmp_path, hostile_page(body_extra=extra))) as page:
+        found = page.planted_nodes([UNQUOTED])
+    assert UNQUOTED_DISABLED in found.created
+    assert found.unrendered == []
+
+
+def test_planted_attribute_written_raw_by_script(node, tmp_path):
+    script = RENDER_SCRIPT + f'\ndocument.getElementById("raw").innerHTML = "<span data-v={UNQUOTED}>s</span>";'
+    text = hostile_page(script=script, body_extra='<div id="raw"></div>')
+    with open_page(write_page(tmp_path, text)) as page:
+        found = page.planted_nodes([UNQUOTED])
+    assert {**UNQUOTED_DISABLED, "tag": "span"} in found.created
+    assert found.unrendered == []
+
+
+def test_planted_element_held_by_template_still_reports(node, tmp_path):
+    # Fail closed: an attribute-less element the template holds still reports (#121, a follow-up).
+    with open_page(write_page(tmp_path, hostile_page(body_extra="<b>hi</b>"))) as page:
+        found = page.planted_nodes(["<b>hi</b>"])
+    assert {"node": "element", "tag": "b", "value": "<b>hi</b>"} in found.created
+    assert found.unrendered == []
+
+
+# Writes each value raw: as markup, and in double-, single- and unquoted attribute context.
+RAW_SCRIPT = "\n".join([
+    'const data = JSON.parse(document.getElementById("gantry-data").textContent);',
+    'const raw = document.getElementById("raw");',
+    "for (const v of data.values) {",
+    "  const contexts = [v, '<span data-v=\"' + v + '\">s</span>', \"<span data-v='\" + v + \"'>s</span>\",",
+    "                    '<span data-v=' + v + '>s</span>'];",
+    "  for (const markup of contexts) {",
+    '    const div = document.createElement("div");',
+    "    div.innerHTML = markup;",
+    "    raw.appendChild(div);",
+    "  }",
+    "}",
+])
+# The values that build no element or attribute when written raw.
+INERT_RAW = HOSTILE[6:10]
+
+
+@pytest.mark.parametrize("i", range(len(HOSTILE)))
+def test_planted_hostile_written_raw_is_created(node, tmp_path, i):
+    v = HOSTILE[i]
+    text = hostile_page(data_values=[v], script=RAW_SCRIPT, body_extra='<div id="raw"></div>')
+    with open_page(write_page(tmp_path, text)) as page:
+        found = page.planted_nodes([v])
+    assert any(c["value"] == v for c in found.created) == (v not in INERT_RAW)
+    assert found.unrendered == []
+
+
 SCRIPT_DETAILS = RENDER_SCRIPT + "\n" + "\n".join([
     'const details = document.createElement("details");',
     'details.textContent = "note";',

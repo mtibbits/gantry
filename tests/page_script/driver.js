@@ -494,10 +494,12 @@ function signature(el) {
 
 // What a planted value builds when written raw as markup: in element
 // context, and in double-, single- and unquoted attribute context. Parsed
-// inertly in a template, so nothing runs.
+// inertly in a template, so nothing runs. extras maps each extra attribute
+// pair to the host values it came with: what the context's parse gives the
+// attribute the value was written into (x, for "x disabled" unquoted).
 function shapes(document, p) {
   const elements = new Set();
-  const extras = new Set();
+  const extras = new Map();
   const fragments = [p, '<x a="' + p + '">', "<x a='" + p + "'>", "<x a=" + p + ">"];
   fragments.forEach((fragment, i) => {
     const template = document.createElement("template");
@@ -507,7 +509,12 @@ function shapes(document, p) {
       if (el !== wrapper) elements.add(signature(el));
     }
     if (wrapper) {
-      for (const pair of attrsOf(wrapper).slice(1)) extras.add(JSON.stringify(pair));
+      const host = wrapper.getAttribute("a");
+      for (const pair of attrsOf(wrapper).slice(1)) {
+        const key = JSON.stringify(pair);
+        if (!extras.has(key)) extras.set(key, new Set());
+        extras.get(key).add(host);
+      }
     }
   });
   return { elements, extras };
@@ -571,8 +578,13 @@ function plantedReport(page, planted, rules) {
         add({ node: "element", tag, value: p });
         for (const [name] of attrs) add({ node: "attribute", tag, attr: name, value: p });
       }
+      // An extra pair counts only beside its host value, so a template
+      // attribute of the same name (<button disabled>) is not the value's.
       pairKeys.forEach((key, j) => {
-        if (built[i].extras.has(key)) add({ node: "attribute", tag, attr: attrs[j][0], value: p });
+        const hosts = built[i].extras.get(key);
+        if (hosts !== undefined && attrs.some(([, value]) => hosts.has(value))) {
+          add({ node: "attribute", tag, attr: attrs[j][0], value: p });
+        }
       });
     });
   }
