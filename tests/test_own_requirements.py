@@ -131,7 +131,8 @@ def test_fr18_names_the_four_sources_in_order():
 
 def test_use_cases_need_the_answered_requirements():
     reqs = own_set().requirements
-    # Q1 and new gap A, plus each use case's earlier targets; a subset, so an addition stays legal.
+    # UC-1 gains FR-8 and FR-24, UC-5 gains FR-29 and FR-30, plus each use case's earlier
+    # targets; a subset, so an addition stays legal.
     want = {
         "UC-1": {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-7", "FR-8", "FR-20", "FR-21", "FR-24",
                  "FR-28", "QA-5", "QA-6"},
@@ -161,7 +162,8 @@ def test_prose_records_of_the_trace_answers():
         if len(found) != 1 or found[0].startswith("- "):
             misses.append(f"{heading}: want one prose paragraph holding {anchors}, found {found}")
     reqs = own_set().requirements
-    for anchor in (anchors[-1] for _, anchors in PROSE_RECORDS):
+    # A record's first and last phrases: a partial join into an item carries one of them.
+    for anchor in (a for _, anchors in PROSE_RECORDS for a in (anchors[0], anchors[-1])):
         misses += [f"{key} absorbed {anchor!r}" for key, r in reqs.items() if anchor in flat(r.text)]
     fr17, qa1 = reqs["gantry:FR-17"], reqs["gantry:QA-1"]
     if "(EI-1)" not in fr17.text or str(fr17.refines) != "gantry:SR-4":
