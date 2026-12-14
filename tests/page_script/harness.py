@@ -34,8 +34,9 @@ JSDOM_STALE = "jsdom {found} is installed, but package.json pins {pinned}: run n
 
 # Seconds to wait for one reply; read at call time.
 REPLY_TIMEOUT = 60
-# Seconds to wait for a new driver to load jsdom, kept apart so a short
-# REPLY_TIMEOUT times the page, not the load.
+# Seconds to wait for a new driver to load jsdom, at least: the handshake waits
+# max(START_TIMEOUT, REPLY_TIMEOUT), so a short REPLY_TIMEOUT times the page, not
+# the load, and a long one stretches the load too.
 START_TIMEOUT = 120
 CLOSE_WAIT = 5
 # The driver's environment never takes these from ours; NODE_USE_ENV_PROXY
@@ -192,8 +193,8 @@ class _Driver:
         self.dead = False
         self._reader = threading.Thread(target=self._read, daemon=True)
         self._reader.start()
-        # driver.js answers once jsdom has loaded.
-        self._request({"op": "version"}, START_TIMEOUT)
+        # driver.js answers once jsdom has loaded; both globals are read now.
+        self._request({"op": "version"}, max(START_TIMEOUT, REPLY_TIMEOUT))
 
     def _read(self):
         # Binary readline splits on b"\n" only; never splitlines(), which

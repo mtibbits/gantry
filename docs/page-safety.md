@@ -300,8 +300,9 @@ Two errors keep the page's failures apart from the harness's own:
   name nothing was remembered under, a time control on a page opened
   without a clock, a URL `open_url` refuses, or a served page that answers
   outside 2xx or not at all (on a reload this also closes the page). A new
-  driver first gets `START_TIMEOUT` seconds to load jsdom, so a short
-  `REPLY_TIMEOUT` times the page, not the load.
+  driver waits `max(START_TIMEOUT, REPLY_TIMEOUT)` seconds for jsdom to
+  load, so a short `REPLY_TIMEOUT` still times the page, not the load, and
+  raising `REPLY_TIMEOUT` alone on a slow host stretches the load too.
 
 The harness loads no subresource: a `script src`, a stylesheet or a frame
 the page names is never fetched, and `fetch`, `XMLHttpRequest`, `WebSocket`

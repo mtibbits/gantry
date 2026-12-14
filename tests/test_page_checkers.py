@@ -578,6 +578,10 @@ def test_page_safety_doc_states_ambiguity_rule():
         assert phrase in text, phrase
 
 
+def test_page_safety_doc_states_handshake_rule():
+    assert "`max(START_TIMEOUT, REPLY_TIMEOUT)`" in " ".join(repo_text(DOC).split())
+
+
 def test_node_major_agrees():
     # Every home of the Node major, the floor and the jsdom pin says the same.
     major = workflow_node_major()
@@ -1290,6 +1294,32 @@ def test_shared_driver_recycles_after_timeout(node, tmp_path, monkeypatch):
     # The timeout times the spin only; the next call gets the usual one.
     monkeypatch.undo()
     assert run_function(page, "gantryTest.pairs", [1])[0] == ["__proto__", 1]
+
+
+@pytest.mark.parametrize("reply_timeout,expected", [(300, 300), (2, 120)], ids=["reply_longer", "start_longer"])
+def test_handshake_waits_the_longer_timeout(monkeypatch, reply_timeout, expected):
+    waits = []
+
+    class Recording:
+        def get(self, timeout=None):
+            waits.append(timeout)
+            return b'{"ok": true, "result": {"node": "24.0.0"}}\n'
+
+        def put(self, item):
+            pass
+
+    def fake_popen(*args, **kwargs):
+        return SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(b""), poll=lambda: 0, kill=lambda: None,
+                               wait=lambda timeout=None: 0)
+
+    monkeypatch.setattr(harness, "node_status", lambda: None)
+    monkeypatch.setattr(harness.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(harness, "queue", SimpleNamespace(Queue=Recording, Empty=queue.Empty))
+    monkeypatch.setattr(harness, "REPLY_TIMEOUT", reply_timeout)
+    assert harness.START_TIMEOUT == 120
+    driver = harness._Driver()
+    assert waits == [expected]
+    driver.stop()
 
 
 # --- CI and the end-to-end gate (#53) -----------------------------------------------------
