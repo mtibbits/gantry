@@ -26,6 +26,7 @@ import helpers_parallel as par
 import helpers_portfolio as hp
 import sample_portfolio as sp
 import update_expected_leaves as ue
+import week_plan_trees as wpt
 from gantry import portfolio_json as pj
 from gantry.portfolio_json import map_document, read_portfolio
 from gantry.roots import directory_roots
@@ -1040,11 +1041,12 @@ SAMPLE_SHOWN = 0  # each of the 12 sample entries is mapped or suppressed
 WORKSITE_DOC = ROOT / "docs" / "worksite-page.md"
 FORMATS_DOC = ROOT / "docs" / "devagent-formats.md"
 READER_HEADING = "## Reading devagent's portfolio JSON"
-TOOL_ARGS = {"sample_portfolio.py": sp.parse_args, "update_expected_leaves.py": ue.parse_args}
+TOOL_ARGS = {"sample_portfolio.py": sp.parse_args, "update_expected_leaves.py": ue.parse_args,
+             "week_plan_trees.py": wpt.parse_args}
 
 
 def tool_commands(text):
-    """Each `python3 tools/<tool> ...` line of a doc that runs one of this issue's tools, as words."""
+    """Each `python3 tools/<tool> ...` line of a doc that runs one of the fixture tools, as words."""
     found = []
     for line in text.split("\n"):
         if line.strip().startswith("python3 tools/"):
@@ -1125,12 +1127,14 @@ def test_pin_move_recipe_names_the_new_tools_and_files(capsys):
     assert all(parses(words) for words in commands)
     assert {(Path(w[1]).name, "--check" in w) for w in commands} == {
         ("sample_portfolio.py", False), ("sample_portfolio.py", True),
-        ("update_expected_leaves.py", False), ("update_expected_leaves.py", True)}
+        ("update_expected_leaves.py", False), ("update_expected_leaves.py", True),
+        ("week_plan_trees.py", False), ("week_plan_trees.py", True)}
     assert all("--fixtures" in w for w in commands if Path(w[1]).name == "sample_portfolio.py")
     capsys.readouterr()
     for name in ("tests/fixtures/portfolio/written.json", "tests/fixtures/portfolio/provenance.json",
                  "tests/fixtures/portfolio/samples.json", "tests/fixtures/portfolio/samples_provenance.json",
-                 "tests/fixtures/expected_leaves/", "tests/fixtures/devagent_records/written/"):
+                 "tests/fixtures/expected_leaves/", "tests/fixtures/devagent_records/written/",
+                 "tests/fixtures/week_plan/trees.json"):
         assert name in part, name
     # #83 moved no pin; #12 reads the JSON's nodes. Of projects[].issues the reader reads each issue's actuals
     # (#213); the rest is a follow-up of #12's.
@@ -1140,6 +1144,9 @@ def test_pin_move_recipe_names_the_new_tools_and_files(capsys):
     assert "each issue's `actuals` (#213)" in flat and "mtibbits/gantry#202" in flat
     assert "it does not read their `stuck`, `checklist` or `next_step` yet" in flat
     assert "and not its per-issue entries" not in flat
+    # trees.json's generator is in tools/ (#206). Built from pieces, so a search for the old words misses this test.
+    stale = ("not in the repository " + "yet", "gen_" + "trees")
+    assert not [n for n in stale if n in flat]
 
 
 def test_readmes_cover_the_portfolio_tests():
