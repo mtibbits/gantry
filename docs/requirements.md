@@ -125,7 +125,8 @@ acknowledging a security report within seven days (BRule-6).
 
 - UC-1: An operator opens a site's planning page to see its dependency
   network, its critical path, the zoom, each leaf's models and the schedule.
-  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, FR-28, QA-5, QA-6]}
+  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-8, FR-20, FR-21, FR-24,
+  FR-28, QA-5, QA-6]}
 - UC-2: An operator opens the strategic page to see, across sites, where
   agent capacity and their own attention are going against their intended
   shares, each site's time thieves, the autonomy milestone and the binding
@@ -137,7 +138,7 @@ acknowledging a security report within seven days (BRule-6).
   block each planned issue falls on. {needs: [FR-17, FR-18, FR-19, FR-26, QA-4]}
 - UC-5: An operator follows the trace from a leaf to the requirements it
   serves, and from a requirement or a use case to its leaves and the work
-  they wait on. {needs: [FR-20, FR-25, FR-27, SR-5]}
+  they wait on. {needs: [FR-20, FR-25, FR-27, FR-29, FR-30, SR-5]}
 - UC-6: An operator plans Gantry's own work in Gantry, as its first site.
   {needs: [FR-23]}
 - UC-7: A visitor views the public demo, which is built only from made-up
@@ -229,9 +230,11 @@ acknowledging a security report within seven days (BRule-6).
   using the operator capacity declared in devagent's config (EI-1) and the
   agent lanes. The operator's attention is one shared pool, and each block
   is on one site. {refines: SR-4}
-- FR-18: Each leaf's need for the operator's attention is on the 0 to 4
-  scale: the leaf's `h:` when it is set, otherwise devagent's measured
-  ratio, otherwise an estimate shown as an estimate. {refines: SR-4}
+- FR-18: Each leaf's need for the operator's attention comes from the first
+  of these that applies: the leaf's `h:` score, then the site's measured
+  ratio from devagent's actuals, then the site's declared ratio from
+  devagent's config, then an estimate on the 0 to 4 scale, shown as an
+  estimate. {refines: SR-4}
 - FR-19: The binding pool of the planned week is shown. Once devagent's
   forecast models the operator's attention, each site's history of binding
   resources is shown beside it, labelled as history. {refines: SR-4}
@@ -276,6 +279,9 @@ acknowledging a security report within seven days (BRule-6).
   and the tokens per finished issue, for each site and across sites, week
   by week, from devagent's per-issue actuals. {refines: SR-4}
 
+In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
+target, and FR-17 refines SR-4.
+
 ## Quality attributes
 
 - QA-1: On a phone, the daily screen's first view, without scrolling,
@@ -304,6 +310,9 @@ acknowledging a security report within seven days (BRule-6).
   supported devagent, every page builds, and what needs a newer devagent
   contract is shown as missing (SR-6). A new feature that needs a newer
   devagent contract is not a break.
+
+QA-1 names UC-3 in its text and refines nothing. The link is the use
+case's own: UC-3 needs QA-1.
 
 ## External interfaces
 
@@ -351,3 +360,6 @@ acknowledging a security report within seven days (BRule-6).
 - CON-4: Gantry is not a dashboard nobody acts on. It must still be used to
   plan in a firefighting week.
 - CON-5: Gantry never moves issues out of devagent.
+
+CON-1, CON-4 and CON-5 are anti-goals that every leaf honours and no leaf
+serves.

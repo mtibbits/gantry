@@ -13,6 +13,7 @@ from gantry.config import ID_TOKEN_RE
 from gantry.requirements import DEFAULT_BR_NAMESPACE, LAYERS, PROJECT_LAYERS, read_requirements
 from test_samples import ROOT
 from helpers_config import roots_around
+from helpers_docs import markdown_text, section
 
 DOC = ROOT / "docs" / "requirements.md"
 FORMAT_DOC = ROOT / "docs" / "requirements-format.md"
@@ -66,8 +67,12 @@ def header(text):
     return re.split(r"(?m)^## ", text, maxsplit=1)[0]
 
 
+def flat(text):
+    return " ".join(text.split())
+
+
 def normalised(text):
-    return " ".join(text.split()).casefold()
+    return flat(text).casefold()
 
 
 @pytest.mark.verifies("gantry:FR-23")
@@ -99,6 +104,75 @@ def test_every_use_case_needs_something():
     ucs = [r for r in own_set().requirements.values() if r.layer == "UC"]
     assert ucs, "no use cases"
     assert [str(r.id) for r in ucs if not r.needs] == []
+
+
+# --- #113: the trace gaps ---
+
+
+def test_fr18_names_the_four_sources_in_order():
+    fr18 = own_set().requirements["gantry:FR-18"]
+    text = flat(fr18.text)
+    order = ["`h:`", "measured ratio", "declared ratio", "shown as an estimate"]
+    positions = [text.find(p) for p in order]
+    misses = [f"FR-18 lacks {p!r}" for p, at in zip(order, positions) if at == -1]
+    if -1 in positions or positions != sorted(set(positions)):
+        misses.append(f"FR-18's sources are not in the order {order}: {positions}")
+    if "otherwise devagent's measured ratio, otherwise an estimate" in text:
+        misses.append("FR-18 still has the three-source wording")
+    if str(fr18.refines) != "gantry:SR-4":
+        misses.append(f"FR-18 refines {fr18.refines}")
+    week = flat(markdown_text(ROOT / "docs" / "week-plan.md"))
+    if "FR-18 names three" in week:
+        misses.append("week-plan.md still says FR-18 names three")
+    if "`docs/requirements.md` FR-18 names the same four, in this order." not in week:
+        misses.append("week-plan.md does not say FR-18 names the same four")
+    assert misses == []
+
+
+def test_use_cases_need_the_answered_requirements():
+    reqs = own_set().requirements
+    # UC-1 gains FR-8 and FR-24, UC-5 gains FR-29 and FR-30, plus each use case's earlier
+    # targets; a subset, so an addition stays legal.
+    want = {
+        "UC-1": {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-7", "FR-8", "FR-20", "FR-21", "FR-24",
+                 "FR-28", "QA-5", "QA-6"},
+        "UC-5": {"FR-20", "FR-25", "FR-27", "FR-29", "FR-30", "SR-5"},
+    }
+    misses = sorted(f"{uc} lacks {i}" for uc, ids in want.items()
+                    for i in ids - {str(t).removeprefix("gantry:") for t in reqs[f"gantry:{uc}"].needs})
+    assert misses == []
+
+
+# The three prose records (Q2, Q3, the CON half of Q5): (section, anchors) each.
+PROSE_RECORDS = (
+    ("Functional requirements", ("In FR-17,", "(EI-1)", "not a link")),
+    ("Quality attributes", ("QA-1 names UC-3", "UC-3 needs QA-1")),
+    ("Constraints", ("CON-1, CON-4 and CON-5", "no leaf serves")),
+)
+
+
+def test_prose_records_of_the_trace_answers():
+    misses = []
+    for heading, anchors in PROSE_RECORDS:
+        body = section(own_text(), f"## {heading}")
+        if body is None:
+            misses.append(f"no section {heading!r}")
+            continue
+        found = [flat(p) for p in body.split("\n\n") if all(a in flat(p) for a in anchors)]
+        if len(found) != 1 or found[0].startswith("- "):
+            misses.append(f"{heading}: want one prose paragraph holding {anchors}, found {found}")
+    reqs = own_set().requirements
+    # A record's first and last phrases: a partial join into an item carries one of them.
+    for anchor in (a for _, anchors in PROSE_RECORDS for a in (anchors[0], anchors[-1])):
+        misses += [f"{key} absorbed {anchor!r}" for key, r in reqs.items() if anchor in flat(r.text)]
+    fr17, qa1 = reqs["gantry:FR-17"], reqs["gantry:QA-1"]
+    if "(EI-1)" not in fr17.text or str(fr17.refines) != "gantry:SR-4":
+        misses.append("FR-17 no longer cites (EI-1) and refines SR-4")
+    if qa1.refines is not None:
+        misses.append(f"QA-1 refines {qa1.refines}")
+    if "gantry:QA-1" not in {str(t) for t in reqs["gantry:UC-3"].needs}:
+        misses.append("UC-3 does not need QA-1")
+    assert misses == []
 
 
 def test_no_business_requirement_ids():

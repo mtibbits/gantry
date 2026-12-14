@@ -135,8 +135,7 @@ A leaf's rate comes from the first of these that applies:
 3. `declared`: its site's declared ratio, when one is passed;
 4. `estimated`: its heuristic need through the mapping.
 
-`docs/requirements.md` FR-18 names three of these; it does not list the
-declared ratio.
+`docs/requirements.md` FR-18 names the same four, in this order.
 
 A scored or estimated value keeps its need beside its rate; a measured or
 declared value has a rate only. Every value carries a basis led by its
