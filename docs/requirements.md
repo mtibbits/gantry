@@ -229,9 +229,11 @@ acknowledging a security report within seven days (BRule-6).
   using the operator capacity declared in devagent's config (EI-1) and the
   agent lanes. The operator's attention is one shared pool, and each block
   is on one site. {refines: SR-4}
-- FR-18: Each leaf's need for the operator's attention is on the 0 to 4
-  scale: the leaf's `h:` when it is set, otherwise devagent's measured
-  ratio, otherwise an estimate shown as an estimate. {refines: SR-4}
+- FR-18: Each leaf's need for the operator's attention comes from the first
+  of these that applies: the leaf's `h:` score, then the site's measured
+  ratio from devagent's actuals, then the site's declared ratio from
+  devagent's config, then an estimate on the 0 to 4 scale, shown as an
+  estimate. {refines: SR-4}
 - FR-19: The binding pool of the planned week is shown. Once devagent's
   forecast models the operator's attention, each site's history of binding
   resources is shown beside it, labelled as history. {refines: SR-4}

@@ -101,6 +101,29 @@ def test_every_use_case_needs_something():
     assert [str(r.id) for r in ucs if not r.needs] == []
 
 
+# --- #113: the trace gaps ---
+
+
+def test_fr18_names_the_four_sources_in_order():
+    fr18 = own_set().requirements["gantry:FR-18"]
+    text = " ".join(fr18.text.split())
+    order = ["`h:`", "measured ratio", "declared ratio", "shown as an estimate"]
+    misses = [f"FR-18 lacks {p!r}" for p in order if text.find(p) == -1]
+    positions = [text.find(p) for p in order]
+    if -1 in positions or positions != sorted(set(positions)):
+        misses.append(f"FR-18's sources are not in the order {order}: {positions}")
+    if "otherwise devagent's measured ratio, otherwise an estimate" in text:
+        misses.append("FR-18 still has the three-source wording")
+    if str(fr18.refines) != "gantry:SR-4":
+        misses.append(f"FR-18 refines {fr18.refines}")
+    week = " ".join((ROOT / "docs" / "week-plan.md").read_bytes().decode("utf-8").split())
+    if "FR-18 names three" in week:
+        misses.append("week-plan.md still says FR-18 names three")
+    if "`docs/requirements.md` FR-18 names the same four, in this order." not in week:
+        misses.append("week-plan.md does not say FR-18 names the same four")
+    assert misses == []
+
+
 def test_no_business_requirement_ids():
     assert br_tokens(own_text()) == []
 
