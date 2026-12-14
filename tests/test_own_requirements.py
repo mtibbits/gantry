@@ -124,6 +124,20 @@ def test_fr18_names_the_four_sources_in_order():
     assert misses == []
 
 
+def test_use_cases_need_the_answered_requirements():
+    reqs = own_set().requirements
+    needs = {uc: {str(t) for t in reqs[f"gantry:{uc}"].needs} for uc in ("UC-1", "UC-5")}
+    # Q1 and new gap A, plus each use case's earlier targets; a subset, so an addition stays legal.
+    want = {
+        "UC-1": {"FR-1", "FR-2", "FR-3", "FR-4", "FR-5", "FR-7", "FR-8", "FR-20", "FR-21", "FR-24",
+                 "FR-28", "QA-5", "QA-6"},
+        "UC-5": {"FR-20", "FR-25", "FR-27", "FR-29", "FR-30", "SR-5"},
+    }
+    misses = sorted(f"{uc} lacks {i}" for uc, ids in want.items() for i in ids
+                    if f"gantry:{i}" not in needs[uc])
+    assert misses == []
+
+
 def test_no_business_requirement_ids():
     assert br_tokens(own_text()) == []
 

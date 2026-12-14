@@ -125,7 +125,8 @@ acknowledging a security report within seven days (BRule-6).
 
 - UC-1: An operator opens a site's planning page to see its dependency
   network, its critical path, the zoom, each leaf's models and the schedule.
-  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-20, FR-21, FR-28, QA-5, QA-6]}
+  {needs: [FR-1, FR-2, FR-3, FR-4, FR-5, FR-7, FR-8, FR-20, FR-21, FR-24,
+  FR-28, QA-5, QA-6]}
 - UC-2: An operator opens the strategic page to see, across sites, where
   agent capacity and their own attention are going against their intended
   shares, each site's time thieves, the autonomy milestone and the binding
@@ -137,7 +138,7 @@ acknowledging a security report within seven days (BRule-6).
   block each planned issue falls on. {needs: [FR-17, FR-18, FR-19, FR-26, QA-4]}
 - UC-5: An operator follows the trace from a leaf to the requirements it
   serves, and from a requirement or a use case to its leaves and the work
-  they wait on. {needs: [FR-20, FR-25, FR-27, SR-5]}
+  they wait on. {needs: [FR-20, FR-25, FR-27, FR-29, FR-30, SR-5]}
 - UC-6: An operator plans Gantry's own work in Gantry, as its first site.
   {needs: [FR-23]}
 - UC-7: A visitor views the public demo, which is built only from made-up
