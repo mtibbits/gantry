@@ -975,6 +975,24 @@ def test_malformed_reply_is_harness_error(monkeypatch, call, reply):
     assert driver.dead
 
 
+def test_active_errors_set_in_one_place():
+    # One assignment besides the declaration, inside the per-step wrapper (#121).
+    lines = (ROOT / PAGE_SCRIPT / "driver.js").read_text(encoding="utf-8").split("\n")
+    sites = [n for n, line in enumerate(lines) if "activeErrors = " in line]
+    assert len(sites) == 2, [lines[n] for n in sites]
+    assert lines[sites[0]] == "let activeErrors = null;"
+    start = next(n for n, line in enumerate(lines) if line.startswith("async function step("))
+    end = next(n for n in range(start, len(lines)) if lines[n] == "}")
+    assert start < sites[1] < end
+
+
+def test_call_refused_while_a_page_is_open(node, tmp_path):
+    path = write_page(tmp_path, hostile_page())
+    with open_page(path) as page:
+        with pytest.raises(HarnessError, match="a page is open"):
+            page._request({"op": "call", "path": str(path), "name": "x", "args": []})
+
+
 def test_harness_errors_are_harness_errors(node, tmp_path, monkeypatch):
     with open_page(write_page(tmp_path, hostile_page())) as page:
         with pytest.raises(HarnessError, match="bad selector"):

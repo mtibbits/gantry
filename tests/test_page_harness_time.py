@@ -516,6 +516,14 @@ def test_reload_negative_control(node, tmp_path):
         assert page.reloads() == 1
 
 
+def test_rejection_after_reload_fails_the_step(node, tmp_path):
+    # The reloaded document's errors are the ones the reloading step drains.
+    with open_page(make_page(tmp_path, buttons("reload"), on_click("reload", "location.reload();")), clock=T0) as page:
+        make_page(tmp_path, buttons("reload"), 'Promise.reject(new Error("gantry-after-reload"));')
+        with pytest.raises(PageScriptError, match="gantry-after-reload"):
+            page.drive("reload", "now")
+
+
 ITEMS = '<ul data-control="list" data-control-items><li data-item="a"><span data-req="r1" tabindex="0">r1</span></li></ul>'
 READS = {"v": None, "now": "Date.now()", "hidden": "document.hidden", "perf": "performance.now()"}
 
