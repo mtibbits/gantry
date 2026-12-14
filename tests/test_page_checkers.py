@@ -1456,8 +1456,8 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 51
-STATIC_TESTS = 113
+NODE_TESTS = 74
+STATIC_TESTS = 140
 
 
 @pytest.mark.parametrize("ci", [None, "", "true"], ids=["unset", "empty", "true"])

@@ -1073,8 +1073,8 @@ def test_explicit_locale_text_is_stable(node, tmp_path, monkeypatch):
 STATIC = {"test_open_url_refuses", "test_open_url_refuses_non_string", "test_doc_covers_time_controls",
           "test_time_tests_never_skip", "test_time_gate_end_to_end"}
 # Floors, not exact counts: raise them when adding tests to this module.
-GATED_FLOOR = 45
-NODE_CASES = 100
+GATED_FLOOR = 46
+NODE_CASES = 101
 STATIC_CASES = 14
 
 
