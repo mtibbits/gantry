@@ -279,6 +279,9 @@ acknowledging a security report within seven days (BRule-6).
   and the tokens per finished issue, for each site and across sites, week
   by week, from devagent's per-issue actuals. {refines: SR-4}
 
+In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
+target, and FR-17 refines SR-4.
+
 ## Quality attributes
 
 - QA-1: On a phone, the daily screen's first view, without scrolling,
@@ -307,6 +310,9 @@ acknowledging a security report within seven days (BRule-6).
   supported devagent, every page builds, and what needs a newer devagent
   contract is shown as missing (SR-6). A new feature that needs a newer
   devagent contract is not a break.
+
+QA-1 names UC-3 in its text and refines nothing. The link is the use
+case's own: UC-3 needs QA-1.
 
 ## External interfaces
 
@@ -354,3 +360,6 @@ acknowledging a security report within seven days (BRule-6).
 - CON-4: Gantry is not a dashboard nobody acts on. It must still be used to
   plan in a firefighting week.
 - CON-5: Gantry never moves issues out of devagent.
+
+CON-1, CON-4 and CON-5 are anti-goals that every leaf honours and no leaf
+serves.

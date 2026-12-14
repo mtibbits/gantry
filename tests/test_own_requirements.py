@@ -13,6 +13,7 @@ from gantry.config import ID_TOKEN_RE
 from gantry.requirements import DEFAULT_BR_NAMESPACE, LAYERS, PROJECT_LAYERS, read_requirements
 from test_samples import ROOT
 from helpers_config import roots_around
+from helpers_docs import markdown_text
 
 DOC = ROOT / "docs" / "requirements.md"
 FORMAT_DOC = ROOT / "docs" / "requirements-format.md"
@@ -135,6 +136,40 @@ def test_use_cases_need_the_answered_requirements():
     }
     misses = sorted(f"{uc} lacks {i}" for uc, ids in want.items() for i in ids
                     if f"gantry:{i}" not in needs[uc])
+    assert misses == []
+
+
+# The three prose records (Q2, Q3, the CON half of Q5): (section, anchors) each.
+PROSE_RECORDS = (
+    ("Functional requirements", ("In FR-17,", "(EI-1)", "not a link")),
+    ("Quality attributes", ("QA-1 names UC-3", "UC-3 needs QA-1")),
+    ("Constraints", ("CON-1, CON-4 and CON-5", "no leaf serves")),
+)
+
+
+def test_prose_records_of_the_trace_answers():
+    sections = {}
+    for chunk in markdown_text(DOC).split("\n## ")[1:]:
+        heading, _, body = chunk.partition("\n")
+        sections[heading.strip()] = [" ".join(p.split()) for p in body.split("\n\n")]
+    misses = []
+    for heading, anchors in PROSE_RECORDS:
+        if heading not in sections:
+            misses.append(f"no section {heading!r}")
+            continue
+        found = [p for p in sections[heading] if all(a in p for a in anchors)]
+        if len(found) != 1 or found[0].startswith("- "):
+            misses.append(f"{heading}: want one prose paragraph holding {anchors}, found {found}")
+    reqs = own_set().requirements
+    for anchor in ("not a link", "UC-3 needs QA-1", "no leaf serves"):
+        misses += [f"{key} absorbed {anchor!r}" for key, r in reqs.items() if anchor in " ".join(r.text.split())]
+    fr17, qa1 = reqs["gantry:FR-17"], reqs["gantry:QA-1"]
+    if "(EI-1)" not in fr17.text or str(fr17.refines) != "gantry:SR-4":
+        misses.append("FR-17 no longer cites (EI-1) and refines SR-4")
+    if qa1.refines is not None:
+        misses.append(f"QA-1 refines {qa1.refines}")
+    if "gantry:QA-1" not in {str(t) for t in reqs["gantry:UC-3"].needs}:
+        misses.append("UC-3 does not need QA-1")
     assert misses == []
 
 
