@@ -992,7 +992,7 @@ def test_snapshot_tool_usage_and_preflight_exit_2(tmp_path, monkeypatch, capsys)
     assert "update_expected_leaves: --devagent is not a devagent checkout" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("tool", ["sample_portfolio.py", "update_expected_leaves.py"])
+@pytest.mark.parametrize("tool", ["sample_portfolio.py", "update_expected_leaves.py", "week_plan_trees.py"])
 def test_tools_run_as_scripts_from_any_folder(tool, tmp_path):
     # -P leaves the script's folder off sys.path; each tool puts what it imports there itself.
     ran = subprocess.run([sys.executable, "-P", str(ROOT / "tools" / tool), "--help"], cwd=tmp_path,
