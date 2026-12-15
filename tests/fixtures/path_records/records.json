@@ -1,0 +1,2390 @@
+{
+ "base": "f646c8628196e800382c3e8159279de08370818b",
+ "cases": {
+  "sample-full/harbor": {
+   "rows": [],
+   "leaf_foreign": [
+    [
+     "Issue-6",
+     [
+      "quarry:Issue-3: Grade the road (open on quarry)"
+     ],
+     [
+      "quarry:Issue-3: Grade the road (open on quarry)"
+     ]
+    ],
+    [
+     "1.5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-12",
+     [],
+     []
+    ],
+    [
+     "Issue-13",
+     [],
+     []
+    ],
+    [
+     "Issue-14",
+     [],
+     []
+    ],
+    [
+     "Issue-15",
+     [],
+     []
+    ],
+    [
+     "Issue-16",
+     [],
+     []
+    ]
+   ]
+  },
+  "sample-full/lighthouse": {
+   "rows": [
+    [
+     "life:BR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "1 leaf, 120 agent-hours to finish its serving work",
+       "Longest chain: 120 agent-hours, about 20 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7"
+      ],
+      "targets": [
+       "Issue-7"
+      ],
+      "end_day": 20,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 144 agent-hours to finish its serving work",
+       "Longest chain: 136 agent-hours, about 23 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "indirect"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-10",
+       "Issue-12"
+      ],
+      "end_day": 23,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "5 leaves, 192 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "indirect"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "indirect"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-8",
+       "Issue-10",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:SR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "5 leaves, 192 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "indirect"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-8",
+       "Issue-10",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 144 agent-hours to finish its serving work",
+       "Longest chain: 136 agent-hours, about 23 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "end_day": 23,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "also served on quarry by Issue-3, which this page does not plan",
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 168 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "upstream"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-8",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 160 agent-hours to finish its threshold work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "upstream"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-8"
+      ],
+      "end_day": 27,
+      "incomplete": [
+       "sites not read: marsh"
+      ],
+      "waits": [],
+      "rest": [
+       [
+        "Issue-11",
+        "direct"
+       ]
+      ],
+      "objective_lines": [
+       "3 leaves, 168 agent-hours to finish all its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ]
+     }
+    ],
+    [
+     "lighthouse:QA-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 128 agent-hours to finish its serving work",
+       "Longest chain: 120 agent-hours, about 20 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-12"
+      ],
+      "end_day": 20,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "lighthouse:CON-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "constraint",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-4",
+     [],
+     []
+    ],
+    [
+     "Issue-5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-9",
+     [],
+     []
+    ],
+    [
+     "Issue-10",
+     [],
+     []
+    ],
+    [
+     "Issue-11",
+     [],
+     []
+    ],
+    [
+     "Issue-12",
+     [],
+     []
+    ]
+   ]
+  },
+  "sample-full/orchard": {
+   "rows": [
+    [
+     "orchard:UC-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "orchard:SR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "orchard:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "orchard:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "orchard:QA-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "sites not read: marsh"
+      ]
+     },
+     null
+    ],
+    [
+     "orchard:CON-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "constraint",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-4",
+     [],
+     []
+    ],
+    [
+     "1.5",
+     [
+      "marsh:Issue-2 (unresolved: marsh is not built: WBS.md unreadable: WBS.md could not be read: UnicodeDecodeError: invalid continuation byte at byte 88)"
+     ],
+     [
+      "marsh:Issue-2 (unresolved: marsh is not built: WBS.md unreadable: WBS.md could not be read: UnicodeDecodeError: invalid continuation byte at byte 88)"
+     ]
+    ],
+    [
+     "Issue-5",
+     [
+      "harbor:Issue-2: Warehouse (open on harbor)",
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ],
+     [
+      "harbor:Issue-2: Warehouse (open on harbor)",
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ]
+    ],
+    [
+     "Issue-6",
+     [
+      "bakery:Issue-1 (unresolved: bakery is not built: no WBS.md: the devdoc dir has no WBS.md)",
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ],
+     [
+      "bakery:Issue-1 (unresolved: bakery is not built: no WBS.md: the devdoc dir has no WBS.md)",
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ]
+    ],
+    [
+     "2.3",
+     [
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ],
+     [
+      "lighthouse:Issue-4: Render <b>this</b> & \"that\" as text (open on lighthouse)",
+      "ferry:Issue-2 (names a site not in this installation)"
+     ]
+    ],
+    [
+     "3",
+     [
+      "lighthouse:Issue-40 (unresolved: lighthouse's WBS.md has no issue: id 'Issue-40')"
+     ],
+     [
+      "lighthouse:Issue-40 (unresolved: lighthouse's WBS.md has no issue: id 'Issue-40')"
+     ]
+    ]
+   ]
+  },
+  "sample-full/quarry": {
+   "rows": [
+    [
+     "lighthouse:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "1 leaf, 6 agent-hours to finish its serving work (1 unestimated)",
+       "Longest chain: 6 agent-hours, about 1 working day"
+      ],
+      "order": [
+       [
+        "Issue-3",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-3"
+      ],
+      "targets": [
+       "Issue-3"
+      ],
+      "end_day": 1,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-3",
+     [],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-9",
+     [
+      "harbor:Issue-7: Erect crane two (open on harbor)"
+     ],
+     [
+      "harbor:Issue-7: Erect crane two (open on harbor)"
+     ]
+    ],
+    [
+     "Issue-5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [
+      "harbor:1.2 (unresolved: harbor's WBS.md has no issue: id '1.2')"
+     ],
+     [
+      "harbor:1.2 (unresolved: harbor's WBS.md has no issue: id '1.2')"
+     ]
+    ]
+   ]
+  },
+  "sample-site/harbor": {
+   "rows": [],
+   "leaf_foreign": [
+    [
+     "Issue-6",
+     [
+      "quarry:Issue-3 (on another site)"
+     ],
+     []
+    ],
+    [
+     "1.5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-12",
+     [],
+     []
+    ],
+    [
+     "Issue-13",
+     [],
+     []
+    ],
+    [
+     "Issue-14",
+     [],
+     []
+    ],
+    [
+     "Issue-15",
+     [],
+     []
+    ],
+    [
+     "Issue-16",
+     [],
+     []
+    ]
+   ]
+  },
+  "sample-site/lighthouse": {
+   "rows": [
+    [
+     "life:BR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "1 leaf, 120 agent-hours to finish its serving work",
+       "Longest chain: 120 agent-hours, about 20 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7"
+      ],
+      "targets": [
+       "Issue-7"
+      ],
+      "end_day": 20,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 144 agent-hours to finish its serving work",
+       "Longest chain: 136 agent-hours, about 23 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "indirect"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-10",
+       "Issue-12"
+      ],
+      "end_day": 23,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:UC-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "5 leaves, 192 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "indirect"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "indirect"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-8",
+       "Issue-10",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:SR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "5 leaves, 192 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "indirect"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "indirect"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-8",
+       "Issue-10",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 144 agent-hours to finish its serving work",
+       "Longest chain: 136 agent-hours, about 23 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "upstream"
+       ],
+       [
+        "Issue-10",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-10"
+      ],
+      "end_day": 23,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:FR-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 168 agent-hours to finish its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "upstream"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ],
+       [
+        "Issue-11",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-8",
+       "Issue-11"
+      ],
+      "end_day": 27,
+      "incomplete": []
+     },
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 160 agent-hours to finish its threshold work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "upstream"
+       ],
+       [
+        "Issue-8",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7",
+       "Issue-8"
+      ],
+      "targets": [
+       "Issue-8"
+      ],
+      "end_day": 27,
+      "incomplete": [],
+      "waits": [],
+      "rest": [
+       [
+        "Issue-11",
+        "direct"
+       ]
+      ],
+      "objective_lines": [
+       "3 leaves, 168 agent-hours to finish all its serving work",
+       "Longest chain: 160 agent-hours, about 27 working days"
+      ]
+     }
+    ],
+    [
+     "lighthouse:QA-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 128 agent-hours to finish its serving work",
+       "Longest chain: 120 agent-hours, about 20 working days"
+      ],
+      "order": [
+       [
+        "Issue-7",
+        "direct"
+       ],
+       [
+        "Issue-12",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-7"
+      ],
+      "targets": [
+       "Issue-7",
+       "Issue-12"
+      ],
+      "end_day": 20,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "lighthouse:CON-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "constraint",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-4",
+     [],
+     []
+    ],
+    [
+     "Issue-5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-9",
+     [],
+     []
+    ],
+    [
+     "Issue-10",
+     [],
+     []
+    ],
+    [
+     "Issue-11",
+     [],
+     []
+    ],
+    [
+     "Issue-12",
+     [],
+     []
+    ]
+   ]
+  },
+  "sample-site/orchard": {
+   "rows": [
+    [
+     "orchard:UC-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "orchard:SR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "orchard:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "orchard:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "orchard:QA-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "orchard:CON-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "constraint",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-4",
+     [],
+     []
+    ],
+    [
+     "1.5",
+     [
+      "marsh:Issue-2 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-5",
+     [
+      "harbor:Issue-2 (on another site)",
+      "lighthouse:Issue-4 (on another site)",
+      "ferry:Issue-2 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-6",
+     [
+      "bakery:Issue-1 (on another site)",
+      "lighthouse:Issue-4 (on another site)",
+      "ferry:Issue-2 (on another site)"
+     ],
+     []
+    ],
+    [
+     "2.3",
+     [
+      "lighthouse:Issue-4 (on another site)",
+      "ferry:Issue-2 (on another site)"
+     ],
+     []
+    ],
+    [
+     "3",
+     [
+      "lighthouse:Issue-40 (on another site)"
+     ],
+     []
+    ]
+   ]
+  },
+  "sample-site/quarry": {
+   "rows": [
+    [
+     "lighthouse:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "1 leaf, 6 agent-hours to finish its serving work (1 unestimated)",
+       "Longest chain: 6 agent-hours, about 1 working day"
+      ],
+      "order": [
+       [
+        "Issue-3",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-3"
+      ],
+      "targets": [
+       "Issue-3"
+      ],
+      "end_day": 1,
+      "incomplete": [
+       "Issue-3 waits on harbor:Issue-3 (on another site) not checked in this build"
+      ]
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-3",
+     [
+      "harbor:Issue-3 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-8",
+     [],
+     []
+    ],
+    [
+     "Issue-9",
+     [
+      "harbor:Issue-7 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-5",
+     [],
+     []
+    ],
+    [
+     "Issue-7",
+     [
+      "harbor:1.2 (on another site)"
+     ],
+     []
+    ]
+   ]
+  },
+  "fixture-unchecked": {
+   "rows": [
+    [
+     "alpha:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "3 leaves, 18 agent-hours to finish its serving work",
+       "Longest chain: 6 agent-hours, about 1 working day"
+      ],
+      "order": [
+       [
+        "Issue-1",
+        "direct"
+       ],
+       [
+        "Issue-2",
+        "direct"
+       ],
+       [
+        "Issue-3",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-1"
+      ],
+      "targets": [
+       "Issue-1",
+       "Issue-2",
+       "Issue-3"
+      ],
+      "end_day": 1,
+      "incomplete": [
+       "Issue-1, Issue-2 wait on beta:Issue-8 (on another site) not checked in this build",
+       "Issue-3 waits on beta:Issue-9 (on another site) not checked in this build"
+      ]
+     },
+     null
+    ],
+    [
+     "alpha:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": [
+       "Issue-4 waits on a cycle"
+      ]
+     },
+     null
+    ],
+    [
+     "alpha:FR-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf on this site serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "alpha:FR-4",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "finished",
+      "lines": [
+       "Its serving work on this site is finished"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "alpha:CON-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "constraint",
+      "lines": [],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-1",
+     [
+      "beta:Issue-8 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-2",
+     [
+      "beta:Issue-8 (on another site)"
+     ],
+     []
+    ],
+    [
+     "Issue-3",
+     [
+      "beta:Issue-9 (on another site)"
+     ],
+     []
+    ]
+   ]
+  },
+  "fixture-full": {
+   "rows": [
+    [
+     "alpha:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 12 agent-hours to finish its serving work",
+       "Longest chain: 6 agent-hours, about 1 working day"
+      ],
+      "order": [
+       [
+        "Issue-1",
+        "direct"
+       ],
+       [
+        "Issue-3",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-1"
+      ],
+      "targets": [
+       "Issue-1",
+       "Issue-3"
+      ],
+      "end_day": 1,
+      "incomplete": [
+       "Issue-1, Issue-3 wait on beta:Issue-2: Open (open on beta)",
+       "Issue-1 waits on delta:Issue-1 (names a site not in this installation)",
+       "Issue-1 waits on beta:Issue-9 (unresolved: beta's WBS.md has no issue: id 'Issue-9')",
+       "also served on beta by Issue-2, which this page does not plan"
+      ]
+     },
+     null
+    ],
+    [
+     "alpha:FR-2",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "unserved",
+      "lines": [
+       "No leaf serves it"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ],
+    [
+     "alpha:FR-3",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "finished",
+      "lines": [
+       "Its serving work is finished"
+      ],
+      "order": [],
+      "chain": [],
+      "targets": [],
+      "end_day": null,
+      "incomplete": []
+     },
+     null
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-1",
+     [
+      "beta:Issue-2: Open (open on beta)",
+      "delta:Issue-1 (names a site not in this installation)",
+      "beta:Issue-9 (unresolved: beta's WBS.md has no issue: id 'Issue-9')"
+     ],
+     [
+      "beta:Issue-2: Open (open on beta)",
+      "delta:Issue-1 (names a site not in this installation)",
+      "beta:Issue-9 (unresolved: beta's WBS.md has no issue: id 'Issue-9')"
+     ]
+    ],
+    [
+     "Issue-3",
+     [
+      "beta:Issue-2: Open (open on beta)"
+     ],
+     [
+      "beta:Issue-2: Open (open on beta)"
+     ]
+    ]
+   ]
+  },
+  "fixture-threshold": {
+   "rows": [
+    [
+     "alpha:FR-1",
+     [
+      "id",
+      "label",
+      "layer",
+      "text",
+      "threshold",
+      "objective",
+      "needs",
+      "objective_only",
+      "objective_only_foreign",
+      "light",
+      "held",
+      "finished",
+      "foreign",
+      "counts",
+      "path",
+      "threshold_path"
+     ],
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 12 agent-hours to finish its serving work",
+       "Longest chain: 12 agent-hours, about 2 working days"
+      ],
+      "order": [
+       [
+        "Issue-2",
+        "direct"
+       ],
+       [
+        "Issue-1",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-2",
+       "Issue-1"
+      ],
+      "targets": [
+       "Issue-1",
+       "Issue-2"
+      ],
+      "end_day": 2,
+      "incomplete": [
+       "Issue-1 waits on beta:Issue-7: Far (open on beta)",
+       "also served on beta by Issue-7, which this page does not plan"
+      ]
+     },
+     {
+      "state": "path",
+      "lines": [
+       "2 leaves, 12 agent-hours to finish its threshold work",
+       "Longest chain: 12 agent-hours, about 2 working days"
+      ],
+      "order": [
+       [
+        "Issue-2",
+        "upstream"
+       ],
+       [
+        "Issue-1",
+        "direct"
+       ]
+      ],
+      "chain": [
+       "Issue-2",
+       "Issue-1"
+      ],
+      "targets": [
+       "Issue-1"
+      ],
+      "end_day": 2,
+      "incomplete": [
+       "Issue-1 waits on beta:Issue-7: Far (open on beta)"
+      ],
+      "waits": [
+       "threshold work waits on objective-only Issue-2"
+      ],
+      "rest": [],
+      "objective_lines": [
+       "2 leaves, 12 agent-hours to finish all its serving work",
+       "Longest chain: 12 agent-hours, about 2 working days"
+      ]
+     }
+    ]
+   ],
+   "leaf_foreign": [
+    [
+     "Issue-1",
+     [
+      "beta:Issue-7: Far (open on beta)"
+     ],
+     [
+      "beta:Issue-7: Far (open on beta)"
+     ]
+    ],
+    [
+     "Issue-2",
+     [],
+     []
+    ]
+   ]
+  }
+ }
+}
