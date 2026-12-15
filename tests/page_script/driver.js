@@ -252,8 +252,9 @@ function describe(value) {
 // steps an open page keeps collecting; with no page open, a rejection is
 // reported on stderr.
 let activeErrors = null;
+let stepping = false;
 process.on("unhandledRejection", (reason) => {
-  if (activeErrors !== null) {
+  if (stepping) {
     activeErrors.push({ type: "unhandled-rejection", cause: reason });
   } else {
     process.stderr.write("unhandled rejection outside a step: " + describe(reason) + "\n");
@@ -969,6 +970,7 @@ async function handle(request, state) {
 // One request: the only place activeErrors is set. A pageless step gets a fresh
 // list, which a page it loads (open, call) takes as its own.
 async function step(line, state) {
+  stepping = true;
   activeErrors = state.page === null ? [] : state.page.errors;
   if (state.page !== null) state.page.carried = 0;
   let reply;
@@ -978,7 +980,7 @@ async function step(line, state) {
     reply = { ok: false, kind: e instanceof PageError ? "page" : "harness", error: String(e && e.message) };
   }
   if (state.page !== null && state.page.closed) state.page = null;
-  if (state.page === null) activeErrors = null;
+  stepping = state.page !== null;
   process.stdout.write(JSON.stringify(reply) + "\n");
 }
 

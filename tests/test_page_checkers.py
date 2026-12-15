@@ -1027,13 +1027,14 @@ def test_malformed_reply_is_harness_error(monkeypatch, op, reply):
 
 
 def test_active_errors_set_in_one_place():
-    # Every assignment besides the declaration is inside the per-step wrapper (#121).
+    # One assignment besides the declaration, inside the per-step wrapper (#121).
     lines = harness.DRIVER.read_text(encoding="utf-8").split("\n")
     sites = [n for n, line in enumerate(lines) if "activeErrors = " in line]
+    assert len(sites) == 2, [lines[n] for n in sites]
     assert lines[sites[0]] == "let activeErrors = null;"
     start = next(n for n, line in enumerate(lines) if line.startswith("async function step("))
     end = next(n for n in range(start, len(lines)) if lines[n] == "}")
-    assert len(sites) > 1 and all(start < n < end for n in sites[1:]), [lines[n] for n in sites]
+    assert start < sites[1] < end
 
 
 def test_call_refused_while_a_page_is_open(node, tmp_path):
