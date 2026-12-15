@@ -8,7 +8,6 @@ the aggregator or reads committed bytes, so it runs everywhere, Windows included
 """
 
 import hashlib
-import json
 import shutil
 
 import pytest
@@ -17,14 +16,17 @@ import commit_check
 import helpers_devagent as hd
 import sample_portfolio as sp
 import week_plan_trees as wpt
-from test_samples import ROOT
 
-TWO_SITES = ROOT / "tests" / "fixtures" / "week_plan" / "two_sites"
+TWO_SITES = wpt.FIXTURES / "week_plan" / "two_sites"
 
 
 def committed():
     """trees.json parsed afresh from its bytes: never helpers_portfolio's shared copy."""
-    return json.loads(wpt.TREES.read_bytes().decode("utf-8"))
+    return sp._load(wpt.TREES)
+
+
+def counts():
+    return f"({len(wpt.trees())} trees, {len(wpt.tree_inputs())} inputs)"
 
 
 def test_render_reproduces_the_committed_bytes():
@@ -44,9 +46,9 @@ def fake_aggregator(tree, report):
         doc = {"projects": [{"project": "a", "status": "read", "status_reason": None, "issues": [],
                              "nodes": [node]}],
                "parse_report": report(cwd, da_home)}
-        document = da_home / "portfolio" / "portfolio.json"
+        document = da_home.joinpath(*sp.DOCUMENT)
         document.parent.mkdir(parents=True)
-        document.write_text(json.dumps(doc), encoding="utf-8")
+        document.write_bytes(sp.dumps(doc))
         return document
     return run
 
@@ -82,15 +84,14 @@ def test_reading_refuses_a_scratch_path(tmp_path, monkeypatch):
 def test_write_and_check(tmp_path, monkeypatch, capsys):
     stored = committed()["trees"]
     monkeypatch.setattr(wpt, "reading", lambda devagent, tree: stored[tree.relative_to(wpt.FIXTURES).as_posix()])
-    counts = f"({len(wpt.trees())} trees, {len(wpt.tree_inputs())} inputs)"
     target = tmp_path / "trees.json"
 
     assert wpt.run(None, check=False, target=target) == 0
     assert target.read_bytes() == wpt.TREES.read_bytes()
-    assert capsys.readouterr().out == f"week_plan_trees: wrote trees.json {counts}\n"
+    assert capsys.readouterr().out == f"week_plan_trees: wrote trees.json {counts()}\n"
 
     assert wpt.run(None, check=True, target=target) == 0
-    assert capsys.readouterr().out == f"week_plan_trees: trees.json matches {counts}\n"
+    assert capsys.readouterr().out == f"week_plan_trees: trees.json matches {counts()}\n"
 
     flipped = bytearray(target.read_bytes())
     flipped[-2] ^= 1
@@ -125,16 +126,6 @@ def test_tree_inputs_follow_the_fixtures(tmp_path):
     assert changed[wbs] == hashlib.sha256((copy / wbs).read_bytes()).hexdigest()
 
 
-def test_usage_and_preflight_exit_2(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv(hd.VARIABLE, raising=False)
-    with pytest.raises(SystemExit) as info:
-        wpt.main([])
-    assert info.value.code == 2
-    capsys.readouterr()
-    assert wpt.main(["--check", "--devagent", str(tmp_path)]) == 2
-    assert "week_plan_trees: --devagent is not a devagent checkout" in capsys.readouterr().err
-
-
 def test_trees_is_the_helpers_constant():
     import helpers_portfolio as hp
 
@@ -148,5 +139,4 @@ def test_trees_is_the_helpers_constant():
 def test_stored_trees_regenerate(capsys):
     checkout = hd.require_devagent()
     assert wpt.main(["--check", "--devagent", str(checkout)]) == 0
-    counts = f"({len(wpt.trees())} trees, {len(wpt.tree_inputs())} inputs)"
-    assert capsys.readouterr().out == f"week_plan_trees: trees.json matches {counts}\n"
+    assert capsys.readouterr().out == f"week_plan_trees: trees.json matches {counts()}\n"

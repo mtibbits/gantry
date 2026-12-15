@@ -44,21 +44,19 @@ import sample_portfolio as sp  # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures"
 TREES = FIXTURES / "week_plan" / "trees.json"
+PROJECT_KEYS = ("project", "status", "status_reason")
 NODE_KEYS = ("id", "parent", "text", "state", "glyph", "source_line", "issue", "meta")
-ACTUALS_KIND = sp.ACTUALS_KIND
 PROG = "week_plan_trees"
 
 
-def trees(fixtures=None) -> list[Path]:
+def trees(fixtures=FIXTURES) -> list[Path]:
     """The trees, in the file's order: the week_plan folders sorted, then capacity's install and install_dep."""
-    fixtures = FIXTURES if fixtures is None else fixtures
     return sorted(p.parent for p in (fixtures / "week_plan").glob("*/gantry.toml")) + [
         fixtures / "capacity" / "install", fixtures / "capacity" / "install_dep"]
 
 
-def tree_inputs(fixtures=None) -> dict[str, str]:
+def tree_inputs(fixtures=FIXTURES) -> dict[str, str]:
     """{path under `fixtures`: sha256} of each tree's devagent.toml and WBS.md files, in tree order."""
-    fixtures = FIXTURES if fixtures is None else fixtures
     inputs = {}
     for tree in trees(fixtures):
         for f in [tree / "devagent.toml", *sorted(tree.rglob("WBS.md"))]:
@@ -76,7 +74,7 @@ def reading(devagent, tree) -> dict:
         (da / "home").mkdir(parents=True)
         shutil.copyfile(cwd / "devagent.toml", da / "config.toml")
         doc = json.loads(sp.run_aggregator(devagent, cwd, da).read_bytes().decode("utf-8"))
-        result = {"projects": [{"project": p["project"], "status": p["status"], "status_reason": p["status_reason"],
+        result = {"projects": [{**{k: p[k] for k in PROJECT_KEYS},
                                 "nodes": [{k: n[k] for k in NODE_KEYS} for n in p["nodes"]]}
                                for p in doc["projects"]],
                   # #213: at schema 1.3 devagent writes one actuals_unavailable entry per project when its
@@ -84,10 +82,10 @@ def reading(devagent, tree) -> dict:
                   # absolute path. The entry belongs to the document's actuals wiring, not to a tree's WBS
                   # texts, and the build-side documents made from this file have no actuals key, so it is
                   # left out (tests/helpers_portfolio.py's _written_source leaves the kind out too).
-                  "parse_report": [e for e in doc["parse_report"] if e["kind"] != ACTUALS_KIND]}
+                  "parse_report": [e for e in doc["parse_report"] if e["kind"] != sp.ACTUALS_KIND]}
         # Compared as JSON writes it, so a path holding a quote or a backslash is found too.
-        text = json.dumps(result, ensure_ascii=False)
-        if any(json.dumps(form, ensure_ascii=False)[1:-1] in text for form in (scratch, sp.posix(scratch))):
+        text = line(result)
+        if any(line(form)[1:-1] in text for form in (scratch, sp.posix(scratch))):
             raise sp.Refused("a scratch path would reach trees.json")
     return result
 
@@ -96,29 +94,28 @@ def line(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+def comma(blocks) -> list[str]:
+    """The blocks' lines, with a comma closing every block but the last."""
+    out = []
+    for i, block in enumerate(blocks):
+        out += block[:-1] + [block[-1] + ("," if i < len(blocks) - 1 else "")]
+    return out
+
+
 def render(pin, inputs, data) -> bytes:
     """The file's bytes; this exact line layout is the committed format."""
     out = ["{", f'  "pin": {line(pin)},', '  "inputs": {']
-    out += [f"    {line(k)}: {line(v)}," for k, v in inputs.items()]
-    out[-1] = out[-1].rstrip(",")
+    out += comma([[f"    {line(k)}: {line(v)}"] for k, v in inputs.items()])
     out += ["  },", '  "trees": {']
-    for i, (key, doc) in enumerate(data.items()):
-        out.append(f"    {line(key)}: {{")
-        out.append('      "projects": [')
-        for j, p in enumerate(doc["projects"]):
-            head = {k: p[k] for k in ("project", "status", "status_reason")}
-            out.append(f"        {line(head)[:-1]}, \"nodes\": [")
-            out += [f"          {line(n)}," for n in p["nodes"]]
-            if p["nodes"]:
-                out[-1] = out[-1].rstrip(",")
-            out.append("        ]}" + ("," if j < len(doc["projects"]) - 1 else ""))
-        out.append("      ],")
-        out.append('      "parse_report": [')
-        out += [f"        {line(e)}," for e in doc["parse_report"]]
-        if doc["parse_report"]:
-            out[-1] = out[-1].rstrip(",")
-        out.append("      ]")
-        out.append("    }" + ("," if i < len(data) - 1 else ""))
+    blocks = []
+    for key, doc in data.items():
+        projects = comma([[f"        {line({k: p[k] for k in PROJECT_KEYS})[:-1]}, \"nodes\": [",
+                           *comma([[f"          {line(n)}"] for n in p["nodes"]]),
+                           "        ]}"] for p in doc["projects"]])
+        report = comma([[f"        {line(e)}"] for e in doc["parse_report"]])
+        blocks.append([f"    {line(key)}: {{", '      "projects": [', *projects, "      ],",
+                       '      "parse_report": [', *report, "      ]", "    }"])
+    out += comma(blocks)
     out += ["  }", "}"]
     return ("\n".join(out) + "\n").encode("utf-8")
 
@@ -134,8 +131,7 @@ def made(devagent) -> tuple[bytes, int, int]:
     return text, len(data), len(inputs)
 
 
-def run(devagent, check, target=None) -> int:
-    target = TREES if target is None else target
+def run(devagent, check, target=TREES) -> int:
     data, tree_count, input_count = made(devagent)
     counts = f"({tree_count} trees, {input_count} inputs)"
     if not check:
@@ -171,7 +167,7 @@ def main(argv=None):
     parser, args = parse_args(argv)
     if not args.devagent:
         parser.error("--devagent is required when GANTRY_DEVAGENT_DIR is not set")
-    devagent = Path(os.path.abspath(args.devagent))
+    devagent = sp._absolute(args.devagent)
     try:
         sp.require_pinned(devagent)
         return run(devagent, args.check)

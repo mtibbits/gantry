@@ -983,14 +983,15 @@ def test_snapshot_tool_checks_and_writes(tmp_path, monkeypatch, capsys):
     assert ue.main(argv + ["--check"]) == 0
 
 
-def test_snapshot_tool_usage_and_preflight_exit_2(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("tool, prog", [(ue, "update_expected_leaves"), (wpt, "week_plan_trees")])
+def test_snapshot_tool_usage_and_preflight_exit_2(tool, prog, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv(hd.VARIABLE, raising=False)
     with pytest.raises(SystemExit) as info:
-        ue.main([])
+        tool.main([])
     assert info.value.code == 2
     capsys.readouterr()
-    assert ue.main(["--check", "--devagent", str(tmp_path)]) == 2
-    assert "update_expected_leaves: --devagent is not a devagent checkout" in capsys.readouterr().err
+    assert tool.main(["--check", "--devagent", str(tmp_path)]) == 2
+    assert f"{prog}: --devagent is not a devagent checkout" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("tool", ["sample_portfolio.py", "update_expected_leaves.py", "week_plan_trees.py"])
