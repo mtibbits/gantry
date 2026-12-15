@@ -24,6 +24,7 @@ from test_pages_workflow import (
     read_workflow,
     sub,
 )
+from test_plugin_versioning import CUTTING, release_step
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "manifest-check.yml"
@@ -222,7 +223,8 @@ def test_mutation_is_caught(case):
     text = workflow_text()
     assert text is not None, "the workflow file is missing"
     mutated = edit(text)
-    assert mutated != text, f"{case}: the edit did not change the file"
+    changed = mutated != text
+    assert changed, f"{case}: the edit did not change the file"
     problems = manifest_check_problems(mutated)
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
@@ -244,3 +246,84 @@ def test_cli_spec_accepts(spec):
                                   "@1.2.3+build", "@01.2.3", "@next", "@latest-1", "@>=1.2.3"])
 def test_cli_spec_refuses(spec):
     assert CLI_SPEC_RE.search(PACKAGE + spec) is None
+
+
+# --- README "Cutting a release" step 3 states the CI check and its policy ---
+
+# The step, read whitespace-collapsed, must hold each literal; a re-wrap changes nothing.
+STEP3_LITERALS = (
+    "claude plugin validate --strict .",
+    "`.github/workflows/manifest-check.yml`",
+    "every pull request and every push to `main`",
+    "latest Claude Code release",
+    "This step stays",
+    "the commit being tagged",
+    "is a defect",
+    "](#supported-versions)",
+    "an issue is opened",
+    "stays a required check",
+    "pin the job to the last release that passed until the fix merges",
+    f"`{PACKAGE}@<version>`",
+    f"`{LATEST}`",
+    "records the pin in that issue",
+)
+WORKFLOW_MISSING = "README.md: release step 3 names a workflow file that does not exist"
+WORKFLOW_UNREADABLE = "README.md: release step 3 names a workflow file that cannot be read"
+WRONG_TRIGGERS = "README.md: release step 3 states triggers the workflow does not have"
+
+
+def step3_problems(readme_text, workflow_text):
+    """Every problem with release step 3's CI paragraph, as `README.md: ...`; [] when it has none."""
+    step = release_step(readme_text, 3)
+    problems = [f"README.md: release step 3 lacks {literal!r}" for literal in STEP3_LITERALS if literal not in step]
+    if workflow_text is None:
+        return problems + [WORKFLOW_MISSING]
+    try:
+        tree = read_workflow(workflow_text)
+    except Unreadable:
+        tree = None
+    if not isinstance(tree, dict) or "on" not in tree:
+        problems.append(WORKFLOW_UNREADABLE)
+    elif tree["on"] != TRIGGERS:
+        problems.append(WRONG_TRIGGERS)
+    return problems
+
+
+def readme_text():
+    return markdown_text(ROOT / "README.md")
+
+
+def drop_from_step3(text, literal):
+    """The README with `literal` removed once from step 3's own lines, whitespace-tolerantly."""
+    start = text.index("\n3. ", text.index(CUTTING))
+    end = text.index("\n4. ", start)
+    pattern = r"\s+".join(map(re.escape, literal.split()))
+    return text[:start] + re.sub(pattern, "", text[start:end], count=1) + text[end:]
+
+
+def test_readme_step_3_has_no_problems():
+    assert step3_problems(readme_text(), workflow_text()) == []
+
+
+@pytest.mark.parametrize("literal", STEP3_LITERALS)
+def test_readme_step_3_literal_dropped(literal):
+    text = readme_text()
+    mutated = drop_from_step3(text, literal)
+    changed = mutated != text
+    assert changed, f"{literal!r} is not in step 3"
+    assert step3_problems(mutated, workflow_text()) == [f"README.md: release step 3 lacks {literal!r}"]
+
+
+def test_readme_step_3_follows_the_workflow_triggers():
+    text = workflow_text()
+    assert text is not None, "the workflow file is missing"
+    edited = text.replace("branches: [main]", "branches: [main, dev]", 1)
+    assert edited != text
+    assert step3_problems(readme_text(), edited) == [WRONG_TRIGGERS]
+
+
+@pytest.mark.parametrize("workflow, problem", [(None, WORKFLOW_MISSING),
+                                               ("name: x\n  bad: nesting\n", WORKFLOW_UNREADABLE),
+                                               ("name: x\n", WORKFLOW_UNREADABLE)])
+def test_readme_step_3_needs_a_readable_workflow(workflow, problem):
+    assert step3_problems(readme_text(), workflow) == [problem]
