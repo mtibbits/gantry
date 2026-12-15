@@ -513,6 +513,16 @@ def test_page_model_refuses_disagreeing_items(tmp_path):
         page_model("alpha", replace(data, leaves=leaves[:1]), default_unit_hours=6, trace=trace)
 
 
+def test_page_model_refuses_disagreeing_units(tmp_path):
+    # The same keys at another unit: the path's worded hours and its end day would disagree.
+    catalog = alpha_catalog(tmp_path)
+    data = SiteData((raw_leaf("Issue-1", 1),), (), (), (), (), schema_models=True)
+    trace = page_trace(build_site_trace("alpha", data.leaves, catalog), catalog, data, default_unit_hours=6)
+    page_model("alpha", data, default_unit_hours=6, trace=trace)
+    with pytest.raises(AssertionError, match="units or data"):
+        page_model("alpha", data, default_unit_hours=12, trace=trace)
+
+
 def test_path_keys_exact_and_argument_unchanged(real_sample_document):
     config = load_config(GANTRY_SAMPLE)
     roots = config_roots(config)

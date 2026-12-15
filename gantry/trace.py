@@ -57,8 +57,8 @@ from gantry import requirements
 from gantry.deps import foreign_waits
 from gantry.inputs import site_items
 from gantry.links import id_href, leaf_href
-from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.model import meta_scalar, meta_values
+from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
                                  parse_id, read_requirements)

@@ -577,6 +577,23 @@ differs, is missing or is extra. `--devagent` defaults to
 checkout at the pinned release, so no file is stamped with a pin it was not
 made at.
 
+A third tool writes a golden that needs no devagent checkout. `tests/fixtures/path_records/records.json`
+pins what the page draws from each trace row's path (#136): every row's `path` and
+`threshold_path` records, the order of each embedded row's keys, and each leaf's
+foreign texts. It covers the sample installation (full and `--site` builds) and three
+fixtures, and `tests/test_path_records.py` compares a fresh capture with it.
+
+```
+python3 tools/update_path_records.py
+python3 tools/update_path_records.py --check
+```
+
+The tool rewrites the golden from the current code; `--check` writes nothing and
+exits 1 when the capture differs. Any change to the sample installation, a worded
+text or a path rule turns the golden red on purpose. Rewrite it only when the
+change to the page is intended, and review the golden's diff as you would the
+page's.
+
 The pin is `tests/devagent.pin`, the one devagent release Gantry's fixtures
 are written at. The tests that run the aggregator take the checkout from
 `GANTRY_DEVAGENT_DIR` and follow the contract test's rule: without a

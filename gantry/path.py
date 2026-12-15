@@ -32,7 +32,8 @@ class ReqPath:
     `reasons` say why the path is not whole, as records the view words, in
     this order: ("held", key, None) per held-out serving leaf; ("foreign",
     keys, wait) per distinct foreign wait of the path's leaves (a
-    gantry.deps.ForeignWait, #136), with the leaves that hold it; ("other_site", site, issue or None) per open serving
+    gantry.deps.ForeignWait, #136), with the leaves that hold it;
+    ("other_site", site, issue or None) per open serving
     leaf on another site; ("not_read", sites, None), last, when the build did
     not read every site (#21). The last two come only on a row the
     installation trace covers.

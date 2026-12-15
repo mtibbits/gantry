@@ -466,8 +466,8 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     on the default unit and no estimates file is named. `trace` is
     gantry.trace.page_trace's result (#20), each row's `path` a RowPath this
     view words into the `path` and `threshold_path` records (#136); None, as
-    in a direct test render, draws no trace. `built` is the set of sites with a page in this
-    build and `br_namespace` the installation's: with them a requirements
+    in a direct test render, draws no trace. `built` is the set of sites with
+    a page in this build and `br_namespace` the installation's: with them a requirements
     row whose ID is another built site's links to its page (#21, links.id_href).
     `records` is the site's SiteRecords (#173): each leaf with an issue folder
     and checklist gets its workflow phase row, and a site whose records were
@@ -565,11 +565,18 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
         def recorded(r):
             rp = r["path"]
             # The path comes from page_trace's items and its end day from these: one fact, two
-            # derivations, so a disagreement fails here, never as a wrong end_day (#136).
+            # derivations, so a disagreement in keys or hours fails here, never as a wrong end_day (#136).
             missing = [key for key, _ in rp.path.order if key not in hours]
             if missing:
                 raise AssertionError(f"page_model: path key {missing[0]!r} of {r['id']} is not in this page's "
                                      "schedule items; page_trace and page_model were given different data")
+            on_path = {key for key, _ in rp.path.order}
+            # build_paths' own sum: these items' hours, in items order, so equal inputs give equal floats.
+            mine = sum((item["hours"] for item in items if item["key"] in on_path), 0.0)
+            if mine != rp.path.hours:
+                raise AssertionError(f"page_model: the path of {r['id']} counts {rp.path.hours} hours, this page's "
+                                     f"schedule items {mine}; page_trace and page_model were given different "
+                                     "units or data")
             return {**r, "path": _path_record(rp.path, r["layer"], rp.scope, items, planned),
                     "threshold_path": None if rp.split is None else _threshold_record(
                         rp.split, rp.path, r["layer"], rp.scope, items, planned)}
