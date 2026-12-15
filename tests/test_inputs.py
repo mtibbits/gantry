@@ -9,9 +9,9 @@ import pytest
 import helpers_portfolio as hp
 from gantry.config import SiteOverride
 from gantry.inputs import (MESSAGES, NO_TIERS, NO_TIERS_SCHEMA, PROVENANCE_LABELS, UNEST_WHAT, apply_inputs, has_tiers,
-                           scheduled, site_totals)
+                           scheduled, site_items, site_totals)
 from gantry.portfolio_json import map_document
-from gantry.model import EST_ABSENT, EST_KINDS, REPORT_KINDS, Estimate, EstValue, Leaf, Models, Totals
+from gantry.model import EST_ABSENT, EST_KINDS, REPORT_KINDS, Estimate, EstValue, Leaf, Models, SiteData, Totals
 from gantry.roots import directory_roots
 from gantry.sites import SiteEntry
 from sample_roles import BUSY, OWN_UNIT, UNESTIMATED
@@ -627,3 +627,21 @@ def test_unparseable_listed_once(tmp_path):
     assert [e.line for e in entries(got, "est_unparseable")] == [12]
     shown = map_document(hp.fixture_doc("est_json")).devagent_report
     assert [e for e in shown if e.line == 12] == []
+
+
+# --- the schedule items (#136) --------------------------------------------------------
+
+
+def test_site_items_unit_reaches_unestimated_hours():
+    # Raw SiteData, never through apply_inputs (which gives every open leaf an Estimate):
+    # a leaf with none is planned at the unit site_items is given.
+    from test_attention import make_leaf
+
+    est = Estimate(2.0, 4.0, "est", "time", None, None)
+    leaves = (make_leaf("Issue-1", 1), make_leaf("Issue-2", 2, estimate=est), make_leaf("Issue-3", 3))
+    data = SiteData(leaves, (), (("Issue-1", "Issue-2"),), (), (), schema_models=True)
+    si = site_items(data, 7.5)
+    assert {item["key"]: item["hours"] for item in si.items} == {"Issue-1": 7.5, "Issue-2": 3.0, "Issue-3": 7.5}
+    assert si.unestimated == frozenset({"Issue-1", "Issue-3"})
+    assert [item["preds"] for item in si.items] == [[], ["Issue-1"], []]
+    assert si.links == [("Issue-1", "Issue-2")]

@@ -14,9 +14,9 @@ from typing import NamedTuple
 from gantry import network, phases, priority, render, schedule
 from gantry.devagent_records import READ, SiteRecords
 from gantry.deps import foreign_waits, wait_of
-from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, scheduled, site_totals
+from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, site_items, site_totals
 from gantry.links import id_href, leaf_anchor
-from gantry.model import HOURS_PER_DAY, Estimate
+from gantry.model import HOURS_PER_DAY
 from gantry.path import build_paths, split_paths
 from gantry.requirements import parse_id
 from gantry.verification import STATE_WORDS
@@ -208,21 +208,6 @@ PATH_NOTE = ("A selection also marks the open leaves its serving leaves wait on,
 
 
 # --- the optional inputs (gantry/inputs.py fills them, #10) -----------------------
-
-
-def _span(leaf, unit):
-    """(lo, hi, unestimated): the leaf's Estimate, else the default unit.
-
-    The portfolio reader (gantry/portfolio_json.py) validates a leaf's hour
-    bounds and Estimate refuses a bad range; any container but an Estimate is
-    a caller's bug.
-    """
-    est = leaf.estimate
-    if est is None:
-        return unit, unit, True
-    if not isinstance(est, Estimate):
-        raise TypeError(f"a leaf's estimate is a {type(est).__name__}, not an Estimate")
-    return est.lo_h, est.hi_h, est.source == "default"
 
 
 def _prio_mark(leaf):
@@ -523,19 +508,15 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     if inputs is not None:
         data = inputs.data
     source = inputs.estimates if inputs is not None else None
-    work = scheduled(data)
+    si = site_items(data, default_unit_hours)
+    work, links, eff, spans, items = si.work, si.links, si.eff, si.spans, si.items
     keys = [leaf.key for leaf in work]
-    keyset = set(keys)
-    links = [(a, b) for a, b in data.links if a in keyset and b in keyset]
-    eff = priority.effective(work, links)
     net = network.build(keys, links, {leaf.key: leaf.epic for leaf in work})
     # A leaf whose only open dependencies are on another site: drawn in the
     # first column beside the network, never in it (#68).
     foreign_only = [leaf.key for leaf in work if leaf.foreign_targets and leaf.key not in net.slack]
-    spans = {leaf.key: _span(leaf, default_unit_hours) for leaf in work}
     hours = {k: ((lo + hi) / 2, unest) for k, (lo, hi, unest) in spans.items()}
     totals = inputs.totals if inputs is not None else site_totals(work, default_unit_hours)
-    wbs_index = {leaf.key: i for i, leaf in enumerate(data.leaves)}
 
     rows = {row.key: row for row in data.rows}
     epics = list(dict.fromkeys(row.key for row in data.rows if row.parent is None))
@@ -543,11 +524,6 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     lane_keys = [k for k in epics if k in used] + ([None] if None in used else [])
     lane_of = {k: i for i, k in enumerate(lane_keys)}
 
-    preds = {k: [] for k in keys}
-    for a, b in links:
-        preds[b].append(a)
-    items = [{"key": k, "hours": hours[k][0], "preds": preds[k], "eff_priority": eff[k],
-              "wbs_index": wbs_index[k]} for k in keys]
     planned = schedule.plan(items, LANES_DEFAULT)
     starts = {k: v[0] for k, v in planned.items()}
 
@@ -607,7 +583,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
         if 0 < net.slack[k] <= 3:
             near.setdefault(net.slack[k], []).append(k)
     held = sum(leaf.state in HELD_STATES for leaf in work)
-    unest = {k for k in keys if hours[k][1]}
+    unest = si.unestimated
     unest_path = sum(k in unest for k in path)
     traced = trace
     if trace is not None:
