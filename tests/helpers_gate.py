@@ -29,7 +29,11 @@ def _fail(what, code, out, err):
 
 
 def _run(command, env):
-    """(exit code or None if killed at GATE_TIMEOUT, stdout, stderr), bounded on every platform."""
+    """(exit code or None if killed at GATE_TIMEOUT, stdout, stderr), bounded on every platform.
+
+    Not subprocess.run: on Windows its drain after the kill has no timeout, and
+    a grandchild (the Node driver) that still holds the pipes keeps it waiting.
+    """
     proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         out, err = proc.communicate(timeout=GATE_TIMEOUT)

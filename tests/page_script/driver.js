@@ -252,9 +252,8 @@ function describe(value) {
 // steps an open page keeps collecting; with no page open, a rejection is
 // reported on stderr.
 let activeErrors = null;
-let stepping = false;
 process.on("unhandledRejection", (reason) => {
-  if (stepping) {
+  if (activeErrors !== null) {
     activeErrors.push({ type: "unhandled-rejection", cause: reason });
   } else {
     process.stderr.write("unhandled rejection outside a step: " + describe(reason) + "\n");
@@ -570,6 +569,7 @@ function plantedReport(page, planted, rules) {
     }
     const sig = signature(node);
     const pairKeys = attrs.map((pair) => JSON.stringify(pair));
+    const values = new Set(attrs.map(([, value]) => value));
     planted.forEach((p, i) => {
       for (const [, value] of attrs) {
         if (value.includes(p)) rendered.add(i);
@@ -582,7 +582,7 @@ function plantedReport(page, planted, rules) {
       // attribute of the same name (<button disabled>) is not the value's.
       pairKeys.forEach((key, j) => {
         const hosts = built[i].extras.get(key);
-        if (hosts !== undefined && attrs.some(([, value]) => hosts.has(value))) {
+        if (hosts !== undefined && [...hosts].some((host) => values.has(host))) {
           add({ node: "attribute", tag, attr: attrs[j][0], value: p });
         }
       });
@@ -612,12 +612,13 @@ async function drive(page, control, value) {
   );
   const name = '"' + control + '"';
   if (matches.length === 0) throw new PageError("no control named " + name);
+  const ambiguous = () => new PageError("control " + name + " is ambiguous");
   const kinds = new Set(matches.map(kindOf));
-  if (kinds.size > 1) throw new PageError("control " + name + " is ambiguous");
+  if (kinds.size > 1) throw ambiguous();
   const [kind] = kinds;
   if (kind === "select") {
     // Two selects under one name: drive never picks one of them.
-    if (matches.length > 1) throw new PageError("control " + name + " is ambiguous");
+    if (matches.length > 1) throw ambiguous();
     const select = matches[0];
     const option = Array.from(select.options).find((o) => o.value === value);
     if (option === undefined) throw new PageError("control " + name + ' has no option "' + value + '"');
@@ -627,7 +628,7 @@ async function drive(page, control, value) {
   } else if (kind === "button") {
     const buttons = matches.filter((b) => b.getAttribute("data-value") === value);
     if (buttons.length === 0) throw new PageError("control " + name + ' has no button "' + value + '"');
-    if (buttons.length > 1) throw new PageError("control " + name + " is ambiguous");
+    if (buttons.length > 1) throw ambiguous();
     const [button] = buttons;
     if (button.disabled) throw new PageError("control " + name + " is disabled");
     button.click();
@@ -799,8 +800,7 @@ function encode(value, path, pageObject, walking = new Set()) {
     if (walking.has(value)) throw new Unencodable(path, "cycle");
     walking.add(value);
     try {
-      const out = encodeContainer(value, path, pageObject, walking);
-      if (out !== undefined) return out;
+      return encodeContainer(value, path, pageObject, walking);
     } finally {
       walking.delete(value);
     }
@@ -829,7 +829,7 @@ function encodeContainer(value, path, pageObject, walking) {
     for (const key of Object.keys(value)) out[key] = encode(value[key], path + "." + key, pageObject, walking);
     return out;
   }
-  return undefined;
+  throw new Unencodable(path, kindName(value));
 }
 
 async function call(path, name, args, errors) {
@@ -969,7 +969,6 @@ async function handle(request, state) {
 // One request: the only place activeErrors is set. A pageless step gets a fresh
 // list, which a page it loads (open, call) takes as its own.
 async function step(line, state) {
-  stepping = true;
   activeErrors = state.page === null ? [] : state.page.errors;
   if (state.page !== null) state.page.carried = 0;
   let reply;
@@ -979,7 +978,7 @@ async function step(line, state) {
     reply = { ok: false, kind: e instanceof PageError ? "page" : "harness", error: String(e && e.message) };
   }
   if (state.page !== null && state.page.closed) state.page = null;
-  stepping = state.page !== null;
+  if (state.page === null) activeErrors = null;
   process.stdout.write(JSON.stringify(reply) + "\n");
 }
 

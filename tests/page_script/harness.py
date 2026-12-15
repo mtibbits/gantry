@@ -218,7 +218,8 @@ class _Driver:
         self._close_files()
         raise HarnessError(message + stderr)
 
-    def _request(self, request, timeout=None):
+    def _request(self, request, timeout=None, shape=None):
+        """The reply's result; with `shape`, a result it refuses is a protocol error, which retires the driver."""
         if self.dead:
             raise HarnessError("the page-script driver exited")
         line = json.dumps(request, ensure_ascii=True, allow_nan=False) + "\n"
@@ -239,6 +240,8 @@ class _Driver:
         except ValueError as exc:
             self._fail(f"page-script driver protocol error: {exc}")
         if isinstance(reply, dict) and reply.get("ok") is True and "result" in reply:
+            if shape is not None and not shape(reply["result"]):
+                self._fail(_wrong_shape(request["op"], reply["result"]))
             return reply["result"]
         if isinstance(reply, dict) and reply.get("ok") is False and isinstance(reply.get("error"), str):
             if reply.get("kind") == "page":
@@ -246,12 +249,6 @@ class _Driver:
             if reply.get("kind") == "harness":
                 raise HarnessError(reply["error"])
         self._fail(f"page-script driver protocol error: reply {raw[:200]!r}")
-
-    def _shaped(self, op, value, shape):
-        """The reply, once `shape` accepts it; otherwise a protocol error, which retires the driver."""
-        if not shape(value):
-            self._fail(_wrong_shape(op, value))
-        return value
 
     def kill(self):
         """Stop the driver outright."""
@@ -329,7 +326,7 @@ class Page(_Driver):
 
     def query(self, selector):
         """The elements matching a CSS selector, in document order."""
-        found = self._shaped("query", self._request({"op": "query", "selector": selector}), _query_shape)
+        found = self._request({"op": "query", "selector": selector}, shape=_query_shape)
         return [Element(e["tag"], dict(e["attrs"]), e["classes"], e["text"]) for e in found]
 
     def planted_nodes(self, planted, rules=None):
@@ -346,8 +343,7 @@ class Page(_Driver):
             "op": "planted",
             "planted": planted,
             "rules": {key: sorted(items) for key, items in checked.items()},
-        })
-        self._shaped("planted", result, _planted_shape)
+        }, shape=_planted_shape)
         return Planted(result["created"], result["violations"], result["unrendered"])
 
     def drive(self, control, value):
@@ -408,7 +404,7 @@ class Page(_Driver):
 
     def active(self):
         """The focused element, or None when nothing (or the body) has focus."""
-        found = self._shaped("active", self._request({"op": "active"}), _active_shape)
+        found = self._request({"op": "active"}, shape=_active_shape)
         return None if found is None else Element(found["tag"], dict(found["attrs"]), found["classes"], found["text"])
 
     def remember(self, name, selector):
@@ -452,7 +448,7 @@ class Page(_Driver):
     def requests(self):
         """Every request the page made, refused ones included, in order."""
         self._need_clock("requests")
-        found = self._shaped("requests", self._request({"op": "requests"}), _requests_shape)
+        found = self._request({"op": "requests"}, shape=_requests_shape)
         return [Request(r["method"], r["url"], r["cache"], r["api"]) for r in found]
 
     def reloads(self):
@@ -537,8 +533,7 @@ def _stop_shared():
 
 def node_version():
     """The version of the Node the harness runs, such as 24.20.0."""
-    driver = _shared_driver()
-    return driver._shaped("version", driver._request({"op": "version"}), _version_shape)["node"]
+    return _shared_driver()._request({"op": "version"}, shape=_version_shape)["node"]
 
 
 def run_function(page_path, name, args=()):

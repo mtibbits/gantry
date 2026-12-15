@@ -4,6 +4,7 @@ Each test runs `gate_run` on a stub test module under `tmp_path`, so it needs
 no Node and no network.
 """
 
+import sys
 import time
 
 import pytest
@@ -15,10 +16,10 @@ from test_samples import ROOT
 
 MARKERS = ("gantry-gate-stdout-marker", "gantry-gate-stderr-marker")
 
-PRINT_MARKERS = """
+PRINT_MARKERS = f"""
     with capsys.disabled():
-        print("gantry-gate-stdout-marker", flush=True)
-        print("gantry-gate-stderr-marker", file=sys.stderr, flush=True)
+        print("{MARKERS[0]}", flush=True)
+        print("{MARKERS[1]}", file=sys.stderr, flush=True)
 """
 
 
@@ -43,22 +44,31 @@ def test_gate_run_shows_output_without_junit(tmp_path):
         assert marker in message
 
 
-def test_gate_run_times_out_with_output(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 10, raising=False)
-    module = stub_module(tmp_path, "hangs", "time.sleep(30)")
+def test_run_kills_at_timeout_and_keeps_output(monkeypatch):
+    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 2)
+    child = (f"import sys, time; print({MARKERS[0]!r}, flush=True); "
+             f"print({MARKERS[1]!r}, file=sys.stderr, flush=True); time.sleep(30)")
     start = time.monotonic()
+    code, out, err = helpers_gate._run([sys.executable, "-c", child], None)
+    assert time.monotonic() - start < 15
+    assert code is None
+    assert MARKERS[0] in out.decode()
+    assert MARKERS[1] in err.decode()
+
+
+def test_gate_run_times_out_with_output(tmp_path, monkeypatch):
+    monkeypatch.setattr(helpers_gate, "_run", lambda command, env: (None, MARKERS[0].encode(), MARKERS[1].encode()))
     with pytest.raises(pytest.fail.Exception) as failed:
-        gate_run(tmp_path, None, module=module)
-    assert time.monotonic() - start < 25
+        gate_run(tmp_path, None, module="tests/test_never_run.py")
     message = str(failed.value)
-    assert "did not finish within 10 s" in message
+    assert f"did not finish within {helpers_gate.GATE_TIMEOUT} s" in message
     assert "exit code none (killed)" in message
     for marker in MARKERS:
         assert marker in message
 
 
 def test_gate_timeout_is_stated():
-    assert getattr(helpers_gate, "GATE_TIMEOUT", None) == 600
+    assert helpers_gate.GATE_TIMEOUT == 600
     text = " ".join(section(markdown_text(ROOT / "docs" / "page-safety.md"), "## Gate").split())
     assert "`GATE_TIMEOUT`" in text
     assert "600 seconds" in text

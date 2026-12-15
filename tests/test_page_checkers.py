@@ -561,6 +561,8 @@ def test_page_safety_doc_states_contract():
         "data-control-items", "data-item", "focusin", "npm ci --prefix tests/page_script",
         # The event operations (#80).
         "click", "pointer", "focus", "blur", "focus_event", "active", "key_at",
+        # The handshake wait (#121).
+        "max(START_TIMEOUT, REPLY_TIMEOUT)",
     ]
     assert [n for n in names if f"`{n}`" not in doc] == []
     assert "\n## Limits" in doc
@@ -576,10 +578,6 @@ def test_page_safety_doc_states_ambiguity_rule():
     text = " ".join(section(repo_text(DOC), "## Control convention").split())
     for phrase in ('control "<name>" is ambiguous', "two `select`s", "same `data-value`"):
         assert phrase in text, phrase
-
-
-def test_page_safety_doc_states_handshake_rule():
-    assert "`max(START_TIMEOUT, REPLY_TIMEOUT)`" in " ".join(repo_text(DOC).split())
 
 
 def test_node_major_agrees():
@@ -980,73 +978,62 @@ ELEMENT = {"tag": "p", "attrs": [], "classes": [], "text": ""}
 REQUEST = {"method": "GET", "url": "/x", "cache": None, "api": "fetch"}
 
 
-def _query(monkeypatch, reply):
-    page = stub(harness.Page, reply)
-    return page, lambda: page.query("p")
-
-
-def _planted(monkeypatch, reply):
-    page = stub(harness.Page, reply)
-    return page, lambda: page.planted_nodes([])
-
-
-def _active(monkeypatch, reply):
-    page = stub(harness.Page, reply)
-    return page, page.active
-
-
-def _requests(monkeypatch, reply):
-    page = stub(harness.Page, reply)
+def _requests(page):
     page._clock = True
-    return page, page.requests
+    return page.requests()
 
 
-def _version(monkeypatch, reply):
-    driver = stub(harness._Driver, reply)
-    monkeypatch.setattr(harness, "_shared_driver", lambda: driver)
-    return driver, harness.node_version
+def _version(page, monkeypatch):
+    monkeypatch.setattr(harness, "_shared_driver", lambda: page)
+    return harness.node_version()
 
 
-@pytest.mark.parametrize("call,reply", [
-    (_query, 5),
-    (_query, [{"tag": "p"}]),
-    (_query, [{"tag": "p", "attrs": [["a"]], "classes": [], "text": ""}]),
-    (_query, [{**ELEMENT, "tag": 5}]),
-    (_query, [{**ELEMENT, "text": None}]),
-    (_query, [{**ELEMENT, "classes": "c"}]),
-    (_query, [{**ELEMENT, "attrs": [["a", 1]]}]),
-    (_planted, 5),
-    (_planted, {"created": [], "violations": []}),
-    (_planted, {"created": 5, "violations": [], "unrendered": []}),
-    (_active, 5),
-    (_active, {"tag": "p"}),
-    (_requests, 5),
-    (_requests, [{**REQUEST, "method": 5}]),
-    (_requests, [{**REQUEST, "url": 5}]),
-    (_requests, [{**REQUEST, "cache": 5}]),
-    (_requests, [{**REQUEST, "api": None}]),
-    (_version, 5),
-    (_version, {"node": 24}),
-], ids=["query_int", "query_partial", "query_attr_pair", "query_tag", "query_text", "query_classes",
-        "query_attr_member", "planted_int", "planted_missing", "planted_not_list", "active_int", "active_partial",
-        "requests_int", "requests_method", "requests_url", "requests_cache", "requests_api", "version_int",
-        "version_node"])
-def test_malformed_reply_is_harness_error(monkeypatch, call, reply):
-    driver, run = call(monkeypatch, reply)
+PAGE_CALLS = {
+    "query": lambda page, _: page.query("p"),
+    "planted": lambda page, _: page.planted_nodes([]),
+    "active": lambda page, _: page.active(),
+    "requests": lambda page, _: _requests(page),
+    "version": _version,
+}
+
+
+@pytest.mark.parametrize("op,reply", [
+    pytest.param("query", 5, id="query_int"),
+    pytest.param("query", [{"tag": "p"}], id="query_partial"),
+    pytest.param("query", [{"tag": "p", "attrs": [["a"]], "classes": [], "text": ""}], id="query_attr_pair"),
+    pytest.param("query", [{**ELEMENT, "tag": 5}], id="query_tag"),
+    pytest.param("query", [{**ELEMENT, "text": None}], id="query_text"),
+    pytest.param("query", [{**ELEMENT, "classes": "c"}], id="query_classes"),
+    pytest.param("query", [{**ELEMENT, "attrs": [["a", 1]]}], id="query_attr_member"),
+    pytest.param("planted", 5, id="planted_int"),
+    pytest.param("planted", {"created": [], "violations": []}, id="planted_missing"),
+    pytest.param("planted", {"created": 5, "violations": [], "unrendered": []}, id="planted_not_list"),
+    pytest.param("active", 5, id="active_int"),
+    pytest.param("active", {"tag": "p"}, id="active_partial"),
+    pytest.param("requests", 5, id="requests_int"),
+    pytest.param("requests", [{**REQUEST, "method": 5}], id="requests_method"),
+    pytest.param("requests", [{**REQUEST, "url": 5}], id="requests_url"),
+    pytest.param("requests", [{**REQUEST, "cache": 5}], id="requests_cache"),
+    pytest.param("requests", [{**REQUEST, "api": None}], id="requests_api"),
+    pytest.param("version", 5, id="version_int"),
+    pytest.param("version", {"node": 24}, id="version_node"),
+])
+def test_malformed_reply_is_harness_error(monkeypatch, op, reply):
+    # node_version runs on the shared driver, a plain _Driver; the rest on a Page.
+    driver = stub(harness._Driver if op == "version" else harness.Page, reply)
     with pytest.raises(HarnessError, match="protocol error"):
-        run()
+        PAGE_CALLS[op](driver, monkeypatch)
     assert driver.dead
 
 
 def test_active_errors_set_in_one_place():
-    # One assignment besides the declaration, inside the per-step wrapper (#121).
-    lines = (ROOT / PAGE_SCRIPT / "driver.js").read_text(encoding="utf-8").split("\n")
+    # Every assignment besides the declaration is inside the per-step wrapper (#121).
+    lines = harness.DRIVER.read_text(encoding="utf-8").split("\n")
     sites = [n for n, line in enumerate(lines) if "activeErrors = " in line]
-    assert len(sites) == 2, [lines[n] for n in sites]
     assert lines[sites[0]] == "let activeErrors = null;"
     start = next(n for n, line in enumerate(lines) if line.startswith("async function step("))
     end = next(n for n in range(start, len(lines)) if lines[n] == "}")
-    assert start < sites[1] < end
+    assert len(sites) > 1 and all(start < n < end for n in sites[1:]), [lines[n] for n in sites]
 
 
 def test_call_refused_while_a_page_is_open(node, tmp_path):
