@@ -14,7 +14,8 @@ leaves serving each requirement (direct or indirect), the site's use cases
 and its TraceReport. In a full build, build_installation_trace widens every
 SiteTrace with the leaves of other sites that serve its requirements (#21);
 sites_not_read names the sites whose leaves could not be counted.
-page_trace binds a SiteTrace to the worksite page's `trace` data (#20),
+page_trace binds a SiteTrace to the worksite page's `trace` data (#20)
+and computes each row's path there, through gantry.path (#77, #136),
 page_verification binds #72's Verification to its `verification` data (#74),
 and counts_line gives the build's `trace <site>:` line
 from those. This module renders and prints nothing.
@@ -570,7 +571,14 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, default_unit_hours, 
     are arrays, never objects keyed by a record value. Rows: the site's own
     requirements when it is in the trace, then each other ID a leaf names that
     one of its leaves serves (#116): a skipped leaf serves nothing. docs/worksite-page.md
-    states it."""
+    states it.
+
+    Each row's last key, "path", is its RowPath (#136): build_paths over the
+    site's schedule items (inputs.site_items, so `default_unit_hours` is the
+    unit a leaf with no Estimate is planned at), fed from the SiteTrace's
+    serving leaves, its other sites' leaves and the sites not read, never from
+    the display lists. It is a value, not JSON: the view words it, replacing
+    it with the `path` record and adding `threshold_path`."""
     site, reqs = trace.site, catalog.requirements
     lit = {}  # str(ReqId) -> [[foreign index, how], ...]: an index, never a key, so keys of two sites never meet
     tail_idx = {}  # str(ReqId) -> [foreign index, ...] of the foreign leaves serving it at objective only (#79)
