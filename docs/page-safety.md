@@ -258,13 +258,7 @@ page with `open_page` (or a served one with `open_url`), works it with
   - `created`: each element or attribute a planted value built, because the
     page wrote it as markup. The harness parses each value inertly, as markup
     and inside a double-quoted, single-quoted and unquoted attribute, and
-    looks for what that parse builds in the live document. An extra
-    attribute a value builds when written unquoted counts only on an
-    element that also carries the value's host (`x`, for `x disabled`): at
-    the end of an attribute value, after any prefix, or as an attribute's
-    name. So a template attribute of the same name, such as
-    `<button disabled>`, is not reported. An extra attribute a quoted
-    write builds counts on any element.
+    looks for what that parse builds in the live document.
   - `violations`: each break of the page rules in the live document, in the
     same shapes as `page_findings` (`rule`, `tag`, `attr`).
   - `unrendered`: each planted value that is in neither an attribute value

@@ -494,13 +494,10 @@ function signature(el) {
 
 // What a planted value builds when written raw as markup: in element
 // context, and in double-, single- and unquoted attribute context. Parsed
-// inertly in a template, so nothing runs. extras maps each extra attribute
-// pair to null when a quoted write builds it, which counts it anywhere, or else
-// to the hosts an unquoted write gave it: what that parse gives the attribute
-// the value was written into (x, for "x disabled").
+// inertly in a template, so nothing runs.
 function shapes(document, p) {
   const elements = new Set();
-  const extras = new Map();
+  const extras = new Set();
   const fragments = [p, '<x a="' + p + '">', "<x a='" + p + "'>", "<x a=" + p + ">"];
   fragments.forEach((fragment, i) => {
     const template = document.createElement("template");
@@ -510,21 +507,10 @@ function shapes(document, p) {
       if (el !== wrapper) elements.add(signature(el));
     }
     if (wrapper) {
-      const host = wrapper.getAttribute("a");
-      for (const pair of attrsOf(wrapper).slice(1)) {
-        const key = JSON.stringify(pair);
-        if (i < 3) extras.set(key, null);
-        else if (!extras.has(key)) extras.set(key, new Set([host]));
-        else if (extras.get(key) !== null) extras.get(key).add(host);
-      }
+      for (const pair of attrsOf(wrapper).slice(1)) extras.add(JSON.stringify(pair));
     }
   });
   return { elements, extras };
-}
-
-function besideHost(attrs, host) {
-  const name = host.toLowerCase();
-  return attrs.some(([attr, value]) => value.endsWith(host) || attr === name);
 }
 
 function hasRawAncestor(node) {
@@ -585,16 +571,8 @@ function plantedReport(page, planted, rules) {
         add({ node: "element", tag, value: p });
         for (const [name] of attrs) add({ node: "attribute", tag, attr: name, value: p });
       }
-      // An unquoted write's extra pair counts only beside its host: ending an
-      // attribute value (a prefix may come first) or naming an attribute (a
-      // prefix ending in a space). A template attribute of the same name,
-      // such as <button disabled>, is not the value's.
       pairKeys.forEach((key, j) => {
-        const hosts = built[i].extras.get(key);
-        if (hosts === undefined) return;
-        if (hosts === null || [...hosts].some((host) => besideHost(attrs, host))) {
-          add({ node: "attribute", tag, attr: attrs[j][0], value: p });
-        }
+        if (built[i].extras.has(key)) add({ node: "attribute", tag, attr: attrs[j][0], value: p });
       });
     });
   }
