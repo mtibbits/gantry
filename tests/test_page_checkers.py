@@ -856,6 +856,33 @@ def test_planted_hostile_written_raw_is_created(node, tmp_path, i):
     assert found.unrendered == []
 
 
+# One raw write per page: (markup before the value, after it, the value, the attribute it builds).
+RAW_CONTEXTS = {
+    "double": ('<span data-v="', '">s</span>', 'x" hidden class="y', "hidden"),
+    "double_prefixed": ('<span data-v="p-', '">s</span>', 'x" hidden class="y', "hidden"),
+    "single": ("<span data-v='", "'>s</span>", "x' hidden class='y", "hidden"),
+    "single_prefixed": ("<span data-v='p-", "'>s</span>", "x' hidden class='y", "hidden"),
+    "unquoted": ("<span data-v=", ">s</span>", "x hidden", "hidden"),
+    "unquoted_prefixed": ("<span data-v=p-", ">s</span>", "x hidden", "hidden"),
+    "unquoted_after_space": ("<span data-v=chip ", ">s</span>", "x hidden", "hidden"),
+}
+
+
+@pytest.mark.parametrize("context", list(RAW_CONTEXTS))
+def test_planted_written_raw_in_one_context_is_created(node, tmp_path, context):
+    # Bare and after a prefix, each attribute context reports the attribute the value built (#121 review).
+    before, after, value, attr = RAW_CONTEXTS[context]
+    script = "\n".join([
+        'const data = JSON.parse(document.getElementById("gantry-data").textContent);',
+        f'document.getElementById("raw").innerHTML = {json.dumps(before)} + data.values[0] + {json.dumps(after)};',
+    ])
+    text = hostile_page(data_values=[value], script=script, body_extra='<div id="raw"></div>')
+    with open_page(write_page(tmp_path, text)) as page:
+        found = page.planted_nodes([value])
+    assert {"node": "attribute", "tag": "span", "attr": attr, "value": value} in found.created
+    assert found.unrendered == []
+
+
 SCRIPT_DETAILS = RENDER_SCRIPT + "\n" + "\n".join([
     'const details = document.createElement("details");',
     'details.textContent = "note";',
@@ -1444,7 +1471,7 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 74
+NODE_TESTS = 81
 STATIC_TESTS = 140
 
 
