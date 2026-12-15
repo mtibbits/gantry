@@ -872,12 +872,9 @@ async function call(path, name, args, errors) {
       if (e instanceof Unencodable) {
         throw new PageError("run_function: " + name + " returned a value JSON cannot carry at " + e.path + ": " + e.kind);
       }
-      // A throw from the page's own value (a getter, a proxy) is a page fault; a
-      // Node-realm Error is a defect in encode, a harness fault.
-      if (e instanceof page.window.Error || !(e instanceof Error)) {
-        throw new PageError("run_function: " + name + " returned a value that threw while it was read: " + describe(e));
-      }
-      throw e;
+      // Anything else encode meets comes from reading the page's value: a getter
+      // (and the stubs it calls), a proxy, or nesting too deep. A page fault.
+      throw new PageError("run_function: " + name + " returned a value that threw while it was read: " + describe(e));
     }
   } finally {
     page.window.close();

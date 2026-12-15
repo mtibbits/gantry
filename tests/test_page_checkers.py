@@ -1326,6 +1326,9 @@ GANTRY_TEST = "\n".join([
     '  fakeMap: () => ({ [Symbol.toStringTag]: "Map" }),',
     "  shared: () => { const o = { a: 1 }; return [o, o]; },",
     "  args: function () { return arguments; },",
+    "  revoked: () => { const r = Proxy.revocable({}, {}); r.revoke(); return r.proxy; },",
+    "  deep: () => { let o = {}; for (let i = 0; i < 100000; i++) o = { o }; return o; },",
+    '  timer: () => ({ get x() { return setTimeout(() => {}, 1); } }),',
     "});",
 ])
 
@@ -1363,6 +1366,14 @@ def test_run_function_errors(node, tmp_path, name, pattern):
 ], ids=["cyclic", "getter", "fakeMap"])
 def test_run_function_bad_return_is_page_error(node, tmp_path, name, message):
     with pytest.raises(PageScriptError, match="^" + re.escape(message) + "$"):
+        run_function(gantry_test_page(tmp_path), "gantryTest." + name)
+
+
+@pytest.mark.parametrize("name", ["revoked", "deep", "timer"])
+def test_run_function_value_that_cannot_be_read_is_page_error(node, tmp_path, name):
+    # A throw from the harness realm while reading the page's value is still the page's fault (#121).
+    prefix = f"run_function: gantryTest.{name} returned a value that threw while it was read: "
+    with pytest.raises(PageScriptError, match="^" + re.escape(prefix)):
         run_function(gantry_test_page(tmp_path), "gantryTest." + name)
 
 
@@ -1471,7 +1482,7 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 81
+NODE_TESTS = 84
 STATIC_TESTS = 140
 
 
