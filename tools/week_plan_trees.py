@@ -49,14 +49,16 @@ NODE_KEYS = ("id", "parent", "text", "state", "glyph", "source_line", "issue", "
 PROG = "week_plan_trees"
 
 
-def trees(fixtures=FIXTURES) -> list[Path]:
+def trees(fixtures=None) -> list[Path]:
     """The trees, in the file's order: the week_plan folders sorted, then capacity's install and install_dep."""
+    fixtures = FIXTURES if fixtures is None else fixtures
     return sorted(p.parent for p in (fixtures / "week_plan").glob("*/gantry.toml")) + [
         fixtures / "capacity" / "install", fixtures / "capacity" / "install_dep"]
 
 
-def tree_inputs(fixtures=FIXTURES) -> dict[str, str]:
+def tree_inputs(fixtures=None) -> dict[str, str]:
     """{path under `fixtures`: sha256} of each tree's devagent.toml and WBS.md files, in tree order."""
+    fixtures = FIXTURES if fixtures is None else fixtures
     inputs = {}
     for tree in trees(fixtures):
         for f in [tree / "devagent.toml", *sorted(tree.rglob("WBS.md"))]:
@@ -131,7 +133,8 @@ def made(devagent) -> tuple[bytes, int, int]:
     return text, len(data), len(inputs)
 
 
-def run(devagent, check, target=TREES) -> int:
+def run(devagent, check, target=None) -> int:
+    target = TREES if target is None else target
     data, tree_count, input_count = made(devagent)
     counts = f"({tree_count} trees, {input_count} inputs)"
     if not check:

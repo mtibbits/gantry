@@ -984,7 +984,7 @@ def test_snapshot_tool_checks_and_writes(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("tool, prog", [(ue, "update_expected_leaves"), (wpt, "week_plan_trees")])
-def test_snapshot_tool_usage_and_preflight_exit_2(tool, prog, tmp_path, monkeypatch, capsys):
+def test_check_tool_usage_and_preflight_exit_2(tool, prog, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv(hd.VARIABLE, raising=False)
     with pytest.raises(SystemExit) as info:
         tool.main([])

@@ -609,11 +609,10 @@ pin and a test holds it equal to `tests/devagent.pin`:
   move, before any page names the wrong cause.
 
 A pin move also re-runs the build-side differential that #195's and #197's
-pull requests describe, since the build-side test sources
-(`tests/helpers_portfolio.py`, `tests/fixtures/week_plan/trees.json`) model
-devagent's reading by hand and no gated test re-checks them all
-(`trees.json` itself is re-checked by the gated `test_stored_trees_regenerate`,
-#206). #195's
+pull requests describe, since the build-side test source
+`tests/helpers_portfolio.py` models devagent's reading by hand and no gated
+test re-checks it (`tests/fixtures/week_plan/trees.json` is devagent's own
+reading, re-checked by the gated `test_stored_trees_regenerate`, #206). #195's
 `verify_plugin.py` runs as published. Its `differential.py` and #197's
 `differential197.py` run with the small changes #213's pull request
 records, since #12 removed two names they used (`build.read_wbs`,
