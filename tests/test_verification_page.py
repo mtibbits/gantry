@@ -97,7 +97,7 @@ def leaf_naming(key, *ids):
 def trace_page_of(cat, site, *leaves):
     """A real page_trace result for `site`, its leaves `leaves`."""
     data = SiteData(tuple(leaves), (), (), (), (), schema_models=True)
-    return page_trace(build_site_trace(site, data.leaves, cat), cat, data)
+    return page_trace(build_site_trace(site, data.leaves, cat), cat, data, default_unit_hours=6)
 
 
 def decided(tmp_path, site, *results, cat=None, leaves=()):

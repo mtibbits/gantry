@@ -582,7 +582,7 @@ def hostile_threshold_site(tmp_path):
         hostile_leaf("Issue-4", "Issue-4", 4, satisfies="alpha:FR-1", objective=h[5]),
     )
     data = SiteData(leaves, (), ((h[1], "Issue-2"), ("Issue-2", "Issue-1")), (), (), schema_models=True)
-    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data)
+    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data, default_unit_hours=6)
     page = w.render_page("alpha", data, default_unit_hours=6, trace=trace)
     malformed = (f"WBS.md line 4: objective: entry {h[5]!r} is not a full requirement ID "
                  "(<namespace>:<code>-<n>); it is ignored")

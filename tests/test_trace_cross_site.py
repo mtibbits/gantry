@@ -6,6 +6,7 @@ The model tests need no Node; the page-script tests take the `node` fixture.
 
 import copy
 import re
+from dataclasses import replace
 from pathlib import PurePath
 from urllib.parse import quote, unquote
 
@@ -274,8 +275,30 @@ def sample_installation(config_path=GANTRY_SAMPLE):
     inputs, reasons = build.read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
     traces = {name: build_site_trace(name, i.data.leaves, cat) for name, i in inputs.items()}
     wide = build_installation_trace(entries, inputs, traces, reasons, cat)
-    pages = {name: page_trace(t, cat, inputs[name].data, built=frozenset(inputs)) for name, t in wide.items()}
+    pages = {name: page_trace(t, cat, inputs[name].data, default_unit_hours=config.default_unit_hours,
+                              built=frozenset(inputs)) for name, t in wide.items()}
     return pages, wide, cat, inputs
+
+
+def test_xsite_facts_have_one_source(real_sample_document):
+    # AC3 (#136): #21's facts reach the path from the SiteTrace alone, the same tuple the panel shows.
+    pages, wide, cat, inputs = sample_installation()
+    t = wide[SMALL]
+
+    def page_of(trace):
+        return page_trace(trace, cat, inputs[SMALL].data, default_unit_hours=6, built=frozenset(inputs))
+
+    covered = [r for r in pages[SMALL]["requirements"] if r["path"].scope == INSTALLATION_SCOPE]
+    assert covered
+    renamed = page_of(replace(t, report=replace(t.report, sites_not_read=("zz",))))
+    assert [r["path"].path.reasons[-1] for r in renamed["requirements"]
+            if r["path"].scope == INSTALLATION_SCOPE] == [("not_read", ("zz",), None)] * len(covered)
+    fr2 = row(pages[SMALL], "lighthouse:FR-2")
+    assert ("other_site", UNESTIMATED, "Issue-3") in fr2["path"].path.reasons and fr2["foreign"]
+    kept = tuple(f for f in t.foreign if not (f.site == UNESTIMATED and any(k == "lighthouse:FR-2" for k, _ in f.serves)))
+    assert len(kept) == len(t.foreign) - 1
+    dropped = row(page_of(replace(t, foreign=kept)), "lighthouse:FR-2")
+    assert [x for x in dropped["path"].path.reasons if x[0] == "other_site"] == [] and dropped["foreign"] == []
 
 
 def test_trace_data_keys(tmp_path, real_sample_document):
@@ -287,7 +310,7 @@ def test_trace_data_keys(tmp_path, real_sample_document):
     for name, trace in pages.items():
         assert list(trace) == TRACE_KEYS, name
         for r in trace["requirements"]:
-            assert list(r)[-3:] == ["finished", "foreign", "counts"], (name, r["id"])
+            assert list(r)[-3:] == ["foreign", "counts", "path"], (name, r["id"])
     assert [r["id"] for r in pages[UNESTIMATED]["requirements"]] == ["lighthouse:FR-2"]
 
 
@@ -328,13 +351,14 @@ def test_foreign_record_and_not_read(real_sample_document):
 
 def test_foreign_href_needs_a_built_page(real_sample_document):
     _, wide, cat, inputs = sample_installation()
-    page = page_trace(wide[SMALL], cat, inputs[SMALL].data, built=frozenset({SMALL}))
+    page = page_trace(wide[SMALL], cat, inputs[SMALL].data, default_unit_hours=6, built=frozenset({SMALL}))
     assert page["foreign"][0][-1] is None
 
 
 def test_site_scope_page_trace_has_no_foreign(real_sample_document):
     _, _, cat, inputs = sample_installation()
-    page = page_trace(build_site_trace(SMALL, inputs[SMALL].data.leaves, cat), cat, inputs[SMALL].data)
+    page = page_trace(build_site_trace(SMALL, inputs[SMALL].data.leaves, cat), cat, inputs[SMALL].data,
+                      default_unit_hours=6)
     assert page["scope"] == "site" and page["not_read"] is None and page["foreign"] == []
     assert "undefined_foreign" not in [name for name, _ in page["report"]]
     assert all(r["foreign"] == [] for r in page["requirements"])
@@ -352,12 +376,13 @@ def test_id_href_rules():
 def test_undefined_foreign_in_report(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": ALPHA, "beta": None}))
     found, _ = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 5, satisfies="alpha:FR-99")]})
-    page = page_trace(found["alpha"], cat, inputs_of([]).data, built=frozenset({"alpha", "beta"}))
+    page = page_trace(found["alpha"], cat, inputs_of([]).data, default_unit_hours=6, built=frozenset({"alpha", "beta"}))
     names = [name for name, _ in page["report"]]
     assert names[names.index("undefined") + 1] == "undefined_foreign" and names[-2:] == ["unserved", "untraced"]
     (item,) = dict(page["report"])["undefined_foreign"]
     assert item[:2] == ["beta WBS.md", 5]
-    assert "undefined_foreign" not in [name for name, _ in page_trace(found["beta"], cat, inputs_of([]).data)["report"]]
+    assert "undefined_foreign" not in [name for name, _ in page_trace(found["beta"], cat, inputs_of([]).data,
+                                                                  default_unit_hours=6)["report"]]
 
 
 def test_undefined_foreign_rendered_source(tmp_path):
@@ -365,7 +390,8 @@ def test_undefined_foreign_rendered_source(tmp_path):
     found, _ = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 5, satisfies="alpha:FR-99")]})
     data = inputs_of([]).data
     page = worksite.render_page("alpha", data, default_unit_hours=6,
-                                trace=page_trace(found["alpha"], cat, data, built=frozenset({"alpha", "beta"})))
+                                trace=page_trace(found["alpha"], cat, data, default_unit_hours=6,
+                                                 built=frozenset({"alpha", "beta"})))
     label = worksite.TRACE_LABELS["undefined_foreign"]
     assert label == "Undefined IDs on other sites"
     count, (item,) = report_items(page_tree(page))[label]
@@ -572,7 +598,8 @@ def test_panel_item_forms(tmp_path):
         "gamma": []})
     data = inputs_of([]).data
     page = worksite.render_page("alpha", data, default_unit_hours=6,
-                                trace=page_trace(found["alpha"], cat, data, built=frozenset({"alpha", "gamma"})))
+                                trace=page_trace(found["alpha"], cat, data, default_unit_hours=6,
+                                                 built=frozenset({"alpha", "gamma"})))
     t, items = panel_items(page)
     assert [text_of(t, i) for i in items] == [
         "beta \u00b7 B1 \u00b7 B1 \u00b7 finished \u00b7 FR-1, gamma:FR-1",
@@ -701,7 +728,7 @@ def hostile_foreign_site(tmp_path):
             hostile_leaf("__proto__", "__proto__", 2, title=HOSTILE[4], satisfies="alpha:FR-1"))
     found, _ = installation_trace(cat, {"alpha": [own], "beta": list(beta)})
     data = SiteData((own,), (), (), (), (), schema_models=True)
-    trace = page_trace(found["alpha"], cat, data, built=frozenset({"alpha", "beta"}))
+    trace = page_trace(found["alpha"], cat, data, default_unit_hours=6, built=frozenset({"alpha", "beta"}))
     page = worksite.render_page("alpha", data, default_unit_hours=6, trace=trace)
     return page, trace, [HOSTILE[0], HOSTILE[2], HOSTILE[4], "__proto__"]
 

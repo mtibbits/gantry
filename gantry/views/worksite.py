@@ -17,7 +17,6 @@ from gantry.deps import foreign_waits, wait_of
 from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, site_items, site_totals
 from gantry.links import id_href, leaf_anchor
 from gantry.model import HOURS_PER_DAY
-from gantry.path import build_paths, split_paths
 from gantry.requirements import parse_id
 from gantry.verification import STATE_WORDS
 from gantry.views import leafbox
@@ -360,30 +359,6 @@ def _threshold_record(split, p, layer, scope, items, planned):
     return record
 
 
-def _row_serving(r, trace, covered, tail=frozenset(), tail_foreign=frozenset()):
-    """(build_paths' serving triple, other sites' open leaves or None) of a trace
-    row, without the keys in `tail` nor the foreign indices in `tail_foreign`.
-    Only a covered row has other sites' leaves (#21)."""
-    leaves_from = [(i, trace["foreign"][i]) for i, _ in r["foreign"]]
-    triple = ([(x[0], x[1]) for x in r["light"] if x[0] not in tail], [x[0] for x in r["held"] if x[0] not in tail],
-              sum(x[0] not in tail for x in r["finished"]) + sum(not f[5] for i, f in leaves_from
-                                                                 if i not in tail_foreign))
-    elsewhere = [(f[0], f[2]) for i, f in leaves_from if f[5] and i not in tail_foreign] if covered else None
-    return triple, elsewhere
-
-
-def _objective_tail(r, covered, trace):
-    """(objective-only keys, objective-only foreign indices) of a trace row that
-    splits (#79), or None: a row splits when an open objective-only leaf serves
-    it, on this site or, on a row the installation trace covers, on another."""
-    tail, tail_foreign = set(r.get("objective_only", ())), set(r.get("objective_only_foreign", ()))
-    if r["layer"] == "CON" or not (any(x[0] in tail for x in (*r["light"], *r["held"]))
-                                   or (covered and any(trace["foreign"][i][5] for i, _ in r["foreign"]
-                                                       if i in tail_foreign))):
-        return None
-    return tail, tail_foreign
-
-
 def summary_text(items, p, path, lanes, unest_site, unest_path, no_chain=SUMMARY_NO_CHAIN):
     """The schedule summary for plan `p`: worksite.js's compute(), step for step.
     `no_chain` is the summary without a chain (the page's texts.summary_no_chain).
@@ -489,8 +464,9 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
 
     `inputs` is apply_inputs's result for the site; without it every leaf is
     on the default unit and no estimates file is named. `trace` is
-    gantry.trace.page_trace's result (#20); None, as in a direct test
-    render, draws no trace. `built` is the set of sites with a page in this
+    gantry.trace.page_trace's result (#20), each row's `path` a RowPath this
+    view words into the `path` and `threshold_path` records (#136); None, as
+    in a direct test render, draws no trace. `built` is the set of sites with a page in this
     build and `br_namespace` the installation's: with them a requirements
     row whose ID is another built site's links to its page (#21, links.id_href).
     `records` is the site's SiteRecords (#173): each leaf with an issue folder
@@ -528,10 +504,10 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     starts = {k: v[0] for k, v in planned.items()}
 
     row_at = {row.outline: row for row in data.rows}
-    leaves, waits_by_key = [], {}
+    leaves = []
     for leaf in work:
         k = leaf.key
-        waits = waits_by_key[k] = foreign_waits(site, leaf, row_at)
+        waits = foreign_waits(site, leaf, row_at)
         linked = k in net.slack
         tiers = leafbox.model_tiers(leaf.models)
         soon = (priority.rank(leaf.priority) <= 1 or leaf.state == "in_progress"
@@ -587,36 +563,19 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     unest_path = sum(k in unest for k in path)
     traced = trace
     if trace is not None:
-        foreign = {key: list(waits) for key, waits in waits_by_key.items()}
-        # A full build (#21) covers the site's own rows: their foreign leaves serve them
-        # too, open ones as reasons and finished ones in the finished count (D2).
-        # A site not in the trace (one named like br_namespace among them) gets no foreign leaves.
-        wide = trace["scope"] == "installation" and trace["in_trace"]
-        own = {r["id"] for r in trace["requirements"]
-               if (rid := parse_id(r["id"])) is not None and rid.namespace == site} if wide else set()
-        serving, other_serving, gating, gating_elsewhere, tails = {}, {}, {}, {}, {}
-        for r in trace["requirements"]:
-            rid, covered = r["id"], r["id"] in own
-            serving[rid], elsewhere = _row_serving(r, trace, covered)
-            if covered:
-                other_serving[rid] = elsewhere
-            split = _objective_tail(r, covered, trace)
-            if split is not None:
-                tails[rid] = split[0]
-                gating[rid], elsewhere = _row_serving(r, trace, covered, *split)
-                if covered:
-                    gating_elsewhere[rid] = elsewhere
-        given = {"unestimated": unest, "links": data.links, "foreign": foreign, "sites_not_read": trace.get("not_read")}
-        req_paths = build_paths(serving, items, other_serving=other_serving, **given)
-        splits = split_paths(req_paths, build_paths(gating, items, other_serving=gating_elsewhere, **given), tails)
+        scheduled_keys = {item["key"] for item in items}
 
         def recorded(r):
-            scope = trace["scope"] if r["id"] in own else "site"
-            p = req_paths[r["id"]]
-            split = splits.get(r["id"])
-            return {**r, "path": _path_record(p, r["layer"], scope, items, planned),
-                    "threshold_path": None if split is None else _threshold_record(split, p, r["layer"], scope,
-                                                                                    items, planned)}
+            rp = r["path"]
+            # The path comes from page_trace's items and its end day from these: one fact, two
+            # derivations, so a disagreement fails here, never as a wrong end_day (#136).
+            missing = [key for key, _ in rp.path.order if key not in scheduled_keys]
+            if missing:
+                raise AssertionError(f"page_model: path key {missing[0]!r} of {r['id']} is not in this page's "
+                                     "schedule items; page_trace and page_model were given different data")
+            return {**r, "path": _path_record(rp.path, r["layer"], rp.scope, items, planned),
+                    "threshold_path": None if rp.split is None else _threshold_record(
+                        rp.split, rp.path, r["layer"], rp.scope, items, planned)}
 
         traced = {**trace, "requirements": [recorded(r) for r in trace["requirements"]]}
     if source is None:

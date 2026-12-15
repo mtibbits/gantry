@@ -23,7 +23,7 @@ from gantry.inputs import scheduled
 from gantry.path import build_paths, heaviest, path_set, work_order
 from gantry.schedule import chain_hours, plan
 from gantry.sites import config_roots, load_sites
-from gantry.trace import build_site_trace, load_catalog, page_trace
+from gantry.trace import RowPath, build_site_trace, load_catalog, page_trace
 from gantry.views import worksite
 from gantry.model import HOURS_PER_DAY, ForeignOutcome, SiteData
 from gantry.render import CLASS_TOKENS
@@ -50,7 +50,8 @@ def site_read(config_path, site):
     inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     data = inputs[site].data
-    return page_trace(build_site_trace(site, data.leaves, catalog), catalog, data), data
+    return page_trace(build_site_trace(site, data.leaves, catalog), catalog, data,
+                      default_unit_hours=config.default_unit_hours), data
 
 
 # --- Task 1: the sample path --------------------------------------------------------
@@ -470,18 +471,60 @@ def test_path_extremes(tmp_path):
 PATH_KEYS = ["state", "lines", "order", "chain", "targets", "end_day", "incomplete"]
 
 
+def alpha_catalog(tmp_path):
+    """The catalog of an installation whose site alpha has FR1."""
+    config = load_config(installation(tmp_path, {"alpha": ONE_LEAF}, {"alpha": FR1}))
+    roots = config_roots(config)
+    return load_catalog(roots, config, load_sites(config, roots)[0])
+
+
+def raw_leaf(key, line):
+    """An open leaf serving alpha:FR-1 with no Estimate: raw data, never through apply_inputs."""
+    from test_attention import make_leaf
+
+    return make_leaf(key, line, meta={"issue": key, "satisfies": ["alpha:FR-1"]})
+
+
+def test_path_hours_use_build_unit(tmp_path):
+    # Through the build every open leaf has an Estimate (apply_inputs), so the unit reaches
+    # the path only on raw data: this guards page_trace's unit wiring.
+    catalog = alpha_catalog(tmp_path)
+    data = SiteData((raw_leaf("Issue-1", 1),), (), (), (), (), schema_models=True)
+    page = page_trace(build_site_trace("alpha", data.leaves, catalog), catalog, data, default_unit_hours=7.5)
+    (r,) = page["requirements"]
+    assert (r["path"].path.hours, r["path"].path.unestimated) == (7.5, 1)
+
+
+def test_page_trace_needs_unit(tmp_path):
+    catalog = alpha_catalog(tmp_path)
+    data = SiteData((raw_leaf("Issue-1", 1),), (), (), (), (), schema_models=True)
+    with pytest.raises(TypeError):
+        page_trace(build_site_trace("alpha", data.leaves, catalog), catalog, data)
+
+
+def test_page_model_refuses_disagreeing_items(tmp_path):
+    # The path comes from page_trace's items and its end day from page_model's: a key in
+    # one and not the other fails loudly, never as a silent wrong end_day.
+    catalog = alpha_catalog(tmp_path)
+    leaves = (raw_leaf("Issue-1", 1), raw_leaf("Issue-2", 2))
+    data = SiteData(leaves, (), (), (), (), schema_models=True)
+    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data, default_unit_hours=6)
+    with pytest.raises(AssertionError, match="Issue-2"):
+        page_model("alpha", replace(data, leaves=leaves[:1]), default_unit_hours=6, trace=trace)
+
+
 def test_path_keys_exact_and_argument_unchanged(real_sample_document):
     config = load_config(GANTRY_SAMPLE)
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     catalog = load_catalog(roots, config, sites)
     inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][SMALL]
-    trace = page_trace(build_site_trace(SMALL, inputs.data.leaves, catalog), catalog, inputs.data)
+    trace = page_trace(build_site_trace(SMALL, inputs.data.leaves, catalog), catalog, inputs.data, default_unit_hours=6)
     before = copy.deepcopy(trace)
     m = page_model(SMALL, inputs.data, default_unit_hours=6, inputs=inputs, trace=trace)
     assert trace == before
     assert all(list(r["path"]) == PATH_KEYS for r in m["trace"]["requirements"])
-    assert all("path" not in r for r in trace["requirements"])
+    assert all(isinstance(r["path"], RowPath) for r in trace["requirements"])
 
 
 @pytest.mark.verifies("gantry:FR-25")
@@ -944,7 +987,7 @@ def hostile_path_site(tmp_path):
         hostile_leaf("__proto__", "__proto__", 4),
     )
     data = SiteData(leaves, (), ((h[1], "Issue-1"), ("__proto__", "Issue-3")), (), (), schema_models=True)
-    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data)
+    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data, default_unit_hours=6)
     page = worksite.render_page("alpha", data, default_unit_hours=6, trace=trace)
     return page, [h[0], h[1], h[2], h[3], "__proto__"]
 

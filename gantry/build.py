@@ -409,7 +409,7 @@ def render_site(name, inputs, config, stamp, *, catalog, records, devagent, veri
     states were not decided (#74), always given; NO_STEP, for direct renders only, draws none."""
     if trace is None:
         trace = build_site_trace(name, inputs.data.leaves, catalog, rows=inputs.data.rows)
-    trace = page_trace(trace, catalog, inputs.data, built=built)
+    trace = page_trace(trace, catalog, inputs.data, default_unit_hours=config.default_unit_hours, built=built)
     verify = None
     if verification is not NO_STEP:
         verify = page_verification(verification, name, trace, keyed=_verification_key(config, name) is not None)

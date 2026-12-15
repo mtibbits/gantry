@@ -17,13 +17,18 @@ from pathlib import Path
 import pytest
 
 import helpers_portfolio as hp
+from gantry import build
+from gantry.config import load_config
+from gantry.crosssite import resolve_foreign
 from gantry.deps import ForeignWait, foreign_waits, wait_of
 from gantry.model import ForeignOutcome
+from gantry.sites import config_roots
+from gantry.trace import build_installation_trace, build_site_trace, load_catalog, page_trace
 from gantry.views import worksite as w
-from helpers_config import copy_samples, sample_build
+from helpers_config import copy_samples, matched_sites, sample_build
 from page_safety import assert_page_safe
 from sample_roles import READABLE
-from test_trace_page import built, installation, render_traced
+from test_trace_page import built, installation, render_traced, traced
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests" / "fixtures" / "path_records" / "records.json"
@@ -223,7 +228,6 @@ def test_foreign_groups_by_target():
 # --- AC1: the paths do not come from the display rows ----------------------------------
 
 
-@pytest.mark.xfail(raises=AssertionError, strict=True, reason="#136: the view still rebuilds from display rows")
 def test_paths_ignore_display_rows(tmp_path, monkeypatch):
     import gantry.build
 
@@ -282,3 +286,39 @@ def test_wait_text_words_as_before():
         raw="delta:Issue-1")
     assert w._wait_text(ForeignWait("beta:Issue-9", True, "unresolved", "beta", reason="gone")) == (
         w.FOREIGN_UNRESOLVED.format(raw="beta:Issue-9", reason="gone"))
+
+
+# --- AC2: foreign reasons reach the view as values ---------------------------------------
+
+
+def full_traces(config_path):
+    """{site: page_trace} of a full build: foreign entries resolved and traces widened as build_all does."""
+    config = load_config(config_path)
+    roots = config_roots(config)
+    entries, projects = matched_sites(config, roots)
+    cat = load_catalog(roots, config, entries)
+    raw, reasons = build.read_sites(config, entries, roots=roots, projects=projects, newer=frozenset())
+    inputs, _ = resolve_foreign(entries, raw, reasons)
+    traces = {name: build_site_trace(name, i.data.leaves, cat) for name, i in inputs.items()}
+    wide = build_installation_trace(entries, inputs, traces, reasons, cat)
+    return {name: page_trace(t, cat, inputs[name].data, default_unit_hours=config.default_unit_hours,
+                             built=frozenset(inputs)) for name, t in wide.items()}
+
+
+def _reasons(page):
+    """Every reason of every row's path and threshold path."""
+    out = []
+    for r in page["requirements"]:
+        rp = r["path"]
+        for p in (rp.path, *([rp.split.threshold] if rp.split is not None else [])):
+            out.extend(p.reasons)
+    return out
+
+
+def test_foreign_reasons_are_structured(tmp_path):
+    full = full_traces(installation(tmp_path / "full", FULL, {"alpha": FULL_REQS}))["alpha"]
+    unchecked, _ = traced(installation(tmp_path / "unchecked", {"alpha": UNCHECKED}, {"alpha": UNCHECKED_REQS}),
+                          "alpha")
+    waits = [b for page in (full, unchecked) for kind, _, b in _reasons(page) if kind == "foreign"]
+    assert waits and all(isinstance(b, ForeignWait) for b in waits)
+    assert {b.checked for b in waits} == {True, False}

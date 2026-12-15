@@ -53,8 +53,10 @@ source and line. Messages name namespaces, IDs and keys, never a path.
 from dataclasses import dataclass, replace
 
 from gantry import requirements
-from gantry.inputs import scheduled
+from gantry.deps import foreign_waits
+from gantry.inputs import site_items
 from gantry.links import id_href, leaf_href
+from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.model import meta_scalar, meta_values
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
@@ -221,6 +223,14 @@ class SiteTrace:
     # (leaf key, line, ReqId, why) of each satisfies entry that names no requirement, in WBS order.
     unresolved: tuple[tuple[str, int, ReqId, str], ...] = ()
     foreign: tuple[ForeignLeaf, ...] = ()  # a full build's (#21): config order, then WBS order
+
+
+@dataclass(frozen=True)
+class RowPath:
+    """A trace row's path (#77, #79), computed by page_trace and worded by the view (#136)."""
+    scope: str  # INSTALLATION_SCOPE on a row the installation trace covers, else UNSERVED_SCOPE
+    path: ReqPath
+    split: SplitPath | None  # None: the row does not split
 
 
 def _split_keys(meta, namespaces):
@@ -553,7 +563,7 @@ def _source(entry):
     return entry.source if entry.source in (LEAF_SOURCE, PORTFOLIO_LABEL) else REQUIREMENTS_LABEL
 
 
-def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -> dict:
+def page_trace(trace: SiteTrace, catalog: Catalog, data, *, default_unit_hours, built=frozenset()) -> dict:
     """The worksite page's `trace` data for one site, from its SiteTrace and
     its SiteData (`data`, the leaves the page draws). `built` is the set of
     sites with a page in this build, which links may target (#21). Records
@@ -563,34 +573,72 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
     states it."""
     site, reqs = trace.site, catalog.requirements
     lit = {}  # str(ReqId) -> [[foreign index, how], ...]: an index, never a key, so keys of two sites never meet
-    tail = {}  # str(ReqId) -> [foreign index, ...] of the foreign leaves serving it at objective only (#79)
+    tail_idx = {}  # str(ReqId) -> [foreign index, ...] of the foreign leaves serving it at objective only (#79)
     for i, f in enumerate(trace.foreign):
         for key, how in f.serves:
             lit.setdefault(key, []).append([i, how])
         for key in f.objective_only:
-            tail.setdefault(key, []).append(i)
+            tail_idx.setdefault(key, []).append(i)
     wanted = dict.fromkeys(catalog.sets[site].requirements if trace.in_trace else ())
     wanted.update(dict.fromkeys(k for ids in trace.leaf_ids.values() for k in map(str, ids) if k in trace.serving))
     order = {key: i for i, key in enumerate(reqs)}
     rank = {layer: i for i, layer in enumerate(requirements.LAYERS)}
     keys = sorted(wanted, key=lambda key: (rank[reqs[key].layer], order[key]))
 
-    work = scheduled(data)
+    si = site_items(data, default_unit_hours)
+    work = si.work
     drawn = {leaf.key for leaf in work}
     held_out = set(data.held_out)
     by_key = {leaf.key: leaf for leaf in data.leaves}
+    not_read = trace.report.sites_not_read
+    shown_not_read = None if not_read is None else [shown(name) for name in not_read]
+    # A full build (#21) covers the site's own rows: their foreign leaves serve them
+    # too, open ones as reasons and finished ones in the finished count (D2).
+    wide = trace.in_trace and trace.report.unserved_scope == INSTALLATION_SCOPE
+    serving, other_serving, gating, gating_elsewhere, tails, scopes = {}, {}, {}, {}, {}, {}
     rows = []
     for key in keys:
         r = reqs[key]
         light, held, finished, objective_only = [], [], [], []
+        # build_paths' inputs, from the SiteTrace itself, never from the display lists (#136).
+        own_lit, own_held, own_finished = [], [], []
         for s in trace.serving.get(key, ()):
             if not s.gating:
                 objective_only.append(s.leaf)
             leaf = by_key[s.leaf]
             if s.leaf in drawn:
                 light.append([s.leaf, s.how])
+                own_lit.append((s.leaf, s.how))
+            elif leaf.open and s.leaf in held_out:
+                held.append([s.leaf, leaf.issue, leaf.title, s.how])
+                own_held.append(s.leaf)
             else:
-                (held if leaf.open and s.leaf in held_out else finished).append([s.leaf, leaf.issue, leaf.title, s.how])
+                finished.append([s.leaf, leaf.issue, leaf.title, s.how])
+                own_finished.append(s.leaf)
+        covered = wide and r.id.namespace == site
+        from_foreign = [(i, trace.foreign[i]) for i, _ in lit.get(key, [])]
+        tail, tail_foreign = set(objective_only), set(tail_idx.get(key, ()))
+
+        def triple(skip=frozenset(), skip_foreign=frozenset()):
+            return ([(k, how) for k, how in own_lit if k not in skip], [k for k in own_held if k not in skip],
+                    sum(k not in skip for k in own_finished)
+                    + sum(not f.open for i, f in from_foreign if i not in skip_foreign))
+
+        def elsewhere(skip_foreign=frozenset()):
+            return [(f.site, f.issue) for i, f in from_foreign if f.open and i not in skip_foreign]
+
+        serving[key] = triple()
+        if covered:
+            other_serving[key] = elsewhere()
+        # A row splits (#79) when an open objective-only leaf serves it, on this site or,
+        # on a row the installation trace covers, on another.
+        if r.layer != "CON" and (any(k in tail for k in (*(k for k, _ in own_lit), *own_held))
+                                 or (covered and any(f.open for i, f in from_foreign if i in tail_foreign))):
+            tails[key] = tail
+            gating[key] = triple(tail, tail_foreign)
+            if covered:
+                gating_elsewhere[key] = elsewhere(tail_foreign)
+        scopes[key] = INSTALLATION_SCOPE if covered else UNSERVED_SCOPE
         counts = [COUNT_OPEN.format(n=len(light))]
         counts += [COUNT_HELD.format(n=len(held))] if held else []
         counts += [COUNT_FINISHED.format(n=len(finished))] if finished else []
@@ -604,12 +652,18 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
             "needs": [str(n) for n in r.needs if str(n) in wanted and str(n) != key] if r.layer == "UC" else [],
             # This site's leaves serving the row at objective only, in WBS order, and other sites' by index (#79).
             "objective_only": objective_only,
-            "objective_only_foreign": tail.get(key, []),
+            "objective_only_foreign": tail_idx.get(key, []),
             "light": light, "held": held, "finished": finished, "foreign": lit.get(key, []),
             "counts": ", ".join(counts),
         })
+    row_at = {row.outline: row for row in data.rows}
+    given = {"unestimated": si.unestimated, "links": data.links, "sites_not_read": shown_not_read,
+             "foreign": {leaf.key: list(foreign_waits(site, leaf, row_at)) for leaf in work}}
+    paths = build_paths(serving, si.items, other_serving=other_serving, **given)
+    splits = split_paths(paths, build_paths(gating, si.items, other_serving=gating_elsewhere, **given), tails)
+    for row in rows:
+        row["path"] = RowPath(scopes[row["id"]], paths[row["id"]], splits.get(row["id"]))
     report = [[name, [[_source(e), e.line, e.message] for e in getattr(trace.report, name)]] for name in FIELDS]
-    not_read = trace.report.sites_not_read
     if trace.in_trace:
         if not_read is not None:
             # Another site's WBS.md: its source as written (FOREIGN_SOURCE), by category.
@@ -624,7 +678,7 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, built=frozenset()) -
         "leaves": [[leaf.key, [[str(rid), _label(rid, site)] for rid in trace.leaf_ids[leaf.key]]]
                    for leaf in work if leaf.key in trace.leaf_ids],
         "report": report,
-        "not_read": None if not_read is None else [shown(name) for name in not_read],
+        "not_read": shown_not_read,
         "foreign": [[f.site, f.key, f.issue, f.title, f.state, f.open,
                      [[str(rid), _label(rid, site), id_href(rid, site, built, catalog.br_namespace)] for rid in f.ids],
                      leaf_href(f.site, f.key, from_top=False) if f.site in built else None]

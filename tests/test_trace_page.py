@@ -5,6 +5,7 @@ The model tests need no Node; the page-script tests take the `node` fixture.
 Sample literals are hand-derived from samples/lighthouse/.
 """
 
+import dataclasses
 import json
 import os
 import re
@@ -127,7 +128,7 @@ def traced(config_path, site):
     inputs, reasons = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())
     assert site in inputs, reasons
     trace = build_site_trace(site, inputs[site].data.leaves, catalog)
-    return page_trace(trace, catalog, inputs[site].data), trace
+    return page_trace(trace, catalog, inputs[site].data, default_unit_hours=config.default_unit_hours), trace
 
 
 def row(page, rid):
@@ -256,7 +257,7 @@ def test_counts_line(tmp_path, real_sample_document):
 def test_requirements_file_entry_has_no_path(tmp_path):
     reqs = "# R\n\n## Functional requirements\n\n- FR-1: One.\n- FR-1: The same ID again.\n"
     page, _ = traced(installation(tmp_path, {"alpha": ONE_LEAF}, {"alpha": reqs}), "alpha")
-    text = json.dumps(page)
+    text = json.dumps(page, default=dataclasses.asdict)
     (duplicate,) = dict(page["report"])["duplicate"]
     assert duplicate[0] == "the requirements file" and duplicate[1] == 6
     assert str(tmp_path) not in text and json.dumps(str(tmp_path))[1:-1] not in text
@@ -750,7 +751,7 @@ def hostile_trace_site(tmp_path):
     )
     links = (("Issue-1", "Issue-2"), ("Issue-2", "Issue-3"), ("Issue-1", h[1]))
     data = SiteData(leaves, (), links, (), (), schema_models=True)
-    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data)
+    trace = page_trace(build_site_trace("alpha", leaves, catalog), catalog, data, default_unit_hours=6)
     page = worksite.render_page("alpha", data, default_unit_hours=6, trace=trace)
     planted = [r.text for r in kept] + [h[1], h[2], h[0], h[10], h[5], "__proto__"]
     return page, trace, planted, first
@@ -1190,7 +1191,7 @@ def test_docs_state_the_build_reads_the_portfolio_file():
 # --- #79: statements and objective-only keys in the page's `trace` data ---------------------
 
 ROW_KEYS = ["id", "label", "layer", "text", "threshold", "objective", "needs", "objective_only",
-            "objective_only_foreign", "light", "held", "finished", "foreign", "counts"]
+            "objective_only_foreign", "light", "held", "finished", "foreign", "counts", "path"]
 STATED_REQS = "- FR-1: a\n  - Threshold: t\n  - Objective: o\n- FR-2: b\n"
 
 
