@@ -170,7 +170,7 @@ def main(argv=None):
     parser, args = parse_args(argv)
     if not args.devagent:
         parser.error("--devagent is required when GANTRY_DEVAGENT_DIR is not set")
-    devagent = sp._absolute(args.devagent)
+    devagent = Path(os.path.abspath(args.devagent))
     try:
         sp.require_pinned(devagent)
         return run(devagent, args.check)

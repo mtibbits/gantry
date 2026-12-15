@@ -106,6 +106,17 @@ def test_write_and_check(tmp_path, monkeypatch, capsys):
     assert not target.exists()
 
 
+def test_a_render_that_does_not_read_back_is_refused(tmp_path, monkeypatch):
+    stored = committed()["trees"]
+    monkeypatch.setattr(wpt, "reading", lambda devagent, tree: stored[tree.relative_to(wpt.FIXTURES).as_posix()])
+    monkeypatch.setattr(wpt, "render", lambda pin, inputs, data: b'{"pin": null, "inputs": {}, "trees": {}}\n')
+    target = tmp_path / "trees.json"
+    with pytest.raises(sp.Refused) as info:
+        wpt.run(None, check=False, target=target)
+    assert str(info.value) == "trees.json would not read back as what was made"
+    assert not target.exists()
+
+
 def test_tree_inputs_follow_the_fixtures(tmp_path):
     """The positive control for test_site_builder's staleness test: an edit to a tree's input is seen."""
     copy = tmp_path / "fixtures"
