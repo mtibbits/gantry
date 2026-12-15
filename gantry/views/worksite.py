@@ -13,11 +13,10 @@ from typing import NamedTuple
 
 from gantry import network, phases, priority, render, schedule
 from gantry.devagent_records import READ, SiteRecords
-from gantry.deps import open_sources, refs
-from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, scheduled, site_totals
+from gantry.deps import foreign_waits, wait_of
+from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, site_items, site_totals
 from gantry.links import id_href, leaf_anchor
-from gantry.model import HOURS_PER_DAY, Estimate
-from gantry.path import build_paths, split_paths
+from gantry.model import HOURS_PER_DAY
 from gantry.requirements import parse_id
 from gantry.verification import STATE_WORDS
 from gantry.views import leafbox
@@ -210,21 +209,6 @@ PATH_NOTE = ("A selection also marks the open leaves its serving leaves wait on,
 # --- the optional inputs (gantry/inputs.py fills them, #10) -----------------------
 
 
-def _span(leaf, unit):
-    """(lo, hi, unestimated): the leaf's Estimate, else the default unit.
-
-    The portfolio reader (gantry/portfolio_json.py) validates a leaf's hour
-    bounds and Estimate refuses a bad range; any container but an Estimate is
-    a caller's bug.
-    """
-    est = leaf.estimate
-    if est is None:
-        return unit, unit, True
-    if not isinstance(est, Estimate):
-        raise TypeError(f"a leaf's estimate is a {type(est).__name__}, not an Estimate")
-    return est.lo_h, est.hi_h, est.source == "default"
-
-
 def _prio_mark(leaf):
     """The schedule's marker class for the leaf's own priority as written."""
     own = priority.rank(leaf.priority)
@@ -321,9 +305,10 @@ def _reason_text(reason):
     if kind == "held":
         return PATH_HELD.format(key=a)
     if kind == "foreign":
+        text = _wait_text(b) + ("" if b.checked else " " + NOT_CHECKED)
         if len(a) > 1:
-            return PATH_FOREIGN_MANY.format(keys=", ".join(a), text=b)
-        return FBOX_TIP.format(key=a[0], text=b)
+            return PATH_FOREIGN_MANY.format(keys=", ".join(a), text=text)
+        return FBOX_TIP.format(key=a[0], text=text)
     if kind == "not_read":
         return PATH_NOT_READ.format(sites=", ".join(a))
     return PATH_OTHER_SITE.format(site=a, issue=NO_ISSUE_ID if b is None else b)
@@ -372,30 +357,6 @@ def _threshold_record(split, p, layer, scope, items, planned):
     record["rest"] = [[key, mark] for key, mark in split.rest]
     record["objective_lines"] = _path_lines(p, scope, OBJECTIVE_TEXTS)
     return record
-
-
-def _row_serving(r, trace, covered, tail=frozenset(), tail_foreign=frozenset()):
-    """(build_paths' serving triple, other sites' open leaves or None) of a trace
-    row, without the keys in `tail` nor the foreign indices in `tail_foreign`.
-    Only a covered row has other sites' leaves (#21)."""
-    leaves_from = [(i, trace["foreign"][i]) for i, _ in r["foreign"]]
-    triple = ([(x[0], x[1]) for x in r["light"] if x[0] not in tail], [x[0] for x in r["held"] if x[0] not in tail],
-              sum(x[0] not in tail for x in r["finished"]) + sum(not f[5] for i, f in leaves_from
-                                                                 if i not in tail_foreign))
-    elsewhere = [(f[0], f[2]) for i, f in leaves_from if f[5] and i not in tail_foreign] if covered else None
-    return triple, elsewhere
-
-
-def _objective_tail(r, covered, trace):
-    """(objective-only keys, objective-only foreign indices) of a trace row that
-    splits (#79), or None: a row splits when an open objective-only leaf serves
-    it, on this site or, on a row the installation trace covers, on another."""
-    tail, tail_foreign = set(r.get("objective_only", ())), set(r.get("objective_only_foreign", ()))
-    if r["layer"] == "CON" or not (any(x[0] in tail for x in (*r["light"], *r["held"]))
-                                   or (covered and any(trace["foreign"][i][5] for i, _ in r["foreign"]
-                                                       if i in tail_foreign))):
-        return None
-    return tail, tail_foreign
 
 
 def summary_text(items, p, path, lanes, unest_site, unest_path, no_chain=SUMMARY_NO_CHAIN):
@@ -466,26 +427,20 @@ def _panel(data):
     return lines
 
 
-def _foreign(site, leaf, row_at):
-    """The leaf's foreign entries, then each open ancestor row's, top-down."""
-    if leaf.foreign_targets is not None:
-        return [_waits_text(o) for o in leaf.foreign_targets]
-    return [FOREIGN.format(raw=d.raw) for source in open_sources(leaf, row_at)
-            for d in refs(source.meta, site) if d.kind == "foreign"]
-
-
-def _waits_text(o):
-    """A resolved foreign target's waits-on text (#68)."""
-    if o.status == "open":
-        return FOREIGN_OPEN.format(raw=o.raw, title=o.title, site=o.target_site)
-    if o.status == "absent":
-        return FOREIGN_ABSENT.format(raw=o.raw)
-    return FOREIGN_UNRESOLVED.format(raw=o.raw, reason=o.reason)
+def _wait_text(wait):
+    """A foreign wait's waits-on text (#68, #136): an unchecked one as written, a checked one by its status."""
+    if not wait.checked:
+        return FOREIGN.format(raw=wait.raw)
+    if wait.status == "open":
+        return FOREIGN_OPEN.format(raw=wait.raw, title=wait.title, site=wait.target_site)
+    if wait.status == "absent":
+        return FOREIGN_ABSENT.format(raw=wait.raw)
+    return FOREIGN_UNRESOLVED.format(raw=wait.raw, reason=wait.reason)
 
 
 def _fboxes(leaf):
     """[[site, issue, title, href, status, text], ...]: a resolved leaf's foreign boxes."""
-    return [[o.target_site, o.target_issue, o.title, o.href, o.status, _waits_text(o)]
+    return [[o.target_site, o.target_issue, o.title, o.href, o.status, _wait_text(wait_of(o))]
             for o in leaf.foreign_targets or ()]
 
 
@@ -509,9 +464,10 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
 
     `inputs` is apply_inputs's result for the site; without it every leaf is
     on the default unit and no estimates file is named. `trace` is
-    gantry.trace.page_trace's result (#20); None, as in a direct test
-    render, draws no trace. `built` is the set of sites with a page in this
-    build and `br_namespace` the installation's: with them a requirements
+    gantry.trace.page_trace's result (#20), each row's `path` a RowPath this
+    view words into the `path` and `threshold_path` records (#136); None, as
+    in a direct test render, draws no trace. `built` is the set of sites with
+    a page in this build and `br_namespace` the installation's: with them a requirements
     row whose ID is another built site's links to its page (#21, links.id_href).
     `records` is the site's SiteRecords (#173): each leaf with an issue folder
     and checklist gets its workflow phase row, and a site whose records were
@@ -528,19 +484,15 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     if inputs is not None:
         data = inputs.data
     source = inputs.estimates if inputs is not None else None
-    work = scheduled(data)
+    si = site_items(data, default_unit_hours)
+    work, links, eff, spans, items, unest = si.work, si.links, si.eff, si.spans, si.items, si.unestimated
     keys = [leaf.key for leaf in work]
-    keyset = set(keys)
-    links = [(a, b) for a, b in data.links if a in keyset and b in keyset]
-    eff = priority.effective(work, links)
     net = network.build(keys, links, {leaf.key: leaf.epic for leaf in work})
     # A leaf whose only open dependencies are on another site: drawn in the
     # first column beside the network, never in it (#68).
     foreign_only = [leaf.key for leaf in work if leaf.foreign_targets and leaf.key not in net.slack]
-    spans = {leaf.key: _span(leaf, default_unit_hours) for leaf in work}
-    hours = {k: ((lo + hi) / 2, unest) for k, (lo, hi, unest) in spans.items()}
+    hours = {item["key"]: item["hours"] for item in items}
     totals = inputs.totals if inputs is not None else site_totals(work, default_unit_hours)
-    wbs_index = {leaf.key: i for i, leaf in enumerate(data.leaves)}
 
     rows = {row.key: row for row in data.rows}
     epics = list(dict.fromkeys(row.key for row in data.rows if row.parent is None))
@@ -548,11 +500,6 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     lane_keys = [k for k in epics if k in used] + ([None] if None in used else [])
     lane_of = {k: i for i, k in enumerate(lane_keys)}
 
-    preds = {k: [] for k in keys}
-    for a, b in links:
-        preds[b].append(a)
-    items = [{"key": k, "hours": hours[k][0], "preds": preds[k], "eff_priority": eff[k],
-              "wbs_index": wbs_index[k]} for k in keys]
     planned = schedule.plan(items, LANES_DEFAULT)
     starts = {k: v[0] for k, v in planned.items()}
 
@@ -560,6 +507,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     leaves = []
     for leaf in work:
         k = leaf.key
+        waits = foreign_waits(site, leaf, row_at)
         linked = k in net.slack
         tiers = leafbox.model_tiers(leaf.models)
         soon = (priority.rank(leaf.priority) <= 1 or leaf.state == "in_progress"
@@ -571,7 +519,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "lane": lane_of[leaf.epic], "state": leaf.state, "sc": state_class(leaf.state),
             "mark": STATE_MARKS.get(leaf.state), "priority": render.meta_text(leaf.priority), "eff": eff[k],
             "prio_mark": _prio_mark(leaf),
-            "hours": hours[k][0], "lo": spans[k][0], "hi": spans[k][1], "unestimated": hours[k][1],
+            "hours": hours[k], "lo": spans[k][0], "hi": spans[k][1], "unestimated": k in unest,
             "source": leaf.estimate.source if leaf.estimate is not None else "default",
             "effort": leaf.estimate.effort if leaf.estimate is not None else None,
             "provenance": leaf.estimate.provenance if leaf.estimate is not None else None,
@@ -581,7 +529,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "es": net.es[k] if linked else 0 if k in foreign_only else None, "wave_full": wave_full,
             "models": tiers, "mc": [model_class(t) for t in tiers] if tiers else None,
             "flags": _flags(leaf), "meta": [[mk, render.meta_text(mv)] for mk, mv in leaf.meta.items()],
-            "foreign": _foreign(site, leaf, row_at),
+            "foreign": [_wait_text(wait) for wait in waits],
             "other_site": FLAG if leaf.waits_on_other_site else None, "fboxes": _fboxes(leaf),
             "preds": net.preds.get(k, []), "succs": net.succs.get(k, []),
             "phases": list(row.looks) if row is not None else None,
@@ -604,50 +552,34 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "models": {"think": _tier_counts(t[0] for t in tiers), "check": _tier_counts(t[1] for t in tiers)},
         })
 
-    chain, chain_total = network.heaviest_chain(net, {k: hours[k][0] for k in net.nodes})
+    chain, chain_total = network.heaviest_chain(net, {k: hours[k] for k in net.nodes})
     path = network.critical_chain(net)
     near = {}
     for k in net.nodes:
         if 0 < net.slack[k] <= 3:
             near.setdefault(net.slack[k], []).append(k)
     held = sum(leaf.state in HELD_STATES for leaf in work)
-    unest = {k for k in keys if hours[k][1]}
     unest_path = sum(k in unest for k in path)
     traced = trace
     if trace is not None:
-        foreign = {}
-        for leaf, shown in zip(work, leaves):
-            suffix = " " + NOT_CHECKED if leaf.foreign_targets is None else ""
-            foreign[leaf.key] = [text + suffix for text in shown["foreign"]]
-        # A full build (#21) covers the site's own rows: their foreign leaves serve them
-        # too, open ones as reasons and finished ones in the finished count (D2).
-        # A site not in the trace (one named like br_namespace among them) gets no foreign leaves.
-        wide = trace["scope"] == "installation" and trace["in_trace"]
-        own = {r["id"] for r in trace["requirements"]
-               if (rid := parse_id(r["id"])) is not None and rid.namespace == site} if wide else set()
-        serving, other_serving, gating, gating_elsewhere, tails = {}, {}, {}, {}, {}
-        for r in trace["requirements"]:
-            rid, covered = r["id"], r["id"] in own
-            serving[rid], elsewhere = _row_serving(r, trace, covered)
-            if covered:
-                other_serving[rid] = elsewhere
-            split = _objective_tail(r, covered, trace)
-            if split is not None:
-                tails[rid] = split[0]
-                gating[rid], elsewhere = _row_serving(r, trace, covered, *split)
-                if covered:
-                    gating_elsewhere[rid] = elsewhere
-        given = {"unestimated": unest, "links": data.links, "foreign": foreign, "sites_not_read": trace.get("not_read")}
-        req_paths = build_paths(serving, items, other_serving=other_serving, **given)
-        splits = split_paths(req_paths, build_paths(gating, items, other_serving=gating_elsewhere, **given), tails)
-
         def recorded(r):
-            scope = trace["scope"] if r["id"] in own else "site"
-            p = req_paths[r["id"]]
-            split = splits.get(r["id"])
-            return {**r, "path": _path_record(p, r["layer"], scope, items, planned),
-                    "threshold_path": None if split is None else _threshold_record(split, p, r["layer"], scope,
-                                                                                    items, planned)}
+            rp = r["path"]
+            # The path comes from page_trace's items and its end day from these: one fact, two
+            # derivations, so a disagreement in keys or hours fails here, never as a wrong end_day (#136).
+            missing = [key for key, _ in rp.path.order if key not in hours]
+            if missing:
+                raise AssertionError(f"page_model: path key {missing[0]!r} of {r['id']} is not in this page's "
+                                     "schedule items; page_trace and page_model were given different data")
+            on_path = {key for key, _ in rp.path.order}
+            # build_paths' own sum: these items' hours, in items order, so equal inputs give equal floats.
+            mine = sum((item["hours"] for item in items if item["key"] in on_path), 0.0)
+            if mine != rp.path.hours:
+                raise AssertionError(f"page_model: the path of {r['id']} counts {rp.path.hours} hours, this page's "
+                                     f"schedule items {mine}; page_trace and page_model were given different "
+                                     "units or data")
+            return {**r, "path": _path_record(rp.path, r["layer"], rp.scope, items, planned),
+                    "threshold_path": None if rp.split is None else _threshold_record(
+                        rp.split, rp.path, r["layer"], rp.scope, items, planned)}
 
         traced = {**trace, "requirements": [recorded(r) for r in trace["requirements"]]}
     if source is None:

@@ -21,7 +21,9 @@ docs/worksite-page.md states the rules and the totals contract.
 
 from dataclasses import dataclass, replace
 from datetime import date
+from typing import NamedTuple
 
+from gantry import priority
 from gantry.estimates_file import find_estimates_file, read_estimates_file
 from gantry.model import Estimate, Leaf, Models, ReportEntry, SiteData, Totals, report_order
 
@@ -68,6 +70,49 @@ class Inputs:
 def scheduled(data) -> list[Leaf]:
     """The leaves a page schedules: open and not held out by a cycle."""
     return [leaf for leaf in data.leaves if leaf.open and leaf.key not in data.held_out]
+
+
+def span(leaf, unit) -> tuple[float, float, bool]:
+    """(lo, hi, unestimated): the leaf's Estimate, else the default unit.
+
+    The portfolio reader (gantry/portfolio_json.py) validates a leaf's hour
+    bounds and Estimate refuses a bad range; any container but an Estimate is
+    a caller's bug.
+    """
+    est = leaf.estimate
+    if est is None:
+        return unit, unit, True
+    if not isinstance(est, Estimate):
+        raise TypeError(f"a leaf's estimate is a {type(est).__name__}, not an Estimate")
+    return est.lo_h, est.hi_h, est.source == "default"
+
+
+class SiteItems(NamedTuple):
+    """A site's schedule items and what they are built from (site_items)."""
+    work: list[Leaf]  # scheduled(data)
+    links: list[tuple[str, str]]  # data.links between two scheduled leaves
+    eff: dict[str, int]  # priority.effective(work, links)
+    spans: dict[str, tuple[float, float, bool]]
+    items: list[dict]  # {key, hours, preds, eff_priority, wbs_index}, in work order
+    unestimated: frozenset[str]
+
+
+def site_items(data, default_unit_hours) -> SiteItems:
+    """The schedule items of a site's scheduled leaves: the one builder the
+    page model and the page's trace data both call (#136). A leaf with no
+    Estimate is planned at `default_unit_hours`."""
+    work = scheduled(data)
+    keyset = {leaf.key for leaf in work}
+    links = [(a, b) for a, b in data.links if a in keyset and b in keyset]
+    eff = priority.effective(work, links)
+    spans = {leaf.key: span(leaf, default_unit_hours) for leaf in work}
+    wbs_index = {leaf.key: i for i, leaf in enumerate(data.leaves)}
+    preds = {leaf.key: [] for leaf in work}
+    for a, b in links:
+        preds[b].append(a)
+    items = [{"key": k, "hours": (lo + hi) / 2, "preds": preds[k], "eff_priority": eff[k],
+              "wbs_index": wbs_index[k]} for k, (lo, hi, _) in spans.items()]
+    return SiteItems(work, links, eff, spans, items, frozenset(k for k, (_, _, unest) in spans.items() if unest))
 
 
 def has_tiers(leaves) -> bool:

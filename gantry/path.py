@@ -31,8 +31,9 @@ class ReqPath:
     "indirect" | "upstream") in work order; `chain` runs first to last.
     `reasons` say why the path is not whole, as records the view words, in
     this order: ("held", key, None) per held-out serving leaf; ("foreign",
-    keys, text) per distinct foreign-wait text of the path's leaves, with the
-    leaves that hold it; ("other_site", site, issue or None) per open serving
+    keys, wait) per distinct foreign wait of the path's leaves (a
+    gantry.deps.ForeignWait, #136), with the leaves that hold it;
+    ("other_site", site, issue or None) per open serving
     leaf on another site; ("not_read", sites, None), last, when the build did
     not read every site (#21). The last two come only on a row the
     installation trace covers.
@@ -169,7 +170,8 @@ def build_paths(serving, items, *, unestimated, links, foreign, sites_not_read=N
     order and site-wide eff_priority, and its preds unfiltered, so a breach of
     the path set's closure raises in work_order's schedule._check instead of hiding.
     `unestimated` is the set of unestimated keys; `links` the site's links;
-    `foreign` is {key: [worded foreign-wait text, ...]}.
+    `foreign` is {key: [foreign wait, ...]}: hashable values the view words;
+    reasons group by equality.
 
     The installation trace (#21): `other_serving` is {row id: [(site, issue
     or None), ...]}, the row's open serving leaves on other sites, keyed by
