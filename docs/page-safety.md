@@ -277,7 +277,9 @@ page with `open_page` (or a served one with `open_url`), works it with
   reach: a view assigns `globalThis.<name>`, or uses `function` or `var`.
   The return value comes back as JSON would carry it, with a `Map` as a list
   of `[key, value]` pairs in its order; `undefined`, a function, a `Set` or a
-  non-finite number fails.
+  non-finite number fails. A cyclic value, a plain object tagged `Map`, or a
+  value that throws while it is read fails as a `PageScriptError`; a real
+  `Map` is read through its own entries, whatever its iterator says.
 
 Two errors keep the page's failures apart from the harness's own:
 
@@ -288,15 +290,19 @@ Two errors keep the page's failures apart from the harness's own:
   clock page (raised at the end of the step even when the page caught it), a
   refused navigation, a missing or disabled control or value, a `remember`
   selector that matches nothing, or a `run_function` name that is not
-  defined, is not a function, throws or returns what JSON cannot carry;
+  defined, is not a function, throws, returns what JSON cannot carry, or
+  returns a value that throws while it is read;
 - `HarnessError`: Node or jsdom is not ready, `package.json` pins no jsdom,
-  the driver could not start, exited or sent no reply within `REPLY_TIMEOUT`
-  seconds, the reply broke the protocol, a selector is invalid, a `same`
+  the installed jsdom's `package.json` is not an object with a string
+  `version`, the driver could not start, exited or sent no reply within
+  `REPLY_TIMEOUT` seconds, the reply broke the protocol or had the wrong
+  shape, a selector is invalid, a `same`
   name nothing was remembered under, a time control on a page opened
   without a clock, a URL `open_url` refuses, or a served page that answers
   outside 2xx or not at all (on a reload this also closes the page). A new
-  driver first gets `START_TIMEOUT` seconds to load jsdom, so a short
-  `REPLY_TIMEOUT` times the page, not the load.
+  driver waits `max(START_TIMEOUT, REPLY_TIMEOUT)` seconds for jsdom to
+  load, so a short `REPLY_TIMEOUT` still times the page, not the load, and
+  raising `REPLY_TIMEOUT` alone on a slow host stretches the load too.
 
 The harness loads no subresource: a `script src`, a stylesheet or a frame
 the page names is never fetched, and `fetch`, `XMLHttpRequest`, `WebSocket`
@@ -435,7 +441,9 @@ The page listens with delegated listeners on `document`, never inline
 handlers, which the page rules refuse. A control name with no match, with
 matches of more than one kind, or of none of these kinds, a value it does
 not offer, and a disabled `select`, option or button are each a
-`PageScriptError`.
+`PageScriptError`. A name shared by two `select`s, or by two buttons with
+the same `data-value`, is ambiguous too: `drive` never picks one of them,
+and raises `PageScriptError` with `control "<name>" is ambiguous`.
 
 ## Node.js
 
@@ -473,7 +481,8 @@ finds one of four states:
 | ready | runs | runs |
 
 A `package.json` that cannot be read or pins no jsdom is a `HarnessError`,
-not a skip.
+not a skip, and so is an installed jsdom whose `package.json` is not an
+object with a string `version`.
 
 The reasons, verbatim (the CI failure adds a note that `CI` is set):
 
@@ -487,7 +496,10 @@ jsdom <found> is installed, but package.json pins <pinned>: run npm ci --prefix 
 workflow installs Node.js 24 and runs `npm ci --prefix tests/page_script` on
 every leg, so a CI run can never pass on skipped Node tests. Tests run the
 page-checker module and `tests/test_page_harness_time.py` with an empty
-`PATH` to show both behaviours end to end.
+`PATH` to show both behaviours end to end. Each such child run is bounded by
+`GATE_TIMEOUT` (600 seconds) in `tests/helpers_gate.py`, and a child that
+times out or writes no junit file fails the test with its exit code and the
+end of its stdout and stderr.
 
 ## How a view's tests use the harness
 

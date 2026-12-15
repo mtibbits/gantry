@@ -8,9 +8,12 @@ twin of the commit-check test.
 
 import copy
 import html
+import io
 import json
 import os
+import queue
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -45,6 +48,7 @@ from page_script.harness import (
     open_page,
     run_function,
 )
+from helpers_docs import section
 from helpers_gate import gate_run
 from test_samples import ROOT
 from test_source_scan import ALLOW
@@ -557,6 +561,8 @@ def test_page_safety_doc_states_contract():
         "data-control-items", "data-item", "focusin", "npm ci --prefix tests/page_script",
         # The event operations (#80).
         "click", "pointer", "focus", "blur", "focus_event", "active", "key_at",
+        # The handshake wait (#121).
+        "max(START_TIMEOUT, REPLY_TIMEOUT)",
     ]
     assert [n for n in names if f"`{n}`" not in doc] == []
     assert "\n## Limits" in doc
@@ -566,6 +572,12 @@ def test_page_safety_doc_states_contract():
     readme = repo_text("README.md")
     for text in ("Node.js 24", "npm ci --prefix tests/page_script", "docs/page-safety.md"):
         assert text in readme, text
+
+
+def test_page_safety_doc_states_ambiguity_rule():
+    text = " ".join(section(repo_text(DOC), "## Control convention").split())
+    for phrase in ('control "<name>" is ambiguous', "two `select`s", "same `data-value`"):
+        assert phrase in text, phrase
 
 
 def test_node_major_agrees():
@@ -695,6 +707,15 @@ def test_gate_bad_package_json_is_harness_error(tmp_path, spoil):
     root = gate_root(tmp_path, installed="1.2.3")
     spoil(root)
     with pytest.raises(HarnessError, match="package.json"):
+        node_status(env={}, which=some_node, root=root)
+
+
+@pytest.mark.parametrize("content", ["[]", "{}", '{"version": 3}'], ids=["list", "no_version", "int_version"])
+def test_gate_installed_jsdom_without_version_is_harness_error(tmp_path, content):
+    root = gate_root(tmp_path, installed="1.2.3")
+    installed = root / "node_modules" / "jsdom" / "package.json"
+    installed.write_text(content)
+    with pytest.raises(HarnessError, match=re.escape(str(installed))):
         node_status(env={}, which=some_node, root=root)
 
 
@@ -876,6 +897,88 @@ def test_checkers_diverge_where_documented(node, tmp_path, extra):
     static = finding_set(text)
     # Both still fail the page: the divergence is in the detail, not the verdict.
     assert live and static and live != static
+
+
+def stub(cls, reply):
+    """A driver of `cls` with no process, whose one reply is `reply`, fed through the real _request."""
+    driver = object.__new__(cls)
+    driver.dead = False
+    driver._proc = SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(), poll=lambda: 0, wait=lambda: 0)
+    driver._stderr = io.BytesIO()
+    driver._reader = SimpleNamespace(join=lambda timeout=None: None)
+    driver._replies = queue.Queue()
+    driver._replies.put(json.dumps({"ok": True, "result": reply}).encode() + b"\n")
+    return driver
+
+
+ELEMENT = {"tag": "p", "attrs": [], "classes": [], "text": ""}
+REQUEST = {"method": "GET", "url": "/x", "cache": None, "api": "fetch"}
+
+
+def _requests(page):
+    page._clock = True
+    return page.requests()
+
+
+def _version(page, monkeypatch):
+    monkeypatch.setattr(harness, "_shared_driver", lambda: page)
+    return harness.node_version()
+
+
+PAGE_CALLS = {
+    "query": lambda page, _: page.query("p"),
+    "planted": lambda page, _: page.planted_nodes([]),
+    "active": lambda page, _: page.active(),
+    "requests": lambda page, _: _requests(page),
+    "version": _version,
+}
+
+
+@pytest.mark.parametrize("op,reply", [
+    pytest.param("query", 5, id="query_int"),
+    pytest.param("query", [{"tag": "p"}], id="query_partial"),
+    pytest.param("query", [{"tag": "p", "attrs": [["a"]], "classes": [], "text": ""}], id="query_attr_pair"),
+    pytest.param("query", [{**ELEMENT, "tag": 5}], id="query_tag"),
+    pytest.param("query", [{**ELEMENT, "text": None}], id="query_text"),
+    pytest.param("query", [{**ELEMENT, "classes": "c"}], id="query_classes"),
+    pytest.param("query", [{**ELEMENT, "attrs": [["a", 1]]}], id="query_attr_member"),
+    pytest.param("planted", 5, id="planted_int"),
+    pytest.param("planted", {"created": [], "violations": []}, id="planted_missing"),
+    pytest.param("planted", {"created": 5, "violations": [], "unrendered": []}, id="planted_not_list"),
+    pytest.param("active", 5, id="active_int"),
+    pytest.param("active", {"tag": "p"}, id="active_partial"),
+    pytest.param("requests", 5, id="requests_int"),
+    pytest.param("requests", [{**REQUEST, "method": 5}], id="requests_method"),
+    pytest.param("requests", [{**REQUEST, "url": 5}], id="requests_url"),
+    pytest.param("requests", [{**REQUEST, "cache": 5}], id="requests_cache"),
+    pytest.param("requests", [{**REQUEST, "api": None}], id="requests_api"),
+    pytest.param("version", 5, id="version_int"),
+    pytest.param("version", {"node": 24}, id="version_node"),
+])
+def test_malformed_reply_is_harness_error(monkeypatch, op, reply):
+    # node_version runs on the shared driver, a plain _Driver; the rest on a Page.
+    driver = stub(harness._Driver if op == "version" else harness.Page, reply)
+    with pytest.raises(HarnessError, match="protocol error"):
+        PAGE_CALLS[op](driver, monkeypatch)
+    assert driver.dead
+
+
+def test_active_errors_set_in_one_place():
+    # One assignment besides the declaration, inside the per-step wrapper (#121).
+    lines = harness.DRIVER.read_text(encoding="utf-8").split("\n")
+    sites = [n for n, line in enumerate(lines) if "activeErrors = " in line]
+    assert len(sites) == 2, [lines[n] for n in sites]
+    assert lines[sites[0]] == "let activeErrors = null;"
+    start = next(n for n, line in enumerate(lines) if line.startswith("async function step("))
+    end = next(n for n in range(start, len(lines)) if lines[n] == "}")
+    assert start < sites[1] < end
+
+
+def test_call_refused_while_a_page_is_open(node, tmp_path):
+    path = write_page(tmp_path, hostile_page())
+    with open_page(path) as page:
+        with pytest.raises(HarnessError, match="a page is open"):
+            page._request({"op": "call", "path": str(path), "name": "x", "args": []})
 
 
 def test_harness_errors_are_harness_errors(node, tmp_path, monkeypatch):
@@ -1091,7 +1194,12 @@ DISABLED_LANES = LISTENER_BODY.replace('<select data-control="lanes">', '<select
     ("lanes", "3", DISABLED_LANES, "is disabled"),
     ("lanes", "3", LISTENER_BODY + '\n<button data-control="lanes" data-value="3">3</button>', "is ambiguous"),
     ("bare", "x", LISTENER_BODY + '\n<div data-control="bare">x</div>', "is not a select"),
-], ids=["option", "button", "item", "disabled_select", "ambiguous", "not_a_control"])
+    ("lanes", "3", LISTENER_BODY + '\n<select data-control="lanes"><option value="3">3</option></select>',
+     re.escape('control "lanes" is ambiguous')),
+    ("zoom", "all", LISTENER_BODY + '\n<button data-control="zoom" data-value="all">all</button>',
+     re.escape('control "zoom" is ambiguous')),
+], ids=["option", "button", "item", "disabled_select", "ambiguous", "not_a_control", "two_selects",
+        "two_buttons_one_value"])
 def test_drive_unknown_value_raises(node, tmp_path, control, value, body, pattern):
     with open_page(listener_page(tmp_path, body)) as page:
         with pytest.raises(PageScriptError, match=pattern):
@@ -1123,6 +1231,17 @@ GANTRY_TEST = "\n".join([
     "  spin: () => { for (;;) {} },",
     '  rej: () => Promise.reject(new Error("gantry-later")),',
     '  bare: () => { throw "gantry-bare"; },',
+    "  cyclic: () => { const o = {}; o.self = o; return o; },",
+    '  getter: () => ({ get x() { throw new Error("gantry-getter-boom"); } }),',
+    '  fakeMap: () => ({ [Symbol.toStringTag]: "Map" }),',
+    "  shared: () => { const o = { a: 1 }; return [o, o]; },",
+    "  args: function () { return arguments; },",
+    "  revoked: () => { const r = Proxy.revocable({}, {}); r.revoke(); return r.proxy; },",
+    "  deep: () => { let o = {}; for (let i = 0; i < 100000; i++) o = { o }; return o; },",
+    '  timer: () => ({ get x() { return setTimeout(() => {}, 1); } }),',
+    "  noIter: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = undefined; return m; },",
+    "  forged: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = function* () { yield ['f', 9]; }; return m; },",
+    '  late: () => ({ get x() { Promise.reject(new Error("gantry-late-getter")); return 1; } }),',
     "});",
 ])
 
@@ -1153,6 +1272,50 @@ def test_run_function_errors(node, tmp_path, name, pattern):
         run_function(gantry_test_page(tmp_path), name)
 
 
+@pytest.mark.parametrize("name,message", [
+    ("cyclic", "run_function: gantryTest.cyclic returned a value JSON cannot carry at result.self: cycle"),
+    ("getter", "run_function: gantryTest.getter returned a value that threw while it was read: Error: gantry-getter-boom"),
+    ("fakeMap", 'run_function: gantryTest.fakeMap returned a value JSON cannot carry at result: object tagged "Map"'),
+], ids=["cyclic", "getter", "fakeMap"])
+def test_run_function_bad_return_is_page_error(node, tmp_path, name, message):
+    with pytest.raises(PageScriptError, match="^" + re.escape(message) + "$"):
+        run_function(gantry_test_page(tmp_path), "gantryTest." + name)
+
+
+@pytest.mark.parametrize("name", ["revoked", "deep", "timer"])
+def test_run_function_value_that_cannot_be_read_is_page_error(node, tmp_path, name):
+    # A throw from the harness realm while reading the page's value is still the page's fault (#121).
+    prefix = f"run_function: gantryTest.{name} returned a value that threw while it was read: "
+    with pytest.raises(PageScriptError, match="^" + re.escape(prefix)):
+        run_function(gantry_test_page(tmp_path), "gantryTest." + name)
+
+
+@pytest.mark.parametrize("name", ["noIter", "forged"])
+def test_run_function_map_reads_its_entries_not_its_iterator(node, tmp_path, name):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest." + name) == [[1, 2]]
+
+
+def test_rejection_outside_a_step_goes_to_stderr(node, tmp_path):
+    # A getter's rejection fires once the call's step has ended: no page holds it, so stderr says so (#121).
+    driver = harness._Driver()
+    try:
+        reply = driver._request({"op": "call", "path": str(gantry_test_page(tmp_path)), "name": "gantryTest.late",
+                                 "args": []})
+        assert reply == {"x": 1}
+        driver._request({"op": "version"})
+        assert "unhandled rejection outside a step: Error: gantry-late-getter" in driver._stderr_text()
+    finally:
+        driver.stop()
+
+
+def test_run_function_shared_value_encodes_twice(node, tmp_path):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest.shared") == [{"a": 1}, {"a": 1}]
+
+
+def test_run_function_arguments_object_still_encodes(node, tmp_path):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest.args", [1, 2]) == {"0": 1, "1": 2}
+
+
 def test_run_function_rejection_stays_with_its_call(node, tmp_path):
     page = gantry_test_page(tmp_path)
     with pytest.raises(PageScriptError, match="gantry-later"):
@@ -1169,6 +1332,32 @@ def test_shared_driver_recycles_after_timeout(node, tmp_path, monkeypatch):
     # The timeout times the spin only; the next call gets the usual one.
     monkeypatch.undo()
     assert run_function(page, "gantryTest.pairs", [1])[0] == ["__proto__", 1]
+
+
+@pytest.mark.parametrize("reply_timeout,expected", [(300, 300), (2, 120)], ids=["reply_longer", "start_longer"])
+def test_handshake_waits_the_longer_timeout(monkeypatch, reply_timeout, expected):
+    waits = []
+
+    class Recording:
+        def get(self, timeout=None):
+            waits.append(timeout)
+            return b'{"ok": true, "result": {"node": "24.0.0"}}\n'
+
+        def put(self, item):
+            pass
+
+    def fake_popen(*args, **kwargs):
+        return SimpleNamespace(stdin=io.BytesIO(), stdout=io.BytesIO(b""), poll=lambda: 0, kill=lambda: None,
+                               wait=lambda timeout=None: 0)
+
+    monkeypatch.setattr(harness, "node_status", lambda: None)
+    monkeypatch.setattr(harness.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(harness, "queue", SimpleNamespace(Queue=Recording, Empty=queue.Empty))
+    monkeypatch.setattr(harness, "REPLY_TIMEOUT", reply_timeout)
+    assert harness.START_TIMEOUT == 120
+    driver = harness._Driver()
+    assert waits == [expected]
+    driver.stop()
 
 
 # --- CI and the end-to-end gate (#53) -----------------------------------------------------
@@ -1224,8 +1413,8 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 51
-STATIC_TESTS = 113
+NODE_TESTS = 65
+STATIC_TESTS = 140
 
 
 @pytest.mark.parametrize("ci", [None, "", "true"], ids=["unset", "empty", "true"])

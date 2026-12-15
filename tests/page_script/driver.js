@@ -8,6 +8,7 @@ const http = require("http");
 const { createRequire } = require("module");
 const readline = require("readline");
 const { pathToFileURL } = require("url");
+const { types } = require("util");
 
 // Each open page's record, by its window: jsdom's own calls name a window,
 // and an inline script runs inside the JSDOM constructor, before it returns.
@@ -233,19 +234,27 @@ function settle() {
 }
 
 // A thrown value, named: an error's name and message, anything else as text.
+// A value whose own reads throw is named as such, never rethrown.
 function describe(value) {
-  if (value !== null && (typeof value === "object" || typeof value === "function") && "message" in value) {
-    return value.name + ": " + value.message;
+  try {
+    if (value !== null && (typeof value === "object" || typeof value === "function") && "message" in value) {
+      return value.name + ": " + value.message;
+    }
+    return String(value);
+  } catch (e) {
+    return "a thrown value that could not be described";
   }
-  return String(value);
 }
 
-// The errors of the page the current step runs on. A promise the page leaves
-// rejected lands there, rather than ending Node (its default) and failing a
-// later, unrelated call on the shared driver.
+// The errors of the page the current step runs on, set only by step(). A
+// promise the page leaves rejected lands there, rather than ending Node (its
+// default) and failing a later, unrelated call on the shared driver. Between
+// steps an open page keeps collecting; with no page open, a rejection is
+// reported on stderr.
 let activeErrors = null;
+let stepping = false;
 process.on("unhandledRejection", (reason) => {
-  if (activeErrors !== null) {
+  if (stepping) {
     activeErrors.push({ type: "unhandled-rejection", cause: reason });
   } else {
     process.stderr.write("unhandled rejection outside a step: " + describe(reason) + "\n");
@@ -362,13 +371,11 @@ async function reload(page) {
 
 // Build a document from source text into the page record. The record exists
 // first, so beforeParse can file it under the window before any script runs.
+// The record keeps one errors list for its whole life, reloads included.
 async function build(page, text) {
   if (page.time !== null) page.time.start = page.time.span;
-  const errors = [];
-  page.errors = errors;
-  activeErrors = errors;
   const virtualConsole = new VirtualConsole();
-  virtualConsole.on("jsdomError", (e) => errors.push(e));
+  virtualConsole.on("jsdomError", (e) => page.errors.push(e));
   // No resources option (D6): jsdom loads no script, sheet or frame the page
   // names (spike.md U2), and beforeParse stubs the network APIs. beforeParse
   // also sets page.window and page.document.
@@ -384,8 +391,9 @@ async function build(page, text) {
   }
 }
 
-// source is {path} or {url}; clock is the controlled clock's start in ms, or null.
-async function load(source, clock) {
+// source is {path} or {url}; clock is the controlled clock's start in ms, or null;
+// errors is the step's list, which becomes the record's.
+async function load(source, clock, errors) {
   // remembered: name -> {selector, nodes}, the references remember keeps for
   // same. Nothing is written to a DOM node.
   const page = {
@@ -393,7 +401,7 @@ async function load(source, clock) {
     url: source.url !== undefined ? source.url : pathToFileURL(source.path).href,
     window: null,
     document: null,
-    errors: [],
+    errors,
     remembered: new Map(),
     visible: true,
     time: clock === null ? null : makeTime(clock),
@@ -592,10 +600,13 @@ async function drive(page, control, value) {
   );
   const name = '"' + control + '"';
   if (matches.length === 0) throw new PageError("no control named " + name);
+  const ambiguous = () => new PageError("control " + name + " is ambiguous");
   const kinds = new Set(matches.map(kindOf));
-  if (kinds.size > 1) throw new PageError("control " + name + " is ambiguous");
+  if (kinds.size > 1) throw ambiguous();
   const [kind] = kinds;
   if (kind === "select") {
+    // Two selects under one name: drive never picks one of them.
+    if (matches.length > 1) throw ambiguous();
     const select = matches[0];
     const option = Array.from(select.options).find((o) => o.value === value);
     if (option === undefined) throw new PageError("control " + name + ' has no option "' + value + '"');
@@ -603,8 +614,10 @@ async function drive(page, control, value) {
     select.value = value;
     select.dispatchEvent(new window.Event("change", { bubbles: true }));
   } else if (kind === "button") {
-    const button = matches.find((b) => b.getAttribute("data-value") === value);
-    if (button === undefined) throw new PageError("control " + name + ' has no button "' + value + '"');
+    const buttons = matches.filter((b) => b.getAttribute("data-value") === value);
+    if (buttons.length === 0) throw new PageError("control " + name + ' has no button "' + value + '"');
+    if (buttons.length > 1) throw ambiguous();
+    const [button] = buttons;
     if (button.disabled) throw new PageError("control " + name + " is disabled");
     button.click();
   } else if (kind === "items") {
@@ -765,36 +778,51 @@ function kindName(value) {
 }
 
 // The return value as JSON can carry it: null, booleans, finite numbers,
-// strings, arrays and plain objects, with a Map as [key, value] pairs.
-function encode(value, path, pageObject) {
+// strings, arrays and plain objects, with a Map as [key, value] pairs. `walking`
+// holds the containers on the current path, so a cycle is refused while a value
+// shared by two places encodes at each.
+function encode(value, path, pageObject, walking = new Set()) {
   if (value === null || typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (Array.isArray(value)) {
-    const out = [];
-    for (let i = 0; i < value.length; i++) out.push(encode(value[i], path + "[" + i + "]", pageObject));
-    return out;
-  }
   if (typeof value === "object") {
-    // A page-realm Map is not instanceof this realm's Map (spike.md U5).
-    if (Object.prototype.toString.call(value) === "[object Map]") {
-      return Array.from(value, ([k, v], i) => [
-        encode(k, path + ".key(" + i + ")", pageObject),
-        encode(v, path + ".get(" + i + ")", pageObject),
-      ]);
-    }
-    const proto = Object.getPrototypeOf(value);
-    if (proto === null || proto === Object.prototype || proto === pageObject) {
-      // A null prototype, so an own __proto__ key stays a key.
-      const out = Object.create(null);
-      for (const key of Object.keys(value)) out[key] = encode(value[key], path + "." + key, pageObject);
-      return out;
+    if (walking.has(value)) throw new Unencodable(path, "cycle");
+    walking.add(value);
+    try {
+      return encodeContainer(value, path, pageObject, walking);
+    } finally {
+      walking.delete(value);
     }
   }
   throw new Unencodable(path, kindName(value));
 }
 
-async function call(path, name, args) {
-  const page = await load({ path }, null);
+function encodeContainer(value, path, pageObject, walking) {
+  if (Array.isArray(value)) {
+    const out = [];
+    for (let i = 0; i < value.length; i++) out.push(encode(value[i], path + "[" + i + "]", pageObject, walking));
+    return out;
+  }
+  // A page-realm Map is not instanceof this realm's Map (spike.md U5); isMap and
+  // Map.prototype.entries read the slot, not the tag or an own iterator.
+  if (types.isMap(value)) {
+    return Array.from(Map.prototype.entries.call(value), ([k, v], i) => [
+      encode(k, path + ".key(" + i + ")", pageObject, walking),
+      encode(v, path + ".get(" + i + ")", pageObject, walking),
+    ]);
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto === null || proto === Object.prototype || proto === pageObject) {
+    if (Object.prototype.toString.call(value) === "[object Map]") throw new Unencodable(path, 'object tagged "Map"');
+    // A null prototype, so an own __proto__ key stays a key.
+    const out = Object.create(null);
+    for (const key of Object.keys(value)) out[key] = encode(value[key], path + "." + key, pageObject, walking);
+    return out;
+  }
+  throw new Unencodable(path, kindName(value));
+}
+
+async function call(path, name, args, errors) {
+  const page = await load({ path }, null, errors);
   try {
     let parent = null;
     let target = page.window;
@@ -820,8 +848,12 @@ async function call(path, name, args) {
     try {
       return encode(result, "result", page.window.Object.prototype);
     } catch (e) {
-      if (!(e instanceof Unencodable)) throw e;
-      throw new PageError("run_function: " + name + " returned a value JSON cannot carry at " + e.path + ": " + e.kind);
+      if (e instanceof Unencodable) {
+        throw new PageError("run_function: " + name + " returned a value JSON cannot carry at " + e.path + ": " + e.kind);
+      }
+      // Anything else encode meets comes from reading the page's value: a getter
+      // (and the stubs it calls), a proxy, or nesting too deep. A page fault.
+      throw new PageError("run_function: " + name + " returned a value that threw while it was read: " + describe(e));
     }
   } finally {
     page.window.close();
@@ -848,6 +880,7 @@ async function handle(request, state) {
       state.page = await load(
         request.url !== undefined ? { url: request.url } : { path: request.path },
         request.clock === undefined ? null : request.clock,
+        activeErrors,
       );
       return null;
     case "query":
@@ -907,7 +940,8 @@ async function handle(request, state) {
       needClock(state, "set_clock").time.wall = request.ms;
       return null;
     case "call":
-      return await call(request.path, request.name, request.args);
+      if (state.page !== null) throw new Error("call: a page is open");
+      return await call(request.path, request.name, request.args, activeErrors);
     case "version":
       return { node: process.versions.node };
     case "close":
@@ -918,20 +952,28 @@ async function handle(request, state) {
   }
 }
 
+// One request: the only place activeErrors is set. A pageless step gets a fresh
+// list, which a page it loads (open, call) takes as its own.
+async function step(line, state) {
+  stepping = true;
+  activeErrors = state.page === null ? [] : state.page.errors;
+  if (state.page !== null) state.page.carried = 0;
+  let reply;
+  try {
+    reply = { ok: true, result: await handle(JSON.parse(line), state) };
+  } catch (e) {
+    reply = { ok: false, kind: e instanceof PageError ? "page" : "harness", error: String(e && e.message) };
+  }
+  if (state.page !== null && state.page.closed) state.page = null;
+  stepping = state.page !== null;
+  process.stdout.write(JSON.stringify(reply) + "\n");
+}
+
 async function main() {
   const state = { page: null, closing: false };
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   for await (const line of lines) {
-    let reply;
-    activeErrors = state.page === null ? null : state.page.errors;
-    if (state.page !== null) state.page.carried = 0;
-    try {
-      reply = { ok: true, result: await handle(JSON.parse(line), state) };
-    } catch (e) {
-      reply = { ok: false, kind: e instanceof PageError ? "page" : "harness", error: String(e && e.message) };
-    }
-    if (state.page !== null && state.page.closed) state.page = null;
-    process.stdout.write(JSON.stringify(reply) + "\n");
+    await step(line, state);
     if (state.closing) break;
   }
   // Closing the window leaves nothing pending, so Node exits once stdout drains.
