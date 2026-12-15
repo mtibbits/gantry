@@ -20,7 +20,6 @@ from test_pages_workflow import (
     SHA_LINE,
     USES_RE,
     Unreadable,
-    _CHECKOUT as CHECKOUT,
     _get,
     _steps,
     _tree_difference,
@@ -44,6 +43,7 @@ COMMAND_STEPS = [{"shell": "bash", "run": command} for command in COMMANDS]
 JOB = "manifest-check"
 TRIGGERS = {"push": {"branches": "[main]"}, "pull_request": None}
 READ_ONLY = {"contents": "read"}
+CHECKOUT = {"uses": "actions/checkout@PIN", "with": {"fetch-depth": "1", "persist-credentials": "false"}}
 SECRET_WORDS = ("secrets", "environment", "token", "api_key")
 
 # The whole parsed workflow, as an allow-list (rule "exact").
@@ -199,8 +199,8 @@ MUTATIONS = {
     "in-tree": (sub('--prefix "$RUNNER_TEMP/claude-code" ', ""), "outside-tree"),
     "workspace-prefix": (sub('--prefix "$RUNNER_TEMP/claude-code"', '--prefix "$GITHUB_WORKSPACE/claude-code"'),
                          "outside-tree"),
-    "range": (sub(LATEST, PACKAGE + "@^2"), "cli-release"),
-    "bare": (sub(LATEST, PACKAGE), "cli-release"),
+    "range": (lambda t: CLI_SPEC_RE.sub(PACKAGE + "@^2", t, 1), "cli-release"),
+    "bare": (lambda t: CLI_SPEC_RE.sub(PACKAGE, t, 1), "cli-release"),
     "no-strict": (sub("validate --strict .", "validate ."), "commands"),
     "no-dry-run": (sub("tag --dry-run --force", "tag --force"), "commands"),
     "push": (sub("tag --dry-run --force", "tag --dry-run --force --push"), "commands"),
@@ -216,11 +216,12 @@ MUTATIONS = {
 }
 
 
-@pytest.fixture
-def committed_workflow():
+@pytest.fixture(params=[LATEST, PACKAGE + "@1.2.3"], ids=["latest", "pinned"])
+def committed_workflow(request):
+    """The committed workflow, at @latest and at the exact-release pin README step 3 allows."""
     text = workflow_text()
     assert text is not None, "the workflow file is missing"
-    return text
+    return CLI_SPEC_RE.sub(request.param, text)
 
 
 @pytest.mark.parametrize("case", sorted(MUTATIONS))
@@ -233,11 +234,8 @@ def test_mutation_is_caught(case, committed_workflow):
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
 
-def test_exact_release_pin_is_accepted(committed_workflow):
-    text = committed_workflow
-    pinned = text.replace(LATEST, PACKAGE + "@1.2.3")
-    assert pinned != text
-    assert manifest_check_problems(pinned) == []
+def test_either_spelling_has_no_problems(committed_workflow):
+    assert manifest_check_problems(committed_workflow) == []
 
 
 @pytest.mark.parametrize("spec", ["@latest", "@1.2.3", "@2.10.300"])
@@ -275,14 +273,14 @@ WORKFLOW_UNREADABLE = "README.md: release step 3 names a workflow file that cann
 WRONG_TRIGGERS = "README.md: release step 3 states triggers the workflow does not have"
 
 
-def step3_problems(readme_text, workflow_text):
+def step3_problems(readme, workflow):
     """Every problem with release step 3's CI paragraph, as `README.md: ...`; [] when it has none."""
-    step = release_step(readme_text, 3)
+    step = release_step(readme, 3)
     problems = [f"README.md: release step 3 lacks {literal!r}" for literal in STEP3_LITERALS if literal not in step]
-    if workflow_text is None:
+    if workflow is None:
         return problems + [WORKFLOW_MISSING]
     try:
-        tree = read_workflow(workflow_text)
+        tree = read_workflow(workflow)
     except Unreadable:
         tree = None
     if not isinstance(tree, dict) or "on" not in tree:
