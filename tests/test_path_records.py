@@ -11,11 +11,14 @@ tools/update_path_records.py writes it (`--check` compares).
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 import helpers_portfolio as hp
+from gantry.deps import ForeignWait, foreign_waits, wait_of
+from gantry.model import ForeignOutcome
 from gantry.views import worksite as w
 from helpers_config import copy_samples, sample_build
 from page_safety import assert_page_safe
@@ -236,3 +239,46 @@ def test_paths_ignore_display_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(gantry.build, "page_trace", blanked)
     found = _diff(capture(tmp_path), golden()["cases"], (2, 3), leaves=False)
     assert not found, "paths follow the display rows: " + "; ".join(found)
+
+
+# --- foreign waits as values (#136) ----------------------------------------------------
+
+
+def test_foreign_waits_site_build():
+    # Unresolved (a --site build): the leaf's own entry, then its open ancestor row's.
+    data = hp.site(hp.node("Epic", hp.node("Leaf", issue="Issue-1", depends_on=["beta:Issue-9"]),
+                           issue="Issue-10", depends_on=["beta:Issue-8"]))
+    (leaf,) = data.leaves
+    row_at = {row.outline: row for row in data.rows}
+    assert foreign_waits("alpha", leaf, row_at) == (ForeignWait("beta:Issue-9", False),
+                                                     ForeignWait("beta:Issue-8", False))
+
+
+def outcome(raw, status, source_key="Issue-1", source_line=3, **kw):
+    target, _, issue = raw.partition(":")
+    return ForeignOutcome(site="alpha", source_key=source_key, source_line=source_line, source_is_row=False,
+                          raw=raw, target_site=target, target_issue=issue, status=status, **kw)
+
+
+def test_foreign_waits_full_build():
+    outs = (outcome("beta:Issue-2", "open", target_key="Issue-2", target_is_row=False, title="Open", href="b.html"),
+            outcome("delta:Issue-1", "absent"),
+            outcome("beta:Issue-9", "unresolved", reason="no Issue-9"))
+    leaf = replace(hp.site(hp.node("T", issue="Issue-1")).leaves[0], foreign_targets=outs)
+    assert foreign_waits("alpha", leaf, {}) == (ForeignWait("beta:Issue-2", True, "open", "beta", "Open", None),
+                                               ForeignWait("delta:Issue-1", True, "absent", "delta", None, None),
+                                               ForeignWait("beta:Issue-9", True, "unresolved", "beta", None,
+                                                           "no Issue-9"))
+    # U1: two leaves' entries naming one target are one wait, whatever their source.
+    moved = replace(outs[0], source_key="Issue-3", source_line=9, source_is_row=True)
+    assert wait_of(moved) == wait_of(outs[0])
+
+
+def test_wait_text_words_as_before():
+    assert w._wait_text(ForeignWait("beta:Issue-8", False)) == w.FOREIGN.format(raw="beta:Issue-8")
+    assert w._wait_text(ForeignWait("beta:Issue-2", True, "open", "beta", "Open")) == w.FOREIGN_OPEN.format(
+        raw="beta:Issue-2", title="Open", site="beta")
+    assert w._wait_text(ForeignWait("delta:Issue-1", True, "absent", "delta")) == w.FOREIGN_ABSENT.format(
+        raw="delta:Issue-1")
+    assert w._wait_text(ForeignWait("beta:Issue-9", True, "unresolved", "beta", reason="gone")) == (
+        w.FOREIGN_UNRESOLVED.format(raw="beta:Issue-9", reason="gone"))

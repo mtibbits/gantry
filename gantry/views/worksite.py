@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from gantry import network, phases, priority, render, schedule
 from gantry.devagent_records import READ, SiteRecords
-from gantry.deps import open_sources, refs
+from gantry.deps import foreign_waits, wait_of
 from gantry.inputs import NO_TIERS, UNEST_WHAT, has_tiers, scheduled, site_totals
 from gantry.links import id_href, leaf_anchor
 from gantry.model import HOURS_PER_DAY, Estimate
@@ -321,9 +321,10 @@ def _reason_text(reason):
     if kind == "held":
         return PATH_HELD.format(key=a)
     if kind == "foreign":
+        text = _wait_text(b) + ("" if b.checked else " " + NOT_CHECKED)
         if len(a) > 1:
-            return PATH_FOREIGN_MANY.format(keys=", ".join(a), text=b)
-        return FBOX_TIP.format(key=a[0], text=b)
+            return PATH_FOREIGN_MANY.format(keys=", ".join(a), text=text)
+        return FBOX_TIP.format(key=a[0], text=text)
     if kind == "not_read":
         return PATH_NOT_READ.format(sites=", ".join(a))
     return PATH_OTHER_SITE.format(site=a, issue=NO_ISSUE_ID if b is None else b)
@@ -466,26 +467,20 @@ def _panel(data):
     return lines
 
 
-def _foreign(site, leaf, row_at):
-    """The leaf's foreign entries, then each open ancestor row's, top-down."""
-    if leaf.foreign_targets is not None:
-        return [_waits_text(o) for o in leaf.foreign_targets]
-    return [FOREIGN.format(raw=d.raw) for source in open_sources(leaf, row_at)
-            for d in refs(source.meta, site) if d.kind == "foreign"]
-
-
-def _waits_text(o):
-    """A resolved foreign target's waits-on text (#68)."""
-    if o.status == "open":
-        return FOREIGN_OPEN.format(raw=o.raw, title=o.title, site=o.target_site)
-    if o.status == "absent":
-        return FOREIGN_ABSENT.format(raw=o.raw)
-    return FOREIGN_UNRESOLVED.format(raw=o.raw, reason=o.reason)
+def _wait_text(wait):
+    """A foreign wait's waits-on text (#68, #136): an unchecked one as written, a checked one by its status."""
+    if not wait.checked:
+        return FOREIGN.format(raw=wait.raw)
+    if wait.status == "open":
+        return FOREIGN_OPEN.format(raw=wait.raw, title=wait.title, site=wait.target_site)
+    if wait.status == "absent":
+        return FOREIGN_ABSENT.format(raw=wait.raw)
+    return FOREIGN_UNRESOLVED.format(raw=wait.raw, reason=wait.reason)
 
 
 def _fboxes(leaf):
     """[[site, issue, title, href, status, text], ...]: a resolved leaf's foreign boxes."""
-    return [[o.target_site, o.target_issue, o.title, o.href, o.status, _waits_text(o)]
+    return [[o.target_site, o.target_issue, o.title, o.href, o.status, _wait_text(wait_of(o))]
             for o in leaf.foreign_targets or ()]
 
 
@@ -557,9 +552,10 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     starts = {k: v[0] for k, v in planned.items()}
 
     row_at = {row.outline: row for row in data.rows}
-    leaves = []
+    leaves, waits_by_key = [], {}
     for leaf in work:
         k = leaf.key
+        waits = waits_by_key[k] = foreign_waits(site, leaf, row_at)
         linked = k in net.slack
         tiers = leafbox.model_tiers(leaf.models)
         soon = (priority.rank(leaf.priority) <= 1 or leaf.state == "in_progress"
@@ -581,7 +577,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "es": net.es[k] if linked else 0 if k in foreign_only else None, "wave_full": wave_full,
             "models": tiers, "mc": [model_class(t) for t in tiers] if tiers else None,
             "flags": _flags(leaf), "meta": [[mk, render.meta_text(mv)] for mk, mv in leaf.meta.items()],
-            "foreign": _foreign(site, leaf, row_at),
+            "foreign": [_wait_text(wait) for wait in waits],
             "other_site": FLAG if leaf.waits_on_other_site else None, "fboxes": _fboxes(leaf),
             "preds": net.preds.get(k, []), "succs": net.succs.get(k, []),
             "phases": list(row.looks) if row is not None else None,
@@ -615,10 +611,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
     unest_path = sum(k in unest for k in path)
     traced = trace
     if trace is not None:
-        foreign = {}
-        for leaf, shown in zip(work, leaves):
-            suffix = " " + NOT_CHECKED if leaf.foreign_targets is None else ""
-            foreign[leaf.key] = [text + suffix for text in shown["foreign"]]
+        foreign = {key: list(waits) for key, waits in waits_by_key.items()}
         # A full build (#21) covers the site's own rows: their foreign leaves serve them
         # too, open ones as reasons and finished ones in the finished count (D2).
         # A site not in the trace (one named like br_namespace among them) gets no foreign leaves.

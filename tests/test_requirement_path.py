@@ -18,6 +18,7 @@ import gantry.path
 import helpers_portfolio as hp
 from gantry import build
 from gantry.config import load_config
+from gantry.deps import ForeignWait
 from gantry.inputs import scheduled
 from gantry.path import build_paths, heaviest, path_set, work_order
 from gantry.schedule import chain_hours, plan
@@ -231,10 +232,12 @@ def test_foreign_waits_of_path_leaves_only():
 def test_row_foreign_once():
     # One ancestor row's entry reaches three path leaves: one reason, naming all three.
     items = [it("A", 1, ix=0), it("B", 1, ["A"], ix=1), it("T", 1, ["B"], ix=2)]
-    text = "beta:Issue-8 (on another site)"
-    p = one_row(items, lit_of(("T", "direct")), foreign={"A": [text], "B": [text], "T": [text, "x"]})
-    assert p.reasons == (("foreign", ("A", "B", "T"), text), ("foreign", ("T",), "x"))
-    assert [worksite._reason_text(r) for r in p.reasons] == [f"A, B, T wait on {text}", "T waits on x"]
+    wait, x = ForeignWait("beta:Issue-8", False), ForeignWait("x", False)
+    p = one_row(items, lit_of(("T", "direct")), foreign={"A": [wait], "B": [wait], "T": [wait, x]})
+    assert p.reasons == (("foreign", ("A", "B", "T"), wait), ("foreign", ("T",), x))
+    assert [worksite._reason_text(r) for r in p.reasons] == [
+        "A, B, T wait on beta:Issue-8 (on another site) not checked in this build",
+        "T waits on x (on another site) not checked in this build"]
 
 
 def test_empty_states():

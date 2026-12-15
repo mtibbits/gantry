@@ -5,6 +5,8 @@ both halves id tokens, names this site when `<site>` is exactly its name and
 another site otherwise. Every other form is malformed.
 """
 
+from dataclasses import dataclass
+
 from gantry.model import FINISHED_GLYPHS, DepRef, ReportEntry, Row, meta_values
 from gantry.sites import ID_TOKEN_RE
 
@@ -65,6 +67,35 @@ def open_sources(leaf, row_at):
     """The nodes whose entries an open leaf takes: itself, then each ancestor
     row that is not finished, top-down (#8, #68)."""
     return [leaf] + [row for row in ancestors(leaf, row_at) if row.glyph not in FINISHED_GLYPHS]
+
+
+@dataclass(frozen=True)
+class ForeignWait:
+    """One foreign depends_on entry an open leaf waits on (#136), as values the page words.
+    `checked` is False in a --site build, which resolves nothing; a checked wait carries its
+    ForeignOutcome's status and the fields the wording reads, never the source fields, so
+    two leaves' entries naming one target are equal."""
+    raw: str
+    checked: bool
+    status: str | None = None  # "open", "absent" or "unresolved"
+    target_site: str | None = None
+    title: str | None = None
+    reason: str | None = None
+
+
+def wait_of(o) -> ForeignWait:
+    """A resolved ForeignOutcome (#68) as a checked ForeignWait."""
+    return ForeignWait(o.raw, True, o.status, o.target_site, o.title, o.reason)
+
+
+def foreign_waits(site, leaf, row_at) -> tuple[ForeignWait, ...]:
+    """The foreign entries an open leaf waits on: its resolved outcomes in a full
+    build (#68); else, unchecked, its own entries, then each open ancestor row's,
+    top-down."""
+    if leaf.foreign_targets is not None:
+        return tuple(wait_of(o) for o in leaf.foreign_targets)
+    return tuple(ForeignWait(d.raw, False) for source in open_sources(leaf, row_at)
+                 for d in refs(source.meta, site) if d.kind == "foreign")
 
 
 def find_cycles(keys, links) -> list[list[str]]:
