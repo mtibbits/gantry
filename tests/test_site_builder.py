@@ -20,6 +20,7 @@ import helpers_devagent as hd
 import helpers_portfolio as hp
 import sample_portfolio as sp
 import update_expected_leaves as ue
+import week_plan_trees as wpt
 from gantry import deps
 from gantry.model import ParsedValue
 from gantry.portfolio_json import map_document
@@ -319,16 +320,13 @@ def test_stored_trees_match_their_inputs(tmp_path):
     reading (#12). Each tree then installs, its document written from the stored readings."""
     fixtures = ROOT / "tests" / "fixtures"
     stored = hp._parsed(hp.TREES)
-    trees = sorted(p.parent for p in (fixtures / "week_plan").glob("*/gantry.toml")) + [
-        fixtures / "capacity" / "install", fixtures / "capacity" / "install_dep"]
-    assert list(stored["trees"]) == [tree.relative_to(fixtures).as_posix() for tree in trees]
-    regenerate = ("tests/fixtures/week_plan/trees.json is stale: regenerate it with gen_trees213.py "
-                  "(#213's pull request: #197's generator, less the actuals_unavailable entries) against the "
-                  "pinned devagent")
-    assert stored["pin"] == hd.read_pin()[0], regenerate
-    inputs = [path for tree in trees for path in (tree / "devagent.toml", *sorted(tree.rglob("WBS.md")))]
-    assert stored["inputs"] == {path.relative_to(fixtures).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
-                                for path in inputs}, regenerate
+    tag, _ = hd.read_pin()
+    regenerate = (f"tests/fixtures/week_plan/trees.json is stale: regenerate it: python3 tools/week_plan_trees.py "
+                  f"--devagent <a devagent checkout at {tag}>")
+    # The tree list and the inputs are the tool's own (#206); test_week_plan_trees shows an edit is seen.
+    assert list(stored["trees"]) == [tree.relative_to(fixtures).as_posix() for tree in wpt.trees()], regenerate
+    assert stored["pin"] == tag, regenerate
+    assert stored["inputs"] == wpt.tree_inputs(), regenerate
     from test_planner import install
 
     for tree in stored["trees"]:

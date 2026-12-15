@@ -548,6 +548,8 @@ python3 tools/sample_portfolio.py --fixtures --devagent <checkout>
 python3 tools/sample_portfolio.py --fixtures --check --devagent <checkout>
 python3 tools/update_expected_leaves.py --devagent <checkout>
 python3 tools/update_expected_leaves.py --check --devagent <checkout>
+python3 tools/week_plan_trees.py --devagent <checkout>
+python3 tools/week_plan_trees.py --check --devagent <checkout>
 ```
 
 A pin move regenerates all of these in one change, because each records the
@@ -569,12 +571,11 @@ pin and a test holds it equal to `tests/devagent.pin`:
   line above, since the fixture snapshots are read from `written.json`.
 - `tests/fixtures/week_plan/trees.json`: devagent's reading of every tree
   the week-plan tests install, with the pin and the hash of each input
-  (`tests/test_site_builder.py` holds both to the tree). No command above
-  writes it: its generator is not in the repository yet (#206). Run, from
-  the repository root, the script the last pin move's pull request records
-  (#213's `gen_trees213.py`: #197's `gen_trees197.py`, less the
-  `actuals_unavailable` entries, whose messages would carry the throwaway
-  devagent home's absolute path).
+  (`tests/test_site_builder.py` holds both to the tree).
+  `tools/week_plan_trees.py` writes it (the last two commands above), and
+  leaves out the `actuals_unavailable` entries, whose messages would carry
+  the throwaway devagent home's absolute path. It runs the aggregator
+  itself, so its place in the order does not matter.
 - The fixture snapshots and the tests that quote a report message: three
   of the reader's rules key on devagent's message text (a near miss's
   `WBS.md line N: ` text, the `depends_on '<entry>'` a `dep_unresolved` is
@@ -608,9 +609,10 @@ pin and a test holds it equal to `tests/devagent.pin`:
   move, before any page names the wrong cause.
 
 A pin move also re-runs the build-side differential that #195's and #197's
-pull requests describe, since the build-side test sources
-(`tests/helpers_portfolio.py`, `tests/fixtures/week_plan/trees.json`) model
-devagent's reading by hand and no gated test re-checks them all. #195's
+pull requests describe, since the build-side test source
+`tests/helpers_portfolio.py` models devagent's reading by hand and no gated
+test re-checks it (`tests/fixtures/week_plan/trees.json` is devagent's own
+reading, re-checked by the gated `test_stored_trees_regenerate`, #206). #195's
 `verify_plugin.py` runs as published. Its `differential.py` and #197's
 `differential197.py` run with the small changes #213's pull request
 records, since #12 removed two names they used (`build.read_wbs`,
