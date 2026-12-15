@@ -1,9 +1,12 @@
 """The gate helper's own failure paths: bounded in time, and it shows the child's output (#121).
 
-Each test runs `gate_run` on a stub test module under `tmp_path`, so it needs
-no Node and no network.
+The tests run `gate_run` on a stub test module, or `_run` on a short Python
+child, under `tmp_path`, so they need no Node and no network.
 """
 
+import os
+import re
+import signal
 import sys
 import time
 
@@ -44,20 +47,38 @@ def test_gate_run_shows_output_without_junit(tmp_path):
         assert marker in message
 
 
-def test_run_kills_at_timeout_and_keeps_output(monkeypatch):
+def test_run_kills_at_timeout_and_keeps_output(tmp_path, monkeypatch):
     monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 2)
     child = (f"import sys, time; print({MARKERS[0]!r}, flush=True); "
              f"print({MARKERS[1]!r}, file=sys.stderr, flush=True); time.sleep(30)")
     start = time.monotonic()
-    code, out, err = helpers_gate._run([sys.executable, "-c", child], None)
+    code, out, err = helpers_gate._run([sys.executable, "-c", child], None, tmp_path / "run")
     assert time.monotonic() - start < 15
     assert code is None
     assert MARKERS[0] in out.decode()
     assert MARKERS[1] in err.decode()
 
 
+def test_run_is_bounded_when_a_grandchild_outlives_the_child(tmp_path, monkeypatch):
+    # The grandchild inherits the child's stdout and stderr and outlives the kill.
+    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 2)
+    grandchild = "import time; time.sleep(60)"
+    child = (f"import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c', {grandchild!r}]); "
+             f"print('grandchild', g.pid, flush=True); print({MARKERS[1]!r}, file=sys.stderr, flush=True); "
+             "time.sleep(30)")
+    start = time.monotonic()
+    code, out, err = helpers_gate._run([sys.executable, "-c", child], None, tmp_path / "run")
+    elapsed = time.monotonic() - start
+    pid = int(re.search(rb"grandchild (\d+)", out).group(1))
+    os.kill(pid, signal.SIGTERM)
+    assert elapsed < 15
+    assert code is None
+    assert MARKERS[1] in err.decode()
+
+
 def test_gate_run_times_out_with_output(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers_gate, "_run", lambda command, env: (None, MARKERS[0].encode(), MARKERS[1].encode()))
+    killed = (None, MARKERS[0].encode(), MARKERS[1].encode())
+    monkeypatch.setattr(helpers_gate, "_run", lambda command, env, stem: killed)
     with pytest.raises(pytest.fail.Exception) as failed:
         gate_run(tmp_path, None, module="tests/test_never_run.py")
     message = str(failed.value)

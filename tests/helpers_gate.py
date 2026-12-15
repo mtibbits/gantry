@@ -14,7 +14,6 @@ import pytest
 from test_samples import ROOT
 
 GATE_TIMEOUT = 600  # seconds one gated child pytest run may take (#121)
-GATE_DRAIN = 10  # seconds to collect a killed child's output
 GATE_TAIL = 2000  # characters of each child stream a failure shows
 
 
@@ -28,25 +27,23 @@ def _fail(what, code, out, err):
                 f"--- child stderr, last {GATE_TAIL} characters ---\n{_text(err)[-GATE_TAIL:]}", pytrace=False)
 
 
-def _run(command, env):
+def _run(command, env, stem):
     """(exit code or None if killed at GATE_TIMEOUT, stdout, stderr), bounded on every platform.
 
-    Not subprocess.run: on Windows its drain after the kill has no timeout, and
-    a grandchild (the Node driver) that still holds the pipes keeps it waiting.
+    The child writes to the files `stem`.stdout and `stem`.stderr, not to pipes:
+    nothing has to be drained after the kill, so a descendant that outlives the
+    child cannot hold the wait open, and a killed child's output is kept.
     """
-    proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    try:
-        out, err = proc.communicate(timeout=GATE_TIMEOUT)
-        return proc.returncode, out, err
-    except subprocess.TimeoutExpired as expired:
-        out, err = expired.stdout, expired.stderr
-    proc.kill()
-    try:
-        out, err = proc.communicate(timeout=GATE_DRAIN)
-    except subprocess.TimeoutExpired:
-        for pipe in (proc.stdout, proc.stderr):
-            pipe.close()
-    return None, out, err
+    out_path, err_path = stem.with_suffix(".stdout"), stem.with_suffix(".stderr")
+    with open(out_path, "wb") as out, open(err_path, "wb") as err:
+        proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=out, stderr=err)
+        try:
+            code = proc.wait(timeout=GATE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            code = None
+    return code, out_path.read_bytes(), err_path.read_bytes()
 
 
 def gate_run(tmp_path, ci, module="tests/test_page_checkers.py"):
@@ -62,7 +59,7 @@ def gate_run(tmp_path, ci, module="tests/test_page_checkers.py"):
     xml = tmp_path / f"gate-{ci}.xml"
     command = [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", "-k", "not end_to_end",
                "--junitxml", str(xml), *modules]
-    code, out, err = _run(command, env)
+    code, out, err = _run(command, env, tmp_path / f"gate-{ci}")
     named = ", ".join(modules)
     if code is None:
         _fail(f"the child pytest of {named} did not finish within {GATE_TIMEOUT} s", "none (killed)", out, err)
