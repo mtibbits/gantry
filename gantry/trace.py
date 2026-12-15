@@ -564,6 +564,15 @@ def _source(entry):
     return entry.source if entry.source in (LEAF_SOURCE, PORTFOLIO_LABEL) else REQUIREMENTS_LABEL
 
 
+def _path_inputs(own_lit, own_held, own_finished, from_foreign, skip=frozenset(), skip_foreign=frozenset()):
+    """(build_paths' serving triple, other sites' open leaves as (site, issue)) of a
+    trace row, without the keys in `skip` nor the foreign indices in `skip_foreign`."""
+    triple = ([(k, how) for k, how in own_lit if k not in skip], [k for k in own_held if k not in skip],
+              sum(k not in skip for k in own_finished)
+              + sum(not f.open for i, f in from_foreign if i not in skip_foreign))
+    return triple, [(f.site, f.issue) for i, f in from_foreign if f.open and i not in skip_foreign]
+
+
 def page_trace(trace: SiteTrace, catalog: Catalog, data, *, default_unit_hours, built=frozenset()) -> dict:
     """The worksite page's `trace` data for one site, from its SiteTrace and
     its SiteData (`data`, the leaves the page draws). `built` is the set of
@@ -626,26 +635,18 @@ def page_trace(trace: SiteTrace, catalog: Catalog, data, *, default_unit_hours, 
         covered = wide and r.id.namespace == site
         from_foreign = [(i, trace.foreign[i]) for i, _ in lit.get(key, [])]
         tail, tail_foreign = set(objective_only), set(tail_idx.get(key, ()))
-
-        def triple(skip=frozenset(), skip_foreign=frozenset()):
-            return ([(k, how) for k, how in own_lit if k not in skip], [k for k in own_held if k not in skip],
-                    sum(k not in skip for k in own_finished)
-                    + sum(not f.open for i, f in from_foreign if i not in skip_foreign))
-
-        def elsewhere(skip_foreign=frozenset()):
-            return [(f.site, f.issue) for i, f in from_foreign if f.open and i not in skip_foreign]
-
-        serving[key] = triple()
+        own = (own_lit, own_held, own_finished)
+        serving[key], elsewhere = _path_inputs(*own, from_foreign)
         if covered:
-            other_serving[key] = elsewhere()
+            other_serving[key] = elsewhere
         # A row splits (#79) when an open objective-only leaf serves it, on this site or,
         # on a row the installation trace covers, on another.
         if r.layer != "CON" and (any(k in tail for k in (*(k for k, _ in own_lit), *own_held))
                                  or (covered and any(f.open for i, f in from_foreign if i in tail_foreign))):
             tails[key] = tail
-            gating[key] = triple(tail, tail_foreign)
+            gating[key], elsewhere = _path_inputs(*own, from_foreign, tail, tail_foreign)
             if covered:
-                gating_elsewhere[key] = elsewhere(tail_foreign)
+                gating_elsewhere[key] = elsewhere
         scopes[key] = INSTALLATION_SCOPE if covered else UNSERVED_SCOPE
         counts = [COUNT_OPEN.format(n=len(light))]
         counts += [COUNT_HELD.format(n=len(held))] if held else []

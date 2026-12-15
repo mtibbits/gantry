@@ -485,13 +485,13 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
         data = inputs.data
     source = inputs.estimates if inputs is not None else None
     si = site_items(data, default_unit_hours)
-    work, links, eff, spans, items = si.work, si.links, si.eff, si.spans, si.items
+    work, links, eff, spans, items, unest = si.work, si.links, si.eff, si.spans, si.items, si.unestimated
     keys = [leaf.key for leaf in work]
     net = network.build(keys, links, {leaf.key: leaf.epic for leaf in work})
     # A leaf whose only open dependencies are on another site: drawn in the
     # first column beside the network, never in it (#68).
     foreign_only = [leaf.key for leaf in work if leaf.foreign_targets and leaf.key not in net.slack]
-    hours = {k: ((lo + hi) / 2, unest) for k, (lo, hi, unest) in spans.items()}
+    hours = {item["key"]: item["hours"] for item in items}
     totals = inputs.totals if inputs is not None else site_totals(work, default_unit_hours)
 
     rows = {row.key: row for row in data.rows}
@@ -519,7 +519,7 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "lane": lane_of[leaf.epic], "state": leaf.state, "sc": state_class(leaf.state),
             "mark": STATE_MARKS.get(leaf.state), "priority": render.meta_text(leaf.priority), "eff": eff[k],
             "prio_mark": _prio_mark(leaf),
-            "hours": hours[k][0], "lo": spans[k][0], "hi": spans[k][1], "unestimated": hours[k][1],
+            "hours": hours[k], "lo": spans[k][0], "hi": spans[k][1], "unestimated": k in unest,
             "source": leaf.estimate.source if leaf.estimate is not None else "default",
             "effort": leaf.estimate.effort if leaf.estimate is not None else None,
             "provenance": leaf.estimate.provenance if leaf.estimate is not None else None,
@@ -552,24 +552,21 @@ def page_model(site, data, *, default_unit_hours, inputs=None, trace=None, built
             "models": {"think": _tier_counts(t[0] for t in tiers), "check": _tier_counts(t[1] for t in tiers)},
         })
 
-    chain, chain_total = network.heaviest_chain(net, {k: hours[k][0] for k in net.nodes})
+    chain, chain_total = network.heaviest_chain(net, {k: hours[k] for k in net.nodes})
     path = network.critical_chain(net)
     near = {}
     for k in net.nodes:
         if 0 < net.slack[k] <= 3:
             near.setdefault(net.slack[k], []).append(k)
     held = sum(leaf.state in HELD_STATES for leaf in work)
-    unest = si.unestimated
     unest_path = sum(k in unest for k in path)
     traced = trace
     if trace is not None:
-        scheduled_keys = {item["key"] for item in items}
-
         def recorded(r):
             rp = r["path"]
             # The path comes from page_trace's items and its end day from these: one fact, two
             # derivations, so a disagreement fails here, never as a wrong end_day (#136).
-            missing = [key for key, _ in rp.path.order if key not in scheduled_keys]
+            missing = [key for key, _ in rp.path.order if key not in hours]
             if missing:
                 raise AssertionError(f"page_model: path key {missing[0]!r} of {r['id']} is not in this page's "
                                      "schedule items; page_trace and page_model were given different data")
