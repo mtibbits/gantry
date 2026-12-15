@@ -295,6 +295,7 @@ ALLOWED_TOOL_IMPORTS = {
     ("pages_artifact.py", "page_safety"),
     ("sample_portfolio.py", "devagent_record_fixtures"),
     ("update_expected_leaves.py", "sample_portfolio"),
+    ("update_path_records.py", "test_path_records"),
 }
 
 
