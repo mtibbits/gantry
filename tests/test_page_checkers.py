@@ -1239,6 +1239,8 @@ GANTRY_TEST = "\n".join([
     "  revoked: () => { const r = Proxy.revocable({}, {}); r.revoke(); return r.proxy; },",
     "  deep: () => { let o = {}; for (let i = 0; i < 100000; i++) o = { o }; return o; },",
     '  timer: () => ({ get x() { return setTimeout(() => {}, 1); } }),',
+    "  noIter: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = undefined; return m; },",
+    "  forged: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = function* () { yield ['f', 9]; }; return m; },",
     "});",
 ])
 
@@ -1285,6 +1287,11 @@ def test_run_function_value_that_cannot_be_read_is_page_error(node, tmp_path, na
     prefix = f"run_function: gantryTest.{name} returned a value that threw while it was read: "
     with pytest.raises(PageScriptError, match="^" + re.escape(prefix)):
         run_function(gantry_test_page(tmp_path), "gantryTest." + name)
+
+
+@pytest.mark.parametrize("name", ["noIter", "forged"])
+def test_run_function_map_reads_its_entries_not_its_iterator(node, tmp_path, name):
+    assert run_function(gantry_test_page(tmp_path), "gantryTest." + name) == [[1, 2]]
 
 
 def test_run_function_shared_value_encodes_twice(node, tmp_path):
@@ -1392,7 +1399,7 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 62
+NODE_TESTS = 64
 STATIC_TESTS = 140
 
 

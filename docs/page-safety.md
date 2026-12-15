@@ -277,9 +277,9 @@ page with `open_page` (or a served one with `open_url`), works it with
   reach: a view assigns `globalThis.<name>`, or uses `function` or `var`.
   The return value comes back as JSON would carry it, with a `Map` as a list
   of `[key, value]` pairs in its order; `undefined`, a function, a `Set` or a
-  non-finite number fails. A cyclic value, an object tagged as another type
-  (such as a fake `Map`), or a value that throws while it is read fails as a
-  `PageScriptError`.
+  non-finite number fails. A cyclic value, a plain object tagged `Map`, or a
+  value that throws while it is read fails as a `PageScriptError`; a real
+  `Map` is read through its own entries, whatever its iterator says.
 
 Two errors keep the page's failures apart from the harness's own:
 

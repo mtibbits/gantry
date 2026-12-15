@@ -802,9 +802,10 @@ function encodeContainer(value, path, pageObject, walking) {
     for (let i = 0; i < value.length; i++) out.push(encode(value[i], path + "[" + i + "]", pageObject, walking));
     return out;
   }
-  // A page-realm Map is not instanceof this realm's Map (spike.md U5); isMap reads the slot, not the tag.
+  // A page-realm Map is not instanceof this realm's Map (spike.md U5); isMap and
+  // Map.prototype.entries read the slot, not the tag or an own iterator.
   if (types.isMap(value)) {
-    return Array.from(value, ([k, v], i) => [
+    return Array.from(Map.prototype.entries.call(value), ([k, v], i) => [
       encode(k, path + ".key(" + i + ")", pageObject, walking),
       encode(v, path + ".get(" + i + ")", pageObject, walking),
     ]);
