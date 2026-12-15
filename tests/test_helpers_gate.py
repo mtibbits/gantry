@@ -47,13 +47,17 @@ def test_gate_run_shows_output_without_junit(tmp_path):
         assert marker in message
 
 
+# Seconds a stub child gets before _run kills it: room for a Python start on a loaded runner.
+STUB_TIMEOUT = 5
+
+
 def test_run_kills_at_timeout_and_keeps_output(tmp_path, monkeypatch):
-    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 2)
+    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", STUB_TIMEOUT)
     child = (f"import sys, time; print({MARKERS[0]!r}, flush=True); "
-             f"print({MARKERS[1]!r}, file=sys.stderr, flush=True); time.sleep(30)")
+             f"print({MARKERS[1]!r}, file=sys.stderr, flush=True); time.sleep(60)")
     start = time.monotonic()
     code, out, err = helpers_gate._run([sys.executable, "-c", child], None, tmp_path / "run")
-    assert time.monotonic() - start < 15
+    assert time.monotonic() - start < STUB_TIMEOUT + 10
     assert code is None
     assert MARKERS[0] in out.decode()
     assert MARKERS[1] in err.decode()
@@ -61,19 +65,26 @@ def test_run_kills_at_timeout_and_keeps_output(tmp_path, monkeypatch):
 
 def test_run_is_bounded_when_a_grandchild_outlives_the_child(tmp_path, monkeypatch):
     # The grandchild inherits the child's stdout and stderr and outlives the kill.
-    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", 2)
-    grandchild = "import time; time.sleep(60)"
+    monkeypatch.setattr(helpers_gate, "GATE_TIMEOUT", STUB_TIMEOUT)
+    grandchild = "import time; time.sleep(30)"
     child = (f"import subprocess, sys, time; g = subprocess.Popen([sys.executable, '-c', {grandchild!r}]); "
              f"print('grandchild', g.pid, flush=True); print({MARKERS[1]!r}, file=sys.stderr, flush=True); "
-             "time.sleep(30)")
+             "time.sleep(60)")
     start = time.monotonic()
     code, out, err = helpers_gate._run([sys.executable, "-c", child], None, tmp_path / "run")
     elapsed = time.monotonic() - start
-    pid = int(re.search(rb"grandchild (\d+)", out).group(1))
-    os.kill(pid, signal.SIGTERM)
-    assert elapsed < 15
-    assert code is None
-    assert MARKERS[1] in err.decode()
+    found = re.search(rb"grandchild (\d+)", out)
+    try:
+        assert elapsed < STUB_TIMEOUT + 10
+        assert code is None
+        assert found, out
+        assert MARKERS[1] in err.decode()
+    finally:
+        if found:
+            try:
+                os.kill(int(found.group(1)), signal.SIGTERM)
+            except OSError:
+                pass
 
 
 def test_gate_run_times_out_with_output(tmp_path, monkeypatch):

@@ -1241,6 +1241,7 @@ GANTRY_TEST = "\n".join([
     '  timer: () => ({ get x() { return setTimeout(() => {}, 1); } }),',
     "  noIter: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = undefined; return m; },",
     "  forged: () => { const m = new Map([[1, 2]]); m[Symbol.iterator] = function* () { yield ['f', 9]; }; return m; },",
+    '  late: () => ({ get x() { Promise.reject(new Error("gantry-late-getter")); return 1; } }),',
     "});",
 ])
 
@@ -1292,6 +1293,19 @@ def test_run_function_value_that_cannot_be_read_is_page_error(node, tmp_path, na
 @pytest.mark.parametrize("name", ["noIter", "forged"])
 def test_run_function_map_reads_its_entries_not_its_iterator(node, tmp_path, name):
     assert run_function(gantry_test_page(tmp_path), "gantryTest." + name) == [[1, 2]]
+
+
+def test_rejection_outside_a_step_goes_to_stderr(node, tmp_path):
+    # A getter's rejection fires once the call's step has ended: no page holds it, so stderr says so (#121).
+    driver = harness._Driver()
+    try:
+        reply = driver._request({"op": "call", "path": str(gantry_test_page(tmp_path)), "name": "gantryTest.late",
+                                 "args": []})
+        assert reply == {"x": 1}
+        driver._request({"op": "version"})
+        assert "unhandled rejection outside a step: Error: gantry-late-getter" in driver._stderr_text()
+    finally:
+        driver.stop()
 
 
 def test_run_function_shared_value_encodes_twice(node, tmp_path):
@@ -1399,7 +1413,7 @@ def test_driver_runs_pinned_node_major(node):
 
 
 # Floors, not exact counts: raise them when adding tests to this module.
-NODE_TESTS = 64
+NODE_TESTS = 65
 STATIC_TESTS = 140
 
 
