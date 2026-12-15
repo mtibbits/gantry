@@ -28,6 +28,7 @@ from pathlib import Path
 
 import helpers_devagent as hd
 import sample_portfolio as sp
+import week_plan_trees as wpt
 from gantry import deps
 from gantry.model import STATE_GLYPHS
 from gantry.portfolio_json import MODEL_KEYS, map_document
@@ -590,10 +591,9 @@ def fixture_source(name) -> Source:
 # devagent's reading of each tree install() copies (#197): the 14 week_plan/*/gantry.toml folders and
 # capacity/install, capacity/install_dep, keyed by path under tests/fixtures, with the pin it was made at
 # and each input's sha256 (test_site_builder pins both). Made by running the pinned aggregator on each
-# tree; never edited by hand. Its generator is not in the repository yet (#206): the script as last run,
-# gen_trees213.py, is in #213's pull request (#197's gen_trees197.py less the actuals_unavailable
-# entries, which would carry the throwaway devagent home's absolute path).
-TREES = sp.ROOT / "tests" / "fixtures" / "week_plan" / "trees.json"
+# tree; never edited by hand. tools/week_plan_trees.py makes it, leaving out the actuals_unavailable
+# entries (#213), and its --check compares (#206).
+TREES = wpt.TREES
 
 
 def tree_source(tree, site, text) -> Source:

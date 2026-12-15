@@ -285,6 +285,7 @@ def test_gantry_imports_stdlib_only(tmp_path):
 # tools/check_demo.py reuses the page checkers and the sample roles from tests/ (#45).
 # tools/sample_portfolio.py runs devagent's aggregator through #31's bash helpers (#83).
 # tools/update_expected_leaves.py makes the sample document with tools/sample_portfolio.py (#83).
+# tools/week_plan_trees.py runs devagent's aggregator through tools/sample_portfolio.py (#206).
 ALLOWED_TOOL_IMPORTS = {
     ("check_schedulers.py", "page_script.harness"),
     ("demo_build.py", "sample_history"),
@@ -296,6 +297,7 @@ ALLOWED_TOOL_IMPORTS = {
     ("sample_portfolio.py", "devagent_record_fixtures"),
     ("update_expected_leaves.py", "sample_portfolio"),
     ("update_path_records.py", "test_path_records"),
+    ("week_plan_trees.py", "sample_portfolio"),
 }
 
 
