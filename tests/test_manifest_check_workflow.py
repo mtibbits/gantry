@@ -17,8 +17,12 @@ import pytest
 
 from helpers_docs import markdown_text
 from test_pages_workflow import (
+    SHA_LINE,
     USES_RE,
     Unreadable,
+    _CHECKOUT as CHECKOUT,
+    _get,
+    _steps,
     _tree_difference,
     content_lines,
     read_workflow,
@@ -36,10 +40,10 @@ CLI_SPEC_RE = re.compile(
     r"(?<![\w@/.-])@anthropic-ai/claude-code@(latest|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?![\w.+-])")
 INSTALL_PREFIX = 'npm install --prefix "$RUNNER_TEMP/claude-code" '
 COMMANDS = ("claude --version", "claude plugin validate --strict .", "claude plugin tag --dry-run --force")
+COMMAND_STEPS = [{"shell": "bash", "run": command} for command in COMMANDS]
 JOB = "manifest-check"
 TRIGGERS = {"push": {"branches": "[main]"}, "pull_request": None}
 READ_ONLY = {"contents": "read"}
-CHECKOUT = {"uses": "actions/checkout@PIN", "with": {"fetch-depth": "1", "persist-credentials": "false"}}
 SECRET_WORDS = ("secrets", "environment", "token", "api_key")
 
 # The whole parsed workflow, as an allow-list (rule "exact").
@@ -61,7 +65,7 @@ EXPECTED_TREE = {
                     'mkdir "$RUNNER_TEMP/claude-config"',
                     'echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude-config" >> "$GITHUB_ENV"',
                     'echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"'])},
-                *({"shell": "bash", "run": command} for command in COMMANDS),
+                *COMMAND_STEPS,
             ],
         },
     },
@@ -84,12 +88,9 @@ def _as_latest(node):
 
 
 def _job_and_steps(tree):
-    jobs = tree.get("jobs")
-    job = jobs.get(JOB) if isinstance(jobs, dict) else None
-    job = job if isinstance(job, dict) else {}
-    steps = job.get("steps")
-    steps = [s for s in steps if isinstance(s, dict)] if isinstance(steps, list) else []
-    return jobs if isinstance(jobs, dict) else {}, job, steps
+    jobs, job = _get(tree, "jobs"), _get(tree, "jobs", JOB)
+    steps = [s for s in _steps(tree, JOB) if isinstance(s, dict)]
+    return jobs if isinstance(jobs, dict) else {}, job if isinstance(job, dict) else {}, steps
 
 
 def manifest_check_problems(text):
@@ -151,8 +152,7 @@ def manifest_check_problems(text):
     if len(CLI_SPEC_RE.findall(joined)) != 1 or joined.count(PACKAGE) != 1:
         problems.append(f"cli-release: {PACKAGE} is not named once, at @latest or one exact release")
 
-    expected_tail = [{"shell": "bash", "run": command} for command in COMMANDS]
-    if steps[-3:] != expected_tail:
+    if steps[-3:] != COMMAND_STEPS:
         problems.append(f"commands: the last three steps are not exactly {list(COMMANDS)}")
     plugin_lines = [line for line in lines if "claude plugin" in line]
     if plugin_lines != ["run: " + command for command in COMMANDS[1:]]:
@@ -194,8 +194,7 @@ MUTATIONS = {
     "gh-token": (with_step_key(VALIDATE_STEP, "env:\n          GH_TOKEN: ${{ github.token }}"), "no-secrets"),
     "environment": (sub(TIMEOUT, TIMEOUT + "    environment: x\n"), "no-secrets"),
     "credentials": (sub("persist-credentials: false", "persist-credentials: true"), "checkout"),
-    "floating": (lambda t: re.sub(r"actions/checkout@[0-9a-f]{40} # v\S+", "actions/checkout@v4", t, count=1),
-                 "uses-pinned"),
+    "floating": (lambda t: SHA_LINE.sub(r"\g<1>v4", t, 1), "uses-pinned"),
     "second-action": (sub(VERSION_STEP, "      - uses: actions/setup-node@v4\n" + VERSION_STEP), "uses-pinned"),
     "in-tree": (sub('--prefix "$RUNNER_TEMP/claude-code" ', ""), "outside-tree"),
     "workspace-prefix": (sub('--prefix "$RUNNER_TEMP/claude-code"', '--prefix "$GITHUB_WORKSPACE/claude-code"'),
@@ -217,21 +216,25 @@ MUTATIONS = {
 }
 
 
-@pytest.mark.parametrize("case", sorted(MUTATIONS))
-def test_mutation_is_caught(case):
-    edit, rule = MUTATIONS[case]
+@pytest.fixture
+def committed_workflow():
     text = workflow_text()
     assert text is not None, "the workflow file is missing"
+    return text
+
+
+@pytest.mark.parametrize("case", sorted(MUTATIONS))
+def test_mutation_is_caught(case, committed_workflow):
+    edit, rule = MUTATIONS[case]
+    text = committed_workflow
     mutated = edit(text)
-    changed = mutated != text
-    assert changed, f"{case}: the edit did not change the file"
+    assert mutated != text, f"{case}: the edit did not change the file"
     problems = manifest_check_problems(mutated)
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
 
-def test_exact_release_pin_is_accepted():
-    text = workflow_text()
-    assert text is not None, "the workflow file is missing"
+def test_exact_release_pin_is_accepted(committed_workflow):
+    text = committed_workflow
     pinned = text.replace(LATEST, PACKAGE + "@1.2.3")
     assert pinned != text
     assert manifest_check_problems(pinned) == []
@@ -309,16 +312,13 @@ def test_readme_step_3_has_no_problems():
 def test_readme_step_3_literal_dropped(literal):
     text = readme_text()
     mutated = drop_from_step3(text, literal)
-    changed = mutated != text
-    assert changed, f"{literal!r} is not in step 3"
+    assert mutated != text, f"{literal!r} is not in step 3"
     assert step3_problems(mutated, workflow_text()) == [f"README.md: release step 3 lacks {literal!r}"]
 
 
-def test_readme_step_3_follows_the_workflow_triggers():
-    text = workflow_text()
-    assert text is not None, "the workflow file is missing"
-    edited = text.replace("branches: [main]", "branches: [main, dev]", 1)
-    assert edited != text
+def test_readme_step_3_follows_the_workflow_triggers(committed_workflow):
+    edited = MUTATIONS["branches"][0](committed_workflow)
+    assert edited != committed_workflow
     assert step3_problems(readme_text(), edited) == [WRONG_TRIGGERS]
 
 
