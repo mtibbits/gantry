@@ -21,7 +21,7 @@ from xml.parsers.expat import ErrorString, ExpatError, ParserCreate
 
 from gantry.config import labelled_paths, quoted
 from gantry.requirements import ReqId, parse_id
-from gantry.roots import OutsideRoots, read_utf8, stat_confined
+from gantry.roots import OutsideRoots, read_utf8_bytes, stat_confined
 
 # The reader's report kinds, in the order a file's entries are listed.
 REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
@@ -138,7 +138,7 @@ MAX_NAMES = 1024  # distinct element and attribute names; expat interns every on
 # One tag or comment's bytes: expat interns a tag's attribute names before any handler
 # sees it, so a longer one is refused while it is still buffered, unparsed.
 MAX_TAG_BYTES = 4 * 1024 * 1024
-FEED_CHARS = 1024 * 1024  # characters handed to expat at a time
+FEED_BYTES = 1024 * 1024  # bytes of the file handed to expat at a time
 REPORT_CAP = 100  # entries of one kind kept per file; the rest are counted
 MAX_COMMIT = 200  # characters of a `commit` property kept
 MAX_TIMESTAMP = 64  # characters of a `timestamp` worth parsing
@@ -400,21 +400,25 @@ def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
     Never raises for anything the file holds: a file that cannot be read, is
     not well-formed XML, holds a DTD or an entity declaration, has no JUnit
     root, is larger than MAX_RESULTS_BYTES or breaks a memory bound yields one
-    results_unreadable entry and nothing else. expat sees decoded text, so the
-    file's own encoding declaration is ignored; no character data is read.
+    results_unreadable entry and nothing else. expat sees the file's bytes, checked
+    as UTF-8 first, and is told they are UTF-8, so the file's own encoding
+    declaration is ignored; no character data is read.
     """
     return FileRead(*_read(roots, rf, site, merge=False))
 
 
-def _feed(parser, text):
-    """Parse `text` a slice at a time. Text and CDATA advance expat's position as
-    they arrive; one tag or comment does not until it ends, so a feed that runs
-    more than MAX_TAG_BYTES ahead of that position is one oversized token."""
+def _feed(parser, data):
+    """Parse `data`, the file's bytes, a slice at a time, never copied (#241). Text
+    and CDATA advance expat's position as they arrive; one tag or comment does not
+    until it ends, so a feed that runs more than MAX_TAG_BYTES ahead of that
+    position is one oversized token. A slice may end inside a character: expat
+    holds the partial character for the next."""
+    view = memoryview(data)
     fed = at = 0
-    for start in range(0, len(text), FEED_CHARS):
-        data = text[start:start + FEED_CHARS].encode("utf-8")
-        fed += len(data)
-        parser.Parse(data, False)
+    for start in range(0, len(data), FEED_BYTES):
+        piece = view[start:start + FEED_BYTES]
+        fed += len(piece)
+        parser.Parse(piece, False)
         at = max(at, parser.CurrentByteIndex)  # -1 is no position, not the file's start
         if fed - at > MAX_TAG_BYTES:
             raise _Refused(TOO_LONG_TAG)
@@ -423,24 +427,24 @@ def _feed(parser, text):
 
 def _read(roots, rf, site, *, merge):
     """One file's run facts, testcases and report: the entries as written, or with
-    `merge` the tests they make. A parse or a merge that fails reads as nothing."""
-    text, reason = read_utf8(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
-    if reason is not None:
-        return _unread(rf, site, reason)
+    `merge` the tests they make. A read, parse or merge that fails reads as nothing."""
     report = _Report(site, rf.key)
     state = _Parse(report)
-    parser = ParserCreate("UTF-8")  # overrides the file's own encoding declaration
-    parser.StartElementHandler = state.start
-    parser.EndElementHandler = state.end
-    parser.StartDoctypeDeclHandler = _on_doctype
-    parser.EntityDeclHandler = _on_entity_decl
-    if hasattr(parser, "SetReparseDeferralEnabled"):
-        # expat 2.6+ defers a long token's reparse and then reports no position;
-        # the tag cap already bounds the rescans deferral would save.
-        parser.SetReparseDeferralEnabled(False)
     try:
-        _feed(parser, text)
-        del text, parser  # neither is needed by the merge
+        data, reason = read_utf8_bytes(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
+        if reason is not None:
+            return _unread(rf, site, reason)
+        parser = ParserCreate("UTF-8")  # overrides the file's own encoding declaration
+        parser.StartElementHandler = state.start
+        parser.EndElementHandler = state.end
+        parser.StartDoctypeDeclHandler = _on_doctype
+        parser.EntityDeclHandler = _on_entity_decl
+        if hasattr(parser, "SetReparseDeferralEnabled"):
+            # expat 2.6+ defers a long token's reparse and then reports no position;
+            # the tag cap already bounds the rescans deferral would save.
+            parser.SetReparseDeferralEnabled(False)
+        _feed(parser, data)
+        del data, parser  # neither is needed by the merge
         cases, test_of = _merge(rf, state.cases, report) if merge else (state.cases, None)
     except _Refused as e:
         return _unread(rf, site, str(e))

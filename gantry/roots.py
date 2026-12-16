@@ -361,14 +361,21 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
 READ_CHUNK = 1024 * 1024
 
 
-def read_bytes_confined(roots, path, *, key, site=None, follow_links=True, limit=None) -> bytes:
+def read_bytes_confined(roots, path, *, key, site=None, follow_links=True, limit=None, size=None) -> bytes:
     """The file's bytes; with `limit`, at most `limit + 1` of them, read a chunk at
     a time: enough to tell the file exceeds `limit`, never a `limit`-sized buffer
-    for a small file (#71)."""
+    for a small file (#71). `size`, the size a stat gave, reads that much (plus the
+    one byte that shows growth) in one buffer, so the bytes are never held twice
+    (#241); only a file that grew since is read on in chunks."""
     with open_confined(roots, path, "rb", key=key, site=site, follow_links=follow_links) as handle:
         if limit is None:
             return handle.read()
         chunks, held = [], 0
+        if size is not None:
+            first = handle.read(min(size, limit) + 1)
+            if len(first) <= size:
+                return first
+            chunks, held = [first], len(first)
         while held <= limit:
             chunk = handle.read(min(READ_CHUNK, limit + 1 - held))
             if not chunk:
@@ -415,6 +422,18 @@ def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str,
     missing on every operating system (ENOTDIR on Linux, not found on
     Windows). Each caller turns the Unread into its own sentence.
     """
+    data, unread = _read_confined(roots, path, key=key, site=site, limit=limit)
+    if unread is not None:
+        return None, unread
+    try:
+        return data.decode("utf-8"), None
+    except UnicodeDecodeError as e:
+        return None, Unread("not_utf8", e.start)
+
+
+def _read_confined(roots, path, *, key, site, limit) -> tuple[bytes, None] | tuple[None, Unread]:
+    """The stat, limit and open of read_utf8_confined and read_utf8_bytes_confined."""
+    size = None
     try:
         st = stat_confined(roots, path, key=key, site=site)
     except (OSError, ValueError, OutsideRoots):
@@ -424,12 +443,13 @@ def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str,
             return None, Unread("not_file", "not a file")
         if limit is not None and st.st_size > limit:
             return None, Unread("too_large", limit)
+        size = st.st_size
     try:
         if limit is None:
             data = read_bytes_confined(roots, path, key=key, site=site)
         else:
             # The cut bytes of a too-large file are never handed on.
-            data = read_bytes_confined(roots, path, key=key, site=site, limit=limit)
+            data = read_bytes_confined(roots, path, key=key, site=site, limit=limit, size=size)
             if len(data) > limit:
                 return None, Unread("too_large", limit)
     except (FileNotFoundError, NotADirectoryError) as e:
@@ -437,10 +457,46 @@ def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str,
     except (OSError, ValueError, OutsideRoots) as e:
         # ValueError: an embedded NUL, or a path too long for Windows.
         return None, Unread("error", error_reason(e))
-    try:
-        return data.decode("utf-8"), None
-    except UnicodeDecodeError as e:
-        return None, Unread("not_utf8", e.start)
+    return data, None
+
+
+def _continues(byte) -> bool:
+    return byte & 0xC0 == 0x80  # a UTF-8 continuation byte
+
+
+def _not_utf8_at(data: bytes) -> int | None:
+    """Where `data` stops being strict UTF-8, as a whole bytes.decode names it, or None.
+
+    It is checked READ_CHUNK bytes at a time, never decoded whole: each slice ends
+    before a byte that does not continue a character, so no character is cut. Past
+    three continuation bytes no character can be whole, and the slice takes one more.
+    """
+    view, start, end = memoryview(data), 0, len(data)
+    while start < end:
+        cut = min(start + READ_CHUNK, end)
+        if cut < end:
+            back = next((cut - k for k in range(4) if not _continues(data[cut - k])), cut + 1)
+            cut = back if back > start else cut
+        try:
+            str(view[start:cut], "utf-8")
+        except UnicodeDecodeError as e:
+            return start + e.start
+        start = cut
+    return None
+
+
+def read_utf8_bytes_confined(roots, path, *, key, site=None,
+                             limit=None) -> tuple[bytes, None] | tuple[None, Unread]:
+    """read_utf8_confined's twin for a reader that wants the bytes (#241): the same
+    refusals, and the same offset for not_utf8, but the bytes are checked as UTF-8 a
+    slice at a time and handed back undecoded, a byte-order mark kept."""
+    data, unread = _read_confined(roots, path, key=key, site=site, limit=limit)
+    if unread is not None:
+        return None, unread
+    at = _not_utf8_at(data)
+    if at is not None:
+        return None, Unread("not_utf8", at)
+    return data, None
 
 
 # The sentence for each roots.Unread kind, the same for every {label} reader.
@@ -451,6 +507,14 @@ UNREAD_REASONS = {
     "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
     "too_large": "{label} is larger than {detail} bytes",
 }
+
+
+def read_utf8_bytes(roots, path, label, *, key, site=None, limit=None):
+    """read_utf8 for a reader that wants the bytes: (bytes, None) or (None, reason)."""
+    data, unread = read_utf8_bytes_confined(roots, path, key=key, site=site, limit=limit)
+    if unread is None:
+        return data, None
+    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
 
 
 def read_utf8(roots, path, label, *, key, site=None, limit=None):

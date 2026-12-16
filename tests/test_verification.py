@@ -343,6 +343,95 @@ def test_bom_is_read(tmp_path):
     assert [c.name for c in read.cases] == ["t"]
 
 
+def peak_of(call):
+    """(result, peak MiB) of `call` under tracemalloc, which must not already be tracing."""
+    import tracemalloc
+
+    assert not tracemalloc.is_tracing()
+    tracemalloc.start()
+    try:
+        base = tracemalloc.get_traced_memory()[0]
+        got = call()
+        peak = tracemalloc.get_traced_memory()[1] - base
+    finally:
+        tracemalloc.stop()
+    return got, peak / (1024 * 1024)
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_reading_holds_no_decoded_text(tmp_path):
+    """#241 D1: expat is fed the file's own bytes, so no decoded copy of an 8 MiB file (at 4
+    bytes a character, for its one character outside the BMP) is ever held."""
+    body = b"x" * (8 * 1024 * 1024)
+    path = tmp_path / "r.xml"
+    path.write_bytes('<testsuite name="\U0001d4c1"><system-out>'.encode() + body + b"</system-out></testsuite>")
+    del body
+    got, peak = peak_of(lambda: results_of(tmp_path, path))
+    assert got.runs[0].read is True
+    assert peak < 24, peak
+
+
+def results_of(tmp_path, *paths):
+    from gantry.roots import directory_roots
+
+    files = tuple(v.ResultsFile(f"site.s.verification[{n}]", p) for n, p in enumerate(paths, 1))
+    return v.read_results(directory_roots([tmp_path]), files, "s")
+
+
+SPLIT_NAMES = ("caf\u00e9", "\u4e00\u4e8c\u4e09", "\U0001d4c1\U0001d4c2", "a\u00e9\u4e00\U0001d4c1z")
+
+
+def test_a_character_split_across_two_feeds_is_read(tmp_path, monkeypatch):
+    """#241 D1: a feed of 7 bytes cuts two-, three- and four-byte characters; expat reads them
+    as it does whole, and a parse error after non-ASCII text names the same place as at the
+    base commit (recorded there)."""
+    text = "<testsuites>" + "".join(f'<testcase name="{n}"/>' for n in SPLIT_NAMES) + "</testsuites>"
+    shipped = [c.name for c in read_text(tmp_path, text).cases]
+    assert shipped == list(SPLIT_NAMES)
+    monkeypatch.setattr(v, "FEED_BYTES", 7)
+    assert [c.name for c in read_text(tmp_path, text, name="small.xml").cases] == shipped
+    bad = '<testsuite><testcase name="\u00e9\u4e00\U0001d4c1"/>\n\u00e9\u4e00\U0001d4c1 <&</testsuite>'
+    assert [e.message for e in read_text(tmp_path, bad, name="bad.xml").report] == [
+        "the results file is not well-formed XML: not well-formed (invalid token) (line 2, column 6)"]
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_a_non_ascii_tag_cap_is_checked_per_byte_slice(tmp_path):
+    """#241 D1: the tag cap is checked between byte slices, so one tag of about 5.6 MB of
+    four-byte characters is refused (a slice of 1M characters once let it through)."""
+    message = "\U0001d4c1" * 1_400_000
+    text = f'<testsuite><testcase name="t"><failure message="{message}"/></testcase></testsuite>'
+    assert len(text.encode()) > 5_600_000
+    assert [e.message for e in read_text(tmp_path, text).report] == [v.TOO_LONG_TAG]
+
+
+@pytest.mark.verifies("gantry:FR-30")
+@pytest.mark.parametrize("where", ["gantry.roots.read_bytes_confined", "gantry.roots.read_utf8_bytes_confined"])
+def test_memory_error_in_the_read_is_unreadable(tmp_path, monkeypatch, where):
+    """#241: the read and its UTF-8 check are inside the memory guard: file 1 is unreadable,
+    file 2 is read."""
+    import importlib
+
+    module, name = where.rsplit(".", 1)
+    real = getattr(importlib.import_module(module), name, None)
+    calls = []
+
+    def first_fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise MemoryError
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(where, first_fails, raising=False)
+    one, two = tmp_path / "one.xml", tmp_path / "two.xml"
+    for path in (one, two):
+        path.write_bytes(b'<testsuites><testcase name="t"/></testsuites>')
+    got = results_of(tmp_path, one, two)
+    assert [run.read for run in got.runs] == [False, True]
+    assert [(e.file, e.message) for e in got.report] == [("site.s.verification[1]", v.TOO_BIG_TO_READ)]
+    assert [c.file for c in got.cases] == ["site.s.verification[2]"]
+
+
 EPOCH = 1768809600  # 2026-01-19T08:00:00Z
 
 
@@ -470,7 +559,7 @@ def test_too_many_names_is_refused(tmp_path):
 def test_one_oversized_tag_is_refused_before_it_is_parsed(tmp_path, monkeypatch):
     """Final review: one start tag of many distinct attribute names is refused
     before expat completes it, so its names are never interned."""
-    monkeypatch.setattr(v, "FEED_CHARS", 512)
+    monkeypatch.setattr(v, "FEED_BYTES", 512)
     monkeypatch.setattr(v, "MAX_TAG_BYTES", 4096)
     seen = []
     real_start = v._Parse.start

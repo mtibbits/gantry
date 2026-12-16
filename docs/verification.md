@@ -216,8 +216,9 @@ from it, when it:
 - holds one tag or comment longer than 4 MiB: the parser keeps a tag's
   attribute names before it can count them, so a longer tag is refused
   unparsed. A processing instruction counts as a tag. Long text, such as
-  captured output, is not one tag. A tag of up to 4 MiB is read, and one a
-  little longer may be read too: the reader checks between slices of text.
+  captured output, is not one tag. A tag of up to 4 MiB is read, and one up
+  to 1 MiB longer may be read too: the reader checks between slices of the
+  file, 1 MiB each, whatever characters the tag holds.
   On a Python before 3.11.9 whose expat defers the parse of a long tag, a
   shorter tag can be refused;
 - runs out of memory while it is parsed or its tests are merged.
