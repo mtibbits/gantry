@@ -9,7 +9,7 @@
   --m-fable: #1f2833; --m-fable-ink: #f3f5f8;
   --m-other: #c9b8e0; --m-other-ink: #2a1f3a;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) {
   :root {
     --crit: #ff6a55; --crit-ink: #1b0904; --near: #47231d; --near-ink: #ffcfc6; --held: #e0b050; --xsite: #4fd1c0;
     --done: #5fd27a;

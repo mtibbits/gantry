@@ -139,3 +139,28 @@ def test_screen_rules_unchanged():
         assert found and found[0]["display"] == "grid", selector
     assert sum(p == PRINT for p, _ in blocks(css)) == 1
     assert not [p for p, b in top if "print-color-adjust" in decls(b)]
+
+
+# --- the light palette in print (dark colours on screen only) ------------------------------
+
+SCREEN_DARK = "@media screen and (prefers-color-scheme: dark)"
+
+
+def test_print_palette_is_light():
+    """The dark blocks the worksite and week pages use are scoped to screen, so print sees only light values."""
+    files = {name: strip_comments((TEMPLATES / name).read_bytes().decode("utf-8"))
+             for name in ("worksite.html", "leaf_colours.css", "week.html")}
+    assert set(files) == {"worksite.html", "leaf_colours.css", "week.html"}
+    for name, css in files.items():
+        assert css.count("prefers-color-scheme: dark") == 1, name
+        assert SCREEN_DARK + " {" in css, name
+        preludes = re.findall(r"@media([^{]*)\{", css)
+        assert all("screen and" in p for p in preludes if "prefers-color-scheme" in p), name
+    pages = {"worksite": page_for(), "week": render_week(make_plan(), make_result(), STAMP)}
+    for name, page in pages.items():
+        style = page.split("<style>", 1)[1].split("</style>", 1)[0]
+        at = [m.start() for m in re.finditer(re.escape("prefers-color-scheme: dark"), style)]
+        assert len(at) == 2, name
+        assert all(style[:i].endswith("@media screen and (") for i in at), name
+    (body,) = [b for p, b in blocks(css_text()) if p == PRINT]
+    assert not re.search(r"(^|[;{\s])--[\w-]+\s*:", body)
