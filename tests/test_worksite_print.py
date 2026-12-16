@@ -85,6 +85,13 @@ def test_print_rules_for_plates():
     (prelude,) = [p for p, _ in rules if ".wrap" in selectors(p)]
     assert {".sheet.docked", ".wrap", ".work:not(.gone)", ".work > section", ".work figure"} <= set(selectors(prelude))
     assert not [p for p, _ in rules if ".work" in selectors(p)]
+    assert rule(rules, ".work figure > * + *")["margin-top"] == "0"
+    assert rule(rules, ".sheet.pinned")["padding-bottom"] == "0"
+
+
+def test_print_block_comes_last():
+    """The print overrides (.pane over .detail, .sheet.pinned over the narrow query) win by source order."""
+    assert blocks(css_text())[-1][0] == PRINT
 
 
 def test_print_keeps_a_status_page_hidden():
@@ -92,8 +99,6 @@ def test_print_keeps_a_status_page_hidden():
     assert NO_OPEN in page and 'class="work gone"' in page
     rules = print_rules()
     assert rule(rules, ".work:not(.gone)")["display"] == "block"
-    assert rule(rules, ".work figure > * + *")["margin-top"] == "0"
-    assert rule(rules, ".sheet.pinned")["padding-bottom"] == "0"
 
 
 def test_print_hides_screen_controls_only():

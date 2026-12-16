@@ -80,6 +80,12 @@ class Cdp {
     this.next = 1;
     this.pending = new Map();
     this.listeners = [];
+    ws.addEventListener("close", () => {
+      for (const waiter of this.pending.values()) {
+        waiter.reject(new Fail(`${waiter.method}: chrome closed the DevTools connection`));
+      }
+      this.pending.clear();
+    });
     ws.addEventListener("message", (event) => {
       const msg = JSON.parse(event.data);
       if (msg.id !== undefined) {
@@ -139,10 +145,16 @@ async function launch(chrome, profile) {
     const [port, wsPath] = text.split(/\r?\n/);
     if (port && wsPath) {
       const ws = new WebSocket(`ws://127.0.0.1:${port.trim()}${wsPath.trim()}`);
-      await new Promise((resolve, reject) => {
-        ws.addEventListener("open", resolve, { once: true });
-        ws.addEventListener("error", () => reject(new Fail("cannot connect to chrome's DevTools port")), { once: true });
-      });
+      try {
+        await new Promise((resolve, reject) => {
+          ws.addEventListener("open", resolve, { once: true });
+          ws.addEventListener("error", () => reject(new Fail("cannot connect to chrome's DevTools port")), { once: true });
+        });
+      } catch (err) {
+        child.kill(); // only the child this tool started, by its handle
+        await Promise.race([exited, sleep(5000)]);
+        throw err;
+      }
       return { child, exited, cdp: new Cdp(ws) };
     }
     await sleep(100);
@@ -167,7 +179,12 @@ async function shutdown(browser, profile) {
       }
     }
   }
-  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  try {
+    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch (err) {
+    // A failed removal must not hide the error that ended the run.
+    process.stderr.write(`print_pages: could not remove ${profile}: ${err.message}\n`);
+  }
 }
 
 async function evaluate(cdp, sessionId, expression) {
@@ -241,6 +258,7 @@ async function printPage(cdp, opts, pagePath, variant) {
     await cdp.send("Emulation.setEmulatedMedia", { media: "", features }, sessionId);
     const deadline = Date.now() + WAIT_MS;
     const loaded = cdp.once("Page.loadEventFired", sessionId, WAIT_MS);
+    loaded.catch(() => {}); // handled below; a navigate failure must not leave it unhandled
     await cdp.send("Page.navigate", { url: pathToFileURL(path.resolve(pagePath)).href }, sessionId);
     const notReady = new Fail(`page not ready in 15 s: ${page}`);
     await loaded.catch(() => { throw notReady; });

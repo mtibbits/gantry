@@ -1722,7 +1722,9 @@ the Layout choice for a page that sets a size.
 - **Figures.** A figure wider than the paper scales to its width, keeping
   its proportions; a narrower one keeps its size. A tall figure continues on
   the next page. No figure is clipped, drawn over the text after it or
-  printed with a scrollbar, and no page is left blank.
+  printed with a scrollbar, and no page is left blank (checked in Chrome
+  160). A figure that does not fit in the rest of a page starts on the next
+  one, which can leave the page before it mostly empty.
 - **State.** The page prints its current state: the network's mode, the
   selected requirement and its path, the schedule's grouping and its
   expanded epics.
