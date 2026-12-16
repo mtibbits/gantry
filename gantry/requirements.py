@@ -125,6 +125,7 @@ class RequirementSet:
     namespace: str
     requirements: dict[str, Requirement]  # keyed str(id), in file order
     report: list[ReportEntry]  # sorted: line None first, then line, then REPORT_KINDS order
+    readable: bool  # False: the file could not be read (its one entry says why)
 
 
 def parse_id(text: str, default_namespace: str | None = None) -> ReqId | None:
@@ -812,7 +813,7 @@ class _Reader:
         self.check_links()
         self.check_cycles()
         self.report.sort(key=report_key(REPORT_KINDS))
-        return RequirementSet(self.namespace, self.requirements, self.report)
+        return RequirementSet(self.namespace, self.requirements, self.report, True)
 
 
 def split_lines(text):
@@ -901,7 +902,7 @@ def read_requirements(roots, path, namespace, *, layers, br_namespace) -> Requir
     key = f"site.{namespace}.requirements"
 
     def unreadable(reason):
-        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)])
+        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)], False)
 
     text, reason = read_utf8(roots, path, "the requirements file", key=key)
     if text is None:

@@ -819,6 +819,18 @@ def test_read_unreadable(tmp_path, case):
         assert entry.message.startswith("cannot read the requirements file: ")
 
 
+def test_read_requirements_status(tmp_path):
+    missing = tmp_path / "nope.md"
+    s = read_requirements(roots_around(missing), missing, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
+    assert s.readable is False
+    found = tmp_path / "r.md"
+    found.write_bytes(b"- FR-1: a\n")
+    s = read_requirements(roots_around(found), found, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
+    assert s.readable is True
+    assert parse("- FR-1: a\n").readable is True
+    assert parse("- FR12: bad\n").readable is True
+
+
 def test_read_bom(tmp_path):
     p = tmp_path / "bom.md"
     p.write_bytes(b"\xef\xbb\xbf- FR-1: x\n")

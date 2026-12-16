@@ -283,6 +283,8 @@ class Portfolio:
     milestone: Milestone | None
     thresholds: Thresholds  # every field None when the settings are not read: consumers use DEFAULTS
     settings_read: bool
+    readable: bool  # False: the file could not be read (its portfolio_unreadable entry says why)
+    br_section: bool  # the '## Business requirements' section is present
     report: list
     key_lines: dict  # key path -> file line, for the keys written in standard form
     # (name, key parts, "share" | "site" | "milestone") for every project the
@@ -305,15 +307,17 @@ class _Report:
         self.entries.append(PortfolioEntry(kind, section, line, key_path, message))
 
 
-def _empty(br_namespace, report):
+def _empty(br_namespace, report, *, readable):
     return Portfolio(
-        brs=RequirementSet(br_namespace, {}, []),
+        brs=RequirementSet(br_namespace, {}, [], readable),
         allocations=[],
         serves={},
         capacity=_NO_CAPACITY,
         milestone=None,
         thresholds=_NO_THRESHOLDS,
         settings_read=False,
+        readable=readable,
+        br_section=False,
         report=sorted(report, key=_sort_key),
         key_lines={},
     )
@@ -436,7 +440,8 @@ def read_portfolio_file(roots, path, *, br_namespace) -> Portfolio:
     cannot be read gives an empty Portfolio with one portfolio_unreadable entry."""
 
     def unreadable(message):
-        return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)])
+        return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)],
+                      readable=False)
 
     text, reason = read_utf8(roots, path, PORTFOLIO_LABEL, key="portfolio_file")
     if text is None:
@@ -473,7 +478,7 @@ def _read_brs(lines, found, br_namespace, report):
         report.add("no_br_section", SECTIONS[0], None, None,
                    "no '## Business requirements' heading (level 2, outside a fence or comment); "
                    "no business requirements are read")
-        return RequirementSet(br_namespace, {}, [])
+        return RequirementSet(br_namespace, {}, [], True)
     start, end = found[BR_HEADING]
     rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=PORTFOLIO_LABEL,
                             first_line=start + 2, layers={"BR"}, br_namespace=br_namespace)
@@ -901,11 +906,11 @@ def _read_text(text, br_namespace):
     _report_comment(comment, found, report)
     block = _settings_block(lines, fences, found, report)
     raw, key_lines = (None, {}) if block is None else _load_settings(lines, block, report)
-    p = _empty(br_namespace, [])
+    p = _empty(br_namespace, [], readable=True)
     if raw is not None:
         settings = _Settings(raw, key_lines, report, brs, BR_HEADING in found, br_namespace)
         allocations, capacity, milestone, thresholds, serves = settings.read()
         p = replace(p, allocations=allocations, capacity=capacity, milestone=milestone, thresholds=thresholds,
                     serves=serves, project_refs=tuple(settings.refs))
-    return replace(p, brs=brs, settings_read=raw is not None, key_lines=key_lines,
+    return replace(p, brs=brs, settings_read=raw is not None, br_section=BR_HEADING in found, key_lines=key_lines,
                    report=sorted(report.entries, key=_sort_key))

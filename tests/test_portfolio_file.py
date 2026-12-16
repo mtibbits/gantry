@@ -129,6 +129,16 @@ def test_br_section_unclosed_comment(tmp_path):
     assert p.settings_read is False
 
 
+def test_portfolio_status_fields(tmp_path):
+    unreadable = read_portfolio_file(directory_roots([tmp_path]), tmp_path / "nope.md", br_namespace=NS)
+    no_section = write(tmp_path, "# P\n\nprose\n", name="none.md")
+    with_section = write(tmp_path, BR_TEXT, name="brs.md")
+    assert [(p.readable, p.br_section) for p in (unreadable, no_section, with_section)] == [
+        (False, False), (True, False), (True, True)]
+    for p in (unreadable, no_section, with_section):
+        assert p.brs.readable is p.readable
+
+
 def commented(old, new):
     """br_malformed.md without its malformed item, with `old` replaced by `new`."""
     return fixture_with("br_malformed.md", "- BR-01: A leading zero.\n", "").replace(old, new)

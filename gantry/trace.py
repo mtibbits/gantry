@@ -320,20 +320,21 @@ def load_catalog(roots, config, sites) -> Catalog:
         requirements=merged,
         flows=_flows(merged),
         portfolio=portfolio,
-        miss=_misses(sets, br, portfolio_report),
+        miss=_misses(sets, br, portfolio),
     )
     return replace(catalog, link_report=_links(catalog))
 
 
-def _misses(sets, br, portfolio_report) -> dict[str, str]:
-    """{namespace: why an ID that namespace's file does not define names nothing}."""
-    kinds = {e.kind for e in portfolio_report}
+def _misses(sets, br, portfolio) -> dict[str, str]:
+    """{namespace: why an ID that namespace's file does not define names
+    nothing}, from each file's read status, never from its report's kinds."""
     miss = {}
     for ns, rs in sets.items():
         if ns == br:
-            miss[ns] = next((k for k in ("portfolio_unreadable", "no_br_section") if k in kinds), "not_in_portfolio")
+            miss[ns] = ("portfolio_unreadable" if not portfolio.readable
+                        else "no_br_section" if not portfolio.br_section else "not_in_portfolio")
         else:
-            miss[ns] = "unreadable" if any(e.kind == "unreadable" for e in rs.report) else "not_in_file"
+            miss[ns] = "not_in_file" if rs.readable else "unreadable"
     return miss
 
 

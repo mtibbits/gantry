@@ -4,7 +4,7 @@ values, as devagent's portfolio JSON holds them, and no WBS.md is read."""
 
 import re
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -265,6 +265,26 @@ def test_lookup_reasons(tmp_path):
     assert cat.lookup(rid("gamma:FR-1")) == (None, WHY["no_file"].format(ns="gamma"))
     assert cat.lookup(rid("zeta:FR-1")) == (None, WHY["not_a_site"].format(ns="zeta"))
     assert cat.lookup(rid("life:BR-9")) == (None, WHY["not_in_portfolio"].format(rid="life:BR-9"))
+
+
+def test_misses_read_status_not_report(tmp_path):
+    # The reasons come from the status fields, never from report kinds.
+    from gantry.trace import _misses
+    cat = catalog(tree(tmp_path, {"alpha": "- FR-1: a\n"}, portfolio="- BR-1: one\n"))
+    sets, p = dict(cat.sets), cat.portfolio
+    unreadable_entry = ReportEntry("x", None, "unreadable", "why")
+
+    def why(sets_, portfolio, rid_text):
+        found = replace(cat, sets=sets_, miss=_misses(sets_, "life", portfolio))
+        return found.lookup(rid(rid_text))[1]
+
+    alpha = sets["alpha"]
+    assert why({**sets, "alpha": replace(alpha, readable=False, report=[])}, p, "alpha:FR-9") == \
+        WHY["unreadable"].format(ns="alpha")
+    assert why({**sets, "alpha": replace(alpha, readable=True, report=[unreadable_entry])}, p, "alpha:FR-9") == \
+        WHY["not_in_file"].format(ns="alpha", rid="alpha:FR-9")
+    assert why(sets, replace(p, readable=False, report=[]), "life:BR-9") == WHY["portfolio_unreadable"]
+    assert why(sets, replace(p, br_section=False), "life:BR-9") == WHY["no_br_section"]
 
 
 def test_sample_catalog_resolves_br_id():
