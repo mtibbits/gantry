@@ -41,3 +41,68 @@ def test_every_shape_builds_at_scale(tmp_path):
             assert got == row.expected, (key, row.size, got)
             built += 1
     assert built >= 16  # two sizes of shapes 1 to 6 and 8, two forms of 3 and 8, and the run rows
+
+
+MIB = 1024 * 1024
+TARGETS = (
+    "Each results file peaks at most 512 MiB.",
+    "A build holds at most 256 MiB of results.",
+    "A build peaks at most 768 MiB: what it holds, plus one file's peak.",
+)
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_held_bytes_per_unit_stay_within_the_measured_figures(tmp_path):
+    """Held bytes per test, per character and per ID, from three scaled reads, are each
+    above zero and at most 1.25 times the figures the script measured (#241). Runs on
+    every CI leg: a Python or platform that holds more reds here first."""
+    import tracemalloc
+
+    import measure_results_memory as m
+
+    assert m.PER_UNIT is not None
+    assert not tracemalloc.is_tracing()
+    try:
+        got = m.per_unit(tmp_path)
+    finally:
+        if tracemalloc.is_tracing():
+            tracemalloc.stop()
+    for unit, figure, measured in zip(("test", "character", "ID"), got, m.PER_UNIT):
+        assert 0 < figure <= 1.25 * measured, (unit, figure, measured)
+
+
+def held_bound(limits, per_unit):
+    """The most a build within `limits` holds, by the measured figures. The per-test
+    figure was read with names of PER_UNIT_NAME characters and PER_UNIT_IDS[0] IDs a
+    test, so those are taken out of it once: the characters and IDs counters charge
+    them, and a sum that kept them would count them twice."""
+    import measure_results_memory as m
+
+    per_test, per_char, per_id = per_unit
+    own = per_test - m.PER_UNIT_NAME * per_char - m.PER_UNIT_IDS[0] * per_id
+    assert own > 0, own
+    return limits.tests * own + limits.characters * per_char + limits.ids * per_id
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_the_build_limits_fit_the_held_target():
+    """The build limits, each times its measured held bytes, sum to at most 256 MiB."""
+    import measure_results_memory as m
+
+    from gantry import verification as v
+
+    assert m.PER_UNIT is not None
+    assert held_bound(v.RUN_LIMITS, m.PER_UNIT) <= 256 * MIB
+
+
+def test_doc_records_the_measured_figures():
+    import measure_results_memory as m
+    from helpers_docs import markdown_text, section
+    from test_samples import ROOT
+
+    text = section(markdown_text(ROOT / "docs" / "verification.md"), "## Memory")
+    assert text is not None
+    per_test, per_char, per_id = m.PER_UNIT
+    for line in (f"held bytes per test: {per_test:.1f}", f"held bytes per character: {per_char:.2f}",
+                 f"held bytes per ID: {per_id:.1f}", *TARGETS):
+        assert line in text, line

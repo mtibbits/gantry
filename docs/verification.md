@@ -233,7 +233,8 @@ from it, when it:
   file, 1 MiB each, whatever characters the tag holds.
   On a Python before 3.11.9 whose expat defers the parse of a long tag, a
   shorter tag can be refused;
-- runs out of memory while it is parsed or its tests are merged;
+- runs out of memory anywhere in its read: reading and checking its bytes,
+  the parse, merging its tests, or building what the reader returns;
 - holds more than its own limits, or more than what is left of the build's
   budget ([The memory bound](#the-memory-bound)).
 
@@ -285,6 +286,118 @@ each closing "more entries" entry, whose text is fixed; a file's run facts
 (a timestamp of at most 64 characters, a commit of at most 200); and
 element and attribute names (at most 1024, each inside a tag of at most
 4 MiB).
+
+## Memory
+
+The reader has three memory targets. They are tracemalloc's figures on
+CPython 3.11 and 3.13 on Linux, not the process's size, which ran 7 to 13%
+higher when the targets were set:
+
+- Each results file peaks at most 512 MiB.
+- A build holds at most 256 MiB of results.
+- A build peaks at most 768 MiB: what it holds, plus one file's peak.
+
+`tests/measure_results_memory.py` builds each hostile shape and reads it
+under tracemalloc, printing one row per shape and size. Every long string
+in a shape carries one character outside the BMP, so text is held at four
+bytes a character. Shapes 1 to 6 and 8 run at full size (a 64 MiB file, which
+the reader refuses early or reads within the targets) and sized just under
+each per-file limit: 1, many short distinct tests; 2, about 6.1 million bare
+entries of one test; 3, long names; 4, 256 IDs a test; 5, a long `file`
+attribute on every entry; 6, 100 entries of one test, each with a different
+bad link; 8, long `verifies` values and, as `-suffix`, a long link suffix.
+Shape 7 is a build whose files spend all three of the build's counters at
+once. The extra rows are `names16` (element and attribute names of 16-bit
+characters, which no counter charges), `bad-pieces` (one link of many bad
+pieces), `spread` (shape 7's charge over 64 files: what each file adds) and
+`own` (Gantry's own results file, when a suite run has written it). A full
+shape 4 file is just over 64 MiB, so it is refused from its size.
+
+Measured at commit `ee8fc2c` on 2026-12-16, on CPython 3.11.16:
+
+| shape | size | file MiB | outcome | peak MiB | held MiB | seconds | Python | expat | platform | load |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | full | 64.0 | tests | 96.3 | 0.1 | 1.9 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 5.84 |
+| 1 | under | 2.2 | read | 41.0 | 15.1 | 2.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 5.84 |
+| 2 | full | 64.0 | read | 69.0 | 0.0 | 75.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.50 |
+| 2 | under | 64.0 | read | 69.0 | 0.0 | 42.8 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 4 | full | 64.1 | refused | 0.0 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 4 | under | 1.5 | read | 17.8 | 15.3 | 0.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
+| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
+| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
+| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
+| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
+| 7 | full | 46.9 | read | 201.9 | 172.2 | 19.2 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| names16 | full | 62.4 | read | 210.3 | 0.0 | 0.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
+| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 8.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.76 |
+| spread | full | 46.9 | read | 175.7 | 172.2 | 18.8 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.59 |
+| own | full | 0.7 | read | 4.2 | 1.8 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.59 |
+
+and on CPython 3.13.15:
+
+| shape | size | file MiB | outcome | peak MiB | held MiB | seconds | Python | expat | platform | load |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | full | 64.0 | tests | 95.5 | 0.1 | 1.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.54 |
+| 1 | under | 2.2 | read | 40.2 | 14.3 | 1.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.54 |
+| 2 | full | 64.0 | read | 69.0 | 0.0 | 61.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.34 |
+| 2 | under | 64.0 | read | 69.0 | 0.0 | 37.9 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
+| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
+| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
+| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
+| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
+| 4 | full | 64.1 | refused | 0.0 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 4 | under | 1.5 | read | 17.1 | 14.5 | 0.5 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
+| 7 | full | 46.9 | read | 192.7 | 163.0 | 17.9 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.13 |
+| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
+| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
+| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
+| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
+| names16 | full | 62.4 | read | 210.3 | 0.0 | 0.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
+| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 7.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.11 |
+| spread | full | 46.9 | read | 166.6 | 163.1 | 17.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.08 |
+| own | full | 0.7 | read | 4.1 | 1.6 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.08 |
+
+The largest file peak is 210.3 MiB, shape 7 holds at most 172.2 MiB, and
+the two together are 382.5 MiB. Held bytes per unit, the larger of the two
+Pythons:
+
+```
+held bytes per test: 533.5
+held bytes per character: 4.04
+held bytes per ID: 158.9
+```
+
+The per-test figure is read from 2,000 tests whose names hold 20
+characters, one outside the BMP, and one ID each; the per-character and
+per-ID figures are slopes between two name lengths and two ID counts. Taking
+those 20 characters and one ID out of the per-test figure once, the build
+limits hold at most 400,000 × 293.8 + 12,000,000 × 4.04 + 400,000 × 158.9
+bytes, about 219 MiB.
+
+No counter charges a file's bytes while it is read (at most 64 MiB, and
+released before the next file), element and attribute names, a file's run
+facts, or the report's fixed-text entries; each is bounded another way
+([The memory bound](#the-memory-bound)).
+
+The suite keeps three things true on every Python and platform CI runs:
+held bytes per unit within 1.25 times the figures above, the build limits'
+sum within 256 MiB, and two small peaks (an 8 MiB file, and 200,000 bare
+entries of one test). The full-size peaks and held figures in the tables
+were measured once, at the commit named. A later change to
+`gantry/verification.py` or `gantry/roots.py` re-runs the script on both
+Pythons and replaces the tables and figures here.
 
 ## What is not kept
 

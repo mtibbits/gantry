@@ -273,8 +273,11 @@ acknowledging a security report within seven days (BRule-6).
 - FR-30: For each site, the results files the installation config names
   are read: each test's outcome and links, when the run was made and its
   commit. A file that cannot be read, holds a DTD or an entity declaration,
-  or is over 64 MiB is reported and yields nothing. A failure message,
-  captured output and a host name are never kept. {refines: SR-9}
+  or is over 64 MiB is reported and yields nothing, as is one that holds
+  more than 100,000 tests, 4,000,000 characters or 100,000 IDs, or more than
+  what is left of the build's budget of 400,000 tests, 12,000,000 characters
+  and 400,000 IDs. A failure message, captured output and a host name are
+  never kept. {refines: SR-9}
 - FR-31: The strategic page shows the agent's time, the operator's time
   and the tokens per finished issue, for each site and across sites, week
   by week, from devagent's per-issue actuals. {refines: SR-4}
