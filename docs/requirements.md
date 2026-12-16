@@ -276,8 +276,10 @@ acknowledging a security report within seven days (BRule-6).
   or is over 64 MiB is reported and yields nothing. A failure message,
   captured output and a host name are never kept. {refines: SR-9}
 - FR-31: The strategic page shows the agent's time, the operator's time
-  and the tokens per finished issue, for each site and across sites, week
-  by week, from devagent's per-issue actuals. {refines: SR-4}
+  and the tokens per finished issue, and the shares of the agent's busy
+  time spent on tests, CI and the model, and the Fable share of the tokens,
+  for each site and across sites, week by week, from devagent's per-issue
+  actuals. {refines: SR-4}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
@@ -327,7 +329,8 @@ case's own: UC-3 needs QA-1.
   step and the plan's next task, read through one named adapter. Each is
   read as the build machine can read it; how per-machine state reaches that
   machine is not specified here.
-- EI-5: devagent's per-issue actuals: agent time, operator time and tokens.
+- EI-5: devagent's per-issue actuals: agent time, operator time and tokens,
+  and how busy time and tokens divide.
   Each is read as the build machine can read it; how per-machine state
   reaches that machine is not specified here.
 - EI-6: The history of a planning repository's `WBS.md`.

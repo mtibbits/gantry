@@ -440,9 +440,10 @@ def _parent(doc, path):
 
 
 def _set(path, value):
-    """A mutation: the value at `path` (keys and indexes) becomes `value`."""
+    """A mutation: the value at `path` (keys and indexes) becomes `value`. It carries its path."""
     def change(doc):
         _parent(doc, path)[path[-1]] = value
+    change.path = path
     return change
 
 
@@ -735,7 +736,8 @@ def test_field_lists():
     assert names(ProjectInput) == ["name", "status", "reason", "data"]
     assert names(PortfolioInput) == ["projects", "devagent_report", "generated_at", "schema_version", "actuals"]
     assert names(ActualsInput) == ["wired", "generated_at", "issues", "report"]
-    assert names(IssueActuals) == ["hosts", "operator_s", "agent_wall_s", "tokens", "events"]
+    assert names(IssueActuals) == ["hosts", "operator_s", "agent_wall_s", "tokens", "events", "agent_busy_s", "tests_s",
+                                   "ci_s", "model_s", "fable_tokens"]
     assert names(EventRow) == ["at", "event"]
     for cls in (DevagentEntry, ProjectInput, PortfolioInput, ActualsInput, IssueActuals, EventRow):
         assert cls.__dataclass_params__.frozen
@@ -1444,11 +1446,16 @@ SLOT_ISSUE = ("projects", IDS, "issues", 3)
 SLOT = SLOT_ISSUE + ("actuals",)
 SLOT_AT = "$.projects[3].issues[3].actuals"
 NOT_AMOUNT = "not a number from 0 to 1e18"
+NOT_AMOUNTS = "holds a value that is not a number from 0 to 1e18"
+# The optional fields of a slot (#235): each kind of busy time the reader keeps, and a model of each sort.
+BUSY_KINDS = {kind: {"main": 900.0, "subagents": 60.5} for kind in pj.SPLIT_KINDS}
+BY_MODEL = {"claude-fable-5-2": 29120.0, "claude-opus-5-5": 2000000.0}
 
 
 @functools.cache
 def _wired():
-    doc = hp.with_actuals(hp.written_doc(), {("ids", "Issue-3"): hp.slot(), ("ids", "Issue-4"): hp.slot()})
+    slot = hp.slot(kinds=BUSY_KINDS, by_model=BY_MODEL)
+    doc = hp.with_actuals(hp.written_doc(), {("ids", "Issue-3"): slot, ("ids", "Issue-4"): slot})
     assert _parent(doc, SLOT + (None,))["sessions"] and doc["projects"][IDS]["issues"][3]["issue"] == "Issue-3"
     assert isinstance(map_document(doc), PortfolioInput)  # it reads before a case breaks it
     return doc
@@ -1487,9 +1494,10 @@ def test_actuals_slots_read(tmp_path):
         # Exactly the slots that are not null, in document order; one host per distinct host, first seen first.
         assert list(got.actuals.issues.items()) == [
             (("ids", "Issue-3"), IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, (
-                EventRow("2026-11-01T14:02:11Z", "opened"), EventRow("2026-11-02 09:15", "step_done")))),
-            (("ids", "Issue-4"), IssueActuals((), None, None, None, None)),
-            (("rows", "Issue-2"), IssueActuals((), 0, 1e18, 10**18, ())),
+                EventRow("2026-11-01T14:02:11Z", "opened"), EventRow("2026-11-02 09:15", "step_done")),
+                **{**hp.NO_SPLIT, "agent_busy_s": 5400.0})),
+            (("ids", "Issue-4"), IssueActuals((), None, None, None, None, **hp.NO_SPLIT)),
+            (("rows", "Issue-2"), IssueActuals((), 0, 1e18, 10**18, (), **{**hp.NO_SPLIT, "agent_busy_s": 5400.0})),
         ]
         kept = got.actuals.issues[("rows", "Issue-2")]
         assert (type(kept.operator_s), type(kept.agent_wall_s), type(kept.tokens)) == (int, float, int)
@@ -1626,6 +1634,38 @@ ACTUALS_CASES = (
      NOT_AMOUNT, "1" + "0" * 399),
     ("tokens are a list", _set(SLOT + ("tokens", "total"), [7]), f"{SLOT_AT}.tokens.total", NOT_AMOUNT, None),
     ("no token total", _drop(SLOT + ("tokens", "total")), f"{SLOT_AT}.tokens.total", NOT_AMOUNT, None),
+    ("busy time is true", _set(SLOT + ("time", "agent_busy_s"), True), f"{SLOT_AT}.time.agent_busy_s", NOT_AMOUNT,
+     None),
+    ("busy time is 1e999", _set(SLOT + ("time", "agent_busy_s"), float("inf")), f"{SLOT_AT}.time.agent_busy_s",
+     NOT_AMOUNT, "1e999"),
+    ("busy time is 400 digits long", _set(SLOT + ("time", "agent_busy_s"), int("9" * 400)),
+     f"{SLOT_AT}.time.agent_busy_s", NOT_AMOUNT, "9" * 400),
+    ("kinds is a list", _set(SLOT + ("time", "kinds"), []), f"{SLOT_AT}.time.kinds", "not an object or null", None),
+    ("a kept kind is a number", _set(SLOT + ("time", "kinds", "tests"), 5), f"{SLOT_AT}.time.kinds.tests",
+     "not an object", None),
+    ("a kept kind's sum is over 1e18", _set(SLOT + ("time", "kinds", "ci"), {"main": 1e18, "subagents": 1e18}),
+     f"{SLOT_AT}.time.kinds.ci", "main and subagents sum past 1e18", None),
+    ("main test time is 1e999", _set(SLOT + ("time", "kinds", "tests", "main"), float("inf")),
+     f"{SLOT_AT}.time.kinds.tests.main", NOT_AMOUNT, "1e999"),
+    ("subagent test time is 400 digits long", _set(SLOT + ("time", "kinds", "tests", "subagents"), int("9" * 400)),
+     f"{SLOT_AT}.time.kinds.tests.subagents", NOT_AMOUNT, "9" * 400),
+    ("main CI time is -1e999", _set(SLOT + ("time", "kinds", "ci", "main"), float("-inf")),
+     f"{SLOT_AT}.time.kinds.ci.main", NOT_AMOUNT, "-1e999"),
+    ("no subagent CI time", _drop(SLOT + ("time", "kinds", "ci", "subagents")),
+     f"{SLOT_AT}.time.kinds.ci.subagents", NOT_AMOUNT, None),
+    ("main model time is 400 digits long", _set(SLOT + ("time", "kinds", "model", "main"), int("9" * 400)),
+     f"{SLOT_AT}.time.kinds.model.main", NOT_AMOUNT, "9" * 400),
+    ("subagent model time is 1e999", _set(SLOT + ("time", "kinds", "model", "subagents"), float("inf")),
+     f"{SLOT_AT}.time.kinds.model.subagents", NOT_AMOUNT, "1e999"),
+    ("tokens by model are a list", _set(SLOT + ("tokens", "by_model"), []), f"{SLOT_AT}.tokens.by_model",
+     "not an object or null", None),
+    ("a Fable model's tokens are 1e999", _set(SLOT + ("tokens", "by_model", "claude-fable-5-2"), float("inf")),
+     f"{SLOT_AT}.tokens.by_model", NOT_AMOUNTS, "1e999"),
+    ("another model's tokens are 400 digits long", _set(SLOT + ("tokens", "by_model", "claude-opus-5-5"),
+                                                        int("9" * 400)), f"{SLOT_AT}.tokens.by_model", NOT_AMOUNTS,
+     "9" * 400),
+    ("the Fable models' sum is over 1e18", _set(SLOT + ("tokens", "by_model", "claude-fable-6"), 1e18),
+     f"{SLOT_AT}.tokens.by_model", "Fable values sum past 1e18", None),
     ("milestones is an object", _set(SLOT + ("milestones",), {}), f"{SLOT_AT}.milestones", "not a list or null", None),
     ("no milestones", _drop(SLOT + ("milestones",)), f"{SLOT_AT}.milestones", "not a list or null", None),
     ("an event is a string", _set(SLOT + ("milestones", 1), "opened"), f"{SLOT_AT}.milestones[1]", "not an object",
@@ -1643,15 +1683,24 @@ NUMBER_MARK = "the-number-goes-here"
 
 
 def test_actuals_shape_cases_are_counted():
-    assert len(ACTUALS_CASES) == 48
+    assert len(ACTUALS_CASES) == 64
     # Each (place, problem) of the reader's actuals checks at least once, array indexes aside: the top level
     # and its time, issues, an entry, a slot, the two issue problems, sessions, a session, its host, time,
-    # tokens, the three numbers, milestones, an event, its time and its word.
-    places = {(re.sub(r"\[[0-9]+\]", "[]", where), problem) for _, _, where, problem, _ in ACTUALS_CASES}
-    assert len(places) == 19
+    # tokens, the three numbers, milestones, an event, its time and its word. And of the optional fields
+    # (#235): busy time, `kinds`, a kept kind, its sum, its main and subagent seconds, `by_model`, a value
+    # of it and its Fable sum.
+    kind = re.compile(r"\.kinds\.(tests|ci|model)")
+    places = {(kind.sub(".kinds.{kind}", re.sub(r"\[[0-9]+\]", "[]", where)), problem)
+              for _, _, where, problem, _ in ACTUALS_CASES}
+    assert len(places) == 28
     # Each kept number, and each kind of bad number: a bool, a negative, 1e999, over 1e18, 400 digits, a string.
     assert {where.rsplit(".", 1)[1] for _, _, where, problem, _ in ACTUALS_CASES if problem == NOT_AMOUNT} == {
-        "operator_s", "agent_wall_s", "total"}
+        "operator_s", "agent_wall_s", "total", "agent_busy_s", "main", "subagents"}
+    # Both numbers of each kept kind, and a value of a Fable model and of another, each at least once.
+    assert {tuple(where.split(".")[-2:]) for _, _, where, problem, _ in ACTUALS_CASES
+            if problem == NOT_AMOUNT and ".kinds." in where} == {
+        (kind, key) for kind in pj.SPLIT_KINDS for key in ("main", "subagents")}
+    assert {change.path[-1] for _, change, _, problem, _ in ACTUALS_CASES if problem == NOT_AMOUNTS} == set(BY_MODEL)
     assert {text for *_, text in ACTUALS_CASES if text is not None} == {"1e999", "-1e999", "9" * 400, "1" + "0" * 399}
 
 
@@ -1670,7 +1719,7 @@ def test_actuals_shape_refusals(tmp_path, case):
         data = hp.sp.dumps(doc)
     else:
         marked = wired_doc()
-        _set(tuple(SLOT + tuple(where.removeprefix(SLOT_AT + ".").split("."))), NUMBER_MARK)(marked)
+        _set(change.path, NUMBER_MARK)(marked)
         data = hp.sp.dumps(marked)
         assert data.count(f'"{NUMBER_MARK}"'.encode()) == 1
         data = data.replace(f'"{NUMBER_MARK}"'.encode(), text.encode())
@@ -1680,15 +1729,22 @@ def test_actuals_shape_refusals(tmp_path, case):
 
 def test_no_number_raises_anything_but_a_load_error():
     # Whatever the number: not a number at all, the infinities, a float past every bound and a long integer.
-    for field in (("time", "operator_s"), ("time", "agent_wall_s"), ("tokens", "total")):
+    kinds = [("time", "kinds", kind, key) for kind in pj.SPLIT_KINDS for key in ("main", "subagents")]
+    models = [("tokens", "by_model", model) for model in BY_MODEL]
+    for field in (("time", "operator_s"), ("time", "agent_wall_s"), ("tokens", "total"), ("time", "agent_busy_s"),
+                  *kinds, *models):
+        place, problem = (".tokens.by_model", NOT_AMOUNTS) if field in models else ("." + ".".join(field), NOT_AMOUNT)
         for value in (float("nan"), float("inf"), float("-inf"), 1.7976931348623157e308, -1e-300, 10**4000,
                       -(10**4000), True, False, None, "1", [1], {"n": 1}):
             doc = wired_doc()
             _set(SLOT + field, value)(doc)
+            if value is None and field == ("time", "agent_busy_s"):  # null is not known, as an absent key is
+                assert map_document(doc).actuals.issues["ids", "Issue-3"].agent_busy_s is None
+                continue
             with pytest.raises(PortfolioLoadError) as info:
                 map_document(doc)
             assert info.value.kind == "schema", (field, value)
-            assert str(info.value).endswith(f".{field[1]}: {NOT_AMOUNT}"), (field, value)
+            assert str(info.value).endswith(f"{place}: {problem}"), (field, value)
 
 
 # --- the typed `est` (#13) -----------------------------------------------------------------------

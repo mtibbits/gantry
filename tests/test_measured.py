@@ -233,8 +233,8 @@ def test_unusable_times_left_out(tmp_path, which, bad):
     result = good_result(tmp_path)
     events = result.document.actuals.issues["alpha", "Issue-6"].events
     times = (bad, HOUR) if which == "operator" else (HOUR, bad)
-    got = measured.measured_ratios(swapped(result, ("alpha", "Issue-6"), IssueActuals(("h1",), *times, 100, events)),
-                                   DAY)["alpha"]
+    slot = IssueActuals(("h1",), *times, 100, events, **hp.NO_SPLIT)
+    got = measured.measured_ratios(swapped(result, ("alpha", "Issue-6"), slot), DAY)["alpha"]
     assert figures(got) == (0.3, 5, 0, 1, None)
     assert got.basis.endswith("; 1 left out with unusable times")
 

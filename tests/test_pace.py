@@ -496,15 +496,18 @@ def test_pace_data_block(tmp_path, monkeypatch):
     text = dated_page(tmp_path / "dated", {**no_events("delta")[0], "epsilon": done("Issue-1")}, no_events("delta")[1])
     data = page_data(text)
     entry = {p["site"]: p["pace"] for p in data["panels"]}
-    keys = {"monday", "partial", "count", "agent_h", "operator_h", "tokens", "no_data"}
+    keys = {"monday", "partial", "count", "agent_h", "operator_h", "tokens", "no_data", "tests_pct", "ci_pct",
+            "model_pct", "fable_pct", "split_no_data"}
+    no_split = dict.fromkeys(("tests_pct", "ci_pct", "model_pct", "fable_pct", "split_no_data"))  # #235
     assert set(entry["alpha"]) == {"weeks"} and len(entry["alpha"]["weeks"]) == 8
     assert all(set(week) == keys for site in ("alpha", "beta", "delta") for week in entry[site]["weeks"])
     assert set(data["pace_all"]) == {"weeks", "left_out"} and all(set(w) == keys for w in data["pace_all"]["weeks"])
     week = entry["alpha"]["weeks"][6]
     assert week == {"monday": "2026-01-12", "partial": False, "count": 2, "agent_h": 1.5, "operator_h": 0.25,
-                    "tokens": 1500000.5, "no_data": None}
+                    "tokens": 1500000.5, "no_data": None, **no_split,
+                    "split_no_data": ["no breakdown of busy time", "no breakdown of tokens"]}
     assert entry["alpha"]["weeks"][7] == {"monday": "2026-01-19", "partial": True, "count": 0, "agent_h": None,
-                                          "operator_h": None, "tokens": None, "no_data": None}
+                                          "operator_h": None, "tokens": None, "no_data": None, **no_split}
     assert entry["epsilon"] is None
     # Under the site's reason: no count and no mean, though the site has a dated issue.
     assert [(w["count"], w["agent_h"], w["operator_h"], w["tokens"], w["no_data"]) for w in entry["delta"]["weeks"]] == [

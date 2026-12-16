@@ -100,6 +100,96 @@ def test_gate_accepts_matching_checkout(tmp_path, recwarn):
     assert hd.devagent_status({"GANTRY_DEVAGENT_DIR": str(checkout)}, "posix") == (checkout, None, None)
 
 
+# --- the second pin, at the first release that writes busy time by kind and tokens by model (#235) ---
+
+LATEST_VARIABLE = "GANTRY_DEVAGENT_LATEST_DIR"
+
+
+def version_key(version):
+    """A release version as integers, so 3.10.0 is above 3.4.0."""
+    return tuple(int(part) for part in version.split("."))
+
+
+@pytest.mark.verifies("gantry:EI-5")
+def test_latest_pin_is_one_release_tag_newer_than_the_floor():
+    assert hd.PINS == {"floor": ("devagent.pin", "GANTRY_DEVAGENT_DIR"),
+                       "latest": ("devagent-latest.pin", LATEST_VARIABLE)}
+    data = (ROOT / "tests" / "devagent-latest.pin").read_bytes()
+    assert data.endswith(b"\n") and data.count(b"\n") == 1 and b"\r" not in data
+    tag, version = hd.read_pin("latest")
+    assert data == f"{tag}\n".encode("ascii") and hd.TAG_RE.match(tag)
+    # The floor is read as before, with or without its name; the second pin is above it, compared as numbers.
+    assert hd.read_pin("floor") == hd.read_pin() != hd.read_pin("latest")
+    assert version_key(version) > version_key(hd.read_pin()[1])
+    assert version_key("3.10.0") > version_key("3.4.0") and "3.10.0" < "3.4.0"
+
+
+@pytest.mark.verifies("gantry:EI-5")
+def test_latest_gate_names_its_own_variable_and_file(tmp_path, recwarn):
+    tag, version = hd.read_pin("latest")
+    floor_tag, floor_version = hd.read_pin()
+    # Unset: skipped locally, failed under CI, naming the second pin's variable and tag.
+    unset = f"{LATEST_VARIABLE} is not set; the devagent contract test needs a devagent checkout at {tag}"
+    for env in ({}, {LATEST_VARIABLE: ""}):
+        with pytest.raises(pytest.skip.Exception) as info:
+            hd.require_devagent(env=env, os_name="posix", pin="latest")
+        assert str(info.value.msg) == unset
+    with pytest.raises(pytest.fail.Exception) as info:
+        hd.require_devagent(env={"CI": "true"}, os_name="posix", pin="latest")
+    assert str(info.value.msg) == unset + hd.CI_SUFFIX
+    # The floor's variable does not satisfy it, whatever it holds, nor it the floor's.
+    matching = fake_checkout(tmp_path / "latest", version)
+    floor = fake_checkout(tmp_path / "floor", floor_version)
+    for other in (matching, floor):
+        assert hd.devagent_status({"GANTRY_DEVAGENT_DIR": str(other)}, "posix", pin="latest") == (None, unset, None)
+    with pytest.raises(pytest.skip.Exception) as info:
+        hd.require_devagent(env={LATEST_VARIABLE: str(matching)}, os_name="posix")
+    assert str(info.value.msg) == hd.reason_unset(floor_tag)
+    # No checkout there: the text names the second pin's variable, never the path.
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert hd.devagent_status({LATEST_VARIABLE: str(empty)}, "posix", pin="latest") == (
+        None, f"{LATEST_VARIABLE} is not a devagent checkout (no .claude-plugin/plugin.json version)", None)
+    # A checkout at another version: the warning names the second pin's file.
+    mismatch = f"{LATEST_VARIABLE} holds devagent {floor_version}; tests/devagent-latest.pin names {tag} ({version})"
+    with pytest.warns(UserWarning) as caught:
+        assert hd.require_devagent(env={LATEST_VARIABLE: str(floor)}, os_name="posix", pin="latest") == floor
+    assert [str(w.message) for w in caught] == [mismatch] and str(floor) not in mismatch
+    # A matching checkout under CI: returned, with no warning.
+    env = {LATEST_VARIABLE: str(matching), "CI": "1"}
+    assert hd.require_devagent(env=env, os_name="posix", pin="latest") == matching
+    # pin is keyword-only on require_devagent; the floor's names keep their values.
+    with pytest.raises(TypeError):
+        hd.require_devagent({}, "posix", "latest")
+    assert hd.VARIABLE == "GANTRY_DEVAGENT_DIR" == hd.PINS["floor"][1]
+    assert hd.NOT_CHECKOUT == "GANTRY_DEVAGENT_DIR is not a devagent checkout (no .claude-plugin/plugin.json version)"
+
+
+@pytest.mark.verifies("gantry:EI-5")
+def test_results_tool_needs_the_latest_checkout(tmp_path, monkeypatch):
+    """The second pin's gate skips its tests, so tools/suite_results.py must refuse a run without it."""
+    import suite_results
+
+    _, version = hd.read_pin("latest")
+    unset = "GANTRY_DEVAGENT_LATEST_DIR (a devagent checkout at tests/devagent-latest.pin)"
+    other = f"GANTRY_DEVAGENT_LATEST_DIR holds devagent 0.0.1, not the pinned {version}"
+    not_checkout = "GANTRY_DEVAGENT_LATEST_DIR is not a devagent checkout"
+    lines = (unset, other, not_checkout)
+
+    monkeypatch.delenv(LATEST_VARIABLE, raising=False)
+    assert suite_results.latest_gate() == [unset]
+    assert [line for line in suite_results.missing_gates() if line.startswith(LATEST_VARIABLE)] == [unset]
+    monkeypatch.setenv(LATEST_VARIABLE, str(fake_checkout(tmp_path / "at-pin", version)))
+    assert suite_results.latest_gate() == []
+    monkeypatch.setenv(LATEST_VARIABLE, str(fake_checkout(tmp_path / "other", "0.0.1")))
+    assert suite_results.latest_gate() == [other]
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv(LATEST_VARIABLE, str(tmp_path / "empty"))
+    assert suite_results.latest_gate() == [not_checkout]
+    assert all(line not in (suite_results.__doc__ or "") for line in lines[1:])
+    assert "GANTRY_DEVAGENT_LATEST_DIR" in suite_results.__doc__
+
+
 # --- the fixture tool and the script-written fixtures (Task 2) -----------------------------
 
 import commit_check  # noqa: E402
@@ -288,7 +378,7 @@ def workflow_steps(text):
 
 
 def fetch_order_problems(text):
-    """Why the workflow does not fetch devagent at the pin before pytest, or []."""
+    """Why the workflow does not fetch devagent at each pin before pytest, or []."""
     lines = workflow_steps(text)
     problems = []
     try:
@@ -305,19 +395,33 @@ def fetch_order_problems(text):
     check = [i for i, line in enumerate(lines) if line.startswith('test "$got" = "$want"') and "exit 1" in line]
     if not want or not check or not env or max(want[0], check[0]) > env[0]:
         problems.append("no check of the clone's commit against provenance.json before GANTRY_DEVAGENT_DIR")
+    # The second pin (#235): cloned and named, with no commit to check (nothing committed is written at it).
+    latest_file, latest_variable = hd.PINS["latest"]
+    clone = [i for i, line in enumerate(lines) if line.startswith("git clone ") and f"tests/{latest_file}" in line]
+    env = [i for i, line in enumerate(lines) if f"{latest_variable}=" in line and "$GITHUB_ENV" in line]
+    if not clone or clone[0] > pytest_at:
+        problems.append("no git clone of the latest pinned tag before pytest")
+    if not env or env[0] > pytest_at:
+        problems.append(f"{latest_variable} is not written to $GITHUB_ENV before pytest")
     if any("devagent--v" in line for line in lines):
         problems.append("a literal devagent tag in the workflow")
     return problems
 
 
+@pytest.mark.verifies("gantry:EI-4", "gantry:EI-5")
 def test_workflow_fetches_devagent_before_pytest():
     text = WORKFLOW.read_bytes().decode("utf-8")
     assert fetch_order_problems(text) == []
     commit = json.loads((WRITTEN / "Issue-6" / "provenance.json").read_bytes().decode("utf-8"))["devagent_commit"]
     assert "provenance.json" in text and commit not in text
-    # Planted control: the clone line gone, its comment kept.
+    # Planted control: the floor's clone line gone, its comment kept.
     lines = text.split("\n")
-    kept = [line for line in lines if not line.strip().startswith("git clone ")]
+
+    def is_clone(line, pin_file):
+        return line.strip().startswith("git clone ") and f"tests/{pin_file}" in line
+
+    assert len([line for line in lines if line.strip().startswith("git clone ")]) == 2
+    kept = [line for line in lines if not is_clone(line, "devagent.pin")]
     assert len(kept) == len(lines) - 1
     planted = "\n".join(kept)
     assert "tests/devagent.pin" in planted
@@ -329,6 +433,16 @@ def test_workflow_fetches_devagent_before_pytest():
     assert "provenance.json" in planted
     assert fetch_order_problems(planted) == [
         "no check of the clone's commit against provenance.json before GANTRY_DEVAGENT_DIR"]
+    # Planted controls (#235): the second pin's clone line gone, then its env line, each comment kept.
+    kept = [line for line in lines if not is_clone(line, "devagent-latest.pin")]
+    assert len(kept) == len(lines) - 1 and "tests/devagent-latest.pin" in "\n".join(kept)
+    assert fetch_order_problems("\n".join(kept)) == ["no git clone of the latest pinned tag before pytest"]
+    kept = [line for line in lines if "GANTRY_DEVAGENT_LATEST_DIR=" not in line]
+    assert len(kept) == len(lines) - 1 and "GANTRY_DEVAGENT_LATEST_DIR" in "\n".join(kept)
+    assert fetch_order_problems("\n".join(kept)) == [
+        "GANTRY_DEVAGENT_LATEST_DIR is not written to $GITHUB_ENV before pytest"]
+    # The second pin's checkout is not checked against a commit: one comparison, the floor's.
+    assert len([line for line in lines if "rev-parse" in line]) == 1
 
 
 def test_every_fixture_names_the_same_devagent_commit():

@@ -11,12 +11,15 @@ built site's attention per finished issue: the operator hours per issue
 finished in each of six months, and the finished issues that are in no month.
 It also holds the weekly rows (#234): the agent's time, the operator's time and
 the tokens per finished issue in each of eight weeks, per built site and pooled
-over the sites whose finished issues can be dated here.
+over the sites whose finished issues can be dated here; and each row's split
+(#235): the shares of the agent's busy time spent on tests, CI and the model,
+and the Fable share of the tokens, pooled over its issues.
 
 Nothing here reads a file or the clock: the as-of date is passed. Nothing
 here renders.
 """
 
+import math
 import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
@@ -55,8 +58,15 @@ NO_DATA_NONE = "no data: no actuals in the portfolio JSON"
 # Why a share is not shown though the page has actuals: the built sites' total is 0. `weeks` is the window's.
 NO_OPERATOR_TIME = "no data: no operator time recorded in the last {weeks} weeks"
 NO_TOKENS = "no data: no tokens recorded in the last {weeks} weeks"
+# Why a part of a week row's second line (#235) is not shown: an issue of the row lacks the fields,
+# their sum is 0, or the share would not read as a percent (past 100, or not finite).
+NO_BUSY_BREAKDOWN = "no breakdown of busy time"
+NO_BUSY_TIME = "no busy time"
+NO_TOKEN_BREAKDOWN = "no breakdown of tokens"
+NO_TOKEN_TOTAL = "no tokens"
 # Every text of this module a page can show; docs/strategic-page.md states each one.
-TEXTS = (NO_DATA_CAUSE, NO_DATA_NONE, NO_OPERATOR_TIME, NO_TOKENS)
+TEXTS = (NO_DATA_CAUSE, NO_DATA_NONE, NO_OPERATOR_TIME, NO_TOKENS, NO_BUSY_BREAKDOWN, NO_BUSY_TIME,
+         NO_TOKEN_BREAKDOWN, NO_TOKEN_TOTAL)
 
 # A built site's effort state (SiteEffort.state), in the order they are tried.
 STATES = ("no_actuals", "no_events", "no_sessions", "partial", "no_work", "complete")
@@ -458,6 +468,56 @@ class WeekRow:
     @property
     def tokens(self) -> float | None:
         return self._mean(f.slot.tokens for f in self.issues)
+
+    # The split (#235): shares of the row's pooled sums, never a mean of each issue's share. With no
+    # issue, all four are None; else exactly one of each part's share and reason is.
+
+    @property
+    def busy_shares(self) -> tuple[float, float, float] | None:
+        """The (tests, CI, model) shares of the issues' summed busy time, in percent, unrounded."""
+        return self._busy[0]
+
+    @property
+    def busy_reason(self) -> str | None:
+        return self._busy[1]
+
+    @property
+    def fable_share(self) -> float | None:
+        """The Fable models' share of the issues' summed tokens, in percent, unrounded."""
+        shares = self._tokens[0]
+        return None if shares is None else shares[0]
+
+    @property
+    def token_reason(self) -> str | None:
+        return self._tokens[1]
+
+    @property
+    def _busy(self):
+        return self._shares("agent_busy_s", ("tests_s", "ci_s", "model_s"), NO_BUSY_BREAKDOWN, NO_BUSY_TIME)
+
+    @property
+    def _tokens(self):
+        return self._shares("tokens", ("fable_tokens",), NO_TOKEN_BREAKDOWN, NO_TOKEN_TOTAL)
+
+    def _shares(self, whole, parts, lacking, zero):
+        """(the parts' shares of the summed whole, None) or (None, the reason); (None, None) with no
+        issue. A slot lacking the whole or a part reads `lacking`; a summed whole of 0 reads `zero`."""
+        if not self.issues:
+            return None, None
+        slots = [f.slot for f in self.issues]
+        if any(getattr(slot, name) is None for slot in slots for name in (whole, *parts)):
+            return None, lacking
+        total = sum(getattr(slot, whole) for slot in slots)
+        if not total:
+            return None, zero
+        shares = tuple(sum(getattr(slot, part) for slot in slots) / total * 100 for part in parts)
+        return (shares, None) if all(map(_reads, shares)) else (None, lacking)
+
+
+def _reads(share) -> bool:
+    """Whether a share reads as a percent: finite, and no more than 100 when rounded half up. A part
+    whose sum exceeds its whole is not one devagent's fields can give."""
+    return math.isfinite(share) and math.floor(share + 0.5) <= 100
 
 
 @dataclass(frozen=True)
