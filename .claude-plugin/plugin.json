@@ -7,5 +7,6 @@
     "url": "https://github.com/mtibbits"
   },
   "repository": "https://github.com/mtibbits/gantry",
-  "license": "MIT"
+  "license": "MIT",
+  "gantryPlant": true
 }
