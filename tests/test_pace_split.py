@@ -18,7 +18,14 @@ from gantry import actuals
 from gantry import portfolio_json as pj
 from gantry.build import write_all
 from gantry.portfolio_json import PortfolioLoadError, map_document
-from test_actuals import built, done
+from gantry.views import strategic as view
+from helpers_strategic import page_data
+from page_safety import HOSTILE, assert_page_safe
+from test_actuals import ACTUALS_SOURCE, FIXTURES, built, demo_pages, done, half_up, page_of, texts
+from test_pace import all_no_events_page, closed, dated_page, no_events, page, site_block, stale_page
+from test_strategic_page import figures as page_figures
+from test_strategic_page import panel_of, panels
+from test_worksite_page import by_id, find, text_of, tree
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 
@@ -292,3 +299,275 @@ def test_split_across_pools_each_issue_once(tmp_path):
     assert row.busy_shares == pytest.approx((3600 / 10800 * 100, 1350 / 10800 * 100, 3600 / 10800 * 100), rel=1e-12)
     assert row.fable_share == pytest.approx(1500000 / 5000000 * 100, rel=1e-12)
     assert pace["gamma"][6].busy_shares == pytest.approx((90.0, 0.0, 0.0), rel=1e-12)
+
+
+# --- the second line on the page and in the data block (Task 3) ------------------------------
+# Every assertion here compares a whole figure text or a whole data value: `no tokens` is part of
+# another reason of the page, and `of busy time` and `of tokens` end both a value and a reason.
+
+AC_LINE = "tests 33%, CI 17%, model 33% of busy time; Fable 25% of tokens"
+NO_BREAKDOWN = f"{BUSY_BREAKDOWN}; {TOKEN_BREAKDOWN}"
+# The dated page's alpha pair (test_pace's DATED) carrying the Shares AC's values.
+AC_SLOTS = {("alpha", "Issue-1"): hp.slot(time=(600, 3600), events=(closed("2026-01-13"),), **FIRST),
+            ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), events=(closed("2026-01-16"),), **SECOND)}
+# A site whose one week holds one issue with both fields and one with the kinds only.
+MIXED = ({"mixed": done("Issue-1", "Issue-2")},
+         {("mixed", "Issue-1"): hp.slot(events=(closed("2026-01-06"),), **FIRST),
+          ("mixed", "Issue-2"): hp.slot(events=(closed("2026-01-07"),), **but(SECOND, by_model=hp.ABSENT))})
+MIXED_LINE = "tests 33%, CI 17%, model 33% of busy time; no breakdown of tokens"
+SPLIT_KEYS = ("tests_pct", "ci_pct", "model_pct", "fable_pct", "split_no_data")
+SPLIT_RE = re.compile(r'<p class="split"><span data-figure="pace-split(?:-all)?" data-source="[^"<>]*">[^<]*</span>'
+                      r'<span class="source">[^<]*</span></p>')
+
+
+def ac_page(folder, sites=None, slots=None):
+    """The dated page with the alpha pair carrying the Shares AC's values, and `sites` and `slots` added."""
+    return dated_page(folder, sites, {**AC_SLOTS, **(slots or {})})
+
+
+def split_li(t, fig):
+    """The week row (`li`) a second line's figure is in: the figure is in its `p.split`, in the row."""
+    p = t.elements[fig]["parent"]
+    assert (t.elements[p]["tag"], t.elements[p]["classes"]) == ("p", ["split"])
+    return t.elements[p]["parent"]
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_line_on_page(tmp_path):
+    t = tree(ac_page(tmp_path))
+    alpha = panel_of(t, "alpha")
+    splits = texts(t, "pace-split", alpha)
+    assert len(splits) == 1  # alpha's one week that is not `none`
+    assert splits == [AC_LINE]
+    (fig,) = page_figures(t, "pace-split", alpha)
+    row = page_figures(t, "pace", alpha)[6]
+    assert split_li(t, fig) == t.elements[row]["parent"] and fig > row
+
+
+@pytest.mark.verifies("gantry:FR-31", "gantry:SR-6")
+def test_split_over_100_page_is_written(tmp_path):
+    over = {("alpha", "Issue-1"): hp.slot(time=(600, 3600), events=(closed("2026-01-13"),), busy=5e-324, tokens=1000,
+                                          kinds=kinds_of((1e18, 0), (0, 0), (0, 0)), by_model={FABLE: 2000}),
+            ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), events=(closed("2026-01-16"),),
+                                          **but(SECOND, busy=0, kinds=kinds_of((0, 0), (0, 0), (0, 0)),
+                                                by_model={FABLE: 6000000}))}
+    # Kinds over a denormal busy time (a share past every float), and Fable tokens twice the total.
+    text = dated_page(tmp_path, slots=over)
+    t = tree(text)
+    assert texts(t, "pace-split", panel_of(t, "alpha")) == [NO_BREAKDOWN]
+    (week,) = [w for p in page_data(text)["panels"] if p["site"] == "alpha" for w in p["pace"]["weeks"] if w["count"]]
+    assert {key: week[key] for key in SPLIT_KEYS} == {
+        "tests_pct": None, "ci_pct": None, "model_pct": None, "fable_pct": None,
+        "split_no_data": [BUSY_BREAKDOWN, TOKEN_BREAKDOWN]}
+    json.dumps(page_data(text), allow_nan=False)
+
+
+FORMS = {  # {case: (alpha's pair as hp.slot's arguments, alpha's second line)}
+    "without kinds": ((FIRST, but(SECOND, kinds=hp.ABSENT)), f"{BUSY_BREAKDOWN}; Fable 25% of tokens"),
+    "without models": ((FIRST, but(SECOND, by_model=hp.ABSENT)), MIXED_LINE),
+    "zero sums": ((but(FIRST, busy=0, kinds=kinds_of((0, 0), (0, 0), (0, 0)), tokens=0, by_model={}),
+                   but(SECOND, busy=0, kinds=kinds_of((0, 0), (0, 0), (0, 0)), tokens=0, by_model={FABLE: 0})),
+                  f"{NO_BUSY}; {NO_TOKENS}"),
+}
+
+
+@pytest.mark.verifies("gantry:FR-31", "gantry:SR-6")
+@pytest.mark.parametrize("case", FORMS)
+def test_split_reason_forms_on_page(tmp_path, case):
+    (first, second), line = FORMS[case]
+    slots = {("alpha", "Issue-1"): hp.slot(time=(600, 3600), events=(closed("2026-01-13"),), **first),
+             ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), events=(closed("2026-01-16"),), **second)}
+    t = tree(dated_page(tmp_path, slots=slots))
+    alpha = panel_of(t, "alpha")
+    assert texts(t, "pace-split", alpha) == [line]
+    # A `none` row's `li` holds no second line.
+    for fig in page_figures(t, "pace", alpha):
+        if text_of(t, fig).endswith(": none"):
+            row = t.elements[fig]["parent"]
+            assert page_figures(t, "pace-split", row) == []
+
+
+def test_split_none_under_a_reason(tmp_path):
+    t = tree(stale_page(tmp_path))
+    assert page_figures(t, "pace-split") == [] and page_figures(t, "pace-split-all") == []
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_across_on_page(tmp_path):
+    t = tree(ac_page(tmp_path / "ac"))
+    section = by_id(t, "pace-all")
+    # Beta's weeks have neither field; alpha's pair is the AC's.
+    assert texts(t, "pace-split-all", section) == [NO_BREAKDOWN, AC_LINE, NO_BREAKDOWN]
+    assert texts(t, "pace-split-all") == texts(t, "pace-split-all", section)
+    # Task 2's across case: three issues of two sites pooled, each once (12.5% of CI reads 13%), and
+    # gamma, whose event history was not read, in none of it: its block reads its reason, with no line.
+    t = tree(page(tmp_path / "across", ACROSS_SITES, ACROSS_SLOTS))
+    assert texts(t, "pace-split-all", by_id(t, "pace-all")) == [
+        "tests 33%, CI 13%, model 33% of busy time; Fable 30% of tokens"]
+    assert texts(t, "pace-split", panel_of(t, "gamma")) == []
+    assert texts(t, "pace-split", panel_of(t, "beta")) == [
+        "tests 33%, CI 8%, model 33% of busy time; Fable 50% of tokens"]
+
+
+def drawn_rows(t, within):
+    """The week rows of a drawn block under `within` that are not `none`: none when it reads a reason."""
+    if not find(t, "ul", ("pace",), within):
+        return 0
+    return sum(not text.endswith(": none") for kind in ("pace", "pace-all") for text in texts(t, kind, within))
+
+
+def split_pages(tmp_path):
+    return {"complete": page_of(tmp_path, "complete")[0], "stale": stale_page(tmp_path / "stale"),
+            "all_no_events": all_no_events_page(tmp_path / "fallback"),
+            "dated": ac_page(tmp_path / "dated", {**MIXED[0], **no_events("gamma")[0]},
+                             {**MIXED[1], **no_events("gamma")[1]})}
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_figures_kind_and_source(tmp_path):
+    assert {"pace-split", "pace-split-all"} <= set(view.FIGURE_KINDS) and view.SPLIT_KIND == {
+        "pace": "pace-split", "pace-all": "pace-split-all"}
+    for name, text in split_pages(tmp_path).items():
+        t = tree(text)
+        for kind in ("pace-split", "pace-split-all"):
+            for fig in page_figures(t, kind):
+                attrs = t.elements[fig]["attrs"]
+                assert attrs["data-source"] == ACTUALS_SOURCE and "data-unestimated" not in attrs, name
+                assert t.elements[fig + 1]["classes"] == ["source"] and text_of(t, fig + 1) == ACTUALS_SOURCE, name
+        # One second line per week row that is not `none`, in every drawn block, and none under a reason.
+        blocks = [site_block(t, name_) for name_, li in panels(t) if find(t, "div", ("pace",), li)]
+        for block in blocks:
+            assert len(page_figures(t, "pace-split", block)) == drawn_rows(t, block), name
+        section = by_id(t, "pace-all")
+        assert len(page_figures(t, "pace-split-all", section)) == drawn_rows(t, section), name
+        if name == "dated":
+            assert len(page_figures(t, "pace-split")) > 0 and len(page_figures(t, "pace-split-all")) > 0
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_data_block(tmp_path):
+    text = ac_page(tmp_path / "ac")
+    data = page_data(text)
+    keys = {"monday", "partial", "count", "agent_h", "operator_h", "tokens", "no_data", *SPLIT_KEYS}
+    weeks = {p["site"]: p["pace"]["weeks"] for p in data["panels"]}
+    assert all(set(w) == keys for site in weeks.values() for w in site) and all(
+        set(w) == keys for w in data["pace_all"]["weeks"])
+    ac = weeks["alpha"][6]
+    assert [ac[key] for key in SPLIT_KEYS] == [pytest.approx(100 / 3), pytest.approx(50 / 3), pytest.approx(100 / 3),
+                                               25.0, None]
+    assert [weeks["beta"][4][key] for key in SPLIT_KEYS] == [None, None, None, None, [BUSY_BREAKDOWN, TOKEN_BREAKDOWN]]
+    assert data["pace_all"]["weeks"][6]["fable_pct"] == 25.0
+    assert [weeks["alpha"][0][key] for key in SPLIT_KEYS] == [None] * 5  # a `none` week
+    # Under a block's reason, every week holds all five None.
+    data = page_data(stale_page(tmp_path / "stale"))
+    stale = [w for p in data["panels"] for w in p["pace"]["weeks"]] + data["pace_all"]["weeks"]
+    assert len(stale) == 16 and {tuple(w[key] for key in SPLIT_KEYS) for w in stale} == {(None,) * 5}
+
+
+def rebuilt_split(week):
+    """A week entry's second line, rebuilt from its data as the page rounds it; None when it has none."""
+    if week["no_data"] is not None or not week["count"]:
+        assert [week[key] for key in SPLIT_KEYS] == [None] * 5
+        return None
+    reasons = week["split_no_data"] or []
+    time = reasons[0] if week["tests_pct"] is None else (
+        f"tests {half_up(week['tests_pct'])}%, CI {half_up(week['ci_pct'])}%, model {half_up(week['model_pct'])}% "
+        "of busy time")
+    tokens = reasons[-1] if week["fable_pct"] is None else f"Fable {half_up(week['fable_pct'])}% of tokens"
+    assert reasons == [r for r, value in ((time, week["tests_pct"]), (tokens, week["fable_pct"])) if value is None]
+    return f"{time}; {tokens}"
+
+
+def assert_split_matches_figures(text):
+    """Each week entry's second line, rebuilt from the data block, is the page's; returns how many rows
+    were rebuilt with both parts in the value form."""
+    t, data = tree(text), page_data(text)
+    blocks = [(entry["pace"]["weeks"], "pace-split", panel_of(t, entry["site"])) for entry in data["panels"]
+              if entry["pace"] is not None]
+    if data["pace_all"] is not None:
+        blocks.append((data["pace_all"]["weeks"], "pace-split-all", by_id(t, "pace-all")))
+    made = 0
+    for weeks, kind, within in blocks:
+        lines = [line for line in map(rebuilt_split, weeks) if line is not None]
+        assert texts(t, kind, within) == lines
+        made += sum(w["tests_pct"] is not None and w["fable_pct"] is not None for w in weeks)
+    return made
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_data_matches_figures(tmp_path):
+    for name in FIXTURES:
+        if name != "strays":  # its delta is built here: the not_rendered patch is the test's own
+            assert_split_matches_figures(page_of(tmp_path, name)[0])
+    assert assert_split_matches_figures(ac_page(tmp_path / "dated", *MIXED)) > 0
+    assert_split_matches_figures(stale_page(tmp_path / "stale"))
+
+
+def without_split(text):
+    """A strategic page's text without its second lines (#235): its HTML with each `p.split` taken out,
+    then its data block without the five keys. (the text, how many lines were taken out)."""
+    html = text.split('<script type="application/json" id="gantry-data">')[0]
+    html, count = SPLIT_RE.subn("", html)
+    assert "pace-split" not in html and 'class="split"' not in html
+    data = page_data(text)
+    for weeks in [p["pace"]["weeks"] for p in data["panels"] if p["pace"]] + (
+            [data["pace_all"]["weeks"]] if data["pace_all"] else []):
+        for week in weeks:
+            for key in SPLIT_KEYS:
+                week.pop(key)
+    return html + json.dumps(data), count
+
+
+def rendered_without_split(monkeypatch):
+    """Spy on render_strategic: each call's page, and the same model's page with no second line."""
+    real, pages = view.render_strategic, []
+
+    def spy(result, model, **kwargs):
+        text = real(result, model, **kwargs)
+        with monkeypatch.context() as patch:
+            patch.setattr(view, "split_text", lambda row: None)
+            pages.append((text, real(result, model, **kwargs)))
+        return text
+
+    monkeypatch.setattr(view, "render_strategic", spy)
+    return pages
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_is_the_only_page_change(tmp_path, monkeypatch):
+    pages = rendered_without_split(monkeypatch)
+    ac_page(tmp_path / "ac", *MIXED)
+    dated_page(tmp_path / "plain")
+    demo_pages(tmp_path / "demo", monkeypatch)
+    demo_pages(tmp_path / "bare-demo", monkeypatch, actuals=False)
+    assert len(pages) == 4
+    counts = []
+    for text, suppressed in pages:
+        stripped, count = without_split(text)
+        assert without_split(suppressed) == (stripped, 0)
+        counts.append(count)
+    # Every page but the demo's without actuals, whose blocks read its reason, draws second lines.
+    assert counts[:3] == [count for count in counts[:3] if count > 0] and counts[3] == 0
+
+
+@pytest.mark.verifies("gantry:QA-5")
+def test_split_hostile(tmp_path):
+    h = HOSTILE
+    by_model = {**{value: 10 for value in h}, f"claude-fable-{h[0]}": 30}
+    kinds = kinds_of((1800, 0), (0, 0), (1200, 0), **{value: (1, 1) for value in h})
+    slots = {("alpha", "Issue-1"): hp.slot(time=(600, 3600), events=(closed("2026-01-13"),), busy=3600.0,
+                                           kinds=kinds, by_model=by_model, tokens=140),
+             # Its week's other issue adds nothing to either sum.
+             ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), events=(closed("2026-01-16"),), busy=0,
+                                           kinds=kinds_of((0, 0), (0, 0), (0, 0)), by_model={}, tokens=0)}
+    text = dated_page(tmp_path, slots=slots)
+    document = json.loads((tmp_path / "portfolio.json").read_bytes())
+    (slot,) = [item["actuals"] for item in document["projects"][0]["issues"] if item["issue"] == "Issue-1"]
+    assert set(h) <= set(slot["tokens"]["by_model"]) and set(h) <= set(slot["time"]["kinds"])
+    data = assert_page_safe(text, [])
+    t = tree(text)
+    assert texts(t, "pace-split", panel_of(t, "alpha")) == [
+        "tests 50%, CI 0%, model 33% of busy time; Fable 21% of tokens"]
+    planted = [value for value in h if value != "__proto__"] + ["gantrypwn", "claude-fable"]
+    found = json.dumps(data)
+    assert [value for value in planted if value in text or json.dumps(value)[1:-1] in found] == []

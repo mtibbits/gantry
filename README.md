@@ -16,15 +16,16 @@ Every number on those pages comes from records already kept.
   of all open work (its backlog share, not effort) and, from devagent's
   per-issue actuals, against its share of your time and of the tokens over
   the last weeks, with your hours per finished issue month by month, and
-  agent time, operator time and tokens per finished issue week by week. Sites
-  are grouped under the requirements they serve, each with its five time
-  thieves (too much work in progress, unknown dependencies, unplanned work,
-  conflicting priorities, neglected work), each flagged against its
-  threshold, under a band showing whether your autonomy milestone is
-  reached and which resource binds the planned week; the index shows the
-  largest gap and the binding resource. Actuals cover only the sessions
-  that reached the build machine, and the page says which hosts those are.
-  See [docs/strategic-page.md](docs/strategic-page.md).
+  agent time, operator time and tokens per finished issue week by week and
+  how busy time and tokens divide. Sites are grouped under the requirements
+  they serve, each with its five time thieves (too much work in progress,
+  unknown dependencies, unplanned work, conflicting priorities, neglected
+  work), each flagged against its threshold, under a band showing whether
+  your autonomy milestone is reached and which resource binds the planned
+  week; the index shows the largest gap and the binding resource. Actuals
+  cover only the sessions that reached the build machine, and the page says
+  which hosts those are. See
+  [docs/strategic-page.md](docs/strategic-page.md).
 - **Daily screen**: for your phone, anything on fire first, then today's
   tasks to start warming up on (planned).
 - **Week view**: the week plan as a page, laid out over the operator's
