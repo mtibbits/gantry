@@ -308,23 +308,25 @@ class _Report:
     `at`, the index of the test it was found on. `charge` is the file's meter's:
     a listed entry charges its classname, name and message (#241)."""
 
-    def __init__(self, site, file, charge=lambda unit, n: None):
+    def __init__(self, site, file, charge):
         self.site, self.file, self.charge = site, file, charge
         self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
 
-    def add(self, kind, message, classname=None, name=None, *, at=0):
+    def add(self, kind, message, classname=None, name=None, *, at=0) -> bool:
         """List an entry, or count it: the closing entry's count is every entry
-        neither listed nor identical to a listed one (#241 edge 1)."""
+        neither listed nor identical to a listed one (#241 edge 1). True when the
+        entry is listed, now or before: offering it again changes nothing."""
         entry = ResultsEntry(self.site, self.file, kind, message, classname, name)
         if entry in self.seen:
-            return
+            return True
         if self.kept.get(kind, 0) < REPORT_CAP:
             self.charge(_CHARACTERS, len(classname or "") + len(name or "") + len(message))
             self.seen.add(entry)
             self.entries.append((at, entry))
             self.kept[kind] = self.kept.get(kind, 0) + 1
-        else:
-            self.over[kind] = self.over.get(kind, 0) + 1
+            return True
+        self.over[kind] = self.over.get(kind, 0) + 1
+        return False
 
     def done(self):
         """The entries by test, then in REPORT_KINDS order; the closing entries last."""
@@ -342,12 +344,15 @@ class _Report:
 def _link(report, text, classname, name, at, *, commas_only):
     """A link's IDs, and whether it was not read whole; its empty text, bad
     pieces and excess IDs go to the report."""
-    bad = False
+    bad, listed = False, set()
 
     def on_bad(message):
+        # A listed message is not offered again: matching it compares the whole
+        # name, so a long name repeated over many bad pieces cost their product.
         nonlocal bad
         bad = True
-        report.add("malformed_verifies", message, classname, name, at=at)
+        if message not in listed and report.add("malformed_verifies", message, classname, name, at=at):
+            listed.add(message)
 
     links = link_ids(text, commas_only=commas_only, on_bad=on_bad)
     if links.empty:
@@ -557,7 +562,8 @@ class _Test:
     every ID first seen first (the merge errs toward failing, never toward
     verified). Nothing merges across files."""
 
-    __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many", "unread")
+    __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many",
+                 "unread")
 
     def __init__(self, index, classname, name, rank, ids, unread):
         self.index, self.classname, self.name, self.first, self.rank = index, classname, name, ids, rank
@@ -822,7 +828,7 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                 message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
                 if case.file not in reports:
                     # Not charged: at most REPORT_CAP + 1 entries a file, sharing the test's strings.
-                    reports[case.file] = _Report(sr.site, case.file)
+                    reports[case.file] = _Report(sr.site, case.file, lambda unit, n: None)
                 reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
             if (not hit and case.outcome in ("failed", "errored") and (case.ids or case.unread_link)
                     and not _unlinked(case.outcome, case.ids)):

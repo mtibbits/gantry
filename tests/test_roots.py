@@ -573,6 +573,18 @@ def test_unread_reasons_cover_every_kind():
         "the results file is larger than 64 bytes")
 
 
+@pytest.mark.parametrize("stated", [0, 5, 10, 11, 40], ids=["empty", "shrunk", "same", "grown-by-one", "grown"])
+def test_a_stale_size_reads_the_file_as_it_is(tmp_path, stated):
+    """#241: `size` is the stat's, taken before the open; a file that grew or shrank since
+    is still read as it is, and one grown past `limit` reads one byte past it."""
+    path = tmp_path / "r.xml"
+    path.write_bytes(b"0123456789")
+    roots = directory_roots([tmp_path])
+    assert read_bytes_confined(roots, path, key="r", limit=20, size=stated) == b"0123456789"
+    path.write_bytes(b"x" * 30)
+    assert read_bytes_confined(roots, path, key="r", limit=20, size=stated) == b"x" * 21
+
+
 def test_unread_reasons_live_in_roots():
     """#241 edge 7: the table and its one formatter sit beside the read they word;
     the requirements reader imports them, and the sentences are unchanged."""

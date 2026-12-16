@@ -42,7 +42,6 @@ MIB = 1024 * 1024
 FULL_BYTES = 64 * MIB  # a full-size file: the reader's own file limit
 WIDE = "\U0001d4c1"  # outside the BMP: a string holding one is stored at 4 bytes a character
 BMP_WIDE = "一"  # expat refuses a name character outside the BMP; this one is 3 bytes in UTF-8
-# Held bytes per test, per character and per ID, the larger of 3.11 and 3.13 (filled in by #241's Task 10).
 PER_UNIT = (540.8, 4.00, 158.7)  # held bytes per test, character, ID: the larger of 3.11 and 3.13 (#241)
 PER_UNIT_TESTS = 2_000  # tests in each per-unit read
 PER_UNIT_NAME = 20  # characters of each per-unit test's name, one of them WIDE
@@ -69,8 +68,9 @@ def _suite(parts, head=b"<testsuite>"):
     return head + b"".join(parts) + TAIL
 
 
-def _case(name, *, file=None, values=()):
-    attrs = f' name="{name}"' + ("" if file is None else f' file="{file}"')
+def _case(name, *, file=None, values=(), classname=None):
+    attrs = ("" if classname is None else f' classname="{classname}"') + f' name="{name}"'
+    attrs += "" if file is None else f' file="{file}"'
     if not values:
         return f"<testcase{attrs}/>".encode()
     props = "".join(f'<property name="verifies" value="{value}"/>' for value in values)
@@ -269,6 +269,33 @@ def bad_pieces(scale):
     yield Row("bad-pieces", "full", (_suite([_case("t", values=(value,))]),), "read")
 
 
+def repeat_pieces(scale):
+    """Two entries of one test with a long name, the second repeating the first's one bad
+    piece: each repeat is identical to the listed entry, which compares the whole name
+    unless the link has already listed it (#241 review: 85 s before that, at full size)."""
+    name = _long("", 660_000 // scale, "n")
+    repeats = " ".join(["z"] * (1_000_000 // scale))
+    yield Row("repeat-pieces", "full", (_suite([_case(name, values=("z",)), _case(name, values=(repeats,))]),), "read")
+
+
+def wide_held(scale):
+    """A build spending its three limits on the costliest objects per unit (#241 review): a
+    distinct one-character wide classname per test, a wide name, and one ID a test whose
+    namespace is two characters, over four files."""
+    file_limits, run_limits = limits(scale)
+    nfiles = run_limits.tests // file_limits.tests
+    tests, chars = run_limits.tests // nfiles, run_limits.characters // nfiles
+    files = []
+    for f in range(nfiles):
+        cases = []
+        for i in range(tests):
+            value = f"n{i % 10}:FR-{300 + i % 600}"
+            name = WIDE + "w" * (chars // tests - len(value) - 2)
+            cases.append(_case(name, values=(value,), classname=chr(0x20000 + f * tests + i)))
+        files.append(_suite(cases))
+    yield Row("wide-held", "full", tuple(files), "read")
+
+
 def spread(scale):
     """Shape 7's charge over 64 files: the per-file constant."""
     yield Row("spread", "full", _run_files(scale, 64, report=False), "read")
@@ -282,7 +309,8 @@ def own(scale):
 
 
 SHAPES = {"1": shape1, "2": shape2, "3": shape3, "4": shape4, "5": shape5, "6": shape6, "7": shape7,
-          "8": shape8, "names16": names16, "nested-names": nested_names, "bad-pieces": bad_pieces, "spread": spread, "own": own}
+          "8": shape8, "names16": names16, "nested-names": nested_names, "bad-pieces": bad_pieces,
+          "repeat-pieces": repeat_pieces, "wide-held": wide_held, "spread": spread, "own": own}
 
 
 # --- reading and measuring ----------------------------------------------------------------

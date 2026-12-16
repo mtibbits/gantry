@@ -1089,6 +1089,30 @@ def test_merging_as_read_matches_a_two_pass_merge(tmp_path):
     assert checked == 220 and report_capped and too_many
 
 
+@pytest.mark.verifies("gantry:FR-30")
+def test_a_listed_bad_piece_is_offered_once_a_link(tmp_path, monkeypatch):
+    """#241 review: a bad piece repeated in a link is offered to the report once it is
+    listed. Each offer of an entry identical to a listed one compares the whole name, so
+    a long name times many repeats cost their product (85 s on a 3.3 MB file)."""
+    offered = []
+    real_add = v._Report.add
+
+    def add(self, kind, message, *args, **kwargs):
+        offered.append(message)
+        return real_add(self, kind, message, *args, **kwargs)
+
+    monkeypatch.setattr(v._Report, "add", add)
+    name = "n" * 5_000
+    got = results(tmp_path, suite(f'<testcase name="{name}">{prop("z")}</testcase>',
+                                  f'<testcase name="{name}">{prop(" ".join(["z"] * 1_000))}</testcase>'))
+    assert offered == [v.NOT_AN_ID.format(piece=quoted("z"))] * 2
+    assert [(e.kind, e.name) for e in got.report] == [("malformed_verifies", name)]
+    # A counted message is still offered every time: the closing entry counts each.
+    full = [f'<testcase name="e{n}">{prop(f"bad{n}")}</testcase>' for n in range(v.REPORT_CAP)]
+    got = results(tmp_path, suite(*full, f'<testcase name="last">{prop("oops oops oops")}</testcase>'))
+    assert got.report[-1].message == v.MORE_NOT_LISTED.format(n=3)
+
+
 LINK_NOT_READ_ROWS = {
     # finding -> a testcase entry, whose link the reader does not read whole
     "near-miss": '<testcase classname="c" name="t [Verifies: a:FR-1]"/>',

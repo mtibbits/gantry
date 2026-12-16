@@ -10,7 +10,7 @@ from xml.parsers.expat import ParserCreate
 import pytest
 
 SCALE = 100
-EXTRAS = {"names16", "nested-names", "bad-pieces", "spread", "own"}
+EXTRAS = {"names16", "nested-names", "bad-pieces", "repeat-pieces", "wide-held", "spread", "own"}
 
 
 def well_formed(data):

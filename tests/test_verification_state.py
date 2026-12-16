@@ -61,12 +61,7 @@ def case(file, name, outcome, *ids, classname="c", unread_link=False):
     of whose links the reader did not read whole (#241)."""
     from gantry.requirements import parse_id
 
-    fields = (file, classname, name, outcome, tuple(parse_id(i) for i in ids))
-    if "unread_link" in v.CaseResult._fields:
-        fields += (unread_link,)
-    elif unread_link:
-        raise AssertionError("the reader keeps no unread_link mark")
-    return v.CaseResult(*fields)
+    return v.CaseResult(file, classname, name, outcome, tuple(parse_id(i) for i in ids), unread_link)
 
 
 def site_results(site, *cases, files=1, unread=0, report=()):
