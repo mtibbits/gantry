@@ -23,6 +23,7 @@ import math
 import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import cached_property
 
 from gantry import strategic
 from gantry.capacity import _calendar_date
@@ -475,45 +476,43 @@ class WeekRow:
     @property
     def busy_shares(self) -> tuple[float, float, float] | None:
         """The (tests, CI, model) shares of the issues' summed busy time, in percent, unrounded."""
-        return self._busy()[0]
+        return self._busy[0]
 
     @property
     def busy_reason(self) -> str | None:
-        return self._busy()[1]
+        return self._busy[1]
 
     @property
     def fable_share(self) -> float | None:
         """The Fable models' share of the issues' summed tokens, in percent, unrounded."""
-        return self._tokens()[0]
+        shares = self._tokens[0]
+        return None if shares is None else shares[0]
 
     @property
     def token_reason(self) -> str | None:
-        return self._tokens()[1]
+        return self._tokens[1]
 
+    @cached_property
     def _busy(self):
-        if not self.issues:
-            return None, None
-        slots = [f.slot for f in self.issues]
-        if any(slot.agent_busy_s is None or slot.tests_s is None for slot in slots):  # the kinds: all or none
-            return None, NO_BUSY_BREAKDOWN
-        busy = sum(slot.agent_busy_s for slot in slots)
-        if not busy:
-            return None, NO_BUSY_TIME
-        kinds = ("tests_s", "ci_s", "model_s")
-        shares = tuple(sum(getattr(slot, kind) for slot in slots) / busy * 100 for kind in kinds)
-        return (shares, None) if all(map(_reads, shares)) else (None, NO_BUSY_BREAKDOWN)
+        return self._shares("agent_busy_s", ("tests_s", "ci_s", "model_s"), NO_BUSY_BREAKDOWN, NO_BUSY_TIME)
 
+    @cached_property
     def _tokens(self):
+        return self._shares("tokens", ("fable_tokens",), NO_TOKEN_BREAKDOWN, NO_TOKEN_TOTAL)
+
+    def _shares(self, whole, parts, lacking, zero):
+        """(the parts' shares of the summed whole, None) or (None, the reason); (None, None) with no
+        issue. A slot lacking the whole or a part reads `lacking`; a summed whole of 0 reads `zero`."""
         if not self.issues:
             return None, None
         slots = [f.slot for f in self.issues]
-        if any(slot.fable_tokens is None for slot in slots):
-            return None, NO_TOKEN_BREAKDOWN
-        total = sum(slot.tokens for slot in slots)
+        if any(getattr(slot, name) is None for slot in slots for name in (whole, *parts)):
+            return None, lacking
+        total = sum(getattr(slot, whole) for slot in slots)
         if not total:
-            return None, NO_TOKEN_TOTAL
-        share = sum(slot.fable_tokens for slot in slots) / total * 100
-        return (share, None) if _reads(share) else (None, NO_TOKEN_BREAKDOWN)
+            return None, zero
+        shares = tuple(sum(getattr(slot, part) for slot in slots) / total * 100 for part in parts)
+        return (shares, None) if all(map(_reads, shares)) else (None, lacking)
 
 
 def _reads(share) -> bool:

@@ -8,17 +8,21 @@ then the second line on the strategic page and in its data block.
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
+import helpers_devagent as hd
 import helpers_portfolio as hp
+import sample_portfolio as sp
 from gantry import actuals
 from gantry import portfolio_json as pj
 from gantry.build import write_all
-from gantry.portfolio_json import PortfolioLoadError, map_document
+from gantry.portfolio_json import PortfolioLoadError, map_document, read_portfolio
+from gantry.roots import directory_roots
 from gantry.views import strategic as view
+from helpers_docs import markdown_text
 from helpers_strategic import page_data
 from page_safety import HOSTILE, assert_page_safe
 from test_actuals import ACTUALS_SOURCE, FIXTURES, built, demo_pages, done, half_up, page_of, texts
@@ -608,9 +612,6 @@ def test_demo_split(tmp_path, monkeypatch):
 
 @pytest.mark.verifies("gantry:FR-31", "gantry:QA-4")
 def test_demo_doc_states_no_breakdown():
-    import helpers_devagent as hd
-    from helpers_docs import markdown_text
-
     text = flat(markdown_text(DOCS / "demo.md"))
     (para,) = [item for item in text.split("- **") if item.startswith("Fictional actuals.**")]
     assert f"`{NO_BREAKDOWN}`" in para and "keys it does not know" in para
@@ -624,13 +625,6 @@ def test_demo_doc_states_no_breakdown():
 def contract_document(tmp_path, checkout, version, slot):
     """The portfolio JSON devagent's aggregator at `checkout` writes over one project's one issue whose
     row in an actuals file at `version` is `slot`: (the parsed document, what Gantry's reader keeps)."""
-    import json as _json
-    from datetime import datetime, timezone
-
-    import sample_portfolio as sp
-    from gantry.portfolio_json import read_portfolio
-    from gantry.roots import directory_roots
-
     cwd = tmp_path / "tree"
     (cwd / "alpha").mkdir(parents=True)
     (cwd / "alpha" / "WBS.md").write_bytes(b"- [x] One {issue: Issue-1}\n")
@@ -642,7 +636,7 @@ def contract_document(tmp_path, checkout, version, slot):
         "actuals_version": version, "generated_at": stamp, "inputs": {"project": None},
         "issues": [{"project": "alpha", "issue": "Issue-1", "actuals": slot}], "projects": [], "unassigned": []}))
     document = sp.run_aggregator(checkout, cwd, home)
-    return _json.loads(document.read_bytes()), read_portfolio(directory_roots([cwd]), document)
+    return json.loads(document.read_bytes()), read_portfolio(directory_roots([cwd]), document)
 
 
 def devagent_slot(*, split):
@@ -657,8 +651,6 @@ def devagent_slot(*, split):
 
 @pytest.mark.verifies("gantry:EI-5")
 def test_contract_aggregator_carries_the_split(tmp_path):
-    import helpers_devagent as hd
-
     checkout = hd.require_devagent(pin="latest")
     doc, got = contract_document(tmp_path / "1.1", checkout, "1.1", devagent_slot(split=True))
     major, minor = (int(part) for part in doc["schema_version"].split("."))

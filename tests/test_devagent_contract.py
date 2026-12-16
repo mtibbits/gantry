@@ -176,18 +176,16 @@ def test_results_tool_needs_the_latest_checkout(tmp_path, monkeypatch):
     not_checkout = "GANTRY_DEVAGENT_LATEST_DIR is not a devagent checkout"
     lines = (unset, other, not_checkout)
 
-    def latest_lines():
-        return [line for line in suite_results.missing_gates() if line.startswith(LATEST_VARIABLE)]
-
     monkeypatch.delenv(LATEST_VARIABLE, raising=False)
-    assert latest_lines() == [unset]
+    assert suite_results.latest_gate() == [unset]
+    assert [line for line in suite_results.missing_gates() if line.startswith(LATEST_VARIABLE)] == [unset]
     monkeypatch.setenv(LATEST_VARIABLE, str(fake_checkout(tmp_path / "at-pin", version)))
-    assert latest_lines() == []
+    assert suite_results.latest_gate() == []
     monkeypatch.setenv(LATEST_VARIABLE, str(fake_checkout(tmp_path / "other", "0.0.1")))
-    assert latest_lines() == [other]
+    assert suite_results.latest_gate() == [other]
     (tmp_path / "empty").mkdir()
     monkeypatch.setenv(LATEST_VARIABLE, str(tmp_path / "empty"))
-    assert latest_lines() == [not_checkout]
+    assert suite_results.latest_gate() == [not_checkout]
     assert all(line not in (suite_results.__doc__ or "") for line in lines[1:])
     assert "GANTRY_DEVAGENT_LATEST_DIR" in suite_results.__doc__
 

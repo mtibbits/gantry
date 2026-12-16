@@ -94,6 +94,20 @@ def plugin_version(folder):
     return version if isinstance(version, str) else None
 
 
+def latest_gate():
+    """What the second pin's gate lacks (#235): nothing, or the one line saying why."""
+    latest = os.environ.get("GANTRY_DEVAGENT_LATEST_DIR", "")
+    if not latest:
+        return ["GANTRY_DEVAGENT_LATEST_DIR (a devagent checkout at tests/devagent-latest.pin)"]
+    version = (ROOT / LATEST_PIN).read_bytes().decode("ascii").rstrip("\n").removeprefix("devagent--v")
+    found = plugin_version(ROOT / latest)
+    if found is None:
+        return ["GANTRY_DEVAGENT_LATEST_DIR is not a devagent checkout"]
+    if found != version:
+        return [f"GANTRY_DEVAGENT_LATEST_DIR holds devagent {found}, not the pinned {version}"]
+    return []
+
+
 def missing_gates():
     """What a full run needs and this machine lacks, in a fixed order: each
     is a skip gate in the suite, so a run without it is a partial run."""
@@ -132,16 +146,7 @@ def missing_gates():
             ).stdout.strip()
             if got != want:
                 missing.append(f"GANTRY_DEVAGENT_DIR at {got[:12]}, not the pinned devagent {want[:12]}")
-    latest = os.environ.get("GANTRY_DEVAGENT_LATEST_DIR", "")
-    if not latest:
-        missing.append("GANTRY_DEVAGENT_LATEST_DIR (a devagent checkout at tests/devagent-latest.pin)")
-    else:
-        version = (ROOT / LATEST_PIN).read_bytes().decode("ascii").rstrip("\n").removeprefix("devagent--v")
-        found = plugin_version(ROOT / latest)
-        if found is None:
-            missing.append("GANTRY_DEVAGENT_LATEST_DIR is not a devagent checkout")
-        elif found != version:
-            missing.append(f"GANTRY_DEVAGENT_LATEST_DIR holds devagent {found}, not the pinned {version}")
+    missing.extend(latest_gate())
     if importlib.util.find_spec("xdist") is None:  # the parallel-run tests skip without it (#240)
         missing.append("pytest-xdist (pip install -e .[dev])")
     return missing
