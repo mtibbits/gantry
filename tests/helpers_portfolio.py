@@ -465,7 +465,8 @@ def slot(*, sessions=SLOT_SESSIONS, time=(610.0, 4980.5), tokens=2029120.0, even
             "raw": [{"cache_read": 0, "cache_write_1h": 0, "cache_write_5m": 0, "input": 3120,
                      "model": "(unknown)", "output": 41200}]},
     }
-    for part, key, value in (("time", "agent_busy_s", busy), ("time", "kinds", kinds), ("tokens", "by_model", by_model)):
+    for part, key, value in (("time", "agent_busy_s", busy), ("time", "kinds", kinds),
+                             ("tokens", "by_model", by_model)):
         if out[part] is not None:
             if value is ABSENT:
                 out[part].pop(key, None)

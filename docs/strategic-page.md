@@ -867,6 +867,22 @@ A model is a Fable model when its id contains `claude-fable`: Gantry's own
 match on the id, as P0 is its own match on the priority (FR-9). The match
 changes only here.
 
+Each part of a row's second line takes the first reason that applies, in
+place of its value:
+
+- the time part reads `no breakdown of busy time` when any of the row's
+  issues lacks its busy time or its `tests`, `ci` and `model` kinds;
+  `no busy time` when the issues have them and their busy time sums to 0;
+  and `no breakdown of busy time` again when a share would round to more
+  than 100% or is not a finite number, which devagent's fields never give;
+- the token part reads `no breakdown of tokens` when any of the row's issues
+  lacks its tokens by model; `no tokens` when their tokens sum to 0; and
+  `no breakdown of tokens` again when the Fable share would round to more
+  than 100% or is not a finite number.
+
+An issue lacking a field outranks a zero sum: a row with one issue without
+the kinds reads `no breakdown of busy time`, whatever the others' time.
+
 Under the rows, one note says how to read them:
 `each issue counts whole in the week it finished; per issue, not per line of change; weeks with few issues swing widely`.
 The figures are per issue, not per line of change, and one large or small

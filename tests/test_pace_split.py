@@ -2,15 +2,19 @@
 busy time and the Fable share of the tokens, per finished issue, week by week.
 
 In order: the reader (gantry/portfolio_json.py keeps busy time, three kinds of it and the Fable
-tokens of each slot), and the Fable match.
+tokens of each slot), the Fable match, the week row's pooled shares and reasons (gantry/actuals.py),
+then the second line on the strategic page and in its data block.
 """
 
+import json
 import re
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 import helpers_portfolio as hp
+from gantry import actuals
 from gantry import portfolio_json as pj
 from gantry.build import write_all
 from gantry.portfolio_json import PortfolioLoadError, map_document
@@ -19,6 +23,9 @@ from test_actuals import built, done
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 
 FABLE, OPUS = "claude-fable-5-2", "claude-opus-5-5"
+# The second line's reasons, as the page reads them.
+BUSY_BREAKDOWN, NO_BUSY = "no breakdown of busy time", "no busy time"
+TOKEN_BREAKDOWN, NO_TOKENS = "no breakdown of tokens", "no tokens"
 
 
 def kinds_of(tests, ci, model, **others):
@@ -42,7 +49,8 @@ def split_of(issue):
 
 def slot_doc(slot):
     """A document of one project whose one issue has `slot`."""
-    return hp.with_actuals(hp.document(hp.project("alpha", hp.node("A", issue="Issue-1"))), {("alpha", "Issue-1"): slot})
+    doc = hp.document(hp.project("alpha", hp.node("A", issue="Issue-1")))
+    return hp.with_actuals(doc, {("alpha", "Issue-1"): slot})
 
 
 def read_slot(slot):
@@ -177,3 +185,110 @@ def test_doc_states_the_fable_match():
     (span,) = re.findall(r"A model is a Fable model when its id contains `([^`]+)`: Gantry's own match on the id, "
                          r"as P0 is its own match on the priority \(FR-9\)\. The match changes only here\.", text)
     assert span == pj.FABLE_MATCH
+
+
+# --- the derivation (Task 2) ----------------------------------------------------------------
+
+# The pair of the Shares AC: two issues of one week.
+PAIR = (
+    {"busy": 3600.0, "kinds": kinds_of((1500.0, 300.0), (0, 0), (1000.0, 200.0)), "tokens": 1000000,
+     "by_model": {FABLE: 1000000}},
+    {"busy": 1800.0, "kinds": kinds_of((0, 0), (600.0, 300.0), (600.0, 0)), "tokens": 3000000,
+     "by_model": {OPUS: 3000000}},
+)
+THIRDS = (100 / 3, 50 / 3, 100 / 3)  # the pair's pooled tests, CI and model shares, in percent
+
+
+def week(*slots):
+    """A week row of one site's issues, each the reader's reading of a slot given as hp.slot's arguments."""
+    return actuals.WeekRow(date(2026, 1, 12), False, tuple(
+        actuals.Finished("alpha", f"Issue-{n}", read_slot(hp.slot(**given))) for n, given in enumerate(slots, start=1)))
+
+
+def parts(row):
+    return (row.busy_shares, row.busy_reason, row.fable_share, row.token_reason)
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_shares_pool_the_time():
+    row = week(*PAIR)
+    assert row.busy_shares == pytest.approx(THIRDS, rel=1e-12) and row.busy_reason is None
+    assert row.fable_share == 25.0 and row.token_reason is None
+    # Shares of the pooled time: the mean of each issue's own share of tests would be 25.
+    assert row.busy_shares[0] != pytest.approx(25.0)
+
+
+def but(given, **changes):
+    return {**given, **changes}
+
+
+FIRST, SECOND = PAIR
+WHOLE = {"busy": 3600.0, "tokens": 1000}  # an issue whose kinds and models a case gives
+REASONS = {  # {case: (the slots, busy shares, busy reason, Fable share, token reason)}
+    "one issue without kinds": ((FIRST, but(SECOND, kinds=hp.ABSENT)), None, BUSY_BREAKDOWN, 25.0, None),
+    "one issue without busy time": ((FIRST, but(SECOND, busy=None)), None, BUSY_BREAKDOWN, 25.0, None),
+    "one issue without models": ((FIRST, but(SECOND, by_model=hp.ABSENT)), THIRDS, None, None, TOKEN_BREAKDOWN),
+    "no busy time": ((but(FIRST, busy=0, kinds=kinds_of((0, 0), (0, 0), (0, 0))),
+                      but(SECOND, busy=0, kinds=kinds_of((0, 0), (0, 0), (0, 0)))), None, NO_BUSY, 25.0, None),
+    "no tokens": ((but(FIRST, tokens=0, by_model={}), but(SECOND, tokens=0, by_model={FABLE: 0})), THIRDS, None, None,
+                  NO_TOKENS),
+    "lacking beats zero": ((but(FIRST, busy=0, tokens=0, by_model={}),
+                            but(SECOND, busy=0, kinds=hp.ABSENT, tokens=0, by_model=hp.ABSENT)), None, BUSY_BREAKDOWN,
+                           None, TOKEN_BREAKDOWN),
+    "kinds above busy time": ((but(WHOLE, kinds=kinds_of((7200, 0), (0, 0), (0, 0)), by_model={FABLE: 1000}),), None,
+                              BUSY_BREAKDOWN, 100.0, None),
+    "the last kind above busy time": ((but(WHOLE, kinds=kinds_of((0, 0), (0, 0), (3600, 3600)), by_model={}),), None,
+                                      BUSY_BREAKDOWN, 0.0, None),
+    "Fable above the total": ((but(FIRST, by_model={FABLE: 2000000}),), (50.0, 0.0, 100 / 3), None, None,
+                              TOKEN_BREAKDOWN),
+    "a share past every float": ((but(FIRST, busy=5e-324, kinds=kinds_of((1e18, 0), (0, 0), (0, 0)), tokens=5e-324,
+                                      by_model={FABLE: 1e18}),), None, BUSY_BREAKDOWN, None, TOKEN_BREAKDOWN),
+    # Rounds to 100: still a value. Over half a point more rounds to 101.
+    "just over the whole": ((but(WHOLE, busy=1000, kinds=kinds_of((1004, 0), (0, 0), (0, 0)), by_model={FABLE: 1004}),),
+                            (100.4, 0.0, 0.0), None, 100.4, None),
+    "over half a point over the whole": ((but(WHOLE, busy=1000, kinds=kinds_of((1006, 0), (0, 0), (0, 0)),
+                                         by_model={FABLE: 1006}),), None, BUSY_BREAKDOWN, None, TOKEN_BREAKDOWN),
+    "no issue": ((), None, None, None, None),
+}
+
+
+@pytest.mark.verifies("gantry:FR-31", "gantry:SR-6")
+@pytest.mark.parametrize("case", REASONS)
+def test_split_reasons(case):
+    slots, shares, busy_reason, fable, token_reason = REASONS[case]
+    got = parts(week(*slots))
+    assert got[0] == (None if shares is None else pytest.approx(shares, rel=1e-12))
+    assert got[2] == (None if fable is None else pytest.approx(fable, rel=1e-12))
+    assert (got[1], got[3]) == (busy_reason, token_reason)
+
+
+def dated_slot(day, **given):
+    """A seen slot with the split's fields, closed on `day`."""
+    return hp.slot(events=((day, "closed", "Issue-1/checklist.md:31"),), **given)
+
+
+ACROSS_SITES = {"alpha": done("Issue-1", "Issue-2"), "beta": done("Issue-1"), "gamma": done("Issue-1", "Issue-2")}
+ACROSS_SLOTS = {
+    ("alpha", "Issue-1"): dated_slot("2026-01-13", **FIRST), ("alpha", "Issue-2"): dated_slot("2026-01-16", **SECOND),
+    ("beta", "Issue-1"): dated_slot("2026-01-14", busy=5400.0, tokens=1000000, by_model={FABLE: 500000, OPUS: 500000},
+                                    kinds=kinds_of((900, 900), (450, 0), (1800, 0))),
+    # gamma's event history was not read for one object: its dated issue is in no pooled week.
+    ("gamma", "Issue-1"): dated_slot("2026-01-13", busy=100000.0, tokens=9000000, by_model={FABLE: 9000000},
+                                     kinds=kinds_of((90000, 0), (0, 0), (0, 0))),
+    ("gamma", "Issue-2"): hp.slot(events=None),
+}
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_split_across_pools_each_issue_once(tmp_path):
+    result = built(tmp_path, ACROSS_SITES, ACROSS_SLOTS)
+    as_of = date(2026, 1, 21)
+    pace = actuals.pace_per_finished_issue(result, as_of)
+    across = actuals.pace_across(pace, actuals.effort_summary(result, as_of, 4), as_of)
+    assert (across.sites, across.left_out) == (2, 1)
+    row = across.weeks[6]
+    assert [(f.site, f.issue) for f in row.issues] == [("alpha", "Issue-1"), ("alpha", "Issue-2"), ("beta", "Issue-1")]
+    # 3600 + 1800 + 5400 busy seconds, and 1800 + 0 + 1800, 0 + 900 + 450 and 1200 + 600 + 1800 of them.
+    assert row.busy_shares == pytest.approx((3600 / 10800 * 100, 1350 / 10800 * 100, 3600 / 10800 * 100), rel=1e-12)
+    assert row.fable_share == pytest.approx(1500000 / 5000000 * 100, rel=1e-12)
+    assert pace["gamma"][6].busy_shares == pytest.approx((90.0, 0.0, 0.0), rel=1e-12)
