@@ -221,13 +221,58 @@ from it, when it:
   file, 1 MiB each, whatever characters the tag holds.
   On a Python before 3.11.9 whose expat defers the parse of a long tag, a
   shorter tag can be refused;
-- runs out of memory while it is parsed or its tests are merged.
+- runs out of memory while it is parsed or its tests are merged;
+- holds more than its own limits, or more than what is left of the build's
+  budget ([The memory bound](#the-memory-bound)).
 
 A file that fails part-way is read as nothing, not as the tests before the
 fault. In one file, the report keeps at most 100 entries of each kind and
 then one entry counting the rest: every entry
 neither listed nor identical to a listed entry, so one repeated past the
 cap is counted each time.
+
+### The memory bound
+
+The reader bounds the memory a results file's tests take, and the memory a
+whole build's take. As it reads a file, it charges three counters:
+
+- **tests:** each test it keeps, once, at the first entry of that test;
+- **characters:** each entry's classname, name as written (with any link
+  suffix) and `file` attribute, and each `verifies` property's value, as
+  each is read, whether or not an ID is kept; and the classname, name and
+  message of each report entry it lists;
+- **IDs:** each ID a test newly keeps.
+
+| Counter | Per file | Per build |
+|---|---|---|
+| tests | 100,000 | 400,000 |
+| characters | 4,000,000 | 12,000,000 |
+| IDs | 100,000 | 400,000 |
+
+A file that would pass one of its own limits is `results_unreadable`: "the
+results file holds more than 100000 tests; it is not read" (or that
+limit's number and unit). The reader stops at the entry that passes the
+limit and keeps nothing of the file.
+
+One budget is made for each build. Files are charged in the order the
+build reads them: sites in the site list's order, then each site's
+`verification` files in order. Both the full build and a `--site` build
+read every keyed site's files, so they charge and refuse the same files. A
+file that would pass what is left of the build's budget is
+`results_unreadable`, naming the build's limit and the file, read earlier
+in the build, that charged the most on that counter: "the results file
+does not fit in what is left of the build's budget of 400000 tests
+(site.a.verification charged the most); it is not read". A file refused
+for any reason charges nothing, so a later, smaller file can still fit.
+One site can spend the budget and leave later sites' files unread: their
+requirements read "results not read", never verified. The remedy is to
+split a large results file into smaller runs, or to name fewer files.
+
+Not charged, each bounded another way: the `results_unreadable` entry and
+each closing "more entries" entry, whose text is fixed; a file's run facts
+(a timestamp of at most 64 characters, a commit of at most 200); and
+element and attribute names (at most 1024, each inside a tag of at most
+4 MiB).
 
 ## What is not kept
 

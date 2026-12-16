@@ -706,14 +706,14 @@ def test_sample_results_reads_stay_in_the_sample_directory(tmp_path, monkeypatch
     config = load_config(GANTRY_SAMPLE)
     roots = config_roots(config)
     for name, site in config.sites.items():
-        v.read_results(roots, v.results_files(name, site.verification), name)
+        v.read_results(roots, v.results_files(name, site.verification), name, budget=v.Budget())
     assert len(opened) >= 3
     assert [p for p in opened if not inside(p, SAMPLES)] == []
     # Control: a results file outside the roots is refused unopened.
     opened.clear()
     elsewhere = tmp_path / "results.xml"
     elsewhere.write_bytes(b"<testsuites/>")
-    got = v.read_results(roots, (v.ResultsFile("site.x.verification", elsewhere),), "x")
+    got = v.read_results(roots, (v.ResultsFile("site.x.verification", elsewhere),), "x", budget=v.Budget())
     assert [e.kind for e in got.report] == ["results_unreadable"]
     assert "outside the configured roots" in got.report[0].message
     assert opened == []

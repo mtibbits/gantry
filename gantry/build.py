@@ -81,7 +81,7 @@ from gantry.trace import (
     page_verification,
     sites_not_read,
 )
-from gantry.verification import Verification, build_verification, read_results, results_files
+from gantry.verification import Budget, Verification, build_verification, read_results, results_files
 from gantry.views import rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
@@ -629,10 +629,11 @@ def read_verification(roots, config, sites, catalog):
     """
     try:
         results = {}
+        budget = Budget()  # one per build: every site's files charge it, in this order (#241)
         for site in sites:
             value = _verification_key(config, site.name)
             if value is not None:
-                results[site.name] = read_results(roots, results_files(site.name, value), site.name)
+                results[site.name] = read_results(roots, results_files(site.name, value), site.name, budget=budget)
         return build_verification(catalog, results, sites), None
     except Exception as e:
         return None, source_failed(e, "verification step")

@@ -607,6 +607,32 @@ def test_hostile_verification_page(tmp_path):
     assert HOSTILE[0] in malformed
 
 
+@pytest.mark.verifies("gantry:QA-5", "gantry:FR-30")
+def test_a_budget_refusal_on_a_hostile_label_is_page_safe(tmp_path, monkeypatch):
+    """#241: OVER_RUN names the file that charged the most by its label, and a site's name,
+    planted through config, is part of that label. Site a's page draws a's refusal, and the
+    matrix lists a's file as not read; both keep the name inert."""
+    from gantry.views import rtm
+    from test_trace_page import ONE_LEAF, installation
+
+    name = HOSTILE[2]  # no quote: it can be a TOML table key as written
+    path = installation(tmp_path, {name: ONE_LEAF, "a": ONE_LEAF}, {"a": "- FR-1: f\n"})
+    add_site_key(path, f'"{name}"', 'verification = "h.xml"\n')
+    add_site_key(path, "a", 'verification = "a.xml"\n')
+    for file, tag in (("h.xml", "h"), ("a.xml", "a")):
+        (tmp_path / file).write_bytes(results_xml(*[("c", f"{tag}{n}", "passed", "a:FR-1") for n in range(8)]))
+    monkeypatch.setattr(v, "FILE_LIMITS", v.Limits(10, 100_000, 1000))
+    monkeypatch.setattr(v, "RUN_LIMITS", v.Limits(10, 100_000, 1000))
+    result = build.build_all(load_config(path))
+    message = v.OVER_RUN.format(limit=10, unit="tests", label=f"site.{name}.verification")
+    assert [e.message for e in result.verification.unread] == [message]
+    data = assert_page_safe(result.pages["a"], [name])
+    assert message in set(_strings(data))  # the refusal itself reaches a's page, the name inside it
+    matrix = rtm.render_rtm(rtm.rtm_model(result), "Built for the test")
+    data = assert_page_safe(matrix, [name])
+    assert rtm.rtm_model(result)["unread"]["labels"] == ["site.a.verification"]  # the matrix lists the label
+
+
 @pytest.mark.verifies("gantry:QA-5")
 def test_hostile_detail_under_harness(node, tmp_path):
     path = tmp_path / "hostile.html"

@@ -201,7 +201,7 @@ class OneFile(NamedTuple):
 def read_path(tmp_path, path):
     from gantry.roots import directory_roots
 
-    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile(KEY, path),), "s")
+    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile(KEY, path),), "s", budget=v.Budget())
     assert len(got.runs) == 1
     return OneFile(got.runs[0], got.cases, got.report)
 
@@ -383,7 +383,7 @@ def results_of(tmp_path, *paths):
     from gantry.roots import directory_roots
 
     files = tuple(v.ResultsFile(f"site.s.verification[{n}]", p) for n, p in enumerate(paths, 1))
-    return v.read_results(directory_roots([tmp_path]), files, "s")
+    return v.read_results(directory_roots([tmp_path]), files, "s", budget=v.Budget())
 
 
 SPLIT_NAMES = ("caf\u00e9", "\u4e00\u4e8c\u4e09", "\U0001d4c1\U0001d4c2", "a\u00e9\u4e00\U0001d4c1z")
@@ -707,7 +707,7 @@ def results(tmp_path, *texts):
         if text is not None:
             path.write_bytes(text.encode("utf-8"))
         files.append(v.ResultsFile(f"site.s.verification[{n}]", path))
-    return v.read_results(directory_roots([tmp_path]), tuple(files), "s")
+    return v.read_results(directory_roots([tmp_path]), tuple(files), "s", budget=v.Budget())
 
 
 def prop(value):
@@ -719,7 +719,8 @@ def test_teardown_pair_is_one_errored_test():
     from gantry.roots import directory_roots
 
     got = v.read_results(directory_roots([FIXTURES]),
-                         (v.ResultsFile(KEY, FIXTURES / "pytest_teardown.xml"),), "s")
+                         (v.ResultsFile(KEY, FIXTURES / "pytest_teardown.xml"),), "s",
+                         budget=v.Budget())
     assert got.cases == (v.CaseResult(KEY, "test_lamp_teardown", "test_lamp_turns", "errored",
                                       ids("lighthouse:FR-2")),)
     assert got.report == ()
@@ -1148,7 +1149,8 @@ def test_doc_snippet_links_a_real_pytest_run(tmp_path):
                            "--junitxml", str(out), str(tmp_path)],
                           cwd=tmp_path, env=env, capture_output=True, timeout=300)
     assert done.returncode == 1, done.stdout[-3000:]
-    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile("site.s.verification", out),), "s")
+    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile("site.s.verification", out),), "s",
+                         budget=v.Budget())
     assert {c.name: (c.outcome, set(c.ids)) for c in got.cases} == {
         "test_lit": ("passed", set(ids("lighthouse:FR-1", "lighthouse:UC-1"))),
         "test_turns": ("passed", set(ids("lighthouse:FR-2", "lighthouse:FR-3"))),
@@ -1176,7 +1178,8 @@ def test_sample_results_cover_every_shape(tmp_path):
     roots = config_roots(config)
 
     def read(site):
-        return v.read_results(roots, v.results_files(site, config.sites[site].verification), site)
+        return v.read_results(roots, v.results_files(site, config.sites[site].verification), site,
+                              budget=v.Budget())
 
     got = read(RESULTS_READ)
     pytest_file, bats_file = (f"site.{RESULTS_READ}.verification[{n}]" for n in (1, 2))

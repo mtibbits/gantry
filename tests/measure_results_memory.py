@@ -42,9 +42,6 @@ MIB = 1024 * 1024
 FULL_BYTES = 64 * MIB  # a full-size file: the reader's own file limit
 WIDE = "\U0001d4c1"  # outside the BMP: a string holding one is stored at 4 bytes a character
 BMP_WIDE = "一"  # expat refuses a name character outside the BMP; this one is 3 bytes in UTF-8
-# D5's values (tests, characters, IDs): per file and per build.
-FILE_LIMITS = (100_000, 4_000_000, 100_000)
-RUN_LIMITS = (400_000, 12_000_000, 400_000)
 # Held bytes per test, per character and per ID, the larger of 3.11 and 3.13 (filled in by #241's Task 10).
 PER_UNIT = None
 PER_UNIT_TESTS = 2_000  # tests in each per-unit read
@@ -63,15 +60,9 @@ class Row(NamedTuple):
     expected: str  # "read" or the unit that refuses it, once the limits ship
 
 
-class Limits(NamedTuple):
-    tests: int
-    characters: int
-    ids: int
-
-
 def limits(scale=1):
-    """(per file, per build) at a scale."""
-    return Limits(*(n // scale for n in FILE_LIMITS)), Limits(*(n // scale for n in RUN_LIMITS))
+    """(per file, per build) at a scale: the reader's own limits, each divided by `scale`."""
+    return v.Limits(*(n // scale for n in v.FILE_LIMITS)), v.Limits(*(n // scale for n in v.RUN_LIMITS))
 
 
 def _suite(parts, head=b"<testsuite>"):
@@ -314,19 +305,21 @@ def write_files(files, out, stem):
     return paths
 
 
-def read(paths, out):
+def read(paths, out, scale=1):
+    """read_results over `paths` in one call, under a fresh budget at `scale`."""
+    file_limits, run_limits = limits(scale)
     files = tuple(v.ResultsFile(f"site.m.verification[{n}]", p) for n, p in enumerate(paths))
-    return v.read_results(directory_roots([out]), files, "m")
+    return v.read_results(directory_roots([out]), files, "m", budget=v.Budget(run=run_limits, file=file_limits))
 
 
-def measure(paths, out):
+def measure(paths, out, scale=1):
     """(outcome, peak MiB, held MiB, seconds) of one read_results call under tracemalloc."""
     gc.collect()
     tracemalloc.start()
     try:
         base = tracemalloc.get_traced_memory()[0]
         start = time.perf_counter()
-        results = read(paths, out)
+        results = read(paths, out, scale)
         seconds = time.perf_counter() - start
         current, peak = tracemalloc.get_traced_memory()
     finally:
@@ -397,7 +390,7 @@ def main(argv=None):
                 mib = sum(len(f) for f in row.files) / MIB
                 shape, size = row.shape, row.size
                 del row
-                got, peak, held, seconds = measure(paths, out)
+                got, peak, held, seconds = measure(paths, out, args.scale)
                 line = (shape, size, f"{mib:.1f}", got, f"{peak:.1f}", f"{held:.1f}", f"{seconds:.1f}",
                         *environment())
                 print("\t".join(line), flush=True)

@@ -157,6 +157,9 @@ TOO_BIG_TO_READ = "the results file could not be read within memory"
 TOO_LONG_TAG = (f"the results file holds a tag or comment longer than {MAX_TAG_BYTES // (1024 * 1024)} MiB; "
                 "it is not read")
 MORE_NOT_LISTED = "{n} more entries of this kind in this file are not listed"
+OVER_FILE = "the results file holds more than {limit} {unit}; it is not read"
+OVER_RUN = ("the results file does not fit in what is left of the build's budget of {limit} {unit} "
+            "({label} charged the most); it is not read")
 DUPLICATE = "{n} entries share this classname and name with different links; they are read as one test"
 UNLINKED = "an errored testcase with no link, as a collection error leaves"
 
@@ -210,6 +213,73 @@ class _Refused(Exception):
     """A results file the reader stops on: its message is the report's."""
 
 
+# --- the memory bound (#241) ---------------------------------------------------------------
+
+
+class Limits(NamedTuple):
+    """One value per counter a results file charges as it is read."""
+
+    tests: int  # each test kept: a <testcase> whose key is new in its file
+    characters: int  # each entry's classname, name as written and file=, each verifies value, each listed report entry
+    ids: int  # each ID a test newly keeps
+
+
+UNITS = ("tests", "characters", "IDs")  # each counter's {unit}, in Limits field order
+_TESTS, _CHARACTERS, _IDS = range(3)
+FILE_LIMITS = Limits(100_000, 4_000_000, 100_000)  # one file
+RUN_LIMITS = Limits(400_000, 12_000_000, 400_000)  # one build, every site's files
+
+
+class Budget:
+    """One build's budget, made once and passed to every read_results call.
+
+    A file charges its own meter as it is read; the meter is added here only once
+    the file is read whole, so a refused file charges nothing, and a later,
+    smaller file can still fit what is left. `run` and `file` default to the
+    module's RUN_LIMITS and FILE_LIMITS as they are when the budget is made.
+    """
+
+    def __init__(self, run: Limits | None = None, file: Limits | None = None):
+        self.run = RUN_LIMITS if run is None else Limits(*run)
+        self.file = FILE_LIMITS if file is None else Limits(*file)
+        if any(r < f for r, f in zip(self.run, self.file)):
+            # A file that meets OVER_RUN then always has an earlier charger to name.
+            raise ValueError(f"a build limit is below its per-file limit: {self.run} < {self.file}")
+        self._spent = [0, 0, 0]
+        self._most = [(0, None)] * 3  # per counter: (the largest charge, its file's label), the earliest kept
+
+    @property
+    def spent(self) -> Limits:
+        return Limits(*self._spent)
+
+    def meter(self, label) -> "_Meter":
+        return _Meter(self, label)
+
+    def _add(self, meter):
+        for unit, n in enumerate(meter.counts):
+            self._spent[unit] += n
+            if n > self._most[unit][0]:
+                self._most[unit] = (n, meter.label)
+
+
+class _Meter:
+    """What one file has charged so far; each charge checks the file's limit, then
+    what is left of the build's budget, and stops the read past either."""
+
+    __slots__ = ("budget", "label", "counts")
+
+    def __init__(self, budget, label):
+        self.budget, self.label, self.counts = budget, label, [0, 0, 0]
+
+    def charge(self, unit, n):
+        budget, total = self.budget, self.counts[unit] + n
+        if total > budget.file[unit]:
+            raise _Refused(OVER_FILE.format(limit=budget.file[unit], unit=UNITS[unit]))
+        if budget._spent[unit] + total > budget.run[unit]:
+            raise _Refused(OVER_RUN.format(limit=budget.run[unit], unit=UNITS[unit], label=budget._most[unit][1]))
+        self.counts[unit] = total
+
+
 def _on_doctype(*args):
     raise _Refused(HAS_DTD)
 
@@ -221,10 +291,11 @@ def _on_entity_decl(*args):
 class _Report:
     """A file's report: identical entries kept once, at most REPORT_CAP of each
     kind, then one closing entry per kind counting the rest. Each entry carries
-    `at`, the index of the test it was found on."""
+    `at`, the index of the test it was found on. `charge` is the file's meter's:
+    a listed entry charges its classname, name and message (#241)."""
 
-    def __init__(self, site, file):
-        self.site, self.file = site, file
+    def __init__(self, site, file, charge):
+        self.site, self.file, self.charge = site, file, charge
         self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
 
     def add(self, kind, message, classname=None, name=None, *, at=0):
@@ -234,6 +305,8 @@ class _Report:
         if entry in self.seen:
             return
         if self.kept.get(kind, 0) < REPORT_CAP:
+            if self.charge is not None:
+                self.charge(_CHARACTERS, len(classname or "") + len(name or "") + len(message))
             self.seen.add(entry)
             self.entries.append((at, entry))
             self.kept[kind] = self.kept.get(kind, 0) + 1
@@ -271,8 +344,8 @@ class _Parse:
     """The expat handlers and their state for one file. Each <testcase> entry is
     merged into its test as it closes (#241 D2): no entry outlives its end tag."""
 
-    def __init__(self, report):
-        self.report = report
+    def __init__(self, report, meter):
+        self.report, self.meter = report, meter
         self.stack = bytearray()
         self.names = set()
         self.tests = {}  # (classname, raw name, file attr) -> _Test, in first-entry order
@@ -297,8 +370,11 @@ class _Parse:
         if self.case is None:
             if name == "testcase":
                 kind = _CASE
-                self.case = [attrs.get("classname", ""), attrs.get("name", ""), attrs.get("file"),
-                             _RANK["passed"], []]
+                classname, raw_name, file_attr = attrs.get("classname", ""), attrs.get("name", ""), attrs.get("file")
+                if (classname, raw_name, file_attr) not in self.tests:
+                    self.meter.charge(_TESTS, 1)
+                self.meter.charge(_CHARACTERS, len(classname) + len(raw_name) + len(file_attr or ""))
+                self.case = [classname, raw_name, file_attr, _RANK["passed"], []]
             elif name in _ROOTS and parent in (None, _SUITE, _OTHER):
                 kind = _SUITE
                 self._timestamp(attrs.get("timestamp"))
@@ -312,7 +388,9 @@ class _Parse:
             elif name == "properties":
                 kind = _CASE_PROPS
         elif parent == _CASE_PROPS and name == "property" and attrs.get("name") == "verifies":
-            self.case[4].append(attrs.get("value", ""))
+            value = attrs.get("value", "")
+            self.meter.charge(_CHARACTERS, len(value))
+            self.case[4].append(value)
         stack.append(kind)
 
     def end(self, name):
@@ -358,9 +436,12 @@ class _Parse:
             merged = merged[:MAX_IDS_PER_CASE]
             report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
         if test is None:
+            self.meter.charge(_IDS, len(merged))
             self.tests[key] = _Test(at, classname, shown, rank, merged)
         else:
+            before = len(test.ids())
             test.add(rank, merged)
+            self.meter.charge(_IDS, len(test.ids()) - before)
 
     def run_time(self):
         if self.earliest is None:
@@ -400,7 +481,7 @@ def _feed(parser, data):
     parser.Parse(b"", True)
 
 
-def _read(roots, rf, site):
+def _read(roots, rf, site, budget):
     """One file's run facts, tests and report.
 
     Never raises for anything the file holds: a file that cannot be read, is
@@ -412,8 +493,9 @@ def _read(roots, rf, site):
     checked as UTF-8 first, and is told they are UTF-8, so the file's own
     encoding declaration is ignored; no character data is read.
     """
-    report = _Report(site, rf.key)
-    state = _Parse(report)
+    meter = budget.meter(rf.key)
+    report = _Report(site, rf.key, meter.charge)
+    state = _Parse(report, meter)
     try:
         data, reason = read_utf8_bytes(roots, rf.path, LABEL, key=rf.key, site=None, limit=MAX_RESULTS_BYTES)
         if reason is not None:
@@ -441,6 +523,7 @@ def _read(roots, rf, site):
     if time is None:
         time, source = _mtime(roots, rf)
     run = RunFacts(rf.key, True, time, source, state.commit)
+    budget._add(meter)  # only now: a refused file charges nothing
     return run, cases, entries
 
 
@@ -510,17 +593,20 @@ def results_files(site: str, value) -> tuple[ResultsFile, ...]:
     return tuple(ResultsFile(label, path) for label, path in labelled_paths(f"site.{site}.verification", value))
 
 
-def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResults:
+def read_results(roots, files: tuple[ResultsFile, ...], site: str, *, budget: Budget) -> SiteResults:
     """A site's tests, run facts and report, read from its results files in order.
 
-    Never raises for anything a file holds: a file whose read, parse or merge
-    runs out of memory is results_unreadable. `runs` has one
+    `budget` is the build's (#241): every file charges it, in the order the
+    build reads them, and a file past its own limits or what is left of the
+    budget is results_unreadable. It has no default, so no caller reads
+    unbounded. Never raises for anything a file holds: a file whose read, parse
+    or merge runs out of memory is results_unreadable. `runs` has one
     entry per file in `files` order; `cases` and `report` list by file, then
     by test in first-entry order, then in REPORT_KINDS order.
     """
     cases, runs, report = [], [], []
     for rf in files:
-        run, merged, entries = _read(roots, rf, site)
+        run, merged, entries = _read(roots, rf, site, budget)
         runs.append(run)
         cases.extend(merged)
         report.extend(entries)
@@ -706,7 +792,8 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                     continue
                 message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
                 if case.file not in reports:
-                    reports[case.file] = _Report(sr.site, case.file)
+                    # Not charged: at most REPORT_CAP + 1 entries a file, sharing the test's strings.
+                    reports[case.file] = _Report(sr.site, case.file, None)
                 reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
             if case.ids and not hit and case.outcome in ("failed", "errored"):
                 failing_undefined[sr.site].append(case)
