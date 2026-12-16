@@ -457,6 +457,34 @@ def test_a_non_ascii_tag_cap_is_checked_per_byte_slice(tmp_path):
 
 
 @pytest.mark.verifies("gantry:FR-30")
+def test_expat_out_of_memory_is_unreadable_as_too_big(tmp_path, monkeypatch):
+    """#241 final review: expat allocates its own memory, and when that fails it reports
+    XML_ERROR_NO_MEMORY as an ExpatError, not a MemoryError. The file is TOO_BIG_TO_READ,
+    not "not well-formed XML"; file 2 is read."""
+    from xml.parsers import expat
+
+    real, made = v.ParserCreate, []
+
+    class OutOfMemory:
+        def Parse(self, data, final=False):
+            error = expat.ExpatError(expat.ErrorString(expat.errors.codes[expat.errors.XML_ERROR_NO_MEMORY]))
+            error.code, error.lineno, error.offset = expat.errors.codes[expat.errors.XML_ERROR_NO_MEMORY], 1, 0
+            raise error
+
+    def first_fails(*args):
+        made.append(1)
+        return OutOfMemory() if len(made) == 1 else real(*args)
+
+    monkeypatch.setattr(v, "ParserCreate", first_fails)
+    one, two = tmp_path / "one.xml", tmp_path / "two.xml"
+    for path in (one, two):
+        path.write_bytes(b'<testsuites><testcase name="t"/></testsuites>')
+    got = results_of(tmp_path, one, two)
+    assert [run.read for run in got.runs] == [False, True]
+    assert [(e.file, e.message) for e in got.report] == [("site.s.verification[1]", v.TOO_BIG_TO_READ)]
+
+
+@pytest.mark.verifies("gantry:FR-30")
 @pytest.mark.parametrize("where", ["gantry.roots.read_bytes_confined", "gantry.roots.read_utf8_bytes_confined"])
 def test_memory_error_in_the_read_is_unreadable(tmp_path, monkeypatch, where):
     """#241: the read and its UTF-8 check are inside the memory guard: file 1 is unreadable,

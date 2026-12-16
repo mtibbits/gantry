@@ -17,7 +17,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import PurePath
 from typing import NamedTuple
-from xml.parsers.expat import ErrorString, ExpatError, ParserCreate
+from xml.parsers.expat import ErrorString, ExpatError, ParserCreate, errors
 
 from gantry.config import labelled_paths, quoted
 from gantry.requirements import ReqId, parse_id
@@ -501,6 +501,9 @@ def _feed(parser, data):
     parser.Parse(b"", True)
 
 
+_EXPAT_NO_MEMORY = errors.codes[errors.XML_ERROR_NO_MEMORY]
+
+
 def _read(roots, rf, site, budget):
     """One file's run facts, tests and report.
 
@@ -536,6 +539,8 @@ def _read(roots, rf, site, budget):
     except _Refused as e:
         return _unread(rf, site, str(e))
     except ExpatError as e:
+        if e.code == _EXPAT_NO_MEMORY:  # expat's own allocations fail as an ExpatError, not a MemoryError
+            return _unread(rf, site, TOO_BIG_TO_READ)
         return _unread(rf, site, NOT_XML.format(reason=ErrorString(e.code), line=e.lineno, column=e.offset + 1))
     except MemoryError:
         return _unread(rf, site, TOO_BIG_TO_READ)
