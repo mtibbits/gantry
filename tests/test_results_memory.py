@@ -10,7 +10,7 @@ from xml.parsers.expat import ParserCreate
 import pytest
 
 SCALE = 100
-EXTRAS = {"names16", "nested-names", "bad-pieces", "repeat-pieces", "wide-held", "spread", "own"}
+EXTRAS = {"names16", "nested-names", "attr-tag", "names-and-tag", "bad-pieces", "repeat-pieces", "wide-held", "spread", "own"}
 
 
 def well_formed(data):
@@ -35,8 +35,8 @@ def test_every_shape_builds_at_scale(tmp_path):
         assert rows, key
         for row in rows:
             assert row.shape == key
-            # nested-names is left unclosed on purpose: expat holds every open tag until the end
-            if row.expected != "not-xml":
+            # these rows are left unclosed on purpose: expat holds every open tag until the end
+            if key not in ("nested-names", "attr-tag", "names-and-tag"):
                 assert all(well_formed(data) for data in row.files), (key, row.size)
             paths = m.write_files(row.files, tmp_path, f"{key}-{row.size}")
             got = m.results_outcome(m.read(paths, tmp_path, SCALE))
@@ -74,7 +74,8 @@ def test_held_bytes_per_unit_stay_within_the_measured_figures(tmp_path):
 
 
 def held_bound(limits, per_unit):
-    """The most a build within `limits` holds, by the measured figures. The per-test
+    """An estimate of what a build within `limits` holds, by the measured figures; the
+    tables in docs/verification.md are the evidence for the target. The per-test
     figure was read with names of PER_UNIT_NAME characters and PER_UNIT_IDS[0] IDs a
     test, so those are taken out of it once: the characters and IDs counters charge
     them, and a sum that kept them would count them twice."""

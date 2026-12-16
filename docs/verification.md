@@ -16,10 +16,11 @@ worksite page shows its site's states, linked tests and verification report
 ([worksite-page.md](worksite-page.md#reading-the-trace), #74).
 
 <!-- Editor note: the sections below keep this order: The config key, Linking
-a test, pytest, bats, Reading, Run facts, Refusals, What is not kept, The
-reader's report, Verification state. tests/test_verification.py and
-tests/test_verification_state.py read several of them by heading,
-and runs the first python fence under "## pytest" verbatim: no python fence
+a test, pytest, bats, Reading, Run facts, Refusals, Memory, What is not kept,
+The reader's report, Verification state. tests/test_verification.py,
+tests/test_verification_state.py, tests/test_results_budget.py and
+tests/test_results_memory.py read several of them by heading,
+and tests/test_verification.py runs the first python fence under "## pytest" verbatim: no python fence
 may come before it. -->
 
 ## The config key
@@ -223,8 +224,10 @@ from it, when it:
 - holds a DTD or an entity declaration: the parse stops at the DTD, before
   any entity is declared or expanded;
 - has a root other than `<testsuites>` or `<testsuite>`;
-- nests elements more than 256 deep, or uses more than 1024 distinct
-  element or attribute names: both bound the parser's memory;
+- nests elements more than 256 deep, uses more than 1024 distinct element
+  or attribute names, or uses distinct names that hold more than 1,000,000
+  characters in all: each bounds the parser's memory, which holds an open
+  element's name, and every attribute name of a tag, several times over;
 - holds one tag or comment longer than 4 MiB: the parser keeps a tag's
   attribute names before it can count them, so a longer tag is refused
   unparsed. A processing instruction counts as a tag. Long text, such as

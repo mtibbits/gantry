@@ -680,6 +680,28 @@ def test_too_many_names_is_refused(tmp_path):
     assert [e.message for e in read.report] == [v.TOO_MANY_NAMES]
 
 
+@pytest.mark.verifies("gantry:FR-30")
+@pytest.mark.parametrize("where", ["elements", "attributes"])
+def test_long_names_are_refused(tmp_path, where):
+    """#241 red team: distinct names past MAX_NAME_CHARS in all are refused; a name seen
+    again charges nothing, and names exactly at the limit are read."""
+    def text(total):
+        room = total - len("testsuites")  # the root's name counts too
+        long = [f"n{k}" + "x" * (room // 4 - 2) for k in range(4)]
+        long[-1] += "x" * (room - sum(map(len, long)))
+        if where == "elements":
+            body = "".join(f"<{n}/>" for n in long * 3)
+        else:
+            body = "".join("<e " + " ".join(f'{n}=""' for n in long) + "/>" for _ in range(3))
+        return "<testsuites>" + body + "</testsuites>"
+
+    extra = 1 if where == "attributes" else 0  # the element `e` is a name too
+    at = read_text(tmp_path, text(v.MAX_NAME_CHARS - extra))
+    assert at.report == ()
+    past = read_text(tmp_path, text(v.MAX_NAME_CHARS - extra + 1), name="past.xml")
+    assert [e.message for e in past.report] == [v.TOO_LONG_NAMES]
+
+
 def test_one_oversized_tag_is_refused_before_it_is_parsed(tmp_path, monkeypatch):
     """Final review: one start tag of many distinct attribute names is refused
     before expat completes it, so its names are never interned."""

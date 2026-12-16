@@ -241,11 +241,17 @@ def shape8(scale):
     yield Row("8", "under-suffix", (suffixed(under),), "read")
 
 
+def _names_past(total, otherwise):
+    """A row's outcome where its distinct names hold `total` characters: MAX_NAME_CHARS is
+    not scaled, so a scaled row may stay under it."""
+    return "long-names" if total > v.MAX_NAME_CHARS else otherwise
+
+
 def names16(scale):
     """16 attribute names of 3.9 MiB in a BMP wide character: the names set and expat's pool."""
     size = (39 * MIB // 10 // scale - 16) // len(BMP_WIDE.encode())
     parts = [f'<x n{k:02d}{BMP_WIDE * size}="1"/>'.encode() for k in range(16)]
-    yield Row("names16", "full", (_suite(parts),), "read")
+    yield Row("names16", "full", (_suite(parts),), _names_past(16 * (size + 3), "read"))
 
 
 def nested_names(scale):
@@ -255,7 +261,63 @@ def nested_names(scale):
     depth = v.MAX_DEPTH - 1
     size = (FULL_BYTES // scale - 64) // depth - 2
     parts = [b"<" + (b"e%03d" % k) + b"x" * (size - 4) + b">" for k in range(depth)]
-    yield Row("nested-names", "full", (b"<testsuite>" + b"".join(parts),), "not-xml")
+    yield Row("nested-names", "full", (b"<testsuite>" + b"".join(parts),), _names_past(depth * size, "not-xml"))
+
+
+_ASCII = string.ascii_letters + string.digits
+_TWO_BYTE = [chr(c) for c in itertools.chain(range(0x0100, 0x0131), range(0x0134, 0x013F), range(0x014A, 0x017F),
+                                             range(0x0391, 0x03A2), range(0x03A3, 0x03CF), range(0x0410, 0x0450))]
+
+
+def _attribute_names():
+    """Distinct attribute names, short in characters and wide in storage."""
+    yield from (chr(c) for c in range(0x4E00, 0x9FA6))
+    yield from (a + b for a in _TWO_BYTE for b in _ASCII)
+    yield from (a + b for a in _TWO_BYTE for b in _TWO_BYTE)
+    yield from (a + b + c for a in _TWO_BYTE for b in _ASCII for c in _ASCII)
+
+
+def _attribute_tag(size):
+    """One start tag of `size` bytes at most, of distinct attribute names."""
+    out, held = [b"<x"], 3
+    for name in _attribute_names():
+        piece = f' {name}=""'.encode()
+        if held + len(piece) > size:
+            break
+        out.append(piece)
+        held += len(piece)
+    return b"".join(out) + b">"
+
+
+def _comment_to(data, length):
+    """`data` then a comment, together `length` bytes."""
+    return data + b"<!--" + b"p" * (length - len(data) - 7) + b"-->"
+
+
+def attr_tag(scale):
+    """One tag of 5 MiB of distinct attribute names, started one byte past a 1 MiB slice so
+    the tag cap sees it last (#241 red team): expat builds the whole tag's attribute table
+    before a handler can count its names."""
+    head = b"<testsuite>"
+    start = v.FEED_BYTES // scale + 1
+    data = _comment_to(head, start) + _attribute_tag(5 * MIB // scale - 2)
+    room = FULL_BYTES // scale - len(data)
+    pad = 3 * MIB // scale  # comments after the tag fill the file: its bytes are held while it is read
+    data += b"".join(_comment_to(b"", min(pad, room - k)) for k in range(0, room - 6, pad))
+    yield Row("attr-tag", "full", (data,), "names")
+
+
+def names_and_tag(scale):
+    """nested-names' open elements to 59 MiB, then attr-tag's tag (#241 red team): both
+    costs at once, 528 MiB before names were bounded by length."""
+    head = b"<testsuite>"
+    start = 59 * MIB // scale + 1
+    size = (2 ** 18 + 16) // scale  # just past a power of two, where expat's name pool costs most
+    depth = min(v.MAX_DEPTH - 2, (start - len(head) - 600) // (size + 2))
+    nested = b"".join(b"<" + (b"e%03d" % k) + b"x" * (size - 4) + b">" for k in range(depth))
+    tag = _attribute_tag(min(FULL_BYTES // scale - start, 5 * MIB // scale - 2))
+    yield Row("names-and-tag", "full", (_comment_to(head + nested, start) + tag,),
+              _names_past(depth * size, "names"))
 
 
 def bad_pieces(scale):
@@ -309,7 +371,8 @@ def own(scale):
 
 
 SHAPES = {"1": shape1, "2": shape2, "3": shape3, "4": shape4, "5": shape5, "6": shape6, "7": shape7,
-          "8": shape8, "names16": names16, "nested-names": nested_names, "bad-pieces": bad_pieces,
+          "8": shape8, "names16": names16, "nested-names": nested_names,
+          "attr-tag": attr_tag, "names-and-tag": names_and_tag, "bad-pieces": bad_pieces,
           "repeat-pieces": repeat_pieces, "wide-held": wide_held, "spread": spread, "own": own}
 
 
@@ -327,7 +390,7 @@ def outcome(entry_message):
         if f" {unit} (" in entry_message and "budget" in entry_message:
             return unit
     known = {v.TOO_LONG_TAG: "long-tag", v.TOO_BIG_TO_READ: "memory", v.TOO_DEEP: "deep",
-             v.TOO_MANY_NAMES: "names", v.HAS_DTD: "dtd", v.NO_ROOT: "no-root"}
+             v.TOO_MANY_NAMES: "names", v.TOO_LONG_NAMES: "long-names", v.HAS_DTD: "dtd", v.NO_ROOT: "no-root"}
     if entry_message in known:
         return known[entry_message]
     return "not-xml" if entry_message.startswith("the results file is not well-formed") else "refused"

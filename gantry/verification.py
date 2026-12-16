@@ -144,6 +144,9 @@ def link_ids(text: str, *, commas_only: bool, on_bad) -> Links:
 MAX_RESULTS_BYTES = 64 * 1024 * 1024  # a larger file is refused unread
 MAX_DEPTH = 256  # elements open at once; expat keeps about 131 bytes for each
 MAX_NAMES = 1024  # distinct element and attribute names; expat interns every one
+# Their summed length: expat holds an open element's name, and every attribute
+# name of a tag, several times over before any handler can refuse it (#241 red team).
+MAX_NAME_CHARS = 1_000_000
 # One tag or comment's bytes: expat interns a tag's attribute names before any handler
 # sees it, so a longer one is refused while it is still buffered, unparsed.
 MAX_TAG_BYTES = 4 * 1024 * 1024
@@ -165,6 +168,8 @@ NO_ROOT = "the results file has no <testsuites> or <testsuite> root"
 TOO_DEEP = f"the results file nests elements more than {MAX_DEPTH} deep; it is not read"
 TOO_MANY_NAMES = (f"the results file uses more than {MAX_NAMES} distinct element or attribute names; "
                   "it is not read")
+TOO_LONG_NAMES = (f"the results file's distinct element and attribute names hold more than {MAX_NAME_CHARS} "
+                  "characters; it is not read")
 TOO_BIG_TO_READ = "the results file could not be read within memory"
 TOO_LONG_TAG = (f"the results file holds a tag or comment longer than {MAX_TAG_BYTES // (1024 * 1024)} MiB; "
                 "it is not read")
@@ -370,6 +375,7 @@ class _Parse:
         self.report, self.meter = report, meter
         self.stack = bytearray()
         self.names = set()
+        self.name_chars = 0  # the summed length of `names`
         self.tests = {}  # (classname, raw name, file attr) -> _Test, in first-entry order
         self.case = None  # the open entry: [classname, raw name, file attr, outcome rank, verifies values]
         self.earliest = None  # (instant, as written, zoned): the first of the earliest
@@ -377,10 +383,15 @@ class _Parse:
 
     def start(self, name, attrs):
         names = self.names
-        names.add(name)
-        names.update(attrs)
-        if len(names) > MAX_NAMES:
-            raise _Refused(TOO_MANY_NAMES)
+        if name not in names or not names.issuperset(attrs):
+            for new in (name, *attrs):
+                if new not in names:
+                    names.add(new)
+                    self.name_chars += len(new)
+            if len(names) > MAX_NAMES:
+                raise _Refused(TOO_MANY_NAMES)
+            if self.name_chars > MAX_NAME_CHARS:
+                raise _Refused(TOO_LONG_NAMES)
         stack = self.stack
         if len(stack) >= MAX_DEPTH:
             raise _Refused(TOO_DEEP)
