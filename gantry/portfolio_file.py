@@ -7,7 +7,8 @@ content; check_portfolio adds the checks that need the installation (the site
 list and, when given, each site's issue: values). A consumer prints
 report_entries (Portfolio.report and check_portfolio's entries, in report
 order), and nothing else: Portfolio.brs.report is a subset of
-Portfolio.report, relabelled the same way.
+Portfolio.report, labelled the same way from the start, and no requirement
+in Portfolio.brs holds a path either.
 
 Every `line` is a 1-based file line; hidden_lines' indices are 0-based. No
 entry holds a path: the file is always "the portfolio file". gantry build
@@ -27,6 +28,7 @@ from datetime import date, datetime
 
 from gantry import requirements
 from gantry.config import ID_TOKEN_RE, describe, finite_number, quoted
+from gantry.model import report_key
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
                                  split_lines)
 from gantry.roots import read_utf8
@@ -55,7 +57,7 @@ REPORT_KINDS = ("portfolio_unreadable", "no_br_section", "no_settings", "duplica
                 "undefined_priority", "misplaced_priority", "bad_milestone", "unknown_project", "milestone_no_leaf")
 ADVISORY_KINDS = ("capacity_missing",)
 CARRIED_KINDS = tuple(k for k in requirements.REPORT_KINDS if k != "unreadable")
-_KIND_ORDER = {kind: i for i, kind in enumerate(REPORT_KINDS + CARRIED_KINDS)}
+PORTFOLIO_REPORT_KINDS = REPORT_KINDS + CARRIED_KINDS
 _SECTION_ORDER = {section: i for i, section in enumerate((None, *SECTIONS))}
 
 # --- the key registry ----------------------------------------------------------
@@ -282,6 +284,8 @@ class Portfolio:
     milestone: Milestone | None
     thresholds: Thresholds  # every field None when the settings are not read: consumers use DEFAULTS
     settings_read: bool
+    readable: bool  # False: the file could not be read (its portfolio_unreadable entry says why)
+    br_section: bool  # the '## Business requirements' section is present
     report: list
     key_lines: dict  # key path -> file line, for the keys written in standard form
     # (name, key parts, "share" | "site" | "milestone") for every project the
@@ -289,8 +293,11 @@ class Portfolio:
     project_refs: tuple = ()
 
 
+_by_line = report_key(PORTFOLIO_REPORT_KINDS)
+
+
 def _sort_key(e):
-    return (_SECTION_ORDER[e.section], e.line is not None, e.line or 0, _KIND_ORDER[e.kind])
+    return (_SECTION_ORDER[e.section], *_by_line(e))
 
 
 class _Report:
@@ -301,15 +308,17 @@ class _Report:
         self.entries.append(PortfolioEntry(kind, section, line, key_path, message))
 
 
-def _empty(br_namespace, report):
+def _empty(br_namespace, report, *, readable):
     return Portfolio(
-        brs=RequirementSet(br_namespace, {}, []),
+        brs=RequirementSet(br_namespace, {}, [], readable=readable),
         allocations=[],
         serves={},
         capacity=_NO_CAPACITY,
         milestone=None,
         thresholds=_NO_THRESHOLDS,
         settings_read=False,
+        readable=readable,
+        br_section=False,
         report=sorted(report, key=_sort_key),
         key_lines={},
     )
@@ -432,12 +441,13 @@ def read_portfolio_file(roots, path, *, br_namespace) -> Portfolio:
     cannot be read gives an empty Portfolio with one portfolio_unreadable entry."""
 
     def unreadable(message):
-        return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)])
+        return _empty(br_namespace, [PortfolioEntry("portfolio_unreadable", None, None, None, message)],
+                      readable=False)
 
     text, reason = read_utf8(roots, path, PORTFOLIO_LABEL, key="portfolio_file")
     if text is None:
         return unreadable(reason)
-    return _read_text(text, str(path), br_namespace)
+    return _read_text(text, br_namespace)
 
 
 def _sections(lines, hidden, report):
@@ -464,18 +474,18 @@ def _sections(lines, hidden, report):
     return found
 
 
-def _read_brs(lines, found, source, br_namespace, report):
+def _read_brs(lines, found, br_namespace, report):
     if BR_HEADING not in found:
         report.add("no_br_section", SECTIONS[0], None, None,
                    "no '## Business requirements' heading (level 2, outside a fence or comment); "
                    "no business requirements are read")
-        return RequirementSet(br_namespace, {}, [])
+        return RequirementSet(br_namespace, {}, [], readable=True)
     start, end = found[BR_HEADING]
-    rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=source,
+    rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=PORTFOLIO_LABEL,
                             first_line=start + 2, layers={"BR"}, br_namespace=br_namespace)
     for e in rs.report:
         report.add(e.kind, SECTIONS[0], e.line, None, e.message)
-    return replace(rs, report=[replace(e, source=PORTFOLIO_LABEL) for e in rs.report])
+    return rs
 
 
 def _report_comment(comment, found, report):
@@ -888,20 +898,21 @@ def format_entry(e) -> str:
     return f"{where}{kind}: {key}{e.message}"
 
 
-def _read_text(text, source, br_namespace):
+def _read_text(text, br_namespace):
     lines = split_lines(text)
     report = _Report()
     hidden, fences, comment = hidden_lines(lines)
     found = _sections(lines, hidden, report)
-    brs = _read_brs(lines, found, source, br_namespace, report)
+    br_section = BR_HEADING in found
+    brs = _read_brs(lines, found, br_namespace, report)
     _report_comment(comment, found, report)
     block = _settings_block(lines, fences, found, report)
     raw, key_lines = (None, {}) if block is None else _load_settings(lines, block, report)
-    p = _empty(br_namespace, [])
+    p = _empty(br_namespace, [], readable=True)
     if raw is not None:
-        settings = _Settings(raw, key_lines, report, brs, BR_HEADING in found, br_namespace)
+        settings = _Settings(raw, key_lines, report, brs, br_section, br_namespace)
         allocations, capacity, milestone, thresholds, serves = settings.read()
         p = replace(p, allocations=allocations, capacity=capacity, milestone=milestone, thresholds=thresholds,
                     serves=serves, project_refs=tuple(settings.refs))
-    return replace(p, brs=brs, settings_read=raw is not None, key_lines=key_lines,
+    return replace(p, brs=brs, settings_read=raw is not None, br_section=br_section, key_lines=key_lines,
                    report=sorted(report.entries, key=_sort_key))

@@ -36,9 +36,21 @@ Gantry depends on devagent's formats as of one release, named in
 README supports. Every source line cited on this page is a line of that
 release. Moving the pin is a change of its own, made with every file that
 records the pin regenerated
-([Fixtures and the contract test](#fixtures-and-the-contract-test)). A test
-that needs a newer devagent contract than this release adds a second pin
-for its own checkout, as gantry 75f33bc (#39) did.
+([Fixtures and the contract test](#fixtures-and-the-contract-test)).
+
+A test that needs a newer devagent contract than this release uses a second
+pin, `tests/devagent-latest.pin`, for its own checkout, named by
+`GANTRY_DEVAGENT_LATEST_DIR`; the test workflow clones that tag after the
+floor's, with no commit to check, since nothing committed is written at
+it: the release tag is trusted not to move. No committed fixture uses it
+and no tool runs devagent at it: `tools/suite_results.py` only checks the
+checkout's version against it. "Latest" means later than the floor, not
+devagent's newest release. It names the first release that writes each
+issue's busy time by kind and tokens by model, and the contract test of
+those two fields (#235) runs devagent's own aggregator there
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)).
+It is never bumped: it goes when this pin moves to that release or past
+it, as #39's second pin did when the pin moved.
 
 ## Where the records are
 
@@ -655,8 +667,10 @@ issue is STUCK**, **the STUCK marker's reason and time** (`stuck` holds
 `step`, `reason` and `since`) and **its next step** can come from there.
 The portfolio reader (`gantry/portfolio_json.py`) reads the document's
 nodes and report and, of its per-issue entries (`projects[].issues`),
-each issue's `actuals` (#213); it does not read their `stuck`, `checklist`
-or `next_step` yet. Reading those, and narrowing this module's adapter, is
+each issue's `actuals` (#213), of which it also reads `time.agent_busy_s`,
+`time.kinds` and `tokens.by_model` where they are present (#235; the rules
+are in [worksite-page.md](worksite-page.md#reading-devagents-portfolio-json));
+it does not read their `stuck`, `checklist` or `next_step` yet. Reading those, and narrowing this module's adapter, is
 mtibbits/gantry#202, a follow-up issue filed from #12. **The parked state, whether a checklist shows
 progress, and the plan's next task** stay with this module unless devagent
 emits them too. The callers' types do not change shape when a source moves.

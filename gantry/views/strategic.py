@@ -128,6 +128,11 @@ PACE_LEFT_OUT = ", leaving out {count} whose finished issues cannot be dated her
 SITES = "{n} sites"
 SITE_ONE = "1 site"
 PACE_NO_SITE = "no data: no site's finished issues can be dated here"
+# A week row's second line (#235): how the busy time and the tokens of its issues divide, each part
+# its value or its reason (gantry.actuals' NO_BUSY_* and NO_TOKEN_* texts). Each share is half up.
+SPLIT_TIME = "tests {tests}%, CI {ci}%, model {model}% of busy time"
+SPLIT_TOKENS = "Fable {fable}% of tokens"
+SPLIT = "{time}; {tokens}"
 
 # A leaf's hours come from its WBS.md est: (devagent's reading, #13); the estimates file gives none.
 SOURCE_HOURS = "WBS.md"
@@ -188,7 +193,7 @@ STRATEGIC_TEXTS = (
     NO_SITE_EVENTS, NO_SITE_SESSIONS, ACTUALS_UNSEEN, ISSUE_ROW, ISSUE_ACTUALS, ISSUE_NO_ACTUALS, ATTENTION,
     ATTENTION_NONE, MONTH_TO_DATE, FINISHED_UNSEEN, FINISHED_UNDATED, SOURCE_ACTUALS, SOURCE_EFFORT_GAP,
     PACE_HEADING, PACE_ALL_HEADING, WEEK, WEEK_TO_DATE, PACE, PACE_NONE, PACE_NOTE, PACE_LEFT_OUT, SITES, SITE_ONE,
-    PACE_NO_SITE,
+    PACE_NO_SITE, SPLIT_TIME, SPLIT_TOKENS, SPLIT,
     MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
     MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
     MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
@@ -205,9 +210,13 @@ DATA_TIME = "%Y-%m-%dT%H:%M:%SZ"
 # The kinds of the effort figures (#25): a panel's shares and effort gap, each row of its list of window
 # issues, each month row of its attention (or the one reason in their place), its three counts, and
 # the page's coverage and shares-incomplete lines; then (#234) each week row of a panel's weekly block
-# and of the block across built sites, or the one reason in their place.
+# and of the block across built sites, or the one reason in their place; then (#235) the second line of
+# each such week row that is not `none`.
 EFFORT_KINDS = ("effort", "token", "effort-gap", "issue-actuals", "attention", "actuals-unseen", "finished-unseen",
-                "finished-undated", "coverage", "shares-incomplete", "pace", "pace-all")
+                "finished-undated", "coverage", "shares-incomplete", "pace", "pace-all", "pace-split",
+                "pace-split-all")
+# The kind of a week row's second line, by the kind of its row.
+SPLIT_KIND = {"pace": "pace-split", "pace-all": "pace-split-all"}
 FIGURE_KINDS = ("hours", "intended", "backlog", "gap", "total", "group-sum", "headline", "index-share",
                 *thieves.FIGURES.values(), thieves.FIRES_NO_SITE_FIGURE, "milestone", "binding", *EFFORT_KINDS)
 GROUP_CLASSES = {"br": "g-br", "no_requirement": "g-no-requirement", "no_share": "g-no-share",
@@ -672,6 +681,20 @@ def pace_text(row, as_of) -> str:
                        tokens=f"{_round(row.tokens):,}", count=issue_count(row.count))
 
 
+def split_text(row) -> str | None:
+    """A week row's second line: the tests, CI and model shares of its busy time and the Fable share of
+    its tokens, each part its value (half up) or its reason; None when no issue finished in the week."""
+    if not row.count:
+        return None
+    if row.busy_reason is not None:
+        time = row.busy_reason
+    else:
+        tests, ci, model = (_round(share) for share in row.busy_shares)
+        time = SPLIT_TIME.format(tests=tests, ci=ci, model=model)
+    tokens = row.token_reason if row.token_reason is not None else SPLIT_TOKENS.format(fable=_round(row.fable_share))
+    return SPLIT.format(time=time, tokens=tokens)
+
+
 def pace_reason(model, site) -> str | None:
     """Why a built site's weekly rows are not shown, as its attention's: None when they are."""
     return None if shows_attention(model, site) else attention_reason(model)
@@ -693,10 +716,17 @@ def pace_note(left_out) -> str:
 
 
 def _pace_body(model, kind, rows, reason, note) -> str:
-    """A weekly block's rows and their note, or the one reason in their place, with no note."""
+    """A weekly block's rows and their note, or the one reason in their place, with no note. A row that
+    is not `none` holds its second line (split_text) under its figure."""
     if reason is not None:
         return _p(figure(kind, reason, SOURCE_ACTUALS))
-    items = "".join(f"<li>{figure(kind, pace_text(row, model.as_of), SOURCE_ACTUALS)}</li>" for row in rows)
+
+    def item(row):
+        split = split_text(row)
+        below = "" if split is None else f'<p class="split">{figure(SPLIT_KIND[kind], split, SOURCE_ACTUALS)}</p>'
+        return f"<li>{figure(kind, pace_text(row, model.as_of), SOURCE_ACTUALS)}{below}</li>"
+
+    items = "".join(item(row) for row in rows)
     return f'<ul class="pace">{items}</ul><p class="label">{esc(note)}</p>'
 
 
@@ -711,13 +741,23 @@ def _pace_all(model) -> Markup:
 
 
 def _pace_weeks(rows, reason) -> list[dict]:
-    """The data block's week entries, unrounded; under a reason each has no count and no mean."""
+    """The data block's week entries, unrounded; under a reason each has no count and no mean. Each
+    also holds its second line's shares (None for a part that reads a reason) and the reasons it reads,
+    in line order (None when it reads none); all five are None under a reason and with no issue."""
     def figures(row):
         if reason:
             return {"count": 0, "agent_h": None, "operator_h": None, "tokens": None}
         return {"count": row.count, "agent_h": row.agent_h, "operator_h": row.operator_h, "tokens": row.tokens}
-    return [{"monday": row.monday.isoformat(), "partial": row.partial, **figures(row), "no_data": reason}
-            for row in rows]
+
+    def split(row):
+        if reason or not row.count:
+            return dict.fromkeys(("tests_pct", "ci_pct", "model_pct", "fable_pct", "split_no_data"))
+        tests, ci, model = row.busy_shares or (None, None, None)
+        reasons = [text for text in (row.busy_reason, row.token_reason) if text is not None]
+        return {"tests_pct": tests, "ci_pct": ci, "model_pct": model, "fable_pct": row.fable_share,
+                "split_no_data": reasons or None}
+    return [{"monday": row.monday.isoformat(), "partial": row.partial, **figures(row), "no_data": reason,
+             **split(row)} for row in rows]
 
 
 def _pace_data(model, panel) -> dict | None:

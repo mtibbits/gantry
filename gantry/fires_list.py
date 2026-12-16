@@ -2,7 +2,8 @@
 that are not leaves yet (#30). docs/fires-list.md states the rules.
 
 The module owns its report kinds and its report entry, never
-gantry.model's: no site's report holds a fires-list entry, and the full
+gantry.model's, and takes only its sort key (report_key) from gantry.model:
+no site's report holds a fires-list entry, and the full
 build keeps the list it read, report included, on its result for the fire
 collector (#32) and the daily page (#34). Every
 `line` is a 1-based file line. No message holds a path: the file is always
@@ -16,6 +17,7 @@ from datetime import datetime as Datetime
 from datetime import time as Time
 from datetime import timedelta
 
+from gantry.model import report_key
 from gantry.requirements import FENCE_RE, fence_spans, split_lines
 from gantry.roots import read_utf8
 from gantry.sites import shown
@@ -63,7 +65,7 @@ NOT_TOP_LEVEL = "not a top-level `- ` item"
 
 REPORT_KINDS = ("fires_list_unreadable", "fires_bad_entry", "fires_unclosed_fence", "fires_unknown_site",
                 "fires_future_date")
-_KIND_ORDER = {kind: i for i, kind in enumerate(REPORT_KINDS)}
+_by_line = report_key(REPORT_KINDS)
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ class FiresReportEntry:  # the fires list's own; never gantry.model's
 def report_order(entries) -> list:
     """The entries in report order: the whole-file entry first, then by line,
     then by REPORT_KINDS order."""
-    return sorted(entries, key=lambda e: (e.line is not None, e.line or 0, _KIND_ORDER[e.kind]))
+    return sorted(entries, key=_by_line)
 
 
 @dataclass(frozen=True)

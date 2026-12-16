@@ -13,8 +13,8 @@ and how to try the demo.
   intended share against its backlog share under the requirements it serves,
   each site's five time thieves, its effort share and attention per finished
   issue from devagent's actuals, its agent time, operator time and tokens per
-  finished issue week by week, the autonomy milestone and the binding
-  resource, and what it adds to the index.
+  finished issue week by week and how busy time and tokens divide, the
+  autonomy milestone and the binding resource, and what it adds to the index.
 - [rtm.md](rtm.md): the requirements traceability matrix, `rtm.html` and
   its spreadsheet copy `rtm.csv`: every requirement, what serves it and
   what verifies it, with the gaps filterable.

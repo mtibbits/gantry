@@ -4,7 +4,7 @@ values, as devagent's portfolio JSON holds them, and no WBS.md is read."""
 
 import re
 import time
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 import pytest
@@ -13,11 +13,12 @@ import helpers_portfolio as hp
 from gantry import requirements
 from gantry.config import load_config
 from gantry.model import FINISHED_GLYPHS, STATE_GLYPHS, Leaf
+from gantry.portfolio_file import PortfolioEntry
 from gantry.requirements import ReportEntry, ReqId
 from gantry.sites import config_roots, load_sites
 from gantry.trace import (FIELDS, INSTALLATION_SCOPE, LEAF_SOURCE, MESSAGES, TRACE_KINDS, UNSERVED_SCOPE, WHY, Catalog,
-                          ForeignLeaf, Serving, SiteTrace, TraceReport, UseCase, build_site_trace, load_catalog,
-                          objective_ids, satisfies_ids)
+                          ForeignLeaf, Serving, SiteTrace, TraceReport, UseCase, _misses, build_site_trace,
+                          load_catalog, objective_ids, satisfies_ids)
 from gantry.portfolio_json import tag
 from helpers_config import write_site_tree
 from sample_roles import BUSY, OWN_UNIT, SMALL
@@ -267,6 +268,28 @@ def test_lookup_reasons(tmp_path):
     assert cat.lookup(rid("life:BR-9")) == (None, WHY["not_in_portfolio"].format(rid="life:BR-9"))
 
 
+def test_misses_read_status_not_report(tmp_path):
+    # The reasons come from the status fields, never from report kinds.
+    cat = catalog(tree(tmp_path, {"alpha": "- FR-1: a\n"}, portfolio="- BR-1: one\n"))
+    sets, p = dict(cat.sets), cat.portfolio
+    unreadable_entry = ReportEntry("x", None, "unreadable", "why")
+
+    def why(sets_, portfolio, rid_text):
+        found = replace(cat, sets=sets_, miss=_misses(sets_, "life", portfolio))
+        return found.lookup(rid(rid_text))[1]
+
+    alpha = sets["alpha"]
+    assert why({**sets, "alpha": replace(alpha, readable=False, report=[])}, p, "alpha:FR-9") == \
+        WHY["unreadable"].format(ns="alpha")
+    assert why({**sets, "alpha": replace(alpha, readable=True, report=[unreadable_entry])}, p, "alpha:FR-9") == \
+        WHY["not_in_file"].format(ns="alpha", rid="alpha:FR-9")
+    assert why(sets, replace(p, readable=False, report=[]), "life:BR-9") == WHY["portfolio_unreadable"]
+    stale = PortfolioEntry("portfolio_unreadable", None, None, None, "why")
+    assert why(sets, replace(p, readable=True, report=[stale]), "life:BR-9") == \
+        WHY["not_in_portfolio"].format(rid="life:BR-9")
+    assert why(sets, replace(p, br_section=False), "life:BR-9") == WHY["no_br_section"]
+
+
 def test_sample_catalog_resolves_br_id():
     cat = catalog(GANTRY_SAMPLE)
     assert list(cat.sets) == [OWN_UNIT, SMALL, "life"]  # orchard is in the trace too (#71)
@@ -320,6 +343,24 @@ def test_cross_file_cycle_headed_by_first_in_catalog_order(tmp_path):
         ("refines_cycle", source_of(cat, "beta:SR-2"), 2,
          message("refines_cycle", chain="beta:SR-2 -> alpha:FR-1 -> beta:SR-2"))]
     assert list(cat.link_report) == ["beta"]
+
+
+def test_link_report_same_line_orders_by_kind(tmp_path):
+    # One line carries a cross-file cycle and an undefined cross link: the
+    # reader's kinds (refines_cycle) sort before the trace's own.
+    cat = catalog(tree(tmp_path, {"alpha": "- UC-1: u {refines: beta:SR-1, needs: [zeta:FR-1]}\n",
+                                  "beta": "- SR-1: s {refines: alpha:UC-1}\n"}))
+    assert [(e.line, e.kind) for e in cat.link_report["alpha"]] == [
+        (1, "refines_cycle"), (1, "undefined_cross_link")]
+
+
+def test_link_report_same_line_keeps_link_order(tmp_path):
+    # Same line, same kind: the entries keep refines-then-needs link order.
+    cat = catalog(tree(tmp_path, {"alpha": "- UC-1: u {refines: zeta:SR-1, needs: [zeta:FR-2, zeta:FR-1]}\n"}))
+    why = WHY["not_a_site"].format(ns="zeta")
+    assert [(e.line, e.kind, e.message) for e in cat.link_report["alpha"]] == [
+        (1, "undefined_cross_link", message("undefined_cross_link", key=key, rid=target, why=why))
+        for key, target in (("refines", "zeta:SR-1"), ("needs", "zeta:FR-2"), ("needs", "zeta:FR-1"))]
 
 
 def test_no_cross_file_cycle_through_a_business_requirement(tmp_path):

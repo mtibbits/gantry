@@ -250,9 +250,17 @@ Gantry never runs it.
   `time.agent_wall_s` and `tokens.total`, each `None` when its object is
   null; and the event rows, `at` and `event` only, or `None` when
   `milestones` is null (the events were not read, which is not an empty
-  list). The reader never keeps a session's `cwd_slug` or `session`, an
-  event's `source`, `tokens.raw`, `projects[].actuals` or
-  `actuals.unassigned`. An issue whose slot is null, or that has no
+  list). Five more values say how busy time and tokens divide (#235), each
+  read by its own key, whatever the document's minor, and `None` (not
+  known, never 0) when that key is absent or null, as it is in a slot from
+  an older actuals file: `time.agent_busy_s`; the seconds of the `tests`,
+  `ci` and `model` kinds of `time.kinds`, main and subagents added, all
+  three `None` when one of them is missing from it; and the sum of
+  `tokens.by_model` over the Fable models
+  ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
+  The reader never keeps a session's `cwd_slug` or `session`, an
+  event's `source`, `tokens.raw`, a model's id, another kind of busy time,
+  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is null, or that has no
   `actuals` key, has no entry, and a project with no `issues` list has no
   slots. The map is read-only, and empty when the document is not wired:
   there nothing under `projects[].issues` is looked at. `report` holds the
@@ -290,10 +298,17 @@ project's `issues`, when the key is there (a list of objects); each issue's
 `sessions` (a list of objects, each with a string `host`), its `time` and
 `tokens` (`null` or an object, with the numbers `operator_s` and
 `agent_wall_s`, and `total`) and its `milestones` (`null`, or a list of
-objects, each with a string `at` and `event`). A number the reader keeps is
+objects, each with a string `at` and `event`). The fields that say how busy
+time and tokens divide (#235) are checked only where they are there and not
+null: `time.agent_busy_s`, a number; `time.kinds`, an object, whose `tests`,
+`ci` and `model`, where present, are each an object with the numbers `main`
+and `subagents` (a kind of any other name is not looked at); and
+`tokens.by_model`, an object whose every value, a Fable model's or not, is a
+number. A refusal of one never names the model. A number the reader keeps is
 an integer or a float, never a boolean, from 0 to 1e18: `1e999` and an
 integer hundreds of digits long are refused like any other, as a `schema`
-error. Last comes the top-level `actuals`: `null`, or an object whose
+error. The two sums it keeps, a kind's main and subagent seconds and the
+Fable models' tokens, are held to the same bound. Last comes the top-level `actuals`: `null`, or an object whose
 `generated_at` is a real `YYYY-MM-DDTHH:MM:SSZ` time. A missing key is
 refused as a
 wrong type, even where `null` is allowed (a node's parent and issue, a read

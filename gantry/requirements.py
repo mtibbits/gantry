@@ -9,17 +9,19 @@ block HTML comments are hidden. A requirement may hold one `Threshold:` and one
 prose, except an ID-shaped item that is not a requirement (one after a `>` or a
 no-break space included), a statement-shaped item that is not a statement, or an
 HTML comment the reader does not hide, which is reported.
-The module has its own meta-block reader and fence pairing and shares no code
-with gantry/model.py or a WBS.md reader. docs/requirements-format.md states the rules.
+The module has its own meta-block reader and fence pairing, sharing no parsing
+code with gantry/model.py or a WBS.md reader; its report order is gantry.model's
+report_key. docs/requirements-format.md states the rules.
 """
 
 import re
 from dataclasses import dataclass
 from itertools import chain
-from typing import NamedTuple
+from typing import Callable, Iterable, Iterator, NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
+from gantry.model import report_key
 from gantry.roots import BOM, read_utf8
 from gantry.sites import SiteWarning, shown
 
@@ -37,7 +39,7 @@ ID_RE = re.compile(
 
 REPORT_KINDS = ("unreadable", "malformed_item", "malformed_meta", "malformed_link", "malformed_comment",
                 "misplaced", "duplicate_id", "undefined_link", "refines_cycle")
-_KIND_ORDER = {kind: i for i, kind in enumerate(REPORT_KINDS)}
+_by_line = report_key(REPORT_KINDS)
 
 # The line grammar. Every pattern is anchored, so each is linear on a long line.
 ITEM_RE = re.compile(r"(?P<indent>[ \t]*)(?P<marker>[-*+]|[0-9]{1,9}[.)])(?:[ \t]+(?P<rest>.*)|)")  # fullmatch
@@ -124,6 +126,7 @@ class RequirementSet:
     namespace: str
     requirements: dict[str, Requirement]  # keyed str(id), in file order
     report: list[ReportEntry]  # sorted: line None first, then line, then REPORT_KINDS order
+    readable: bool  # False: the file could not be read (its one entry says why)
 
 
 def parse_id(text: str, default_namespace: str | None = None) -> ReqId | None:
@@ -508,6 +511,54 @@ def _block_entries(block):
     return entries, None
 
 
+def link_targets(r: Requirement) -> Iterator[tuple[str, ReqId]]:
+    """("refines", target) when `r` refines one, then ("needs", target) for each, in order."""
+    if r.refines is not None:
+        yield "refines", r.refines
+    for t in r.needs:
+        yield "needs", t
+
+
+def undefined_links(reqs: Iterable[Requirement], resolve: Callable[[Requirement, ReqId], str | None]
+                    ) -> Iterator[tuple[Requirement, str, ReqId, str]]:
+    """(r, key, target, why) for each link target `resolve` gives a reason for (None: nothing
+    to report), in requirement order, then link_targets order."""
+    for r in reqs:
+        for key, t in link_targets(r):
+            why = resolve(r, t)
+            if why is not None:
+                yield r, key, t, why
+
+
+def refines_cycles(reqs: dict[str, Requirement], resolve: Callable[[ReqId], str | None],
+                   order: Callable[[str], object]) -> list[list[str]]:
+    """Each refines: cycle among `reqs` once, as its keys, rotated to start at the member with the
+    least `order`, in the order a walk of `reqs` in dict order reaches them. `resolve` gives the key a
+    target names when the walk follows it; None, or a key not in `reqs`, ends the path. Each
+    requirement refines at most one other, so each is visited once."""
+
+    def follow(key):
+        t = reqs[key].refines
+        nxt = None if t is None else resolve(t)
+        return nxt if nxt in reqs else None
+
+    cycles = []
+    state = {}  # key -> "path" while on the current walk, then "done"
+    for start in reqs:
+        path, node = [], start
+        while node is not None and node not in state:
+            state[node] = "path"
+            path.append(node)
+            node = follow(node)
+        if node is not None and state[node] == "path":
+            cycle = path[path.index(node) :]
+            first = cycle.index(min(cycle, key=order))
+            cycles.append(cycle[first:] + cycle[:first])
+        for key in path:
+            state[key] = "done"
+    return cycles
+
+
 class _Reader:
     def __init__(self, namespace, source, first_line, layers, br_namespace):
         self.namespace = namespace
@@ -772,46 +823,29 @@ class _Reader:
     def check_links(self):
         """Report own-namespace targets that are undefined. Another site's
         targets are returned unresolved, for the cross-file reader."""
-        for r in self.requirements.values():
-            for key, targets in (("refines", [r.refines]), ("needs", r.needs)):
-                for t in targets:
-                    own = self.own(t)
-                    if own is not None and own not in self.requirements:
-                        self.add(r.line, "undefined_link", f"{key}: {t} is not defined in this file")
+        def resolve(_r, t):
+            own = self.own(t)
+            return "is not defined in this file" if own is not None and own not in self.requirements else None
+
+        for r, key, t, why in undefined_links(self.requirements.values(), resolve):
+            self.add(r.line, "undefined_link", f"{key}: {t} {why}")
 
     def check_cycles(self):
         """Report each refines: cycle once, at its earliest-line member. Each
         requirement refines at most one other: walk the paths in file order."""
         reqs = self.requirements
-
-        def follow(key):
-            nxt = self.own(reqs[key].refines)
-            return nxt if nxt in reqs else None
-
-        state = {}  # key -> "path" while on the current walk, then "done"
-        for start in reqs:
-            path, node = [], start
-            while node is not None and node not in state:
-                state[node] = "path"
-                path.append(node)
-                node = follow(node)
-            if node is not None and state[node] == "path":
-                cycle = path[path.index(node) :]
-                first = cycle.index(min(cycle, key=lambda k: reqs[k].line))
-                cycle = cycle[first:] + cycle[:first]
-                head = reqs[cycle[0]]
-                if len(cycle) == 1:
-                    self.add(head.line, "refines_cycle", f"{head.id} refines itself")
-                else:
-                    self.add(head.line, "refines_cycle", "refines cycle: " + " -> ".join(cycle + cycle[:1]))
-            for key in path:
-                state[key] = "done"
+        for cycle in refines_cycles(reqs, self.own, lambda k: reqs[k].line):
+            head = reqs[cycle[0]]
+            if len(cycle) == 1:
+                self.add(head.line, "refines_cycle", f"{head.id} refines itself")
+            else:
+                self.add(head.line, "refines_cycle", "refines cycle: " + " -> ".join(cycle + cycle[:1]))
 
     def result(self):
         self.check_links()
         self.check_cycles()
-        self.report.sort(key=lambda e: (e.line is not None, e.line or 0, _KIND_ORDER[e.kind]))
-        return RequirementSet(self.namespace, self.requirements, self.report)
+        self.report.sort(key=_by_line)
+        return RequirementSet(self.namespace, self.requirements, self.report, readable=True)
 
 
 def split_lines(text):
@@ -878,7 +912,7 @@ def read_requirements(roots, path, namespace, *, layers, br_namespace) -> Requir
     key = f"site.{namespace}.requirements"
 
     def unreadable(reason):
-        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)])
+        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)], readable=False)
 
     text, reason = read_utf8(roots, path, "the requirements file", key=key)
     if text is None:

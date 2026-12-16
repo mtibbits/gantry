@@ -27,7 +27,11 @@ is made, what the check holds it to, and how the deploy is guarded (#45).
   attention (#40): orchard is measured at 0.375 from six finished issues,
   and harbor reads `not measured: 4 issues, fewer than 5`. In the weekly
   rows (#234) one week has a finished issue: harbor's `Issue-5`, in the
-  week of 2026-01-05, which the block across sites shows too.
+  week of 2026-01-05, which the block across sites shows too. The sample
+  actuals carry no breakdown of busy time or tokens (#235) while the floor
+  pin is devagent 3.5.0, whose aggregator refuses an actuals file with keys
+  it does not know, so each of that week's second lines reads
+  `no breakdown of busy time; no breakdown of tokens`.
   `samples/README.md` says what each site's objects show.
 
 ## How it is made

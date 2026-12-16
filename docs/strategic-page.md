@@ -182,8 +182,8 @@ A built site's panel links its page and shows:
 - **Effort and attention**: its operator-time share and its token share,
   its effort gap, the issues worked in the effort window, its attention
   per finished issue and its agent time, operator time and tokens per
-  finished issue week by week, each from the actuals or with the reason it
-  has none
+  finished issue week by week, with how each week's busy time and tokens
+  divide, each from the actuals or with the reason it has none
   ([Effort share and attention per finished issue](#effort-share-and-attention-per-finished-issue)).
 - **Time thieves**: a row of five ([Time thieves](#time-thieves)).
 
@@ -241,7 +241,8 @@ Above the groups:
   `Gaps compare each intended share rescaled over built sites.`;
 - after those lines, which continue the totals line, and before the groups,
   the agent time, operator time and tokens per finished issue across built
-  sites, week by week, each issue once, whenever the build attached them
+  sites, week by week, with how each week's busy time and tokens divide,
+  each issue once, whenever the build attached them
   and a site is built
   ([Agent time, operator time and tokens per finished issue, week by week](#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
 
@@ -331,6 +332,8 @@ source follows each figure. The kinds:
 | `finished-undated` | a built panel's count of finished issues without a finish date | `the portfolio JSON's actuals` |
 | `pace` | each week row of a built panel's weekly block, or the one reason in their place | `the portfolio JSON's actuals` |
 | `pace-all` | each week row of the block across built sites, or the one reason in their place | `the portfolio JSON's actuals` |
+| `pace-split` | the second line of each week row of a built panel's weekly block that is not `none` | `the portfolio JSON's actuals` |
+| `pace-split-all` | the second line of each week row of the block across built sites that is not `none` | `the portfolio JSON's actuals` |
 | `milestone` | the band's milestone line | `WBS.md of {site} and the portfolio file` from `names no leaf` on; `the portfolio file` for the not known, not configured and not readable states and for `names a project not in this installation` and `site not built`, where no WBS.md was read; `no portfolio file configured` |
 | `binding` | the band's binding line, and the index headline's binding clause | `week plan as of {as_of}`, the week view's binding source; `the week plan of this build` when there is no plan of a known version |
 
@@ -344,6 +347,9 @@ and the index headline's binding clause are figures in every state,
 `no milestone configured` and `binding: no data` included. Every
 `coverage`, `effort`, `token`, `attention`, `pace` and `pace-all` figure is
 a figure in every state too: a share with no value shows its reason, never a 0.
+Every `pace-split` and `pace-split-all` figure is a figure in every state
+it is drawn, a part with no value reading its reason, and neither is drawn
+on a `none` row or in a block that reads a reason.
 `no intended share set`, the page's `no open work` and
 `no page, so no open work counted` are plain text. A not-built panel with a
 share has an `intended` figure and no `gap`.
@@ -405,9 +411,13 @@ The block holds the weekly rows too (#234). Each built panel's entry has
 `pace` beside `effort`: None on a not-built panel and when the build
 attached none, else `{"weeks": [...]}` with eight entries, oldest first,
 each with `monday` (`YYYY-MM-DD`), `partial`, `count`, the unrounded
-`agent_h`, `operator_h` and `tokens` (each None when `count` is 0) and
-`no_data` (the block's reason, or None). Under a reason every entry has
-`count` 0 and None figures. The top level has `pace_all` after `band`: None
+`agent_h`, `operator_h` and `tokens` (each None when `count` is 0),
+`no_data` (the block's reason, or None), and the second line's figures
+(#235): the unrounded `tests_pct`, `ci_pct`, `model_pct` and `fable_pct`
+(each None when its part reads a reason) and `split_no_data` (the reasons
+the line reads, in line order, or None when it reads none). Under a reason
+every entry has `count` 0 and None figures, and all five of these are None
+on a week with no issue too. The top level has `pace_all` after `band`: None
 when no block across built sites is drawn, else
 `{"weeks": [...], "left_out": n}`, with the same entries and `left_out` the
 number of built sites left out. When every built site is left out, that is
@@ -857,11 +867,58 @@ comma-grouped, half up. A week with no such issue reads `{week}: none`.
 The agent's time is its wall-clock time (devagent's `agent_wall_s`): the
 wall-clock spans in which a session worked on the issue, idle gaps cut, as
 the list of issues worked in the window shows it. Its busy time
-(`agent_busy_s`), which later per-kind splits will use, is not shown here.
+(`agent_busy_s`) is not shown as hours: the second line below divides it.
 An issue is placed by its finish date, the rule of
 the attention rows, and not by the date of its last `closed` row alone, as
 the week page's measured attention ratio places its issues
 ([week-plan.md](week-plan.md)): an issue with only a merge is in a week here.
+
+**How busy time and tokens divide** (#235). Each week row that is not
+`none` gains a second line, under its figure in the same row, in both
+blocks: the shares of the agent's busy time spent running tests, waiting on
+CI and in the model, and the Fable share of the tokens, as in
+`tests 33%, CI 17%, model 33% of busy time; Fable 25% of tokens`. It reads
+`{time}; {tokens}`, whose time part is
+`tests {tests}%, CI {ci}%, model {model}% of busy time` and whose token part
+is `Fable {fable}% of tokens`. Each share is pooled over the row's issues:
+`{tests}` is their summed `tests` seconds (devagent's `time.kinds`, main
+and subagents added) as a percent of their summed busy seconds
+(`time.agent_busy_s`), `{ci}` and `{model}` likewise, and `{fable}` their
+summed tokens on Fable models (`tokens.by_model`) as a percent of their
+summed `tokens.total`. A share of the pooled sums is not a mean of each
+issue's share: with busy times of 3600 and 1800 seconds and tests of 1800
+and 0, the tests share is 33%, not 25%. Each share is a whole percent, half
+up, as the page's other shares are, and the row's count stays on its first
+line. The three kinds need not sum to 100: busy time has other kinds, which
+this line does not show. Either part can read its reason in place of its
+value (below), so the line has four forms: both values, either part a
+reason, and both reasons. The line names no model and no host. Across built
+sites, it pools the issues of the row: each issue of every pooled site
+once, under the same rules. A `none` row, and a block that reads a reason,
+draws no second line. devagent writes these fields from the actuals file
+that adds them; an issue whose actuals came from an older file has neither,
+and its rows read the reasons. The values need devagent at the release
+`tests/devagent-latest.pin` names, or later, and actuals regenerated by it.
+
+A model is a Fable model when its id contains `claude-fable`: Gantry's own
+match on the id, as P0 is its own match on the priority (FR-9). The match
+changes only here.
+
+Each part of a row's second line takes the first reason that applies, in
+place of its value:
+
+- the time part reads `no breakdown of busy time` when any of the row's
+  issues lacks its busy time or its `tests`, `ci` and `model` kinds;
+  `no busy time` when the issues have them and their busy time sums to 0;
+  and `no breakdown of busy time` again when a share would round to more
+  than 100% or is not a finite number, which devagent's fields never give;
+- the token part reads `no breakdown of tokens` when any of the row's issues
+  lacks its tokens by model; `no tokens` when their tokens sum to 0; and
+  `no breakdown of tokens` again when the Fable share would round to more
+  than 100% or is not a finite number.
+
+An issue lacking a field outranks a zero sum: a row with one issue without
+the kinds reads `no breakdown of busy time`, whatever the others' time.
 
 Under the rows, one note says how to read them:
 `each issue counts whole in the week it finished; per issue, not per line of change; weeks with few issues swing widely`.
@@ -892,8 +949,9 @@ block reads `no data: no site's finished issues can be dated here` in place
 of its rows, and on a page with no actuals to show it reads the page's
 reason; neither draws the note. With no built site there is no such block.
 
-Neither block names a session, a host, a folder or an issue id: a row holds
-only its week, the three figures and the count.
+Neither block names a session, a host, a folder, a model or an issue id: a
+row holds only its week, the three figures and the count, and its second
+line.
 
 ### When there are no actuals
 

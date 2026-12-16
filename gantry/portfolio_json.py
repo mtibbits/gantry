@@ -27,7 +27,7 @@ docs/worksite-page.md states the rules.
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from types import MappingProxyType
 
@@ -77,6 +77,12 @@ TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:
 ACTUALS_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
 # The largest number the reader keeps from a slot (seconds, tokens), so no sum of them overflows.
 MAX_AMOUNT = 1e18
+# The kinds of busy time the reader keeps from a slot's `time.kinds` (#235), in the order the strategic
+# page shows them. devagent's set of kinds is open: a value under any other name is never looked at.
+SPLIT_KINDS = ("tests", "ci", "model")
+# A model id that holds this is a Fable model (is_fable): Gantry's own match, as P0 is its own match on
+# the priority (FR-9). docs/strategic-page.md states it.
+FABLE_MATCH = "claude-fable"
 # The largest hour bound a leaf's `est` may carry (#13): devagent's largest
 # product, 999999999.999999 in its largest factor (`w`, 40 agent hours). A time
 # value outside 0..MAX_HOURS, inverted or not finite reads unparseable.
@@ -183,12 +189,23 @@ class EventRow:
 @dataclass(frozen=True)
 class IssueActuals:
     """What the reader keeps of one issue's actuals slot. A session's cwd_slug
-    and id, an event's source and the raw token counts are never kept."""
+    and id, an event's source, the raw token counts and a model's id are never
+    kept.
+
+    The last five (#235) are read by their own keys, whatever the document's
+    minor; each is None when its key is absent or null, or when `time` or
+    `tokens` is: not known, never 0. `tests_s`, `ci_s` and `model_s` are all
+    None or all numbers: one kind missing from `time.kinds` makes each None."""
     hosts: tuple[str, ...]  # the distinct sessions[].host, first seen first
     operator_s: int | float | None  # time.operator_s; None when `time` is null
     agent_wall_s: int | float | None  # time.agent_wall_s; None when `time` is null
     tokens: int | float | None  # tokens.total; None when `tokens` is null
     events: tuple[EventRow, ...] | None  # None: `milestones` is null, the events were not read (not the same as ())
+    agent_busy_s: int | float | None = field(kw_only=True)  # time.agent_busy_s
+    tests_s: int | float | None = field(kw_only=True)  # time.kinds.tests, main and subagents together
+    ci_s: int | float | None = field(kw_only=True)  # time.kinds.ci, likewise
+    model_s: int | float | None = field(kw_only=True)  # time.kinds.model, likewise
+    fable_tokens: int | float | None = field(kw_only=True)  # the sum of tokens.by_model over Fable models (is_fable)
 
 
 @dataclass(frozen=True)
@@ -441,6 +458,41 @@ def _is_amount(value):
     return _is_number(value) and 0 <= value <= MAX_AMOUNT
 
 
+def is_fable(model: str) -> bool:
+    """Whether a model id is a Fable model's: it holds FABLE_MATCH, case and all, anywhere in it."""
+    return FABLE_MATCH in model
+
+
+def _fable_sum(by_model):
+    """The tokens of a checked `tokens.by_model` spent on Fable models."""
+    return sum(value for model, value in by_model.items() if is_fable(model))
+
+
+def _check_split(slot, where):
+    """The optional fields of a slot's `time` and `tokens` objects (#235): busy time, the kinds of it in
+    SPLIT_KINDS and the tokens by model. Each is checked only where its key is there and not null, and
+    the sums the reader keeps of them are in an amount's bounds too. No message names a model."""
+    time, tokens = slot["time"] or {}, slot["tokens"] or {}
+    if time.get("agent_busy_s") is not None:
+        _need(_is_amount(time["agent_busy_s"]), f"{where}.time.agent_busy_s", "not a number from 0 to 1e18")
+    kinds = time.get("kinds")
+    _need(kinds is None or isinstance(kinds, dict), f"{where}.time.kinds", "not an object or null")
+    for kind in SPLIT_KINDS:
+        if kinds is None or kind not in kinds:
+            continue
+        at = f"{where}.time.kinds.{kind}"
+        _need(isinstance(kinds[kind], dict), at, "not an object")
+        for key in ("main", "subagents"):
+            _need(_is_amount(kinds[kind].get(key)), f"{at}.{key}", "not a number from 0 to 1e18")
+        _need(_is_amount(kinds[kind]["main"] + kinds[kind]["subagents"]), at, "main and subagents sum past 1e18")
+    models, at = tokens.get("by_model"), f"{where}.tokens.by_model"
+    _need(models is None or isinstance(models, dict), at, "not an object or null")
+    if models is not None:
+        _need(all(_is_amount(value) for value in models.values()), at,
+              "holds a value that is not a number from 0 to 1e18")
+        _need(_is_amount(_fable_sum(models)), at, "Fable values sum past 1e18")
+
+
 def _check_slot(slot, where):
     """An actuals slot that is not null: every field the reader keeps, in devagent's shapes."""
     sessions = slot.get("sessions")
@@ -453,6 +505,7 @@ def _check_slot(slot, where):
         _need(part is None or isinstance(part, dict), f"{where}.{name}", "not an object or null")
         for key in keys if part is not None else ():
             _need(_is_amount(part.get(key)), f"{where}.{name}.{key}", "not a number from 0 to 1e18")
+    _check_split(slot, where)
     milestones = slot.get("milestones", _ABSENT)
     _need(milestones is None or isinstance(milestones, list), f"{where}.milestones", "not a list or null")
     for k, row in enumerate(milestones or ()):
@@ -756,15 +809,28 @@ def _site_data(site):
 # --- actuals ----------------------------------------------------------------------------------
 
 
+def _kind_seconds(kinds):
+    """The seconds of each of SPLIT_KINDS in a checked `time.kinds`, main and subagents together, or
+    None for each when the object is None or one of them is missing from it."""
+    if kinds is None or any(kind not in kinds for kind in SPLIT_KINDS):
+        return (None,) * len(SPLIT_KINDS)
+    return tuple(kinds[kind]["main"] + kinds[kind]["subagents"] for kind in SPLIT_KINDS)
+
+
 def _issue_actuals(slot):
     """A checked slot as an IssueActuals."""
     time, tokens, milestones = slot["time"], slot["tokens"], slot["milestones"]
+    tests_s, ci_s, model_s = _kind_seconds(None if time is None else time.get("kinds"))
+    by_model = None if tokens is None else tokens.get("by_model")
     return IssueActuals(
         tuple(dict.fromkeys(session["host"] for session in slot["sessions"])),
         None if time is None else time["operator_s"],
         None if time is None else time["agent_wall_s"],
         None if tokens is None else tokens["total"],
-        None if milestones is None else tuple(EventRow(row["at"], row["event"]) for row in milestones))
+        None if milestones is None else tuple(EventRow(row["at"], row["event"]) for row in milestones),
+        agent_busy_s=None if time is None else time.get("agent_busy_s"),
+        tests_s=tests_s, ci_s=ci_s, model_s=model_s,
+        fable_tokens=None if by_model is None else _fable_sum(by_model))
 
 
 def _slots(doc):

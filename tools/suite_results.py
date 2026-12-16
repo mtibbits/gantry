@@ -15,7 +15,9 @@ any of the suite's skip gates is missing: `node`, jsdom at the page-script
 harness's pin, the `gantry` console script on PATH, `bash` (POSIX), `git`
 and a git work tree at the repository root, a devagent checkout at the
 commit the fixtures were made from (GANTRY_DEVAGENT_DIR, read from the
-repository root), or pytest-xdist. These are the suite's skip gates it
+repository root), a devagent checkout at the version of the second pin,
+tests/devagent-latest.pin (GANTRY_DEVAGENT_LATEST_DIR, likewise; #235), or
+pytest-xdist. These are the suite's skip gates it
 knows: a new gate in the suite needs its check here too. One run per
 checkout at a time: out/test-results/.lock holds it, and a killed run's
 lock names its pid.
@@ -49,6 +51,7 @@ RESULTS = Path("out") / "test-results"
 STABLE = RESULTS / "pytest.xml"
 LOCK = RESULTS / ".lock"
 PROVENANCE = Path("tests/fixtures/devagent_records/written/Issue-6/provenance.json")
+LATEST_PIN = Path("tests/devagent-latest.pin")
 STABLE_TEXT = STABLE.as_posix()
 HARNESS = Path("tests") / "page_script"
 FORWARDED = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
@@ -79,6 +82,30 @@ def git_toplevel(git, folder):
     )
     top = got.stdout.strip()
     return Path(top) if got.returncode == 0 and top else None
+
+
+def plugin_version(folder):
+    """The version in a devagent checkout's .claude-plugin/plugin.json, or None when there is none."""
+    try:
+        data = json.loads((folder / ".claude-plugin" / "plugin.json").read_bytes().decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) else None
+
+
+def latest_gate():
+    """What the second pin's gate lacks (#235): nothing, or the one line saying why."""
+    latest = os.environ.get("GANTRY_DEVAGENT_LATEST_DIR", "")
+    if not latest:
+        return ["GANTRY_DEVAGENT_LATEST_DIR (a devagent checkout at tests/devagent-latest.pin)"]
+    version = (ROOT / LATEST_PIN).read_bytes().decode("ascii").rstrip("\n").removeprefix("devagent--v")
+    found = plugin_version(ROOT / latest)
+    if found is None:
+        return ["GANTRY_DEVAGENT_LATEST_DIR is not a devagent checkout"]
+    if found != version:
+        return [f"GANTRY_DEVAGENT_LATEST_DIR holds devagent {found}, not the pinned {version}"]
+    return []
 
 
 def missing_gates():
@@ -119,6 +146,7 @@ def missing_gates():
             ).stdout.strip()
             if got != want:
                 missing.append(f"GANTRY_DEVAGENT_DIR at {got[:12]}, not the pinned devagent {want[:12]}")
+    missing.extend(latest_gate())
     if importlib.util.find_spec("xdist") is None:  # the parallel-run tests skip without it (#240)
         missing.append("pytest-xdist (pip install -e .[dev])")
     return missing
