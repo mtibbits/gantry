@@ -348,9 +348,7 @@ def _links(catalog):
     found = {}
 
     def add(r, kind, message):
-        ns = r.id.namespace
-        source = PORTFOLIO_LABEL if ns == catalog.br_namespace else r.source
-        found.setdefault(ns, []).append(ReportEntry(source, r.line, kind, message))
+        found.setdefault(r.id.namespace, []).append(ReportEntry(r.source, r.line, kind, message))
 
     reqs = catalog.requirements
     order = {key: i for i, key in enumerate(reqs)}

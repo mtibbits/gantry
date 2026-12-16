@@ -7,7 +7,8 @@ content; check_portfolio adds the checks that need the installation (the site
 list and, when given, each site's issue: values). A consumer prints
 report_entries (Portfolio.report and check_portfolio's entries, in report
 order), and nothing else: Portfolio.brs.report is a subset of
-Portfolio.report, relabelled the same way.
+Portfolio.report, labelled the same way from the start, and no requirement
+in Portfolio.brs holds a path either.
 
 Every `line` is a 1-based file line; hidden_lines' indices are 0-based. No
 entry holds a path: the file is always "the portfolio file". gantry build
@@ -440,7 +441,7 @@ def read_portfolio_file(roots, path, *, br_namespace) -> Portfolio:
     text, reason = read_utf8(roots, path, PORTFOLIO_LABEL, key="portfolio_file")
     if text is None:
         return unreadable(reason)
-    return _read_text(text, str(path), br_namespace)
+    return _read_text(text, br_namespace)
 
 
 def _sections(lines, hidden, report):
@@ -467,18 +468,18 @@ def _sections(lines, hidden, report):
     return found
 
 
-def _read_brs(lines, found, source, br_namespace, report):
+def _read_brs(lines, found, br_namespace, report):
     if BR_HEADING not in found:
         report.add("no_br_section", SECTIONS[0], None, None,
                    "no '## Business requirements' heading (level 2, outside a fence or comment); "
                    "no business requirements are read")
         return RequirementSet(br_namespace, {}, [])
     start, end = found[BR_HEADING]
-    rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=source,
+    rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=PORTFOLIO_LABEL,
                             first_line=start + 2, layers={"BR"}, br_namespace=br_namespace)
     for e in rs.report:
         report.add(e.kind, SECTIONS[0], e.line, None, e.message)
-    return replace(rs, report=[replace(e, source=PORTFOLIO_LABEL) for e in rs.report])
+    return rs
 
 
 def _report_comment(comment, found, report):
@@ -891,12 +892,12 @@ def format_entry(e) -> str:
     return f"{where}{kind}: {key}{e.message}"
 
 
-def _read_text(text, source, br_namespace):
+def _read_text(text, br_namespace):
     lines = split_lines(text)
     report = _Report()
     hidden, fences, comment = hidden_lines(lines)
     found = _sections(lines, hidden, report)
-    brs = _read_brs(lines, found, source, br_namespace, report)
+    brs = _read_brs(lines, found, br_namespace, report)
     _report_comment(comment, found, report)
     block = _settings_block(lines, fences, found, report)
     raw, key_lines = (None, {}) if block is None else _load_settings(lines, block, report)

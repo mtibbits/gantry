@@ -72,7 +72,7 @@ def test_br_section_call(monkeypatch):
     p = read_portfolio_file(roots_around(path), path, br_namespace="life")
     ((args, kwargs),) = calls
     assert args[1:] == ("life",)
-    assert kwargs == {"source": str(path), "first_line": 4, "layers": {"BR"}, "br_namespace": "life"}
+    assert kwargs == {"source": PORTFOLIO_LABEL, "first_line": 4, "layers": {"BR"}, "br_namespace": "life"}
     assert list(p.brs.requirements) == ["life:BR-1", "life:BR-2", "life:BR-3"]
     assert p.brs.requirements["life:BR-3"].line == 7
 
@@ -87,6 +87,22 @@ def test_br_duplicate_file_line():
     path = str(FIXTURES / "br_duplicate.md")
     for entry in [*p.report, *p.brs.report]:
         assert not [v for v in fields_text(entry) if path in v]
+
+
+BR_TEXT = "# P\n\n## Business requirements\n\n- BR-1: one\n- BR-2: two\n- BR-1: again\n"
+
+
+def test_br_requirements_carry_the_label(tmp_path):
+    # The portfolio file's path is private: no requirement read from it holds it.
+    p = write(tmp_path, BR_TEXT, name="i115-private-portfolio.md")
+    assert {r.source for r in p.brs.requirements.values()} == {PORTFOLIO_LABEL}
+    assert not [r for r in p.brs.requirements.values() if "i115-private-portfolio" in r.source]
+
+
+def test_br_report_entries_carry_the_label(tmp_path):
+    p = write(tmp_path, BR_TEXT, name="i115-private-portfolio.md")
+    assert [e.kind for e in p.brs.report] == ["duplicate_id"]
+    assert {e.source for e in p.brs.report} == {PORTFOLIO_LABEL}
 
 
 @pytest.mark.parametrize(
