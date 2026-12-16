@@ -507,13 +507,29 @@ def test_unread_reasons_cover_every_kind():
     """Every Unread kind has its sentence in the one table every reader formats."""
     import typing
 
-    from gantry.requirements import UNREAD_REASONS
+    from gantry.roots import UNREAD_REASONS
 
     kinds = typing.get_args(typing.get_type_hints(Unread)["kind"])
     assert "too_large" in kinds
     assert sorted(UNREAD_REASONS) == sorted(kinds)
     assert UNREAD_REASONS["too_large"].format(label="the results file", detail=64) == (
         "the results file is larger than 64 bytes")
+
+
+def test_unread_reasons_live_in_roots():
+    """#241 edge 7: the table and its one formatter sit beside the read they word;
+    the requirements reader imports them, and the sentences are unchanged."""
+    import gantry.requirements
+
+    assert gantry.roots.UNREAD_REASONS == {
+        "missing": "{label} does not exist",
+        "error": "cannot read {label}: {detail}",
+        "not_file": "{label} is not a file",
+        "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+        "too_large": "{label} is larger than {detail} bytes",
+    }
+    assert "UNREAD_REASONS" not in vars(gantry.requirements)
+    assert gantry.requirements.read_utf8 is gantry.roots.read_utf8
 
 
 def test_error_reason_has_one_home():

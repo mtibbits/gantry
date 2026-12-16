@@ -443,6 +443,28 @@ def read_utf8_confined(roots, path, *, key, site=None, limit=None) -> tuple[str,
         return None, Unread("not_utf8", e.start)
 
 
+# The sentence for each roots.Unread kind, the same for every {label} reader.
+UNREAD_REASONS = {
+    "missing": "{label} does not exist",
+    "error": "cannot read {label}: {detail}",
+    "not_file": "{label} is not a file",
+    "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+    "too_large": "{label} is larger than {detail} bytes",
+}
+
+
+def read_utf8(roots, path, label, *, key, site=None, limit=None):
+    """(text, None), or (None, reason) when the file at `path` cannot be read
+    under `roots`, is not UTF-8, or is larger than `limit` bytes. `label` names
+    the file in the reason ("the requirements file"); `key` names it in a
+    refusal. The read is read_utf8_confined's (#128); this adds the sentence
+    (#241: beside the read it words)."""
+    text, unread = read_utf8_confined(roots, path, key=key, site=site, limit=limit)
+    if unread is None:
+        return text, None
+    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
+
+
 def exists_confined(roots, path, *, key, site=None) -> bool:
     """Whether the path exists; outside every root it raises, never answers false."""
     resolved = _check(roots, path, key=key, site=site)

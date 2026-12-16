@@ -23,7 +23,7 @@ from gantry.cli import main
 from gantry.config import load_config, quoted
 from gantry.model import SiteData
 from gantry.render import CLASS_TOKENS
-from gantry.requirements import UNREAD_REASONS
+from gantry.roots import UNREAD_REASONS
 from gantry.trace import (CATEGORIES, COUNTS_LINE, COUNTS_LINE_VERIFY, TEST_TEXT_MAX, VERIFY_CATEGORIES,
                           WHY, build_site_trace, counts_line, page_trace, page_verification)
 from gantry.views import worksite

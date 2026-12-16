@@ -20,8 +20,8 @@ from typing import NamedTuple
 from xml.parsers.expat import ErrorString, ExpatError, ParserCreate
 
 from gantry.config import labelled_paths, quoted
-from gantry.requirements import ReqId, parse_id, read_utf8
-from gantry.roots import OutsideRoots, stat_confined
+from gantry.requirements import ReqId, parse_id
+from gantry.roots import OutsideRoots, read_utf8, stat_confined
 
 # The reader's report kinds, in the order a file's entries are listed.
 REPORT_KINDS = ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
