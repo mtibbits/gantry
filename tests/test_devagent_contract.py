@@ -408,6 +408,7 @@ def fetch_order_problems(text):
     return problems
 
 
+@pytest.mark.verifies("gantry:EI-4")
 def test_workflow_fetches_devagent_before_pytest():
     text = WORKFLOW.read_bytes().decode("utf-8")
     assert fetch_order_problems(text) == []

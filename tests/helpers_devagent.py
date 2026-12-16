@@ -11,7 +11,8 @@ release tag, and one variable names a checkout of that tag (PINS):
 - latest: `tests/devagent-latest.pin`, the first release that writes a
   contract the floor lacks (#235: busy time by kind and tokens by model),
   whose checkout GANTRY_DEVAGENT_LATEST_DIR names. Nothing committed is
-  written at it, and no tool reads it. It is never bumped, and goes when the
+  written at it, and no tool runs devagent at it (tools/suite_results.py
+  only checks the checkout's version against it). It is never bumped, and goes when the
   floor moves to it or past it.
 
 Either variable satisfies its own pin only. Locally a missing or invalid

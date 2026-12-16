@@ -170,6 +170,7 @@ def test_wrong_shapes_refuse(case):
     assert "claude" not in str(info.value)
 
 
+@pytest.mark.verifies("gantry:EI-5")
 def test_sums_at_the_bound_are_kept():
     # A sum of exactly 1e18 is inside the bound, and two models that are not Fable may sum past it.
     kinds = {**KINDS, "tests": {"main": 5e17, "subagents": 5e17}}
@@ -391,6 +392,7 @@ def test_split_reason_forms_on_page(tmp_path, case):
             assert page_figures(t, "pace-split", row) == []
 
 
+@pytest.mark.verifies("gantry:FR-31")
 def test_split_none_under_a_reason(tmp_path):
     t = tree(stale_page(tmp_path))
     assert page_figures(t, "pace-split") == [] and page_figures(t, "pace-split-all") == []
@@ -462,6 +464,13 @@ def test_split_data_block(tmp_path):
     assert [weeks["beta"][4][key] for key in SPLIT_KEYS] == [None, None, None, None, [BUSY_BREAKDOWN, TOKEN_BREAKDOWN]]
     assert data["pace_all"]["weeks"][6]["fable_pct"] == 25.0
     assert [weeks["alpha"][0][key] for key in SPLIT_KEYS] == [None] * 5  # a `none` week
+    # A Fable share that is not a whole number stays unrounded: 1,000,000 of 3,000,000 tokens.
+    thirds = {("alpha", "Issue-1"): hp.slot(time=(600, 3600), events=(closed("2026-01-13"),), **FIRST),
+              ("alpha", "Issue-2"): hp.slot(time=(1200, 7200), events=(closed("2026-01-16"),),
+                                            **but(SECOND, tokens=2000000, by_model={OPUS: 2000000}))}
+    data = page_data(dated_page(tmp_path / "thirds", slots=thirds))
+    alpha = [p["pace"]["weeks"][6] for p in data["panels"] if p["site"] == "alpha"]
+    assert [w["fable_pct"] for w in (*alpha, data["pace_all"]["weeks"][6])] == [pytest.approx(100 / 3)] * 2
     # Under a block's reason, every week holds all five None.
     data = page_data(stale_page(tmp_path / "stale"))
     stale = [w for p in data["panels"] for w in p["pace"]["weeks"]] + data["pace_all"]["weeks"]
