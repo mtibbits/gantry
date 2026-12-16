@@ -189,23 +189,6 @@ class ResultsEntry(NamedTuple):
     name: str | None = None  # the shown name
 
 
-class RawCase(NamedTuple):
-    """One <testcase> entry as written; read_results merges a test's entries."""
-
-    classname: str
-    raw_name: str
-    name: str  # shown: a link suffix removed
-    file_attr: str | None  # the testcase's file=, for the identity key only; never output
-    outcome: str
-    ids: tuple[ReqId, ...]
-
-
-class FileRead(NamedTuple):
-    run: RunFacts
-    cases: tuple[RawCase, ...]
-    report: tuple[ResultsEntry, ...]
-
-
 class CaseResult(NamedTuple):
     """One test of one results file: its entries merged."""
 
@@ -238,7 +221,7 @@ def _on_entity_decl(*args):
 class _Report:
     """A file's report: identical entries kept once, at most REPORT_CAP of each
     kind, then one closing entry per kind counting the rest. Each entry carries
-    `at`, the index of the testcase entry it was found on."""
+    `at`, the index of the test it was found on."""
 
     def __init__(self, site, file):
         self.site, self.file = site, file
@@ -257,13 +240,12 @@ class _Report:
         else:
             self.over[kind] = self.over.get(kind, 0) + 1
 
-    def done(self, test_of=None):
-        """The entries by testcase entry, or by test when test_of maps each entry's
-        index to its test's, then in REPORT_KINDS order; the closing entries last."""
+    def done(self):
+        """The entries by test, then in REPORT_KINDS order; the closing entries last."""
 
         def order(item):  # a stable sort keeps the order entries were added in
             at, entry = item
-            return (at if test_of is None else test_of[at], _KIND_ORDER[entry.kind])
+            return (at, _KIND_ORDER[entry.kind])
 
         listed = [entry for _, entry in sorted(self.entries, key=order)]
         closing = [ResultsEntry(self.site, self.file, kind, MORE_NOT_LISTED.format(n=n))
@@ -286,14 +268,15 @@ def _link(report, text, classname, name, at, *, commas_only):
 
 
 class _Parse:
-    """The expat handlers and their state for one file."""
+    """The expat handlers and their state for one file. Each <testcase> entry is
+    merged into its test as it closes (#241 D2): no entry outlives its end tag."""
 
     def __init__(self, report):
         self.report = report
         self.stack = bytearray()
         self.names = set()
-        self.cases = []
-        self.case = None  # [classname, raw name, file attr, outcome rank, verifies values]
+        self.tests = {}  # (classname, raw name, file attr) -> _Test, in first-entry order
+        self.case = None  # the open entry: [classname, raw name, file attr, outcome rank, verifies values]
         self.earliest = None  # (instant, as written, zoned): the first of the earliest
         self.commit = None
         self.commit_seen = False
@@ -359,8 +342,10 @@ class _Parse:
     def _close_case(self):
         classname, raw_name, file_attr, rank, verifies = self.case
         self.case = None
+        key = (classname, raw_name, file_attr)
+        test = self.tests.get(key)
         shown, ids_text, problem = split_name(raw_name)
-        report, at = self.report, len(self.cases)
+        report, at = self.report, len(self.tests) if test is None else test.index
         if problem is not None:
             report.add("malformed_verifies", problem, classname, shown, at=at)
         found = []
@@ -372,7 +357,10 @@ class _Parse:
         if len(merged) > MAX_IDS_PER_CASE:
             merged = merged[:MAX_IDS_PER_CASE]
             report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
-        self.cases.append(RawCase(classname, raw_name, shown, file_attr, OUTCOMES[rank], merged))
+        if test is None:
+            self.tests[key] = _Test(at, classname, shown, rank, merged)
+        else:
+            test.add(rank, merged)
 
     def run_time(self):
         if self.earliest is None:
@@ -394,19 +382,6 @@ def _unread(rf, site, message):
     return RunFacts(rf.key, False, None, None, None), (), (entry,)
 
 
-def read_file(roots, rf: ResultsFile, site: str) -> FileRead:
-    """One results file's testcases as written, its run facts and its report.
-
-    Never raises for anything the file holds: a file that cannot be read, is
-    not well-formed XML, holds a DTD or an entity declaration, has no JUnit
-    root, is larger than MAX_RESULTS_BYTES or breaks a memory bound yields one
-    results_unreadable entry and nothing else. expat sees the file's bytes, checked
-    as UTF-8 first, and is told they are UTF-8, so the file's own encoding
-    declaration is ignored; no character data is read.
-    """
-    return FileRead(*_read(roots, rf, site, merge=False))
-
-
 def _feed(parser, data):
     """Parse `data`, the file's bytes, a slice at a time, never copied (#241). Text
     and CDATA advance expat's position as they arrive; one tag or comment does not
@@ -425,9 +400,18 @@ def _feed(parser, data):
     parser.Parse(b"", True)
 
 
-def _read(roots, rf, site, *, merge):
-    """One file's run facts, testcases and report: the entries as written, or with
-    `merge` the tests they make. A read, parse or merge that fails reads as nothing."""
+def _read(roots, rf, site):
+    """One file's run facts, tests and report.
+
+    Never raises for anything the file holds: a file that cannot be read, is
+    not well-formed XML, holds a DTD or an entity declaration, has no JUnit
+    root, is larger than MAX_RESULTS_BYTES or breaks a memory bound yields one
+    results_unreadable entry and nothing else. Everything the read allocates,
+    from the read itself to the returned tuples, is inside the guard whose
+    MemoryError yields TOO_BIG_TO_READ (#241). expat sees the file's bytes,
+    checked as UTF-8 first, and is told they are UTF-8, so the file's own
+    encoding declaration is ignored; no character data is read.
+    """
     report = _Report(site, rf.key)
     state = _Parse(report)
     try:
@@ -444,8 +428,9 @@ def _read(roots, rf, site, *, merge):
             # the tag cap already bounds the rescans deferral would save.
             parser.SetReparseDeferralEnabled(False)
         _feed(parser, data)
-        del data, parser  # neither is needed by the merge
-        cases, test_of = _merge(rf, state.cases, report) if merge else (state.cases, None)
+        del data, parser  # neither is needed to finish
+        cases = tuple(_finish(rf, state.tests.values(), report))
+        entries = report.done()
     except _Refused as e:
         return _unread(rf, site, str(e))
     except ExpatError as e:
@@ -456,34 +441,37 @@ def _read(roots, rf, site, *, merge):
     if time is None:
         time, source = _mtime(roots, rf)
     run = RunFacts(rf.key, True, time, source, state.commit)
-    return run, tuple(cases), report.done(test_of)
+    return run, cases, entries
 
 
 class _Test:
-    """One test's entries in one file, merged as they are read."""
+    """One test's entries in one file, merged as each closes. Entries with the
+    same classname, raw name and file= attribute are one test: the worst outcome,
+    every ID first seen first (the merge errs toward failing, never toward
+    verified). Nothing merges across files."""
 
-    __slots__ = ("index", "at", "first", "rank", "linked", "more", "differ", "count", "too_many")
+    __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many")
 
-    def __init__(self, index, at, raw):
-        self.index, self.at, self.first, self.rank = index, at, raw, _RANK[raw.outcome]
-        self.linked = raw.ids or None  # the IDs of the first entry that names any
+    def __init__(self, index, classname, name, rank, ids):
+        self.index, self.classname, self.name, self.first, self.rank = index, classname, name, ids, rank
+        self.linked = ids or None  # the IDs of the first entry that names any
         self.more = None  # every ID, once a later entry names one the first does not
         self.differ, self.count, self.too_many = False, 1, False
 
-    def add(self, raw):
+    def add(self, rank, ids):
         """An entry with no valid ID is no different link: pytest 7.0 writes the
         link only on a teardown error's entry, not on the failure before it."""
         self.count += 1
-        self.rank = min(self.rank, _RANK[raw.outcome])
-        if not raw.ids or raw.ids == self.linked:
+        self.rank = min(self.rank, rank)
+        if not ids or ids == self.linked:
             return
         if self.linked is None:
-            self.linked = raw.ids
-        elif not self.differ and set(raw.ids) != set(self.linked):
+            self.linked = ids
+        elif not self.differ and set(ids) != set(self.linked):
             self.differ = True
         if self.more is None:
-            self.more = dict.fromkeys(self.first.ids)
-        for found in raw.ids:
+            self.more = dict.fromkeys(self.first)
+        for found in ids:
             if found not in self.more:
                 if len(self.more) >= MAX_IDS_PER_CASE:
                     self.too_many = True
@@ -491,7 +479,7 @@ class _Test:
                 self.more[found] = None
 
     def ids(self):
-        return self.first.ids if self.more is None else tuple(self.more)
+        return self.first if self.more is None else tuple(self.more)
 
 
 def _unlinked(outcome, ids) -> bool:
@@ -500,34 +488,21 @@ def _unlinked(outcome, ids) -> bool:
     return outcome == "errored" and not ids
 
 
-def _merge(rf, raw_cases, report):
-    """One file's entries as tests, in first-entry order, and each entry's test index.
-
-    Entries with the same classname, raw name and file= attribute are one test:
-    the worst outcome, every ID first seen first (the merge errs toward failing,
-    never toward verified). Nothing merges across files.
-    """
-    tests, test_of = {}, []
-    for at, raw in enumerate(raw_cases):
-        key = (raw.classname, raw.raw_name, raw.file_attr)
-        test = tests.get(key)
-        if test is None:
-            test = tests[key] = _Test(len(tests), at, raw)
-        else:
-            test.add(raw)
-        test_of.append(test.index)
+def _finish(rf, tests, report):
+    """One file's tests, in first-entry order, as CaseResults; the entries a merged
+    test makes (TOO_MANY_IDS, duplicate_test, unlinked_error) go to the report."""
     cases = []
-    for test in tests.values():
-        first, outcome = test.first, OUTCOMES[test.rank]
+    for test in tests:
+        outcome, at = OUTCOMES[test.rank], test.index
         if test.too_many:
-            report.add("malformed_verifies", TOO_MANY_IDS, first.classname, first.name, at=test.at)
+            report.add("malformed_verifies", TOO_MANY_IDS, test.classname, test.name, at=at)
         if test.differ:
-            report.add("duplicate_test", DUPLICATE.format(n=test.count), first.classname, first.name, at=test.at)
+            report.add("duplicate_test", DUPLICATE.format(n=test.count), test.classname, test.name, at=at)
         ids = test.ids()
         if _unlinked(outcome, ids):
-            report.add("unlinked_error", UNLINKED, first.classname, first.name, at=test.at)
-        cases.append(CaseResult(rf.key, first.classname, first.name, outcome, ids))
-    return cases, test_of
+            report.add("unlinked_error", UNLINKED, test.classname, test.name, at=at)
+        cases.append(CaseResult(rf.key, test.classname, test.name, outcome, ids))
+    return cases
 
 
 def results_files(site: str, value) -> tuple[ResultsFile, ...]:
@@ -538,14 +513,14 @@ def results_files(site: str, value) -> tuple[ResultsFile, ...]:
 def read_results(roots, files: tuple[ResultsFile, ...], site: str) -> SiteResults:
     """A site's tests, run facts and report, read from its results files in order.
 
-    Never raises for anything a file holds: a file whose merge runs out of
-    memory is results_unreadable, as one whose parse does. `runs` has one
+    Never raises for anything a file holds: a file whose read, parse or merge
+    runs out of memory is results_unreadable. `runs` has one
     entry per file in `files` order; `cases` and `report` list by file, then
     by test in first-entry order, then in REPORT_KINDS order.
     """
     cases, runs, report = [], [], []
     for rf in files:
-        run, merged, entries = _read(roots, rf, site, merge=True)
+        run, merged, entries = _read(roots, rf, site)
         runs.append(run)
         cases.extend(merged)
         report.extend(entries)

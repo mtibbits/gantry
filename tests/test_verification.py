@@ -8,6 +8,7 @@ matrix shows the states they decide (#73), and each worksite page shows them
 """
 
 import os
+from typing import NamedTuple
 
 import pytest
 
@@ -189,10 +190,20 @@ def read_text(tmp_path, text, *, name="r.xml"):
     return read_path(tmp_path, path)
 
 
+class OneFile(NamedTuple):
+    """read_results' result for one file, as that file's run, tests and report."""
+
+    run: v.RunFacts
+    cases: tuple
+    report: tuple
+
+
 def read_path(tmp_path, path):
     from gantry.roots import directory_roots
 
-    return v.read_file(directory_roots([tmp_path]), v.ResultsFile(KEY, path), "s")
+    got = v.read_results(directory_roots([tmp_path]), (v.ResultsFile(KEY, path),), "s")
+    assert len(got.runs) == 1
+    return OneFile(got.runs[0], got.cases, got.report)
 
 
 def suite(*cases, attrs=""):
@@ -216,21 +227,18 @@ def test_outcomes(tmp_path):
     ))
     got = {name: case.outcome for name, case in by_name(read).items()}
     assert got == {"f": "failed", "e": "errored", "s": "skipped", "p": "passed", "fe": "errored", "deep": "passed"}
-    assert read.report == ()
+    assert [(e.kind, e.name) for e in read.report] == [("unlinked_error", "e"), ("unlinked_error", "fe")]
     assert v.OUTCOMES == ("errored", "failed", "skipped", "passed")
 
 
 @pytest.mark.verifies("gantry:EI-11")
 def test_shapes(tmp_path):
     """AC 2: Node's testcases directly under <testsuites>, two nested suites, a lone suite."""
-    from gantry.roots import directory_roots
-
-    node = v.read_file(directory_roots([FIXTURES]), v.ResultsFile(KEY, FIXTURES / "node_shape.xml"), "s")
+    node = read_path(FIXTURES, FIXTURES / "node_shape.xml")
     assert [(c.classname, c.name, c.outcome, c.ids) for c in node.cases] == [
         ("test", "the lamp is lit", "passed", ids("lighthouse:FR-1")),
         ("test", "the lamp turns", "failed", ids("lighthouse:FR-2")),
     ]
-    assert [c.file_attr for c in node.cases] == ["lamp_node.mjs", "lamp_node.mjs"]
     nested = read_text(tmp_path, '<testsuites><testsuite><testsuite><testcase name="n"/></testsuite></testsuite></testsuites>')
     assert [c.name for c in nested.cases] == ["n"]
     lone = read_text(tmp_path, '<testsuite name="x"><testcase classname="c" name="t"/></testsuite>', name="l.xml")
@@ -521,9 +529,7 @@ def test_nothing_else_survives(tmp_path):
             f'<testcase classname="c" name="shown-{MARK}"/>'
             f"<system-out>{MARK}o2</system-out></testsuite></testsuites>")
     read = read_text(tmp_path, text)
-    # file= is held only for the identity key (Task 6), never output: blank it here.
-    assert [c.file_attr for c in read.cases] == [f"/abs/{MARK}f.py", None]
-    output = repr(read._replace(cases=tuple(c._replace(file_attr=None) for c in read.cases)))
+    output = repr(read)
     assert f"shown-{MARK}" in output  # the control: a test name is kept
     assert MARK not in output.replace(f"shown-{MARK}", "")
     assert all(MARK not in repr(entry) for entry in read.report)
@@ -656,9 +662,7 @@ def test_report_cap_per_kind(tmp_path):
 
 @pytest.mark.verifies("gantry:FR-29", "gantry:EI-11")
 def test_bats_suffix_fixture_is_read():
-    from gantry.roots import directory_roots
-
-    read = v.read_file(directory_roots([FIXTURES]), v.ResultsFile(KEY, FIXTURES / "bats_suffix.xml"), "s")
+    read = read_path(FIXTURES, FIXTURES / "bats_suffix.xml")
     assert [(c.classname, c.name, c.outcome, c.ids) for c in read.cases] == [
         ("lamp.bats", "the lamp is lit", "passed", ids("lighthouse:FR-1")),
         ("lamp.bats", "the lamp turns", "failed", ids("lighthouse:FR-2", "lighthouse:UC-1")),
@@ -837,6 +841,144 @@ def test_report_order_is_by_test_then_kind(tmp_path):
     assert [(e.name, "oops-" + e.name in e.message) for e in aba.report] == [("a", True), ("b", True)]
 
 
+# --- merging as entries close (#241 D2) -------------------------------------------------------
+
+def two_pass(text, key):
+    """A reference reader for one well-formed file, written from docs/verification.md's rules:
+    each entry is read whole first, then entries are merged into tests in a second pass.
+    It shares only the pure link helpers (split_name, link_ids) with the reader."""
+    import xml.etree.ElementTree as ET
+
+    worst = {"error": "errored", "failure": "failed", "skipped": "skipped"}
+    entries, listed, over, seen = [], [], {}, set()
+
+    def add(kind, message, classname=None, name=None, *, test):
+        entry = v.ResultsEntry("s", key, kind, message, classname, name)
+        if entry in seen:
+            return
+        if sum(1 for _, e in listed if e.kind == kind) < v.REPORT_CAP:
+            seen.add(entry)
+            listed.append((test, entry))
+        else:
+            over[kind] = over.get(kind, 0) + 1
+
+    order, tests = [], {}
+    root = ET.fromstring(text)
+    for case in root.iter("testcase"):
+        classname, raw, file_attr = case.get("classname", ""), case.get("name", ""), case.get("file")
+        identity = (classname, raw, file_attr)
+        if identity not in tests:
+            tests[identity] = []
+            order.append(identity)
+        at = order.index(identity)
+        shown, ids_text, problem = v.split_name(raw)
+        if problem is not None:
+            add("malformed_verifies", problem, classname, shown, test=at)
+        found = []
+        links = [(ids_text, True)] if ids_text is not None else []
+        values = [p.get("value", "") for props in case.findall("properties")
+                  for p in props.findall("property") if p.get("name") == "verifies"]
+        if values:
+            links.append((" ".join(values), False))
+        for link_text, commas in links:
+            got = v.link_ids(link_text, commas_only=commas,
+                             on_bad=lambda m, c=classname, n=shown, t=at: add("malformed_verifies", m, c, n, test=t))
+            if got.empty:
+                add("malformed_verifies", v.NO_IDS, classname, shown, test=at)
+            if got.too_many:
+                add("malformed_verifies", v.TOO_MANY_IDS, classname, shown, test=at)
+            found += got.ids
+        found = list(dict.fromkeys(found))
+        if len(found) > v.MAX_IDS_PER_CASE:
+            found = found[:v.MAX_IDS_PER_CASE]
+            add("malformed_verifies", v.TOO_MANY_IDS, classname, shown, test=at)
+        outcomes = [worst[child.tag] for child in case if child.tag in worst] or ["passed"]
+        tests[identity].append((shown, min(outcomes, key=v.OUTCOMES.index), tuple(found)))
+    cases = []
+    for at, identity in enumerate(order):
+        merged = tests[identity]
+        shown, outcome = merged[0][0], min((o for _, o, _ in merged), key=v.OUTCOMES.index)
+        union = list(dict.fromkeys(i for _, _, found in merged for i in found))
+        linked = [set(found) for _, _, found in merged if found]
+        if len(union) > v.MAX_IDS_PER_CASE:
+            add("malformed_verifies", v.TOO_MANY_IDS, identity[0], shown, test=at)
+        if any(s != linked[0] for s in linked[1:]):
+            add("duplicate_test", v.DUPLICATE.format(n=len(merged)), identity[0], shown, test=at)
+        ids_kept = tuple(union[:v.MAX_IDS_PER_CASE])
+        if outcome == "errored" and not ids_kept:
+            add("unlinked_error", v.UNLINKED, identity[0], shown, test=at)
+        cases.append((identity[0], shown, outcome, ids_kept))
+    kinds = list(v.SITE_REPORT_KINDS)
+    report = [e for _, e in sorted(listed, key=lambda item: (item[0], kinds.index(item[1].kind)))]
+    report += [v.ResultsEntry("s", key, kind, v.MORE_NOT_LISTED.format(n=n))
+               for kind, n in sorted(over.items(), key=lambda item: kinds.index(item[0]))]
+    return cases, report
+
+
+def merge_grid(seed, count):
+    """`count` files of repeats, a-b-a orders, differing links, an entry with no ID beside a
+    linked one, more than 256 merged IDs and a full report cap."""
+    import random
+
+    rng = random.Random(seed)
+    outcome_tags = ["", "<failure/>", "<error/>", "<skipped/>", "<failure/><error/>"]
+    for n in range(count):
+        cases = []
+        style = n % 4
+        for i in range(rng.randint(110, 160) if style == 3 else rng.randint(1, 40)):
+            classname = rng.choice(["c", "d"])
+            name = rng.choice(["a", "b", "x [verifies: a:FR-1]", "y [verifies: a:FR-2, oops]", "z [Verifies: a:FR-3]"])
+            file_attr = rng.choice(["", ' file="f1"', ' file="f2"']) if style == 1 else ""
+            if style == 2:  # more than 256 merged IDs over a test's entries
+                start = rng.randint(1, 400)
+                value = " ".join(f"a:FR-{start + k}" for k in range(rng.randint(50, 200)))
+            elif style == 3:  # a full report cap: a different bad piece on every entry
+                value = f"a:FR-{rng.randint(1, 3)} bad{n}-{i}-{rng.randint(1, 5)}"
+            else:
+                value = rng.choice(["", "a:FR-1", "a:FR-1 a:FR-2", "a:FR-2", "oops", "a:FR-1, a:FR-1", None])
+            prop_text = "" if value is None else prop(value)
+            cases.append(f'<testcase classname="{classname}" name="{name}"{file_attr}>{prop_text}'
+                         f"{rng.choice(outcome_tags)}</testcase>")
+        yield suite(*cases)
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_merging_as_read_matches_a_two_pass_merge(tmp_path):
+    """#241 U5: merging each entry as it closes gives the tests, order and report of a merge
+    over the finished entry list."""
+    checked = report_capped = too_many = 0
+    for n, text in enumerate(merge_grid(seed=241, count=220)):
+        path = tmp_path / f"g{n}.xml"
+        path.write_bytes(text.encode())
+        got = read_path(tmp_path, path)
+        cases, report = two_pass(text, KEY)
+        assert [(c.classname, c.name, c.outcome, c.ids) for c in got.cases] == cases, n
+        assert list(got.report) == report, n
+        checked += 1
+        report_capped += any(e.classname is None for e in got.report)
+        too_many += any(e.message == v.TOO_MANY_IDS for e in got.report)
+    assert checked == 220 and report_capped and too_many
+
+
+def test_read_file_is_not_public():
+    """#241 edge 2: the per-entry read is gone, and no returned record carries file=."""
+    for name in ("read_file", "RawCase", "FileRead"):
+        assert not hasattr(v, name), name
+    records = [value for value in vars(v).values() if isinstance(value, type) and hasattr(value, "_fields")]
+    assert len(records) >= 6
+    assert all("file_attr" not in record._fields for record in records)
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_bare_entries_of_one_test_hold_one_test(tmp_path):
+    """#241 D2: 200,000 entries of one test peak as one test, not as 200,000 entries."""
+    path = tmp_path / "r.xml"
+    path.write_bytes(b"<testsuite>" + b"<testcase/>" * 200_000 + b"</testsuite>")
+    got, peak = peak_of(lambda: results_of(tmp_path, path))
+    assert len(got.cases) == 1
+    assert peak < 12, peak
+
+
 def test_results_files_labels():
     from pathlib import PurePath
 
@@ -876,16 +1018,32 @@ def test_doc_lists_every_report_kind():
     assert "`file`" in section(text, "## Reading") and "identity" in section(text, "## Reading")
 
 
-def test_memory_error_while_merging_is_unreadable(tmp_path, monkeypatch):
-    """read_results never raises: a file whose merge runs out of memory is reported, the rest read."""
-    real = v._merge
-
-    def first_fails(rf, *rest):
-        if rf.key.endswith("[1]"):
+def _fails_on_file_1(real, file_of):
+    def first_fails(*args, **kwargs):
+        if file_of(*args, **kwargs).endswith("[1]"):
             raise MemoryError
-        return real(rf, *rest)
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(v, "_merge", first_fails)
+    return first_fails
+
+
+MERGE_FAILURES = {
+    # where -> (the attribute, which file a call is for)
+    "report-done": ("_Report.done", lambda self, *a, **k: self.file),
+    "finish": ("_finish", lambda rf, *a, **k: rf.key),
+    "case-result": ("CaseResult", lambda file, *a, **k: file),
+}
+
+
+@pytest.mark.verifies("gantry:FR-30")
+@pytest.mark.parametrize("where", list(MERGE_FAILURES))
+def test_memory_error_while_merging_is_unreadable(tmp_path, monkeypatch, where):
+    """read_results never raises: a file whose merge, report or returned tuples run out of
+    memory is reported, the rest read (#241: all of it inside the guard)."""
+    attribute, file_of = MERGE_FAILURES[where]
+    owner, name = (v._Report, "done") if "." in attribute else (v, attribute)
+    real = getattr(owner, name, None)
+    monkeypatch.setattr(owner, name, _fails_on_file_1(real, file_of), raising=False)
     got = results(tmp_path, suite('<testcase name="a"/>'), suite('<testcase name="b"/>'))
     assert [r.read for r in got.runs] == [False, True]
     assert [c.name for c in got.cases] == ["b"]
