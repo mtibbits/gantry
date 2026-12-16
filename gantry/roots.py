@@ -475,8 +475,7 @@ def _not_utf8_at(data: bytes) -> int | None:
     while start < end:
         cut = min(start + READ_CHUNK, end)
         if cut < end:
-            back = next((cut - k for k in range(4) if not _continues(data[cut - k])), cut + 1)
-            cut = back if back > start else cut
+            cut = next((cut - k for k in range(4) if not _continues(data[cut - k])), cut + 1)
         try:
             str(view[start:cut], "utf-8")
         except UnicodeDecodeError as e:
@@ -509,12 +508,17 @@ UNREAD_REASONS = {
 }
 
 
+def _worded(read, label):
+    """A confined read's (value, None), or (None, its Unread as {label}'s sentence)."""
+    value, unread = read
+    if unread is None:
+        return value, None
+    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
+
+
 def read_utf8_bytes(roots, path, label, *, key, site=None, limit=None):
     """read_utf8 for a reader that wants the bytes: (bytes, None) or (None, reason)."""
-    data, unread = read_utf8_bytes_confined(roots, path, key=key, site=site, limit=limit)
-    if unread is None:
-        return data, None
-    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
+    return _worded(read_utf8_bytes_confined(roots, path, key=key, site=site, limit=limit), label)
 
 
 def read_utf8(roots, path, label, *, key, site=None, limit=None):
@@ -523,10 +527,7 @@ def read_utf8(roots, path, label, *, key, site=None, limit=None):
     the file in the reason ("the requirements file"); `key` names it in a
     refusal. The read is read_utf8_confined's (#128); this adds the sentence
     (#241: beside the read it words)."""
-    text, unread = read_utf8_confined(roots, path, key=key, site=site, limit=limit)
-    if unread is None:
-        return text, None
-    return None, UNREAD_REASONS[unread.kind].format(label=label, detail=unread.detail)
+    return _worded(read_utf8_confined(roots, path, key=key, site=site, limit=limit), label)
 
 
 def exists_confined(roots, path, *, key, site=None) -> bool:

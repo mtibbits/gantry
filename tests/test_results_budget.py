@@ -20,6 +20,10 @@ def budget(file=FILE, run=RUN):
     return v.Budget(run=v.Limits(*run), file=v.Limits(*file))
 
 
+def limit_of(limits, unit):
+    return dict(zip(v.UNITS, limits))[unit]
+
+
 def write(tmp_path, name, text):
     path = tmp_path / name
     path.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
@@ -86,7 +90,7 @@ def test_a_file_past_a_per_file_limit_is_refused(tmp_path, monkeypatch, row):
     monkeypatch.setattr(v._Parse, "end", watched(real_end))
     given = budget()
     got = read(tmp_path, [write(tmp_path, "r.xml", text)], given)
-    limit = dict(zip(v.UNITS, FILE))[unit]
+    limit = limit_of(FILE, unit)
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "results_unreadable",
                                          v.OVER_FILE.format(limit=limit, unit=unit)),)
     assert got.runs[0].read is False and got.cases == ()
@@ -109,9 +113,9 @@ def test_a_file_at_each_limit_is_read(tmp_path, unit):
     at, past = AT_LIMIT_ROWS[unit]
     got = read(tmp_path, [write(tmp_path, "at.xml", at)], budget())
     assert got.runs[0].read is True and got.report == ()
-    assert getattr(budget_after(tmp_path, at), unit.lower()) == dict(zip(v.UNITS, FILE))[unit]
+    assert limit_of(budget_after(tmp_path, at), unit) == limit_of(FILE, unit)
     got = read(tmp_path, [write(tmp_path, "past.xml", past)], budget())
-    assert [e.message for e in got.report] == [v.OVER_FILE.format(limit=dict(zip(v.UNITS, FILE))[unit], unit=unit)]
+    assert [e.message for e in got.report] == [v.OVER_FILE.format(limit=limit_of(FILE, unit), unit=unit)]
 
 
 def budget_after(tmp_path, text):
@@ -133,7 +137,10 @@ def floor_file(first, n):
 def test_the_floor_is_read_whole(tmp_path):
     """AC floor, scaled to a hundredth: 500 tests charging 60 characters and one ID each are
     read in one file, and 1,500 in one build."""
-    hundredth = budget(file=tuple(n // 100 for n in v.FILE_LIMITS), run=tuple(n // 100 for n in v.RUN_LIMITS))
+    import measure_results_memory as m
+
+    file, run = m.limits(100)
+    hundredth = v.Budget(run=run, file=file)
     paths = [write(tmp_path, f"f{n}.xml", floor_file(1000 * (n + 1), 500)) for n in range(3)]
     got = read(tmp_path, paths, hundredth)
     assert [run.read for run in got.runs] == [True, True, True]
@@ -164,10 +171,6 @@ BUILD_ROWS = {
 }
 
 
-def charges(tmp_path, text):
-    return budget_after(tmp_path, text)
-
-
 @pytest.mark.verifies("gantry:FR-30")
 @pytest.mark.parametrize("unit", list(BUILD_ROWS))
 def test_a_build_budget_refuses_only_the_file_that_overspends(tmp_path, unit):
@@ -176,10 +179,10 @@ def test_a_build_budget_refuses_only_the_file_that_overspends(tmp_path, unit):
     given = budget(run=RUN_ROW)
     got = read(tmp_path, [write(tmp_path, f"{n}.xml", t) for n, t in enumerate(texts)], given)
     assert [run.read for run in got.runs] == [True, False, True]
-    limit = dict(zip(v.UNITS, RUN_ROW))[unit]
+    limit = limit_of(RUN_ROW, unit)
     assert [e.message for e in got.report if e.kind == "results_unreadable"] == [
         v.OVER_RUN.format(limit=limit, unit=unit, label="site.s.verification[1]")]
-    a, c = charges(tmp_path, texts[0]), charges(tmp_path, texts[2])
+    a, c = budget_after(tmp_path, texts[0]), budget_after(tmp_path, texts[2])
     assert given.spent == v.Limits(*(x + y for x, y in zip(a, c)))
 
 

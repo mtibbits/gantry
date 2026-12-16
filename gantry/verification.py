@@ -308,7 +308,7 @@ class _Report:
     `at`, the index of the test it was found on. `charge` is the file's meter's:
     a listed entry charges its classname, name and message (#241)."""
 
-    def __init__(self, site, file, charge):
+    def __init__(self, site, file, charge=lambda unit, n: None):
         self.site, self.file, self.charge = site, file, charge
         self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
 
@@ -319,8 +319,7 @@ class _Report:
         if entry in self.seen:
             return
         if self.kept.get(kind, 0) < REPORT_CAP:
-            if self.charge is not None:
-                self.charge(_CHARACTERS, len(classname or "") + len(name or "") + len(message))
+            self.charge(_CHARACTERS, len(classname or "") + len(name or "") + len(message))
             self.seen.add(entry)
             self.entries.append((at, entry))
             self.kept[kind] = self.kept.get(kind, 0) + 1
@@ -343,10 +342,11 @@ class _Report:
 def _link(report, text, classname, name, at, *, commas_only):
     """A link's IDs, and whether it was not read whole; its empty text, bad
     pieces and excess IDs go to the report."""
-    bad = []
+    bad = False
 
     def on_bad(message):
-        bad.append(True)
+        nonlocal bad
+        bad = True
         report.add("malformed_verifies", message, classname, name, at=at)
 
     links = link_ids(text, commas_only=commas_only, on_bad=on_bad)
@@ -354,7 +354,7 @@ def _link(report, text, classname, name, at, *, commas_only):
         report.add("malformed_verifies", NO_IDS, classname, name, at=at)
     if links.too_many:
         report.add("malformed_verifies", TOO_MANY_IDS, classname, name, at=at)
-    return links.ids, bool(bad) or links.empty or links.too_many
+    return links.ids, bad or links.empty or links.too_many
 
 
 class _Parse:
@@ -455,13 +455,12 @@ class _Parse:
             report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
         if test is None:
             self.meter.charge(_IDS, len(merged))
-            self.tests[key] = test = _Test(at, classname, shown, rank, merged)
-            test.unread = unread
+            self.tests[key] = _Test(at, classname, shown, rank, merged, unread)
         else:
-            before = len(test.ids())
+            before = test.held()
             test.add(rank, merged)
             test.unread = test.unread or unread
-            self.meter.charge(_IDS, len(test.ids()) - before)
+            self.meter.charge(_IDS, test.held() - before)
 
     def run_time(self):
         if self.earliest is None:
@@ -560,12 +559,12 @@ class _Test:
 
     __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many", "unread")
 
-    def __init__(self, index, classname, name, rank, ids):
+    def __init__(self, index, classname, name, rank, ids, unread):
         self.index, self.classname, self.name, self.first, self.rank = index, classname, name, ids, rank
         self.linked = ids or None  # the IDs of the first entry that names any
         self.more = None  # every ID, once a later entry names one the first does not
         self.differ, self.count, self.too_many = False, 1, False
-        self.unread = False  # a link of it was not read whole (#241 D6)
+        self.unread = unread  # a link of it was not read whole (#241 D6)
 
     def add(self, rank, ids):
         """An entry with no valid ID is no different link: pytest 7.0 writes the
@@ -589,6 +588,9 @@ class _Test:
 
     def ids(self):
         return self.first if self.more is None else tuple(self.more)
+
+    def held(self):
+        return len(self.first if self.more is None else self.more)
 
 
 def _unlinked(outcome, ids) -> bool:
@@ -820,7 +822,7 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                 message = BUSINESS.format(rid=rid) if found is not None else UNDEFINED.format(rid=rid, why=why)
                 if case.file not in reports:
                     # Not charged: at most REPORT_CAP + 1 entries a file, sharing the test's strings.
-                    reports[case.file] = _Report(sr.site, case.file, None)
+                    reports[case.file] = _Report(sr.site, case.file)
                 reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
             if (not hit and case.outcome in ("failed", "errored") and (case.ids or case.unread_link)
                     and not _unlinked(case.outcome, case.ids)):
