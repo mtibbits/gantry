@@ -845,7 +845,7 @@ class _Reader:
         self.check_links()
         self.check_cycles()
         self.report.sort(key=_by_line)
-        return RequirementSet(self.namespace, self.requirements, self.report, True)
+        return RequirementSet(self.namespace, self.requirements, self.report, readable=True)
 
 
 def split_lines(text):
@@ -934,7 +934,7 @@ def read_requirements(roots, path, namespace, *, layers, br_namespace) -> Requir
     key = f"site.{namespace}.requirements"
 
     def unreadable(reason):
-        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)], False)
+        return RequirementSet(namespace, {}, [ReportEntry(source, None, "unreadable", reason)], readable=False)
 
     text, reason = read_utf8(roots, path, "the requirements file", key=key)
     if text is None:

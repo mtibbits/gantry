@@ -326,7 +326,8 @@ re-reads the file. It shows those entries and nothing else:
 thresholds included; a view that needs a threshold then uses its default
 from `DEFAULTS`. `readable` is false when the file could not be read, and
 `br_section` is true when its business-requirements section is present; the
-trace reads these, never the report's kinds. `intended_shares(portfolio,
+trace's miss reasons come from these, not from the report's kinds.
+`intended_shares(portfolio,
 day)` gives the allocation on a day.
 
 ## An example

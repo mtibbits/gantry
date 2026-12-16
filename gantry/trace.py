@@ -327,7 +327,9 @@ def load_catalog(roots, config, sites) -> Catalog:
 
 def _misses(sets, br, portfolio) -> dict[str, str]:
     """{namespace: why an ID that namespace's file does not define names
-    nothing}, from each file's read status, never from its report's kinds."""
+    nothing}, from each file's read status, never from its report's kinds.
+    `portfolio` is not None when `br` is in `sets`: load_catalog adds the BR
+    set only from a portfolio it read."""
     miss = {}
     for ns, rs in sets.items():
         if ns == br:

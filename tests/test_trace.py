@@ -13,11 +13,12 @@ import helpers_portfolio as hp
 from gantry import requirements
 from gantry.config import load_config
 from gantry.model import FINISHED_GLYPHS, STATE_GLYPHS, Leaf
+from gantry.portfolio_file import PortfolioEntry
 from gantry.requirements import ReportEntry, ReqId
 from gantry.sites import config_roots, load_sites
 from gantry.trace import (FIELDS, INSTALLATION_SCOPE, LEAF_SOURCE, MESSAGES, TRACE_KINDS, UNSERVED_SCOPE, WHY, Catalog,
-                          ForeignLeaf, Serving, SiteTrace, TraceReport, UseCase, build_site_trace, load_catalog,
-                          objective_ids, satisfies_ids)
+                          ForeignLeaf, Serving, SiteTrace, TraceReport, UseCase, _misses, build_site_trace,
+                          load_catalog, objective_ids, satisfies_ids)
 from gantry.portfolio_json import tag
 from helpers_config import write_site_tree
 from sample_roles import BUSY, OWN_UNIT, SMALL
@@ -269,7 +270,6 @@ def test_lookup_reasons(tmp_path):
 
 def test_misses_read_status_not_report(tmp_path):
     # The reasons come from the status fields, never from report kinds.
-    from gantry.trace import _misses
     cat = catalog(tree(tmp_path, {"alpha": "- FR-1: a\n"}, portfolio="- BR-1: one\n"))
     sets, p = dict(cat.sets), cat.portfolio
     unreadable_entry = ReportEntry("x", None, "unreadable", "why")
@@ -284,6 +284,9 @@ def test_misses_read_status_not_report(tmp_path):
     assert why({**sets, "alpha": replace(alpha, readable=True, report=[unreadable_entry])}, p, "alpha:FR-9") == \
         WHY["not_in_file"].format(ns="alpha", rid="alpha:FR-9")
     assert why(sets, replace(p, readable=False, report=[]), "life:BR-9") == WHY["portfolio_unreadable"]
+    stale = PortfolioEntry("portfolio_unreadable", None, None, None, "why")
+    assert why(sets, replace(p, readable=True, report=[stale]), "life:BR-9") == \
+        WHY["not_in_portfolio"].format(rid="life:BR-9")
     assert why(sets, replace(p, br_section=False), "life:BR-9") == WHY["no_br_section"]
 
 

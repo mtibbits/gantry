@@ -309,7 +309,7 @@ class _Report:
 
 def _empty(br_namespace, report, *, readable):
     return Portfolio(
-        brs=RequirementSet(br_namespace, {}, [], readable),
+        brs=RequirementSet(br_namespace, {}, [], readable=readable),
         allocations=[],
         serves={},
         capacity=_NO_CAPACITY,
@@ -478,7 +478,7 @@ def _read_brs(lines, found, br_namespace, report):
         report.add("no_br_section", SECTIONS[0], None, None,
                    "no '## Business requirements' heading (level 2, outside a fence or comment); "
                    "no business requirements are read")
-        return RequirementSet(br_namespace, {}, [], True)
+        return RequirementSet(br_namespace, {}, [], readable=True)
     start, end = found[BR_HEADING]
     rs = parse_requirements("\n".join(lines[start + 1 : end]), br_namespace, source=PORTFOLIO_LABEL,
                             first_line=start + 2, layers={"BR"}, br_namespace=br_namespace)
