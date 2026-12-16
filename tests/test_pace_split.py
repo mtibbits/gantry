@@ -571,3 +571,48 @@ def test_split_hostile(tmp_path):
     planted = [value for value in h if value != "__proto__"] + ["gantrypwn", "claude-fable"]
     found = json.dumps(data)
     assert [value for value in planted if value in text or json.dumps(value)[1:-1] in found] == []
+
+
+# --- the requirements, the demo and its doc (Task 4) ------------------------------------------
+
+
+def flat(text):
+    return " ".join(text.split())
+
+
+@pytest.mark.verifies("gantry:FR-23")
+def test_fr31_and_ei5_name_the_split():
+    from test_own_requirements import own_set
+
+    reqs = own_set().requirements
+    fr31 = flat(reqs["gantry:FR-31"].text)
+    assert ("the shares of the agent's busy time spent on tests, CI and the model, and the Fable share of the "
+            "tokens") in fr31
+    assert str(reqs["gantry:FR-31"].refines) == "gantry:SR-4"
+    assert flat(reqs["gantry:EI-5"].text).startswith(
+        "devagent's per-issue actuals: agent time, operator time and tokens, and how busy time and tokens divide.")
+
+
+@pytest.mark.verifies("gantry:FR-31")
+def test_demo_split(tmp_path, monkeypatch):
+    _, t, _ = demo_pages(tmp_path, monkeypatch)
+    harbor = [li for name, li in panels(t) if name == "harbor"]
+    assert len(harbor) == 2
+    # The samples carry no breakdown: one second line per week that is not `none`, each the two reasons.
+    assert [texts(t, "pace-split", li) for li in harbor] == [[NO_BREAKDOWN], [NO_BREAKDOWN]]
+    assert texts(t, "pace-split") == [NO_BREAKDOWN] * 2
+    assert texts(t, "pace-split-all", by_id(t, "pace-all")) == [NO_BREAKDOWN]
+    _, bare, _ = demo_pages(tmp_path / "bare", monkeypatch, actuals=False)
+    assert page_figures(bare, "pace-split") == [] and page_figures(bare, "pace-split-all") == []
+
+
+@pytest.mark.verifies("gantry:FR-31", "gantry:QA-4")
+def test_demo_doc_states_no_breakdown():
+    import helpers_devagent as hd
+    from helpers_docs import markdown_text
+
+    text = flat(markdown_text(DOCS / "demo.md"))
+    (para,) = [item for item in text.split("- **") if item.startswith("Fictional actuals.**")]
+    assert f"`{NO_BREAKDOWN}`" in para and "keys it does not know" in para
+    # The release it names is the floor pin's: a move of the pin reddens this.
+    assert re.findall(r"devagent ([0-9]+\.[0-9]+\.[0-9]+)", para) == [hd.read_pin()[1]]
