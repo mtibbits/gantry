@@ -1,0 +1,425 @@
+"""Measure the test results reader's memory on the named hostile shapes (#241).
+
+    python tests/measure_results_memory.py [--shape N]... [--scale K] [--out DIR]
+
+Runs from any folder. Each row's files are written in binary under --out (by
+default a temporary folder, removed after), then read by
+gantry.verification.read_results under tracemalloc. One line is printed and
+flushed per row: shape, size, file MiB, outcome ("read", or the refusal's
+unit or kind), peak MiB, held MiB, seconds, Python, expat, platform and load
+average. A Markdown table of the same rows follows, then the three per-unit
+figures (held bytes per test, per character and per ID).
+
+The figures are tracemalloc's, not the process size. --scale K divides every
+size and every limit by K: the suite builds each row at --scale 100.
+docs/verification.md (## Memory) records a full run.
+"""
+
+import argparse
+import gc
+import itertools
+import os
+import platform
+import pyexpat
+import shutil
+import string
+import sys
+import tempfile
+import time
+import tracemalloc
+from pathlib import Path
+from typing import NamedTuple
+
+_REPO = Path(__file__).resolve().parent.parent
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+
+from gantry import verification as v  # noqa: E402
+from gantry.config import quoted  # noqa: E402
+from gantry.roots import directory_roots  # noqa: E402
+
+MIB = 1024 * 1024
+FULL_BYTES = 64 * MIB  # a full-size file: the reader's own file limit
+WIDE = "\U0001d4c1"  # outside the BMP: a string holding one is stored at 4 bytes a character
+BMP_WIDE = "一"  # expat refuses a name character outside the BMP; this one is 3 bytes in UTF-8
+# D5's values (tests, characters, IDs): per file and per build.
+FILE_LIMITS = (100_000, 4_000_000, 100_000)
+RUN_LIMITS = (400_000, 12_000_000, 400_000)
+# Held bytes per test, per character and per ID, the larger of 3.11 and 3.13 (filled in by #241's Task 10).
+PER_UNIT = None
+PER_UNIT_TESTS = 2_000  # tests in each per-unit read
+PER_UNIT_NAME = 20  # characters of each per-unit test's name, one of them WIDE
+PER_UNIT_WIDER = 220  # the second name length: the per-character slope
+PER_UNIT_IDS = (1, 9)  # IDs per test in the two per-ID reads: the per-ID slope
+REPORT_ROOM = 400  # characters left for a row's few report entries when it is sized under a limit
+
+TAIL = b"</testsuite>"
+
+
+class Row(NamedTuple):
+    shape: str
+    size: str  # "full", "under", or with "-suffix" the shape's second file form
+    files: tuple[bytes, ...]  # read in one read_results call, in this order
+    expected: str  # "read" or the unit that refuses it, once the limits ship
+
+
+class Limits(NamedTuple):
+    tests: int
+    characters: int
+    ids: int
+
+
+def limits(scale=1):
+    """(per file, per build) at a scale."""
+    return Limits(*(n // scale for n in FILE_LIMITS)), Limits(*(n // scale for n in RUN_LIMITS))
+
+
+def _suite(parts, head=b"<testsuite>"):
+    return head + b"".join(parts) + TAIL
+
+
+def _case(name, *, file=None, values=()):
+    attrs = f' name="{name}"' + ("" if file is None else f' file="{file}"')
+    if not values:
+        return f"<testcase{attrs}/>".encode()
+    props = "".join(f'<property name="verifies" value="{value}"/>' for value in values)
+    return f"<testcase{attrs}><properties>{props}</properties></testcase>".encode()
+
+
+def _fill(unit, room):
+    return max(0, room) // len(unit)
+
+
+def _long(prefix, n, pad="x"):
+    """A string of n characters: the prefix, one WIDE character, then padding."""
+    return prefix + WIDE + pad * (n - len(prefix) - 1)
+
+
+def _not_an_id(piece):
+    return v.NOT_AN_ID.format(piece=quoted(piece))
+
+
+# --- the shapes --------------------------------------------------------------------------
+
+
+def shape1(scale):
+    """Many short distinct tests: the issue's Reproduction (2,917,775 four-character names)."""
+    file_limits, _ = limits(scale)
+    names = ("".join(t) for t in itertools.product(string.ascii_letters + string.digits, repeat=4))
+    full = _fill(b"x" * 23, FULL_BYTES // scale - 23)
+    yield Row("1", "full", (_suite(_case(n) for n in itertools.islice(names, full)),), "tests")
+    names = ("".join(t) for t in itertools.product(string.ascii_letters + string.digits, repeat=4))
+    yield Row("1", "under", (_suite(_case(n) for n in itertools.islice(names, file_limits.tests)),), "read")
+
+
+def shape2(scale):
+    """About 6.1M bare entries of one test; under: one test's one-character-named entries."""
+    head = f'<testsuite name="{WIDE}">'.encode()
+    room = FULL_BYTES // scale - len(head) - len(TAIL)
+    yield Row("2", "full", (_suite([b"<testcase/>"] * _fill(b"<testcase/>", room), head),), "read")
+    entry = _case("a")
+    yield Row("2", "under", (_suite([entry] * _fill(entry, room), head),), "read")
+
+
+def _named(scale, *, suffix):
+    """21 names of 3 MiB; with `suffix` the 3 MiB sit inside a [verifies: ...] suffix."""
+    file_limits, _ = limits(scale)
+    size = 3 * MIB // scale
+
+    def name(i, n):
+        if not suffix:
+            return _long(f"{i:02d}", n)
+        return f"{i:02d}[verifies: " + _long("", n - 15) + "]"
+
+    count = (FULL_BYTES // scale) // (size + 40)
+    full = _suite(_case(name(i, size)) for i in range(count))
+    total = file_limits.characters - 1 - (REPORT_ROOM if suffix else 0)
+    half = total // 2
+    under = _suite(_case(name(i, n)) for i, n in enumerate((half, total - half)))
+    tag = "-suffix" if suffix else ""
+    return (Row("3", "full" + tag, (full,), "characters"), Row("3", "under" + tag, (under,), "read"))
+
+
+def shape3(scale):
+    """3 MiB names, then a second file with the 3 MiB inside a link suffix."""
+    yield from _named(scale, suffix=False)
+    yield from _named(scale, suffix=True)
+
+
+def _id_case(i, ids_per_test, first):
+    ids = " ".join(f"a:FR-{first + j}" for j in range(ids_per_test))
+    return _case(f"t{i}{WIDE}", values=(f"{ids} {WIDE}",))
+
+
+def shape4(scale):
+    """19,850 tests of 256 distinct IDs; under: 390 tests (99,840 IDs)."""
+    file_limits, _ = limits(scale)
+    per = v.MAX_IDS_PER_CASE
+    one = len(_id_case(0, per, 100_000_000))
+    count = (FULL_BYTES // scale) // one
+    full = _suite(_id_case(i, per, 100_000_000 + i * per) for i in range(count))
+    under = _suite(_id_case(i, per, 100_000_000 + i * per) for i in range(file_limits.ids // per))
+    yield Row("4", "full", (full,), "IDs")
+    yield Row("4", "under", (under,), "read")
+
+
+def shape5(scale):
+    """A 3 MiB file= on every entry, each its own test."""
+    file_limits, _ = limits(scale)
+    size = 3 * MIB // scale
+    count = (FULL_BYTES // scale) // (size + 40)
+    full = _suite(_case(f"t{i}", file=_long(f"{i:02d}", size, "f")) for i in range(count))
+    total = file_limits.characters - 1 - 4  # two names of two characters
+    half = total // 2
+    under = _suite(_case(f"t{i}", file=_long(f"{i:02d}", n, "f")) for i, n in enumerate((half, total - half)))
+    yield Row("5", "full", (full,), "characters")
+    yield Row("5", "under", (under,), "read")
+
+
+def shape6(scale):
+    """100 entries of one test, each a different bad link, under a 620,000-character name."""
+    file_limits, _ = limits(scale)
+    pieces = [f"b{k:03d}" for k in range(v.REPORT_CAP)]
+
+    def file(length):
+        name = _long("", length, "n")
+        return _suite(_case(name, values=(piece,)) for piece in pieces)
+
+    # Under: each entry charges its name and value, and each listed entry its name and message.
+    fixed = sum(len(p) + len(_not_an_id(p)) for p in pieces)
+    under = (file_limits.characters - fixed) // (2 * len(pieces)) - 1
+    yield Row("6", "full", (file(620_000 // scale),), "characters")
+    yield Row("6", "under", (file(under),), "read")
+
+
+def _run_files(scale, nfiles, *, report):
+    """Files that together charge the build's three limits: wide names, distinct IDs,
+    and with `report` 100 listed entries and one counted in each."""
+    _, run_limits = limits(scale)
+    tests, chars = run_limits.tests // nfiles, run_limits.characters // nfiles
+    files = []
+    for f in range(nfiles):
+        bad = v.REPORT_CAP + 1 if report else 0
+        cases = []
+        for i in range(tests):
+            name = f"{WIDE}{i}"
+            value = f"a:FR-{1_000_000 + f * tests + i}" + (f" b{i}" if i < bad else "")
+            cases.append([name, value])
+        charged = sum(len(n) + len(val) for n, val in cases)
+        charged += sum(len(cases[i][0]) + len(_not_an_id(f"b{i}")) for i in range(min(bad, v.REPORT_CAP)))
+        spare = chars - charged
+        assert spare >= 0, "a run file's fixed charge passes its share of the build's characters"
+        padded = range(bad, tests)
+        each, extra = divmod(spare, len(padded))
+        for k, i in enumerate(padded):
+            cases[i][0] += "w" * (each + (k < extra))
+        files.append(_suite(_case(n, values=(val,)) for n, val in cases))
+    return tuple(files)
+
+
+def shape7(scale):
+    """A build that spends all three of its limits at once: four files, each a full report."""
+    _, run_limits = limits(scale)
+    file_limits, _ = limits(scale)
+    nfiles = run_limits.tests // file_limits.tests
+    yield Row("7", "full", _run_files(scale, nfiles, report=True), "read")
+
+
+def shape8(scale):
+    """One test with 16 `verifies` values of 3.9 MiB, the first led by a space; then one
+    test written 16 times with a 3.9 MiB link suffix."""
+    file_limits, _ = limits(scale)
+    size = 39 * MIB // 10 // scale
+
+    def values(n):  # one piece, written 16 times: one report entry
+        return tuple((" " if k == 0 else "") + _long("", n, "v") for k in range(16))
+
+    under = (file_limits.characters - 1 - REPORT_ROOM) // 16 - 1
+    yield Row("8", "full", (_suite([_case("t", values=values(size))]),), "characters")
+    yield Row("8", "under", (_suite([_case("t", values=values(under))]),), "read")
+
+    def suffixed(n):
+        return _suite([_case("t[verifies: " + _long("", n - 13) + "]")] * 16)
+
+    yield Row("8", "full-suffix", (suffixed(size),), "characters")
+    yield Row("8", "under-suffix", (suffixed(under),), "read")
+
+
+def names16(scale):
+    """16 attribute names of 3.9 MiB in a BMP wide character: the names set and expat's pool."""
+    size = (39 * MIB // 10 // scale - 16) // len(BMP_WIDE.encode())
+    parts = [f'<x n{k:02d}{BMP_WIDE * size}="1"/>'.encode() for k in range(16)]
+    yield Row("names16", "full", (_suite(parts),), "read")
+
+
+def bad_pieces(scale):
+    """One property of two-character bad pieces, filling the per-file characters: what
+    offering every bad piece to the report costs."""
+    file_limits, _ = limits(scale)
+    alphabet = string.ascii_lowercase
+    pairs = itertools.cycle(a + b for a in alphabet for b in alphabet)
+    count = (file_limits.characters - v.REPORT_CAP * 60 - 100) // 3  # room for the listed entries
+    value = " ".join(itertools.islice(pairs, count)) + " " + WIDE
+    yield Row("bad-pieces", "full", (_suite([_case("t", values=(value,))]),), "read")
+
+
+def spread(scale):
+    """Shape 7's charge over 64 files: the per-file constant."""
+    yield Row("spread", "full", _run_files(scale, 64, report=False), "read")
+
+
+def own(scale):
+    """Gantry's own results file, when a suite run has written it."""
+    path = _REPO / "out" / "test-results" / "pytest.xml"
+    if path.is_file():
+        yield Row("own", "full", (path.read_bytes(),), "read")
+
+
+SHAPES = {"1": shape1, "2": shape2, "3": shape3, "4": shape4, "5": shape5, "6": shape6, "7": shape7,
+          "8": shape8, "names16": names16, "bad-pieces": bad_pieces, "spread": spread, "own": own}
+
+
+# --- reading and measuring ----------------------------------------------------------------
+
+
+def outcome(entry_message):
+    """A refusal's short form: the unit a limit names, or the refusal's kind."""
+    if entry_message is None:
+        return "refused"
+    for unit in ("tests", "characters", "IDs"):
+        if entry_message.startswith("the results file holds more than") and entry_message.endswith(
+                f" {unit}; it is not read"):
+            return unit
+        if f" {unit} (" in entry_message and "budget" in entry_message:
+            return unit
+    known = {v.TOO_LONG_TAG: "long-tag", v.TOO_BIG_TO_READ: "memory", v.TOO_DEEP: "deep",
+             v.TOO_MANY_NAMES: "names", v.HAS_DTD: "dtd", v.NO_ROOT: "no-root"}
+    if entry_message in known:
+        return known[entry_message]
+    return "not-xml" if entry_message.startswith("the results file is not well-formed") else "refused"
+
+
+def results_outcome(results):
+    said = {e.file: e.message for e in results.report if e.kind == "results_unreadable"}
+    each = ["read" if run.read else outcome(said.get(run.file)) for run in results.runs]
+    return each[0] if len(set(each)) == 1 else "/".join(each)
+
+
+def write_files(files, out, stem):
+    paths = []
+    for n, data in enumerate(files):
+        path = out / f"{stem}-{n}.xml"
+        path.write_bytes(data)
+        paths.append(path)
+    return paths
+
+
+def read(paths, out):
+    files = tuple(v.ResultsFile(f"site.m.verification[{n}]", p) for n, p in enumerate(paths))
+    return v.read_results(directory_roots([out]), files, "m")
+
+
+def measure(paths, out):
+    """(outcome, peak MiB, held MiB, seconds) of one read_results call under tracemalloc."""
+    gc.collect()
+    tracemalloc.start()
+    try:
+        base = tracemalloc.get_traced_memory()[0]
+        start = time.perf_counter()
+        results = read(paths, out)
+        seconds = time.perf_counter() - start
+        current, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    return results_outcome(results), (peak - base) / MIB, (current - base) / MIB, seconds
+
+
+def held_bytes(data, out, stem):
+    """The bytes one file's read still holds while its result is alive."""
+    (path,) = write_files((data,), out, stem)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        base = tracemalloc.get_traced_memory()[0]
+        results = read((path,), out)
+        held = tracemalloc.get_traced_memory()[0] - base
+    finally:
+        tracemalloc.stop()
+    assert results.runs[0].read, results.report
+    return held
+
+
+def per_unit(out):
+    """Held bytes per test, per character and per ID: per test from PER_UNIT_TESTS tests of
+    wide names (the widest storage, so an upper bound); per character and per ID as slopes."""
+    n = PER_UNIT_TESTS
+
+    def tests(length, ids):
+        return _suite(_case(_long(f"{i}-", length), values=(" ".join(f"a:FR-{1_000_000 + i * 10 + j}"
+                                                                     for j in range(ids)),))
+                      for i in range(n))
+
+    base = held_bytes(tests(PER_UNIT_NAME, PER_UNIT_IDS[0]), out, "unit-test")
+    wider = held_bytes(tests(PER_UNIT_WIDER, PER_UNIT_IDS[0]), out, "unit-char")
+    more = held_bytes(tests(PER_UNIT_NAME, PER_UNIT_IDS[1]), out, "unit-id")
+    per_test = base / n
+    per_char = (wider - base) / (n * (PER_UNIT_WIDER - PER_UNIT_NAME))
+    per_id = (more - base) / (n * (PER_UNIT_IDS[1] - PER_UNIT_IDS[0]))
+    return per_test, per_char, per_id
+
+
+def environment():
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else float("nan")
+    return (platform.python_version(), pyexpat.EXPAT_VERSION, f"{platform.system()} {platform.machine()}",
+            f"{load:.2f}")
+
+
+COLUMNS = ("shape", "size", "file MiB", "outcome", "peak MiB", "held MiB", "seconds", "Python", "expat",
+           "platform", "load")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--shape", action="append", choices=list(SHAPES), help="a shape to run (default: all)")
+    parser.add_argument("--scale", type=int, default=1, help="divide every size and limit by this")
+    parser.add_argument("--out", type=Path, help="write the files here and keep them")
+    args = parser.parse_args(argv)
+    out = args.out or Path(tempfile.mkdtemp(prefix="gantry-measure-"))
+    out.mkdir(parents=True, exist_ok=True)
+    out = out.resolve()
+    rows = []
+    try:
+        print("\t".join(COLUMNS), flush=True)
+        for key in args.shape or list(SHAPES):
+            for row in SHAPES[key](args.scale):
+                stem = f"{row.shape}-{row.size}"
+                paths = write_files(row.files, out, stem)
+                mib = sum(len(f) for f in row.files) / MIB
+                shape, size = row.shape, row.size
+                del row
+                got, peak, held, seconds = measure(paths, out)
+                line = (shape, size, f"{mib:.1f}", got, f"{peak:.1f}", f"{held:.1f}", f"{seconds:.1f}",
+                        *environment())
+                print("\t".join(line), flush=True)
+                rows.append(line)
+                if args.out is None:
+                    for path in paths:
+                        path.unlink()
+        print()
+        print("| " + " | ".join(COLUMNS) + " |")
+        print("|" + "---|" * len(COLUMNS))
+        for line in rows:
+            print("| " + " | ".join(line) + " |")
+        per_test, per_char, per_id = per_unit(out)
+        print()
+        print(f"held bytes per test: {per_test:.1f}")
+        print(f"held bytes per character: {per_char:.2f}")
+        print(f"held bytes per ID: {per_id:.1f}")
+    finally:
+        if args.out is None:
+            shutil.rmtree(out, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
