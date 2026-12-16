@@ -561,7 +561,8 @@ clone loaded with
    may pin the job to the last release that passed until the fix merges, by
    writing `@anthropic-ai/claude-code@<version>` in place of
    `@anthropic-ai/claude-code@latest` in the workflow, and records the pin
-   in that issue.
+   in that issue. The fix's pull request restores the `@latest` spec, so the
+   fix is checked with the release that turned the job red.
 
 4. Then push the annotated tag `gantry--v<version>`:
 

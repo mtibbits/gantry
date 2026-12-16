@@ -3,7 +3,8 @@
 # login and no secret. README "Cutting a release" step 3 states what happens
 # when a new release turns this job red, and the one edit that pins a release.
 # The job id is the required check's name in the default-branch ruleset:
-# renaming the job or giving it a matrix changes that name.
+# renaming the job or giving it a matrix changes that name, and removing the
+# job leaves every pull request waiting: drop the ruleset entry first.
 # tests/test_manifest_check_workflow.py pins this file's shape.
 name: manifest-check
 

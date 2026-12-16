@@ -121,8 +121,6 @@ def manifest_check_problems(text):
     for name, each in jobs.items():
         if not isinstance(each, dict) or each.get("permissions") != READ_ONLY:
             problems.append(f"permissions: job {name}'s permissions are not exactly contents: read")
-    if any("write-all" in line or "read-all" in line for line in lines):
-        problems.append("permissions: write-all or read-all appears")
 
     for line in lines:
         found = [word for word in SECRET_WORDS if word in line.lower()]
@@ -173,6 +171,7 @@ VALIDATE_STEP = "      - shell: bash\n        run: claude plugin validate"
 TAG_STEP = "      - shell: bash\n        run: claude plugin tag"
 VERSION_STEP = "      - shell: bash\n        run: claude --version\n"
 JOB_PERMISSIONS = "    permissions:\n      contents: read\n"
+TOP_PERMISSIONS = "\npermissions:\n  contents: read\n"
 TIMEOUT = "    timeout-minutes: 10\n"
 PATH_LINE = '          echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"\n'
 
@@ -181,36 +180,54 @@ def with_step_key(step, line):
     return sub(step, step.replace("\n        run:", f"\n        {line}\n        run:"))
 
 
+def after_path_line(line):
+    return sub(PATH_LINE, PATH_LINE + f"          {line}\n")
+
+
+def second_checkout(text):
+    checkout = re.search(r"      - uses: actions/checkout@[^\n]+\n", text).group(0)
+    return text.replace(VERSION_STEP, checkout + VERSION_STEP, 1)
+
+
 # id: (edit, the rule whose problem it must produce)
 MUTATIONS = {
     "target": (sub("  pull_request:\n", "  pull_request:\n  pull_request_target:\n"), "triggers"),
     "target-comment": (sub("on:\n", "on:\n  # pull_request_target\n"), "triggers"),
     "paths": (sub("  pull_request:\n", '  pull_request:\n    paths: [".claude-plugin/**"]\n'), "triggers"),
     "branches": (sub("branches: [main]", "branches: [main, dev]"), "triggers"),
+    "top-write": (sub(TOP_PERMISSIONS, TOP_PERMISSIONS.replace("read", "write")), "permissions"),
     "job-write": (sub(JOB_PERMISSIONS, JOB_PERMISSIONS.replace("read", "write")), "permissions"),
     "write-all": (sub(JOB_PERMISSIONS, "    permissions: write-all\n"), "permissions"),
     "secret-env": (with_step_key(VALIDATE_STEP, "env:\n          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}"),
                    "no-secrets"),
     "gh-token": (with_step_key(VALIDATE_STEP, "env:\n          GH_TOKEN: ${{ github.token }}"), "no-secrets"),
     "environment": (sub(TIMEOUT, TIMEOUT + "    environment: x\n"), "no-secrets"),
+    "api-key": (with_step_key(VALIDATE_STEP, "env:\n          ANTHROPIC_API_KEY: x"), "no-secrets"),
     "credentials": (sub("persist-credentials: false", "persist-credentials: true"), "checkout"),
     "floating": (lambda t: SHA_LINE.sub(r"\g<1>v4", t, 1), "uses-pinned"),
     "second-action": (sub(VERSION_STEP, "      - uses: actions/setup-node@v4\n" + VERSION_STEP), "uses-pinned"),
+    "second-pinned": (second_checkout, "uses-pinned"),
     "in-tree": (sub('--prefix "$RUNNER_TEMP/claude-code" ', ""), "outside-tree"),
     "workspace-prefix": (sub('--prefix "$RUNNER_TEMP/claude-code"', '--prefix "$GITHUB_WORKSPACE/claude-code"'),
                          "outside-tree"),
+    "second-install": (after_path_line('npm install --prefix "$RUNNER_TEMP/claude-code" left-pad'), "outside-tree"),
     "range": (lambda t: CLI_SPEC_RE.sub(PACKAGE + "@^2", t, 1), "cli-release"),
     "bare": (lambda t: CLI_SPEC_RE.sub(PACKAGE, t, 1), "cli-release"),
+    "named-twice": (after_path_line("echo " + PACKAGE), "cli-release"),
     "no-strict": (sub("validate --strict .", "validate ."), "commands"),
     "no-dry-run": (sub("tag --dry-run --force", "tag --force"), "commands"),
     "push": (sub("tag --dry-run --force", "tag --dry-run --force --push"), "commands"),
     "swallow": (sub("validate --strict .\n", "validate --strict . || true\n"), "commands"),
     "no-version": (sub(VERSION_STEP, ""), "commands"),
     "elsewhere": (with_step_key(TAG_STEP, "working-directory: tests"), "commands"),
+    "plugin-in-install": (after_path_line("claude plugin tag --push"), "commands"),
     "continue": (with_step_key(TAG_STEP, "continue-on-error: true"), "no-bypass"),
     "job-if": (sub(TIMEOUT, TIMEOUT + "    if: false\n"), "no-bypass"),
+    "step-if": (with_step_key(TAG_STEP, "if: always()"), "no-bypass"),
     "renamed": (sub(f"  {JOB}:\n", "  plugin-check:\n"), "check-name"),
     "matrix": (sub(TIMEOUT, TIMEOUT + "    strategy:\n      matrix:\n        os: [ubuntu-latest]\n"), "check-name"),
+    "job-name": (sub(TIMEOUT, TIMEOUT + "    name: x\n"), "check-name"),
+    "job-needs": (sub(TIMEOUT, TIMEOUT + "    needs: [x]\n"), "check-name"),
     "extra-line": (sub(PATH_LINE, PATH_LINE + '          echo x >> "$GITHUB_PATH"\n'), "exact"),
     "mis-nested": (sub(TIMEOUT, "  " + TIMEOUT), "readable"),
 }
@@ -234,8 +251,10 @@ def test_mutation_is_caught(case, committed_workflow):
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
 
-def test_either_spelling_has_no_problems(committed_workflow):
-    assert manifest_check_problems(committed_workflow) == []
+def test_exact_release_pin_is_accepted():
+    text = workflow_text()
+    assert text is not None, "the workflow file is missing"
+    assert manifest_check_problems(CLI_SPEC_RE.sub(PACKAGE + "@1.2.3", text)) == []
 
 
 @pytest.mark.parametrize("spec", ["@latest", "@1.2.3", "@2.10.300"])
@@ -264,6 +283,7 @@ STEP3_LITERALS = (
     "an issue is opened",
     "stays a required check",
     "pin the job to the last release that passed until the fix merges",
+    "The fix's pull request restores the `@latest` spec",
     f"`{PACKAGE}@<version>`",
     f"`{LATEST}`",
     "records the pin in that issue",
@@ -314,9 +334,11 @@ def test_readme_step_3_literal_dropped(literal):
     assert step3_problems(mutated, workflow_text()) == [f"README.md: release step 3 lacks {literal!r}"]
 
 
-def test_readme_step_3_follows_the_workflow_triggers(committed_workflow):
-    edited = MUTATIONS["branches"][0](committed_workflow)
-    assert edited != committed_workflow
+def test_readme_step_3_follows_the_workflow_triggers():
+    text = workflow_text()
+    assert text is not None, "the workflow file is missing"
+    edited = MUTATIONS["branches"][0](text)
+    assert edited != text
     assert step3_problems(readme_text(), edited) == [WRONG_TRIGGERS]
 
 
