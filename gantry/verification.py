@@ -36,6 +36,7 @@ MAX_ID_CHARS = 200  # the longest piece parsed as an ID; a longer one is TOO_LON
 MAX_PIECE_SHOWN = 80  # a bad piece is cut to this many characters in its message
 
 NEAR_MISS = "a trailing bracket group whose key is not exactly 'verifies' is not read as a link"
+NEAR_MISS_NO_COLON = "a trailing [verifies ...] group with no ':' after 'verifies' is not read as a link"
 NO_IDS = "the verifies link names no ID"
 NOT_AN_ID = "{piece} is not a full ID (<namespace>:<code>-<n>)"
 TOO_MANY_IDS = f"the verifies link names more than {MAX_IDS_PER_CASE} IDs; the rest are not read"
@@ -54,15 +55,25 @@ class Links(NamedTuple):
     too_many: bool  # more than MAX_IDS_PER_CASE distinct IDs: TOO_MANY_IDS
 
 
+def _near_miss(group: str) -> bool:
+    """The group, leading whitespace removed and case-folded, starts with `verifies`
+    and then whitespace, `=` or `:` (#241 edge 4). Only a short prefix is folded."""
+    head = group.lstrip()[:len(_LINK_KEY) + 8].casefold()
+    return (head.startswith(_LINK_KEY) and len(head) > len(_LINK_KEY)
+            and (head[len(_LINK_KEY)] in "=:" or head[len(_LINK_KEY)].isspace()))
+
+
 def split_name(raw: str):
     """(shown name, the suffix's ID text or None, a problem or None).
 
     Only a trailing bracket group whose key is exactly `verifies` is a link: the
     group starts at the name's last `[`, holds no other `]`, and its key is the
     text before its first `:`. A link's shown name is the name before the group,
-    trailing whitespace removed. A key that is `verifies` only once stripped and
-    case-folded is a near miss: no link, the name as written. Any other group,
-    such as pytest's `[param-id]`, is part of the name. No regex: linear on any
+    trailing whitespace removed. Any other group that, case-folded and with
+    leading whitespace removed, starts with `verifies` and then whitespace, `=`
+    or `:` is a near miss: no link, the name as written, NEAR_MISS with a colon
+    and NEAR_MISS_NO_COLON without. Any other group, such as pytest's
+    `[param-id]` or `[verifies-1]`, is part of the name. No regex: linear on any
     name.
     """
     name = raw.rstrip()
@@ -75,12 +86,10 @@ def split_name(raw: str):
     if "]" in group:
         return raw, None, None
     key, colon, rest = group.partition(":")
-    if not colon:
-        return raw, None, None
-    if key == _LINK_KEY:
+    if colon and key == _LINK_KEY:
         return name[:start].rstrip(), rest, None
-    if key.strip().casefold() == _LINK_KEY:
-        return raw, None, NEAR_MISS
+    if _near_miss(group):
+        return raw, None, NEAR_MISS if colon else NEAR_MISS_NO_COLON
     return raw, None, None
 
 
@@ -142,6 +151,9 @@ FEED_BYTES = 1024 * 1024  # bytes of the file handed to expat at a time
 REPORT_CAP = 100  # entries of one kind kept per file; the rest are counted
 MAX_COMMIT = 200  # characters of a `commit` property kept
 MAX_TIMESTAMP = 64  # characters of a `timestamp` worth parsing
+# The extended calendar form pytest and bats write, ASCII digits only, no trailing newline (#241 edge 3).
+_TIMESTAMP = re.compile(
+    r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}(:?[0-9]{2})?)?\Z")
 
 OUTCOMES = ("errored", "failed", "skipped", "passed")  # worst first
 TIME_SOURCES = ("timestamp", "timestamp_no_zone", "file_mtime")
@@ -351,8 +363,7 @@ class _Parse:
         self.tests = {}  # (classname, raw name, file attr) -> _Test, in first-entry order
         self.case = None  # the open entry: [classname, raw name, file attr, outcome rank, verifies values]
         self.earliest = None  # (instant, as written, zoned): the first of the earliest
-        self.commit = None
-        self.commit_seen = False
+        self.commit = None  # the first commit property kept
 
     def start(self, name, attrs):
         names = self.names
@@ -398,7 +409,7 @@ class _Parse:
             self._close_case()
 
     def _timestamp(self, written):
-        if written is None or len(written) > MAX_TIMESTAMP:
+        if written is None or len(written) > MAX_TIMESTAMP or not _TIMESTAMP.match(written):
             return
         try:
             when = datetime.fromisoformat(written)
@@ -410,9 +421,9 @@ class _Parse:
             self.earliest = (instant, written, zoned)
 
     def _commit(self, value):
-        if self.commit_seen:
+        """The first value kept wins; one that is rejected does not latch (#241 edge 6)."""
+        if self.commit is not None:
             return
-        self.commit_seen = True
         value = value.strip()
         if value and len(value) <= MAX_COMMIT and value.isprintable():
             self.commit = value

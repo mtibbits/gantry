@@ -33,6 +33,13 @@ def ids(*texts):
 # --- the two link conventions, on the pure helpers (Task 4) ---------------------------
 
 
+NO_COLON = "NEAR_MISS_NO_COLON"  # stands for v.NEAR_MISS_NO_COLON, read inside each test (#241)
+
+
+def message(text):
+    return getattr(v, NO_COLON) if text == NO_COLON else text
+
+
 # raw name -> (shown name, the IDs the suffix gives, the bad pieces, empty, the name's problem)
 NAME_ROWS = {
     "suffix": ("t [verifies: gantry:FR-12, gantry:UC-2]", "t", ids("gantry:FR-12", "gantry:UC-2"), (), False, None),
@@ -49,6 +56,22 @@ NAME_ROWS = {
     "other-key": ("t[k: v]", "t[k: v]", None, None, None, None),
     "space-before-key": ("t [ verifies: a:FR-1]", "t [ verifies: a:FR-1]", None, None, None, v.NEAR_MISS),
     "space-after-key": ("t [verifies : a:FR-1]", "t [verifies : a:FR-1]", None, None, None, v.NEAR_MISS),
+    # #241 edge 4: what follows `verifies` decides a near miss, colon or not.
+    "near-miss-space": ("t [verifies a:FR-1]", "t [verifies a:FR-1]", None, None, None, v.NEAR_MISS),
+    "near-miss-equals": ("t [verifies=a:FR-1]", "t [verifies=a:FR-1]", None, None, None, v.NEAR_MISS),
+    "near-miss-title": ("t [Verifies: a:FR-1]", "t [Verifies: a:FR-1]", None, None, None, v.NEAR_MISS),
+    "near-miss-nbsp": ("t [verifies\u00a0a:FR-1]", "t [verifies\u00a0a:FR-1]", None, None, None, v.NEAR_MISS),
+    "near-miss-ideographic": ("t [verifies\u3000a:FR-1]", "t [verifies\u3000a:FR-1]", None, None, None, v.NEAR_MISS),
+    "no-colon-space": ("t [verifies a]", "t [verifies a]", None, None, None, NO_COLON),
+    "no-colon-equals": ("t [verifies=a]", "t [verifies=a]", None, None, None, NO_COLON),
+    "no-colon-words": ("test_x[verifies the cookie is set]", "test_x[verifies the cookie is set]", None, None, None,
+                       NO_COLON),
+    # Plain names: pytest parameter IDs and words that only start like the key.
+    "plain-bare-key": ("t [verifies]", "t [verifies]", None, None, None, None),
+    "plain-key-dash": ("t[verifies-1]", "t[verifies-1]", None, None, None, None),
+    "plain-key-letter": ("t[verifiesx]", "t[verifiesx]", None, None, None, None),
+    "plain-other-word": ("t[verification]", "t[verification]", None, None, None, None),
+    "plain-zero-width": ("t [verifies\u200ba:FR-1]", "t [verifies\u200ba:FR-1]", None, None, None, None),
 }
 
 
@@ -58,7 +81,7 @@ def test_links(row):
     """AC 1 on the pure helpers: the suffix convention, near misses and the shown name."""
     raw, shown, want_ids, want_bad, want_empty, problem = NAME_ROWS[row]
     got_shown, ids_text, got_problem = v.split_name(raw)
-    assert (got_shown, got_problem) == (shown, problem)
+    assert (got_shown, got_problem) == (shown, message(problem))
     if want_ids is None:
         assert ids_text is None
         return
@@ -153,6 +176,25 @@ def test_a_200_character_id_is_page_safe(tmp_path):
     assert_page_safe(page, [rid])
 
 
+def test_every_old_near_miss_is_still_one():
+    """#241 edge 4: each group the old rule reported (its key `verifies` once stripped and
+    case-folded) is still a near miss with NEAR_MISS."""
+    cases = ("verifies", "VERIFIES", "Verifies", "vErIfIeS", "verifie\u017f")
+    spaces = ("", " ", "\t", "  ", "\u00a0")
+    checked = 0
+    for word in cases:
+        for left in spaces:
+            for right in spaces:
+                key = left + word + right
+                if key == "verifies" or key.strip().casefold() != "verifies":
+                    continue
+                assert v.split_name(f"t [{key}: a:FR-1]")[2] == v.NEAR_MISS, repr(key)
+                checked += 1
+    assert checked >= 100
+    assert v.NEAR_MISS_NO_COLON == (
+        "a trailing [verifies ...] group with no ':' after 'verifies' is not read as a link")
+
+
 def test_a_hostile_name_returns():
     """split_name uses no regex: a 1 MiB name of '[' returns at once."""
     raw = "[" * (1 << 20)
@@ -174,7 +216,8 @@ def test_doc_states_the_link_rules():
     text = section(markdown_text(DOC), "## Linking a test")
     assert text is not None
     for phrase in ("property named `verifies`", "[verifies: ", "exactly `verifies`", "merged",
-                   "requirements-format.md", "up to 200 characters", "not cut"):
+                   "requirements-format.md", "up to 200 characters", "not cut", "`[verifies a:FR-1]`",
+                   "`[verifies=a:FR-1]`", "`[verifies a]`", "`[verifies-1]`", "no colon after"):
         assert phrase in text, phrase
 
 
@@ -504,6 +547,53 @@ def test_run_facts(tmp_path, monkeypatch):
     assert facts(tmp_path, suite()).time is None
 
 
+TIMESTAMP_ROWS = {
+    # value as written in the attribute (newlines as character references: a literal one reads as a space)
+    # -> kept as written (True), or not kept: the run time is the file's mtime
+    "date-only": ("2026-12-09", False),
+    "week-date": ("2026-W50-3T10:00", False),
+    "basic-form": ("20261209T100000", False),
+    "newline-separator": ("2026-12-09&#10;10:00:00", False),
+    "rtl-override-separator": ("2026-12-09\u202e10:00:00", False),
+    "trailing-newline": ("2026-12-09T10:00:00&#10;", False),
+    "arabic-indic-digits": ("\u0662\u0660\u0662\u0666-12-09T10:00:00", False),
+    "month-13": ("2026-13-09T10:00:00", False),
+    "zoned": ("2026-01-19T08:00:00+00:00", True),
+    "no-zone": ("2026-01-19T08:05:00", True),
+    "long-fraction": ("2026-01-19T08:00:00.1234567+0000", True),
+    "short-zone": ("2026-01-19T08:00:00+00", True),
+    "z-zone": ("2026-01-19T08:00:00Z", True),
+    "space-separator": ("2026-01-19 08:00:00", True),
+}
+
+
+@pytest.mark.verifies("gantry:FR-30")
+@pytest.mark.parametrize("row", list(TIMESTAMP_ROWS))
+def test_only_the_extended_form_is_a_timestamp(tmp_path, row):
+    """#241 edge 3: a timestamp is kept only in the extended calendar form pytest and bats
+    write, with ASCII digits, that fromisoformat also accepts."""
+    written, kept = TIMESTAMP_ROWS[row]
+    assert v._TIMESTAMP.pattern == (r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?"
+                                    r"(Z|[+-][0-9]{2}(:?[0-9]{2})?)?\Z")  # the issue's, byte for byte
+    run = facts(tmp_path, suite(attrs=f' timestamp="{written}"'))
+    if kept:
+        assert run.time == written and run.time_source in ("timestamp", "timestamp_no_zone")
+    else:
+        assert (run.time, run.time_source) == ("2026-01-19T08:00:00+00:00", "file_mtime")
+
+
+@pytest.mark.verifies("gantry:FR-30")
+def test_a_rejected_commit_does_not_latch(tmp_path):
+    """#241 edge 6: the first commit property that is kept wins; a rejected one does not."""
+    def commit(*values):
+        props = "".join(f'<property name="commit" value="{value}"/>' for value in values)
+        return facts(tmp_path, f"<testsuites><properties>{props}</properties><testsuite/></testsuites>").commit
+
+    for rejected in ("", "c" * 201, "a&#9;b"):
+        assert commit(rejected, "good1") == "good1", rejected
+    assert commit("first", "second") == "first"
+
+
 def test_a_commit_that_is_not_printable_is_not_kept(tmp_path):
     """A C1 control or a format character is no more shown than a C0 control (quality pass)."""
     def commit(value):
@@ -685,6 +775,8 @@ def test_doc_states_what_is_read_and_refused():
         assert f"`{source}`" in facts_text, source
     assert "bats" in facts_text and "UTC" in facts_text
     assert "record_testsuite_property" in facts_text and "200 characters" in facts_text
+    for phrase in ("the first that is kept", "ASCII digits", "`2026-01-19T08:00:00+00:00`"):
+        assert phrase in facts_text, phrase
     refusals = section(text, "## Refusals")
     for phrase in ("64 MiB", "DTD", "entity declaration", "not well-formed", "<testsuites>", "UTF-8",
                    "256", "1024", "100 entries", "neither listed nor identical to a listed entry"):
@@ -780,6 +872,14 @@ NAME_MESSAGES = {
     "empty-piece": [v.NOT_AN_ID.format(piece="''")],
     "space-before-key": [v.NEAR_MISS],
     "space-after-key": [v.NEAR_MISS],
+    "near-miss-space": [v.NEAR_MISS],
+    "near-miss-equals": [v.NEAR_MISS],
+    "near-miss-title": [v.NEAR_MISS],
+    "near-miss-nbsp": [v.NEAR_MISS],
+    "near-miss-ideographic": [v.NEAR_MISS],
+    "no-colon-space": [NO_COLON],
+    "no-colon-equals": [NO_COLON],
+    "no-colon-words": [NO_COLON],
 }
 
 
@@ -799,7 +899,7 @@ def test_links_through_read_results(tmp_path):
         assert case.ids == (want_ids or ()), row
     assert got.cases[-2].ids == ids("gantry:FR-12", "gantry:UC-2")
     assert got.cases[-1].ids == ids("gantry:FR-1")
-    want = [(NAME_ROWS[row][1], message) for row, messages in NAME_MESSAGES.items() for message in messages]
+    want = [(NAME_ROWS[row][1], message(m)) for row, messages in NAME_MESSAGES.items() for m in messages]
     want.append(("prop-bad", v.NOT_AN_ID.format(piece="'oops'")))
     got_entries = [(e.name, e.message) for e in got.report]
     assert sorted(got_entries) == sorted(want)

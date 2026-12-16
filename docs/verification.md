@@ -76,9 +76,16 @@ with a leading zero, is not read. It names them in one of two ways, or both:
   Only a trailing group whose key is exactly `verifies` is a link, and
   Gantry shows the name without it (`the lamp is lit`). Any other bracket
   group, such as pytest's parameter ID in `test_x[a-b]`, is part of the
-  name. A group whose key is `verifies` in another case or with spaces
-  (`[Verifies: ...]`, `[ verifies: ...]`) is not read and is reported, as
-  is an empty `[verifies:]`.
+  name. A group that, after any leading space and in any case, starts
+  with `verifies` and then a space, `=` or `:` is a near miss: it is not
+  read and is reported, and the name is kept as written. Near misses are
+  `[Verifies: a:FR-1]`, `[ verifies: a:FR-1]`, `[verifies a:FR-1]` and
+  `[verifies=a:FR-1]`, and, reported as a group with no colon after
+  `verifies`, `[verifies a]`. A descriptive pytest ID such as
+  `[verifies the cookie is set]` is reported too: the report is advisory,
+  so the rare false alarm costs one entry. `[verifies]`, `[verifies-1]`,
+  `[verifiesx]` and `[verification]` are plain names. An empty
+  `[verifies:]` is reported as naming no ID.
 
 A testcase that carries both has their IDs merged, each once, first seen
 first. One testcase keeps at most 256 IDs; past that the rest are not read
@@ -187,11 +194,16 @@ Each file read gives the facts of the run that wrote it:
   element, as written. One with a zone offset is a `timestamp`; one with no
   zone is a `timestamp_no_zone`, compared as UTC. That is right for bats,
   which writes its timestamp that way, in UTC; pytest before 8.3 writes
-  local time with no zone ([pytest](#pytest)). A value that is not an ISO
-  8601 date and time is skipped. With no timestamp, the file's modification
-  time in UTC, a `file_mtime`.
+  local time with no zone ([pytest](#pytest)). A timestamp is read only in
+  the extended calendar form pytest and bats write, such as
+  `2026-01-19T08:00:00+00:00`: ASCII digits, a `T` or a space between the
+  date and the time, optional seconds with any fraction, and an optional
+  `Z`, `+hh`, `+hhmm` or `+hh:mm` zone; and only when it is a real date and
+  time (no month 13). Any other value, such as a week date or a date
+  alone, is skipped. With no timestamp read, the file's modification time
+  in UTC, a `file_mtime`.
 - **Commit.** A `commit` property in the `<properties>` of a `<testsuites>`
-  or `<testsuite>` element, the first in the file, as written with
+  or `<testsuite>` element, the first that is kept, as written with
   surrounding spaces removed. pytest writes one with
   `record_testsuite_property("commit", ...)` in a session fixture; bats
   cannot write properties. A value longer than 200 characters, or holding a
