@@ -305,6 +305,23 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 .req.req-on > .req-row .req-count { color: inherit; }
 .req.req-need > .req-row { border: 1px dashed var(--cross); }
 .g-lit { font-size: 11px; font-weight: 600; fill: var(--cross); font-variant-numeric: tabular-nums; }
+/* Print (#208, docs/worksite-page.md#printing): every figure whole on paper in either
+   orientation. No @page size, since Chrome hides its Layout choice while a page sets one.
+   In Chrome 160, block boxes, no plate border and no margin after a plate let a tall SVG
+   be sliced across pages without being drawn over the text after it or leaving a blank page. */
+@media print {
+  body { background: var(--sheet); padding: 0; }
+  .sheet.docked, .wrap, .work:not(.gone), .work > section, .work figure { display: block; }
+  .wrap > * + *, .work > * + * { margin-top: 32px; }
+  .work > section > * + * { margin-top: 12px; }
+  .work figure > * + * { margin-top: 0; }
+  h2, h3 { break-after: avoid; }
+  .sheet.pinned { padding-bottom: 0; }
+  .plate { overflow: visible; border: 0; padding-bottom: 12px; }
+  .plate > svg { max-width: 100%; height: auto; }
+  .pane, .controls, .req-more, .req-tests-more { display: none; }
+  .sw, .req.req-on > .req-row { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}
 </style>
 </head>
 <body>
