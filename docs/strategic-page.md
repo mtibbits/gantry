@@ -863,6 +863,10 @@ the attention rows, and not by the date of its last `closed` row alone, as
 the week page's measured attention ratio places its issues
 ([week-plan.md](week-plan.md)): an issue with only a merge is in a week here.
 
+A model is a Fable model when its id contains `claude-fable`: Gantry's own
+match on the id, as P0 is its own match on the priority (FR-9). The match
+changes only here.
+
 Under the rows, one note says how to read them:
 `each issue counts whole in the week it finished; per issue, not per line of change; weeks with few issues swing widely`.
 The figures are per issue, not per line of change, and one large or small

@@ -265,9 +265,9 @@ def test_not_wired_and_no_session():
     # A session with no time, or with no tokens, is not seen either: unknown, never zero.
     assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot(time=None)})) == NO_ACTUALS
     assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot(tokens=None)})) == NO_ACTUALS
-    assert actuals.seen(IssueActuals((), 610.0, 4980.5, 2029120.0, ())) is False
-    assert actuals.seen(IssueActuals(("h1",), None, None, 2029120.0, ())) is False
-    assert actuals.seen(IssueActuals(("h1",), 610.0, 4980.5, None, ())) is False
+    assert actuals.seen(IssueActuals((), 610.0, 4980.5, 2029120.0, (), **hp.NO_SPLIT)) is False
+    assert actuals.seen(IssueActuals(("h1",), None, None, 2029120.0, (), **hp.NO_SPLIT)) is False
+    assert actuals.seen(IssueActuals(("h1",), 610.0, 4980.5, None, (), **hp.NO_SPLIT)) is False
 
 
 @pytest.mark.verifies("gantry:EI-5")
@@ -280,8 +280,8 @@ def test_read():
     assert reason(hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.EMPTY_SLOT,
                                             ("beta", "Issue-1"): hp.slot(time=(0, 0), tokens=0)})) is None
     assert reason(hp.with_actuals(plain(), {("beta", "Issue-1"): hp.slot(events=None)})) is None
-    assert actuals.seen(IssueActuals(("h1",), 0, 0, 0, None)) is True
-    assert actuals.seen(IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, ())) is True
+    assert actuals.seen(IssueActuals(("h1",), 0, 0, 0, None, **hp.NO_SPLIT)) is True
+    assert actuals.seen(IssueActuals(("h1", "h2"), 610.0, 4980.5, 2029120.0, (), **hp.NO_SPLIT)) is True
 
 
 @pytest.mark.verifies("gantry:EI-5")

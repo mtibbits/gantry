@@ -1221,8 +1221,8 @@ def test_devagent_filled_slots_are_read(tmp_path):
     assert list(got.actuals.issues.items()) == [
         (("alpha", "Issue-1"), pj.IssueActuals(("h1",), 610.0, 4980.5, 2029120.0, (
             pj.EventRow("2026-11-01T14:02:11Z", "opened"), pj.EventRow("2026-11-02 09:15", "step_done"),
-            pj.EventRow("2026-11-03T18:40:00Z", "mr_merged")))),
-        (("alpha", "Issue-2"), pj.IssueActuals((), None, None, None, None)),
+            pj.EventRow("2026-11-03T18:40:00Z", "mr_merged")), **{**hp.NO_SPLIT, "agent_busy_s": 5400.0})),
+        (("alpha", "Issue-2"), pj.IssueActuals((), None, None, None, None, **hp.NO_SPLIT)),
     ]
     assert [leaf.key for leaf in got.projects[0].data.leaves] == ["Issue-1", "Issue-2", "Issue-3"]
     assert got.devagent_report == ()
