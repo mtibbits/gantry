@@ -42,11 +42,13 @@ A test that needs a newer devagent contract than this release uses a second
 pin, `tests/devagent-latest.pin`, for its own checkout, named by
 `GANTRY_DEVAGENT_LATEST_DIR`; the test workflow clones that tag after the
 floor's, with no commit to check, since nothing committed is written at
-it. No committed fixture uses it and no tool runs devagent at it:
-`tools/suite_results.py` only checks the checkout's version against it. It names the first release
-that writes each issue's busy time by kind and tokens by model, and the
-contract test of those two fields (#235) runs devagent's own aggregator
-there ([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)).
+it: the release tag is trusted not to move. No committed fixture uses it
+and no tool runs devagent at it: `tools/suite_results.py` only checks the
+checkout's version against it. "Latest" means later than the floor, not
+devagent's newest release. It names the first release that writes each
+issue's busy time by kind and tokens by model, and the contract test of
+those two fields (#235) runs devagent's own aggregator there
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)).
 It is never bumped: it goes when this pin moves to that release or past
 it, as #39's second pin did when the pin moved.
 

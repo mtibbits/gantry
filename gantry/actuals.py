@@ -23,7 +23,6 @@ import math
 import re
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
-from functools import cached_property
 
 from gantry import strategic
 from gantry.capacity import _calendar_date
@@ -492,11 +491,11 @@ class WeekRow:
     def token_reason(self) -> str | None:
         return self._tokens[1]
 
-    @cached_property
+    @property
     def _busy(self):
         return self._shares("agent_busy_s", ("tests_s", "ci_s", "model_s"), NO_BUSY_BREAKDOWN, NO_BUSY_TIME)
 
-    @cached_property
+    @property
     def _tokens(self):
         return self._shares("tokens", ("fable_tokens",), NO_TOKEN_BREAKDOWN, NO_TOKEN_TOTAL)
 

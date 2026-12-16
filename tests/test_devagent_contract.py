@@ -110,7 +110,7 @@ def version_key(version):
     return tuple(int(part) for part in version.split("."))
 
 
-@pytest.mark.verifies("gantry:EI-4")
+@pytest.mark.verifies("gantry:EI-5")
 def test_latest_pin_is_one_release_tag_newer_than_the_floor():
     assert hd.PINS == {"floor": ("devagent.pin", "GANTRY_DEVAGENT_DIR"),
                        "latest": ("devagent-latest.pin", LATEST_VARIABLE)}
@@ -124,7 +124,7 @@ def test_latest_pin_is_one_release_tag_newer_than_the_floor():
     assert version_key("3.10.0") > version_key("3.4.0") and "3.10.0" < "3.4.0"
 
 
-@pytest.mark.verifies("gantry:EI-4")
+@pytest.mark.verifies("gantry:EI-5")
 def test_latest_gate_names_its_own_variable_and_file(tmp_path, recwarn):
     tag, version = hd.read_pin("latest")
     floor_tag, floor_version = hd.read_pin()
@@ -165,7 +165,7 @@ def test_latest_gate_names_its_own_variable_and_file(tmp_path, recwarn):
     assert hd.NOT_CHECKOUT == "GANTRY_DEVAGENT_DIR is not a devagent checkout (no .claude-plugin/plugin.json version)"
 
 
-@pytest.mark.verifies("gantry:EI-4")
+@pytest.mark.verifies("gantry:EI-5")
 def test_results_tool_needs_the_latest_checkout(tmp_path, monkeypatch):
     """The second pin's gate skips its tests, so tools/suite_results.py must refuse a run without it."""
     import suite_results
@@ -408,7 +408,7 @@ def fetch_order_problems(text):
     return problems
 
 
-@pytest.mark.verifies("gantry:EI-4")
+@pytest.mark.verifies("gantry:EI-4", "gantry:EI-5")
 def test_workflow_fetches_devagent_before_pytest():
     text = WORKFLOW.read_bytes().decode("utf-8")
     assert fetch_order_problems(text) == []
