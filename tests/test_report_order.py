@@ -49,14 +49,16 @@ def test_report_order_literal_order():
 
 
 def test_report_key_whole_file_then_line_then_kind():
-    entries = [Entry(None, "b"), Entry(2, "a"), Entry(1, "b"), Entry(1, "a"), Entry(None, "a")]
+    # The line-0 entry tells "whole-file first" apart from treating None as line 0.
+    entries = [Entry(0, "a"), Entry(None, "b"), Entry(2, "a"), Entry(1, "b"), Entry(1, "a"), Entry(None, "a")]
     assert [tuple(e) for e in sorted(entries, key=report_key(("a", "b")))] == [
-        (None, "a"), (None, "b"), (1, "a"), (1, "b"), (2, "a")]
+        (None, "a"), (None, "b"), (0, "a"), (1, "a"), (1, "b"), (2, "a")]
 
 
 def test_report_key_mixed_lines_never_raise():
     # A key of (line, kind) would compare None with an int and raise TypeError.
-    sorted([Entry(3, "a"), Entry(None, "a"), Entry(1, "a")], key=report_key(("a",)))
+    entries = [Entry(3, "a"), Entry(None, "a"), Entry(1, "a")]
+    assert [e.line for e in sorted(entries, key=report_key(("a",)))] == [None, 1, 3]
 
 
 def test_report_key_unknown_kind_is_value_error():

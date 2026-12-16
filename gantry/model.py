@@ -35,7 +35,7 @@ REPORT_KINDS = (
 
 def report_key(kinds):
     """A report sort key: whole-file entries (line None) first, then by line, then by
-    the entry's kind in `kinds` order. Every report sort in gantry/ keys through it."""
+    the entry's kind in `kinds` order. Every line-ordered report sort in gantry/ keys through it."""
     order = {kind: i for i, kind in enumerate(kinds)}
 
     def key(entry):
