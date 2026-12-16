@@ -43,7 +43,7 @@ FULL_BYTES = 64 * MIB  # a full-size file: the reader's own file limit
 WIDE = "\U0001d4c1"  # outside the BMP: a string holding one is stored at 4 bytes a character
 BMP_WIDE = "一"  # expat refuses a name character outside the BMP; this one is 3 bytes in UTF-8
 # Held bytes per test, per character and per ID, the larger of 3.11 and 3.13 (filled in by #241's Task 10).
-PER_UNIT = (533.5, 4.04, 158.9)  # held bytes per test, character, ID: the larger of 3.11 and 3.13 (#241)
+PER_UNIT = (540.8, 4.00, 158.7)  # held bytes per test, character, ID: the larger of 3.11 and 3.13 (#241)
 PER_UNIT_TESTS = 2_000  # tests in each per-unit read
 PER_UNIT_NAME = 20  # characters of each per-unit test's name, one of them WIDE
 PER_UNIT_WIDER = 220  # the second name length: the per-character slope

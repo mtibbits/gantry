@@ -307,84 +307,87 @@ entries of one test; 3, long names; 4, 256 IDs a test; 5, a long `file`
 attribute on every entry; 6, 100 entries of one test, each with a different
 bad link; 8, long `verifies` values and, as `-suffix`, a long link suffix.
 Shape 7 is a build whose files spend all three of the build's counters at
-once. The extra rows are `names16` (element and attribute names of 16-bit
-characters, which no counter charges), `bad-pieces` (one link of many bad
-pieces), `spread` (shape 7's charge over 64 files: what each file adds) and
-`own` (Gantry's own results file, when a suite run has written it). A full
-shape 4 file is just over 64 MiB, so it is refused from its size.
+once. The extra rows are `names16` (long attribute names of 16-bit
+characters, which no counter charges), `nested-names` (255 elements nested
+under the root, each with a long name and left open, so expat holds every
+name until the end, where the file is refused as not well-formed),
+`bad-pieces` (one link of many bad pieces), `spread` (shape 7's charge over 64 files: what each file adds) and
+`own` (Gantry's own results file, when a suite run has written it).
 
-Measured at commit `ee8fc2c` on 2026-12-16, on CPython 3.11.16:
+Measured at commit `c1cdc8a` on 2026-12-16, on CPython 3.11.16:
 
 | shape | size | file MiB | outcome | peak MiB | held MiB | seconds | Python | expat | platform | load |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | full | 64.0 | tests | 96.3 | 0.1 | 1.9 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 5.84 |
-| 1 | under | 2.2 | read | 41.0 | 15.1 | 2.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 5.84 |
-| 2 | full | 64.0 | read | 69.0 | 0.0 | 75.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.50 |
-| 2 | under | 64.0 | read | 69.0 | 0.0 | 42.8 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 4 | full | 64.1 | refused | 0.0 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 4 | under | 1.5 | read | 17.8 | 15.3 | 0.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.77 |
-| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
-| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
-| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
-| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 2.03 |
-| 7 | full | 46.9 | read | 201.9 | 172.2 | 19.2 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| names16 | full | 62.4 | read | 210.3 | 0.0 | 0.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.89 |
-| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 8.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.76 |
-| spread | full | 46.9 | read | 175.7 | 172.2 | 18.8 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.59 |
-| own | full | 0.7 | read | 4.2 | 1.8 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 1.59 |
+| 1 | full | 64.0 | tests | 96.3 | 0.1 | 4.9 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 12.94 |
+| 1 | under | 2.2 | read | 41.0 | 15.1 | 5.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 12.94 |
+| 2 | full | 64.0 | read | 69.0 | 0.0 | 199.4 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 2 | under | 64.0 | read | 69.0 | 0.0 | 119.4 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.05 |
+| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.05 |
+| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.05 |
+| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.2 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.05 |
+| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.05 |
+| 4 | full | 64.0 | IDs | 81.4 | 0.0 | 1.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 4 | under | 1.5 | read | 17.8 | 15.3 | 1.4 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.12 |
+| 7 | full | 46.9 | read | 201.9 | 172.2 | 56.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.34 |
+| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.34 |
+| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.34 |
+| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.1 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.34 |
+| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.34 |
+| names16 | full | 62.4 | read | 210.3 | 0.0 | 1.4 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.31 |
+| nested-names | full | 64.0 | not-xml | 370.4 | 0.0 | 2.2 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.31 |
+| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 22.7 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.29 |
+| spread | full | 46.9 | read | 175.7 | 172.2 | 58.8 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.44 |
+| own | full | 0.7 | read | 4.2 | 1.7 | 0.5 | 3.11.16 | expat_2.8.3 | Linux x86_64 | 13.44 |
 
 and on CPython 3.13.15:
 
 | shape | size | file MiB | outcome | peak MiB | held MiB | seconds | Python | expat | platform | load |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 1 | full | 64.0 | tests | 95.5 | 0.1 | 1.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.54 |
-| 1 | under | 2.2 | read | 40.2 | 14.3 | 1.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.54 |
-| 2 | full | 64.0 | read | 69.0 | 0.0 | 61.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.34 |
-| 2 | under | 64.0 | read | 69.0 | 0.0 | 37.9 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
-| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
-| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
-| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
-| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.19 |
-| 4 | full | 64.1 | refused | 0.0 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 4 | under | 1.5 | read | 17.1 | 14.5 | 0.5 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.17 |
-| 7 | full | 46.9 | read | 192.7 | 163.0 | 17.9 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.13 |
-| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
-| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
-| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
-| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
-| names16 | full | 62.4 | read | 210.3 | 0.0 | 0.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.12 |
-| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 7.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.11 |
-| spread | full | 46.9 | read | 166.6 | 163.1 | 17.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.08 |
-| own | full | 0.7 | read | 4.1 | 1.6 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 1.08 |
+| 1 | full | 64.0 | tests | 95.5 | 0.1 | 5.2 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.53 |
+| 1 | under | 2.2 | read | 40.2 | 14.3 | 6.2 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.65 |
+| 2 | full | 64.0 | read | 69.0 | 0.0 | 190.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.51 |
+| 2 | under | 64.0 | read | 69.0 | 0.0 | 117.4 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.74 |
+| 3 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.74 |
+| 3 | under | 3.8 | read | 25.0 | 15.3 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.74 |
+| 3 | full-suffix | 63.0 | characters | 107.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.74 |
+| 3 | under-suffix | 3.8 | read | 38.3 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.74 |
+| 4 | full | 64.0 | IDs | 80.6 | 0.0 | 1.7 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 4 | under | 1.5 | read | 17.1 | 14.5 | 1.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 5 | full | 63.0 | characters | 102.0 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 5 | under | 3.8 | read | 25.0 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 6 | full | 59.1 | characters | 72.2 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 6 | under | 1.9 | read | 10.6 | 7.7 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.68 |
+| 7 | full | 46.9 | read | 192.7 | 163.0 | 58.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.78 |
+| 8 | full | 62.4 | characters | 89.9 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| 8 | under | 3.8 | read | 53.8 | 0.0 | 0.1 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| 8 | full-suffix | 62.4 | characters | 89.9 | 0.0 | 0.2 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| 8 | under-suffix | 3.8 | read | 9.9 | 0.0 | 0.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| names16 | full | 62.4 | read | 210.3 | 0.0 | 1.4 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| nested-names | full | 64.0 | not-xml | 370.4 | 0.0 | 1.6 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.71 |
+| bad-pieces | full | 3.8 | read | 37.3 | 0.0 | 24.4 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.53 |
+| spread | full | 46.9 | read | 166.6 | 163.1 | 58.0 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.45 |
+| own | full | 0.7 | read | 4.1 | 1.7 | 0.5 | 3.13.15 | expat_2.8.3 | Linux x86_64 | 13.45 |
 
-The largest file peak is 210.3 MiB, shape 7 holds at most 172.2 MiB, and
-the two together are 382.5 MiB. Held bytes per unit, the larger of the two
+The largest file peak is 370.4 MiB, shape 7 holds at most 172.2 MiB, and
+the two together are 542.6 MiB. Held bytes per unit, the larger of the two
 Pythons:
 
 ```
-held bytes per test: 533.5
-held bytes per character: 4.04
-held bytes per ID: 158.9
+held bytes per test: 540.8
+held bytes per character: 4.00
+held bytes per ID: 158.7
 ```
 
 The per-test figure is read from 2,000 tests whose names hold 20
 characters, one outside the BMP, and one ID each; the per-character and
 per-ID figures are slopes between two name lengths and two ID counts. Taking
 those 20 characters and one ID out of the per-test figure once, the build
-limits hold at most 400,000 × 293.8 + 12,000,000 × 4.04 + 400,000 × 158.9
-bytes, about 219 MiB.
+limits hold at most 400,000 × 302.1 + 12,000,000 × 4.00 + 400,000 × 158.7
+bytes, about 222 MiB.
 
 No counter charges a file's bytes while it is read (at most 64 MiB, and
 released before the next file), element and attribute names, a file's run
