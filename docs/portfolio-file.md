@@ -324,8 +324,11 @@ issues_by_site)` once, which merges `Portfolio.report` with
 re-reads the file. It shows those entries and nothing else:
 `Portfolio.brs.report` holds the same business-requirements entries again. When `settings_read` is false, every setting is not set, the
 thresholds included; a view that needs a threshold then uses its default
-from `DEFAULTS`. `intended_shares(portfolio, day)` gives the allocation on a
-day.
+from `DEFAULTS`. `readable` is false when the file could not be read, and
+`br_section` is true when its business-requirements section is present; the
+reason the trace gives for an ID that names nothing comes from these, not
+from the report's kinds. `intended_shares(portfolio, day)` gives the
+allocation on a day.
 
 ## An example
 

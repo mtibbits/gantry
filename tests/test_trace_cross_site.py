@@ -231,6 +231,14 @@ def test_undefined_foreign_order_config_then_line(tmp_path):
         ("zeta WBS.md", 9), ("beta WBS.md", 3), ("beta WBS.md", 4)]
 
 
+def test_undefined_foreign_one_leaf_keeps_entry_order(tmp_path):
+    # Two misses on one leaf share a line and a kind: they keep the leaf's order.
+    cat = catalog(tree(tmp_path, {"alpha": ALPHA, "beta": None}))
+    found, _ = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 3, satisfies=["alpha:FR-9", "alpha:FR-7"])]})
+    assert [(e.line, " alpha:FR-9 " in e.message, " alpha:FR-7 " in e.message)
+            for e in found["alpha"].report.undefined_foreign] == [(3, True, False), (3, False, True)]
+
+
 def test_scope_and_not_read_set_on_every_site(tmp_path):
     cat = catalog(tree(tmp_path, {"alpha": ALPHA, "beta": None, "marsh": None}))
     found, traces = installation_trace(cat, {"alpha": [], "beta": [leaf("B1", 2)]},

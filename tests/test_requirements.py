@@ -819,6 +819,18 @@ def test_read_unreadable(tmp_path, case):
         assert entry.message.startswith("cannot read the requirements file: ")
 
 
+def test_read_requirements_status(tmp_path):
+    missing = tmp_path / "nope.md"
+    s = read_requirements(roots_around(missing), missing, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
+    assert s.readable is False
+    found = tmp_path / "r.md"
+    found.write_bytes(b"- FR-1: a\n")
+    s = read_requirements(roots_around(found), found, "alpha", layers=PROJECT_LAYERS, br_namespace="life")
+    assert s.readable is True
+    assert parse("- FR-1: a\n").readable is True
+    assert parse("- FR12: bad\n").readable is True
+
+
 def test_read_bom(tmp_path):
     p = tmp_path / "bom.md"
     p.write_bytes(b"\xef\xbb\xbf- FR-1: x\n")
@@ -970,6 +982,41 @@ def test_report_order():
     assert got == [(1, "malformed_meta"), (1, "undefined_link"), (2, "malformed_item"), (3, "refines_cycle")]
 
 
+def test_link_report_same_line_keeps_link_order():
+    s = parse("- UC-1: u {refines: SR-9, needs: [FR-8, FR-7]}\n")
+    assert [(e.line, e.kind, e.message) for e in s.report] == [
+        (1, "undefined_link", f"{key}: alpha:{t} is not defined in this file")
+        for key, t in (("refines", "SR-9"), ("needs", "FR-8"), ("needs", "FR-7"))]
+
+
+def _req(key, refines=None, needs=()):
+    """A requirement built by hand: `key` and its targets are "ns:CODE-n" strings."""
+    return req.Requirement(parse_id(key), "FR", "x", parse_id(refines) if refines else None,
+                           [parse_id(n) for n in needs], "t.md", 1)
+
+
+def test_link_targets_refines_then_needs():
+    r = _req("alpha:UC-1", "alpha:SR-1", ["alpha:FR-1", "alpha:FR-2"])
+    assert [(k, str(t)) for k, t in req.link_targets(r)] == [
+        ("refines", "alpha:SR-1"), ("needs", "alpha:FR-1"), ("needs", "alpha:FR-2")]
+    r = _req("alpha:UC-1", None, ["alpha:FR-1"])
+    assert [(k, str(t)) for k, t in req.link_targets(r)] == [("needs", "alpha:FR-1")]
+
+
+def test_undefined_links_yields_what_the_resolver_names():
+    r1 = _req("alpha:UC-1", "alpha:SR-1", ["alpha:FR-1", "alpha:FR-2"])
+    r2 = _req("alpha:UC-2", "alpha:FR-1", ["alpha:FR-2"])
+
+    def one(r, t):
+        return "why" if str(t) == "alpha:FR-1" and r is r1 else None
+
+    assert [(r, k, str(t), why) for r, k, t, why in req.undefined_links([r1, r2], one)] == [
+        (r1, "needs", "alpha:FR-1", "why")]
+    assert [(r.id.number, k, str(t), why) for r, k, t, why in req.undefined_links([r1, r2], lambda r, t: "")] == [
+        (1, "refines", "alpha:SR-1", ""), (1, "needs", "alpha:FR-1", ""), (1, "needs", "alpha:FR-2", ""),
+        (2, "refines", "alpha:FR-1", ""), (2, "needs", "alpha:FR-2", "")]
+
+
 def test_parse_requirements_skips_a_leading_bom():
     # A caller that passes a file's first section passes its byte-order mark too (#22).
     s = parse(chr(0xFEFF) + "- FR-1: x\n")
@@ -1078,6 +1125,57 @@ def test_cycle_reported_once_at_its_earliest_member():
     (entry,) = s.report
     assert entry.line == 1
     assert entry.message == "refines cycle: alpha:FR-3 -> alpha:FR-1 -> alpha:FR-2 -> alpha:FR-3"
+
+
+def test_cycle_walk_tail_self_loop_and_foreign_target():
+    # A self-loop, a cycle entered from a tail (the tail is not reported) and a
+    # link out of the namespace (the file's walk does not follow it).
+    s = parse("- FR-1: a {refines: FR-1}\n- FR-3: c {refines: FR-2}\n- FR-2: b {refines: FR-4}\n"
+              "- FR-4: d {refines: FR-2}\n- FR-5: e {refines: beta:SR-1}\n")
+    assert [(e.line, e.kind, e.message) for e in s.report] == [
+        (1, "refines_cycle", "alpha:FR-1 refines itself"),
+        (3, "refines_cycle", "refines cycle: alpha:FR-2 -> alpha:FR-4 -> alpha:FR-2")]
+
+
+def _chain(*links):
+    """{key: requirement} for "a>b" links: a refines b (b None: refines nothing)."""
+    reqs = {}
+    for link in links:
+        key, _, target = link.partition(">")
+        reqs[f"alpha:FR-{key}"] = _req(f"alpha:FR-{key}", target and f"alpha:FR-{target}")
+    return reqs
+
+
+def _keys(cycles):
+    return [[k.removeprefix("alpha:FR-") for k in cycle] for cycle in cycles]
+
+
+def test_refines_cycles_rotates_to_the_order_key_minimum():
+    reqs = _chain("2>3", "3>1", "1>2")  # entered from 2
+    rank = {"alpha:FR-1": 1, "alpha:FR-2": 2, "alpha:FR-3": 0}
+    assert _keys(req.refines_cycles(reqs, str, rank.__getitem__)) == [["3", "1", "2"]]
+    rank = {"alpha:FR-1": 0, "alpha:FR-2": 1, "alpha:FR-3": 2}
+    assert _keys(req.refines_cycles(reqs, str, rank.__getitem__)) == [["1", "2", "3"]]
+
+
+def test_refines_cycles_self_loop_is_one_member():
+    assert _keys(req.refines_cycles(_chain("1>1"), str, str)) == [["1"]]
+
+
+def test_refines_cycles_resolver_ends_a_path():
+    def never(t):
+        assert t is not None
+        return None
+
+    reqs = _chain("1>2", "2>1", "3")
+    assert req.refines_cycles(reqs, never, str) == []
+    assert req.refines_cycles(reqs, lambda t: "alpha:FR-9", str) == []
+    assert _keys(req.refines_cycles(reqs, lambda t: None if t is None else str(t), str)) == [["1", "2"]]
+
+
+def test_refines_cycles_once_each_in_walk_order():
+    reqs = _chain("5>6", "6>5", "1>3", "3>4", "4>3", "7>5")
+    assert _keys(req.refines_cycles(reqs, str, str)) == [["5", "6"], ["3", "4"]]
 
 
 # --- in the trace --------------------------------------------------------------

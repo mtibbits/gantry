@@ -57,11 +57,11 @@ from gantry import requirements
 from gantry.deps import foreign_waits
 from gantry.inputs import site_items
 from gantry.links import id_href, leaf_href
-from gantry.model import meta_scalar, meta_values
+from gantry.model import meta_scalar, meta_values, report_key
 from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
-                                 parse_id, read_requirements)
+                                 link_targets, parse_id, read_requirements, refines_cycles, undefined_links)
 from gantry.sites import NO_LEAVES, shown
 from gantry.verification import SITE_REPORT_KINDS, UNVERIFIED
 
@@ -320,28 +320,28 @@ def load_catalog(roots, config, sites) -> Catalog:
         requirements=merged,
         flows=_flows(merged),
         portfolio=portfolio,
-        miss=_misses(sets, br, portfolio_report),
+        miss=_misses(sets, br, portfolio),
     )
     return replace(catalog, link_report=_links(catalog))
 
 
-def _misses(sets, br, portfolio_report) -> dict[str, str]:
-    """{namespace: why an ID that namespace's file does not define names nothing}."""
-    kinds = {e.kind for e in portfolio_report}
+def _misses(sets, br, portfolio) -> dict[str, str]:
+    """{namespace: why an ID that namespace's file does not define names
+    nothing}, from each file's read status, never from its report's kinds.
+    `portfolio` is not None when `br` is in `sets`: load_catalog adds the BR
+    set only from a portfolio it read."""
     miss = {}
     for ns, rs in sets.items():
         if ns == br:
-            miss[ns] = next((k for k in ("portfolio_unreadable", "no_br_section") if k in kinds), "not_in_portfolio")
+            miss[ns] = ("portfolio_unreadable" if not portfolio.readable
+                        else "no_br_section" if not portfolio.br_section else "not_in_portfolio")
         else:
-            miss[ns] = "unreadable" if any(e.kind == "unreadable" for e in rs.report) else "not_in_file"
+            miss[ns] = "not_in_file" if rs.readable else "unreadable"
     return miss
 
 
-_KIND_ORDER = {kind: i for i, kind in enumerate(requirements.REPORT_KINDS + TRACE_KINDS)}
-
-
-def _entry_key(e):
-    return e.line, _KIND_ORDER[e.kind]
+TRACE_REPORT_KINDS = requirements.REPORT_KINDS + TRACE_KINDS + ("undefined_foreign",)
+_entry_key = report_key(TRACE_REPORT_KINDS)
 
 
 def _links(catalog):
@@ -351,44 +351,22 @@ def _links(catalog):
     found = {}
 
     def add(r, kind, message):
-        ns = r.id.namespace
-        source = PORTFOLIO_LABEL if ns == catalog.br_namespace else r.source
-        found.setdefault(ns, []).append(ReportEntry(source, r.line, kind, message))
+        found.setdefault(r.id.namespace, []).append(ReportEntry(r.source, r.line, kind, message))
 
     reqs = catalog.requirements
     order = {key: i for i, key in enumerate(reqs)}
-    for r in reqs.values():
-        for key, targets in (("refines", [r.refines]), ("needs", r.needs)):
-            for t in targets:
-                if t is None or t.namespace == r.id.namespace:
-                    continue
-                _, why = catalog.lookup(t)
-                if why is not None:
-                    add(r, "undefined_cross_link",
-                        MESSAGES["undefined_cross_link"].format(key=key, rid=t, why=why))
 
-    def follow(key):
-        t = reqs[key].refines
-        return str(t) if t is not None and str(t) in reqs else None
+    def resolve(r, t):
+        return None if t.namespace == r.id.namespace else catalog.lookup(t)[1]
 
-    # Each requirement refines at most one other: walk the paths in catalog
-    # order, visiting each requirement once.
-    state = {}
-    for start in reqs:
-        path, node = [], start
-        while node is not None and node not in state:
-            state[node] = "path"
-            path.append(node)
-            node = follow(node)
-        if node is not None and state[node] == "path":
-            cycle = path[path.index(node):]
-            if len({reqs[k].id.namespace for k in cycle}) > 1:
-                first = cycle.index(min(cycle, key=order.__getitem__))
-                cycle = cycle[first:] + cycle[:first]
-                add(reqs[cycle[0]], "refines_cycle",
-                    MESSAGES["refines_cycle"].format(chain=" -> ".join(cycle + cycle[:1])))
-        for key in path:
-            state[key] = "done"
+    for r, key, t, why in undefined_links(reqs.values(), resolve):
+        add(r, "undefined_cross_link", MESSAGES["undefined_cross_link"].format(key=key, rid=t, why=why))
+
+    # A cycle within one namespace is the reader's (D7).
+    for cycle in refines_cycles(reqs, str, order.__getitem__):
+        if len({reqs[k].id.namespace for k in cycle}) > 1:
+            add(reqs[cycle[0]], "refines_cycle",
+                MESSAGES["refines_cycle"].format(chain=" -> ".join(cycle + cycle[:1])))
     return {ns: tuple(sorted(found[ns], key=_entry_key))
             for ns in catalog.sets if ns in found}
 
@@ -487,7 +465,7 @@ def build_installation_trace(sites, inputs, traces, unbuilt, catalog) -> dict[st
                 (ReportEntry(FOREIGN_SOURCE.format(site=other), line, "undefined_foreign",
                              MESSAGES["undefined_foreign"].format(key=key, rid=rid, why=why))
                  for key, line, rid, why in by_namespace[other].get(name, ())),
-                key=lambda e: e.line))
+                key=_entry_key))
         served = {key for f in foreign for key, _ in f.serves}
         unserved = tuple(key for key in trace.report.unserved if key not in served)
         report = replace(report, unserved=unserved, undefined_foreign=tuple(undefined))
@@ -501,11 +479,13 @@ def _flows(reqs):
     target resolves; flows go up, never down."""
     flows = {}
     for key, r in reqs.items():
-        if r.refines is not None and str(r.refines) in reqs:
-            flows.setdefault(key, []).append(str(r.refines))
-        for need in r.needs:
-            if str(need) in reqs:
-                flows.setdefault(str(need), []).append(key)
+        for link, t in link_targets(r):
+            if str(t) not in reqs:
+                continue
+            if link == "refines":
+                flows.setdefault(key, []).append(str(t))
+            else:
+                flows.setdefault(str(t), []).append(key)
     return flows
 
 
