@@ -970,6 +970,13 @@ def test_report_order():
     assert got == [(1, "malformed_meta"), (1, "undefined_link"), (2, "malformed_item"), (3, "refines_cycle")]
 
 
+def test_link_report_same_line_keeps_link_order():
+    s = parse("- UC-1: u {refines: SR-9, needs: [FR-8, FR-7]}\n")
+    assert [(e.line, e.kind, e.message) for e in s.report] == [
+        (1, "undefined_link", f"{key}: alpha:{t} is not defined in this file")
+        for key, t in (("refines", "SR-9"), ("needs", "FR-8"), ("needs", "FR-7"))]
+
+
 def test_parse_requirements_skips_a_leading_bom():
     # A caller that passes a file's first section passes its byte-order mark too (#22).
     s = parse(chr(0xFEFF) + "- FR-1: x\n")
@@ -1078,6 +1085,16 @@ def test_cycle_reported_once_at_its_earliest_member():
     (entry,) = s.report
     assert entry.line == 1
     assert entry.message == "refines cycle: alpha:FR-3 -> alpha:FR-1 -> alpha:FR-2 -> alpha:FR-3"
+
+
+def test_cycle_walk_tail_self_loop_and_foreign_target():
+    # A self-loop, a cycle entered from a tail (the tail is not reported) and a
+    # link out of the namespace (the file's walk does not follow it).
+    s = parse("- FR-1: a {refines: FR-1}\n- FR-3: c {refines: FR-2}\n- FR-2: b {refines: FR-4}\n"
+              "- FR-4: d {refines: FR-2}\n- FR-5: e {refines: beta:SR-1}\n")
+    assert [(e.line, e.kind, e.message) for e in s.report] == [
+        (1, "refines_cycle", "alpha:FR-1 refines itself"),
+        (3, "refines_cycle", "refines cycle: alpha:FR-2 -> alpha:FR-4 -> alpha:FR-2")]
 
 
 # --- in the trace --------------------------------------------------------------

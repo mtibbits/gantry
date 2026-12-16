@@ -322,6 +322,24 @@ def test_cross_file_cycle_headed_by_first_in_catalog_order(tmp_path):
     assert list(cat.link_report) == ["beta"]
 
 
+def test_link_report_same_line_orders_by_kind(tmp_path):
+    # One line carries a cross-file cycle and an undefined cross link: the
+    # reader's kinds (refines_cycle) sort before the trace's own.
+    cat = catalog(tree(tmp_path, {"alpha": "- UC-1: u {refines: beta:SR-1, needs: [zeta:FR-1]}\n",
+                                  "beta": "- SR-1: s {refines: alpha:UC-1}\n"}))
+    assert [(e.line, e.kind) for e in cat.link_report["alpha"]] == [
+        (1, "refines_cycle"), (1, "undefined_cross_link")]
+
+
+def test_link_report_same_line_keeps_link_order(tmp_path):
+    # Same line, same kind: the entries keep refines-then-needs link order.
+    cat = catalog(tree(tmp_path, {"alpha": "- UC-1: u {refines: zeta:SR-1, needs: [zeta:FR-2, zeta:FR-1]}\n"}))
+    why = WHY["not_a_site"].format(ns="zeta")
+    assert [(e.line, e.kind, e.message) for e in cat.link_report["alpha"]] == [
+        (1, "undefined_cross_link", message("undefined_cross_link", key=key, rid=target, why=why))
+        for key, target in (("refines", "zeta:SR-1"), ("needs", "zeta:FR-2"), ("needs", "zeta:FR-1"))]
+
+
 def test_no_cross_file_cycle_through_a_business_requirement(tmp_path):
     # A project file cannot link into br_namespace (the reader's misplaced), so
     # a cycle through a business requirement never forms across files.
