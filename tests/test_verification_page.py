@@ -198,6 +198,12 @@ def test_failing_counts(tmp_path):
     assert ", failing 3, " in counts_line("a", trace_page_of(fixture_catalog(tmp_path / "x")[0], "a"), got)
 
 
+def test_a_listed_test_with_no_id_is_drawn_on_its_page(tmp_path):
+    """#241 D6: the worksite page lists a failed test whose link was not read whole, as a test."""
+    got = decided(tmp_path, "a", site_results("a", case(label("a"), "mistyped", "failed", unread_link=True)))
+    assert report_of(got)["failing"] == [[label("a"), "c", "mistyped", "failed"]]
+
+
 def test_unverified_membership(tmp_path):
     path = tree(tmp_path / "con", {"a": "- FR-1: f\n- FR-2: g\n- CON-1: c\n"})
     con = sites_and_catalog(path)

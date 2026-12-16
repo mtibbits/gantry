@@ -79,7 +79,9 @@ When no site is in the trace, the page says
 A failed or errored test whose links name IDs, but no requirement that
 takes a state, is drawn as a row after its site's requirement rows: its IDs,
 the text `names no requirement that takes a verification state`, the test,
-and the state `failing`. A site outside the trace holding such tests gets a
+and the state `failing`. A failed test listed because a link of it was not
+read whole, with no ID left, is drawn the same way with an empty ID cell.
+A site outside the trace holding such tests gets a
 section of only these rows. A site with no requirement row whose results
 hold errored tests with no link at all (a collection error) gets one row
 saying how many, also `failing`. So every failing outcome has a row.

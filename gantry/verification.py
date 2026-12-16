@@ -212,6 +212,8 @@ class CaseResult(NamedTuple):
     name: str  # shown: a link suffix removed
     outcome: str  # one of OUTCOMES, the worst of its entries
     ids: tuple[ReqId, ...]  # first seen first
+    # a link of it was not read whole: any entry's malformed_verifies finding, listed or only counted (#241 D6)
+    unread_link: bool
 
 
 class SiteResults(NamedTuple):
@@ -339,9 +341,12 @@ class _Report:
 
 
 def _link(report, text, classname, name, at, *, commas_only):
-    """A link's IDs; its empty text, bad pieces and excess IDs go to the report."""
+    """A link's IDs, and whether it was not read whole; its empty text, bad
+    pieces and excess IDs go to the report."""
+    bad = []
 
     def on_bad(message):
+        bad.append(True)
         report.add("malformed_verifies", message, classname, name, at=at)
 
     links = link_ids(text, commas_only=commas_only, on_bad=on_bad)
@@ -349,7 +354,7 @@ def _link(report, text, classname, name, at, *, commas_only):
         report.add("malformed_verifies", NO_IDS, classname, name, at=at)
     if links.too_many:
         report.add("malformed_verifies", TOO_MANY_IDS, classname, name, at=at)
-    return links.ids
+    return links.ids, bool(bad) or links.empty or links.too_many
 
 
 class _Parse:
@@ -435,23 +440,27 @@ class _Parse:
         test = self.tests.get(key)
         shown, ids_text, problem = split_name(raw_name)
         report, at = self.report, len(self.tests) if test is None else test.index
-        if problem is not None:
+        unread = problem is not None
+        if unread:
             report.add("malformed_verifies", problem, classname, shown, at=at)
         found = []
-        if ids_text is not None:
-            found.extend(_link(report, ids_text, classname, shown, at, commas_only=True))
-        if verifies:
-            found.extend(_link(report, " ".join(verifies), classname, shown, at, commas_only=False))
+        for text, commas_only in ((ids_text, True), (" ".join(verifies) if verifies else None, False)):
+            if text is not None:
+                ids, not_whole = _link(report, text, classname, shown, at, commas_only=commas_only)
+                found.extend(ids)
+                unread = unread or not_whole
         merged = tuple(dict.fromkeys(found))
         if len(merged) > MAX_IDS_PER_CASE:
-            merged = merged[:MAX_IDS_PER_CASE]
+            merged, unread = merged[:MAX_IDS_PER_CASE], True
             report.add("malformed_verifies", TOO_MANY_IDS, classname, shown, at=at)
         if test is None:
             self.meter.charge(_IDS, len(merged))
-            self.tests[key] = _Test(at, classname, shown, rank, merged)
+            self.tests[key] = test = _Test(at, classname, shown, rank, merged)
+            test.unread = unread
         else:
             before = len(test.ids())
             test.add(rank, merged)
+            test.unread = test.unread or unread
             self.meter.charge(_IDS, len(test.ids()) - before)
 
     def run_time(self):
@@ -544,13 +553,14 @@ class _Test:
     every ID first seen first (the merge errs toward failing, never toward
     verified). Nothing merges across files."""
 
-    __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many")
+    __slots__ = ("index", "classname", "name", "first", "rank", "linked", "more", "differ", "count", "too_many", "unread")
 
     def __init__(self, index, classname, name, rank, ids):
         self.index, self.classname, self.name, self.first, self.rank = index, classname, name, ids, rank
         self.linked = ids or None  # the IDs of the first entry that names any
         self.more = None  # every ID, once a later entry names one the first does not
         self.differ, self.count, self.too_many = False, 1, False
+        self.unread = False  # a link of it was not read whole (#241 D6)
 
     def add(self, rank, ids):
         """An entry with no valid ID is no different link: pytest 7.0 writes the
@@ -595,7 +605,7 @@ def _finish(rf, tests, report):
         ids = test.ids()
         if _unlinked(outcome, ids):
             report.add("unlinked_error", UNLINKED, test.classname, test.name, at=at)
-        cases.append(CaseResult(rf.key, test.classname, test.name, outcome, ids))
+        cases.append(CaseResult(rf.key, test.classname, test.name, outcome, ids, test.unread or test.too_many))
     return cases
 
 
@@ -664,8 +674,9 @@ class SiteVerification(NamedTuple):
     failing: tuple[str, ...]  # those whose state is failing, use cases included
     no_workflow_test: tuple[str, ...]  # its use cases reading unverified or results_not_read
     unlinked_errors: int  # its results' errored tests with no ID
-    # its results' failed or errored tests that name IDs but no requirement outside BR: a mistyped or retired
-    # link must not hide a failure, and an undefined_verifies entry carries no outcome
+    # its results' failed or errored tests no link of which counts, that name an ID or whose link was not read
+    # whole (unread_link), and that unlinked_errors does not already count: a mistyped or retired link must not
+    # hide a failure, and neither an undefined_verifies nor a malformed_verifies entry carries an outcome (#241 D6)
     failing_undefined: tuple[CaseResult, ...]
     report: tuple[ResultsEntry, ...]  # the reader's entries, then undefined_verifies
 
@@ -806,7 +817,8 @@ def build_verification(catalog, results: dict[str, SiteResults], sites) -> Verif
                     # Not charged: at most REPORT_CAP + 1 entries a file, sharing the test's strings.
                     reports[case.file] = _Report(sr.site, case.file, None)
                 reports[case.file].add(UNDEFINED_KIND, message, case.classname, case.name)
-            if case.ids and not hit and case.outcome in ("failed", "errored"):
+            if (not hit and case.outcome in ("failed", "errored") and (case.ids or case.unread_link)
+                    and not _unlinked(case.outcome, case.ids)):
                 failing_undefined[sr.site].append(case)
         # sr.cases list by file, so `reports` is keyed in file order
         report_of[sr.site] = sr.report + tuple(entry for r in reports.values() for entry in r.done())

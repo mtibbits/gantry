@@ -56,11 +56,17 @@ def label(site, n=1):
     return f"site.{site}.verification[{n}]"
 
 
-def case(file, name, outcome, *ids, classname="c"):
-    """A CaseResult in `file` (a label) naming `ids` (ID text)."""
+def case(file, name, outcome, *ids, classname="c", unread_link=False):
+    """A CaseResult in `file` (a label) naming `ids` (ID text); `unread_link` marks a test one
+    of whose links the reader did not read whole (#241)."""
     from gantry.requirements import parse_id
 
-    return v.CaseResult(file, classname, name, outcome, tuple(parse_id(i) for i in ids))
+    fields = (file, classname, name, outcome, tuple(parse_id(i) for i in ids))
+    if "unread_link" in v.CaseResult._fields:
+        fields += (unread_link,)
+    elif unread_link:
+        raise AssertionError("the reader keeps no unread_link mark")
+    return v.CaseResult(*fields)
 
 
 def site_results(site, *cases, files=1, unread=0, report=()):
@@ -292,15 +298,41 @@ def test_a_failing_test_that_links_nothing_is_listed(tmp_path):
     failed = case(A1, "t1", "failed", "a:FR-99")
     errored = case(A1, "t2", "errored", "nosuch:FR-1", "life:BR-1")
     business = case(A1, "t3", "failed", "life:BR-1")
-    # t8: a failed test whose only link was malformed reaches the join with no ID
+    # t8: a failed test whose only link was not read whole reaches the join with no ID, marked (#241 D6)
+    mistyped = case(A1, "t8", "failed", unread_link=True)
     others = [case(A1, "t4", "failed", "a:FR-1", "a:FR-98"), case(A1, "t5", "passed", "a:FR-97"),
-              case(A1, "t6", "skipped", "a:FR-96"), case(A1, "t7", "errored"), case(A1, "t8", "failed")]
-    got = verify(tmp_path, site_results("a", failed, errored, business, *others),
+              case(A1, "t6", "skipped", "a:FR-96"), case(A1, "t7", "errored"),
+              # Off the list: no ID and no mark; errored with the mark (an unlinked error, counted
+              # once); the mark beside a link that counts; a pass with the mark.
+              case(A1, "t9", "failed"), case(A1, "t10", "errored", unread_link=True),
+              case(A1, "t11", "failed", "a:FR-1", unread_link=True), case(A1, "t12", "passed", unread_link=True)]
+    got = verify(tmp_path, site_results("a", failed, errored, business, mistyped, *others),
                  site_results("b", case(label("b"), "u", "passed", "b:FR-1")))
-    assert got.sites["a"].failing_undefined == (failed, errored, business)
+    assert got.sites["a"].failing_undefined == (failed, errored, business, mistyped)
     assert got.sites["a"].failing_undefined[0] is failed
     assert [got.sites[s].failing_undefined for s in "bcd"] == [(), (), ()]
-    assert got.sites["a"].unlinked_errors == 1  # t7 alone: t2 names IDs
+    assert got.sites["a"].unlinked_errors == 2  # t7 and t10: t2 names IDs
+
+
+@pytest.mark.verifies("gantry:FR-29", "gantry:FR-30")
+def test_a_failed_test_with_a_mistyped_link_is_listed(tmp_path):
+    """#241 D6, the #72 hand-off, through both real steps: each mistyped form reaches the join
+    with no ID, and the failed test is listed; a passing test still verifies a:FR-1."""
+    mistyped = ("t [verifies: FR-1]", "t [verifies: a:FR1]", "t [Verifies: a:FR-1]", "t [verifies a:FR-1]")
+    cases = "".join(f'<testcase classname="c" name="{name}"><failure/></testcase>' for name in mistyped)
+    cases += ('<testcase classname="c" name="dotted"><properties><property name="verifies" value="a.FR-1"/>'
+              "</properties><failure/></testcase>")
+    cases += ('<testcase classname="c" name="ok"><properties><property name="verifies" value="a:FR-1"/>'
+              "</properties></testcase>")
+    path = two_sites(tmp_path)
+    (tmp_path / "a.xml").write_bytes(f"<testsuite>{cases}</testsuite>".encode())
+    result = full_build(path)
+    assert result.verification_error is None
+    listed = result.verification.sites["a"].failing_undefined
+    # A group read as a link is cut from the shown name; a near miss is not.
+    shown = ("t", "t", "t [Verifies: a:FR-1]", "t [verifies a:FR-1]", "dotted")
+    assert [(c.name, c.ids, c.unread_link) for c in listed] == [(name, (), True) for name in shown]
+    assert result.verification.requirements["a:FR-1"].state == "verified"
 
 
 def test_undefined_link_budget(tmp_path):
@@ -710,7 +742,8 @@ def test_doc_states_the_state_rules():
     assert -1 not in at and at == sorted(at), at
     for term in (v.NOTE_UNREAD, "errored without a link", "`undefined_verifies`", "`no_workflow_test`",
                  "business requirement", "`failing_undefined`", "once per run", "`--site`", "classname",
-                 "not escaped", "not decided"):
+                 "not escaped", "not decided", "a failed test with no ID one of whose links was not read whole",
+                 "is not listed twice"):
         assert term in text, term
 
 

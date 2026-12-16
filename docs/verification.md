@@ -292,7 +292,9 @@ The reader keeps a testcase's classname, name, outcome and links, and the
 run facts above. It never keeps a failure message or its text,
 captured output (`<system-out>`, `<system-err>`), the `hostname`, or a
 testcase's `file` attribute, which usually holds a path on the machine that
-ran it.
+ran it. For each test it also keeps one mark, whether any link of it was
+not read whole, so that a failed test with a mistyped link reaches
+`failing_undefined` (see below).
 
 ## The reader's report
 
@@ -381,9 +383,14 @@ well-formed IDs, none of them a requirement outside the `br_namespace`, is
 also listed in `failing_undefined` on the site whose results hold it: a
 renamed or retired ID, or one mistyped into another full ID, does not hide
 a failure. The list is not capped. One link that counts keeps a test off
-it. So does a test that names no ID: a link that is not read whole is a
-`malformed_verifies` entry, which carries no outcome either, and only an
-errored test with no ID is counted, as an `unlinked_error`.
+it. So is a failed test with no ID one of whose links was not read whole: a
+mistyped link such as `[verifies: FR-1]` or `[Verifies: a:FR-1]` is a
+`malformed_verifies` entry, which carries no outcome either, so the test
+carries a mark, `unread_link`, set wherever the finding is made, listed on
+the report or only counted past its cap (#241). An errored test with no ID
+is counted as an `unlinked_error` instead, and is not listed twice. A failed
+or errored test that names no ID and whose links were all read whole, or
+that has no link at all, is not listed.
 
 ### The installation and each site
 

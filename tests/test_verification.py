@@ -814,14 +814,14 @@ def test_teardown_pair_is_one_errored_test():
                          (v.ResultsFile(KEY, FIXTURES / "pytest_teardown.xml"),), "s",
                          budget=v.Budget())
     assert got.cases == (v.CaseResult(KEY, "test_lamp_teardown", "test_lamp_turns", "errored",
-                                      ids("lighthouse:FR-2")),)
+                                      ids("lighthouse:FR-2"), False),)
     assert got.report == ()
 
 
 def test_different_links_report_duplicate_test(tmp_path):
     got = results(tmp_path, suite(f'<testcase classname="c" name="t">{prop("a:FR-1")}</testcase>',
                                   f'<testcase classname="c" name="t">{prop("a:FR-2")}<failure/></testcase>'))
-    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "failed", ids("a:FR-1", "a:FR-2")),)
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "failed", ids("a:FR-1", "a:FR-2"), False),)
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "duplicate_test",
                                          v.DUPLICATE.format(n=2), "c", "t"),)
 
@@ -833,8 +833,8 @@ def test_an_unlinked_entry_beside_a_linked_one_is_not_a_duplicate(tmp_path):
                                   f'<testcase classname="c" name="u">{prop("a:FR-1")}</testcase>',
                                   '<testcase classname="c" name="u"><failure/></testcase>',
                                   f'<testcase classname="c" name="u">{prop("a:FR-2")}</testcase>'))
-    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-5")),
-                         v.CaseResult("site.s.verification[1]", "c", "u", "failed", ids("a:FR-1", "a:FR-2")))
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-5"), False),
+                         v.CaseResult("site.s.verification[1]", "c", "u", "failed", ids("a:FR-1", "a:FR-2"), False))
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "duplicate_test",
                                          v.DUPLICATE.format(n=3), "c", "u"),)
 
@@ -858,7 +858,7 @@ def test_unlinked_error(tmp_path):
 def test_a_bad_id_on_both_entries_is_reported_once(tmp_path):
     got = results(tmp_path, suite(f'<testcase classname="c" name="t">{prop("a:FR-1 oops")}<failure/></testcase>',
                                   f'<testcase classname="c" name="t">{prop("a:FR-1 oops")}<error/></testcase>'))
-    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-1")),)
+    assert got.cases == (v.CaseResult("site.s.verification[1]", "c", "t", "errored", ids("a:FR-1"), True),)
     assert got.report == (v.ResultsEntry("s", "site.s.verification[1]", "malformed_verifies",
                                          v.NOT_AN_ID.format(piece="'oops'"), "c", "t"),)
 
@@ -1061,6 +1061,44 @@ def test_merging_as_read_matches_a_two_pass_merge(tmp_path):
     assert checked == 220 and report_capped and too_many
 
 
+LINK_NOT_READ_ROWS = {
+    # finding -> a testcase entry, whose link the reader does not read whole
+    "near-miss": '<testcase classname="c" name="t [Verifies: a:FR-1]"/>',
+    "near-miss-no-colon": '<testcase classname="c" name="t [verifies a]"/>',
+    "no-id": '<testcase classname="c" name="t [verifies:]"/>',
+    "bad-piece": f'<testcase classname="c" name="t">{prop("a:FR-1 oops")}</testcase>',
+    "over-long-piece": f'<testcase classname="c" name="t">{prop("a:FR-1 " + "x" * 201)}</testcase>',
+    "over-256-ids": f'<testcase classname="c" name="t">{prop(" ".join(f"a:FR-{n}" for n in range(1, 258)))}</testcase>',
+}
+
+
+@pytest.mark.verifies("gantry:FR-29")
+@pytest.mark.parametrize("row", list(LINK_NOT_READ_ROWS))
+def test_a_link_not_read_marks_the_test(tmp_path, row):
+    """#241 D6: a test any of whose entries had a malformed_verifies finding is marked."""
+    got = results(tmp_path, suite(LINK_NOT_READ_ROWS[row]))
+    assert [c.unread_link for c in got.cases] == [True]
+
+
+@pytest.mark.verifies("gantry:FR-29")
+def test_the_mark_is_kept_per_test_where_the_finding_is_made(tmp_path):
+    clean = results(tmp_path, suite(f'<testcase name="t">{prop("a:FR-1")}</testcase>', '<testcase name="u"/>'))
+    assert [c.unread_link for c in clean.cases] == [False, False]
+    later_clean = results(tmp_path, suite('<testcase name="t [verifies: oops]"/>', '<testcase name="t [verifies: oops]">'
+                                          f'{prop("a:FR-1")}</testcase>'))
+    assert [c.unread_link for c in later_clean.cases] == [True]
+    # The report is full of other tests' entries, so this test's finding is only counted.
+    full = [f'<testcase name="e{n}">{prop(f"bad{n}")}</testcase>' for n in range(v.REPORT_CAP)]
+    past_cap = results(tmp_path, suite(*full, f'<testcase name="last">{prop("oops")}</testcase>'))
+    assert past_cap.cases[-1].unread_link is True
+    assert not any(e.name == "last" for e in past_cap.report)
+    # Two tests with one classname and name, told apart by file=: one listed entry, both marked.
+    twins = results(tmp_path, suite(*(f'<testcase classname="c" name="t" file="{f}">{prop("oops")}</testcase>'
+                                      for f in ("one.mjs", "two.mjs"))))
+    assert [c.unread_link for c in twins.cases] == [True, True]
+    assert len(twins.report) == 1
+
+
 def test_read_file_is_not_public():
     """#241 edge 2: the per-entry read is gone, and no returned record carries file=."""
     for name in ("read_file", "RawCase", "FileRead"):
@@ -1095,7 +1133,7 @@ def test_output_shape_is_pinned():
     assert v.ResultsFile._fields == ("key", "path")
     assert v.RunFacts._fields == ("file", "read", "time", "time_source", "commit")
     assert v.ResultsEntry._fields == ("site", "file", "kind", "message", "classname", "name")
-    assert v.CaseResult._fields == ("file", "classname", "name", "outcome", "ids")
+    assert v.CaseResult._fields == ("file", "classname", "name", "outcome", "ids", "unread_link")
     assert v.SiteResults._fields == ("site", "cases", "runs", "report")
     assert v.REPORT_KINDS == ("results_unreadable", "malformed_verifies", "duplicate_test", "unlinked_error")
     assert v.OUTCOMES == ("errored", "failed", "skipped", "passed")

@@ -370,6 +370,19 @@ def _failing_fx(tmp_path, **kw):
 
 
 @pytest.mark.verifies("gantry:SR-9")
+def test_a_listed_test_with_no_id_is_drawn(tmp_path):
+    """#241 D6: a failed test whose link was not read whole is listed with no ID: its row has an
+    empty ID cell, and the CSV counts it."""
+    mistyped = case(label("a"), "mistyped", "failed", unread_link=True)
+    model = rtm.rtm_model(fx(tmp_path, verification={"a": site_results("a", mistyped)}))
+    (only,) = rows(model, "failing_undefined")
+    assert (only["ids"], only["tests"][0]["name"], only["state"]) == ([], "mistyped", "failing")
+    assert model["failing_undefined"] == 1
+    records = parsed(rtm.rtm_csv(model))[1:]
+    assert records and all(rec[11] == "1" for rec in records)
+
+
+@pytest.mark.verifies("gantry:SR-9")
 def test_failing_undefined_is_drawn(tmp_path):
     model = rtm.rtm_model(_failing_fx(tmp_path))
     c, a = section(model, "c"), section(model, "a")
