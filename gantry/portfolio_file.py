@@ -27,6 +27,7 @@ from datetime import date, datetime
 
 from gantry import requirements
 from gantry.config import ID_TOKEN_RE, describe, finite_number, quoted
+from gantry.model import report_key
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
                                  read_utf8, split_lines)
 
@@ -54,7 +55,7 @@ REPORT_KINDS = ("portfolio_unreadable", "no_br_section", "no_settings", "duplica
                 "undefined_priority", "misplaced_priority", "bad_milestone", "unknown_project", "milestone_no_leaf")
 ADVISORY_KINDS = ("capacity_missing",)
 CARRIED_KINDS = tuple(k for k in requirements.REPORT_KINDS if k != "unreadable")
-_KIND_ORDER = {kind: i for i, kind in enumerate(REPORT_KINDS + CARRIED_KINDS)}
+PORTFOLIO_REPORT_KINDS = REPORT_KINDS + CARRIED_KINDS
 _SECTION_ORDER = {section: i for i, section in enumerate((None, *SECTIONS))}
 
 # --- the key registry ----------------------------------------------------------
@@ -288,8 +289,11 @@ class Portfolio:
     project_refs: tuple = ()
 
 
+_by_line = report_key(PORTFOLIO_REPORT_KINDS)
+
+
 def _sort_key(e):
-    return (_SECTION_ORDER[e.section], e.line is not None, e.line or 0, _KIND_ORDER[e.kind])
+    return (_SECTION_ORDER[e.section], *_by_line(e))
 
 
 class _Report:

@@ -9,8 +9,9 @@ block HTML comments are hidden. A requirement may hold one `Threshold:` and one
 prose, except an ID-shaped item that is not a requirement (one after a `>` or a
 no-break space included), a statement-shaped item that is not a statement, or an
 HTML comment the reader does not hide, which is reported.
-The module has its own meta-block reader and fence pairing and shares no code
-with gantry/model.py or a WBS.md reader. docs/requirements-format.md states the rules.
+The module has its own meta-block reader and fence pairing, sharing no parsing
+code with gantry/model.py or a WBS.md reader; its report order is gantry.model's
+report_key. docs/requirements-format.md states the rules.
 """
 
 import re
@@ -20,6 +21,7 @@ from typing import NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
+from gantry.model import report_key
 from gantry.roots import BOM, read_utf8_confined
 from gantry.sites import SiteWarning, shown
 
@@ -37,7 +39,6 @@ ID_RE = re.compile(
 
 REPORT_KINDS = ("unreadable", "malformed_item", "malformed_meta", "malformed_link", "malformed_comment",
                 "misplaced", "duplicate_id", "undefined_link", "refines_cycle")
-_KIND_ORDER = {kind: i for i, kind in enumerate(REPORT_KINDS)}
 
 # The line grammar. Every pattern is anchored, so each is linear on a long line.
 ITEM_RE = re.compile(r"(?P<indent>[ \t]*)(?P<marker>[-*+]|[0-9]{1,9}[.)])(?:[ \t]+(?P<rest>.*)|)")  # fullmatch
@@ -810,7 +811,7 @@ class _Reader:
     def result(self):
         self.check_links()
         self.check_cycles()
-        self.report.sort(key=lambda e: (e.line is not None, e.line or 0, _KIND_ORDER[e.kind]))
+        self.report.sort(key=report_key(REPORT_KINDS))
         return RequirementSet(self.namespace, self.requirements, self.report)
 
 

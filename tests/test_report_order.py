@@ -1,7 +1,14 @@
 """Report order (#115): every report in gantry/ sorts whole-file entries
 first, then by line, then by its kind table's order."""
 
-from gantry.model import ReportEntry, report_order
+from collections import namedtuple
+
+import pytest
+
+from gantry import fires_list, model, portfolio_file, requirements, trace
+from gantry.model import ReportEntry, report_key, report_order
+
+Entry = namedtuple("Entry", "line kind")
 
 # A literal order, written out: whole-file entries (line None) first, then by
 # line, then by the kind's place in model.REPORT_KINDS.
@@ -39,3 +46,26 @@ EXPECTED = [
 def test_report_order_literal_order():
     entries = [ReportEntry("s", line, kind, "") for line, kind in reversed(EXPECTED)]
     assert [(e.line, e.kind) for e in sorted(entries, key=report_order)] == EXPECTED
+
+
+def test_report_key_whole_file_then_line_then_kind():
+    entries = [Entry(None, "b"), Entry(2, "a"), Entry(1, "b"), Entry(1, "a"), Entry(None, "a")]
+    assert [tuple(e) for e in sorted(entries, key=report_key(("a", "b")))] == [
+        (None, "a"), (None, "b"), (1, "a"), (1, "b"), (2, "a")]
+
+
+def test_report_key_mixed_lines_never_raise():
+    # A key of (line, kind) would compare None with an int and raise TypeError.
+    sorted([Entry(3, "a"), Entry(None, "a"), Entry(1, "a")], key=report_key(("a",)))
+
+
+def test_report_key_unknown_kind_is_value_error():
+    with pytest.raises(ValueError):
+        sorted([Entry(1, "a"), Entry(1, "zz")], key=report_key(("a",)))
+
+
+@pytest.mark.parametrize("kinds", [model.REPORT_KINDS, requirements.REPORT_KINDS,
+                                   portfolio_file.PORTFOLIO_REPORT_KINDS, trace.TRACE_REPORT_KINDS,
+                                   fires_list.REPORT_KINDS])
+def test_kind_tables_have_no_duplicates(kinds):
+    assert len(set(kinds)) == len(kinds)

@@ -57,7 +57,7 @@ from gantry import requirements
 from gantry.deps import foreign_waits
 from gantry.inputs import site_items
 from gantry.links import id_href, leaf_href
-from gantry.model import meta_scalar, meta_values
+from gantry.model import meta_scalar, meta_values, report_key
 from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
@@ -337,11 +337,8 @@ def _misses(sets, br, portfolio_report) -> dict[str, str]:
     return miss
 
 
-_KIND_ORDER = {kind: i for i, kind in enumerate(requirements.REPORT_KINDS + TRACE_KINDS)}
-
-
-def _entry_key(e):
-    return e.line, _KIND_ORDER[e.kind]
+TRACE_REPORT_KINDS = requirements.REPORT_KINDS + TRACE_KINDS + ("undefined_foreign",)
+_entry_key = report_key(TRACE_REPORT_KINDS)
 
 
 def _links(catalog):
@@ -487,7 +484,7 @@ def build_installation_trace(sites, inputs, traces, unbuilt, catalog) -> dict[st
                 (ReportEntry(FOREIGN_SOURCE.format(site=other), line, "undefined_foreign",
                              MESSAGES["undefined_foreign"].format(key=key, rid=rid, why=why))
                  for key, line, rid, why in by_namespace[other].get(name, ())),
-                key=lambda e: e.line))
+                key=_entry_key))
         served = {key for f in foreign for key, _ in f.serves}
         unserved = tuple(key for key in trace.report.unserved if key not in served)
         report = replace(report, unserved=unserved, undefined_foreign=tuple(undefined))

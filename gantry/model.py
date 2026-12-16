@@ -33,9 +33,21 @@ REPORT_KINDS = (
 )
 
 
-def report_order(entry):
-    """A report's order: whole-file entries first, then by line, then by kind."""
-    return entry.line is not None, entry.line or 0, REPORT_KINDS.index(entry.kind)
+def report_key(kinds):
+    """A report sort key: whole-file entries (line None) first, then by line, then by
+    the entry's kind in `kinds` order. Every report sort in gantry/ keys through it."""
+    order = {kind: i for i, kind in enumerate(kinds)}
+
+    def key(entry):
+        if entry.kind not in order:
+            raise ValueError(f"{entry.kind!r} is not a report kind here")
+        return (entry.line is not None, entry.line or 0, order[entry.kind])
+
+    return key
+
+
+# A report's order: whole-file entries first, then by line, then by kind.
+report_order = report_key(REPORT_KINDS)  # model's own entries; the name its callers import
 
 
 # Agent hours in a working day (#10): the page's day figures and its schedule
