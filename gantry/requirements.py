@@ -39,6 +39,7 @@ ID_RE = re.compile(
 
 REPORT_KINDS = ("unreadable", "malformed_item", "malformed_meta", "malformed_link", "malformed_comment",
                 "misplaced", "duplicate_id", "undefined_link", "refines_cycle")
+_by_line = report_key(REPORT_KINDS)
 
 # The line grammar. Every pattern is anchored, so each is linear on a long line.
 ITEM_RE = re.compile(r"(?P<indent>[ \t]*)(?P<marker>[-*+]|[0-9]{1,9}[.)])(?:[ \t]+(?P<rest>.*)|)")  # fullmatch
@@ -824,10 +825,10 @@ class _Reader:
         targets are returned unresolved, for the cross-file reader."""
         def resolve(_r, t):
             own = self.own(t)
-            return "" if own is not None and own not in self.requirements else None
+            return "is not defined in this file" if own is not None and own not in self.requirements else None
 
-        for r, key, t, _ in undefined_links(self.requirements.values(), resolve):
-            self.add(r.line, "undefined_link", f"{key}: {t} is not defined in this file")
+        for r, key, t, why in undefined_links(self.requirements.values(), resolve):
+            self.add(r.line, "undefined_link", f"{key}: {t} {why}")
 
     def check_cycles(self):
         """Report each refines: cycle once, at its earliest-line member. Each
@@ -843,7 +844,7 @@ class _Reader:
     def result(self):
         self.check_links()
         self.check_cycles()
-        self.report.sort(key=report_key(REPORT_KINDS))
+        self.report.sort(key=_by_line)
         return RequirementSet(self.namespace, self.requirements, self.report, True)
 
 

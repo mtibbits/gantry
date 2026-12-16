@@ -902,15 +902,16 @@ def _read_text(text, br_namespace):
     report = _Report()
     hidden, fences, comment = hidden_lines(lines)
     found = _sections(lines, hidden, report)
+    br_section = BR_HEADING in found
     brs = _read_brs(lines, found, br_namespace, report)
     _report_comment(comment, found, report)
     block = _settings_block(lines, fences, found, report)
     raw, key_lines = (None, {}) if block is None else _load_settings(lines, block, report)
     p = _empty(br_namespace, [], readable=True)
     if raw is not None:
-        settings = _Settings(raw, key_lines, report, brs, BR_HEADING in found, br_namespace)
+        settings = _Settings(raw, key_lines, report, brs, br_section, br_namespace)
         allocations, capacity, milestone, thresholds, serves = settings.read()
         p = replace(p, allocations=allocations, capacity=capacity, milestone=milestone, thresholds=thresholds,
                     serves=serves, project_refs=tuple(settings.refs))
-    return replace(p, brs=brs, settings_read=raw is not None, br_section=BR_HEADING in found, key_lines=key_lines,
+    return replace(p, brs=brs, settings_read=raw is not None, br_section=br_section, key_lines=key_lines,
                    report=sorted(report.entries, key=_sort_key))

@@ -46,7 +46,6 @@ def report_key(kinds):
     return key
 
 
-# A report's order: whole-file entries first, then by line, then by kind.
 report_order = report_key(REPORT_KINDS)  # model's own entries; the name its callers import
 
 
