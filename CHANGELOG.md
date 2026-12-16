@@ -12,6 +12,79 @@ into its section here.
 
 New entries are files in changelog.d/; README's "Versioning & releases" says how.
 
+## [0.3.1] — 2026-12-15
+
+### Added
+
+- Every full build now writes the requirements traceability matrix,
+  `rtm.html`, and its spreadsheet copy `rtm.csv`: one row per requirement
+  of every in-trace site with what it is needed by and refines, the leaves
+  that serve it (on any site), its tests and their run facts, and its
+  verification state, plus a table of the leaves that name requirements or
+  are untraced; filters show the unserved, unverified, failing and
+  results-not-read rows. Every CSV cell a spreadsheet could read as a
+  formula is prefixed with `'`. The index links the page; a matrix that
+  cannot be made or written is one `RTM not built` warning and leaves the
+  exit code alone (docs/rtm.md).
+- Each worksite page of a site with test results now shows its
+  requirements' verification: each row's state (verified, failing, results not
+  read or unverified), its notes and what sits below it, and a "linked tests"
+  list naming each test and the run of its results file. The trace report
+  lists the failing and unverified requirements, the use cases with no
+  workflow test run, the results reader's report and the installation's
+  results files not read, and the `trace <site>:` line appends those eight
+  counts (docs/worksite-page.md#reading-the-trace). A site without evidence
+  renders and prints as before.
+- `tools/time_build.py` times a full build and its records read, printing
+  counts and times only (docs/daily-screen.md#the-stdout-line).
+- The strategic page shows the agent's time, the operator's time and the
+  tokens per finished issue, week by week over eight Monday-to-Sunday weeks,
+  from the per-issue actuals in devagent's portfolio JSON (FR-31): in each
+  built site's panel, and in one block under the totals that pools the
+  issues of every built site whose finished issues can be dated here. Each
+  issue counts whole in the week it finished. A site whose event history
+  was not read reads its reason and is left out of the block across sites,
+  which says how many sites it leaves out; a page with no actuals reads its
+  reason in every block. The data block gains `pace` on each built panel
+  and `pace_all` at the top level
+  (docs/strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week).
+
+### Changed
+
+- Builds and refresh runs now read each site's `verification` results
+  files, once per run in both a full build and a `--site` build, and decide
+  each requirement's verification state: failing, verified, results not
+  read or unverified, with what sits below it, and each site's failing
+  tests whose links name no requirement
+  (docs/verification.md#verification-state). A step that fails prints
+  one `verification states not decided` warning and leaves the exit code
+  unchanged.
+- The `trace <site>:` line of a site with decided verification evidence
+  appends eight counts after `untraced` (`failing N, unverified N,
+  no_workflow_test N, results_unreadable N, malformed_verifies N,
+  duplicate_test N, unlinked_error N, undefined_verifies N`), and such a
+  site prints the line even when it is not in the trace. A site with a
+  `verification` key whose states were not decided says so on its page.
+  Every page's embedded data now carries a `verification` key, `null` on a
+  page without evidence (docs/worksite-page.md#reading-the-trace).
+- A full build reads devagent's issue records with less work. It no longer
+  opens any issue's `imPlan.md`: a plan in the build's records is `listed`,
+  and a caller that needs one reads its issue folder
+  (docs/devagent-formats.md#plans-in-a-build). Each folder entry's type
+  comes from the directory listing itself, with no extra system call per
+  entry on Windows. Every record file is still opened through its own checked
+  path, with its link walk, and no page changes.
+
+### Fixed
+
+- In the week plan, a leaf on which its site's block stopped at the day's
+  attention while a lane minute was free no longer records agent lanes
+  when a later placement takes the last lane minute. It waits on
+  attention alone, whether that minute went to a later leaf of its block
+  or to the lanes row (docs/week-plan.md#the-binding-pool). Any other
+  leaf still waiting once the lanes are gone, including one whose site
+  could not open a block, records lanes as before. `plan_version` stays 1.
+
 ## [0.3.0] — 2026-12-08
 
 ### Added

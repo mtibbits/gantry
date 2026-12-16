@@ -677,5 +677,6 @@ def test_doc_states_verification_texts():
 def test_docs_drop_not_shown_claims():
     for rel in ("docs/config.md", "docs/verification.md"):
         assert "no page shows it yet" not in doc_text(rel).lower(), rel
-    assert "Nothing is shown on a page yet" not in doc_text("changelog.d/72.changed.md")
+    # Read CHANGELOG.md: a release compiles changelog.d/72.changed.md into it and deletes the file.
+    assert "Nothing is shown on a page yet" not in doc_text("CHANGELOG.md")
     assert "builds every page as before" not in doc_text("docs/verification.md")
