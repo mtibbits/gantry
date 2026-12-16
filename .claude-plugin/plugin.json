@@ -1,12 +1,11 @@
 {
   "name": "gantry",
-  "version": "0.3.0",
+  "version": "0.3",
   "description": "Planning pages for many projects, built from devagent WBS files",
   "author": {
     "name": "Matthew Tibbits",
     "url": "https://github.com/mtibbits"
   },
   "repository": "https://github.com/mtibbits/gantry",
-  "license": "MIT",
-  "gantryPlant": true
+  "license": "MIT"
 }
