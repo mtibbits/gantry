@@ -135,9 +135,7 @@ async function launch(chrome, profile) {
     let text = "";
     try {
       text = fs.readFileSync(portFile, "utf8");
-    } catch {
-      text = "";
-    }
+    } catch {}
     const [port, wsPath] = text.split(/\r?\n/);
     if (port && wsPath) {
       const ws = new WebSocket(`ws://127.0.0.1:${port.trim()}${wsPath.trim()}`);
@@ -244,7 +242,7 @@ async function printPage(cdp, opts, pagePath, variant) {
     const deadline = Date.now() + WAIT_MS;
     const loaded = cdp.once("Page.loadEventFired", sessionId, WAIT_MS);
     await cdp.send("Page.navigate", { url: pathToFileURL(path.resolve(pagePath)).href }, sessionId);
-    const notReady = new Fail(`print_pages: page not ready in 15 s: ${page}`);
+    const notReady = new Fail(`page not ready in 15 s: ${page}`);
     await loaded.catch(() => { throw notReady; });
     await evaluate(cdp, sessionId, "document.fonts.ready.then(() => true)");
     if (!opts.noScript && !(await until(cdp, sessionId, "!!document.querySelector('#gantt svg')", deadline))) {
@@ -264,16 +262,16 @@ async function printPage(cdp, opts, pagePath, variant) {
       }))()`;
       const ok = `(() => { const s = ${check}; return s.mode === "all" && s.req !== null && s.leaves > 0; })()`;
       if (!(await until(cdp, sessionId, ok, deadline))) {
-        throw new Fail(`print_pages: state not reached on ${page}: ${JSON.stringify(await evaluate(cdp, sessionId, check))}`);
+        throw new Fail(`state not reached on ${page}: ${JSON.stringify(await evaluate(cdp, sessionId, check))}`);
       }
       console.log(`state: ${JSON.stringify(await evaluate(cdp, sessionId, check))}`);
     }
     if (opts.pin !== undefined) {
       await press(cdp, sessionId, `.net .node[data-item=${JSON.stringify(opts.pin)}]`, page);
       await moveAway(cdp, sessionId, page);
-      const pinned = "!!document.querySelector('.sheet') && document.querySelector('.sheet').classList.contains('pinned')";
+      const pinned = "document.querySelector('.sheet')?.classList.contains('pinned') === true";
       if (!(await until(cdp, sessionId, pinned, deadline))) {
-        throw new Fail(`print_pages: state not reached on ${page}: ${JSON.stringify({ pinned: false })}`);
+        throw new Fail(`state not reached on ${page}: {"pinned":false}`);
       }
     }
     for (const landscape of [false, true]) {
@@ -315,14 +313,14 @@ async function printPage(cdp, opts, pagePath, variant) {
 async function main(argv) {
   const opts = parseArgs(argv);
   if (!fs.existsSync(opts.chrome) || !fs.statSync(opts.chrome).isFile()) {
-    throw new Fail(`print_pages: chrome not found: ${opts.chrome}`, 2);
+    throw new Fail(`chrome not found: ${opts.chrome}`, 2);
   }
   fs.mkdirSync(opts.out, { recursive: true });
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "print-pages-"));
   let browser = null;
   try {
     browser = await launch(opts.chrome, profile);
-    if (browser.cdp === null) throw new Fail("print_pages: chrome gave no DevTools port in 15 s");
+    if (browser.cdp === null) throw new Fail("chrome gave no DevTools port in 15 s");
     const { product } = await browser.cdp.send("Browser.getVersion");
     console.log(`chrome: ${product}`);
     const variant = variantOf(opts);
@@ -335,10 +333,8 @@ async function main(argv) {
 main(process.argv.slice(2)).then(
   () => process.exit(0),
   (err) => {
-    const fail = err instanceof Fail ? err : new Fail(`print_pages: ${err && err.message ? err.message : err}`);
-    const message = fail.message.startsWith("print_pages: ") || fail.message === USAGE
-      ? fail.message : `print_pages: ${fail.message}`;
-    process.stderr.write(message + "\n");
+    const fail = err instanceof Fail ? err : new Fail(err && err.message ? err.message : String(err));
+    process.stderr.write((fail.message === USAGE ? USAGE : `print_pages: ${fail.message}`) + "\n");
     process.exit(fail.code);
   },
 );

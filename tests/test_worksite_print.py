@@ -12,21 +12,14 @@ import helpers_portfolio as hp
 from gantry.views.week import render_week
 from gantry.views.worksite import NO_OPEN, render_page
 from page_safety import assert_no_external_resources, assert_page_safe
-from test_leaf_pane import blocks, css_text, decls, rule, selectors
+from print_fixture_pages import net_size
+from test_leaf_pane import blocks, css_text, decls, media, rule, selectors
+from test_leafbox import page_style
 from test_week_page import STAMP, make_plan, make_result
 from test_worksite_page import page_for
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "gantry" / "templates"
 PRINT = "@media print"
-
-NET_SVG = re.compile(r'<svg class="net\b[^"]*"[^>]*?\bwidth="(\d+)"[^>]*?\bheight="(\d+)"')
-
-
-def net_size(page):
-    """The network figure's width and height attributes, in px."""
-    (size,) = NET_SVG.findall(page)
-    return tuple(int(v) for v in size)
-
 
 def test_print_fixtures_meet_evidence_sizes():
     """The two evidence fixtures: a network wider than 2,000 px and one taller than 5,000 px."""
@@ -60,8 +53,7 @@ def page_size_rules(css):
 
 
 def print_rules():
-    (body,) = [b for p, b in blocks(css_text()) if p == PRINT]
-    return blocks(body)
+    return media(css_text(), PRINT)
 
 
 def test_page_size_rule_detector_controls():
@@ -122,8 +114,7 @@ def test_print_keeps_backgrounds_that_carry_meaning():
 def test_print_rules_inline_and_page_safe():
     for page in (page_for(), render_page("lighthouse", hp.sample_site("lighthouse"), default_unit_hours=6)):
         assert page.count("<style") == 1 and "<style>" in page
-        style = page.split("<style>", 1)[1].split("</style>", 1)[0]
-        assert "@media print {" in style
+        assert "@media print {" in page_style(page)
         assert_page_safe(page, [])
         assert_no_external_resources(page)
     assert_no_external_resources(render_week(make_plan(), make_result(), STAMP))
@@ -150,7 +141,6 @@ def test_print_palette_is_light():
     """The dark blocks the worksite and week pages use are scoped to screen, so print sees only light values."""
     files = {name: strip_comments((TEMPLATES / name).read_bytes().decode("utf-8"))
              for name in ("worksite.html", "leaf_colours.css", "week.html")}
-    assert set(files) == {"worksite.html", "leaf_colours.css", "week.html"}
     for name, css in files.items():
         assert css.count("prefers-color-scheme: dark") == 1, name
         assert SCREEN_DARK + " {" in css, name
@@ -158,12 +148,11 @@ def test_print_palette_is_light():
         assert all("screen and" in p for p in preludes if "prefers-color-scheme" in p), name
     pages = {"worksite": page_for(), "week": render_week(make_plan(), make_result(), STAMP)}
     for name, page in pages.items():
-        style = page.split("<style>", 1)[1].split("</style>", 1)[0]
+        style = page_style(page)
         at = [m.start() for m in re.finditer(re.escape("prefers-color-scheme: dark"), style)]
         assert len(at) == 2, name
         assert all(style[:i].endswith("@media screen and (") for i in at), name
-    (body,) = [b for p, b in blocks(css_text()) if p == PRINT]
-    assert not re.search(r"(^|[;{\s])--[\w-]+\s*:", body)
+    assert not [k for _, b in print_rules() for k in decls(b) if k.startswith("--")]
 
 
 # --- the docs ------------------------------------------------------------------------------
@@ -192,9 +181,9 @@ def collapsed(text):
 
 
 def test_docs_say_how_the_page_prints():
-    from helpers_docs import markdown_text
+    from helpers_docs import markdown_text, section
     text = markdown_text(DOC)
-    page = text.split("\n## The page\n", 1)[1].split("\n## ", 1)[0]
+    page = section(text, "## The page")
     assert "\n### Printing\n" in page
     assert page.index("\n### Printing\n") < page.index("\n### The build stamp and sample mode\n")
     section = collapsed(page.split("\n### Printing\n", 1)[1].split("\n### ", 1)[0])

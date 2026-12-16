@@ -6,14 +6,13 @@ The Chrome leg is opt-in (GANTRY_CHROME): it is evidence support, not a gate.
 
 import csv
 import os
-import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 import print_fixture_pages as pfp
+from page_script.harness import find_node
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools" / "print_pages.mjs"
@@ -21,13 +20,12 @@ USAGE = ("usage: node tools/print_pages.mjs --chrome PATH --out DIR [--state REQ
          "[--no-script] PAGE.html...")
 HEADER = ["page", "variant", "orientation", "pdf_pages", "figure", "width_px", "height_px", "rendered_px",
           "scale_pct", "min_text_px", "min_text_pt"]
-NET_SVG = re.compile(r'<svg class="net\b[^"]*"[^>]*?\bwidth="(\d+)"[^>]*?\bheight="(\d+)"')
 
 
 @pytest.fixture
 def node_only():
     """Node on PATH, without jsdom: these tests run the tool's own checks, not a page."""
-    found = shutil.which("node")
+    found = find_node()
     if found is None:
         pytest.skip("Node is not on PATH")
     return found
@@ -39,8 +37,7 @@ def run_tool(node, *args):
 
 
 def net_size(path):
-    (size,) = NET_SVG.findall(path.read_bytes().decode("utf-8"))
-    return tuple(int(v) for v in size)
+    return pfp.net_size(path.read_bytes().decode("utf-8"))
 
 
 def test_fixture_pages_written(tmp_path, capsys):
@@ -58,11 +55,6 @@ def test_fixture_pages_usage(capsys):
     with pytest.raises(SystemExit) as stop:
         pfp.main([])
     assert stop.value.code == 2
-
-
-def test_print_pages_parses(node_only):
-    done = subprocess.run([node_only, "--check", str(TOOL)], capture_output=True, text=True)
-    assert done.returncode == 0, done.stderr
 
 
 def test_print_pages_usage(node_only):

@@ -30,6 +30,12 @@ PAGES = ("print_wide", "print_tall")
 NET_SVG = re.compile(r'<svg class="net\b[^"]*"[^>]*?\bwidth="(\d+)"[^>]*?\bheight="(\d+)"')
 
 
+def net_size(page):
+    """The network figure's width and height attributes, in px."""
+    (size,) = NET_SVG.findall(page)
+    return tuple(int(v) for v in size)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="print_fixture_pages", description=__doc__.splitlines()[0])
     parser.add_argument("--out", required=True, type=Path, help="the folder the pages are written to")
@@ -40,7 +46,7 @@ def main(argv=None) -> int:
     for name in PAGES:
         page = render_page(name, projects[name].data, default_unit_hours=unit)
         (args.out / f"{name}.html").write_bytes(page.encode("utf-8"))
-        (width, height), = NET_SVG.findall(page)
+        width, height = net_size(page)
         print(f"{name}.html: network {width} x {height} px")
     return 0
 
