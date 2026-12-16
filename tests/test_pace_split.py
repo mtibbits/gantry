@@ -616,3 +616,56 @@ def test_demo_doc_states_no_breakdown():
     assert f"`{NO_BREAKDOWN}`" in para and "keys it does not know" in para
     # The release it names is the floor pin's: a move of the pin reddens this.
     assert re.findall(r"devagent ([0-9]+\.[0-9]+\.[0-9]+)", para) == [hd.read_pin()[1]]
+
+
+# --- the contract: devagent's own writer at the second pin (Task 5) ----------------------------
+
+
+def contract_document(tmp_path, checkout, version, slot):
+    """The portfolio JSON devagent's aggregator at `checkout` writes over one project's one issue whose
+    row in an actuals file at `version` is `slot`: (the parsed document, what Gantry's reader keeps)."""
+    import json as _json
+    from datetime import datetime, timezone
+
+    import sample_portfolio as sp
+    from gantry.portfolio_json import read_portfolio
+    from gantry.roots import directory_roots
+
+    cwd = tmp_path / "tree"
+    (cwd / "alpha").mkdir(parents=True)
+    (cwd / "alpha" / "WBS.md").write_bytes(b"- [x] One {issue: Issue-1}\n")
+    home = cwd / "da"
+    (home / "home").mkdir(parents=True)
+    (home / "config.toml").write_bytes(b'[project.alpha]\ndevdoc_dir = "alpha"\n')
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    (home / "actuals.json").write_bytes(sp.dumps({
+        "actuals_version": version, "generated_at": stamp, "inputs": {"project": None},
+        "issues": [{"project": "alpha", "issue": "Issue-1", "actuals": slot}], "projects": [], "unassigned": []}))
+    document = sp.run_aggregator(checkout, cwd, home)
+    return _json.loads(document.read_bytes()), read_portfolio(directory_roots([cwd]), document)
+
+
+def devagent_slot(*, split):
+    """One issue's actuals row in devagent's whole shape: with busy time by kind and tokens by model
+    (actuals 1.1) when `split`, else as an actuals 1.0 file has it."""
+    slot = hp.slot(busy=3600.0, tokens=1000000.0, **({"kinds": KINDS, "by_model": MODELS} if split else {}))
+    slot["tokens"]["raw"] = [
+        {"cache_read": 0, "cache_write_1h": 0, "cache_write_5m": 0, "input": 3120, "model": model, "output": 41200}
+        for model in MODELS]
+    return slot
+
+
+@pytest.mark.verifies("gantry:EI-5")
+def test_contract_aggregator_carries_the_split(tmp_path):
+    import helpers_devagent as hd
+
+    checkout = hd.require_devagent(pin="latest")
+    doc, got = contract_document(tmp_path / "1.1", checkout, "1.1", devagent_slot(split=True))
+    major, minor = (int(part) for part in doc["schema_version"].split("."))
+    assert (major, minor >= 5) == (1, True) and doc["parse_report"] == [] and got.actuals.report == ()
+    assert split_of(got.actuals.issues["alpha", "Issue-1"]) == READ
+    # An actuals 1.0 row has neither field, and devagent copies none: absent is not measured.
+    doc, got = contract_document(tmp_path / "1.0", checkout, "1.0", devagent_slot(split=False))
+    (slot,) = [item["actuals"] for item in doc["projects"][0]["issues"]]
+    assert "kinds" not in slot["time"] and "by_model" not in slot["tokens"]
+    assert split_of(got.actuals.issues["alpha", "Issue-1"]) == (3600.0, None, None, None, None)

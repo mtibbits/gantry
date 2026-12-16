@@ -322,7 +322,10 @@ aggregator (`tests/test_portfolio_equivalence.py`), need a devagent checkout
 at the release named in `tests/devagent.pin`, given by
 `GANTRY_DEVAGENT_DIR`, and devagent's own toolchain (bash and GNU
 coreutils). So does the capacity agreement test
-(`tests/test_capacity.py`). They follow the same rule: without the checkout
+(`tests/test_capacity.py`). The contract test of the actuals' busy time by
+kind and tokens by model (`tests/test_pace_split.py`) needs a second
+checkout, at the release named in `tests/devagent-latest.pin`, given by
+`GANTRY_DEVAGENT_LATEST_DIR`. They follow the same rule: without the checkout
 they skip, except under `CI`, where they fail. On Windows they always skip.
 See
 [docs/devagent-formats.md](docs/devagent-formats.md#fixtures-and-the-contract-test)
@@ -339,7 +342,7 @@ python tools/suite_results.py
 
 It needs everything a full run needs: Node.js with the harness installed,
 the `gantry` console script on `PATH` (an active virtual environment),
-`bash`, `git` and a git work tree, the devagent checkout above, and
+`bash`, `git` and a git work tree, both devagent checkouts above, and
 pytest-xdist (the `dev` extra installs it). When any
 is missing it refuses before running, since a run thinned by skips is a
 partial run. It checks the suite's skip gates it knows, so a new skip gate
@@ -697,7 +700,7 @@ will be read when the maintainer can. Security reports go through
 | git | 2.45 | Latest: on every change, the git on the CI runners, Ubuntu and Windows, which may trail git's latest release; each release records the git it ran on. Oldest: stated from git's release notes, not yet tested: 2.45 is the oldest git that honours `GIT_NO_LAZY_FETCH` (see [Your data stays private](#your-data-stays-private)). |
 | Claude Code | Not yet stated | At every release: the plugin check under [Checks every release runs](#checks-every-release-runs), on the latest release. |
 | bash | Not yet stated | `/gantry:build` runs its launcher with bash. On every change: the launcher's tests, with the bash on the Ubuntu CI runner. At every release: the plugin check, with the bash Claude Code uses there. |
-| devagent | 3.5.0 | Gantry reads the portfolio JSON (devagent's reading of every `WBS.md`), config and records devagent writes. Latest: the maintainer's own installation runs the latest devagent release. Oldest: on every change, on the Ubuntu CI runners, the contract test runs devagent's own record writers at the release `tests/devagent.pin` names (3.5.0) and compares their output with Gantry's fixtures ([devagent-formats.md](docs/devagent-formats.md#fixtures-and-the-contract-test)), and the portfolio tests run its aggregator over Gantry's `WBS.md` fixtures and samples and compare what Gantry reads from its portfolio JSON with committed snapshots ([worksite-page.md](docs/worksite-page.md#reading-devagents-portfolio-json)); the config format is not yet tested against it. The capacity declaration in that config is tested at the same release: on every change, on the Ubuntu CI runners, the agreement test runs devagent's own capacity reader on Gantry's config fixtures and compares what it prints with what Gantry reads from the same files ([devagent-formats.md](docs/devagent-formats.md#the-capacity-declaration)). |
+| devagent | 3.5.0 | Gantry reads the portfolio JSON (devagent's reading of every `WBS.md`), config and records devagent writes. Latest: the maintainer's own installation runs the latest devagent release. Oldest: on every change, on the Ubuntu CI runners, the contract test runs devagent's own record writers at the release `tests/devagent.pin` names (3.5.0) and compares their output with Gantry's fixtures ([devagent-formats.md](docs/devagent-formats.md#fixtures-and-the-contract-test)), and the portfolio tests run its aggregator over Gantry's `WBS.md` fixtures and samples and compare what Gantry reads from its portfolio JSON with committed snapshots ([worksite-page.md](docs/worksite-page.md#reading-devagents-portfolio-json)); the config format is not yet tested against it. The capacity declaration in that config is tested at the same release: on every change, on the Ubuntu CI runners, the agreement test runs devagent's own capacity reader on Gantry's config fixtures and compares what it prints with what Gantry reads from the same files ([devagent-formats.md](docs/devagent-formats.md#the-capacity-declaration)). Each issue's busy time by kind and tokens by model, which the oldest supported release does not write, are tested at a newer one: on every change, on the Ubuntu CI runners, the contract test runs devagent's own aggregator at the release `tests/devagent-latest.pin` names and checks what Gantry reads from its portfolio JSON ([devagent-formats.md](docs/devagent-formats.md#the-pinned-release)). |
 
 Until a tool's oldest version is stated, only its latest release is
 supported. That moves with each upstream release and is not a break.

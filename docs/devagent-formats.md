@@ -36,9 +36,18 @@ Gantry depends on devagent's formats as of one release, named in
 README supports. Every source line cited on this page is a line of that
 release. Moving the pin is a change of its own, made with every file that
 records the pin regenerated
-([Fixtures and the contract test](#fixtures-and-the-contract-test)). A test
-that needs a newer devagent contract than this release adds a second pin
-for its own checkout, as gantry 75f33bc (#39) did.
+([Fixtures and the contract test](#fixtures-and-the-contract-test)).
+
+A test that needs a newer devagent contract than this release uses a second
+pin, `tests/devagent-latest.pin`, for its own checkout, named by
+`GANTRY_DEVAGENT_LATEST_DIR`; the test workflow clones that tag after the
+floor's, with no commit to check, since nothing committed is written at
+it. No committed fixture and no tool uses it. It names the first release
+that writes each issue's busy time by kind and tokens by model, and the
+contract test of those two fields (#235) runs devagent's own aggregator
+there ([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)).
+It is never bumped: it goes when this pin moves to that release or past
+it, as #39's second pin did when the pin moved.
 
 ## Where the records are
 

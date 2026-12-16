@@ -40,6 +40,14 @@ jobs:
           got="$(git -C "$RUNNER_TEMP/devagent" rev-parse HEAD)"
           test "$got" = "$want" || { echo "$(cat tests/devagent.pin) is at $got; the fixtures were written at $want"; exit 1; }
           echo "GANTRY_DEVAGENT_DIR=$RUNNER_TEMP/devagent" >> "$GITHUB_ENV"
+      # devagent at the second pin (tests/devagent-latest.pin), the first release
+      # that writes busy time by kind and tokens by model (#235), named by
+      # GANTRY_DEVAGENT_LATEST_DIR. Nothing committed is written at it, so there
+      # is no commit to check: the test gate checks the clone's version.
+      - shell: bash
+        run: |
+          git clone -q --depth 1 --branch "$(cat tests/devagent-latest.pin)" https://github.com/mtibbits/devagent "$RUNNER_TEMP/devagent-latest"
+          echo "GANTRY_DEVAGENT_LATEST_DIR=$RUNNER_TEMP/devagent-latest" >> "$GITHUB_ENV"
       # Four workers, fixed here so the count is known from this file (#240); --dist loadfile
       # keeps each test file on one worker (tests/helpers_parallel.py DIST, README Development).
       - run: python -m pytest -q -rs -n 4 --dist loadfile
