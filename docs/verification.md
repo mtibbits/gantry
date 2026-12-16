@@ -83,7 +83,10 @@ with a leading zero, is not read. It names them in one of two ways, or both:
 A testcase that carries both has their IDs merged, each once, first seen
 first. One testcase keeps at most 256 IDs; past that the rest are not read
 and the link is reported. An entry that is not a full ID is reported and
-dropped; the valid IDs beside it are kept.
+dropped; the valid IDs beside it are kept. An ID may be up to 200 characters
+long; a longer entry is reported as too long, and the report shows its first
+80 characters. An ID that is read is kept whole: it is not cut, and a page
+that shows it escapes it.
 
 ## pytest
 
@@ -221,7 +224,8 @@ from it, when it:
 
 A file that fails part-way is read as nothing, not as the tests before the
 fault. In one file, the report keeps at most 100 entries of each kind and
-then one entry with a rough count of the rest: an entry repeated past the
+then one entry counting the rest: every entry
+neither listed nor identical to a listed entry, so one repeated past the
 cap is counted each time.
 
 ## What is not kept

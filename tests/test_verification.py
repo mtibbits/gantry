@@ -61,8 +61,14 @@ def test_links(row):
     if want_ids is None:
         assert ids_text is None
         return
-    links = v.link_ids(ids_text, commas_only=True)
-    assert (links.ids, links.bad, links.empty) == (want_ids, want_bad, want_empty)
+    said = []
+    links = v.link_ids(ids_text, commas_only=True, on_bad=said.append)
+    assert (links.ids, said, links.empty) == (want_ids, not_ids(want_bad), want_empty)
+
+
+def not_ids(pieces):
+    """The messages on_bad hears for these bad pieces, in order."""
+    return [v.NOT_AN_ID.format(piece=quoted(piece)) for piece in pieces]
 
 
 # property value -> (IDs, bad pieces, empty)
@@ -81,28 +87,69 @@ PROPERTY_ROWS = {
 def test_property_links(row):
     """The property convention: IDs separated by commas or whitespace, stray ones harmless."""
     text, want_ids, want_bad, want_empty = PROPERTY_ROWS[row]
-    links = v.link_ids(text, commas_only=False)
-    assert (links.ids, links.bad, links.empty) == (want_ids, want_bad, want_empty)
-    assert links.bad_count == len(want_bad)
+    said = []
+    links = v.link_ids(text, commas_only=False, on_bad=said.append)
+    assert (links.ids, said, links.empty) == (want_ids, not_ids(want_bad), want_empty)
 
 
 def test_too_many_ids_keeps_the_first_256():
     text = " ".join(f"a:FR-{n}" for n in range(1, 258))
-    links = v.link_ids(text, commas_only=False)
+    links = v.link_ids(text, commas_only=False, on_bad=pytest.fail)
     assert len(links.ids) == v.MAX_IDS_PER_CASE == 256
     assert links.ids[-1] == ReqId("a", "FR", 256)
     assert links.too_many is True
-    assert v.link_ids("a:FR-1", commas_only=False).too_many is False
+    assert v.link_ids("a:FR-1", commas_only=False, on_bad=pytest.fail).too_many is False
 
 
-def test_bad_pieces_are_bounded():
-    """A hostile property keeps a bounded sample of its bad pieces and counts the rest."""
+def test_bad_pieces_are_not_held():
+    """#241 edge 1: link_ids keeps no sample of its bad pieces; it offers each to the report,
+    in order, as a message of bounded length."""
     text = " ".join(f"bad{n}" for n in range(1000)) + " " + "x" * 5000
-    links = v.link_ids(text, commas_only=False)
-    assert links.bad_count == 1001
-    assert len(links.bad) == v.MAX_BAD_KEPT == 100
-    long_one = v.link_ids("y" * 5000, commas_only=False).bad[0]
-    assert len(long_one) <= v.MAX_PIECE_SHOWN + 3 and long_one.endswith("...")
+    said = []
+    links = v.link_ids(text, commas_only=False, on_bad=said.append)
+    assert len(said) == 1001
+    assert said[0] == v.NOT_AN_ID.format(piece="'bad0'")
+    assert said[-1] == v.TOO_LONG_ID.format(piece=quoted("x" * v.MAX_PIECE_SHOWN + "..."))
+    assert set(links._fields) == {"ids", "empty", "too_many"}
+    assert not hasattr(v, "MAX_BAD_KEPT")
+    longest = max(len(v.NOT_AN_ID), len(v.TOO_LONG_ID)) + len(quoted("\U0010ffff" * v.MAX_PIECE_SHOWN + "..."))
+    wide = []
+    v.link_ids("\U0010ffff" * 5000 + " " + "\U0010ffff" * 150, commas_only=False, on_bad=wide.append)
+    assert len(wide) == 2 and all(len(message) <= longest for message in wide)
+
+
+@pytest.mark.verifies("gantry:FR-29")
+def test_ids_up_to_200_characters_are_read():
+    """#241 edge 5: MAX_ID_CHARS, not the display cut, bounds a piece the parser sees. MAX_DIGITS
+    caps an ID's number, so a long ID has a long namespace."""
+    assert (v.MAX_ID_CHARS, v.MAX_PIECE_SHOWN) == (200, 80)
+    longer, longest = "n" * 76 + ":FR-1", "m" * 195 + ":FR-1"
+    assert (len(longer), len(longest)) == (81, 200)
+    said = []
+    links = v.link_ids(f"{longer}, {longest}", commas_only=True, on_bad=said.append)
+    assert (links.ids, said) == (ids(longer, longest), [])
+    past = "p" * 196 + ":FR-1"
+    links = v.link_ids(past, commas_only=False, on_bad=said.append)
+    assert links.ids == ()
+    assert said == [f"{quoted('p' * 80 + '...')} is longer than 200 characters; it is not read as an ID"]
+    assert v.TOO_LONG_ID == "{piece} is longer than 200 characters; it is not read as an ID"
+
+
+@pytest.mark.verifies("gantry:FR-29", "gantry:QA-5")
+def test_a_200_character_id_is_page_safe(tmp_path):
+    """#241 edge 5: a 200-character ID that names nothing reaches the matrix whole, escaped.
+    Cutting an ID for display is #73's and #74's."""
+    from page_safety import assert_page_safe
+    from test_rtm import fx, page_of
+
+    rid = "z" * 195 + ":FR-1"
+    for sub in ("r", "fx"):
+        (tmp_path / sub).mkdir()
+    sr = results(tmp_path / "r", suite(f'<testcase classname="c" name="t [verifies: {rid}]"><failure/></testcase>'))
+    assert [case.ids for case in sr.cases] == [ids(rid)]
+    page = page_of(fx(tmp_path / "fx", verification={"a": sr._replace(site="a")}))
+    assert rid in page
+    assert_page_safe(page, [rid])
 
 
 def test_a_hostile_name_returns():
@@ -126,7 +173,7 @@ def test_doc_states_the_link_rules():
     text = section(markdown_text(DOC), "## Linking a test")
     assert text is not None
     for phrase in ("property named `verifies`", "[verifies: ", "exactly `verifies`", "merged",
-                   "requirements-format.md"):
+                   "requirements-format.md", "up to 200 characters", "not cut"):
         assert phrase in text, phrase
 
 
@@ -469,6 +516,39 @@ def test_a_long_tag_deep_in_a_file_is_read_at_the_shipped_caps(tmp_path):
     assert [e.message for e in got.report] == [v.TOO_LONG_TAG]
 
 
+def bad_link(n, *pieces):
+    return f'<testcase classname="c" name="t{n}">{prop(" ".join(pieces))}</testcase>'
+
+
+def filled():
+    """100 earlier tests, one listed entry each: the cap is full."""
+    return [bad_link(n, f"e{n}") for n in range(100)]
+
+
+OVERFLOW_ROWS = {
+    # name -> (the file's testcases, the closing entry's count or None)
+    "cap-filled-first": (lambda: filled() + [bad_link(100, *(f"p{k}" for k in range(150)))], 150),
+    "identical-pieces": (lambda: [bad_link(0, *["same"] * 150)], None),
+    "unlisted-repeat": (lambda: filled() + [bad_link(100, "q", "q", "q")], 3),
+    "listed-again": (lambda: [f'<testcase classname="c" name="t [verifies: {", ".join(f"p{k}" for k in range(100))}]">'
+                              + prop(" ".join([f"n{k}" for k in range(50)] + [f"p{k}" for k in range(100)]))
+                              + "</testcase>"], 50),
+}
+
+
+@pytest.mark.verifies("gantry:FR-30")
+@pytest.mark.parametrize("row", list(OVERFLOW_ROWS))
+def test_overflow_counts_what_is_neither_listed_nor_identical(tmp_path, row):
+    """#241 edge 1: the closing entry counts every occurrence that is neither listed nor
+    identical to a listed entry; one repeated past the cap counts each time."""
+    cases, more = OVERFLOW_ROWS[row]
+    got = results(tmp_path, suite(*cases()))
+    closing = [e.message for e in got.report if e.classname is None]
+    assert closing == ([] if more is None else [v.MORE_NOT_LISTED.format(n=more)])
+    listed = [e for e in got.report if e.classname is not None]
+    assert len(listed) == (1 if row == "identical-pieces" else 100)
+
+
 def test_report_cap_per_kind(tmp_path):
     """Past REPORT_CAP entries of one kind in one file, one closing entry counts the rest."""
     bad = " ".join(f"bad{n}" for n in range(v.REPORT_CAP + 5))
@@ -514,7 +594,7 @@ def test_doc_states_what_is_read_and_refused():
     assert "record_testsuite_property" in facts_text and "200 characters" in facts_text
     refusals = section(text, "## Refusals")
     for phrase in ("64 MiB", "DTD", "entity declaration", "not well-formed", "<testsuites>", "UTF-8",
-                   "256", "1024", "100 entries"):
+                   "256", "1024", "100 entries", "neither listed nor identical to a listed entry"):
         assert phrase in refusals, phrase
     not_kept = section(text, "## What is not kept")
     for phrase in ("failure message", "captured output", "`hostname`"):

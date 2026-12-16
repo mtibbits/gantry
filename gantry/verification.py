@@ -32,27 +32,24 @@ _KIND_ORDER = {kind: n for n, kind in enumerate(SITE_REPORT_KINDS)}
 
 # The most IDs one testcase's links keep; past it, one malformed_verifies entry.
 MAX_IDS_PER_CASE = 256
-# A link's bad pieces: the first MAX_BAD_KEPT are kept, each cut to
-# MAX_PIECE_SHOWN characters; every one is counted.
-MAX_BAD_KEPT = 100
-MAX_PIECE_SHOWN = 80
+MAX_ID_CHARS = 200  # the longest piece parsed as an ID; a longer one is TOO_LONG_ID
+MAX_PIECE_SHOWN = 80  # a bad piece is cut to this many characters in its message
 
 NEAR_MISS = "a trailing bracket group whose key is not exactly 'verifies' is not read as a link"
 NO_IDS = "the verifies link names no ID"
 NOT_AN_ID = "{piece} is not a full ID (<namespace>:<code>-<n>)"
 TOO_MANY_IDS = f"the verifies link names more than {MAX_IDS_PER_CASE} IDs; the rest are not read"
+TOO_LONG_ID = f"{{piece}} is longer than {MAX_ID_CHARS} characters; it is not read as an ID"
 
 _LINK_KEY = "verifies"
 _PROPERTY_PIECE = re.compile(r"[^,\s]+")  # one run between separators: linear on any text
 
 
 class Links(NamedTuple):
-    """What one link's text names: its IDs, first seen first and each once, and
-    its pieces that are not full IDs."""
+    """What one link's text names: its IDs, first seen first and each once. Its
+    bad pieces are not kept: link_ids hands each to its caller as it meets it."""
 
     ids: tuple[ReqId, ...]
-    bad: tuple[str, ...]  # the first MAX_BAD_KEPT, each cut to MAX_PIECE_SHOWN characters
-    bad_count: int  # every bad piece
     empty: bool  # the text names nothing at all: NO_IDS
     too_many: bool  # more than MAX_IDS_PER_CASE distinct IDs: TOO_MANY_IDS
 
@@ -102,32 +99,35 @@ def _shown_piece(piece: str) -> str:
     return piece if len(piece) <= MAX_PIECE_SHOWN else piece[:MAX_PIECE_SHOWN] + "..."
 
 
-def link_ids(text: str, *, commas_only: bool) -> Links:
+def link_ids(text: str, *, commas_only: bool, on_bad) -> Links:
     """The IDs a link's text names. The suffix's IDs are separated by commas,
     and an empty piece between them is bad; the property's by commas or
     whitespace, empty pieces dropped. An empty text names nothing. Each piece is
-    a full ID (no default namespace) or bad."""
+    a full ID (no default namespace) of at most MAX_ID_CHARS characters, or bad:
+    `on_bad` is called with each bad piece's message, in order (#241 edge 1:
+    the report alone decides what it lists, finds identical or counts)."""
     text = text.strip()
     if not text:
-        return Links((), (), 0, True, False)
+        return Links((), True, False)
     if commas_only:
         pieces = _comma_pieces(text)
     else:
         pieces = (m.group() for m in _PROPERTY_PIECE.finditer(text))
-    found, seen, bad, bad_count, too_many = [], set(), [], 0, False
+    found, seen, too_many = [], set(), False
     for piece in pieces:
-        rid = parse_id(piece) if len(piece) <= MAX_PIECE_SHOWN else None
+        if len(piece) > MAX_ID_CHARS:
+            on_bad(TOO_LONG_ID.format(piece=quoted(_shown_piece(piece))))
+            continue
+        rid = parse_id(piece)
         if rid is None:
-            bad_count += 1
-            if len(bad) < MAX_BAD_KEPT:
-                bad.append(_shown_piece(piece))
+            on_bad(NOT_AN_ID.format(piece=quoted(_shown_piece(piece))))
         elif rid not in seen:
             if len(found) < MAX_IDS_PER_CASE:
                 seen.add(rid)
                 found.append(rid)
             else:
                 too_many = True
-    return Links(tuple(found), tuple(bad), bad_count, False, too_many)
+    return Links(tuple(found), False, too_many)
 
 
 # --- reading one results file ------------------------------------------------------------
@@ -244,17 +244,18 @@ class _Report:
         self.site, self.file = site, file
         self.entries, self.seen, self.kept, self.over = [], set(), {}, {}
 
-    def add(self, kind, message, classname=None, name=None, *, at=0, extra=0):
+    def add(self, kind, message, classname=None, name=None, *, at=0):
+        """List an entry, or count it: the closing entry's count is every entry
+        neither listed nor identical to a listed one (#241 edge 1)."""
         entry = ResultsEntry(self.site, self.file, kind, message, classname, name)
-        if entry not in self.seen:
-            if self.kept.get(kind, 0) < REPORT_CAP:
-                self.seen.add(entry)
-                self.entries.append((at, entry))
-                self.kept[kind] = self.kept.get(kind, 0) + 1
-            else:
-                extra += 1
-        if extra:
-            self.over[kind] = self.over.get(kind, 0) + extra
+        if entry in self.seen:
+            return
+        if self.kept.get(kind, 0) < REPORT_CAP:
+            self.seen.add(entry)
+            self.entries.append((at, entry))
+            self.kept[kind] = self.kept.get(kind, 0) + 1
+        else:
+            self.over[kind] = self.over.get(kind, 0) + 1
 
     def done(self, test_of=None):
         """The entries by testcase entry, or by test when test_of maps each entry's
@@ -270,16 +271,18 @@ class _Report:
         return tuple(listed + closing)
 
 
-def _link_entries(report, links, classname, name, at):
+def _link(report, text, classname, name, at, *, commas_only):
+    """A link's IDs; its empty text, bad pieces and excess IDs go to the report."""
+
+    def on_bad(message):
+        report.add("malformed_verifies", message, classname, name, at=at)
+
+    links = link_ids(text, commas_only=commas_only, on_bad=on_bad)
     if links.empty:
         report.add("malformed_verifies", NO_IDS, classname, name, at=at)
-    for piece in links.bad:
-        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(piece)), classname, name, at=at)
-    if links.bad_count > len(links.bad):
-        report.add("malformed_verifies", NOT_AN_ID.format(piece=quoted(links.bad[-1])), classname, name,
-                   at=at, extra=links.bad_count - len(links.bad))
     if links.too_many:
         report.add("malformed_verifies", TOO_MANY_IDS, classname, name, at=at)
+    return links.ids
 
 
 class _Parse:
@@ -362,13 +365,9 @@ class _Parse:
             report.add("malformed_verifies", problem, classname, shown, at=at)
         found = []
         if ids_text is not None:
-            links = link_ids(ids_text, commas_only=True)
-            _link_entries(report, links, classname, shown, at)
-            found.extend(links.ids)
+            found.extend(_link(report, ids_text, classname, shown, at, commas_only=True))
         if verifies:
-            links = link_ids(" ".join(verifies), commas_only=False)
-            _link_entries(report, links, classname, shown, at)
-            found.extend(links.ids)
+            found.extend(_link(report, " ".join(verifies), classname, shown, at, commas_only=False))
         merged = tuple(dict.fromkeys(found))
         if len(merged) > MAX_IDS_PER_CASE:
             merged = merged[:MAX_IDS_PER_CASE]
