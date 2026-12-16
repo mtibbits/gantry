@@ -61,7 +61,7 @@ from gantry.model import meta_scalar, meta_values, report_key
 from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
-                                 parse_id, read_requirements)
+                                 link_targets, parse_id, read_requirements, undefined_links)
 from gantry.sites import NO_LEAVES, shown
 from gantry.verification import SITE_REPORT_KINDS, UNVERIFIED
 
@@ -353,15 +353,11 @@ def _links(catalog):
 
     reqs = catalog.requirements
     order = {key: i for i, key in enumerate(reqs)}
-    for r in reqs.values():
-        for key, targets in (("refines", [r.refines]), ("needs", r.needs)):
-            for t in targets:
-                if t is None or t.namespace == r.id.namespace:
-                    continue
-                _, why = catalog.lookup(t)
-                if why is not None:
-                    add(r, "undefined_cross_link",
-                        MESSAGES["undefined_cross_link"].format(key=key, rid=t, why=why))
+    def resolve(r, t):
+        return None if t.namespace == r.id.namespace else catalog.lookup(t)[1]
+
+    for r, key, t, why in undefined_links(reqs.values(), resolve):
+        add(r, "undefined_cross_link", MESSAGES["undefined_cross_link"].format(key=key, rid=t, why=why))
 
     def follow(key):
         t = reqs[key].refines
@@ -497,11 +493,13 @@ def _flows(reqs):
     target resolves; flows go up, never down."""
     flows = {}
     for key, r in reqs.items():
-        if r.refines is not None and str(r.refines) in reqs:
-            flows.setdefault(key, []).append(str(r.refines))
-        for need in r.needs:
-            if str(need) in reqs:
-                flows.setdefault(str(need), []).append(key)
+        for link, t in link_targets(r):
+            if str(t) not in reqs:
+                continue
+            if link == "refines":
+                flows.setdefault(key, []).append(str(t))
+            else:
+                flows.setdefault(str(t), []).append(key)
     return flows
 
 

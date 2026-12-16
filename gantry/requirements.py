@@ -17,6 +17,7 @@ report_key. docs/requirements-format.md states the rules.
 import re
 from dataclasses import dataclass
 from itertools import chain
+from collections.abc import Callable, Iterable, Iterator
 from typing import NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
@@ -510,6 +511,25 @@ def _block_entries(block):
     return entries, None
 
 
+def link_targets(r: Requirement) -> Iterator[tuple[str, ReqId]]:
+    """("refines", target) when `r` refines one, then ("needs", target) for each, in order."""
+    if r.refines is not None:
+        yield "refines", r.refines
+    for t in r.needs:
+        yield "needs", t
+
+
+def undefined_links(reqs: Iterable[Requirement], resolve: Callable[[Requirement, ReqId], str | None]
+                    ) -> Iterator[tuple[Requirement, str, ReqId, str]]:
+    """(r, key, target, why) for each link target `resolve` gives a reason for (None: nothing
+    to report), in requirement order, then link_targets order."""
+    for r in reqs:
+        for key, t in link_targets(r):
+            why = resolve(r, t)
+            if why is not None:
+                yield r, key, t, why
+
+
 class _Reader:
     def __init__(self, namespace, source, first_line, layers, br_namespace):
         self.namespace = namespace
@@ -774,12 +794,12 @@ class _Reader:
     def check_links(self):
         """Report own-namespace targets that are undefined. Another site's
         targets are returned unresolved, for the cross-file reader."""
-        for r in self.requirements.values():
-            for key, targets in (("refines", [r.refines]), ("needs", r.needs)):
-                for t in targets:
-                    own = self.own(t)
-                    if own is not None and own not in self.requirements:
-                        self.add(r.line, "undefined_link", f"{key}: {t} is not defined in this file")
+        def resolve(_r, t):
+            own = self.own(t)
+            return "" if own is not None and own not in self.requirements else None
+
+        for r, key, t, _ in undefined_links(self.requirements.values(), resolve):
+            self.add(r.line, "undefined_link", f"{key}: {t} is not defined in this file")
 
     def check_cycles(self):
         """Report each refines: cycle once, at its earliest-line member. Each

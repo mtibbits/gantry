@@ -989,6 +989,34 @@ def test_link_report_same_line_keeps_link_order():
         for key, t in (("refines", "SR-9"), ("needs", "FR-8"), ("needs", "FR-7"))]
 
 
+def _req(key, refines=None, needs=()):
+    """A requirement built by hand: `key` and its targets are "ns:CODE-n" strings."""
+    return req.Requirement(parse_id(key), "FR", "x", refines and parse_id(refines),
+                           [parse_id(n) for n in needs], "t.md", 1)
+
+
+def test_link_targets_refines_then_needs():
+    r = _req("alpha:UC-1", "alpha:SR-1", ["alpha:FR-1", "alpha:FR-2"])
+    assert [(k, str(t)) for k, t in req.link_targets(r)] == [
+        ("refines", "alpha:SR-1"), ("needs", "alpha:FR-1"), ("needs", "alpha:FR-2")]
+    r = _req("alpha:UC-1", None, ["alpha:FR-1"])
+    assert [(k, str(t)) for k, t in req.link_targets(r)] == [("needs", "alpha:FR-1")]
+
+
+def test_undefined_links_yields_what_the_resolver_names():
+    r1 = _req("alpha:UC-1", "alpha:SR-1", ["alpha:FR-1", "alpha:FR-2"])
+    r2 = _req("alpha:UC-2", "alpha:FR-1", ["alpha:FR-2"])
+
+    def one(r, t):
+        return "why" if str(t) == "alpha:FR-1" and r is r1 else None
+
+    assert [(r, k, str(t), why) for r, k, t, why in req.undefined_links([r1, r2], one)] == [
+        (r1, "needs", "alpha:FR-1", "why")]
+    assert [(r.id.number, k, str(t), why) for r, k, t, why in req.undefined_links([r1, r2], lambda r, t: "")] == [
+        (1, "refines", "alpha:SR-1", ""), (1, "needs", "alpha:FR-1", ""), (1, "needs", "alpha:FR-2", ""),
+        (2, "refines", "alpha:FR-1", ""), (2, "needs", "alpha:FR-2", "")]
+
+
 def test_parse_requirements_skips_a_leading_bom():
     # A caller that passes a file's first section passes its byte-order mark too (#22).
     s = parse(chr(0xFEFF) + "- FR-1: x\n")
