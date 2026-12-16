@@ -1,0 +1,922 @@
+{
+  "pin": "devagent--v3.5.0",
+  "schema_version": "1.3",
+  "site": "print_wide",
+  "status": "read",
+  "reason": null,
+  "nodes": [
+    {
+      "line": 2,
+      "row": true,
+      "key": "1",
+      "issue": null,
+      "outline": "1",
+      "title": "Long chain",
+      "glyph": " ",
+      "state": "pending",
+      "open": null,
+      "priority": null,
+      "epic": null,
+      "parent": null,
+      "meta": {},
+      "depends_on": [],
+      "rank": null,
+      "est": null,
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 3,
+      "row": false,
+      "key": "Issue-1",
+      "issue": "Issue-1",
+      "outline": "1.1",
+      "title": "Step 1",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-1"
+      },
+      "depends_on": [],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 4,
+      "row": false,
+      "key": "Issue-2",
+      "issue": "Issue-2",
+      "outline": "1.2",
+      "title": "Step 2",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-2",
+        "depends_on": [
+          "Issue-1"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-1",
+          "local",
+          "print_wide",
+          "Issue-1"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 5,
+      "row": false,
+      "key": "Issue-3",
+      "issue": "Issue-3",
+      "outline": "1.3",
+      "title": "Step 3",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-3",
+        "depends_on": [
+          "Issue-2"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-2",
+          "local",
+          "print_wide",
+          "Issue-2"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 6,
+      "row": false,
+      "key": "Issue-4",
+      "issue": "Issue-4",
+      "outline": "1.4",
+      "title": "Step 4",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-4",
+        "depends_on": [
+          "Issue-3"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-3",
+          "local",
+          "print_wide",
+          "Issue-3"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 7,
+      "row": false,
+      "key": "Issue-5",
+      "issue": "Issue-5",
+      "outline": "1.5",
+      "title": "Step 5",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-5",
+        "depends_on": [
+          "Issue-4"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-4",
+          "local",
+          "print_wide",
+          "Issue-4"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 8,
+      "row": false,
+      "key": "Issue-6",
+      "issue": "Issue-6",
+      "outline": "1.6",
+      "title": "Step 6",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-6",
+        "depends_on": [
+          "Issue-5"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-5",
+          "local",
+          "print_wide",
+          "Issue-5"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 9,
+      "row": false,
+      "key": "Issue-7",
+      "issue": "Issue-7",
+      "outline": "1.7",
+      "title": "Step 7",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-7",
+        "depends_on": [
+          "Issue-6"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-6",
+          "local",
+          "print_wide",
+          "Issue-6"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 10,
+      "row": false,
+      "key": "Issue-8",
+      "issue": "Issue-8",
+      "outline": "1.8",
+      "title": "Step 8",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-8",
+        "depends_on": [
+          "Issue-7"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-7",
+          "local",
+          "print_wide",
+          "Issue-7"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 11,
+      "row": false,
+      "key": "Issue-9",
+      "issue": "Issue-9",
+      "outline": "1.9",
+      "title": "Step 9",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-9",
+        "depends_on": [
+          "Issue-8"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-8",
+          "local",
+          "print_wide",
+          "Issue-8"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 12,
+      "row": false,
+      "key": "Issue-10",
+      "issue": "Issue-10",
+      "outline": "1.10",
+      "title": "Step 10",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-10",
+        "depends_on": [
+          "Issue-9"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-9",
+          "local",
+          "print_wide",
+          "Issue-9"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 13,
+      "row": false,
+      "key": "Issue-11",
+      "issue": "Issue-11",
+      "outline": "1.11",
+      "title": "Step 11",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-11",
+        "depends_on": [
+          "Issue-10"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-10",
+          "local",
+          "print_wide",
+          "Issue-10"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 14,
+      "row": false,
+      "key": "Issue-12",
+      "issue": "Issue-12",
+      "outline": "1.12",
+      "title": "Step 12",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-12",
+        "depends_on": [
+          "Issue-11"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-11",
+          "local",
+          "print_wide",
+          "Issue-11"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 15,
+      "row": false,
+      "key": "Issue-13",
+      "issue": "Issue-13",
+      "outline": "1.13",
+      "title": "Step 13",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-13",
+        "depends_on": [
+          "Issue-12"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-12",
+          "local",
+          "print_wide",
+          "Issue-12"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 16,
+      "row": false,
+      "key": "Issue-14",
+      "issue": "Issue-14",
+      "outline": "1.14",
+      "title": "Step 14",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-14",
+        "depends_on": [
+          "Issue-13"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-13",
+          "local",
+          "print_wide",
+          "Issue-13"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 17,
+      "row": false,
+      "key": "Issue-15",
+      "issue": "Issue-15",
+      "outline": "1.15",
+      "title": "Step 15",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-15",
+        "depends_on": [
+          "Issue-14"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-14",
+          "local",
+          "print_wide",
+          "Issue-14"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 18,
+      "row": false,
+      "key": "Issue-16",
+      "issue": "Issue-16",
+      "outline": "1.16",
+      "title": "Step 16",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-16",
+        "depends_on": [
+          "Issue-15"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-15",
+          "local",
+          "print_wide",
+          "Issue-15"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 19,
+      "row": false,
+      "key": "Issue-17",
+      "issue": "Issue-17",
+      "outline": "1.17",
+      "title": "Step 17",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-17",
+        "depends_on": [
+          "Issue-16"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-16",
+          "local",
+          "print_wide",
+          "Issue-16"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 20,
+      "row": false,
+      "key": "Issue-18",
+      "issue": "Issue-18",
+      "outline": "1.18",
+      "title": "Step 18",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-18",
+        "depends_on": [
+          "Issue-17"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-17",
+          "local",
+          "print_wide",
+          "Issue-17"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 21,
+      "row": false,
+      "key": "Issue-19",
+      "issue": "Issue-19",
+      "outline": "1.19",
+      "title": "Step 19",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-19",
+        "depends_on": [
+          "Issue-18"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-18",
+          "local",
+          "print_wide",
+          "Issue-18"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    },
+    {
+      "line": 22,
+      "row": false,
+      "key": "Issue-20",
+      "issue": "Issue-20",
+      "outline": "1.20",
+      "title": "Step 20",
+      "glyph": " ",
+      "state": "pending",
+      "open": true,
+      "priority": null,
+      "epic": "1",
+      "parent": null,
+      "meta": {
+        "issue": "Issue-20",
+        "depends_on": [
+          "Issue-19"
+        ]
+      },
+      "depends_on": [
+        [
+          "Issue-19",
+          "local",
+          "print_wide",
+          "Issue-19"
+        ]
+      ],
+      "rank": 3,
+      "est": [
+        "absent",
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "h": null,
+      "satisfies": [],
+      "objective": [],
+      "models": null
+    }
+  ],
+  "links": [
+    [
+      "Issue-1",
+      "Issue-2"
+    ],
+    [
+      "Issue-2",
+      "Issue-3"
+    ],
+    [
+      "Issue-3",
+      "Issue-4"
+    ],
+    [
+      "Issue-4",
+      "Issue-5"
+    ],
+    [
+      "Issue-5",
+      "Issue-6"
+    ],
+    [
+      "Issue-6",
+      "Issue-7"
+    ],
+    [
+      "Issue-7",
+      "Issue-8"
+    ],
+    [
+      "Issue-8",
+      "Issue-9"
+    ],
+    [
+      "Issue-9",
+      "Issue-10"
+    ],
+    [
+      "Issue-10",
+      "Issue-11"
+    ],
+    [
+      "Issue-11",
+      "Issue-12"
+    ],
+    [
+      "Issue-12",
+      "Issue-13"
+    ],
+    [
+      "Issue-13",
+      "Issue-14"
+    ],
+    [
+      "Issue-14",
+      "Issue-15"
+    ],
+    [
+      "Issue-15",
+      "Issue-16"
+    ],
+    [
+      "Issue-16",
+      "Issue-17"
+    ],
+    [
+      "Issue-17",
+      "Issue-18"
+    ],
+    [
+      "Issue-18",
+      "Issue-19"
+    ],
+    [
+      "Issue-19",
+      "Issue-20"
+    ]
+  ],
+  "held_out": [],
+  "report": [],
+  "devagent": []
+}

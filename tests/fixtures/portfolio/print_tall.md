@@ -1,0 +1,87 @@
+# Print tall
+- [ ] Lane 1
+  - [ ] Source 1 1 {issue: Issue-101}
+  - [ ] Source 1 2 {issue: Issue-102}
+  - [ ] Source 1 3 {issue: Issue-103}
+  - [ ] Source 1 4 {issue: Issue-104}
+  - [ ] Source 1 5 {issue: Issue-105}
+  - [ ] Sink 1 {issue: Issue-106, depends_on: [Issue-101, Issue-102, Issue-103, Issue-104, Issue-105]}
+  - [ ] Chain 7 {issue: Issue-107, depends_on: [Issue-106]}
+  - [ ] Chain 8 {issue: Issue-108, depends_on: [Issue-107]}
+  - [ ] Chain 9 {issue: Issue-109, depends_on: [Issue-108]}
+  - [ ] Chain 10 {issue: Issue-110, depends_on: [Issue-109]}
+  - [ ] Chain 11 {issue: Issue-111, depends_on: [Issue-110]}
+  - [ ] Chain 12 {issue: Issue-112, depends_on: [Issue-111]}
+  - [ ] Chain 13 {issue: Issue-113, depends_on: [Issue-112]}
+  - [ ] Chain 14 {issue: Issue-114, depends_on: [Issue-113]}
+  - [ ] Chain 15 {issue: Issue-115, depends_on: [Issue-114]}
+- [ ] Lane 2
+  - [ ] Source 2 1 {issue: Issue-201}
+  - [ ] Source 2 2 {issue: Issue-202}
+  - [ ] Source 2 3 {issue: Issue-203}
+  - [ ] Source 2 4 {issue: Issue-204}
+  - [ ] Source 2 5 {issue: Issue-205}
+  - [ ] Sink 2 {issue: Issue-206, depends_on: [Issue-201, Issue-202, Issue-203, Issue-204, Issue-205]}
+- [ ] Lane 3
+  - [ ] Source 3 1 {issue: Issue-301}
+  - [ ] Source 3 2 {issue: Issue-302}
+  - [ ] Source 3 3 {issue: Issue-303}
+  - [ ] Source 3 4 {issue: Issue-304}
+  - [ ] Source 3 5 {issue: Issue-305}
+  - [ ] Sink 3 {issue: Issue-306, depends_on: [Issue-301, Issue-302, Issue-303, Issue-304, Issue-305]}
+- [ ] Lane 4
+  - [ ] Source 4 1 {issue: Issue-401}
+  - [ ] Source 4 2 {issue: Issue-402}
+  - [ ] Source 4 3 {issue: Issue-403}
+  - [ ] Source 4 4 {issue: Issue-404}
+  - [ ] Source 4 5 {issue: Issue-405}
+  - [ ] Sink 4 {issue: Issue-406, depends_on: [Issue-401, Issue-402, Issue-403, Issue-404, Issue-405]}
+- [ ] Lane 5
+  - [ ] Source 5 1 {issue: Issue-501}
+  - [ ] Source 5 2 {issue: Issue-502}
+  - [ ] Source 5 3 {issue: Issue-503}
+  - [ ] Source 5 4 {issue: Issue-504}
+  - [ ] Source 5 5 {issue: Issue-505}
+  - [ ] Sink 5 {issue: Issue-506, depends_on: [Issue-501, Issue-502, Issue-503, Issue-504, Issue-505]}
+- [ ] Lane 6
+  - [ ] Source 6 1 {issue: Issue-601}
+  - [ ] Source 6 2 {issue: Issue-602}
+  - [ ] Source 6 3 {issue: Issue-603}
+  - [ ] Source 6 4 {issue: Issue-604}
+  - [ ] Source 6 5 {issue: Issue-605}
+  - [ ] Sink 6 {issue: Issue-606, depends_on: [Issue-601, Issue-602, Issue-603, Issue-604, Issue-605]}
+- [ ] Lane 7
+  - [ ] Source 7 1 {issue: Issue-701}
+  - [ ] Source 7 2 {issue: Issue-702}
+  - [ ] Source 7 3 {issue: Issue-703}
+  - [ ] Source 7 4 {issue: Issue-704}
+  - [ ] Source 7 5 {issue: Issue-705}
+  - [ ] Sink 7 {issue: Issue-706, depends_on: [Issue-701, Issue-702, Issue-703, Issue-704, Issue-705]}
+- [ ] Lane 8
+  - [ ] Source 8 1 {issue: Issue-801}
+  - [ ] Source 8 2 {issue: Issue-802}
+  - [ ] Source 8 3 {issue: Issue-803}
+  - [ ] Source 8 4 {issue: Issue-804}
+  - [ ] Source 8 5 {issue: Issue-805}
+  - [ ] Sink 8 {issue: Issue-806, depends_on: [Issue-801, Issue-802, Issue-803, Issue-804, Issue-805]}
+- [ ] Lane 9
+  - [ ] Source 9 1 {issue: Issue-901}
+  - [ ] Source 9 2 {issue: Issue-902}
+  - [ ] Source 9 3 {issue: Issue-903}
+  - [ ] Source 9 4 {issue: Issue-904}
+  - [ ] Source 9 5 {issue: Issue-905}
+  - [ ] Sink 9 {issue: Issue-906, depends_on: [Issue-901, Issue-902, Issue-903, Issue-904, Issue-905]}
+- [ ] Lane 10
+  - [ ] Source 10 1 {issue: Issue-1001}
+  - [ ] Source 10 2 {issue: Issue-1002}
+  - [ ] Source 10 3 {issue: Issue-1003}
+  - [ ] Source 10 4 {issue: Issue-1004}
+  - [ ] Source 10 5 {issue: Issue-1005}
+  - [ ] Sink 10 {issue: Issue-1006, depends_on: [Issue-1001, Issue-1002, Issue-1003, Issue-1004, Issue-1005]}
+- [ ] Lane 11
+  - [ ] Source 11 1 {issue: Issue-1101}
+  - [ ] Source 11 2 {issue: Issue-1102}
+  - [ ] Source 11 3 {issue: Issue-1103}
+  - [ ] Source 11 4 {issue: Issue-1104}
+  - [ ] Source 11 5 {issue: Issue-1105}
+  - [ ] Sink 11 {issue: Issue-1106, depends_on: [Issue-1101, Issue-1102, Issue-1103, Issue-1104, Issue-1105]}

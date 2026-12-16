@@ -128,8 +128,13 @@ FIXTURE_SOURCES = {
     "models": "tests/fixtures/portfolio/models.md",
     "models_project": "tests/fixtures/portfolio/models.md",
     # devagent's typed `est` (#13): one leaf per class and src shape, a range, a token-only leaf
-    # and timed and non-time parent rows. Last, so no earlier project's node ids or position move.
+    # and timed and non-time parent rows. After the earlier sources, so none of their node ids or
+    # positions move.
     "est_json": "tests/fixtures/portfolio/est_json.md",
+    # The print evidence's networks (#208): one 3,612 px wide and one 2,082 x 5,268 px. Last, so
+    # no earlier project's node ids, entries or position move.
+    "print_wide": "tests/fixtures/portfolio/print_wide.md",
+    "print_tall": "tests/fixtures/portfolio/print_tall.md",
 }
 
 # A [project.<name>.step_models] table written after that project's table (#14): the

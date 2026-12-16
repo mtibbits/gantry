@@ -8966,6 +8966,5423 @@
         }
       },
       "actuals": null
+    },
+    {
+      "project": "print_wide",
+      "status": "read",
+      "status_reason": null,
+      "wbs_title": "Print wide",
+      "nodes": [
+        {
+          "id": "n168",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Long chain",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 2,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n169",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 3,
+          "issue": "Issue-1",
+          "meta": {
+            "issue": "Issue-1"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n170",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 4,
+          "issue": "Issue-2",
+          "meta": {
+            "issue": "Issue-2",
+            "depends_on": [
+              "Issue-1"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-1",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-1",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n171",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 5,
+          "issue": "Issue-3",
+          "meta": {
+            "issue": "Issue-3",
+            "depends_on": [
+              "Issue-2"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-2",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-2",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n172",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 6,
+          "issue": "Issue-4",
+          "meta": {
+            "issue": "Issue-4",
+            "depends_on": [
+              "Issue-3"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-3",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-3",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n173",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 7,
+          "issue": "Issue-5",
+          "meta": {
+            "issue": "Issue-5",
+            "depends_on": [
+              "Issue-4"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-4",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-4",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n174",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 6",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 8,
+          "issue": "Issue-6",
+          "meta": {
+            "issue": "Issue-6",
+            "depends_on": [
+              "Issue-5"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-5",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-5",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n175",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 7",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 9,
+          "issue": "Issue-7",
+          "meta": {
+            "issue": "Issue-7",
+            "depends_on": [
+              "Issue-6"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-6",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-6",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n176",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 8",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 10,
+          "issue": "Issue-8",
+          "meta": {
+            "issue": "Issue-8",
+            "depends_on": [
+              "Issue-7"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-7",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-7",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n177",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 9",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 11,
+          "issue": "Issue-9",
+          "meta": {
+            "issue": "Issue-9",
+            "depends_on": [
+              "Issue-8"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-8",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-8",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n178",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 10",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 12,
+          "issue": "Issue-10",
+          "meta": {
+            "issue": "Issue-10",
+            "depends_on": [
+              "Issue-9"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-9",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-9",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n179",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 11",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 13,
+          "issue": "Issue-11",
+          "meta": {
+            "issue": "Issue-11",
+            "depends_on": [
+              "Issue-10"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-10",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-10",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n180",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 12",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 14,
+          "issue": "Issue-12",
+          "meta": {
+            "issue": "Issue-12",
+            "depends_on": [
+              "Issue-11"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-11",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-11",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n181",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 13",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 15,
+          "issue": "Issue-13",
+          "meta": {
+            "issue": "Issue-13",
+            "depends_on": [
+              "Issue-12"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-12",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-12",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n182",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 14",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 16,
+          "issue": "Issue-14",
+          "meta": {
+            "issue": "Issue-14",
+            "depends_on": [
+              "Issue-13"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-13",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-13",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n183",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 15",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 17,
+          "issue": "Issue-15",
+          "meta": {
+            "issue": "Issue-15",
+            "depends_on": [
+              "Issue-14"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-14",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-14",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n184",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 16",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 18,
+          "issue": "Issue-16",
+          "meta": {
+            "issue": "Issue-16",
+            "depends_on": [
+              "Issue-15"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-15",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-15",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n185",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 17",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 19,
+          "issue": "Issue-17",
+          "meta": {
+            "issue": "Issue-17",
+            "depends_on": [
+              "Issue-16"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-16",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-16",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n186",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 18",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 20,
+          "issue": "Issue-18",
+          "meta": {
+            "issue": "Issue-18",
+            "depends_on": [
+              "Issue-17"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-17",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-17",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n187",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 19",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 21,
+          "issue": "Issue-19",
+          "meta": {
+            "issue": "Issue-19",
+            "depends_on": [
+              "Issue-18"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-18",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-18",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n188",
+          "parent": "n168",
+          "depth": 2,
+          "leaf": true,
+          "text": "Step 20",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 22,
+          "issue": "Issue-20",
+          "meta": {
+            "issue": "Issue-20",
+            "depends_on": [
+              "Issue-19"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-19",
+              "scope": "local",
+              "project": "print_wide",
+              "issue": "Issue-19",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        }
+      ],
+      "issues": [
+        {
+          "issue": "Issue-1",
+          "nodes": [
+            "n169"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-2",
+          "nodes": [
+            "n170"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-3",
+          "nodes": [
+            "n171"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-4",
+          "nodes": [
+            "n172"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-5",
+          "nodes": [
+            "n173"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-6",
+          "nodes": [
+            "n174"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-7",
+          "nodes": [
+            "n175"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-8",
+          "nodes": [
+            "n176"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-9",
+          "nodes": [
+            "n177"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-10",
+          "nodes": [
+            "n178"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-11",
+          "nodes": [
+            "n179"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-12",
+          "nodes": [
+            "n180"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-13",
+          "nodes": [
+            "n181"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-14",
+          "nodes": [
+            "n182"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-15",
+          "nodes": [
+            "n183"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-16",
+          "nodes": [
+            "n184"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-17",
+          "nodes": [
+            "n185"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-18",
+          "nodes": [
+            "n186"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-19",
+          "nodes": [
+            "n187"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-20",
+          "nodes": [
+            "n188"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        }
+      ],
+      "rollup": {
+        "by_state": {
+          "pending": {
+            "leaves": 20,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 20
+          },
+          "done": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "skipped": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "stuck": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "in_progress": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "blocked_external": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "parked": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          }
+        },
+        "remaining": {
+          "leaves": 20,
+          "estimated": 0,
+          "estimated_derived": 0,
+          "unestimated": 20,
+          "low_hours": 0,
+          "high_hours": 0,
+          "non_time": {}
+        }
+      },
+      "actuals": null
+    },
+    {
+      "project": "print_tall",
+      "status": "read",
+      "status_reason": null,
+      "wbs_title": "Print tall",
+      "nodes": [
+        {
+          "id": "n189",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 2,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n190",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 1 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 3,
+          "issue": "Issue-101",
+          "meta": {
+            "issue": "Issue-101"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n191",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 1 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 4,
+          "issue": "Issue-102",
+          "meta": {
+            "issue": "Issue-102"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n192",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 1 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 5,
+          "issue": "Issue-103",
+          "meta": {
+            "issue": "Issue-103"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n193",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 1 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 6,
+          "issue": "Issue-104",
+          "meta": {
+            "issue": "Issue-104"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n194",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 1 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 7,
+          "issue": "Issue-105",
+          "meta": {
+            "issue": "Issue-105"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n195",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 8,
+          "issue": "Issue-106",
+          "meta": {
+            "issue": "Issue-106",
+            "depends_on": [
+              "Issue-101",
+              "Issue-102",
+              "Issue-103",
+              "Issue-104",
+              "Issue-105"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-101",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-101",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-102",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-102",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-103",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-103",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-104",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-104",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-105",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-105",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n196",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 7",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 9,
+          "issue": "Issue-107",
+          "meta": {
+            "issue": "Issue-107",
+            "depends_on": [
+              "Issue-106"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-106",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-106",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n197",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 8",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 10,
+          "issue": "Issue-108",
+          "meta": {
+            "issue": "Issue-108",
+            "depends_on": [
+              "Issue-107"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-107",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-107",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n198",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 9",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 11,
+          "issue": "Issue-109",
+          "meta": {
+            "issue": "Issue-109",
+            "depends_on": [
+              "Issue-108"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-108",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-108",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n199",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 10",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 12,
+          "issue": "Issue-110",
+          "meta": {
+            "issue": "Issue-110",
+            "depends_on": [
+              "Issue-109"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-109",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-109",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n200",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 11",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 13,
+          "issue": "Issue-111",
+          "meta": {
+            "issue": "Issue-111",
+            "depends_on": [
+              "Issue-110"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-110",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-110",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n201",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 12",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 14,
+          "issue": "Issue-112",
+          "meta": {
+            "issue": "Issue-112",
+            "depends_on": [
+              "Issue-111"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-111",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-111",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n202",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 13",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 15,
+          "issue": "Issue-113",
+          "meta": {
+            "issue": "Issue-113",
+            "depends_on": [
+              "Issue-112"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-112",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-112",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n203",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 14",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 16,
+          "issue": "Issue-114",
+          "meta": {
+            "issue": "Issue-114",
+            "depends_on": [
+              "Issue-113"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-113",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-113",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n204",
+          "parent": "n189",
+          "depth": 2,
+          "leaf": true,
+          "text": "Chain 15",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 17,
+          "issue": "Issue-115",
+          "meta": {
+            "issue": "Issue-115",
+            "depends_on": [
+              "Issue-114"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-114",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-114",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n205",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 18,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n206",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 2 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 19,
+          "issue": "Issue-201",
+          "meta": {
+            "issue": "Issue-201"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n207",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 2 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 20,
+          "issue": "Issue-202",
+          "meta": {
+            "issue": "Issue-202"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n208",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 2 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 21,
+          "issue": "Issue-203",
+          "meta": {
+            "issue": "Issue-203"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n209",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 2 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 22,
+          "issue": "Issue-204",
+          "meta": {
+            "issue": "Issue-204"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n210",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 2 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 23,
+          "issue": "Issue-205",
+          "meta": {
+            "issue": "Issue-205"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n211",
+          "parent": "n205",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 24,
+          "issue": "Issue-206",
+          "meta": {
+            "issue": "Issue-206",
+            "depends_on": [
+              "Issue-201",
+              "Issue-202",
+              "Issue-203",
+              "Issue-204",
+              "Issue-205"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-201",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-201",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-202",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-202",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-203",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-203",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-204",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-204",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-205",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-205",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n212",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 25,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n213",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 3 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 26,
+          "issue": "Issue-301",
+          "meta": {
+            "issue": "Issue-301"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n214",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 3 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 27,
+          "issue": "Issue-302",
+          "meta": {
+            "issue": "Issue-302"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n215",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 3 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 28,
+          "issue": "Issue-303",
+          "meta": {
+            "issue": "Issue-303"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n216",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 3 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 29,
+          "issue": "Issue-304",
+          "meta": {
+            "issue": "Issue-304"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n217",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 3 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 30,
+          "issue": "Issue-305",
+          "meta": {
+            "issue": "Issue-305"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n218",
+          "parent": "n212",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 31,
+          "issue": "Issue-306",
+          "meta": {
+            "issue": "Issue-306",
+            "depends_on": [
+              "Issue-301",
+              "Issue-302",
+              "Issue-303",
+              "Issue-304",
+              "Issue-305"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-301",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-301",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-302",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-302",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-303",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-303",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-304",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-304",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-305",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-305",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n219",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 32,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n220",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 4 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 33,
+          "issue": "Issue-401",
+          "meta": {
+            "issue": "Issue-401"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n221",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 4 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 34,
+          "issue": "Issue-402",
+          "meta": {
+            "issue": "Issue-402"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n222",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 4 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 35,
+          "issue": "Issue-403",
+          "meta": {
+            "issue": "Issue-403"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n223",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 4 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 36,
+          "issue": "Issue-404",
+          "meta": {
+            "issue": "Issue-404"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n224",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 4 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 37,
+          "issue": "Issue-405",
+          "meta": {
+            "issue": "Issue-405"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n225",
+          "parent": "n219",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 38,
+          "issue": "Issue-406",
+          "meta": {
+            "issue": "Issue-406",
+            "depends_on": [
+              "Issue-401",
+              "Issue-402",
+              "Issue-403",
+              "Issue-404",
+              "Issue-405"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-401",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-401",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-402",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-402",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-403",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-403",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-404",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-404",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-405",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-405",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n226",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 39,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n227",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 5 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 40,
+          "issue": "Issue-501",
+          "meta": {
+            "issue": "Issue-501"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n228",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 5 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 41,
+          "issue": "Issue-502",
+          "meta": {
+            "issue": "Issue-502"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n229",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 5 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 42,
+          "issue": "Issue-503",
+          "meta": {
+            "issue": "Issue-503"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n230",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 5 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 43,
+          "issue": "Issue-504",
+          "meta": {
+            "issue": "Issue-504"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n231",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 5 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 44,
+          "issue": "Issue-505",
+          "meta": {
+            "issue": "Issue-505"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n232",
+          "parent": "n226",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 45,
+          "issue": "Issue-506",
+          "meta": {
+            "issue": "Issue-506",
+            "depends_on": [
+              "Issue-501",
+              "Issue-502",
+              "Issue-503",
+              "Issue-504",
+              "Issue-505"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-501",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-501",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-502",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-502",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-503",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-503",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-504",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-504",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-505",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-505",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n233",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 6",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 46,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n234",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 6 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 47,
+          "issue": "Issue-601",
+          "meta": {
+            "issue": "Issue-601"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n235",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 6 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 48,
+          "issue": "Issue-602",
+          "meta": {
+            "issue": "Issue-602"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n236",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 6 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 49,
+          "issue": "Issue-603",
+          "meta": {
+            "issue": "Issue-603"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n237",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 6 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 50,
+          "issue": "Issue-604",
+          "meta": {
+            "issue": "Issue-604"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n238",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 6 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 51,
+          "issue": "Issue-605",
+          "meta": {
+            "issue": "Issue-605"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n239",
+          "parent": "n233",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 6",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 52,
+          "issue": "Issue-606",
+          "meta": {
+            "issue": "Issue-606",
+            "depends_on": [
+              "Issue-601",
+              "Issue-602",
+              "Issue-603",
+              "Issue-604",
+              "Issue-605"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-601",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-601",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-602",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-602",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-603",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-603",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-604",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-604",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-605",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-605",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n240",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 7",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 53,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n241",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 7 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 54,
+          "issue": "Issue-701",
+          "meta": {
+            "issue": "Issue-701"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n242",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 7 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 55,
+          "issue": "Issue-702",
+          "meta": {
+            "issue": "Issue-702"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n243",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 7 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 56,
+          "issue": "Issue-703",
+          "meta": {
+            "issue": "Issue-703"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n244",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 7 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 57,
+          "issue": "Issue-704",
+          "meta": {
+            "issue": "Issue-704"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n245",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 7 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 58,
+          "issue": "Issue-705",
+          "meta": {
+            "issue": "Issue-705"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n246",
+          "parent": "n240",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 7",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 59,
+          "issue": "Issue-706",
+          "meta": {
+            "issue": "Issue-706",
+            "depends_on": [
+              "Issue-701",
+              "Issue-702",
+              "Issue-703",
+              "Issue-704",
+              "Issue-705"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-701",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-701",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-702",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-702",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-703",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-703",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-704",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-704",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-705",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-705",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n247",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 8",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 60,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n248",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 8 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 61,
+          "issue": "Issue-801",
+          "meta": {
+            "issue": "Issue-801"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n249",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 8 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 62,
+          "issue": "Issue-802",
+          "meta": {
+            "issue": "Issue-802"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n250",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 8 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 63,
+          "issue": "Issue-803",
+          "meta": {
+            "issue": "Issue-803"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n251",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 8 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 64,
+          "issue": "Issue-804",
+          "meta": {
+            "issue": "Issue-804"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n252",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 8 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 65,
+          "issue": "Issue-805",
+          "meta": {
+            "issue": "Issue-805"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n253",
+          "parent": "n247",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 8",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 66,
+          "issue": "Issue-806",
+          "meta": {
+            "issue": "Issue-806",
+            "depends_on": [
+              "Issue-801",
+              "Issue-802",
+              "Issue-803",
+              "Issue-804",
+              "Issue-805"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-801",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-801",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-802",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-802",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-803",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-803",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-804",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-804",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-805",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-805",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n254",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 9",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 67,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n255",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 9 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 68,
+          "issue": "Issue-901",
+          "meta": {
+            "issue": "Issue-901"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n256",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 9 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 69,
+          "issue": "Issue-902",
+          "meta": {
+            "issue": "Issue-902"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n257",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 9 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 70,
+          "issue": "Issue-903",
+          "meta": {
+            "issue": "Issue-903"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n258",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 9 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 71,
+          "issue": "Issue-904",
+          "meta": {
+            "issue": "Issue-904"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n259",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 9 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 72,
+          "issue": "Issue-905",
+          "meta": {
+            "issue": "Issue-905"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n260",
+          "parent": "n254",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 9",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 73,
+          "issue": "Issue-906",
+          "meta": {
+            "issue": "Issue-906",
+            "depends_on": [
+              "Issue-901",
+              "Issue-902",
+              "Issue-903",
+              "Issue-904",
+              "Issue-905"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-901",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-901",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-902",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-902",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-903",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-903",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-904",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-904",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-905",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-905",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n261",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 10",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 74,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n262",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 10 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 75,
+          "issue": "Issue-1001",
+          "meta": {
+            "issue": "Issue-1001"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n263",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 10 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 76,
+          "issue": "Issue-1002",
+          "meta": {
+            "issue": "Issue-1002"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n264",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 10 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 77,
+          "issue": "Issue-1003",
+          "meta": {
+            "issue": "Issue-1003"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n265",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 10 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 78,
+          "issue": "Issue-1004",
+          "meta": {
+            "issue": "Issue-1004"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n266",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 10 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 79,
+          "issue": "Issue-1005",
+          "meta": {
+            "issue": "Issue-1005"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n267",
+          "parent": "n261",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 10",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 80,
+          "issue": "Issue-1006",
+          "meta": {
+            "issue": "Issue-1006",
+            "depends_on": [
+              "Issue-1001",
+              "Issue-1002",
+              "Issue-1003",
+              "Issue-1004",
+              "Issue-1005"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-1001",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1001",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1002",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1002",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1003",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1003",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1004",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1004",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1005",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1005",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n268",
+          "parent": null,
+          "depth": 1,
+          "leaf": false,
+          "text": "Lane 11",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 81,
+          "issue": null,
+          "meta": {},
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": null,
+          "ready_via_parent_row": null
+        },
+        {
+          "id": "n269",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 11 1",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 82,
+          "issue": "Issue-1101",
+          "meta": {
+            "issue": "Issue-1101"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n270",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 11 2",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 83,
+          "issue": "Issue-1102",
+          "meta": {
+            "issue": "Issue-1102"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n271",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 11 3",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 84,
+          "issue": "Issue-1103",
+          "meta": {
+            "issue": "Issue-1103"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n272",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 11 4",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 85,
+          "issue": "Issue-1104",
+          "meta": {
+            "issue": "Issue-1104"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n273",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Source 11 5",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 86,
+          "issue": "Issue-1105",
+          "meta": {
+            "issue": "Issue-1105"
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [],
+          "ready": true,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        },
+        {
+          "id": "n274",
+          "parent": "n268",
+          "depth": 2,
+          "leaf": true,
+          "text": "Sink 11",
+          "state": "pending",
+          "glyph": " ",
+          "source_line": 87,
+          "issue": "Issue-1106",
+          "meta": {
+            "issue": "Issue-1106",
+            "depends_on": [
+              "Issue-1101",
+              "Issue-1102",
+              "Issue-1103",
+              "Issue-1104",
+              "Issue-1105"
+            ]
+          },
+          "meta_unknown_keys": [],
+          "est": {
+            "raw": null,
+            "class": "absent",
+            "low_hours": null,
+            "high_hours": null,
+            "quantity": null,
+            "unit": null,
+            "src": null
+          },
+          "satisfies": [],
+          "h": null,
+          "depends_on": [
+            {
+              "raw": "Issue-1101",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1101",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1102",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1102",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1103",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1103",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1104",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1104",
+              "resolved": true
+            },
+            {
+              "raw": "Issue-1105",
+              "scope": "local",
+              "project": "print_tall",
+              "issue": "Issue-1105",
+              "resolved": true
+            }
+          ],
+          "ready": false,
+          "ready_via_parent_row": false,
+          "models": {
+            "thinking": null,
+            "checking": null
+          }
+        }
+      ],
+      "issues": [
+        {
+          "issue": "Issue-101",
+          "nodes": [
+            "n190"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-102",
+          "nodes": [
+            "n191"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-103",
+          "nodes": [
+            "n192"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-104",
+          "nodes": [
+            "n193"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-105",
+          "nodes": [
+            "n194"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-106",
+          "nodes": [
+            "n195"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-107",
+          "nodes": [
+            "n196"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-108",
+          "nodes": [
+            "n197"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-109",
+          "nodes": [
+            "n198"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-110",
+          "nodes": [
+            "n199"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-111",
+          "nodes": [
+            "n200"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-112",
+          "nodes": [
+            "n201"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-113",
+          "nodes": [
+            "n202"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-114",
+          "nodes": [
+            "n203"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-115",
+          "nodes": [
+            "n204"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-201",
+          "nodes": [
+            "n206"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-202",
+          "nodes": [
+            "n207"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-203",
+          "nodes": [
+            "n208"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-204",
+          "nodes": [
+            "n209"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-205",
+          "nodes": [
+            "n210"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-206",
+          "nodes": [
+            "n211"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-301",
+          "nodes": [
+            "n213"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-302",
+          "nodes": [
+            "n214"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-303",
+          "nodes": [
+            "n215"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-304",
+          "nodes": [
+            "n216"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-305",
+          "nodes": [
+            "n217"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-306",
+          "nodes": [
+            "n218"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-401",
+          "nodes": [
+            "n220"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-402",
+          "nodes": [
+            "n221"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-403",
+          "nodes": [
+            "n222"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-404",
+          "nodes": [
+            "n223"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-405",
+          "nodes": [
+            "n224"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-406",
+          "nodes": [
+            "n225"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-501",
+          "nodes": [
+            "n227"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-502",
+          "nodes": [
+            "n228"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-503",
+          "nodes": [
+            "n229"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-504",
+          "nodes": [
+            "n230"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-505",
+          "nodes": [
+            "n231"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-506",
+          "nodes": [
+            "n232"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-601",
+          "nodes": [
+            "n234"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-602",
+          "nodes": [
+            "n235"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-603",
+          "nodes": [
+            "n236"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-604",
+          "nodes": [
+            "n237"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-605",
+          "nodes": [
+            "n238"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-606",
+          "nodes": [
+            "n239"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-701",
+          "nodes": [
+            "n241"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-702",
+          "nodes": [
+            "n242"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-703",
+          "nodes": [
+            "n243"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-704",
+          "nodes": [
+            "n244"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-705",
+          "nodes": [
+            "n245"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-706",
+          "nodes": [
+            "n246"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-801",
+          "nodes": [
+            "n248"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-802",
+          "nodes": [
+            "n249"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-803",
+          "nodes": [
+            "n250"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-804",
+          "nodes": [
+            "n251"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-805",
+          "nodes": [
+            "n252"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-806",
+          "nodes": [
+            "n253"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-901",
+          "nodes": [
+            "n255"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-902",
+          "nodes": [
+            "n256"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-903",
+          "nodes": [
+            "n257"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-904",
+          "nodes": [
+            "n258"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-905",
+          "nodes": [
+            "n259"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-906",
+          "nodes": [
+            "n260"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1001",
+          "nodes": [
+            "n262"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1002",
+          "nodes": [
+            "n263"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1003",
+          "nodes": [
+            "n264"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1004",
+          "nodes": [
+            "n265"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1005",
+          "nodes": [
+            "n266"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1006",
+          "nodes": [
+            "n267"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1101",
+          "nodes": [
+            "n269"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1102",
+          "nodes": [
+            "n270"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1103",
+          "nodes": [
+            "n271"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1104",
+          "nodes": [
+            "n272"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1105",
+          "nodes": [
+            "n273"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        },
+        {
+          "issue": "Issue-1106",
+          "nodes": [
+            "n274"
+          ],
+          "stuck": null,
+          "checklist": "absent",
+          "next_step": null,
+          "next_step_number": null,
+          "actuals": null
+        }
+      ],
+      "rollup": {
+        "by_state": {
+          "pending": {
+            "leaves": 75,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 75
+          },
+          "done": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "skipped": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "stuck": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "in_progress": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "blocked_external": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          },
+          "parked": {
+            "leaves": 0,
+            "estimated": 0,
+            "estimated_derived": 0,
+            "unestimated": 0
+          }
+        },
+        "remaining": {
+          "leaves": 75,
+          "estimated": 0,
+          "estimated_derived": 0,
+          "unestimated": 75,
+          "low_hours": 0,
+          "high_hours": 0,
+          "non_time": {}
+        }
+      },
+      "actuals": null
     }
   ],
   "parse_report": [
@@ -9538,6 +14955,18 @@
       "source_line": 12,
       "kind": "est_unparseable",
       "message": "est \"soon\" is not a time, non-time or placeholder estimate"
+    },
+    {
+      "project": "print_wide",
+      "source_line": null,
+      "kind": "actuals_unavailable",
+      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
+    },
+    {
+      "project": "print_tall",
+      "source_line": null,
+      "kind": "actuals_unavailable",
+      "message": "devagent-home/actuals.json does not exist; actuals are empty; run /devagent:actuals"
     }
   ],
   "actuals": null

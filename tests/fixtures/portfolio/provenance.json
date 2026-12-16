@@ -21,7 +21,9 @@
     "fires": "tests/fixtures/portfolio/fires.md",
     "models": "tests/fixtures/portfolio/models.md",
     "models_project": "tests/fixtures/portfolio/models.md",
-    "est_json": "tests/fixtures/portfolio/est_json.md"
+    "est_json": "tests/fixtures/portfolio/est_json.md",
+    "print_wide": "tests/fixtures/portfolio/print_wide.md",
+    "print_tall": "tests/fixtures/portfolio/print_tall.md"
   },
   "step_models": {
     "models_project": {

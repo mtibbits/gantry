@@ -42,7 +42,7 @@ def kinds(data, kind):
 def test_auto_report_matches_devagent_on_the_written_fixture():
     doc = hp.written_doc()
     read = [p for p in doc["projects"] if p["status"] == "read"]
-    assert len(read) == 17
+    assert len(read) == 19
     for project in read:
         name = project["project"]
         made = sorted((e["source_line"], e["kind"], e["message"]) for e in hp.auto_report(project))
@@ -337,14 +337,14 @@ def test_stored_sources_leave_out_the_actuals_entries():
     """A Source's report is devagent's reading of one WBS.md text. An actuals_unavailable entry is not
     part of it: it belongs to the document's actuals wiring, and a document site_document makes has no
     `actuals` key, where devagent writes no such entry (#213)."""
-    assert sum(e["kind"] == "actuals_unavailable" for e in hp.written_doc()["parse_report"]) == 18
+    assert sum(e["kind"] == "actuals_unavailable" for e in hp.written_doc()["parse_report"]) == 20
     # The sample document is made with the sample actuals (#25): it has none, and one made without has six.
     assert sum(e["kind"] == "actuals_unavailable" for e in hp.sample_doc()["parse_report"]) == 0
     assert sum(e["kind"] == "actuals_unavailable" for e in hp.without_actuals(hp.sample_doc())["parse_report"]) == 6
     sources = [hp.fixture_source(name) for name in sp.FIXTURE_SOURCES if name != "not_utf8"]
     sources += [hp.sample_source(name) for name in sorted(READABLE)]
     sources.append(hp.tree_source("week_plan/two_sites", "a", b""))
-    assert len(sources) == 17 + 4 + 1
+    assert len(sources) == 19 + 4 + 1
     for made in sources:
         assert all(kind != "actuals_unavailable" for _, kind, _ in made.report)
     doc = hp.site_document({"alpha": hp.fixture_source("page"), "beta": hp.sample_source(SMALL)})

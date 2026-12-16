@@ -81,7 +81,7 @@ def test_consumers_take_parsed_values():
 
 # written.json's projects, by index: the order of tools/sample_portfolio.py's FIXTURE_SOURCES.
 CYCLE, EMPTY, FENCES, IDS, NESTING, NOT_UTF8 = range(6)
-MODELS, MODELS_PROJECT = 15, 16  # #14's two projects, last in FIXTURE_SOURCES
+MODELS, MODELS_PROJECT = 15, 16  # #14's two projects
 AGAIN = "Run devagent's aggregator again (/devagent:portfolio)."
 
 
@@ -573,7 +573,7 @@ SCHEMA_ROWS = (
      "nests deeper than 64 levels"),
     ("a chain 5,000 deep", _set(("projects", EMPTY, "nodes"), chain(5000)), "$.projects[1].nodes[64].parent",
      "nests deeper than 64 levels"),
-    ("shapes are checked before parent links", _both_passes, "$.parse_report[94].message", "not a string"),
+    ("shapes are checked before parent links", _both_passes, "$.parse_report[96].message", "not a string"),
 )
 
 
@@ -581,7 +581,7 @@ def test_schema_breaking_documents(tmp_path):
     assert len(SCHEMA_ROWS) == 71
     doc = hp.written_doc()
     assert (doc["projects"][IDS]["nodes"][1]["id"], doc["projects"][IDS]["nodes"][0]["id"]) == ("n13", "n12")
-    assert doc["projects"][CYCLE]["nodes"][0]["id"] == "n1" and len(doc["parse_report"]) == 95
+    assert doc["projects"][CYCLE]["nodes"][0]["id"] == "n1" and len(doc["parse_report"]) == 97
     assert ", ".join(repr(g) for g in STATE_GLYPHS) == GLYPHS
     seen = set()
     for what, change, where, problem in SCHEMA_ROWS:
@@ -825,7 +825,7 @@ def test_meta_holds_parsed_values_in_document_order():
     assert type(lights.deps[0].raw) is ParsedValue
 
 
-META_COUNTS = (167, 251, 45, 25)  # nodes, scalar values, list values, leaf priorities
+META_COUNTS = (274, 346, 84, 25)  # nodes, scalar values, list values, leaf priorities
 
 
 def shape(data):
@@ -921,7 +921,7 @@ def test_map_document_equals_read_portfolio(tmp_path):
     read = hp.read_doc(tmp_path, hp.written_doc())
     again = mapped()
     assert read == again
-    assert len(read.projects) == 18 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 167
+    assert len(read.projects) == 20 and sum(len(p.data.leaves) + len(p.data.rows) for p in read.projects) == 274
 
 
 @pytest.mark.verifies("gantry:SR-7")
@@ -985,7 +985,8 @@ def test_every_entry_has_one_disposition():
     doc = hp.written_doc()
     got = map_document(doc)
     names = [p["project"] for p in doc["projects"]]
-    later = ("edges", "fires", "models", "models_project", "est_json")  # #83's own source, #12's, #14's two, #13's
+    later = ("edges", "fires", "models", "models_project", "est_json", "print_wide", "print_tall")
+    # #83's own source, #12's, #14's two, #13's, #208's two
     earlier = [n for n in names if n not in later]
     # devagent_report is a sub-sequence of parse_report, unchanged and in document order.
     written = [as_shown(raw) for raw in doc["parse_report"]]
@@ -1002,7 +1003,7 @@ def test_every_entry_has_one_disposition():
     # runs with no actuals.json in its throwaway home.
     assert [(e.project, e.line, e.kind) for e in got.actuals.report] == [
         (name, None, "actuals_unavailable") for name in names]
-    assert len(names) == 18
+    assert len(names) == 20
     # Before `edges`: 59 = 13 mapped + 28 suppressed + 5 shown + 13 consumed.
     assert partition(earlier) == (59, 13, 28, 5, 13)
     assert mapped_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1, "skipped_line": 2, "unresolved_ref": 4}
@@ -1011,7 +1012,7 @@ def test_every_entry_has_one_disposition():
         ("rows", 9, "dep_cycle"), ("rows", 13, "parent_done_leaf_pending")]
     # With `edges`: four near misses and two unresolved refs mapped; two est_unparseable, an
     # issue_malformed and a meta_unreadable shown.
-    assert partition(names) == (95, 31, 29, 17, 18)
+    assert partition(names) == (97, 31, 29, 17, 20)
     assert partition(["edges"]) == (11, 6, 0, 4, 1)
     # With `fires` (#12): five issue-less leaves and seven near misses mapped; two meta_unreadable and an
     # unknown_meta_key shown (the fires count all three as unread lines, #204).
