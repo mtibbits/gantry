@@ -530,6 +530,35 @@ def undefined_links(reqs: Iterable[Requirement], resolve: Callable[[Requirement,
                 yield r, key, t, why
 
 
+def refines_cycles(reqs: dict[str, Requirement], resolve: Callable[[ReqId], str | None],
+                   order: Callable[[str], object]) -> list[list[str]]:
+    """Each refines: cycle among `reqs` once, as its keys, rotated to start at the member with the
+    least `order`, in the order a walk of `reqs` in dict order reaches them. `resolve` gives the key a
+    target names when the walk follows it; None, or a key not in `reqs`, ends the path. Each
+    requirement refines at most one other, so each is visited once."""
+
+    def follow(key):
+        t = reqs[key].refines
+        nxt = None if t is None else resolve(t)
+        return nxt if nxt in reqs else None
+
+    cycles = []
+    state = {}  # key -> "path" while on the current walk, then "done"
+    for start in reqs:
+        path, node = [], start
+        while node is not None and node not in state:
+            state[node] = "path"
+            path.append(node)
+            node = follow(node)
+        if node is not None and state[node] == "path":
+            cycle = path[path.index(node) :]
+            first = cycle.index(min(cycle, key=order))
+            cycles.append(cycle[first:] + cycle[:first])
+        for key in path:
+            state[key] = "done"
+    return cycles
+
+
 class _Reader:
     def __init__(self, namespace, source, first_line, layers, br_namespace):
         self.namespace = namespace
@@ -805,29 +834,12 @@ class _Reader:
         """Report each refines: cycle once, at its earliest-line member. Each
         requirement refines at most one other: walk the paths in file order."""
         reqs = self.requirements
-
-        def follow(key):
-            nxt = self.own(reqs[key].refines)
-            return nxt if nxt in reqs else None
-
-        state = {}  # key -> "path" while on the current walk, then "done"
-        for start in reqs:
-            path, node = [], start
-            while node is not None and node not in state:
-                state[node] = "path"
-                path.append(node)
-                node = follow(node)
-            if node is not None and state[node] == "path":
-                cycle = path[path.index(node) :]
-                first = cycle.index(min(cycle, key=lambda k: reqs[k].line))
-                cycle = cycle[first:] + cycle[:first]
-                head = reqs[cycle[0]]
-                if len(cycle) == 1:
-                    self.add(head.line, "refines_cycle", f"{head.id} refines itself")
-                else:
-                    self.add(head.line, "refines_cycle", "refines cycle: " + " -> ".join(cycle + cycle[:1]))
-            for key in path:
-                state[key] = "done"
+        for cycle in refines_cycles(reqs, self.own, lambda k: reqs[k].line):
+            head = reqs[cycle[0]]
+            if len(cycle) == 1:
+                self.add(head.line, "refines_cycle", f"{head.id} refines itself")
+            else:
+                self.add(head.line, "refines_cycle", "refines cycle: " + " -> ".join(cycle + cycle[:1]))
 
     def result(self):
         self.check_links()

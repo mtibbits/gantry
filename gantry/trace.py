@@ -61,7 +61,7 @@ from gantry.model import meta_scalar, meta_values, report_key
 from gantry.path import ReqPath, SplitPath, build_paths, split_paths
 from gantry.portfolio_file import PORTFOLIO_LABEL, Portfolio, PortfolioEntry, read_portfolio_file
 from gantry.requirements import (PROJECT_LAYERS, ReportEntry, ReqId, Requirement, RequirementSet, in_trace_sites,
-                                 link_targets, parse_id, read_requirements, undefined_links)
+                                 link_targets, parse_id, read_requirements, refines_cycles, undefined_links)
 from gantry.sites import NO_LEAVES, shown
 from gantry.verification import SITE_REPORT_KINDS, UNVERIFIED
 
@@ -353,34 +353,18 @@ def _links(catalog):
 
     reqs = catalog.requirements
     order = {key: i for i, key in enumerate(reqs)}
+
     def resolve(r, t):
         return None if t.namespace == r.id.namespace else catalog.lookup(t)[1]
 
     for r, key, t, why in undefined_links(reqs.values(), resolve):
         add(r, "undefined_cross_link", MESSAGES["undefined_cross_link"].format(key=key, rid=t, why=why))
 
-    def follow(key):
-        t = reqs[key].refines
-        return str(t) if t is not None and str(t) in reqs else None
-
-    # Each requirement refines at most one other: walk the paths in catalog
-    # order, visiting each requirement once.
-    state = {}
-    for start in reqs:
-        path, node = [], start
-        while node is not None and node not in state:
-            state[node] = "path"
-            path.append(node)
-            node = follow(node)
-        if node is not None and state[node] == "path":
-            cycle = path[path.index(node):]
-            if len({reqs[k].id.namespace for k in cycle}) > 1:
-                first = cycle.index(min(cycle, key=order.__getitem__))
-                cycle = cycle[first:] + cycle[:first]
-                add(reqs[cycle[0]], "refines_cycle",
-                    MESSAGES["refines_cycle"].format(chain=" -> ".join(cycle + cycle[:1])))
-        for key in path:
-            state[key] = "done"
+    # A cycle within one namespace is the reader's (D7).
+    for cycle in refines_cycles(reqs, str, order.__getitem__):
+        if len({reqs[k].id.namespace for k in cycle}) > 1:
+            add(reqs[cycle[0]], "refines_cycle",
+                MESSAGES["refines_cycle"].format(chain=" -> ".join(cycle + cycle[:1])))
     return {ns: tuple(sorted(found[ns], key=_entry_key))
             for ns in catalog.sets if ns in found}
 

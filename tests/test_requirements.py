@@ -991,7 +991,7 @@ def test_link_report_same_line_keeps_link_order():
 
 def _req(key, refines=None, needs=()):
     """A requirement built by hand: `key` and its targets are "ns:CODE-n" strings."""
-    return req.Requirement(parse_id(key), "FR", "x", refines and parse_id(refines),
+    return req.Requirement(parse_id(key), "FR", "x", parse_id(refines) if refines else None,
                            [parse_id(n) for n in needs], "t.md", 1)
 
 
@@ -1135,6 +1135,47 @@ def test_cycle_walk_tail_self_loop_and_foreign_target():
     assert [(e.line, e.kind, e.message) for e in s.report] == [
         (1, "refines_cycle", "alpha:FR-1 refines itself"),
         (3, "refines_cycle", "refines cycle: alpha:FR-2 -> alpha:FR-4 -> alpha:FR-2")]
+
+
+def _chain(*links):
+    """{key: requirement} for "a>b" links: a refines b (b None: refines nothing)."""
+    reqs = {}
+    for link in links:
+        key, _, target = link.partition(">")
+        reqs[f"alpha:FR-{key}"] = _req(f"alpha:FR-{key}", target and f"alpha:FR-{target}")
+    return reqs
+
+
+def _keys(cycles):
+    return [[k.removeprefix("alpha:FR-") for k in cycle] for cycle in cycles]
+
+
+def test_refines_cycles_rotates_to_the_order_key_minimum():
+    reqs = _chain("2>3", "3>1", "1>2")  # entered from 2
+    rank = {"alpha:FR-1": 1, "alpha:FR-2": 2, "alpha:FR-3": 0}
+    assert _keys(req.refines_cycles(reqs, str, rank.__getitem__)) == [["3", "1", "2"]]
+    rank = {"alpha:FR-1": 0, "alpha:FR-2": 1, "alpha:FR-3": 2}
+    assert _keys(req.refines_cycles(reqs, str, rank.__getitem__)) == [["1", "2", "3"]]
+
+
+def test_refines_cycles_self_loop_is_one_member():
+    assert _keys(req.refines_cycles(_chain("1>1"), str, str)) == [["1"]]
+
+
+def test_refines_cycles_resolver_ends_a_path():
+    def never(t):
+        assert t is not None
+        return None
+
+    reqs = _chain("1>2", "2>1", "3")
+    assert req.refines_cycles(reqs, never, str) == []
+    assert req.refines_cycles(reqs, lambda t: "alpha:FR-9", str) == []
+    assert _keys(req.refines_cycles(reqs, lambda t: None if t is None else str(t), str)) == [["1", "2"]]
+
+
+def test_refines_cycles_once_each_in_walk_order():
+    reqs = _chain("5>6", "6>5", "1>3", "3>4", "4>3", "7>5")
+    assert _keys(req.refines_cycles(reqs, str, str)) == [["5", "6"], ["3", "4"]]
 
 
 # --- in the trace --------------------------------------------------------------
