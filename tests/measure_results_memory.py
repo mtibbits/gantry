@@ -143,12 +143,17 @@ def _id_case(i, ids_per_test, first):
 
 
 def shape4(scale):
-    """19,850 tests of 256 distinct IDs; under: 390 tests (99,840 IDs)."""
+    """As many tests of 256 distinct IDs as fit in the size limit; under: 390 tests (99,840 IDs)."""
     file_limits, _ = limits(scale)
     per = v.MAX_IDS_PER_CASE
-    one = len(_id_case(0, per, 100_000_000))
-    count = (FULL_BYTES // scale) // one
-    full = _suite(_id_case(i, per, 100_000_000 + i * per) for i in range(count))
+    room, cases = FULL_BYTES // scale - len(_suite([])), []
+    for i in itertools.count():
+        case = _id_case(i, per, 100_000_000 + i * per)
+        if len(case) > room:  # each case's real length: the names and IDs grow
+            break
+        room -= len(case)
+        cases.append(case)
+    full = _suite(cases)
     under = _suite(_id_case(i, per, 100_000_000 + i * per) for i in range(file_limits.ids // per))
     yield Row("4", "full", (full,), "IDs")
     yield Row("4", "under", (under,), "read")
@@ -243,6 +248,16 @@ def names16(scale):
     yield Row("names16", "full", (_suite(parts),), "read")
 
 
+def nested_names(scale):
+    """255 elements nested under the root, each a distinct long ASCII name, left open: expat
+    holds every open tag's name until the end, where the file is refused as not XML (#241
+    final review). Closed, the end tags would halve the names."""
+    depth = v.MAX_DEPTH - 1
+    size = (FULL_BYTES // scale - 64) // depth - 2
+    parts = [b"<" + (b"e%03d" % k) + b"x" * (size - 4) + b">" for k in range(depth)]
+    yield Row("nested-names", "full", (b"<testsuite>" + b"".join(parts),), "not-xml")
+
+
 def bad_pieces(scale):
     """One property of two-character bad pieces, filling the per-file characters: what
     offering every bad piece to the report costs."""
@@ -267,7 +282,7 @@ def own(scale):
 
 
 SHAPES = {"1": shape1, "2": shape2, "3": shape3, "4": shape4, "5": shape5, "6": shape6, "7": shape7,
-          "8": shape8, "names16": names16, "bad-pieces": bad_pieces, "spread": spread, "own": own}
+          "8": shape8, "names16": names16, "nested-names": nested_names, "bad-pieces": bad_pieces, "spread": spread, "own": own}
 
 
 # --- reading and measuring ----------------------------------------------------------------

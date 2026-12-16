@@ -10,7 +10,7 @@ from xml.parsers.expat import ParserCreate
 import pytest
 
 SCALE = 100
-EXTRAS = {"names16", "bad-pieces", "spread", "own"}
+EXTRAS = {"names16", "nested-names", "bad-pieces", "spread", "own"}
 
 
 def well_formed(data):
@@ -35,7 +35,9 @@ def test_every_shape_builds_at_scale(tmp_path):
         assert rows, key
         for row in rows:
             assert row.shape == key
-            assert all(well_formed(data) for data in row.files), (key, row.size)
+            # nested-names is left unclosed on purpose: expat holds every open tag until the end
+            if row.expected != "not-xml":
+                assert all(well_formed(data) for data in row.files), (key, row.size)
             paths = m.write_files(row.files, tmp_path, f"{key}-{row.size}")
             got = m.results_outcome(m.read(paths, tmp_path, SCALE))
             assert got == row.expected, (key, row.size, got)
@@ -106,3 +108,17 @@ def test_doc_records_the_measured_figures():
     for line in (f"held bytes per test: {per_test:.1f}", f"held bytes per character: {per_char:.2f}",
                  f"held bytes per ID: {per_id:.1f}", *TARGETS):
         assert line in text, line
+
+
+@pytest.mark.parametrize("scale", [SCALE, 10])
+def test_every_full_row_fits_the_size_limit(scale):
+    """A full-size row is at most the reader's file size limit, so the reader parses it:
+    one just over is refused from its size and measures nothing (#241 final review)."""
+    import measure_results_memory as m
+
+    for key, build in m.SHAPES.items():
+        if key == "own":
+            continue
+        for row in build(scale):
+            if row.size.startswith("full") and key not in ("7", "spread"):
+                assert sum(map(len, row.files)) <= m.FULL_BYTES // scale, (key, row.size)
