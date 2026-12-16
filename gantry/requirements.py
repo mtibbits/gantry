@@ -17,8 +17,7 @@ report_key. docs/requirements-format.md states the rules.
 import re
 from dataclasses import dataclass
 from itertools import chain
-from collections.abc import Callable, Iterable, Iterator
-from typing import NamedTuple
+from typing import Callable, Iterable, Iterator, NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
