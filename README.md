@@ -419,7 +419,7 @@ the host's devagent config (`config.toml` in devagent's home).
 
 ## Versioning & releases
 
-<!-- Editor note: tests/test_plugin_versioning.py pins the commands in this section and the plugin install lines under Install, and tests/test_changelog.py parses each tools/changelog.py command in this section. -->
+<!-- Editor note: tests/test_plugin_versioning.py pins the commands in this section and the plugin install lines under Install, tests/test_changelog.py parses each tools/changelog.py command in this section, and tests/test_manifest_check_workflow.py pins release step 3's CI paragraph and ties it to the workflow's triggers. -->
 
 Gantry follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html),
 with plain `X.Y.Z` versions (no pre-release or build suffix), so one version
@@ -550,6 +550,19 @@ clone loaded with
    ```
    claude plugin validate --strict .
    ```
+
+   CI runs this validation, and a dry run of the tag command, on every pull
+   request and every push to `main`, with the latest Claude Code release
+   (`.github/workflows/manifest-check.yml`). This step stays: it checks the
+   commit being tagged, with the Claude Code that tags it. When a new Claude
+   Code release turns that CI job red, that is a defect (see
+   [Supported versions](#supported-versions)): an issue is opened, and the
+   job stays a required check. To unblock unrelated merges, the maintainer
+   may pin the job to the last release that passed until the fix merges, by
+   writing `@anthropic-ai/claude-code@<version>` in place of
+   `@anthropic-ai/claude-code@latest` in the workflow, and records the pin
+   in that issue. The fix's pull request restores the `@latest` spec, so the
+   fix is checked with the release that turned the job red.
 
 4. Then push the annotated tag `gantry--v<version>`:
 
