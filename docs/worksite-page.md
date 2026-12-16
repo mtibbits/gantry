@@ -1364,8 +1364,8 @@ evidence (below), which gives it the trace report.
   `Errored tests with no link` and `Verifies links naming no requirement`;
   then `Results files not read, any site`. A requirement item is its
   label. `Failing requirements` lists the site's failing requirements,
-  then each of its failed or errored tests whose links name no requirement,
-  as its test line. `Unverified requirements` lists the site's own
+  then each of its failed or errored tests whose links name no requirement
+  or were not read whole, as its test line. `Unverified requirements` lists the site's own
   requirements whose state is `unverified`, in catalog order, constraints
   included; one reading `results not read` is in no category. A report
   item is `{file} · {test}: {message}`, `{test}` being its classname and
