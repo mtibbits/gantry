@@ -164,3 +164,46 @@ def test_print_palette_is_light():
         assert all(style[:i].endswith("@media screen and (") for i in at), name
     (body,) = [b for p, b in blocks(css_text()) if p == PRINT]
     assert not re.search(r"(^|[;{\s])--[\w-]+\s*:", body)
+
+
+# --- the docs ------------------------------------------------------------------------------
+
+DOC = Path(__file__).resolve().parent.parent / "docs" / "worksite-page.md"
+
+# Each fact by a phrase at its start and one at its end (a partial join would pass on one).
+PRINTING_FACTS = [
+    ("Gantry sets no page size", "while Chrome hides the Layout choice for a page that sets a size"),
+    ("A figure wider than the paper scales to its width", "a narrower one keeps its size"),
+    ("A tall figure continues on the next page", "no page is left blank"),
+    ("The page prints its current state", "the schedule's grouping and its expanded epics"),
+    ("The mode buttons, the schedule controls,", "the requirements' more toggles are hidden"),
+    ("The `#detail` box, the legends and the captions", "stay"),
+    ("The page prints in its light palette even when the device is in dark mode",
+     "The week view prints light the same way"),
+    ("In Chrome 160 on letter paper with 0.4 in margins",
+     "about 27% of screen size in landscape and 20% in portrait"),
+    ("`python3 tools/print_fixture_pages.py --out DIR`", "the `print_wide` and `print_tall` fixture pages"),
+    ("`node tools/print_pages.mjs --chrome PATH --out DIR", "`DIR/print-summary.tsv`"),
+]
+
+
+def collapsed(text):
+    return " ".join(text.split())
+
+
+def test_docs_say_how_the_page_prints():
+    from helpers_docs import markdown_text
+    text = markdown_text(DOC)
+    page = text.split("\n## The page\n", 1)[1].split("\n## ", 1)[0]
+    assert "\n### Printing\n" in page
+    assert page.index("\n### Printing\n") < page.index("\n### The build stamp and sample mode\n")
+    section = collapsed(page.split("\n### Printing\n", 1)[1].split("\n### ", 1)[0])
+    for start, end in PRINTING_FACTS:
+        assert start in section, start
+        assert end in section[section.index(start):], (start, end)
+    assert "3,612 px" in section
+    pane = collapsed(page.split("\n### The leaf details pane\n", 1)[1].split("\n### ", 1)[0])
+    assert "In print the pane is hidden." in pane
+    whole = collapsed(text)
+    assert "each of the 20 projects" in whole and "the 20 fixture snapshots" in whole
+    assert "`print_wide` and `print_tall` (#208:" in whole
