@@ -11,14 +11,16 @@ purpose, which has no writable root (docs/refresh-and-serve.md).
 import ipaddress
 import os
 import re
+import signal
 import socket
 import stat
+import sys
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-from gantry.config import ConfigError, quoted
+from gantry.config import ConfigError, error_reason, quoted
 from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
 from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
 from gantry.sites import config_roots
@@ -51,6 +53,10 @@ ALLOWED_METHODS = ("GET", "HEAD")
 BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n",
           503: b"503 No live build\n", 404: b"404 Not Found\n"}
 PLAIN = "text/plain; charset=utf-8"
+SERVING = "serving on {address} port {port}"
+CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
+# How often the command's wait wakes, so Ctrl+C reaches it on Windows too.
+WAIT_STEP = 0.5
 TYPES = ((".html", "text/html; charset=utf-8"), (".json", "application/json"))
 OTHER_TYPE = "application/octet-stream"
 
@@ -314,3 +320,53 @@ def start_server(config, *, port=None, read_timeout=None):
     server = server_class((str(address), config.serve.port if port is None else port), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
+
+
+# --- the command ------------------------------------------------------------------------
+
+
+def run(config, *, until=None) -> int:
+    """`gantry serve`: start the server, print SERVING once it listens, wait, then stop.
+
+    The wait is `until()` (a test's), or by default until SIGINT or SIGTERM, whose
+    handlers are set before the line is printed and restored after; Ctrl+C there is
+    the same clean end. 0 then; 1 with one `gantry: error:` line for a config error
+    or an address it cannot listen on.
+    """
+    try:
+        address = bind_address(config)
+        server = start_server(config)
+    except ConfigError as e:
+        print(f"gantry: error: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        reason = error_reason(e)
+        print("gantry: error: " + CANNOT_LISTEN.format(address=address, port=config.serve.port, reason=reason),
+              file=sys.stderr)
+        return 1
+    stop = threading.Event()
+    previous = {} if until is not None else _catch(stop)
+    try:
+        print(SERVING.format(address=address, port=server.server_address[1]), flush=True)
+        try:
+            if until is not None:
+                until()
+            else:
+                while not stop.wait(WAIT_STEP):
+                    pass
+        except KeyboardInterrupt:
+            pass
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        server.shutdown()
+        server.server_close()
+    return 0
+
+
+def _catch(stop) -> dict:
+    """Set `stop` on SIGINT and SIGTERM; the handlers they replace, to restore."""
+    def handler(number, frame):
+        stop.set()
+
+    return {number: signal.signal(number, handler) for number in (signal.SIGINT, signal.SIGTERM)}

@@ -18,6 +18,8 @@ gantry fires --config <file>
 python -m gantry fires --config <file>
 gantry refresh --config <file>
 python -m gantry refresh --config <file>
+gantry serve --config <file>
+python -m gantry serve --config <file>
 ```
 
 `--output-dir` writes one build into another folder, with a completion
@@ -29,7 +31,9 @@ building ([the portfolio file](portfolio-file.md#checking-the-file)), and
 the scheduled job that updates the data and swaps in a new build
 ([refresh-and-serve.md](refresh-and-serve.md)); a scheduler runs it as
 `<python> -P -m gantry refresh --config <file>`
-([Scheduling](refresh-and-serve.md#scheduling)).
+([Scheduling](refresh-and-serve.md#scheduling)). `gantry serve` serves
+that live build on the installation's private network until it is
+interrupted ([serving](refresh-and-serve.md)).
 
 There is **no default config location**: no home-folder lookup, no
 environment variable and no fallback. A run with no `--config` is a usage
@@ -231,7 +235,7 @@ the working directory, the home folder or the environment.
 
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
-writes only under its `[refresh] dir`, and a later `gantry serve` writes
+writes only under its `[refresh] dir`, and `gantry serve` writes
 nothing. Every other root is read-only. A writable root may not equal or
 contain an input root (either config file, a planning directory, a site's
 `history` directory or the package directory): that is a config error, exit 1, naming the key
@@ -385,7 +389,7 @@ pages, the index, the reasons and the errors. The page's durations use
 | 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
-`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)).
+`gantry refresh` and `gantry serve` have their own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)).
 
 ## Supported platforms
 

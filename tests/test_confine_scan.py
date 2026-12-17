@@ -213,6 +213,10 @@ EXCEPTIONS = {
     ("gantry/serve.py", "http.server.HTTPServer"): SERVE,
     ("gantry/serve.py", "socket"): SERVE,
     ("gantry/serve.py", "socket.AF_INET6"): SERVE,
+    ("gantry/serve.py", "signal"): SERVE,
+    ("gantry/serve.py", "signal.signal"): SERVE,
+    ("gantry/serve.py", "signal.SIGINT"): SERVE,
+    ("gantry/serve.py", "signal.SIGTERM"): SERVE,
 }
 
 # Every module the scan must parse: the 27 under gantry/ at 39f4afa, less

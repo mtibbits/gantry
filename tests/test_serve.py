@@ -944,3 +944,155 @@ def test_a_second_bind_fails(site):
             serve.start_server(site.config, port=held.getsockname()[1])
     with pytest.raises(OSError):
         serve.start_server(with_serve(site.config, "192.0.2.1"), port=0)
+
+
+# --- the gantry serve command -------------------------------------------------------------
+
+def free_port() -> int:
+    """A port no listener holds now: bound, read and released."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def serve_config(folder, serve_lines, *, refresh=True):
+    tail = ('\n[refresh]\ndir = "refresh"\n' if refresh else "") + "\n[serve]\n" + serve_lines
+    return write_config(folder, tail=tail)
+
+
+CLI_REFUSALS = {
+    "v4-unspecified": ('address = "0.0.0.0"\n', "'serve.address'"),
+    "v6-unspecified": ('address = "::"\n', "'serve.address'"),
+    "v6-unspecified-0": ('address = "::0"\n', "'serve.address'"),
+    "mapped-unspecified": ('address = "::ffff:0.0.0.0"\n', "'serve.address'"),
+    "empty": ('address = ""\n', "'serve.address'"),
+    "host-name": ('address = "localhost"\n', "'serve.address'"),
+    "no-address": ("port = 8080\n", "[serve] address"),
+    "no-refresh-dir": ('address = "127.0.0.1"\n', "[refresh] dir"),
+}
+
+
+@CON_3
+@pytest.mark.parametrize("row", sorted(CLI_REFUSALS), ids=sorted(CLI_REFUSALS))
+def test_cli_refuses_rows(tmp_path, capsys, row):
+    from gantry.cli import main
+
+    assert len(CLI_REFUSALS) == 8
+    lines, named = CLI_REFUSALS[row]
+    path = serve_config(tmp_path / "inst", lines, refresh=row != "no-refresh-dir")
+    assert main(["serve", "--config", str(path)]) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert err.startswith(f"gantry: error: {path}: ") and err.count("\n") == 1 and named in err, err
+
+
+@CON_3
+@pytest.mark.parametrize("ending", ["returns", "interrupt"])
+def test_run_prints_the_line_then_stops_clean(site, capsys, ending):
+    port = free_port()
+    config = with_serve(site.config, "127.0.0.1", port)
+    answered = []
+
+    def until():
+        reply = parse_reply(exchange_to(("127.0.0.1", port), b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"))
+        answered.append(reply.status)
+        if ending == "interrupt":
+            raise KeyboardInterrupt
+
+    assert serve.run(config, until=until) == 0
+    out, err = capsys.readouterr()
+    assert out == f"serving on 127.0.0.1 port {port}\n" and err == ""
+    assert answered == [200]
+    assert_port_free(port)
+
+
+def assert_port_free(port):
+    """No listener holds the port: it binds again, as a restarted server binds it (with
+    SO_REUSEADDR off Windows, since the served connection leaves the port in TIME_WAIT)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as again:
+        if os.name != "nt":
+            again.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        again.bind(("127.0.0.1", port))
+        again.listen()
+
+
+def exchange_to(address, data, deadline=None) -> bytes:
+    deadline = deadline or Deadline()
+    with socket.create_connection(address, timeout=deadline.left()) as sock:
+        sock.sendall(data)
+        chunks = []
+        while chunk := sock.recv(65536):
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@CON_3
+def test_run_bind_error_is_exit_1(site, capsys):
+    assert serve.run(with_serve(site.config, "192.0.2.1", free_port()), until=lambda: None) == 1
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("gantry: error: cannot listen on 192.0.2.1 port ")
+    assert err.count("\n") == 1 and "Traceback" not in err
+
+
+def _child(config_path, deadline):
+    """`python -m gantry serve` as a child with no PYTHONUNBUFFERED: (process, first stdout line,
+    the lines queue), the first line read as bytes under the deadline."""
+    import queue
+    import subprocess
+
+    from test_samples import ROOT
+
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
+    env["PYTHONPATH"] = str(ROOT)
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    child = subprocess.Popen([sys.executable, "-m", "gantry", "serve", "--config", str(config_path)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             env=env, creationflags=flags)
+    lines = queue.Queue()
+    threading.Thread(target=lambda: [lines.put(line) for line in iter(child.stdout.readline, b"")] + [lines.put(b"")],
+                     daemon=True).start()
+    try:
+        first = lines.get(timeout=deadline.left())
+    except queue.Empty:
+        first = b""
+    return child, first
+
+
+SIGNALS = ["SIGTERM", "SIGINT"] if os.name != "nt" else ["forced"]
+
+
+@CON_3
+@pytest.mark.parametrize("ending", SIGNALS)
+def test_cli_child_serves_and_ends_on_a_signal(site, ending):
+    import signal
+
+    deadline = Deadline(60)
+    for attempt in range(3):
+        port = free_port()
+        path = serve_config(site.config.path.parent, f'address = "127.0.0.1"\nport = {port}\n')
+        child, first = _child(path, deadline)
+        try:
+            if first == f"serving on 127.0.0.1 port {port}\n".encode("ascii"):
+                break
+            child.kill()
+            _, err = child.communicate(timeout=deadline.left())
+            assert b"cannot listen" in err and attempt < 2, (first, err)
+        finally:
+            if child.poll() is None and first == b"":
+                child.kill()
+                child.wait(timeout=deadline.left())
+    try:
+        reply = parse_reply(exchange_to(("127.0.0.1", port), b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n", deadline))
+        assert (reply.status, reply.body) == (200, PAGES["index.html"])
+        if ending == "forced":
+            child.kill()
+            child.wait(timeout=deadline.left())
+            return
+        child.send_signal(getattr(signal, ending))
+        _, err = child.communicate(timeout=deadline.left())
+        assert child.returncode == 0, err
+        assert b"Traceback" not in err
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=10)
