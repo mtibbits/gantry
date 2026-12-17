@@ -23,6 +23,8 @@ from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
 from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
 from gantry.sites import config_roots
 
+# A connection that sends nothing for this long is closed.
+READ_TIMEOUT_SECONDS = 10
 # How many times `current` is read while it names no generation, and the seconds between
 # tries: on Windows a read that meets the refresh job's swap can fail for a moment (#35).
 CURRENT_TRIES, CURRENT_STEP = 5, 0.025
@@ -41,6 +43,10 @@ MAPPED = ("{config}: key 'serve.address' is an IPv4-mapped IPv6 address ({addres
 NO_DIR = ('{config}: [refresh] dir is not set; add a [refresh] table with dir = "<path>" '
           "to run gantry serve (docs/refresh-and-serve.md)")
 
+# Every response carries these, the library's own error responses included.
+HEADERS = (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+           ("Referrer-Policy", "no-referrer"))
+ALLOWED_METHODS = ("GET", "HEAD")
 # Each refusal's fixed body, served as text/plain; charset=utf-8.
 BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n",
           503: b"503 No live build\n", 404: b"404 Not Found\n"}
@@ -165,14 +171,22 @@ def content_type(name) -> str:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    """One request: the live generation (503), the target rule and the file (404), then 200.
+    """One request, its checks in this order: no HTTP version (nothing written; the
+    connection closes), Host (421), method (405), the live generation (503), the target
+    rule and the file (404), then 200. A request with a foreign Host learns nothing else.
 
-    start_server makes a subclass per call that carries the run's roots and the
-    refresh folder, so nothing leaks between servers.
+    The library parses the request; this class uses only its seams: every do_<METHOD>
+    lookup gives the one handler, end_headers adds HEADERS, send_error is silent for a
+    request with no version, and `timeout` is the read timeout. start_server makes a
+    subclass per call that carries the run's roots, the refresh folder, the bound
+    address, the listed names and the timeout, so nothing leaks between servers.
     """
 
     roots = None
     folder = None
+    bound = None
+    hostnames = ()
+    timeout = READ_TIMEOUT_SECONDS
     # A test-only hook, called on the request's thread before it is read.
     thread_hook = None
 
@@ -182,7 +196,24 @@ class _Handler(BaseHTTPRequestHandler):
             hook()
         super().setup()
 
-    def do_GET(self):
+    def __getattr__(self, name):
+        # Every method has a handler, so none gets the library's 501 with no Allow header.
+        if name.startswith("do_"):
+            return self._handle
+        raise AttributeError(name)
+
+    def _no_version(self) -> bool:
+        """The request line has no HTTP version: two words, or the library still reads
+        it as HTTP/0.9."""
+        return self.request_version == "HTTP/0.9" or len(getattr(self, "requestline", "").split()) == 2
+
+    def _handle(self):
+        if self._no_version():
+            return
+        if not host_allowed(self.headers.get_all("Host") or [], self.bound, self.hostnames):
+            return self._reply(421, BODIES[421])
+        if self.command not in ALLOWED_METHODS:
+            return self._reply(405, BODIES[405], allow=True)
         generation = self._live_generation()
         if generation is None:
             return self._reply(503, BODIES[503])
@@ -225,16 +256,40 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError, OutsideRoots, ValueError):
             return None
 
-    def _reply(self, status, body, kind=PLAIN):
+    def _reply(self, status, body, kind=PLAIN, *, allow=False):
+        """The status, Gantry's own Content-Type and a true Content-Length; HEAD gets no body."""
         self.send_response(status)
+        if allow:
+            self.send_header("Allow", ", ".join(ALLOWED_METHODS))
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def end_headers(self):
+        for name, value in HEADERS:
+            self.send_header(name, value)
+        super().end_headers()
+
+    def send_error(self, code, message=None, explain=None):
+        # The library's own errors (400, 414, 431, ...) carry HEADERS through end_headers;
+        # a request with no version gets nothing at all.
+        if self._no_version():
+            return
+        super().send_error(code, message, explain)
+
+    def log_message(self, format, *args):
+        pass  # no request log
+
+    def version_string(self):
+        return "gantry"
 
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # On Windows the flag would let a second listener take the same port.
+    allow_reuse_address = os.name != "nt"
 
     def server_bind(self):
         """TCPServer's bind, without HTTPServer's own, which looks the address's name up
@@ -252,7 +307,9 @@ def start_server(config, *, port=None, read_timeout=None):
     if config.refresh.dir is None:
         raise ConfigError(NO_DIR.format(config=config.path))
     roots = config_roots(config, purpose="serve")
-    handler = type("Handler", (_Handler,), {"roots": roots, "folder": config.refresh.dir})
+    handler = type("Handler", (_Handler,), {
+        "roots": roots, "folder": config.refresh.dir, "bound": address, "hostnames": config.serve.hostnames,
+        "timeout": READ_TIMEOUT_SECONDS if read_timeout is None else read_timeout})
     server_class = type("Server", (_Server,), {"address_family": socket.AF_INET6} if address.version == 6 else {})
     server = server_class((str(address), config.serve.port if port is None else port), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()

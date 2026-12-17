@@ -754,3 +754,193 @@ def test_refresh_swaps_are_served(tmp_path):
         build("page-C", "none")
         assert request(server, "/").body == b"page-B"
     assert rdir(config).is_dir()
+
+
+# --- the request rules: no version, Host, method, headers, timeout, exact bind --------------
+
+THREE_HEADERS = (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
+                 ("Referrer-Policy", "no-referrer"))
+
+
+@pytest.fixture
+def named_site(tmp_path):
+    return make_site(tmp_path, hostnames=("Build.Example",))
+
+
+@CON_3
+def test_host_rule_over_a_socket(named_site):
+    with running(named_site.config) as server:
+        port = server.server_address[1]
+        for host in ("127.0.0.1", f"127.0.0.1:{port}", "127.0.0.1:1", "build.example", "BUILD.example:8080"):
+            for target, page in (("/", "index.html"), ("/daily.html", "daily.html")):
+                reply = request(server, target, hosts=(host,))
+                assert (reply.status, reply.body) == (200, PAGES[page]), (host, target)
+        for hosts in (("other.example",), ("127.0.0.1", "other.example"), ()):
+            for target in ("/", "/daily.html"):
+                reply = request(server, target, hosts=hosts)
+                assert (reply.status, reply.body) == (421, serve.BODIES[421]), (hosts, target)
+                assert all(page not in reply.raw for page in PAGES.values())
+
+
+@CON_3
+def test_checks_run_in_order(site):
+    with running(site.config) as server:
+        (site.refresh / "current").unlink()
+        assert request(server, "/", hosts=("other.example",)).status == 421
+        assert request(server, "/", method="POST", hosts=("other.example",),
+                       extra=("Content-Length: 0",)).status == 421
+        assert request(server, "/", method="POST", extra=("Content-Length: 0",)).status == 405
+        assert request(server, "/../update.json").status == 503
+
+
+@CON_3
+@pytest.mark.parametrize("method", ["POST", "PUT", "DELETE", "BREW", "get"])
+def test_other_methods_are_405(site, method):
+    with running(site.config) as server:
+        reply = request(server, "/", method=method, extra=("Content-Length: 0",))
+        assert (reply.status, reply.body) == (405, serve.BODIES[405])
+        assert reply.header("Allow") == "GET, HEAD"
+
+
+@CON_3
+def test_head_answers_as_get_without_a_body(site):
+    with running(site.config) as server:
+        for target in ("/", "/daily.html"):
+            got, head = request(server, target), request(server, target, method="HEAD")
+            assert (head.status, head.body) == (200, b""), target
+            for name in ("Content-Type", "Content-Length"):
+                assert head.header(name) == got.header(name), (target, name)
+        assert (request(server, "/absent.html", method="HEAD").status,
+                request(server, "/absent.html", method="HEAD").body) == (404, b"")
+        foreign = request(server, "/", method="HEAD", hosts=("other.example",))
+        assert (foreign.status, foreign.body) == (421, b"")
+
+
+def _raw_reply(lines):
+    def send(server):
+        return parse_reply(exchange(server, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")))
+    return send
+
+
+EVERY_STATUS = {
+    "200": (lambda server: request(server, "/"), 200),
+    "404": (lambda server: request(server, "/absent.html"), 404),
+    "405": (lambda server: request(server, "/", method="PUT", extra=("Content-Length: 0",)), 405),
+    "421": (lambda server: request(server, "/", hosts=("other.example",)), 421),
+    "503": (None, 503),
+    "400": (_raw_reply(["GET / extra HTTP/1.1", "Host: 127.0.0.1"]), 400),
+    "414": (lambda server: request(server, "/" + "a" * 70000), 414),
+    "431": (_raw_reply(["GET / HTTP/1.1", "Host: 127.0.0.1"] + [f"X-Many-{n}: 1" for n in range(150)]), 431),
+}
+
+
+@CON_3
+@pytest.mark.parametrize("row", sorted(EVERY_STATUS), ids=sorted(EVERY_STATUS))
+def test_every_response_carries_the_three_headers(site, row):
+    assert len(EVERY_STATUS) == 8
+    send, status = EVERY_STATUS[row]
+    with running(site.config) as server:
+        if send is None:
+            (site.refresh / "current").unlink()
+            send = lambda server: request(server, "/")  # noqa: E731
+        reply = send(server)
+        assert reply.status == status, reply.raw[:200]
+        for name, value in THREE_HEADERS:
+            assert reply.header(name) == value, (row, name)
+        assert b"Traceback" not in reply.raw
+
+
+@SR_3
+def test_no_http_version_gets_no_answer(site):
+    # Python 3.11's parser reads header lines after an HTTP/0.9 line before any handler runs,
+    # so there the connection closes at the read timeout; later releases close it at once.
+    with running(site.config, read_timeout=1) as server:
+        assert request(server, "/").status == 200  # control: a versioned request on the same server
+        for line in (b"GET /\r\n", b"POST /\r\n"):
+            assert exchange(server, line) == b"", line
+        for line in (b"GET\r\n", b"GET / HTTP/x\r\n\r\n"):
+            raw = exchange(server, line)
+            if raw:
+                reply = parse_reply(raw)
+                assert reply.status == 400, (line, raw[:200])
+                for name, value in THREE_HEADERS:
+                    assert reply.header(name) == value, (line, name)
+
+
+@CON_3
+def test_idle_connections_time_out(site):
+    deadline = Deadline()
+    with running(site.config, read_timeout=1) as server:
+        host, port = server.server_address[:2]
+
+        def idle():
+            sock = socket.create_connection((host, port), timeout=deadline.left())
+            return sock
+
+        def closed_after(sock) -> float:
+            start = time.monotonic()
+            while True:
+                sock.settimeout(deadline.left())
+                try:
+                    if sock.recv(1024) == b"":
+                        return time.monotonic() - start
+                except ConnectionResetError:
+                    return time.monotonic() - start
+
+        one = idle()
+        try:
+            assert closed_after(one) > 0.5
+        finally:
+            one.close()
+        many = [idle() for _ in range(50)]
+        try:
+            assert request(server, "/", deadline=deadline).status == 200
+            for sock in many:
+                closed_after(sock)
+        finally:
+            for sock in many:
+                sock.close()
+    with running(site.config) as server:
+        assert server.RequestHandlerClass.timeout == serve.READ_TIMEOUT_SECONDS == 10
+
+
+@CON_3
+def test_ipv6_loopback_serves_with_a_bracketed_host(tmp_path):
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        pytest.skip("IPv6 loopback is not available here")
+    v6 = make_site(tmp_path, address="::1")
+    with running(v6.config) as server:
+        port = server.server_address[1]
+        for host in ("[::1]", f"[::1]:{port}"):
+            reply = request(server, "/", hosts=(host,))
+            assert (reply.status, reply.body) == (200, PAGES["index.html"]), host
+        assert request(server, "/", hosts=("::1",)).status == 421
+
+
+@CON_3
+def test_bound_to_one_address_only(site):
+    if sys.platform != "linux":
+        pytest.skip("only Linux routes all of 127.0.0.0/8 to the loopback interface")
+    with running(site.config) as server:
+        port = server.server_address[1]
+        with pytest.raises(ConnectionRefusedError):
+            socket.create_connection(("127.0.0.2", port), timeout=5).close()
+    # Control: a listener on every interface accepts the same connection.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as every:
+        every.bind(("0.0.0.0", 0))
+        every.listen()
+        socket.create_connection(("127.0.0.2", every.getsockname()[1]), timeout=5).close()
+
+
+@CON_3
+def test_a_second_bind_fails(site):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        with pytest.raises(OSError):
+            serve.start_server(site.config, port=held.getsockname()[1])
+    with pytest.raises(OSError):
+        serve.start_server(with_serve(site.config, "192.0.2.1"), port=0)
