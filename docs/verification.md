@@ -19,9 +19,9 @@ worksite page shows its site's states, linked tests and verification report
 a test, pytest, bats, Reading, Run facts, Refusals, Memory, What is not kept,
 The reader's report, Verification state. tests/test_verification.py,
 tests/test_verification_state.py, tests/test_results_budget.py and
-tests/test_results_memory.py read several of them by heading,
-and tests/test_verification.py runs the first python fence under "## pytest" verbatim: no python fence
-may come before it. -->
+tests/test_results_memory.py read several of them by heading, and
+tests/test_verification.py runs the first python fence under "## pytest"
+verbatim: no python fence may come before it. -->
 
 ## The config key
 
