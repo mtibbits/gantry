@@ -6,6 +6,7 @@ The Chrome leg is opt-in (GANTRY_CHROME): it is evidence support, not a gate.
 
 import csv
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -68,6 +69,18 @@ def test_print_pages_missing_chrome(node_only, tmp_path):
     assert done.returncode == 2 and done.stderr.startswith("print_pages: chrome not found: "), done.stderr
 
 
+def test_print_pages_never_builds_page_code():
+    """A value from the command line reaches the page as a call argument, never pasted into
+    script source: every expression the tool evaluates is a constant (#208, CodeQL)."""
+    source = TOOL.read_text(encoding="utf-8")
+    calls = re.findall(r'(?<!function )\bevaluate\(cdp, sessionId, ("[^"]*"|`[^`]*`|\w+)\)', source)
+    assert calls and len(calls) == source.count("evaluate(cdp, sessionId, ") - 1
+    for arg in calls:
+        if re.fullmatch(r"[A-Z_]+", arg):
+            arg = re.search(rf"const {arg} = (`[^`]*`)", source).group(1)
+        assert arg[0] in "\"`" and "${" not in arg, arg
+
+
 def test_print_pages_prints_and_measures(node_only, tmp_path):
     chrome = os.environ.get("GANTRY_CHROME", "")
     if not chrome or not Path(chrome).is_file():
@@ -95,3 +108,9 @@ def test_print_pages_prints_and_measures(node_only, tmp_path):
     assert dark.returncode == 0, dark.stderr
     assert "emulation: dark portrait prefers-color-scheme=dark" in dark.stdout.splitlines()
     assert "emulation: dark landscape prefers-color-scheme=dark" in dark.stdout.splitlines()
+    pin = run_tool(node_only, "--chrome", chrome, "--out", out, "--pin", "Issue-2", page)
+    assert pin.returncode == 0, pin.stderr
+    assert (out / "print_wide-pin-landscape.pdf").read_bytes().startswith(b"%PDF-")
+    odd = 'No"Such\\Leaf'
+    missing = run_tool(node_only, "--chrome", chrome, "--out", out, "--pin", odd, page)
+    assert missing.returncode == 1 and missing.stderr.startswith("print_pages: no element "), missing.stderr

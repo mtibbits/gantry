@@ -194,14 +194,26 @@ async function evaluate(cdp, sessionId, expression) {
   return result.value;
 }
 
+// Runs fn in the page with args passed as values, so a value from the command line is never
+// pasted into script source.
+async function call(cdp, sessionId, fn, ...args) {
+  const { result: page } = await cdp.send("Runtime.evaluate", { expression: "globalThis" }, sessionId);
+  const { result, exceptionDetails } = await cdp.send("Runtime.callFunctionOn", {
+    functionDeclaration: fn.toString(), objectId: page.objectId, arguments: args.map((value) => ({ value })),
+    awaitPromise: true, returnByValue: true,
+  }, sessionId);
+  if (exceptionDetails) throw new Fail(`page script failed: ${exceptionDetails.text}`);
+  return result.value;
+}
+
 async function centre(cdp, sessionId, selector, page) {
-  const at = await evaluate(cdp, sessionId, `(() => {
-    const el = document.querySelector(${JSON.stringify(selector)});
+  const at = await call(cdp, sessionId, (sel) => {
+    const el = document.querySelector(sel);
     if (!el) return null;
     el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
+  }, selector);
   if (at === null) throw new Fail(`no element ${selector} on ${page}`);
   return at;
 }
@@ -218,9 +230,9 @@ async function moveAway(cdp, sessionId, page) {
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, sessionId);
 }
 
-async function until(cdp, sessionId, expression, deadline) {
+async function until(deadline, probe) {
   while (Date.now() < deadline) {
-    if (await evaluate(cdp, sessionId, expression)) return true;
+    if (await probe()) return true;
     await sleep(100);
   }
   return false;
@@ -263,7 +275,8 @@ async function printPage(cdp, opts, pagePath, variant) {
     const notReady = new Fail(`page not ready in 15 s: ${page}`);
     await loaded.catch(() => { throw notReady; });
     await evaluate(cdp, sessionId, "document.fonts.ready.then(() => true)");
-    if (!opts.noScript && !(await until(cdp, sessionId, "!!document.querySelector('#gantt svg')", deadline))) {
+    const drawn = () => evaluate(cdp, sessionId, "!!document.querySelector('#gantt svg')");
+    if (!opts.noScript && !(await until(deadline, drawn))) {
       throw notReady;
     }
     if (opts.state !== undefined) {
@@ -272,23 +285,26 @@ async function printPage(cdp, opts, pagePath, variant) {
       await press(cdp, sessionId, reqButton, page);
       await press(cdp, sessionId, '#gantt .g-toggle[data-lane="0"]', page);
       await moveAway(cdp, sessionId, page);
-      const check = `(() => ({
+      const check = () => call(cdp, sessionId, (button, req) => ({
         mode: document.querySelector(".net").classList.contains("mode-wave") ? "wave" : "all",
-        req: document.querySelector(${JSON.stringify(reqButton)}).getAttribute("aria-pressed") === "true"
-          ? ${JSON.stringify(opts.state)} : null,
+        req: document.querySelector(button).getAttribute("aria-pressed") === "true" ? req : null,
         leaves: [...document.querySelectorAll("#gantt .g-leaf")].filter((t) => t.getClientRects().length > 0).length,
-      }))()`;
-      const ok = `(() => { const s = ${check}; return s.mode === "all" && s.req !== null && s.leaves > 0; })()`;
-      if (!(await until(cdp, sessionId, ok, deadline))) {
-        throw new Fail(`state not reached on ${page}: ${JSON.stringify(await evaluate(cdp, sessionId, check))}`);
+      }), reqButton, opts.state);
+      const ok = async () => {
+        const s = await check();
+        return s.mode === "all" && s.req !== null && s.leaves > 0;
+      };
+      if (!(await until(deadline, ok))) {
+        throw new Fail(`state not reached on ${page}: ${JSON.stringify(await check())}`);
       }
-      console.log(`state: ${JSON.stringify(await evaluate(cdp, sessionId, check))}`);
+      console.log(`state: ${JSON.stringify(await check())}`);
     }
     if (opts.pin !== undefined) {
       await press(cdp, sessionId, `.net .node[data-item=${JSON.stringify(opts.pin)}]`, page);
       await moveAway(cdp, sessionId, page);
-      const pinned = "document.querySelector('.sheet')?.classList.contains('pinned') === true";
-      if (!(await until(cdp, sessionId, pinned, deadline))) {
+      const pinned = () =>
+        evaluate(cdp, sessionId, "document.querySelector('.sheet')?.classList.contains('pinned') === true");
+      if (!(await until(deadline, pinned))) {
         throw new Fail(`state not reached on ${page}: {"pinned":false}`);
       }
     }
