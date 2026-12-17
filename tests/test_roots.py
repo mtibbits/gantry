@@ -280,6 +280,84 @@ def test_link_inside_the_roots_lists_as_its_target(tree):
     assert not entry.is_file and not entry.leaves_roots
 
 
+def _entry_tree(tmp_path):
+    """(roots, folder): a file, a folder, a link to a folder inside the roots, a link out
+    of them and a dangling link, in a folder of one directory root."""
+    base = Path(os.path.realpath(tmp_path))
+    inside, outside = base / "inside", base / "outside"
+    folder = inside / "folder"
+    (folder / "sub").mkdir(parents=True)
+    outside.mkdir()
+    (inside / "target").mkdir()
+    (folder / "a.md").write_bytes(b"text\n")
+    link_dir(inside / "target", folder / "in-link")
+    link_dir(outside, folder / "out-link")
+    gone = inside / "gone"
+    gone.mkdir()
+    link_dir(gone, folder / "dangling")
+    gone.rmdir()
+    return directory_roots([inside]), folder
+
+
+ENTRY_NAMES = ("a.md", "sub", "in-link", "out-link", "dangling")
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("name", ENTRY_NAMES, ids=ENTRY_NAMES)
+def test_entry_confined_agrees_with_the_listing(tmp_path, name):
+    assert len(ENTRY_NAMES) == 5
+    roots, folder = _entry_tree(tmp_path)
+    listed = {e.name: e for e in list_confined(roots, folder, key="dir")}
+    assert gantry.roots.entry_confined(roots, folder / name, key="dir") == listed[name]
+
+
+@pytest.mark.verifies("gantry:SR-3")
+def test_entry_confined_judges_the_last_part_as_written(tmp_path):
+    base = Path(os.path.realpath(tmp_path))
+    inside = base / "inside"
+    (inside / "real" / "child").mkdir(parents=True)
+    link_dir(inside / "real", inside / "linked")
+    roots = directory_roots([inside])
+    entry = gantry.roots.entry_confined(roots, inside / "linked", key="dir")
+    assert entry.is_link and entry.is_dir and not entry.leaves_roots
+    entry = gantry.roots.entry_confined(roots, inside / "linked" / "child", key="dir")
+    assert not entry.is_link and entry.is_dir
+
+
+@pytest.mark.verifies("gantry:SR-3")
+def test_entry_confined_refuses_outside_and_missing(tree):
+    copy, roots, elsewhere = tree
+    with pytest.raises(OutsideRoots) as refused:
+        gantry.roots.entry_confined(roots, elsewhere / "keep.txt", key="refresh.dir")
+    assert "refresh.dir" in str(refused.value)
+    with pytest.raises(FileNotFoundError):
+        gantry.roots.entry_confined(roots, copy / "harbor" / "nope", key="x")
+    for bad in ("", ".", ".."):
+        with pytest.raises(ValueError):
+            gantry.roots.entry_confined(roots, os.path.join(str(copy / "harbor"), bad), key="x")
+    with pytest.raises(ValueError):
+        gantry.roots.entry_confined(roots, str(copy / "harbor") + os.sep + "a\x00b", key="x")
+
+
+def test_list_confined_makes_no_lstat_call_per_entry(tree, monkeypatch):
+    # The helper list_confined shares with entry_confined takes the listing's own
+    # stat result: no os.lstat per entry (#171's cost, kept by #64).
+    copy, roots, _ = tree
+    folder = os.path.normcase(os.path.realpath(copy / "harbor"))
+    calls = []
+    real = os.lstat
+    monkeypatch.setattr(os, "lstat", lambda path, *a, **k: calls.append(os.fspath(path)) or real(path, *a, **k))
+    entries = list_confined(roots, copy / "harbor", key="devdoc_dir")
+
+    def of_entries():
+        return [c for c in calls if os.path.normcase(os.path.dirname(c)) == folder]
+
+    # Resolving the folder itself may lstat its own components; none of its entries is lstat'd.
+    assert entries and of_entries() == []
+    os.lstat(os.path.join(folder, entries[0].name))  # control: an entry's lstat is seen
+    assert len(of_entries()) == 1
+
+
 def test_follow_links_false_refuses_a_symlink(tree):
     copy, roots, _ = tree
     link = copy / "harbor" / "link.md"

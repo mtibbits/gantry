@@ -553,26 +553,39 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     path again, so nothing is opened on the listing's word.
     """
     resolved = _check(roots, path, key=key, site=site)
-    entries = []
     with os.scandir(resolved) as it:
-        for e in it:
-            lst = e.stat(follow_symlinks=False)
-            if not _is_link_stat(lst):
-                entries.append(Entry(e.name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False))
-                continue
-            child = os.path.join(resolved, e.name)
-            target = os.path.realpath(child)
-            if _admitting(roots, os.path.normcase(target), False) is None:
-                # Out of the roots: the target is never stat'd.
-                entries.append(Entry(e.name, False, False, True, True))
-                continue
-            try:
-                st = os.stat(target)
-            except OSError:
-                entries.append(Entry(e.name, False, False, True, False))  # dangling
-                continue
-            entries.append(Entry(e.name, stat.S_ISDIR(st.st_mode), stat.S_ISREG(st.st_mode), True, False))
-    return entries
+        return [_entry(roots, resolved, e.name, e.stat(follow_symlinks=False)) for e in it]
+
+
+def entry_confined(roots, path, *, key, site=None) -> Entry:
+    """One path's entry, as `list_confined` gives it in its folder's listing (#64).
+
+    The folder part is resolved and checked for a read (OutsideRoots otherwise);
+    the last part is taken as written and never followed, so a link there is
+    reported as a link. A missing path raises FileNotFoundError; a NUL, or an
+    empty, `.` or `..` last part, raises ValueError.
+    """
+    head, leaf = os.path.split(_text(path))
+    if leaf in ("", ".", ".."):
+        raise ValueError(f"{_subject(key, site)} has no last part to judge as written")
+    folder = _check(roots, head or os.curdir, key=key, site=site)
+    return _entry(roots, folder, leaf, os.lstat(os.path.join(folder, leaf)))
+
+
+def _entry(roots, folder, name, lst) -> Entry:
+    """The entry for `name` in resolved `folder`, from its own lstat result `lst`; this
+    adds no lstat. A link's target is resolved, and stat'd only when it lies inside the
+    roots: out of them it is never stat'd."""
+    if not _is_link_stat(lst):
+        return Entry(name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False)
+    target = os.path.realpath(os.path.join(folder, name))
+    if _admitting(roots, os.path.normcase(target), False) is None:
+        return Entry(name, False, False, True, True)
+    try:
+        st = os.stat(target)
+    except OSError:
+        return Entry(name, False, False, True, False)  # dangling
+    return Entry(name, stat.S_ISDIR(st.st_mode), stat.S_ISREG(st.st_mode), True, False)
 
 
 def resolve_confined(roots, path, *, key, site=None) -> PurePath:
