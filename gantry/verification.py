@@ -144,7 +144,8 @@ def link_ids(text: str, *, commas_only: bool, on_bad) -> Links:
 MAX_RESULTS_BYTES = 64 * 1024 * 1024  # a larger file is refused unread
 MAX_DEPTH = 256  # elements open at once; expat keeps about 131 bytes for each
 MAX_NAMES = 1024  # distinct element and attribute names; expat interns every one
-# Their summed length: expat holds an open element's name, and every attribute
+# The summed length of the distinct names, and of the names of the elements open at
+# once, repeats included: expat holds every open element's name, and every attribute
 # name of a tag, several times over before any handler can refuse it (#241 red team).
 MAX_NAME_CHARS = 1_000_000
 # One tag or comment's bytes: expat interns a tag's attribute names before any handler
@@ -168,8 +169,8 @@ NO_ROOT = "the results file has no <testsuites> or <testsuite> root"
 TOO_DEEP = f"the results file nests elements more than {MAX_DEPTH} deep; it is not read"
 TOO_MANY_NAMES = (f"the results file uses more than {MAX_NAMES} distinct element or attribute names; "
                   "it is not read")
-TOO_LONG_NAMES = (f"the results file's distinct element and attribute names hold more than {MAX_NAME_CHARS} "
-                  "characters; it is not read")
+TOO_LONG_NAMES = (f"the results file's distinct element and attribute names, or the names of the elements "
+                  f"open at once, hold more than {MAX_NAME_CHARS} characters; it is not read")
 TOO_BIG_TO_READ = "the results file could not be read within memory"
 TOO_LONG_TAG = (f"the results file holds a tag or comment longer than {MAX_TAG_BYTES // (1024 * 1024)} MiB; "
                 "it is not read")
@@ -376,6 +377,7 @@ class _Parse:
         self.stack = bytearray()
         self.names = set()
         self.name_chars = 0  # the summed length of `names`
+        self.open_chars = 0  # the summed length of the open elements' names
         self.tests = {}  # (classname, raw name, file attr) -> _Test, in first-entry order
         self.case = None  # the open entry: [classname, raw name, file attr, outcome rank, verifies values]
         self.earliest = None  # (instant, as written, zoned): the first of the earliest
@@ -388,10 +390,13 @@ class _Parse:
                 if new not in names:
                     names.add(new)
                     self.name_chars += len(new)
-            if len(names) > MAX_NAMES:
-                raise _Refused(TOO_MANY_NAMES)
-            if self.name_chars > MAX_NAME_CHARS:
-                raise _Refused(TOO_LONG_NAMES)
+                    if len(names) > MAX_NAMES:
+                        raise _Refused(TOO_MANY_NAMES)
+                    if self.name_chars > MAX_NAME_CHARS:
+                        raise _Refused(TOO_LONG_NAMES)
+        self.open_chars += len(name)
+        if self.open_chars > MAX_NAME_CHARS:
+            raise _Refused(TOO_LONG_NAMES)
         stack = self.stack
         if len(stack) >= MAX_DEPTH:
             raise _Refused(TOO_DEEP)
@@ -426,6 +431,7 @@ class _Parse:
         stack.append(kind)
 
     def end(self, name):
+        self.open_chars -= len(name)
         if self.stack.pop() == _CASE:
             self._close_case()
 

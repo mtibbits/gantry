@@ -702,6 +702,29 @@ def test_long_names_are_refused(tmp_path, where):
     assert [e.message for e in past.report] == [v.TOO_LONG_NAMES]
 
 
+@pytest.mark.verifies("gantry:FR-30")
+def test_names_on_a_known_element_and_open_names_are_charged(tmp_path):
+    """#241 red team, round 2: a known element's new attribute names are counted
+    against both name caps; a name seen again charges nothing; and the names of the
+    elements open at once count, repeats included, while closed ones do not."""
+    def refused(body):
+        return [e.message for e in read_text(tmp_path, "<testsuites>" + body + "</testsuites>").report]
+
+    long = "a" * 400_000
+    # A known element `e` brings, in a later tag, new attribute names past each cap.
+    assert refused("<e/><e " + " ".join(f'n{k}=""' for k in range(v.MAX_NAMES)) + "/>") == [v.TOO_MANY_NAMES]
+    assert refused(f'<e/><e {long}1="" {long}2="" {long}3=""/>') == [v.TOO_LONG_NAMES]
+    # Seen long names cost nothing again: one new short name with them is read.
+    room = v.MAX_NAME_CHARS - len("testsuites") - len("e") - 2 * len(long) - 2
+    assert refused(f'<e {long}1="" {long}2=""/><e {long}1="" {long}2="" {"b" * room}=""/>') == []
+    # One name, open 3 deep, holds 3 times its length; the same name closed each time does not.
+    shared = "x" * 300_000
+    assert refused(f"<{shared}><{shared}><{shared}></{shared}></{shared}></{shared}>") == []
+    assert refused(f"<{shared}><{shared}><{shared}><{shared}></{shared}></{shared}></{shared}></{shared}>") == [
+        v.TOO_LONG_NAMES]
+    assert refused(f"<{shared}/>" * 10) == []
+
+
 def test_one_oversized_tag_is_refused_before_it_is_parsed(tmp_path, monkeypatch):
     """Final review: one start tag of many distinct attribute names is refused
     before expat completes it, so its names are never interned."""
@@ -829,7 +852,7 @@ def test_doc_states_what_is_read_and_refused():
         assert phrase in facts_text, phrase
     refusals = section(text, "## Refusals")
     for phrase in ("64 MiB", "DTD", "entity declaration", "not well-formed", "<testsuites>", "UTF-8",
-                   "256", "1024", "100 entries", "neither listed nor identical to a listed entry"):
+                   "256", "1024", "1,000,000", "100 entries", "neither listed nor identical to a listed entry"):
         assert phrase in refusals, phrase
     not_kept = section(text, "## What is not kept")
     for phrase in ("failure message", "captured output", "`hostname`"):

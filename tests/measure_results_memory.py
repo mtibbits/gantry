@@ -241,17 +241,11 @@ def shape8(scale):
     yield Row("8", "under-suffix", (suffixed(under),), "read")
 
 
-def _names_past(total, otherwise):
-    """A row's outcome where its distinct names hold `total` characters: MAX_NAME_CHARS is
-    not scaled, so a scaled row may stay under it."""
-    return "long-names" if total > v.MAX_NAME_CHARS else otherwise
-
-
 def names16(scale):
     """16 attribute names of 3.9 MiB in a BMP wide character: the names set and expat's pool."""
     size = (39 * MIB // 10 // scale - 16) // len(BMP_WIDE.encode())
     parts = [f'<x n{k:02d}{BMP_WIDE * size}="1"/>'.encode() for k in range(16)]
-    yield Row("names16", "full", (_suite(parts),), _names_past(16 * (size + 3), "read"))
+    yield Row("names16", "full", (_suite(parts),), "long-names")
 
 
 def nested_names(scale):
@@ -261,7 +255,7 @@ def nested_names(scale):
     depth = v.MAX_DEPTH - 1
     size = (FULL_BYTES // scale - 64) // depth - 2
     parts = [b"<" + (b"e%03d" % k) + b"x" * (size - 4) + b">" for k in range(depth)]
-    yield Row("nested-names", "full", (b"<testsuite>" + b"".join(parts),), _names_past(depth * size, "not-xml"))
+    yield Row("nested-names", "full", (b"<testsuite>" + b"".join(parts),), "long-names")
 
 
 _ASCII = string.ascii_letters + string.digits
@@ -316,8 +310,42 @@ def names_and_tag(scale):
     depth = min(v.MAX_DEPTH - 2, (start - len(head) - 600) // (size + 2))
     nested = b"".join(b"<" + (b"e%03d" % k) + b"x" * (size - 4) + b">" for k in range(depth))
     tag = _attribute_tag(min(FULL_BYTES // scale - start, 5 * MIB // scale - 2))
-    yield Row("names-and-tag", "full", (_comment_to(head + nested, start) + tag,),
-              _names_past(depth * size, "names"))
+    yield Row("names-and-tag", "full", (_comment_to(head + nested, start) + tag,), "long-names")
+
+
+def _limit_cases(scale):
+    """Tests that spend the per-file limits on the costliest objects per test: a distinct
+    one-character wide classname and file=, a wide name and a link suffix (#241 red team)."""
+    file_limits, _ = limits(scale)
+    n = file_limits.tests - file_limits.tests // 10_000
+    each = file_limits.characters // n
+    out = []
+    for i in range(n):
+        tail = f"[verifies:n{i % 10}:FR-{300 + i % 600}]"
+        name = WIDE + "w" * (each - 3 - len(tail)) + tail
+        out.append(f'<testcase classname="{chr(0x20000 + i)}" file="{chr(0x40000 + i)}" name="{name}"/>'.encode())
+    return b"".join(out)
+
+
+def limits_and_tag(scale):
+    """The per-file limits spent, then attr-tag's tag (#241 red team, round 2): what a file
+    holds when the tag arrives, and the tag's cost, in one file."""
+    head = b"<testsuite>" + _limit_cases(scale)
+    start = 59 * MIB // scale + 1
+    pad = 3 * MIB // scale
+    while start - len(head) > pad:
+        head = _comment_to(head, len(head) + pad)
+    yield Row("limits-and-tag", "full", (_comment_to(head, start) + _attribute_tag(5 * MIB // scale - 2),), "names")
+
+
+def shared_open(scale):
+    """250 open elements sharing one long name, then the per-file limits spent, then
+    attr-tag's tag (#241 red team, round 2: 466.9 MiB when only distinct names counted)."""
+    cases = _limit_cases(scale)
+    start = 59 * MIB // scale + 1
+    size = (start - 11 - len(cases) - 4096 // scale) // 250 - 2
+    head = b"<testsuite>" + (b"<" + b"e" * size + b">") * 250 + cases
+    yield Row("shared-open", "full", (_comment_to(head, start) + _attribute_tag(5 * MIB // scale - 2),), "long-names")
 
 
 def bad_pieces(scale):
@@ -366,13 +394,14 @@ def spread(scale):
 def own(scale):
     """Gantry's own results file, when a suite run has written it."""
     path = _REPO / "out" / "test-results" / "pytest.xml"
-    if path.is_file():
+    if path.is_file() and scale == 1:  # a real file cannot be scaled
         yield Row("own", "full", (path.read_bytes(),), "read")
 
 
 SHAPES = {"1": shape1, "2": shape2, "3": shape3, "4": shape4, "5": shape5, "6": shape6, "7": shape7,
           "8": shape8, "names16": names16, "nested-names": nested_names,
-          "attr-tag": attr_tag, "names-and-tag": names_and_tag, "bad-pieces": bad_pieces,
+          "attr-tag": attr_tag, "names-and-tag": names_and_tag, "limits-and-tag": limits_and_tag,
+          "shared-open": shared_open, "bad-pieces": bad_pieces,
           "repeat-pieces": repeat_pieces, "wide-held": wide_held, "spread": spread, "own": own}
 
 
@@ -486,7 +515,8 @@ def main(argv=None):
     out = args.out or Path(tempfile.mkdtemp(prefix="gantry-measure-"))
     out.mkdir(parents=True, exist_ok=True)
     out = out.resolve()
-    rows = []
+    rows, unexpected = [], []
+    v.MAX_NAME_CHARS //= args.scale  # a cap the rows reach, scaled with the limits
     try:
         print("\t".join(COLUMNS), flush=True)
         for key in args.shape or list(SHAPES):
@@ -494,13 +524,15 @@ def main(argv=None):
                 stem = f"{row.shape}-{row.size}"
                 paths = write_files(row.files, out, stem)
                 mib = sum(len(f) for f in row.files) / MIB
-                shape, size = row.shape, row.size
+                shape, size, expected = row.shape, row.size, row.expected
                 del row
                 got, peak, held, seconds = measure(paths, out, args.scale)
                 line = (shape, size, f"{mib:.1f}", got, f"{peak:.1f}", f"{held:.1f}", f"{seconds:.1f}",
                         *environment())
                 print("\t".join(line), flush=True)
                 rows.append(line)
+                if got != expected:
+                    unexpected.append(f"{shape} {size}: {got}, expected {expected}")
                 if args.out is None:
                     for path in paths:
                         path.unlink()
@@ -517,7 +549,9 @@ def main(argv=None):
     finally:
         if args.out is None:
             shutil.rmtree(out, ignore_errors=True)
-    return 0
+    for line in unexpected:
+        print(f"unexpected outcome: {line}", file=sys.stderr)
+    return 1 if unexpected else 0
 
 
 if __name__ == "__main__":

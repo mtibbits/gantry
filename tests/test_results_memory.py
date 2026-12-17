@@ -10,7 +10,7 @@ from xml.parsers.expat import ParserCreate
 import pytest
 
 SCALE = 100
-EXTRAS = {"names16", "nested-names", "attr-tag", "names-and-tag", "bad-pieces", "repeat-pieces", "wide-held", "spread", "own"}
+EXTRAS = {"names16", "nested-names", "attr-tag", "names-and-tag", "limits-and-tag", "shared-open", "bad-pieces", "repeat-pieces", "wide-held", "spread", "own"}
 
 
 def well_formed(data):
@@ -20,11 +20,15 @@ def well_formed(data):
 
 
 @pytest.mark.verifies("gantry:FR-30")
-def test_every_shape_builds_at_scale(tmp_path):
-    """Every named shape (1 to 8) and every extra row but `own` builds at 1/100 size as
-    well-formed XML, and the reader, under the limits at 1/100, reads or refuses each as
-    the issue expects at full size."""
+def test_every_shape_builds_at_scale(tmp_path, monkeypatch):
+    """Every named shape (1 to 8) and every extra row but `own` builds at 1/100 size, as
+    well-formed XML but for the rows left open on purpose, and the reader, under the
+    limits and the name cap at 1/100, reads or refuses each as it does at full size."""
     import measure_results_memory as m
+
+    from gantry import verification as v
+
+    monkeypatch.setattr(v, "MAX_NAME_CHARS", v.MAX_NAME_CHARS // SCALE)
 
     assert set(m.SHAPES) == {str(n) for n in range(1, 9)} | EXTRAS
     built = 0
@@ -36,7 +40,7 @@ def test_every_shape_builds_at_scale(tmp_path):
         for row in rows:
             assert row.shape == key
             # these rows are left unclosed on purpose: expat holds every open tag until the end
-            if key not in ("nested-names", "attr-tag", "names-and-tag"):
+            if key not in ("nested-names", "attr-tag", "names-and-tag", "limits-and-tag", "shared-open"):
                 assert all(well_formed(data) for data in row.files), (key, row.size)
             paths = m.write_files(row.files, tmp_path, f"{key}-{row.size}")
             got = m.results_outcome(m.read(paths, tmp_path, SCALE))
