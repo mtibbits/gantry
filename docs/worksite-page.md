@@ -478,19 +478,21 @@ two sets:
 
 - `<site>.json` for each of the six sample sites, read from the document
   the pinned devagent release writes over `samples/`;
-- `fixture/<project>.json` for each of the 18 projects of
+- `fixture/<project>.json` for each of the 20 projects of
   `tests/fixtures/portfolio/written.json`. That file is the same release's
   document over the `WBS.md` texts the parser tests read: the 13 Gantry's
   own reader was tested with until #12 deleted it, `edges` (shapes where
   the two readers differed), `fires` (the fires tests' lines), and
   `models` and `models_project` (#14: one node per model-key role, the
-  second beside a `[project.<name>.step_models]` table), and `est_json`
+  second beside a `[project.<name>.step_models]` table), `est_json`
   (#13: one leaf per `est` class and `src` shape, a range, a token-only
-  leaf, and timed and non-time parent rows).
+  leaf, and timed and non-time parent rows), and `print_wide` and
+  `print_tall` (#208: a 3,612 px wide and a 2,082 × 5,268 px network for
+  the print evidence).
 
 Two tests in `tests/test_portfolio_equivalence.py` stand on them:
 
-1. The reader against the 17 fixture snapshots, byte for byte. It needs no
+1. The reader against the 20 fixture snapshots, byte for byte. It needs no
    devagent checkout, so it runs on every CI leg.
 2. The reader against the six sample snapshots, on a document made during
    the test. It needs a devagent checkout (below).
@@ -1038,7 +1040,8 @@ reads `Hover over a leaf, tap it or tab to it to see its details here.`
   wide beside the page, scrolling on its own when it is taller than the
   window. Below 900 px it is a bar fixed to the bottom of the window, at
   most 45% of its height, shown only while a leaf is pinned, and the page
-  gains as much padding at its foot so its last lines scroll clear.
+  gains as much padding at its foot so its last lines scroll clear. In
+  print the pane is hidden.
 - **Hidden work.** A page whose work section is hidden (`This site has no
   leaves.` and the other status lines) has no pane and no status element.
 
@@ -1724,6 +1727,42 @@ level, such as the index, it is `sites/<name>.html#leaf-<key>`. A browser
 matches the fragment, as written, to the id. `gantry/links.py` builds the
 anchor and both hrefs, so every view uses the same encoding, and the folder
 works opened from disk and under any path prefix.
+
+### Printing
+
+Printing a worksite page from the browser puts every figure on paper whole,
+in portrait or landscape as chosen in the print dialog (#208). Gantry sets
+no page size, so Chrome's dialog keeps its Layout choice, while Chrome hides
+the Layout choice for a page that sets a size.
+
+- **Figures.** A figure wider than the paper scales to its width, keeping
+  its proportions; a narrower one keeps its size. A tall figure continues on
+  the next page. No figure is clipped, drawn over the text after it or
+  printed with a scrollbar, and no page is left blank (checked in Chrome
+  160). A figure that does not fit in the rest of a page starts on the next
+  one, which can leave the page before it mostly empty.
+- **State.** The page prints its current state: the network's mode, the
+  selected requirement and its path, the schedule's grouping and its
+  expanded epics.
+- **Hidden.** The mode buttons, the schedule controls, the Leaf details
+  pane and the requirements' more toggles are hidden. The `#detail` box,
+  the legends and the captions stay.
+- **Palette.** The page prints in its light palette even when the device is
+  in dark mode: the dark colours apply on screen only. The week view prints
+  light the same way.
+- **Legibility.** A wide network shrinks with the paper, and its text with
+  it. In Chrome 160 on letter paper with 0.4 in margins, the 3,612 px
+  network of the `print_wide` fixture prints at about 27% of screen size in
+  landscape and 20% in portrait, so its smallest text is about 2 pt and
+  1.5 pt. Printing a network that wide readably is not solved.
+- **Evidence tools.** `python3 tools/print_fixture_pages.py --out DIR`
+  writes the `print_wide` and `print_tall` fixture pages.
+  `node tools/print_pages.mjs --chrome PATH --out DIR [--state REQ]
+  [--pin KEY] [--dark] [--no-script] PAGE.html...` (Node 22 or later)
+  prints pages in its own headless Chrome over the DevTools protocol, in
+  portrait and landscape on letter paper, and appends each figure's scale
+  and smallest text to `DIR/print-summary.tsv`. `tests/test_print_tools.py` runs it when
+  `GANTRY_CHROME` names a Chrome executable.
 
 ### The build stamp and sample mode
 

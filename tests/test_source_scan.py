@@ -294,6 +294,7 @@ ALLOWED_TOOL_IMPORTS = {
     ("check_demo.py", "page_safety"),
     ("check_demo.py", "sample_roles"),
     ("pages_artifact.py", "page_safety"),
+    ("print_fixture_pages.py", "sample_portfolio"),
     ("sample_portfolio.py", "devagent_record_fixtures"),
     ("update_expected_leaves.py", "sample_portfolio"),
     ("update_path_records.py", "test_path_records"),

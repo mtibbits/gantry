@@ -73,7 +73,7 @@ SHEET = "templates/leaf_colours.css"
 CUE_TOKENS = ["--crit", "--crit-ink", "--near", "--near-ink", "--held", "--xsite", "--done",
               *(f"--m-{m}{ink}" for m in ("haiku", "sonnet", "opus", "fable", "other") for ink in ("", "-ink"))]
 BASE_TOKENS = ["--sheet", "--ink", "--muted", "--rule"]
-DARK = "@media (prefers-color-scheme: dark)"
+DARK = "@media screen and (prefers-color-scheme: dark)"
 
 
 def schemes(css):

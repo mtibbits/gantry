@@ -1,0 +1,22 @@
+# Print wide
+- [ ] Long chain
+  - [ ] Step 1 {issue: Issue-1}
+  - [ ] Step 2 {issue: Issue-2, depends_on: [Issue-1]}
+  - [ ] Step 3 {issue: Issue-3, depends_on: [Issue-2]}
+  - [ ] Step 4 {issue: Issue-4, depends_on: [Issue-3]}
+  - [ ] Step 5 {issue: Issue-5, depends_on: [Issue-4]}
+  - [ ] Step 6 {issue: Issue-6, depends_on: [Issue-5]}
+  - [ ] Step 7 {issue: Issue-7, depends_on: [Issue-6]}
+  - [ ] Step 8 {issue: Issue-8, depends_on: [Issue-7]}
+  - [ ] Step 9 {issue: Issue-9, depends_on: [Issue-8]}
+  - [ ] Step 10 {issue: Issue-10, depends_on: [Issue-9]}
+  - [ ] Step 11 {issue: Issue-11, depends_on: [Issue-10]}
+  - [ ] Step 12 {issue: Issue-12, depends_on: [Issue-11]}
+  - [ ] Step 13 {issue: Issue-13, depends_on: [Issue-12]}
+  - [ ] Step 14 {issue: Issue-14, depends_on: [Issue-13]}
+  - [ ] Step 15 {issue: Issue-15, depends_on: [Issue-14]}
+  - [ ] Step 16 {issue: Issue-16, depends_on: [Issue-15]}
+  - [ ] Step 17 {issue: Issue-17, depends_on: [Issue-16]}
+  - [ ] Step 18 {issue: Issue-18, depends_on: [Issue-17]}
+  - [ ] Step 19 {issue: Issue-19, depends_on: [Issue-18]}
+  - [ ] Step 20 {issue: Issue-20, depends_on: [Issue-19]}
