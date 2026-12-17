@@ -137,6 +137,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   updates the data with the commands the config lists, builds a new set of
   pages and swaps it in whole
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)).
+- `gantry serve --config <file>` serves that live build on the
+  installation's private network until it is stopped, answering only
+  requests addressed to it
+  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
 <!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below. -->
@@ -194,7 +198,10 @@ while it is stopped (its timer or task disabled), so that no run starts
 while pip replaces the package: fetch the new release's tag with
 `git -C <clone> fetch --tags`, check it out with Scheduling's checkout
 line, delete the clone's `build` folder, run Scheduling's pip line again,
-then start the job again.
+then start the job again. A `gantry serve` started from that install runs
+the code it started with: stop it before the pip line and start it again
+after, as [Starting the server at boot](docs/refresh-and-serve.md#starting-the-server-at-boot)
+set it up.
 <!-- upgrade:end -->
 
 ### Uninstall
@@ -248,6 +255,10 @@ Uninstalling removes only the program. What stays:
   environment, and its clone if it is a separate one.
   [Scheduling](docs/refresh-and-serve.md#scheduling) shows how each was
   created.
+- The page server, if one was set up: stop it, then disable and remove
+  `gantry-serve.service`, or delete the "Gantry serve" Task Scheduler task
+  ([Starting the server at boot](docs/refresh-and-serve.md#starting-the-server-at-boot)
+  shows how each was created).
 - The two folders Gantry writes, which are deleted by hand: the output
   folder (`output_dir`) and the refresh job's refresh folder
   (`[refresh] dir`).
@@ -477,7 +488,7 @@ on fail. An installation depends on:
   where a change that bumps `record_version` is a break
   ([the update record](docs/refresh-and-serve.md#the-update-record));
 - a command's contract: `gantry build`, `gantry portfolio`, `gantry fires`,
-  `gantry refresh` and `/gantry:build`;
+  `gantry refresh`, `gantry serve` and `/gantry:build`;
 - the tools it runs on: raising a stated oldest supported version of a tool
   under [Supported versions](#supported-versions) is a break.
 

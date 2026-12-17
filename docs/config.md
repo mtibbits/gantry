@@ -33,7 +33,7 @@ the scheduled job that updates the data and swaps in a new build
 `<python> -P -m gantry refresh --config <file>`
 ([Scheduling](refresh-and-serve.md#scheduling)). `gantry serve` serves
 that live build on the installation's private network until it is
-interrupted ([serving](refresh-and-serve.md)).
+interrupted ([serving](refresh-and-serve.md#serving-the-pages)).
 
 There is **no default config location**: no home-folder lookup, no
 environment variable and no fallback. A run with no `--config` is a usage
@@ -61,7 +61,7 @@ fires_check_days rows; reword them and that test together. -->
 | `[requirements]` | table | no | none | settings for requirements files | #15 |
 | `[site.<name>]` | table | no | none | per-site overrides, keyed by the devagent `[project.<name>]` table name | #7 |
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
-| `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md)) | #64 |
+| `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 
 Keys of a `[site.<name>]` table:
 
@@ -85,7 +85,7 @@ Keys of the `[serve]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `address` | a string: an IP address, written as the address itself (no host name, no zone such as `%eth0`, not empty), never the unspecified address (`0.0.0.0`, or `::` in any spelling) nor an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) | no, but `gantry serve` refuses to start without it | none | the one address `gantry serve` listens on: the build machine's private-network address, or a loopback address behind the private network's own proxy ([serving](refresh-and-serve.md)). The loader checks only that it is a string; `gantry serve` checks the rest at start (exit 1, naming `serve.address`) | #64 |
+| `address` | a string: an IP address, written as the address itself (no host name, no zone such as `%eth0`, not empty), never the unspecified address (`0.0.0.0`, or `::` in any spelling) nor an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) | no, but `gantry serve` refuses to start without it | none | the one address `gantry serve` listens on: the build machine's private-network address, or a loopback address behind the private network's own proxy ([who can reach the pages](refresh-and-serve.md#who-can-reach-the-pages)). The loader checks only that it is a string; `gantry serve` checks the rest at start (exit 1, naming `serve.address`) | #64 |
 | `port` | an integer from 1 to 65535 | no | `8080` | the port `gantry serve` listens on | #64 |
 | `hostnames` | a list of DNS names, each of letters, digits, '-' and '.', with no port, scheme or wildcard (an IP address is refused: the bound address is always allowed) | no | `[]` | names besides the bound address that a request's `Host` may give, compared without regard to case and with any port ignored; a request with any other `Host` is refused (421) | #64 |
 

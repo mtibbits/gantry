@@ -3,14 +3,18 @@
 The **refresh job** keeps an installation's pages current without a Claude
 session: an OS scheduler runs `gantry refresh --config <config>` every
 `interval_minutes`, and each run updates the data root, records the update,
-builds a fresh set of pages and swaps it in whole. This page covers the
-refresh half; #64 adds serving the pages.
+builds a fresh set of pages and swaps it in whole. The **page server**,
+`gantry serve --config <config>`, serves that live build to the operator's
+own devices on the installation's private network, and nothing else
+([Serving the pages](#serving-the-pages)). This page covers both.
 
 <!-- Editor note: tests/test_docs.py's test_refresh_doc_covers_the_setup_points,
 test_refresh_doc_commands_parse, test_refresh_doc_scheduler_examples_hold_no_path_or_host
 and test_refresh_doc_record_examples_read read this page: its seven headings,
 the folder entries, the record's fields and statuses, both JSON examples, the
-exit-code table and every `gantry refresh` line in the examples. Reword them
+exit-code table and every `gantry refresh` line in the examples. Its
+test_serve_doc_* tests read the serving sections: their tokens, the `[serve]`
+example, the read timeout and every `gantry serve` line. Reword them
 together. -->
 
 The `[refresh]` table of the installation config sets the job
@@ -22,6 +26,15 @@ dir = "<refresh folder>"
 interval_minutes = 15
 update = [["git", "-C", "<data clone>", "pull", "--ff-only"]]
 step_timeout_minutes = 10
+```
+
+The `[serve]` table sets the page server ([its keys](config.md#keys)):
+
+```toml
+[serve]
+address = "<private network address>"
+port = 8080
+hostnames = ["<private network name>"]
 ```
 
 ## What one run does
@@ -120,6 +133,10 @@ they are pointed (the data clones).
   suffix, such as `20261119T124503Z-0a1b2c3d`, made only of ASCII letters,
   digits and `-`, and never reused. The live generation and the one before
   it are kept.
+
+`gantry serve` serves only files of the live generation, the one `current`
+names when a request arrives: never `lock`, `update.json`, `last-run.log`
+or `current`, nor anything else at the top of the refresh folder.
 
 ## The update record
 
@@ -220,6 +237,9 @@ Each of these failures prints one line on stderr, also written to
 `gantry: error: build failed: <why>`,
 `gantry: error: build exited 1; its generation was swapped in`, or
 `gantry: error: swap failed: current could not be replaced in 2 s`.
+
+`gantry serve` has its own exit codes, under
+[Serving the pages](#serving-the-pages).
 
 ## Scheduling
 
@@ -329,6 +349,150 @@ folder, so give every `devdoc_dir` absolutely
   a relative path such as `bin/pull`: Linux reads that from the
   installation config's folder, Windows from the job's own working folder.
 
+## Serving the pages
+
+`gantry serve` is a long-lived service, not a scheduled job:
+
+```
+gantry serve --config <config>
+```
+
+or, from a virtual environment, `<python> -P -m gantry serve --config <config>`.
+It needs `[serve] address` and `[refresh] dir` ([the keys](config.md#keys)),
+and reads the installation config and the devagent config once, at start.
+
+- **It listens on one address.** It binds exactly `[serve] address` on
+  `[serve] port`, over IPv6 for an IPv6 address and IPv4 otherwise. The
+  address must be written as an IP address: the unspecified address
+  (`0.0.0.0`, or `::` in any spelling), an IPv4-mapped IPv6 address
+  (`::ffff:a.b.c.d`), an empty value or a host name is refused at start,
+  naming `serve.address`, so it never listens on every interface. Once it
+  listens it prints one line, `serving on <address> port <port>`, so a
+  service manager's log shows it is ready.
+- **It answers only requests addressed to it.** A request must carry exactly
+  one `Host` header naming the bound address (an IPv6 address in brackets)
+  or a name listed in `[serve] hostnames`, compared without regard to case
+  and with any `:<port>` ignored. Any other `Host`, two of them or none gets
+  421 with a short fixed body ([why](#who-can-reach-the-pages)).
+- **Its checks run in this order:** `Host` (421), method (405), live
+  generation (503), path (404), so a request with a foreign `Host` learns
+  nothing of the server's state. Only `GET` and `HEAD` are allowed: any
+  other method gets 405 with `Allow: GET, HEAD`, and `HEAD` answers as `GET`
+  would, with no body.
+- **It serves only the live build.** It reads `current` on each request and
+  serves from the generation it names, so a swap takes effect on the next
+  request with no restart. A read of `current` that names no generation is
+  tried again a few times over about 100 ms, since on Windows a read that
+  meets the swap can fail for a moment. With no live generation (no
+  `current`, one that does not hold a generation id, or a `generations/<id>`
+  that is not a folder or is a link) every request is 503 with a short
+  fixed body.
+- **A request's path is judged on its text alone, before any file is
+  touched.** The target must start with a single `/`; its query and
+  fragment are ignored, and `/` is `index.html`. Each segment is
+  percent-decoded as UTF-8; an escape that does not decode, or a segment
+  that is empty, `.` or `..`, or holds `/`, `\`, `:` or a control character,
+  is 404. So no request can name a drive, a share or a device. The file
+  must then be a regular file inside the live generation, with links
+  followed: a folder, a missing file or a link out of the generation is
+  404, with no listing.
+- **Every response** carries `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, the
+  server's own error answers included, so a phone keeps no copy and no page
+  leaks its address. `Content-Type` is Gantry's own:
+  `text/html; charset=utf-8` for `.html`, `application/json` for `.json` and
+  `application/octet-stream` for anything else.
+- **A request with no HTTP version** gets no answer: its connection is
+  closed.
+- **Each connection has a read timeout of 10 seconds**: one that sends
+  nothing for that long is closed, so idle connections cannot pile up.
+- It has no write endpoint, no login and no request log. Who may reach it
+  is the private network's rule ([Who can reach the pages](#who-can-reach-the-pages)).
+
+Ctrl+C, or SIGTERM where the system sends it, ends `gantry serve` with
+exit 0; a forced end, such as ending its Windows task, ends it with the code
+the scheduler sets. It ends with exit 1, after one `gantry: error:` line,
+for a config error (a config with no `[serve] address` or no
+`[refresh] dir` included) or an address it cannot listen on
+(`cannot listen on <address> port <port>: <reason>`), and with exit 2 for a
+usage error, such as a missing `--config`. Tests start the same server in
+process with `start_server(config, port=0)`, which binds a free port.
+
+## Starting the server at boot
+
+Run `gantry serve` from the install the refresh job uses (a clone checked
+out at a release, as in [Scheduling](#scheduling)) and as the job's user,
+who can read the refresh folder. It must start after a reboot with no one
+logged in, and start again when it stops: binding the private address
+fails until the network interface has it
+([First-day failures](#first-day-failures)), so both examples restart it
+on failure. On Linux, `loginctl enable-linger`, run once for that user as
+in [Scheduling](#scheduling), lets its user service start at boot.
+
+On Linux, a systemd user service (in the user unit folder, then
+`systemctl --user enable --now gantry-serve.service`). `gantry-serve.service`:
+
+```ini
+[Unit]
+Description=Gantry serve
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart="<python>" -P -m gantry serve --config "<config>"
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target
+```
+
+`Restart=on-failure` with `RestartSec=10s` starts it again ten seconds
+after it exits 1, as it does while the address is not up yet, and
+`StartLimitIntervalSec=0` keeps systemd from giving up after a few quick
+failures. `systemctl --user stop gantry-serve.service` sends SIGTERM, which
+ends it with exit 0.
+
+On Windows, a Task Scheduler task that starts at boot, created from an
+administrator prompt with `/RU <user>` and that user's password (`/RP`), so
+it runs whether or not the user is logged on:
+
+```
+schtasks /Create /TN "Gantry serve" /SC ONSTART /DELAY 0001:00 /RU <user> /RP /TR "\"<python>\" -P -m gantry serve --config \"<config>\""
+```
+
+`/DELAY 0001:00` waits a minute after boot, for the network. Then open the
+task in Task Scheduler and, under Settings, set "If the task fails, restart
+every" to 1 minute, and clear "Stop the task if it runs longer than", whose
+default of 3 days would end the server. When the task's last run result is
+1 after a reboot, the server started before its address was up: lengthen
+the `/DELAY`.
+
+## Who can reach the pages
+
+- **Bind the private network's address.** Set `[serve] address` to the
+  build machine's address on the private network (for example a tailnet),
+  or to a loopback address when the private network's own proxy forwards
+  to it.
+- **List the private network's names.** If devices open the pages by a
+  name, list it in `[serve] hostnames`. Any other `Host` is refused (421)
+  because a browser on the private network sends requests to a private
+  address for any web page it opens: a public page that re-points its own
+  name at the build machine's address (DNS rebinding) could otherwise read
+  the pages through the browser.
+- **Behind a proxy**, list the name the proxy forwards in `Host` too, or
+  every request is 421. The proxy must pass the client's `Host` through
+  unchanged (or refuse other names itself): a proxy that rewrites it to the
+  bound address turns this check off.
+- **Limit the port to the operator's own devices** with the private
+  network's access rules. On a private network shared with other people or
+  their devices, restrict it to the operator's devices. No port forwarding,
+  and no public route to the port.
+- **Real pages are never published** on GitHub Pages or any other public
+  host; this repository's Pages site carries only the demo.
+- **Setup is per installation.** An installation used for paid work follows
+  that organization's network and device policy, not a personal private
+  network or phone.
+
 ## First-day failures
 
 - **The pull's credentials must work under the scheduler**, which runs with
@@ -346,6 +510,18 @@ folder, so give every `devdoc_dir` absolutely
   fetches and fails, so every update fails, and `last-run.log` names
   `index.lock`. To clear it, check that no git process is running in that
   clone, delete `.git/index.lock`, and let the next run pull.
+- **`gantry serve` ends with `cannot listen on <address> port <port>`**
+  when it starts before the private network is up: the address does not
+  exist on the machine until the interface has it. Start it after the
+  private network is up, or let its service start it again on failure, as
+  the [boot examples](#starting-the-server-at-boot) do. The same line with
+  another reason can mean another program holds the port.
+- **If every request is 421**, the `Host` the devices or the proxy send is
+  neither the bound address nor a name in `[serve] hostnames`: list the
+  name ([Who can reach the pages](#who-can-reach-the-pages)).
+- **`gantry serve` reads the installation config and the devagent config
+  once, at start**: both must be readable by the server's user then, as
+  they are by the job's.
 - **Trust.** Whoever can write the installation config's folder,
   `[refresh] dir` or the scheduler's start-in folder can make the job run
   programs as its user: keep those folders writable only by that user.
