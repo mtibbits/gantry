@@ -100,6 +100,7 @@ PLAIN_MODULES = {
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
     "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
+    "ipaddress": "parses address text (the [serve] keys and the page server's Host rule, #64); opens nothing",
 }
 
 # File-touching modules: importable, but only listed names may be imported

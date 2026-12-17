@@ -57,6 +57,7 @@ fires_check_days rows; reword them and that test together. -->
 | `[requirements]` | table | no | none | settings for requirements files | #15 |
 | `[site.<name>]` | table | no | none | per-site overrides, keyed by the devagent `[project.<name>]` table name | #7 |
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
+| `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md)) | #64 |
 
 Keys of a `[site.<name>]` table:
 
@@ -75,6 +76,17 @@ Keys of the `[refresh]` table:
 | `interval_minutes` | an integer from 1 to 1440 | no | `15` | how often the operator's scheduler runs `gantry refresh`; Gantry runs no timer, and records this value with each update for a reader judging how fresh the data is | #35 |
 | `update` | a list of commands, each a non-empty list of strings (one string, a flat list or an empty command is refused) | no | `[]` (no update step) | the commands `gantry refresh` runs, in order and with no shell, in the installation config's folder, before it builds; the first that fails ends the update ([the update list](refresh-and-serve.md#the-update-list)) | #35 |
 | `step_timeout_minutes` | an integer from 1 to 1440 | no | `10` | the limit for each update command and for the build; one that runs longer is stopped with every process it started | #35 |
+
+Keys of the `[serve]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `address` | a string: an IP address, written as the address itself (no host name, no zone such as `%eth0`, not empty), never the unspecified address (`0.0.0.0`, or `::` in any spelling) nor an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) | no, but `gantry serve` refuses to start without it | none | the one address `gantry serve` listens on: the build machine's private-network address, or a loopback address behind the private network's own proxy ([serving](refresh-and-serve.md)). The loader checks only that it is a string; `gantry serve` checks the rest at start (exit 1, naming `serve.address`) | #64 |
+| `port` | an integer from 1 to 65535 | no | `8080` | the port `gantry serve` listens on | #64 |
+| `hostnames` | a list of DNS names, each of letters, digits, '-' and '.', with no port, scheme or wildcard (an IP address is refused: the bound address is always allowed) | no | `[]` | names besides the bound address that a request's `Host` may give, compared without regard to case and with any port ignored; a request with any other `Host` is refused (421) | #64 |
+
+`gantry serve` also needs `[refresh] dir`, the folder it serves the live build
+from; without it, or without `address`, it exits 1 naming the missing key.
 
 Keys of the `[requirements]` table:
 
@@ -433,11 +445,13 @@ A later issue that needs a key adds it, in its own change, to:
 
 1. the key registry in `gantry/config.py` (`KEYS`, `SITE_KEYS` for a
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
-   table, or `REFRESH_KEYS` for a key of the `[refresh]` table), with its
+   table, `REFRESH_KEYS` for a key of the `[refresh]` table, or `SERVE_KEYS`
+   for a key of the `[serve]` table), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
-   key, `RequirementsSettings` for a `[requirements]` key, or
-   `RefreshSettings` for a `[refresh]` key) that
+   key, `RequirementsSettings` for a `[requirements]` key,
+   `RefreshSettings` for a `[refresh]` key, or `ServeSettings` for a
+   `[serve]` key) that
    `load_config` fills; a path key is resolved there like the
    others (a test checks every registry key has its field);
 3. a row in the tables above, whose Owner cell is the registry's owner

@@ -1,11 +1,12 @@
 """The installation config: one TOML file that says where an installation's
 data lives (#7). docs/config.md is its reference.
 
-Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS or REFRESH_KEYS. A later issue
+Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS or SERVE_KEYS. A later issue
 adds a key by adding a row here, a field that load_config fills, a row in
 docs/config.md (tests enforce both) and a sample entry.
 """
 
+import ipaddress
 import math
 import os
 import re
@@ -23,6 +24,9 @@ DEFAULT_BR_NAMESPACE = "life"
 
 # devagent's ID_TOKEN_RE (scripts/lib/wbs-parser.py); used with fullmatch.
 ID_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+
+# A `[serve] hostnames` entry (#64): a DNS name, with no port, scheme or wildcard; used with fullmatch.
+HOSTNAME_RE = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 
 class ConfigError(Exception):
@@ -57,6 +61,7 @@ KEYS = (
     Key("requirements", "table", False, None, "#15", "`[requirements]`"),
     Key("site", "table", False, None, "#7", "`[site.<name>]`"),
     Key("refresh", "table", False, None, "#35", "`[refresh]`"),
+    Key("serve", "table", False, None, "#64", "`[serve]`"),
 )
 
 SITE_KEYS = (
@@ -85,6 +90,15 @@ REFRESH_KEYS = (
     Key("step_timeout_minutes", "int_1_to_1440", False, 10, "#35", "`step_timeout_minutes`"),
 )
 _REFRESH_KEYS_BY_NAME = {key.name: key for key in REFRESH_KEYS}
+
+# The page server's table (#64): only gantry serve reads it. The loader checks each value's
+# kind; gantry serve alone checks that `address` is set and is an address it may bind.
+SERVE_KEYS = (
+    Key("address", "string", False, None, "#64", "`address`"),
+    Key("port", "int_1_to_65535", False, 8080, "#64", "`port`"),
+    Key("hostnames", "hostnames", False, (), "#64", "`hostnames`"),
+)
+_SERVE_KEYS_BY_NAME = {key.name: key for key in SERVE_KEYS}
 
 _KEYS_BY_NAME = {key.name: key for key in KEYS}
 
@@ -138,6 +152,15 @@ class RefreshSettings:
 
 
 @dataclass(frozen=True)
+class ServeSettings:
+    """The `[serve]` table, defaults filled; `hostnames` keeps the order written."""
+
+    address: str | None
+    port: int
+    hostnames: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Config:
     path: PurePath
     config_version: int
@@ -153,6 +176,7 @@ class Config:
     sites: dict[str, SiteOverride]
     fires_check_days: int
     refresh: RefreshSettings
+    serve: ServeSettings
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
     as_of_pinned: bool
@@ -232,6 +256,10 @@ _KIND_TEXT = {
     "path_or_paths": "a path string or a non-empty list of path strings",
     "table": "a table",
     "id_token": f"a name matching {ID_TOKEN_RE.pattern}",
+    "string": "a string",
+    "int_1_to_65535": "an integer from 1 to 65535",
+    "hostnames": "a list of DNS names, each of letters, digits, '-' and '.', "
+                 "with no port, scheme or wildcard",
 }
 
 
@@ -307,7 +335,25 @@ def _kind_ok(kind: str, value) -> bool:
         return isinstance(value, dict)
     if kind == "id_token":
         return isinstance(value, str) and ID_TOKEN_RE.fullmatch(value) is not None
+    if kind == "string":
+        return isinstance(value, str)
+    if kind == "int_1_to_65535":
+        return _kind_ok("int", value) and 1 <= value <= 65535
+    if kind == "hostnames":
+        return isinstance(value, list) and all(_hostname_ok(item) for item in value)
     raise ValueError(f"unknown key kind {kind!r}")
+
+
+def _hostname_ok(value) -> bool:
+    """A `[serve] hostnames` entry: a DNS name by HOSTNAME_RE, never an IP address,
+    since the bound address is matched by value and a listed address would widen it."""
+    if not isinstance(value, str) or HOSTNAME_RE.fullmatch(value) is None:
+        return False
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        return True
+    return False
 
 
 def _key_phrase(names) -> str:
@@ -408,6 +454,11 @@ def load_config(path) -> Config:
     if problem:
         raise fail(problem)
 
+    serve_table = raw.get("serve", {})
+    problem = _table_problem(serve_table, SERVE_KEYS, "serve.")
+    if problem:
+        raise fail(problem)
+
     site_tables = raw.get("site", {})
     for name, table in site_tables.items():
         dotted = f"site.{name}"
@@ -489,6 +540,11 @@ def load_config(path) -> Config:
                 "update", _REFRESH_KEYS_BY_NAME["update"].default)),
             step_timeout_minutes=refresh_table.get(
                 "step_timeout_minutes", _REFRESH_KEYS_BY_NAME["step_timeout_minutes"].default),
+        ),
+        serve=ServeSettings(
+            address=serve_table.get("address", _SERVE_KEYS_BY_NAME["address"].default),
+            port=serve_table.get("port", _SERVE_KEYS_BY_NAME["port"].default),
+            hostnames=tuple(serve_table.get("hostnames", _SERVE_KEYS_BY_NAME["hostnames"].default)),
         ),
         as_of_pinned=as_of_pinned,
     )

@@ -619,9 +619,10 @@ def test_directory_roots_writable_is_a_union(tmp_path):
 
 
 def test_every_path_key_has_a_root_kind():
+    from gantry import config
     from gantry.config import KEYS, REFRESH_KEYS, REQUIREMENTS_KEYS, SITE_KEYS, Key, missing_root_kinds
 
-    assert missing_root_kinds(KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS) == []
+    assert missing_root_kinds(KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS, config.SERVE_KEYS) == []
     planted = Key("x", "path", False, None, "#0", "`x`")
     assert missing_root_kinds(KEYS, (planted,)) == ["x"]
     planted = Key("y", "path_or_false", False, None, "#0", "`y`")
