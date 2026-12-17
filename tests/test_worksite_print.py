@@ -191,11 +191,11 @@ def test_docs_say_how_the_page_prints():
     page = section(text, "## The page")
     assert "\n### Printing\n" in page
     assert page.index("\n### Printing\n") < page.index("\n### The build stamp and sample mode\n")
-    section = collapsed(page.split("\n### Printing\n", 1)[1].split("\n### ", 1)[0])
+    printing = collapsed(page.split("\n### Printing\n", 1)[1].split("\n### ", 1)[0])
     for start, end in PRINTING_FACTS:
-        assert start in section, start
-        assert end in section[section.index(start):], (start, end)
-    assert "3,612 px" in section
+        assert start in printing, start
+        assert end in printing[printing.index(start):], (start, end)
+    assert "3,612 px" in printing
     pane = collapsed(page.split("\n### The leaf details pane\n", 1)[1].split("\n### ", 1)[0])
     assert "In print the pane is hidden." in pane
     whole = collapsed(text)

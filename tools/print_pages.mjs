@@ -330,6 +330,9 @@ async function printPage(cdp, opts, pagePath, variant) {
 
 async function main(argv) {
   const opts = parseArgs(argv);
+  if (typeof WebSocket !== "function" || typeof fetch !== "function") {
+    throw new Fail(`needs Node 22 or later (global WebSocket and fetch); this is Node ${process.versions.node}`, 2);
+  }
   if (!fs.existsSync(opts.chrome) || !fs.statSync(opts.chrome).isFile()) {
     throw new Fail(`chrome not found: ${opts.chrome}`, 2);
   }

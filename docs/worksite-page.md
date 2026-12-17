@@ -1742,10 +1742,10 @@ the Layout choice for a page that sets a size.
 - **Evidence tools.** `python3 tools/print_fixture_pages.py --out DIR`
   writes the `print_wide` and `print_tall` fixture pages.
   `node tools/print_pages.mjs --chrome PATH --out DIR [--state REQ]
-  [--pin KEY] [--dark] [--no-script] PAGE.html...` prints pages in its own
-  headless Chrome over the DevTools protocol, in portrait and landscape on
-  letter paper, and appends each figure's scale and smallest text to
-  `DIR/print-summary.tsv`. `tests/test_print_tools.py` runs it when
+  [--pin KEY] [--dark] [--no-script] PAGE.html...` (Node 22 or later)
+  prints pages in its own headless Chrome over the DevTools protocol, in
+  portrait and landscape on letter paper, and appends each figure's scale
+  and smallest text to `DIR/print-summary.tsv`. `tests/test_print_tools.py` runs it when
   `GANTRY_CHROME` names a Chrome executable.
 
 ### The build stamp and sample mode
