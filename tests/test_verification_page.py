@@ -23,7 +23,7 @@ from gantry.cli import main
 from gantry.config import load_config, quoted
 from gantry.model import SiteData
 from gantry.render import CLASS_TOKENS
-from gantry.requirements import UNREAD_REASONS
+from gantry.roots import UNREAD_REASONS
 from gantry.trace import (CATEGORIES, COUNTS_LINE, COUNTS_LINE_VERIFY, TEST_TEXT_MAX, VERIFY_CATEGORIES,
                           WHY, build_site_trace, counts_line, page_trace, page_verification)
 from gantry.views import worksite
@@ -196,6 +196,12 @@ def test_failing_counts(tmp_path):
     assert failing[0] == ["a:FR-1", "FR-1"]
     assert [item[2] for item in failing[1:]] == ["u1", "u2"]
     assert ", failing 3, " in counts_line("a", trace_page_of(fixture_catalog(tmp_path / "x")[0], "a"), got)
+
+
+def test_a_listed_test_with_no_id_is_drawn_on_its_page(tmp_path):
+    """#241 D6: the worksite page lists a failed test whose link was not read whole, as a test."""
+    got = decided(tmp_path, "a", site_results("a", case(label("a"), "mistyped", "failed", unread_link=True)))
+    assert report_of(got)["failing"] == [[label("a"), "c", "mistyped", "failed"]]
 
 
 def test_unverified_membership(tmp_path):
@@ -605,6 +611,32 @@ def test_hostile_verification_page(tmp_path):
     assert_page_safe(page, [])
     (malformed,) = category(page_tree(page), worksite.VERIFY_LABELS["malformed_verifies"])
     assert HOSTILE[0] in malformed
+
+
+@pytest.mark.verifies("gantry:QA-5", "gantry:FR-30")
+def test_a_budget_refusal_on_a_hostile_label_is_page_safe(tmp_path, monkeypatch):
+    """#241: OVER_RUN names the file that charged the most by its label, and a site's name,
+    planted through config, is part of that label. Site a's page draws a's refusal, and the
+    matrix lists a's file as not read; both keep the name inert."""
+    from gantry.views import rtm
+    from test_trace_page import ONE_LEAF, installation
+
+    name = HOSTILE[2]  # no quote: it can be a TOML table key as written
+    path = installation(tmp_path, {name: ONE_LEAF, "a": ONE_LEAF}, {"a": "- FR-1: f\n"})
+    add_site_key(path, f'"{name}"', 'verification = "h.xml"\n')
+    add_site_key(path, "a", 'verification = "a.xml"\n')
+    for file, tag in (("h.xml", "h"), ("a.xml", "a")):
+        (tmp_path / file).write_bytes(results_xml(*[("c", f"{tag}{n}", "passed", "a:FR-1") for n in range(8)]))
+    monkeypatch.setattr(v, "FILE_LIMITS", v.Limits(10, 100_000, 1000))
+    monkeypatch.setattr(v, "RUN_LIMITS", v.Limits(10, 100_000, 1000))
+    result = build.build_all(load_config(path))
+    message = v.OVER_RUN.format(limit=10, unit="tests", label=f"site.{name}.verification")
+    assert [e.message for e in result.verification.unread] == [message]
+    data = assert_page_safe(result.pages["a"], [name])
+    assert message in set(_strings(data))  # the refusal itself reaches a's page, the name inside it
+    matrix = rtm.render_rtm(rtm.rtm_model(result), "Built for the test")
+    data = assert_page_safe(matrix, [name])
+    assert rtm.rtm_model(result)["unread"]["labels"] == ["site.a.verification"]  # the matrix lists the label
 
 
 @pytest.mark.verifies("gantry:QA-5")

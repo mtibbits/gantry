@@ -18,7 +18,8 @@ from datetime import time as Time
 from datetime import timedelta
 
 from gantry.model import report_key
-from gantry.requirements import FENCE_RE, fence_spans, read_utf8, split_lines
+from gantry.requirements import FENCE_RE, fence_spans, split_lines
+from gantry.roots import read_utf8
 from gantry.sites import shown
 
 KEY = "fires_list"

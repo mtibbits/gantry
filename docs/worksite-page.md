@@ -1367,9 +1367,10 @@ evidence (below), which gives it the trace report.
   keeping 199 and ending with `…`, before they are escaped. Neither list
   is capped: a page costs about 100 bytes per drawn test, each drawn in
   the HTML and in the embedded data, linear in the tests. One 62 MiB
-  results file of 938,528 tests made a 90 MiB page; the reader's 64 MiB
-  limit is per results file, and a requirement's tests are drawn again
-  on every page that shows its row.
+  results file of 938,528 tests made a 90 MiB page; the reader now
+  refuses a file of more than 100,000 tests, and a build past 400,000
+  ([refusals](verification.md#refusals)), and a requirement's tests are
+  drawn again on every page that shows its row.
 - **Verification categories.** On a site with decided evidence, the trace
   report lists eight more categories after #20's, in #20's forms, in this
   order: `Failing requirements`, `Unverified requirements`,
@@ -1378,10 +1379,10 @@ evidence (below), which gives it the trace report.
   `Errored tests with no link` and `Verifies links naming no requirement`;
   then `Results files not read, any site`. A requirement item is its
   label. `Failing requirements` lists the site's failing requirements,
-  then each of its failed or errored tests whose links name no requirement,
-  as its test line. `Unverified requirements` lists the site's own
-  requirements whose state is `unverified`, in catalog order, constraints
-  included; one reading `results not read` is in no category. A report
+  then each of its failed or errored tests whose links name no requirement
+  or were not read whole, as its test line. `Unverified requirements` lists
+  the site's own requirements whose state is `unverified`, in catalog order,
+  constraints included; one reading `results not read` is in no category. A report
   item is `{file} · {test}: {message}`, `{test}` being its classname and
   name joined by ` · `, or `{file}: {message}` for a whole file. The last
   category lists every results file of the installation that was not

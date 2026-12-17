@@ -30,7 +30,8 @@ from gantry import requirements
 from gantry.config import ID_TOKEN_RE, describe, finite_number, quoted
 from gantry.model import report_key
 from gantry.requirements import (FENCE_RE, RequirementSet, hidden_lines, parse_id, parse_requirements,
-                                 read_utf8, split_lines)
+                                 split_lines)
+from gantry.roots import read_utf8
 
 PORTFOLIO_LABEL = "the portfolio file"
 SECTIONS = ("business requirements", "settings")  # section None: the whole file (portfolio_unreadable, or a comment)

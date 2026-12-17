@@ -503,17 +503,102 @@ def test_limit_default_reads_everything(tmp_path):
     assert read_utf8_confined(directory_roots([tmp_path]), path, key="x") == ("z" * 100_000, None)
 
 
+def _good_files(tmp_path):
+    plain, bom, empty = tmp_path / "plain.md", tmp_path / "bom.md", tmp_path / "empty.md"
+    plain.write_bytes("caf\u00e9 \u4e00 \U0001d4c1\n".encode())
+    bom.write_bytes(b"\xef\xbb\xbfx\r\n")
+    empty.write_bytes(b"")
+    return [(directory_roots([tmp_path]), path) for path in (plain, bom, empty)]
+
+
+@pytest.mark.parametrize("make", [_unread_directory, _unread_not_utf8, _unread_outside, _unread_nul,
+                                  _unread_missing, _unread_under_file, "good"],
+                         ids=["directory", "not_utf8", "outside", "nul", "missing", "under_file", "good"])
+def test_read_utf8_bytes_confined_agrees_with_the_text_read(tmp_path, make):
+    """#241 D1: the byte read refuses what the text read refuses, and otherwise gives the
+    text's own bytes, a byte-order mark kept."""
+    cases = _good_files(tmp_path) if make == "good" else [make(tmp_path)[:2]]
+    for roots, path in cases:
+        text, unread = read_utf8_confined(roots, path, key="x", limit=1000)
+        got = gantry.roots.read_utf8_bytes_confined(roots, path, key="x", limit=1000)
+        assert got == ((None, unread) if text is None else (text.encode("utf-8"), None)), path
+
+
+NOT_UTF8_ROWS = {
+    # name -> the file's bytes; READ_CHUNK is 8, so a slice is cut near bytes 8 and 16
+    "bad-first": b"\xffabcdefghijkl",
+    "bad-mid-slice": b"abc\xffdefghijkl",
+    "bad-on-cut": b"abcdefgh\xffijkl",
+    "bad-before-cut": b"abcdefg\xffhijkl",
+    "lone-lead-at-end": b"abcdefghij\xe4",
+    "five-continuations-across-cut": b"abcde\x80\x80\x80\x80\x80fghij",
+    "lead-then-continuations-across-cut": b"abcd\xf0\x9f\x98\x80\x80\x80ghij",
+    "truncated-before-cut": b"abcdef\xe4\xb8ghijklmn",
+}
+
+
+@pytest.mark.parametrize("row", list(NOT_UTF8_ROWS))
+def test_not_utf8_offset_matches_a_whole_decode(tmp_path, monkeypatch, row):
+    """#241 D1: slice-at-a-time validation names the byte a whole decode names."""
+    data = NOT_UTF8_ROWS[row]
+    with pytest.raises(UnicodeDecodeError) as caught:
+        data.decode("utf-8")
+    monkeypatch.setattr("gantry.roots.READ_CHUNK", 8)
+    path = tmp_path / "f.md"
+    path.write_bytes(data)
+    got = gantry.roots.read_utf8_bytes_confined(directory_roots([tmp_path]), path, key="x", limit=100)
+    assert got == (None, Unread("not_utf8", caught.value.start))
+
+
+def test_a_character_across_a_slice_cut_is_read(tmp_path, monkeypatch):
+    monkeypatch.setattr("gantry.roots.READ_CHUNK", 8)
+    data = "abcdef\U0001d4c1ghij\u4e00k\u00e9".encode()
+    for shift in range(8):
+        path = tmp_path / f"f{shift}.md"
+        path.write_bytes(b"x" * shift + data)
+        got = gantry.roots.read_utf8_bytes_confined(directory_roots([tmp_path]), path, key="x", limit=100)
+        assert got == (b"x" * shift + data, None), shift
+
+
 def test_unread_reasons_cover_every_kind():
     """Every Unread kind has its sentence in the one table every reader formats."""
     import typing
 
-    from gantry.requirements import UNREAD_REASONS
+    from gantry.roots import UNREAD_REASONS
 
     kinds = typing.get_args(typing.get_type_hints(Unread)["kind"])
     assert "too_large" in kinds
     assert sorted(UNREAD_REASONS) == sorted(kinds)
     assert UNREAD_REASONS["too_large"].format(label="the results file", detail=64) == (
         "the results file is larger than 64 bytes")
+
+
+@pytest.mark.parametrize("stated", [0, 5, 10, 11, 40], ids=["empty", "shrunk", "same", "grown-by-one", "grown"])
+def test_a_stale_size_reads_the_file_as_it_is(tmp_path, stated):
+    """#241: `size` is the stat's, taken before the open; a file that grew or shrank since
+    is still read as it is, and one grown past `limit` reads one byte past it."""
+    path = tmp_path / "r.xml"
+    path.write_bytes(b"0123456789")
+    roots = directory_roots([tmp_path])
+    assert read_bytes_confined(roots, path, key="r", limit=20, size=stated) == b"0123456789"
+    path.write_bytes(b"x" * 30)
+    assert read_bytes_confined(roots, path, key="r", limit=20, size=stated) == b"x" * 21
+
+
+def test_unread_reasons_live_in_roots():
+    """#241 edge 7: the table and its one formatter sit beside the read they word;
+    the requirements reader imports them, and the sentences are unchanged."""
+    import gantry.requirements
+
+    assert gantry.roots.UNREAD_REASONS == {
+        "missing": "{label} does not exist",
+        "error": "cannot read {label}: {detail}",
+        "not_file": "{label} is not a file",
+        "not_utf8": "{label} is not valid UTF-8 at byte {detail}",
+        "too_large": "{label} is larger than {detail} bytes",
+    }
+    assert "UNREAD_REASONS" not in vars(gantry.requirements)
+    assert gantry.requirements.read_utf8 is gantry.roots.read_utf8
 
 
 def test_error_reason_has_one_home():

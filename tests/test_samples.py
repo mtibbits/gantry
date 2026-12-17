@@ -1211,6 +1211,57 @@ RESULTS_TIMESTAMPS = {"2026-01-19T08:00:00+00:00", "2026-01-19T08:05:00"}
 # Every failure, error and skip text the scrub leaves: made up, never a real run's.
 RESULTS_TEXTS = {"the lamp stayed dark", "the log was not found", "no stopwatch tonight", "no storm tonight",
                  "no fog tonight"}
+# Node's reporter ends its file with summary comments ("tests 2", "duration_ms 0"): left as written.
+NODE_SUMMARY = r"\A(?:tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) [0-9]+(?:\.[0-9]+)?\Z"
+
+
+def results_text_problems(data):
+    """Every run of character data (the text between two markup events), comment and
+    processing instruction that is not blank or a RESULTS_TEXTS entry, each named by its
+    place (#241 edge 8). expat, unlike a tree parse, reports what sits outside the root."""
+    import re
+    from xml.parsers.expat import ParserCreate
+
+    problems, stack, run, last_end = [], [], [], None
+
+    def place():
+        return f"in <{stack[-1]}>" if stack else "outside the root"
+
+    def flush():
+        text = "".join(run).strip()
+        run.clear()
+        if text and text not in RESULTS_TEXTS:
+            problems.append(f"text after </{last_end}>" if last_end else f"text {place()}")
+
+    def start(name, attrs):
+        nonlocal last_end
+        flush()
+        stack.append(name)
+        last_end = None
+
+    def end(name):
+        nonlocal last_end
+        flush()
+        stack.pop()
+        last_end = name
+
+    def comment(text):
+        flush()
+        text = text.strip()
+        if text and text not in RESULTS_TEXTS and not re.match(NODE_SUMMARY, text):
+            problems.append(f"comment {place()}")
+
+    def instruction(target, text):
+        flush()
+        problems.append(f"processing instruction {place()}")
+
+    parser = ParserCreate("UTF-8")
+    parser.StartElementHandler, parser.EndElementHandler = start, end
+    parser.CharacterDataHandler = run.append
+    parser.CommentHandler, parser.ProcessingInstructionHandler = comment, instruction
+    parser.Parse(data, True)
+    flush()
+    return problems
 
 
 def results_subjects():
@@ -1249,7 +1300,7 @@ def results_scrub_problems(path, data, host):
             problems.append(f"{element.tag} text")
         if element.tag == "testcase" and any(c in attrs.get("file", "") for c in "/\\:"):
             problems.append("testcase file=")
-    return problems
+    return problems + results_text_problems(data)
 
 
 @pytest.mark.verifies("gantry:CON-3")
