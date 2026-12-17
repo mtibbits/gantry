@@ -323,9 +323,9 @@ can be counted), `names-and-tag` (`nested-names`' open elements and then
 length), `limits-and-tag` (the per-file limits spent on the costliest tests,
 then `attr-tag`'s tag), `shared-open` (250 open elements sharing one long
 name, the per-file limits spent, then the tag: 466.9 MiB while only distinct
-names counted), `bad-pieces` (one link of many bad pieces), `repeat-pieces` (two entries
-of one test with a long name, the second repeating the first's bad piece a
-million times), `wide-held` (a build spending its three limits on a
+names counted), `bad-pieces` (one link of many bad pieces), `repeat-pieces`
+(two entries of one test with a long name, the second repeating the first's
+bad piece a million times), `wide-held` (a build spending its three limits on a
 distinct wide classname, a wide name and a two-character ID namespace a
 test), `spread` (shape 7's charge over 64 files: what each file adds) and
 `own` (Gantry's own results file, when a suite run has written it).
