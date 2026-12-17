@@ -423,10 +423,11 @@ process with `start_server(config, port=0)`, which binds a free port.
 Run `gantry serve` from the install the refresh job uses (a clone checked
 out at a release, as in [Scheduling](#scheduling)) and as the job's user,
 who can read the refresh folder. It must start after a reboot with no one
-logged in, and start again when it stops: binding the private address
-fails until the network interface has it
-([First-day failures](#first-day-failures)), so both examples restart it
-on failure. On Linux, `loginctl enable-linger`, run once for that user as
+logged in, and it must not start before its address is up: binding the
+private address fails until the network interface has it
+([First-day failures](#first-day-failures)). The systemd unit below
+restarts a server that stops with exit 1; the Windows task does not, so
+it waits after boot instead. On Linux, `loginctl enable-linger`, run once for that user as
 in [Scheduling](#scheduling), lets its user service start at boot.
 
 On Linux, a systemd user service (in the user unit folder, then
@@ -461,11 +462,14 @@ schtasks /Create /TN "Gantry serve" /SC ONSTART /DELAY 0001:00 /RU <user> /RP /T
 ```
 
 `/DELAY 0001:00` waits a minute after boot, for the network. Then open the
-task in Task Scheduler and, under Settings, set "If the task fails, restart
-every" to 1 minute, and clear "Stop the task if it runs longer than", whose
-default of 3 days would end the server. When the task's last run result is
-1 after a reboot, the server started before its address was up: lengthen
-the `/DELAY`.
+task in Task Scheduler and, under Settings, clear "Stop the task if it runs
+longer than", whose default of 3 days would end the server. Task
+Scheduler's "If the task fails, restart every" setting covers a task that
+cannot start, not a program that ends with exit 1, so a server that exits
+1 at boot stays down until the next boot or a hand start. When the task's
+last run result is 1 after a reboot, the server started before its address
+was up: lengthen the `/DELAY`, and start the task by hand (`schtasks /Run
+/TN "Gantry serve"`).
 
 ## Who can reach the pages
 

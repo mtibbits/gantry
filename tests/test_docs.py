@@ -735,6 +735,9 @@ def test_serve_doc_covers_the_setup_points():
                   "[Scheduling](#scheduling)", "/SC ONSTART", "/DELAY", "/RU <user>", "restart",
                   "<python>", "<config>"):
         assert token in boot, token
+    # Only the Linux service restarts a server that exits 1; on Windows it stays down (#64 review).
+    assert "both examples restart" not in boot
+    assert "stays down until the next boot or a hand start" in boot
     reach = _flat(section(text, "## Who can reach the pages"))
     for token in ("private network", "`[serve] hostnames`", "DNS rebinding", "proxy", "`Host`", "unchanged",
                   "421", "access rules", "port forwarding", "public route", "GitHub Pages", "per installation",

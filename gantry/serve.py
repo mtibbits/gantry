@@ -55,6 +55,8 @@ BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n",
 PLAIN = "text/plain; charset=utf-8"
 SERVING = "serving on {address} port {port}"
 CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
+# The most bytes of a response body sent in one call.
+WRITE_SLICE = 64 * 1024
 # How often the command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
 TYPES = ((".html", "text/html; charset=utf-8"), (".json", "application/json"))
@@ -271,7 +273,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
-            self.wfile.write(body)
+            # In slices: the connection's timeout bounds each send, so it limits an idle
+            # reader, never the whole delivery of a large page to a slow one.
+            view = memoryview(body)
+            for start in range(0, len(view), WRITE_SLICE):
+                self.wfile.write(view[start:start + WRITE_SLICE])
 
     def end_headers(self):
         for name, value in HEADERS:

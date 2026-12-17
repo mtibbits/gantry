@@ -851,12 +851,12 @@ def test_every_response_carries_the_three_headers(site, row):
 
 
 @SR_3
-def test_no_http_version_gets_no_answer(site):
-    # Python 3.11's parser reads header lines after an HTTP/0.9 line before any handler runs,
-    # so there the connection closes at the read timeout; later releases close it at once.
+def test_no_http_version_gets_no_answer(site, capsys):
+    # Python 3.11 and 3.12 read header lines after an HTTP/0.9 line before any handler runs,
+    # so there a bare line's connection closes at the read timeout; later releases close it at once.
     with running(site.config, read_timeout=1) as server:
         assert request(server, "/").status == 200  # control: a versioned request on the same server
-        for line in (b"GET /\r\n", b"POST /\r\n"):
+        for line in (b"GET /\r\n", b"POST /\r\n", b"GET /\r\nHost: 127.0.0.1\r\n\r\n", b"GET /\r\n\r\n"):
             assert exchange(server, line) == b"", line
         for line in (b"GET\r\n", b"GET / HTTP/x\r\n\r\n"):
             raw = exchange(server, line)
@@ -865,6 +865,7 @@ def test_no_http_version_gets_no_answer(site):
                 assert reply.status == 400, (line, raw[:200])
                 for name, value in THREE_HEADERS:
                     assert reply.header(name) == value, (line, name)
+    assert capsys.readouterr().err == ""
 
 
 @CON_3
@@ -1096,3 +1097,27 @@ def test_cli_child_serves_and_ends_on_a_signal(site, ending):
         if child.poll() is None:
             child.kill()
             child.wait(timeout=10)
+
+
+@CON_3
+def test_a_slow_reader_gets_the_whole_page(site):
+    # The read timeout bounds each idle gap, not the whole response: a client that keeps
+    # reading, slowly, gets every byte of a page that takes longer than the timeout to send.
+    page = bytes(range(256)) * (32 * 1024 * 4)  # 32 MiB
+    (site.generation / "big.html").write_bytes(page)
+    deadline = Deadline(60)
+    with running(site.config, read_timeout=1) as server:
+        host, port = server.server_address[:2]
+        start = time.monotonic()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+            sock.settimeout(deadline.left())
+            sock.connect((host, port))
+            sock.sendall(b"GET /big.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            chunks = []
+            while chunk := sock.recv(64 * 1024):
+                chunks.append(chunk)
+                time.sleep(0.005)
+        reply = parse_reply(b"".join(chunks))
+    assert time.monotonic() - start > 1.5  # slower than the timeout, or the row proves nothing
+    assert reply.status == 200 and len(reply.body) == len(page) and reply.body == page
