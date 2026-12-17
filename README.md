@@ -287,7 +287,10 @@ holds only the tool, its documentation and made-up sample data.
   that, so in a partial clone it may fetch them from the clone's remote.
   `gantry refresh` runs the update commands your installation config lists,
   and those connect only where you point them
-  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)).
+  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)). `gantry serve`
+  listens only on the address your installation config names, answers only
+  requests addressed to it, and opens no connection of its own
+  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - A commit check, in CI and as an optional local hook, checks what is
   committed here for real pages, configs, local paths and, in the local
   hook, private names; what it can and cannot catch is in

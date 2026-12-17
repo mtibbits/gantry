@@ -767,7 +767,7 @@ def named_site(tmp_path):
     return make_site(tmp_path, hostnames=("Build.Example",))
 
 
-@CON_3
+@pytest.mark.verifies("gantry:CON-3", "gantry:BRule-3")
 def test_host_rule_over_a_socket(named_site):
     with running(named_site.config) as server:
         port = server.server_address[1]
@@ -920,7 +920,7 @@ def test_ipv6_loopback_serves_with_a_bracketed_host(tmp_path):
         assert request(server, "/", hosts=("::1",)).status == 421
 
 
-@CON_3
+@pytest.mark.verifies("gantry:CON-3", "gantry:BRule-3")
 def test_bound_to_one_address_only(site):
     if sys.platform != "linux":
         pytest.skip("only Linux routes all of 127.0.0.0/8 to the loopback interface")

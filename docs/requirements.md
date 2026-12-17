@@ -106,7 +106,9 @@ acknowledging a security report within seven days (BRule-6).
 - BRule-3: Gantry itself sends nothing anywhere. With supported tools,
   Gantry itself opens no network connection: no telemetry and no update
   check. `gantry refresh` runs the update commands the installation config
-  lists, which connect only where the operator points them.
+  lists, which connect only where the operator points them. `gantry serve`
+  listens only on the address the installation config names, answers only
+  requests addressed to it, and opens no connection of its own.
   {refines: CON-3}
 - BRule-4: Gantry needs no third-party Python package at run time, only the
   standard library and the supported tools.

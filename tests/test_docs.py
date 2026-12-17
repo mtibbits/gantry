@@ -660,6 +660,19 @@ def test_network_promise_names_refresh():
         assert "Gantry sends nothing anywhere" not in text, name
 
 
+def test_network_promise_names_serve():
+    for name, part in PROMISE_HOMES.items():
+        text = " ".join(part(markdown_text(ROOT / name)).split())
+        for clause in ("`gantry serve` listens only on the address", "answers only requests addressed to it",
+                       "opens no connection of its own"):
+            assert clause in text, (name, clause)
+    security = markdown_text(ROOT / "SECURITY.md")
+    in_scope = " ".join(section(security, "## What is in scope").split())
+    out_of_scope = " ".join(section(security, "## What is out of scope").split())
+    assert "`gantry serve`" in in_scope and "`Host`" in in_scope
+    assert "private network" in out_of_scope and "How an operator serves their own pages" not in out_of_scope
+
+
 def test_no_provisional_for_35_left():
     for name in ("gantry/roots.py", "gantry/sites.py"):
         text = " ".join(markdown_text(ROOT / name).split())

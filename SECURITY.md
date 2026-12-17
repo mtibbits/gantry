@@ -7,7 +7,9 @@ runs the update programs the installation config lists. It holds no
 credentials and, with a supported git (see the README's Support section),
 itself opens no network connection; `gantry refresh` runs the update
 commands the installation config lists, which connect only where the
-operator points them. The data it guards is the operator's own: what is in
+operator points them. `gantry serve` listens only on the address the
+installation config names, answers only requests addressed to it, and opens
+no connection of its own. The data it guards is the operator's own: what is in
 their records, and which projects they run. That is the surface this policy
 covers.
 
@@ -59,8 +61,12 @@ report.
 - **The plugin running the wrong code.** Anything that makes `/gantry:build`
   run a `gantry` package other than the installed plugin's, or widens the
   `allowed-tools` grant in `commands/build.md`.
-- **Network use.** Anything that makes a Gantry command open a network
-  connection when it runs with supported tools.
+- **Network use.** Anything that makes a Gantry command open an outbound
+  network connection when it runs with supported tools.
+- **The page server.** Anything that makes `gantry serve` listen on an
+  address the installation config does not name, answer a request whose
+  `Host` it should refuse, or serve anything but a file of the live build
+  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 
 ## What is out of scope
 
@@ -68,8 +74,9 @@ report.
   mechanism. Report those to Anthropic through its own security channel.
 - devagent, whose files Gantry reads. It has its own security policy.
 - Python, git, browsers, GitHub and GitHub Pages.
-- How an operator serves their own pages, and choices they make in their
-  own installation config, such as pointing a root at a shared folder.
+- The private network an operator serves their pages on (who can reach it,
+  its proxy, its access rules), and choices they make in their own
+  installation config, such as pointing a root at a shared folder.
 - What an operator's own records say.
 
 ## What to expect
