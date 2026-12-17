@@ -183,7 +183,7 @@ def config_roots(config, *, purpose="build"):
     `purpose` ("check", for a command that writes nothing, has none). A
     writable root that equals or contains an input root is a ConfigError.
     `gantry build --output-dir` replaces `config.output_dir` before this is
-    called (#35). The "serve" purpose is provisional for #64."""
+    called (#35). `gantry serve` builds its roots with the "serve" purpose (#64)."""
     if purpose not in WRITABLE:
         raise ValueError(f"unknown purpose {purpose!r}")
     roots = _config_files(config)

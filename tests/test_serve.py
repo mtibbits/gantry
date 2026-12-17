@@ -5,18 +5,35 @@ drive-letter, UNC and absolute targets are assembled at run time, and no literal
 one-letter first segment.
 """
 
+import builtins
 import dataclasses
+import inspect
 import ipaddress
+import os
+import shutil
+import socket
+import sys
+import threading
 import time
+import urllib.parse
+from contextlib import contextmanager
+from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
+import gantry.refresh
+import gantry.roots
 from gantry import config as cfg
 from gantry import serve
-from helpers_config import write_config
+from gantry.sites import config_roots
+from helpers_config import literal, write_config, write_site_tree
+from helpers_links import link_dir, symlink
+from helpers_refresh import installation, rdir, script
 
 CON_3 = pytest.mark.verifies("gantry:CON-3")
 SR_3 = pytest.mark.verifies("gantry:SR-3")
+BRULE_3 = pytest.mark.verifies("gantry:BRule-3")
 
 SLASH = "/"
 DRIVE = "C" + ":"
@@ -212,3 +229,528 @@ CONTENT_TYPES = {
 def test_content_type_rows(name):
     assert len(CONTENT_TYPES) == 5
     assert serve.content_type(name) == CONTENT_TYPES[name]
+
+
+# --- the server over a socket -----------------------------------------------------------
+
+DEADLINE_SECONDS = 30
+GENERATION = "20261217T120000Z-0a1b2c3d"
+PAGES = {
+    "index.html": b"<p>index A</p>",
+    "sites/harbor.html": b"<p>harbor A</p>",
+    "daily.html": b"<p>daily A</p>",
+    "week-plan.json": b'{"plan": "A"}',
+    "rtm.csv": b"id,state\n",
+}
+# The refresh folder's own files, and the secrets planted beside the generation.
+TOP_FILES = {
+    "update.json": b'{"planted": "update-record-bytes"}',
+    "lock": b"planted-lock-bytes",
+    "last-run.log": b"planted-log-bytes",
+    "secret.txt": b"planted-refresh-secret",
+}
+PLANNING_SECRET = b"planted-planning-secret"
+FIRES_SECRET = b"planted-fires-secret"
+PLANTED = tuple(TOP_FILES.values()) + (PLANNING_SECRET, FIRES_SECRET)
+
+
+class Deadline:
+    """One elapsed-time deadline shared by every wait of a test."""
+
+    def __init__(self, seconds=DEADLINE_SECONDS):
+        self.end = time.monotonic() + seconds
+
+    def left(self) -> float:
+        left = self.end - time.monotonic()
+        assert left > 0, "timed out"
+        return left
+
+
+class Site(NamedTuple):
+    config: object
+    refresh: Path  # [refresh] dir
+    generation: Path  # the live generation's folder
+    planning: Path  # the one site's planning directory
+    fires: Path  # the fires list
+
+
+def plant_generation(refresh, name, pages):
+    generation = refresh / "generations" / name
+    for page, data in pages.items():
+        path = generation / page
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return generation
+
+
+def make_site(tmp_path, *, address="127.0.0.1", hostnames=()) -> Site:
+    """An installation whose refresh folder holds one live generation, with secrets planted
+    in the refresh folder, in a planning directory and as the fires list."""
+    folder = Path(os.path.realpath(tmp_path)) / "inst"
+    serve_table = f"\n[serve]\naddress = {literal(address)}\nhostnames = [{', '.join(literal(h) for h in hostnames)}]\n"
+    path = write_site_tree(folder, {"harbor": None}, tail='\n[refresh]\ndir = "refresh"\n' + serve_table,
+                           fires_list='"fires/fires.md"')
+    config = cfg.load_config(path)
+    refresh = folder / "refresh"
+    generation = plant_generation(refresh, GENERATION, PAGES)
+    (refresh / "current").write_bytes(GENERATION.encode("ascii"))
+    for name, data in TOP_FILES.items():
+        (refresh / name).write_bytes(data)
+    planning = folder / "0"
+    (planning / "secret.md").write_bytes(PLANNING_SECRET)
+    (folder / "fires").mkdir()
+    fires = folder / "fires" / "fires.md"
+    fires.write_bytes(FIRES_SECRET)
+    return Site(config, refresh, generation, planning, fires)
+
+
+@pytest.fixture
+def site(tmp_path):
+    return make_site(tmp_path)
+
+
+@contextmanager
+def running(config, **kwargs):
+    """A server started through start_server on a free port; always stopped and closed."""
+    server = serve.start_server(config, port=0, **kwargs)
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class Reply(NamedTuple):
+    raw: bytes
+    status: int | None
+    headers: list
+    body: bytes
+
+    def header(self, name):
+        found = [value for key, value in self.headers if key.lower() == name.lower()]
+        assert len(found) == 1, (name, self.headers)
+        return found[0]
+
+
+def parse_reply(raw) -> Reply:
+    head, sep, body = raw.partition(b"\r\n\r\n")
+    if not raw.startswith(b"HTTP/") or not sep:
+        return Reply(raw, None, [], raw)
+    lines = head.decode("latin-1").split("\r\n")
+    status = int(lines[0].split()[1])
+    headers = [tuple(part.strip() for part in line.split(":", 1)) for line in lines[1:]]
+    return Reply(raw, status, headers, body)
+
+
+def exchange(server, data: bytes, deadline=None, *, address=None) -> bytes:
+    """Send `data` on a new connection to the server and read until it closes."""
+    deadline = deadline or Deadline()
+    host, port = server.server_address[:2]
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    with socket.socket(family, socket.SOCK_STREAM) as sock:
+        sock.settimeout(deadline.left())
+        sock.connect((address or host, port))
+        sock.sendall(data)
+        chunks = []
+        while True:
+            sock.settimeout(deadline.left())
+            try:
+                chunk = sock.recv(65536)
+            except ConnectionResetError:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def request(server, target, *, method="GET", hosts=("127.0.0.1",), extra=(), deadline=None) -> Reply:
+    """One request; `target` is sent as raw text, `hosts` as that many Host headers."""
+    lines = [f"{method} {target} HTTP/1.1"] + [f"Host: {host}" for host in hosts] + list(extra)
+    data = ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")
+    return parse_reply(exchange(server, data, deadline))
+
+
+def assert_no_planted(reply):
+    for planted in PLANTED:
+        assert planted not in reply.raw, planted
+    assert b"Traceback" not in reply.raw
+
+
+@CON_3
+def test_port_0_binds_a_free_port(site):
+    with running(site.config) as one, running(site.config) as two:
+        port = one.server_address[1]
+        assert port != 0 and two.server_address[1] not in (0, port)
+        assert one.server_address[0] == "127.0.0.1"
+    # Shut down and closed: the port binds again.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as again:
+        again.bind(("127.0.0.1", port))
+
+
+@CON_3
+def test_start_server_refuses_a_config_it_cannot_serve(site):
+    with pytest.raises(cfg.ConfigError) as refused:
+        serve.start_server(with_serve(site.config, None), port=0)
+    assert str(refused.value).startswith(f"{site.config.path}: {NO_ADDRESS_TEXT}")
+    no_dir = dataclasses.replace(site.config, refresh=dataclasses.replace(site.config.refresh, dir=None))
+    with pytest.raises(cfg.ConfigError) as refused:
+        serve.start_server(no_dir, port=0)
+    assert str(refused.value) == serve.NO_DIR.format(config=site.config.path)
+    assert "[refresh] dir is not set" in str(refused.value)
+
+
+@BRULE_3
+def test_serve_makes_no_name_lookup(site, monkeypatch):
+    lookups = []
+    for name in ("getfqdn", "gethostbyaddr"):
+        real = getattr(socket, name)
+        monkeypatch.setattr(socket, name, lambda *a, _real=real, _name=name, **k: lookups.append(_name) or _real(*a, **k))
+    with running(site.config) as server:
+        assert request(server, "/").status == 200
+    assert lookups == []
+
+
+SERVED = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/index.html?t=1": ("index.html", "text/html; charset=utf-8"),
+    "/sites/harbor.html": ("sites/harbor.html", "text/html; charset=utf-8"),
+    "/daily.html": ("daily.html", "text/html; charset=utf-8"),
+    "/week-plan.json": ("week-plan.json", "application/json"),
+    "/rtm.csv": ("rtm.csv", "application/octet-stream"),
+}
+
+
+@CON_3
+def test_serves_the_live_generation(site):
+    assert len(SERVED) == 7
+    with running(site.config) as server:
+        for target, (page, kind) in SERVED.items():
+            reply = request(server, target)
+            assert (reply.status, reply.body) == (200, PAGES[page]), target
+            assert reply.header("Content-Type") == kind, target
+            assert reply.header("Content-Length") == str(len(PAGES[page])), target
+
+
+@SR_3
+def test_a_swap_takes_effect_on_the_next_request(site):
+    old = site.generation
+    plant_generation(site.refresh, "next-generation", {"index.html": b"<p>index B</p>",
+                                                        "sites/harbor.html": b"<p>harbor B</p>"})
+    with running(site.config) as server:
+        assert request(server, "/").body == PAGES["index.html"]
+        (site.refresh / "current").write_bytes(b"next-generation")
+        assert request(server, "/").body == b"<p>index B</p>"
+        assert request(server, "/daily.html").status == 404  # only the old generation has it
+        shutil.rmtree(old / "sites")
+        reply = request(server, "/sites/harbor.html")
+        assert (reply.status, reply.body) == (200, b"<p>harbor B</p>")
+        # A half-deleted generation, made live again: what is gone is gone.
+        (site.refresh / "current").write_bytes(GENERATION.encode("ascii"))
+        assert request(server, "/sites/harbor.html").status == 404
+        assert request(server, "/").body == PAGES["index.html"]
+
+
+def _current(data):
+    def make(site):
+        (site.refresh / "current").write_bytes(data)
+    return make
+
+
+def _no_current(site):
+    (site.refresh / "current").unlink()
+
+
+def _beside(site):
+    (site.refresh / "beside").mkdir()
+    (site.refresh / "beside" / "index.html").write_bytes(b"<p>beside</p>")
+    (site.refresh / "current").write_bytes(b"beside")
+
+
+def _current_is_a_folder(site):
+    (site.refresh / "current").unlink()
+    (site.refresh / "current").mkdir()
+
+
+def _generation_is_a_file(site):
+    (site.refresh / "generations" / "flat").write_bytes(b"<p>flat</p>")
+    (site.refresh / "current").write_bytes(b"flat")
+
+
+def _generation_is_a_link(site):
+    link_dir(site.refresh, site.refresh / "generations" / "linked")
+    (site.refresh / "current").write_bytes(b"linked")
+
+
+NO_LIVE = {
+    "missing": _no_current,
+    "empty": _current(b""),
+    "dot": _current(b"."),
+    "dotdot": _current(b".."),
+    "dotdot-x": _current(b"../x"),
+    "id-newline": _current(GENERATION.encode("ascii") + b"\n"),
+    "beside-generations": _beside,
+    "current-is-a-folder": _current_is_a_folder,
+    "generation-is-a-file": _generation_is_a_file,
+    "generation-is-a-link": _generation_is_a_link,
+}
+
+
+@SR_3
+@pytest.mark.parametrize("row", sorted(NO_LIVE), ids=sorted(NO_LIVE))
+def test_no_live_generation_is_503(site, row):
+    assert len(NO_LIVE) == 10
+    with running(site.config) as server:
+        assert request(server, "/").status == 200  # control: the same fixture, a good current
+        NO_LIVE[row](site)
+        for target in ("/", "/index.html", "/update.json"):
+            reply = request(server, target)
+            assert (reply.status, reply.body) == (503, serve.BODIES[503]), target
+            assert_no_planted(reply)
+
+
+def _reads(*results):
+    """A stand-in for serve.read_current giving `results` in turn, then the last forever."""
+    calls = []
+
+    def read(roots, folder):
+        calls.append(folder)
+        return results[min(len(calls), len(results)) - 1]
+    return read, calls
+
+
+RETRIES = {
+    "undetermined-twice": ((gantry.refresh.UNDETERMINED, gantry.refresh.UNDETERMINED, GENERATION), 200, 3),
+    "missing-once": ((None, GENERATION), 200, 2),
+    "always-undetermined": ((gantry.refresh.UNDETERMINED,), 503, None),  # None: CURRENT_TRIES calls
+}
+
+
+@pytest.mark.parametrize("row", sorted(RETRIES), ids=sorted(RETRIES))
+def test_current_read_is_retried(site, monkeypatch, row):
+    assert len(RETRIES) == 3
+    results, status, count = RETRIES[row]
+    read, calls = _reads(*results)
+    monkeypatch.setattr(serve, "read_current", read)
+    with running(site.config) as server:
+        assert request(server, "/").status == status
+    assert len(calls) == (serve.CURRENT_TRIES if count is None else count)
+
+
+# --- the file-system spy ----------------------------------------------------------------
+
+SPIED_OS = ("stat", "lstat", "open", "scandir", "listdir")
+SPIED_OS_PATH = ("realpath", "exists", "isfile", "isdir")
+
+
+def confined_names():
+    return sorted(name for name, value in vars(gantry.roots).items()
+                  if name.endswith("_confined") and not name.startswith("_") and inspect.isfunction(value))
+
+
+def _norm(path):
+    return os.path.normcase(os.path.abspath(os.fspath(path)))
+
+
+class Spy:
+    """Every call, on the server's threads, to a public *_confined function where gantry.serve and
+    gantry.refresh call it, and to the os, os.path and open functions that touch a path."""
+
+    def __init__(self, monkeypatch):
+        self.calls = []  # (name, path text or the argument as given)
+        self.threads = set()
+        self.extra = None  # run on a server thread after it registers (a control)
+        names = confined_names()
+        assert len(names) == 14, names
+        for module in (serve, gantry.refresh):
+            for name in names:
+                if hasattr(module, name):
+                    monkeypatch.setattr(module, name, self._wrap(name, getattr(module, name), 1))
+        for name in SPIED_OS:
+            monkeypatch.setattr(os, name, self._wrap(f"os.{name}", getattr(os, name), 0))
+        for name in SPIED_OS_PATH:
+            monkeypatch.setattr(os.path, name, self._wrap(f"os.path.{name}", getattr(os.path, name), 0))
+        monkeypatch.setattr(builtins, "open", self._wrap("open", builtins.open, 0))
+
+    def _wrap(self, name, real, index):
+        def spied(*args, **kwargs):
+            if threading.get_ident() in self.threads:
+                arg = args[index] if len(args) > index else kwargs.get("path", kwargs.get("file"))
+                self.calls.append((name, arg))
+            return real(*args, **kwargs)
+        return spied
+
+    def hook(self):
+        """The handler's thread hook: register this server thread, then run the control."""
+        self.threads.add(threading.get_ident())
+        if self.extra is not None:
+            self.extra()
+
+    def take(self):
+        calls, self.calls = self.calls, []
+        return calls
+
+
+def file_target(path):
+    """`//` and a file's absolute path, with every byte a request line cannot carry escaped."""
+    return SLASH * 2 + urllib.parse.quote(str(path).lstrip(SLASH), safe=SLASH)
+
+
+def target_limb(site):
+    """The sixth criterion's target limb: each must be 404 before any file call."""
+    return {
+        "dotdot": "/../update.json",
+        "escaped-dotdot": "/%2e%2e/update.json",
+        "escaped-slash-dotdot": "/..%2fupdate.json",
+        "double-slash-update": file_target(site.refresh / "update.json"),
+        "double-slash-planning": file_target(site.planning / "secret.md"),
+        "double-slash-fires": file_target(site.fires),
+        "drive-letter": SLASH + DRIVE + SLASH + "secret.txt",
+        "absolute-form": "http" + ":" + SLASH * 2 + "other" + SLASH + "index.html",
+        "asterisk": "*",
+        "backslash": "/sites\\harbor.html",
+        "escaped-nul": "/index%00.html",
+        "bad-escape": "/%zz",
+        "colon": "/index.html:stream",
+        "escaped-unc-slash": "/%2F192.0.2.1/share/x",
+        "escaped-unc-backslash": "/%5C192.0.2.1%5Cshare%5Cx",
+    }
+
+
+@SR_3
+def test_target_rule_refuses_before_any_file_call(site, monkeypatch):
+    spy = Spy(monkeypatch)
+    current, generation = _norm(site.refresh / "current"), _norm(site.generation)
+
+    def allowed(arg):
+        if not isinstance(arg, (str, os.PathLike)):
+            return False
+        text = _norm(arg)
+        return any(text == kept or kept.startswith(text.rstrip(os.sep) + os.sep) for kept in (current, generation))
+
+    with running(site.config) as server:
+        server.RequestHandlerClass.thread_hook = spy.hook
+        # Controls: each layer sees a served file, and a direct os.stat on a server thread is seen.
+        assert request(server, "/index.html").status == 200
+        calls = spy.take()
+        index = _norm(site.generation / "index.html")
+        assert any(name.endswith("_confined") and _norm(arg) == index for name, arg in calls), calls
+        assert any(not name.endswith("_confined") and isinstance(arg, (str, os.PathLike)) and _norm(arg) == index
+                   for name, arg in calls), calls
+        spy.extra = lambda: os.stat(site.planning / "secret.md")
+        request(server, "/")
+        spy.extra = None
+        assert ("os.stat", site.planning / "secret.md") in spy.take()
+
+        limb = target_limb(site)
+        assert len(limb) == 15
+        for row, target in limb.items():
+            start = time.monotonic()
+            reply = request(server, target)
+            assert time.monotonic() - start < 1.0, row
+            assert (reply.status, reply.body) == (404, serve.BODIES[404]), (row, reply.raw)
+            assert_no_planted(reply)
+            calls = spy.take()
+            assert [call for call in calls if not allowed(call[1])] == [], (row, calls)
+            assert ("read_bytes_confined", site.refresh / "current") in calls, (row, calls)
+            assert ("entry_confined", site.generation) in [(n, Path(a)) for n, a in calls], (row, calls)
+
+
+def _file_link(target_of):
+    def make(site, link):
+        symlink(target_of(site), link)
+    return make
+
+
+def _folder_link(target_of):
+    def make(site, link):
+        link_dir(target_of(site), link)
+    return make
+
+
+LINKS = {
+    "file-to-planning": (_file_link(lambda s: s.planning / "secret.md"), "to-planning.md",
+                         "/to-planning.md", lambda s: s.planning / "secret.md"),
+    "file-to-fires": (_file_link(lambda s: s.fires), "to-fires.md", "/to-fires.md", lambda s: s.fires),
+    "file-to-update": (_file_link(lambda s: s.refresh / "update.json"), "to-update.json", "/to-update.json",
+                       lambda s: s.refresh / "update.json"),
+    "folder-to-planning": (_folder_link(lambda s: s.planning), "planning", "/planning/secret.md",
+                           lambda s: s.planning / "secret.md"),
+    "folder-to-refresh": (_folder_link(lambda s: s.refresh), "refresh", "/refresh/update.json",
+                          lambda s: s.refresh / "update.json"),
+}
+
+
+@SR_3
+@pytest.mark.parametrize("row", sorted(LINKS), ids=sorted(LINKS))
+def test_links_out_of_the_generation_are_404(site, row):
+    assert len(LINKS) == 5
+    make, name, target, planted = LINKS[row]
+    make(site, site.generation / name)
+    # Precondition: the server's own roots read the target through the link, so only D5 refuses it.
+    roots = config_roots(site.config, purpose="serve")
+    through = site.generation / target.lstrip(SLASH)
+    assert gantry.roots.read_bytes_confined(roots, through, key="x") == planted(site).read_bytes()
+    with running(site.config) as server:
+        reply = request(server, target)
+        assert (reply.status, reply.body) == (404, serve.BODIES[404])
+        assert_no_planted(reply)
+
+
+@SR_3
+def test_a_link_inside_the_generation_is_served(site):
+    symlink(site.generation / "index.html", site.generation / "same.html")
+    with running(site.config) as server:
+        reply = request(server, "/same.html")
+        assert (reply.status, reply.body) == (200, PAGES["index.html"])
+
+
+MISSING = ("/absent.html", "/sites", "/" + "a" * 59999, "/NUL", "/CON", "/COM1", "/aux.html")
+
+
+@SR_3
+@pytest.mark.parametrize("target", MISSING, ids=["absent", "folder", "long-name", "nul", "con", "com1", "aux"])
+def test_missing_file_and_folder_are_404(site, target):
+    assert len(MISSING) == 7
+    with running(site.config) as server:
+        start = time.monotonic()
+        reply = request(server, target)
+        assert time.monotonic() - start < 1.0
+        assert (reply.status, reply.body) == (404, serve.BODIES[404])
+        assert b"harbor" not in reply.raw and b"index.html" not in reply.raw
+
+
+# A build stand-in: writes index.html holding its first argument into --output-dir, and a
+# matching build.json when its second is "marker".
+SWAP_STAND_IN = """
+    import os, sys
+    text, marker, out = sys.argv[1], sys.argv[2], sys.argv[4]
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "index.html"), "wb") as handle:
+        handle.write(text.encode("ascii"))
+    if marker == "marker":
+        with open(os.path.join(out, "build.json"), "wb") as handle:
+            handle.write(b'{"build_version": 1, "exit": 0}\\n')
+"""
+
+
+@SR_3
+def test_refresh_swaps_are_served(tmp_path):
+    from gantry.refresh import refresh
+
+    config = installation(tmp_path, tail='\n[serve]\naddress = "127.0.0.1"\n')
+    path = script(tmp_path / "helpers", "swap_stand_in", SWAP_STAND_IN)
+
+    def build(text, marker):
+        return refresh(config, build_command=[sys.executable, str(path), text, marker])
+
+    with running(config) as server:
+        assert request(server, "/").status == 503
+        assert build("page-A", "marker") == 0
+        assert request(server, "/").body == b"page-A"
+        assert build("page-B", "marker") == 0
+        assert request(server, "/").body == b"page-B"
+        build("page-C", "none")
+        assert request(server, "/").body == b"page-B"
+    assert rdir(config).is_dir()

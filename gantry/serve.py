@@ -9,10 +9,23 @@ purpose, which has no writable root (docs/refresh-and-serve.md).
 """
 
 import ipaddress
+import os
 import re
+import socket
+import stat
+import threading
+import time
 import urllib.parse
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
 from gantry.config import ConfigError, quoted
+from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
+from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
+from gantry.sites import config_roots
+
+# How many times `current` is read while it names no generation, and the seconds between
+# tries: on Windows a read that meets the refresh job's swap can fail for a moment (#35).
+CURRENT_TRIES, CURRENT_STEP = 5, 0.025
 
 # --- the texts --------------------------------------------------------------------------
 
@@ -25,6 +38,13 @@ UNSPECIFIED = ("{config}: key 'serve.address' is the unspecified address {addres
 MAPPED = ("{config}: key 'serve.address' is an IPv4-mapped IPv6 address ({address}); "
           "write the IPv4 address itself")
 
+NO_DIR = ('{config}: [refresh] dir is not set; add a [refresh] table with dir = "<path>" '
+          "to run gantry serve (docs/refresh-and-serve.md)")
+
+# Each refusal's fixed body, served as text/plain; charset=utf-8.
+BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n",
+          503: b"503 No live build\n", 404: b"404 Not Found\n"}
+PLAIN = "text/plain; charset=utf-8"
 TYPES = ((".html", "text/html; charset=utf-8"), (".json", "application/json"))
 OTHER_TYPE = "application/octet-stream"
 
@@ -137,3 +157,103 @@ def content_type(name) -> str:
         if name.endswith(suffix):
             return kind
     return OTHER_TYPE
+
+
+
+
+# --- the server -------------------------------------------------------------------------
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """One request: the live generation (503), the target rule and the file (404), then 200.
+
+    start_server makes a subclass per call that carries the run's roots and the
+    refresh folder, so nothing leaks between servers.
+    """
+
+    roots = None
+    folder = None
+    # A test-only hook, called on the request's thread before it is read.
+    thread_hook = None
+
+    def setup(self):
+        hook = type(self).thread_hook
+        if hook is not None:
+            hook()
+        super().setup()
+
+    def do_GET(self):
+        generation = self._live_generation()
+        if generation is None:
+            return self._reply(503, BODIES[503])
+        words = self.requestline.split()
+        segments = target_segments(words[1]) if len(words) >= 2 else None
+        data = None if segments is None else self._file(generation, segments)
+        if data is None:
+            return self._reply(404, BODIES[404])
+        self._reply(200, data, content_type(segments[-1]))
+
+    def _live_generation(self):
+        """The live generation's folder, or None: `current` is read again, up to CURRENT_TRIES
+        times, while it names none, and `generations/<id>` must be a folder, not a link."""
+        for attempt in range(CURRENT_TRIES):
+            if attempt:
+                time.sleep(CURRENT_STEP)
+            found = read_current(self.roots, self.folder)
+            if isinstance(found, str):
+                break
+        else:
+            return None
+        generation = os.path.join(self.folder, GENERATIONS, found)
+        try:
+            entry = entry_confined(self.roots, generation, key=REFRESH_KEY)
+        except (OSError, OutsideRoots, ValueError):
+            return None
+        return generation if entry.is_dir and not entry.is_link else None
+
+    def _file(self, generation, segments):
+        """A regular file's bytes, when it lies inside the generation with links followed;
+        else None. A file gone from a half-deleted generation is gone."""
+        try:
+            base = resolve_confined(self.roots, generation, key=REFRESH_KEY)
+            path = resolve_confined(self.roots, os.path.join(generation, *segments), key=REFRESH_KEY)
+            if not is_within(path, base):
+                return None
+            if not stat.S_ISREG(stat_confined(self.roots, path, key=REFRESH_KEY).st_mode):
+                return None
+            return read_bytes_confined(self.roots, path, key=REFRESH_KEY)
+        except (OSError, OutsideRoots, ValueError):
+            return None
+
+    def _reply(self, status, body, kind=PLAIN):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        """TCPServer's bind, without HTTPServer's own, which looks the address's name up
+        (socket.getfqdn): the server makes no name lookup."""
+        super(HTTPServer, self).server_bind()
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+def start_server(config, *, port=None, read_timeout=None):
+    """Bind `[serve] address` on `port` (None: `[serve] port`; 0: a free port), start serving
+    on a daemon thread and return the running server; stop it with shutdown() then
+    server_close(). ConfigError for an address it may not bind or no `[refresh] dir`; the
+    bind's OSError is let out."""
+    address = bind_address(config)
+    if config.refresh.dir is None:
+        raise ConfigError(NO_DIR.format(config=config.path))
+    roots = config_roots(config, purpose="serve")
+    handler = type("Handler", (_Handler,), {"roots": roots, "folder": config.refresh.dir})
+    server_class = type("Server", (_Server,), {"address_family": socket.AF_INET6} if address.version == 6 else {})
+    server = server_class((str(address), config.serve.port if port is None else port), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

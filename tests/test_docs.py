@@ -666,6 +666,15 @@ def test_no_provisional_for_35_left():
         assert "No Gantry command calls it today" in " ".join(body.split()), function
 
 
+def test_no_provisional_for_64_left():
+    """#64 makes serving real: nothing still calls it provisional or later. Each file's leg
+    lands with the task that removes its needle."""
+    needles = ("provisional for #64", "a later `gantry serve`", "#64 adds serving")
+    for name in ("gantry/sites.py",):
+        text = " ".join(markdown_text(ROOT / name).split())
+        assert [needle for needle in needles if needle in text] == [], name
+
+
 def test_no_stale_29_claim_left():
     """#29 binds #28's history reader and shows it: nothing still says it will (#29's sweep)."""
     stale = ("provisional until #29", "until #29 binds", "history yet", "time thieves (#29) will",

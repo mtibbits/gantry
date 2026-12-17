@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import textwrap
 import time
 from contextlib import contextmanager
 from pathlib import PurePath
@@ -33,19 +32,12 @@ import helpers_devagent as hd
 from helpers.run_aggregator import command as aggregator_command
 from helpers_config import copy_samples, literal, toml_commands, write_config, write_site_tree, written_bytes
 from helpers_links import link_dir, symlink
+from helpers_refresh import installation, live, rdir, script, stand_in  # noqa: F401  # stand_in: a fixture
 from test_samples import ROOT, git_env
 
 import sample_portfolio as SP  # noqa: E402
 
 WINDOWS = os.name == "nt"
-
-
-def script(folder, name, body):
-    """A Python script `<name>.py` in folder, from dedented text."""
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{name}.py"
-    path.write_bytes(textwrap.dedent(body).encode("utf-8"))
-    return path
 
 
 def wait_for(predicate, seconds=30):
@@ -612,28 +604,6 @@ def test_discard_removes_one_and_ignores_errors(tmp_path):
 
 # --- Task 7: refresh(), one run ----------------------------------------------------------
 
-# The build's stand-in: `<mode> --output-dir <generation>`, run in [refresh] dir.
-STAND_IN = """
-    import os, shutil, sys, time
-    mode, out = sys.argv[1], sys.argv[3]
-    if mode == "sleep":
-        time.sleep(60)
-    os.makedirs(out, exist_ok=True)
-    if os.path.exists("update.json"):
-        shutil.copyfile("update.json", os.path.join(out, "update.json"))
-    with open(os.path.join(out, "index.html"), "wb") as handle:
-        handle.write(("index " + mode).encode("ascii"))
-    print("build-token-" + mode, flush=True)
-    if mode == "raise-after-index":
-        raise RuntimeError("planted")
-    markers = {"ok": b'{"build_version": 1, "exit": 0}\\n', "mismatch": b'{"build_version": 1, "exit": 0}\\n',
-               "exit1": b'{"build_version": 1, "exit": 1}\\n', "exit2": b'{"build_version": 1, "exit": 2}\\n',
-               "garbage": b"garbage"}
-    if mode in markers:
-        with open(os.path.join(out, "build.json"), "wb") as handle:
-            handle.write(markers[mode])
-    sys.exit({"ok": 0, "no-marker": 0, "mismatch": 1, "exit1": 1, "exit2": 2, "garbage": 0}[mode])
-"""
 # An update command: append its argument to a relative file, then exit with the second (default 0).
 APPEND = """
     import sys
@@ -645,32 +615,10 @@ APPEND = """
 
 
 @pytest.fixture
-def stand_in(tmp_path):
-    """stand_in(mode) -> the stand-in build command for that mode."""
-    path = script(tmp_path / "helpers", "stand_in", STAND_IN)
-    return lambda mode: [sys.executable, str(path), mode]
-
-
-@pytest.fixture
 def append(tmp_path):
     """append(n, code=0) -> an update command appending n to the config folder's order.txt."""
     path = script(tmp_path / "helpers", "append", APPEND)
     return lambda n, code=0: [sys.executable, str(path), str(n), str(code)]
-
-
-def installation(tmp_path, update=(), refresh_dir='"refresh"'):
-    """A loaded config with a [refresh] table whose dir does not exist yet."""
-    from gantry.config import load_config
-
-    tail = f"\n[refresh]\ndir = {refresh_dir}\nupdate = {toml_commands(update)}\n"
-    return load_config(write_config(tmp_path / "inst", tail=tail))
-
-
-def rdir(config):
-    """The config's [refresh] dir as a concrete Path."""
-    from pathlib import Path
-
-    return Path(config.refresh.dir)
 
 
 def run(config, stand_in, mode="ok", **kwargs):
@@ -682,12 +630,6 @@ def record(config):
     read = parse_update_record((rdir(config) / "update.json").read_bytes())
     assert read.status == "ok", read
     return read.record
-
-
-def live(config):
-    """(the live generation's id, its folder)."""
-    current = (rdir(config) / "current").read_bytes().decode("ascii")
-    return current, rdir(config) / "generations" / current
 
 
 def generations(config):

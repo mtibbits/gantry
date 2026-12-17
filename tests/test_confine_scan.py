@@ -100,6 +100,7 @@ PLAIN_MODULES = {
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
     "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
+    "threading": "the page server's serving thread and its stop (#64); opens nothing",
     "ipaddress": "parses address text (the [serve] keys and the page server's Host rule, #64); opens nothing",
 }
 
@@ -161,9 +162,8 @@ ROOT_BUILDERS = (
 
 RULES = ("module", "name", "through-gantry", "star", "rebind", "builtin", "keyword", "roots-builder")
 
-# Exceptions: (module file, exact dotted name) -> reason. #35's are here;
-# #64's entries are added with its module: an entry for a module that does
-# not exist yet is stale.
+# Exceptions: (module file, exact dotted name) -> reason. An entry for a module
+# that does not exist is stale.
 WBS_GIT = (
     "run_git is the module's one child process, limited to the git commands _check_args "
     "admits, with no stdin and a timeout; history reads are bounded by #28's repository "
@@ -175,6 +175,11 @@ REFRESH = (
     "(no shell, stdin from the null device, output to last-run.log under [refresh] dir, a time "
     "limit, the tree stopped through the live Popen), and locks [refresh] dir's lock file through "
     "the descriptor open_confined gave it; every file it reads or writes goes through gantry/roots.py"
+)
+SERVE = (
+    "the page server (#64): it listens only on the address [serve] address names, answers "
+    "only requests addressed to it and opens no connection of its own; every file it serves "
+    "is read through gantry/roots.py"
 )
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): f"starts git: {WBS_GIT}",
@@ -203,6 +208,11 @@ EXCEPTIONS = {
     ("gantry/refresh.py", "msvcrt"): REFRESH,
     ("gantry/refresh.py", "msvcrt.locking"): REFRESH,
     ("gantry/refresh.py", "msvcrt.LK_NBLCK"): REFRESH,
+    ("gantry/serve.py", "http.server.ThreadingHTTPServer"): SERVE,
+    ("gantry/serve.py", "http.server.BaseHTTPRequestHandler"): SERVE,
+    ("gantry/serve.py", "http.server.HTTPServer"): SERVE,
+    ("gantry/serve.py", "socket"): SERVE,
+    ("gantry/serve.py", "socket.AF_INET6"): SERVE,
 }
 
 # Every module the scan must parse: the 27 under gantry/ at 39f4afa, less
@@ -586,6 +596,11 @@ FAILS = (
     Fail("module_alias", src("import os as o", 'o.listdir("x")'), 2, "os.listdir", "name"),
     Fail("subprocess_run", src("import subprocess", 'subprocess.run(["x"])'), 2, "subprocess.run", "name"),
     Fail("zipfile", src("import zipfile"), 1, "zipfile", "module"),
+    # The page server's classes are allowed in gantry/serve.py alone, and its file server nowhere (#64).
+    Fail("simple_handler", src("from http.server import SimpleHTTPRequestHandler"), 1,
+         "http.server.SimpleHTTPRequestHandler", "name"),
+    Fail("server_elsewhere", src("from http.server import ThreadingHTTPServer"), 1,
+         "http.server.ThreadingHTTPServer", "name"),
     # The results reader parses with expat alone (#71); the tree and SAX parsers open files by name.
     Fail("xml_etree", src("import xml.etree.ElementTree"), 1, "xml.etree.ElementTree", "module"),
     Fail("xml_minidom", src("from xml.dom import minidom"), 1, "xml.dom.minidom", "module"),
