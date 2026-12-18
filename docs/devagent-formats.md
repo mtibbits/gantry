@@ -2,7 +2,12 @@
 
 devagent keeps a folder per issue in each site's planning directory, holding
 that issue's STUCK marker, checklist and plan. Gantry reads them to find
-fires, parked issues and a line of context per planned task. These are
+fires and parked issues and to draw each leaf's phase row; where devagent's
+portfolio JSON already holds a STUCK marker's step, reason and time, Gantry
+takes them from there
+([What comes from the portfolio JSON](#what-comes-from-the-portfolio-json)).
+The warm-up list (#33) will read a line of context per planned task from the
+plans (provisional). These are
 devagent's internal formats, which devagent owns and may change, so one
 module, `gantry/devagent_records.py`, is the only Gantry code that reads
 them. This page lists every format it depends on, the devagent source lines
@@ -687,21 +692,36 @@ clones devagent at the pin and checks the tag's commit against the
 fixtures' `provenance.json`, because the test workflow has no conditional
 steps; only the Ubuntu legs run the test.
 
-## What can move to the portfolio JSON
+## What comes from the portfolio JSON
 
 Gantry has asked devagent for a per-issue stuck flag and next-step field in
 its portfolio JSON (mtibbits/devagent#725, emitted by mtibbits/devagent#726).
 devagent writes them, as each issue's `stuck`, `checklist`, `next_step` and
 `next_step_number` under `projects[].issues`, and Gantry reads them (#202).
-Gantry reads that JSON for every site's nodes (#12), so **whether an
-issue is STUCK**, **the STUCK marker's reason and time** (`stuck` holds
-`step`, `reason` and `since`) and **its next step** can come from there.
-The portfolio reader (`gantry/portfolio_json.py`) reads the document's
-nodes and report and, of its per-issue entries (`projects[].issues`),
-each issue's `actuals` (#213), of which it also reads `time.agent_busy_s`,
-`time.kinds` and `tokens.by_model` where they are present (#235; the rules
-are in [worksite-page.md](worksite-page.md#reading-devagents-portfolio-json));
-it reads their `stuck`, `checklist`, `next_step` and `next_step_number` too. Reading those, and narrowing this
-module's adapter, is mtibbits/gantry#202, a follow-up issue filed from #12. **The parked state, whether a checklist shows
-progress, and the plan's next task** stay with this module unless devagent
-emits them too. The callers' types do not change shape when a source moves.
+Gantry reads that JSON for every site's nodes (#12). The portfolio reader
+(`gantry/portfolio_json.py`) reads the document's nodes and report and, of
+its per-issue entries (`projects[].issues`), each issue's `actuals` (#213),
+of which it also reads `time.agent_busy_s`, `time.kinds` and
+`tokens.by_model` where they are present (#235; the rules are in
+[worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)); it
+reads their `stuck`, `checklist`, `next_step` and `next_step_number` too.
+Using them, and narrowing this module's adapter, is mtibbits/gantry#202, a
+follow-up issue filed from #12. The callers' types do not change shape when
+a source moves.
+
+Each field's source, when the document carries the issue (a read project's
+entry with all four keys, not refused) and the folder's listing agrees with
+it, and otherwise:
+
+| Field | Source when the document carries it and the listing agrees | Source otherwise | Why |
+|---|---|---|---|
+| whether the issue holds a STUCK | the folder's listing | the folder's listing, then the file read from disk | the listing is read at build time; the document can be older |
+| the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
+| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list and the daily screen (#33, #34); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
+| the phase row (the steps and their glyphs) | the checklist | the checklist | the document carries only the next step, not every step a row shows |
+| the parked state | the leaf's glyph and the checklist | the same | the pinned release's document has no `parked` (devagent writes it from 4.0.0) |
+| checklist progress | the checklist | the checklist | the document does not carry it |
+| the plan's next task | `read_issue_records` only (#171) | the same | the build reads no plan; the warm-up list (#33) will read it |
+
+The parked state, whether a checklist shows progress, and the plan's next
+task stay with this module unless devagent emits them too.

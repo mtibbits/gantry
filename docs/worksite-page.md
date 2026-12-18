@@ -944,7 +944,10 @@ workflow phase: `plan`, `implement`, `check`, `merge` and `wrap up`. The row
 is worked out from the checklist's active block alone (the steps after its
 last `## Revision N` heading; [devagent-formats.md](devagent-formats.md)),
 so it is the checklist's view: the box outline keeps showing the `WBS.md`
-state, and the two may disagree. A leaf with no `issue:` value, no issue
+state, and the two may disagree. The row's source is the checklist alone,
+never devagent's portfolio JSON: the document carries an issue's next step
+but not every step and glyph a row shows
+([devagent-formats.md](devagent-formats.md#what-comes-from-the-portfolio-json)). A leaf with no `issue:` value, no issue
 folder, or no checklist in it, draws no row. Every box is 78 high and rows
 are 92 apart, row or not.
 

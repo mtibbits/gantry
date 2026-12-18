@@ -103,7 +103,9 @@ one that is a link. A documented marker the listing no longer shows is absent:
 the listing decides whether a marker exists. devagent keeps only the first
 `Reason:` line of a marker, stripped, so a documented marker's reason is that
 line. [devagent-formats.md](devagent-formats.md#documented-stuck-markers-in-a-build)
-states the site read's rules.
+states the site read's rules, and
+[What comes from the portfolio JSON](devagent-formats.md#what-comes-from-the-portfolio-json)
+the source of every per-issue field.
 
 A STUCK fire's reason reads `step N name: reason`, with `step unknown` or
 `reason unknown` for what the marker does not say, after
