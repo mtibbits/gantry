@@ -7,7 +7,7 @@ disk, and the collector reads only what build_all hands it.
 
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 import helpers_portfolio as hp
@@ -146,7 +146,9 @@ def site(name, leaves=(), *, read=True, problem=None, reason=None, report=(), pl
                            report=tuple(report), planning=planning, data=data, shown=tuple(shown))
 
 
-def fake_result(*specs):
+def fake_result(*specs, issue_facts=MappingProxyType({})):
+    """A BuildResult-shaped namespace over `specs`; `issue_facts` is its document's
+    PortfolioInput.issue_facts (#202), {(site, issue): IssueFacts}."""
     from pathlib import PurePath
 
     from gantry.build import SiteSummary
@@ -161,7 +163,8 @@ def fake_result(*specs):
             summaries.append(SiteSummary(s.name, "built"))
         else:
             summaries.append(SiteSummary(s.name, "not_built", s.reason or s.problem))
-    document = SimpleNamespace(devagent_report=tuple(e for s in specs for e in s.shown))
+    document = SimpleNamespace(devagent_report=tuple(e for s in specs for e in s.shown),
+                               issue_facts=MappingProxyType(dict(issue_facts)))
     return SimpleNamespace(sites=tuple(entries), inputs=inputs, summaries=tuple(summaries),
                            roots=SimpleNamespace(roots=()), document=document)
 
@@ -733,6 +736,30 @@ def test_stuck_vanished_folder():
     report = stuck(result, {"harbor": site_records(dr.IssueRecords("Issue-1", refused, refused, refused))})
     assert len(report.fires) == 1 and report.fires[0].unreadable is True
     assert by_source(report, "stuck") == [("harbor", "read_with_problems", "stuck fires not fully read: 1")]
+
+
+# --- a STUCK marker the portfolio JSON documents (#202) -----------------------------------
+
+
+def test_stuck_outcomes_hold_with_no_document_facts():
+    """A guard taken before the source reads the document (pothole devagent Issue-799): with no
+    document facts and no `listed` STUCK, every outcome is today's, whether the document has an
+    empty issue_facts or none at all (the source reads it only for a `listed` record)."""
+    result, records = outcome_table()
+    assert result.document.issue_facts == {}
+    bare = SimpleNamespace(**vars(result))
+    bare.document = SimpleNamespace(devagent_report=result.document.devagent_report)
+    with_facts, without = stuck(result, records), stuck(bare, records)
+    assert with_facts == without
+    assert [(f.site, f.issue, f.fail_closed, f.why) for f in with_facts.fires] == [
+        ("harbor", "Issue-1", None, ("step 2 draft: waiting",)),
+        ("harbor", "Issue-2", None, ("step 2 draft: waiting",)),
+        ("harbor", "Issue-3", "parked_unknown",
+         ("parked unknown: checklist.md could not be read; step 2 draft: waiting",)),
+        ("marsh", "Issue-1", "leaf_unknown",
+         ("leaf unknown: WBS.md was not read into the build; step 2 draft: waiting",))]
+    assert with_facts.stuck_parked == {"harbor": ("Issue-4", "Issue-5")}
+    assert all(r.stuck.status != dr.LISTED for site in records.values() for r in site.issues.values())
 
 
 def test_stuck_missing_records_entry():
