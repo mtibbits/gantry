@@ -115,7 +115,9 @@ or its site failed after the read) or
 
 Every STUCK fire has `this_machine` set: STUCK markers are read from this
 build machine's planning directories, and the portfolio JSON is written from
-the same directories, so a page labels them "as seen by this build machine".
+the same directories when every `devdoc_dir` is absolute
+([config.md](config.md#where-a-build-may-read-and-write)), so a page labels
+them "as seen by this build machine".
 A marker on another machine is not seen.
 
 ### The order of fires
@@ -224,8 +226,9 @@ it, and so does a report with no status at all. For each source:
 The build reads the checklist of every issue folder, opens no plan (#171)
 and opens only the STUCK markers the portfolio JSON does not document
 (#202). The pages need every folder's checklist for their phase rows
-(#173), so reading only the folders that hold a STUCK file would not do. On an installation with hundreds of issue folders that read is
-still most of a warm build. To time a build there, run
+(#173), so reading only the folders that hold a STUCK file would not do.
+On an installation with hundreds of issue folders that read is still most
+of a warm build. To time a build there, run
 `python3 tools/time_build.py --config <config> --profile`: it prints a cold
 build time, five warm build times, the records read's share of each and
 the input's counts, never a name or a path, so its output can be pasted

@@ -926,7 +926,8 @@ def _refused(doc):
 def _issue_facts(doc):
     """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
     with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
-    not carried and is named in `skipped`; a refused issue is not carried and not named."""
+    not carried and is named in `skipped`; a refused issue is not carried, and is named only when
+    its entry also has a value problem."""
     refused = _refused(doc)
     facts, skipped = {}, []
     for i, project in enumerate(doc["projects"]):

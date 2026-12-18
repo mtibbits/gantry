@@ -260,13 +260,14 @@ Gantry never runs it.
   ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
   The reader never keeps a session's `cwd_slug` or `session`, an
   event's `source`, `tokens.raw`, a model's id, another kind of busy time,
-  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is null, or that has no
-  `actuals` key, has no entry, and a project with no `issues` list has no
-  slots. The map is read-only, and empty when the document is not wired:
-  there nothing under `projects[].issues[].actuals` is looked at. `report` holds the
-  entries the reader consumes ([Report sources](#report-sources)), in
-  document order, in every document. The strategic page's effort figures
-  (#25) are derived from this part, and it is all they read of the actuals
+  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is
+  null, or that has no `actuals` key, has no entry, and a project with no
+  `issues` list has no slots. The map is read-only, and empty when the
+  document is not wired: there nothing under `projects[].issues[].actuals`
+  is looked at. `report` holds the entries the reader consumes
+  ([Report sources](#report-sources)), in document order, in every
+  document. The strategic page's effort figures (#25) are derived from
+  this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
 - `issue_facts` (#202): `(project, issue)` to what the reader keeps of
   each issue entry (`projects[].issues[]`) of a read project, in document

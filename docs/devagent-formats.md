@@ -73,9 +73,9 @@ folders holding none of the three are left out. It reads each folder's
 shows as a plain file is `listed`. A `STUCK` marker the portfolio JSON
 documents is `listed` too, under the rules in
 [Documented STUCK markers in a build](#documented-stuck-markers-in-a-build).
-A folder holding only `imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
-three records `unreadable`: it is not known to hold none of them, so the
-reader fails closed.
+A folder holding only `imPlan.md` is kept. A subfolder that cannot be
+listed is kept, with all three records `unreadable`: it is not known to hold
+none of them, so the reader fails closed.
 `read_issue_records(roots, issue_dir, *, site=None)` reads one folder, all
 three records, the plan included. Both read through the run's roots under
 the `devdoc_dir` key
@@ -110,6 +110,15 @@ mode makes no such check). The listing decides whether the marker exists:
   through a link;
 - a site that is not matched with a read project (out of date, disagreeing
   with the document, or not compared) names no folder.
+
+The freshness check has the WBS.md check's limits
+([worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode)): it
+trusts modification times, so a file clock behind the aggregator's, or a
+time kept or set into the past (`cp -p`, `touch -d`), can hide an edit, and
+then the fire shows the document's step, reason and time with no warning.
+With a relative `devdoc_dir` that devagent resolves elsewhere, the folder
+the build lists may not be the one devagent read
+([config.md](config.md#where-a-build-may-read-and-write)).
 
 A `listed` STUCK carries no value in `BuildResult.records`. The fire
 collector takes its marker from the document
