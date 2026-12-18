@@ -1089,6 +1089,13 @@ def test_doc_states_the_reader_rules(capsys):
     assert part.count("\n### Report sources\n") == 1
     sources = part.split("\n### Report sources\n")[1].split("\n### ")[0]
     assert "four outcomes" in sources and "**consumed**" in sources
+    # Gantry's own kinds and devagent's twins (#203): each twin's row says it is suppressed where Gantry's
+    # own entry of its kind is reported.
+    rows = {line.split(" | ", 1)[0][2:]: line for line in sources.split("\n") if line.startswith("| `")}
+    for devagent_kind, gantry_kind in pj.TWINS.items():
+        row = rows[f"`{devagent_kind}`"]
+        assert "suppressed" in row.lower() and f"`{gantry_kind}`" in row, devagent_kind
+    assert "from its own passes" in " ".join(sources.split())
     for kind in pj.CONSUMED:
         assert f"| `{kind}` | Consumed" in sources, kind
     assert "`actuals.report`" in sources and "A consumed kind is the exception: it is never shown." in " ".join(
