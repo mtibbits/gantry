@@ -612,8 +612,8 @@ tool still writes the document and exits 0, and warns of it in one line on
 stderr, which names no path. `--without-actuals` skips
 the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
-devagent's own, with nothing replaced, so each of those messages names the
-sample home's `actuals.json` by its absolute path; the reader consumes them
+devagent's own, with nothing replaced, so below schema 1.6 each of those
+messages names the sample home's `actuals.json` by its absolute path; the reader consumes them
 ([Report sources](#report-sources)). A samples folder whose
 `actuals/actuals.json` is missing, unreadable or not a JSON object is
 refused before anything is deleted, and the tool exits 1: with `--samples`,
@@ -625,9 +625,11 @@ copy of `samples/` made with the sample actuals, and
 `samples_provenance.json`, the sha256 of the devagent config, of each
 configured `WBS.md` it read and of the sample actuals file. Both documents
 get a fixed `generated_at`, and a fixed text, `devagent-home/actuals.json`,
-for the path each `actuals_unavailable` message starts with: the throwaway
-devagent home's `actuals.json`, an absolute path that differs on every run
-(#213). Only `written.json` holds such entries. The sample document's
+for the path each `actuals_unavailable` message below schema 1.6 starts
+with: the throwaway devagent home's `actuals.json`, an absolute path that
+differs on every run (#213). A 1.6 message names no path and is kept as
+written, and the tool still refuses a document that holds the home's path
+anywhere. Only `written.json` holds such entries. The sample document's
 `actuals.generated_at`, the run's time, is set to the same fixed time, so
 `--check` can repeat it; and a sample document that holds an
 `actuals_unavailable` entry, or names no actuals file, is refused and never
