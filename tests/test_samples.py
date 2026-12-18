@@ -708,12 +708,14 @@ GITIGNORE = ROOT / ".gitignore"
 MARSH_PATH = "samples/marsh/WBS.md"
 MARSH_OVERRIDE = MARSH_PATH + " -text"
 STUCK_LINE = "samples/**/STUCK text eol=lf"
+DOCS_LINE = "docs/** text eol=lf"
 LF_LINES = [
     "samples/**/*.md text eol=lf",
     "samples/**/*.toml text eol=lf",
     "samples/**/*.json text eol=lf",
     "samples/**/*.xml text eol=lf",
     STUCK_LINE,
+    DOCS_LINE,
 ]
 ISSUE_FILES = [
     "samples/README.md",
@@ -819,6 +821,15 @@ def sample_files(root, hermetic=False):
     return sorted(p.relative_to(root).as_posix() for p in walk_outside_out(root / "samples") if p.is_file())
 
 
+def tracked_docs(root, hermetic=False):
+    """Every tracked path under docs/: the pin check's universe. Unlike
+    helpers_docs.doc_files, an untracked doc is not counted, since git
+    gives a file its eol only once it is checked out."""
+    result = git(root, "ls-files", "-z", "--", "docs/", hermetic=hermetic)
+    assert result.returncode == 0, decode_bytes(result.stderr)
+    return sorted(p for p in decode_bytes(result.stdout).split("\0") if p)
+
+
 def cr_offenders(root, files):
     return [f for f in files if b"\r" in (Path(root) / f).read_bytes()]
 
@@ -874,6 +885,7 @@ def test_gitattributes_lines():
     for line in LF_LINES:
         assert line in lines, line
     assert MARSH_OVERRIDE in lines
+    assert lines.index(DOCS_LINE) < lines.index(MARSH_OVERRIDE)
     after = lines[lines.index(MARSH_OVERRIDE) + 1:]
     patterns = [l.split()[0] for l in after if l.strip() and not l.lstrip().startswith("#")]
     assert not [p for p in patterns if _gitglob_re(p).match(MARSH_PATH)], patterns
@@ -958,9 +970,16 @@ def test_test_sources_hold_no_path_form():
 
 @needs_git
 def test_attrs_pin_every_sample_file():
-    if not git_work_tree(ROOT):
-        pytest.skip("the gantry root is not a git work tree")
+    require_work_tree(ROOT)
     assert unpinned(ROOT, sample_files(ROOT)) == []
+
+
+@needs_git
+def test_attrs_pin_every_docs_file():
+    require_work_tree(ROOT)
+    files = tracked_docs(ROOT)
+    assert {"docs/README.md", "docs/week-plan.md"} <= set(files), files
+    assert unpinned(ROOT, files) == []
 
 
 def not_a_tree(root):
@@ -1078,6 +1097,35 @@ def test_attr_check_names_unpinned_stuck(tmp_path):
     assert unpinned(tree, files, hermetic=True) == []
     marsh = git(tree, "check-attr", "text", "--", MARSH_PATH, hermetic=True)
     assert decode_bytes(marsh.stdout).strip().endswith("text: unset")
+
+
+@needs_git
+def test_attr_check_names_unpinned_docs(tmp_path):
+    """The docs line (#124) pins every tracked doc; without it the check
+    names each one."""
+    tree = tmp_path / "tree"
+    shutil.copytree(ROOT / "docs", tree / "docs")
+    shutil.copyfile(GITATTRIBUTES, tree / ".gitattributes")
+    for args in (("init", "-q"), ("add", "docs")):
+        result = git(tree, *args, hermetic=True)
+        assert result.returncode == 0, decode_bytes(result.stderr)
+    files = tracked_docs(tree, hermetic=True)
+    assert files
+    assert unpinned(tree, files, hermetic=True) == []
+
+    attrs = tree / ".gitattributes"
+    before = attrs.read_bytes().decode("utf-8")
+    # Line-wise, keeping the other lines' own endings.
+    lines = before.splitlines(keepends=True)
+    kept = [line for line in lines if line.rstrip("\r\n") != DOCS_LINE]
+    assert len(kept) == len(lines) - 1, "the docs line was not found"
+    stripped = "".join(kept)
+    assert stripped != before
+    attrs.write_bytes(stripped.encode("utf-8"))
+    assert sorted(unpinned(tree, files, hermetic=True)) == files
+
+    attrs.write_bytes(before.encode("utf-8"))
+    assert unpinned(tree, files, hermetic=True) == []
 
 
 # --- samples/README.md --------------------------------------------------------

@@ -513,8 +513,8 @@ OWN = {"package.json", "package-lock.json", "driver.js", "harness.py", "gate.py"
 EXPECTED = {"page_rules.json", "known_bad/element_context.html", "known_bad/attribute_context.html"} | OWN
 ASCII_LF = sorted({f"{PAGE_SCRIPT}/{rel}" for rel in EXPECTED} | {"tests/page_safety.py", "tests/test_page_checkers.py"})
 SKIP_DIRS = {"__pycache__", "node_modules"}
-# docs/ has no eol rule and may be CRLF on a Windows checkout: the commit
-# check, not the byte test.
+# docs/ is LF since #124, but a checkout made before it may still hold CRLF:
+# this doc stays under the commit check, not the byte test.
 DOC = "docs/page-safety.md"
 
 

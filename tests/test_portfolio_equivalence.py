@@ -1067,7 +1067,7 @@ def parses(words):
 
 
 def test_doc_states_the_reader_rules(capsys):
-    # markdown_text: docs/ is CRLF in a Windows working tree.
+    # markdown_text: docs/ is LF since #124; an older Windows checkout may hold CRLF.
     text = markdown_text(WORKSITE_DOC)
     part = section(text, READER_HEADING)
     assert part is not None

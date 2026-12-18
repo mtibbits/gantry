@@ -20,6 +20,8 @@ samples/**/*.toml text eol=lf
 samples/**/*.json text eol=lf
 samples/**/*.xml text eol=lf
 tools/*.sh text eol=lf
+# docs/ is read byte for byte by doc tests (#124).
+docs/** text eol=lf
 # The page assets are read as bytes and written into pages as they are (#9).
 gantry/templates/** text eol=lf
 gantry/static/** text eol=lf
