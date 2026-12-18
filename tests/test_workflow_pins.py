@@ -211,3 +211,36 @@ IGNORES = {
 def test_pin_check_ignores(tmp_path, row):
     before, after = edit_copy(tmp_path, IGNORES[row])
     assert after[0] == before[0] and after[2] == before[2]
+
+
+# --- .github/dependabot.yml keeps the pins current -------------------------------------------
+
+DEPENDABOT = ROOT / ".github" / "dependabot.yml"
+# Exact on purpose: a second ecosystem (out of scope, #144) or another interval fails.
+EXPECTED_DEPENDABOT = {
+    "version": "2",
+    "updates": [{"package-ecosystem": "github-actions", "directory": "/", "schedule": {"interval": "weekly"}}],
+}
+
+
+def dependabot_text():
+    return DEPENDABOT.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
+def test_dependabot_updates_actions_weekly():
+    assert read_workflow(DEPENDABOT.read_bytes().decode("utf-8")) == EXPECTED_DEPENDABOT
+
+
+# id: an edit to the committed file the shape check must refuse
+DEPENDABOT_EDITS = {
+    "daily": lambda t: t.replace("interval: weekly", "interval: daily", 1),
+    "second-ecosystem": lambda t: t + "  - package-ecosystem: pip\n    directory: /\n    schedule:\n      interval: weekly\n",
+}
+
+
+@pytest.mark.parametrize("row", DEPENDABOT_EDITS)
+def test_dependabot_check_refuses(row):
+    text = dependabot_text()
+    edited = DEPENDABOT_EDITS[row](text)
+    assert edited != text, "the edit changed nothing"
+    assert read_workflow(edited) != EXPECTED_DEPENDABOT

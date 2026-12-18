@@ -1,0 +1,12 @@
+# Keep the workflow actions current (#144). Every `uses:` line in
+# .github/workflows/ is pinned to a full commit SHA with its version in a
+# trailing comment; Dependabot proposes each new release as a pull request
+# that moves both. The github-actions ecosystem only: Gantry's run-time code
+# has no dependency (BRule-4), and its development dependencies are not
+# updated here. tests/test_workflow_pins.py pins this file's shape.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
