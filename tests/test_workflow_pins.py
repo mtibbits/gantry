@@ -17,8 +17,8 @@ key it cannot read (quoted, flow-mapping item, explicit `? uses`, escaped), a
 list of bare scalars, or a mis-nested line. This file also refuses what the
 reader would misread without raising:
 - a single-line value outside a `run:` that is a flow collection holding a
-  mapping (`[{uses: ...}]`, `{uses: ...}`), since the reader keeps it as one
-  opaque string;
+  mapping (`[{uses: ...}]`, `{uses: ...}`, or a brace-less pair such as
+  `[uses: ...]`), since the reader keeps it as one opaque string;
 - a single-line value outside a `run:` that starts with an anchor, alias or
   tag (`&`, `*`, `!`), since the reader does not resolve them;
 - a sequence dash followed by more than one space, anywhere in the text (a
@@ -78,7 +78,7 @@ def _misread_values(node):
         bare = node.replace("${{", "")
         if bare[:1] in ("&", "*", "!"):
             yield "an anchor, alias or tag", node
-        elif bare.startswith("{") or (bare.startswith("[") and "{" in bare):
+        elif bare.startswith("{") or (bare.startswith("[") and ("{" in bare or re.search(r":[\s,\]]", bare))):
             yield "a flow collection holding a mapping", node
 
 
@@ -252,6 +252,7 @@ IGNORES = {
     "uses-in-run-value": before_checkout("      - run: |\n          echo this step uses: nothing"),
     "expression-in-list": before_checkout("      - run: echo\n        env:\n          OS: [x, ${{ matrix.os }}]"),
     "one-line-run-block": before_checkout('      - run: |\n          { echo a; } >> "$GITHUB_OUTPUT"'),
+    "url-in-flow-list": before_checkout("      - run: echo\n        env:\n          URLS: [https://example.com, http://x]"),
     "multi-line-block-value": before_checkout('      - run: echo\n        env:\n          JSON: |\n            {"a": 1}\n            {"b": 2}'),
     "uses-in-trailing-comment": comment_on_a_plain_line,
 }
@@ -264,6 +265,8 @@ MISREAD = {
     "flow-jobs": "on: [pull_request]\njobs: {build: {runs-on: x, steps: [{uses: actions/checkout@v4}]}}\n",
     "flow-escaped-key": 'jobs:\n  build:\n    runs-on: x\n    steps: [{"u\\x73es": actions/checkout@v4}]\n',
     "flow-spaced": "jobs:\n  build:\n    runs-on: x\n    steps: [ {uses: actions/checkout@v4}]\n",
+    "flow-pair": "jobs:\n  build:\n    runs-on: x\n    steps: [uses: actions/checkout@v4]\n",
+    "flow-empty-pair": "jobs:\n  build:\n    runs-on: x\n    steps: [uses:, run: x]\n",
     "anchored-flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: &s [{uses: actions/checkout@v4}]\n",
     "anchored-flow-job": "jobs:\n  reuse: &j {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
     "tagged-flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: !!seq [{uses: actions/checkout@v4}]\n",
