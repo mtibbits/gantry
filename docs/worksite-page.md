@@ -105,7 +105,8 @@ reported `duplicate_issue`, keyed by its outline, and every reference to the
 id resolves to the first. An issue-less node is keyed by its outline. When
 an outline key equals any `issue:` id in the file, `~<line>` is appended
 until it equals none, and the node is reported `key_collision` with the line
-of the id its outline equalled. An issue-less leaf is reported `no_issue`;
+of the id its outline equalled. An issue-less leaf is reported `no_issue`,
+unless its `issue:` is a list, which devagent reports as `issue_malformed`;
 an issue-less row is not.
 
 Nodes are value objects that hold a `dict`, so they are unhashable: key
@@ -179,7 +180,7 @@ in this table's order.
 
 | Kind | When it fires | What a page does |
 |---|---|---|
-| `no_issue` | an open or finished leaf has no `issue:` id | shows the leaf under its outline key and lists it in the report |
+| `no_issue` | an open or finished leaf has no `issue:` id (not a list `issue:`, which devagent reports as `issue_malformed`) | shows the leaf under its outline key and lists it in the report |
 | `duplicate_issue` | a second node holds an `issue:` id already used | shows both nodes; references reach the first |
 | `key_collision` | an outline key equals an `issue:` id | shows the node under its `~<line>` key |
 | `unresolved_ref` | a local `depends_on` entry names no `issue:` id in the file | draws no link and lists the entry |
@@ -414,11 +415,16 @@ suppression without a Gantry pass behind it is a leaf's `thinking` or
 `checking` warning: devagent's own `bad_model` entry for that key on that
 line covers it, and that entry is shown.
 
+Gantry's `no_issue`, `duplicate_issue` and `unresolved_ref` come from its own
+passes over the document's nodes (#203), whatever devagent's report holds;
+devagent's `leaf_no_issue`, `duplicate_issue` and local `dep_unresolved` are
+their twins.
+
 | devagent's kind | What the reader does with it |
 |---|---|
-| `leaf_no_issue` | Mapped to `no_issue`, in Gantry's words, when its line holds a leaf with no `issue:` id. |
-| `duplicate_issue` | Mapped to `duplicate_issue`, in Gantry's words, when its node holds an id whose first holder is another node. |
-| `dep_unresolved` | About a local entry that names nothing: mapped to `unresolved_ref`, in Gantry's words. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. |
+| `leaf_no_issue` | Suppressed when Gantry's own `no_issue` is on its line: a leaf with no `issue:` id. A list `issue:` is devagent's `issue_malformed`, shown as written, and Gantry reports no `no_issue` for it. |
+| `duplicate_issue` | Suppressed when Gantry's own `duplicate_issue` is on its line: a node holding an id whose first holder is another node. |
+| `dep_unresolved` | About a local entry: suppressed when Gantry's own `unresolved_ref` names that entry on that line. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. An entry whose message names no entry of the node is shown; Gantry's `unresolved_ref` stands either way. |
 | `near_miss_line` | Mapped to `skipped_line` when no node is on its line. The message is `WBS.md line N: ` and devagent's own text, because Gantry's reason needs the line's text and the document does not carry it. |
 | `est_unparseable` | Suppressed on an open leaf whose typed `est` reads unparseable (its class, not its text, #13): Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
 | `h_malformed` | Suppressed on a node that holds `h:`: Gantry's `bad_h` reports every one. |
@@ -446,9 +452,10 @@ nowhere, so neither Gantry nor its page can show it. The gap is reported as
 mtibbits/devagent#1236; Gantry's rule shows a row's model-key warning as
 written if a later release emits one.
 
-Gantry's own entries about the reader's nodes are unchanged: `key_collision`,
-`bad_priority`, `no_nodes`, `malformed_ref`, `cycle` and `waits_on_cycle`
-from the reader, and the foreign kinds, the estimates kinds and `bad_h` from
+Gantry's own entries about the reader's nodes come from its own passes:
+`no_issue`, `duplicate_issue`, `key_collision`, `bad_priority`, `no_nodes`,
+`unresolved_ref`, `malformed_ref`, `cycle` and `waits_on_cycle` from the
+reader, and the foreign kinds, the estimates kinds and `bad_h` from
 the passes that run after it ([The report](#the-report)).
 
 ### Statuses

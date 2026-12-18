@@ -1451,8 +1451,9 @@ def test_warned_key_re_matches_the_pinned_parser_texts():
 
 
 def test_many_unresolved_entries_cost_one_pass(monkeypatch):
-    # One node with 2,000 entries that name nothing: each devagent entry is matched through one index of the
-    # node's depends_on, built once, so the work grows with the entries, not with their square.
+    # One node with 2,000 entries that name nothing. Gantry's own unresolved_ref entries, in depends_on order,
+    # come from gantry.deps (#203); each devagent twin is matched through one index of the node's depends_on,
+    # built once, so the work grows with the entries, not with their square: the meta_values count pins that.
     doc = hp.written_doc()
     edges = next(p for p in doc["projects"] if p["project"] == "edges")
     node = next(n for n in edges["nodes"] if n["source_line"] == 11)

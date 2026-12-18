@@ -213,7 +213,8 @@ def _local_deps(node, project_name):
 
 
 def auto_report(project) -> list[dict]:
-    """The report entries devagent writes of every project and Gantry maps, in line order:
+    """The report entries devagent writes of every project and Gantry suppresses where its own pass
+    reports the node (#203), in line order:
     a leaf with no issue key, an issue repeated from an earlier line, and a local
     depends_on entry that names no issue of the project."""
     name = project["project"]
