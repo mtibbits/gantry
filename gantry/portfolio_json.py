@@ -759,12 +759,8 @@ def _name(site):
     site.first = first
 
 
-def _entry(site, line, kind, **fields):
-    return ReportEntry(site.name, line, kind, MESSAGES[kind].format(line=line, **fields))
-
-
 def _report(site, line, kind, **fields):
-    site.report.append(_entry(site, line, kind, **fields))
+    site.report.append(ReportEntry(site.name, line, kind, MESSAGES[kind].format(line=line, **fields)))
 
 
 def _top(node):
@@ -851,10 +847,9 @@ def _read_site(name, raw_nodes, models_ok):
     # Every entry is Gantry's own, unresolved_ref included: _dispose suppresses devagent's twin (#203).
     site.report += resolved
     # Gantry's own entries by (line, kind), built once: _dispose looks a twin up here (#203).
-    own = {}
+    site.own = {}
     for entry in site.report:
-        own.setdefault((entry.line, entry.kind), set()).add(entry.message)
-    site.own = {key: frozenset(messages) for key, messages in own.items()}
+        site.own.setdefault((entry.line, entry.kind), set()).add(entry.message)
     return site
 
 
@@ -981,11 +976,9 @@ def _cycle_lines(site):
 
 
 def _dep_index(node):
-    """{depends_on entry: its first place}, built once per node."""
+    """The node's depends_on entries as a set, built once per node."""
     if node.dep_index is None:
-        node.dep_index = {}
-        for i, entry in enumerate(meta_values(node.meta.get("depends_on"))):
-            node.dep_index.setdefault(entry, i)
+        node.dep_index = frozenset(meta_values(node.meta.get("depends_on")))
     return node.dep_index
 
 
@@ -1025,7 +1018,7 @@ def _dispose(site, entry):
     on that line covers it, and that entry is shown (#14).
     """
     kind, line, message = entry["kind"], entry["source_line"], entry["message"]
-    named = kind in MAPPED or kind in SUPPRESSED_ALWAYS or kind in SUPPRESSED_BY_RULE  # TWINS are in the last
+    named = kind in MAPPED or kind in SUPPRESSED_ALWAYS or kind in SUPPRESSED_BY_RULE
     if site is None or line is None or not named:
         return SHOWN
     node = site.by_line.get(line)
