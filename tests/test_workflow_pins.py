@@ -15,15 +15,15 @@ that uses such a construct is refused until the reader grows; the
 `test_pin_check_flags` UNREADABLE rows show it.
 """
 
-import re
 import shutil
 from pathlib import Path
 
 import pytest
 
-from test_pages_workflow import SHA_LINE, USES_RE, Unreadable, read_workflow
+from helpers_docs import markdown_text
+from test_pages_workflow import SHA_LINE, USES_RE, Unreadable, _tree_difference, read_workflow
+from test_samples import ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 # A floor and a subset, never an equality: adding a workflow or a step needs no
@@ -99,7 +99,8 @@ def checkout_line(text):
 
 
 def pin_of(line):
-    return re.search(r"@([0-9a-f]{40}) # (v[\d.]+)$", line).groups()
+    """(sha, version) of a line checkout_line found, so already in the pin form."""
+    return tuple(line.rsplit("@", 1)[1].split(" # "))
 
 
 def on_line(new):
@@ -119,13 +120,7 @@ def before_checkout(inserted):
 
 
 def comment_on_a_plain_line(text):
-    lines = text.split("\n")
-    for key in ("fetch-depth:", "runs-on:"):
-        hits = [n for n, line in enumerate(lines) if line.strip().startswith(key)]
-        if hits:
-            lines[hits[0]] += "  # checkout uses: one commit"
-            return "\n".join(lines)
-    raise AssertionError("no fetch-depth: or runs-on: line to comment on")
+    return text.replace("fetch-depth: 1\n", "fetch-depth: 1  # checkout uses: one commit\n", 1)
 
 
 def edit_copy(tmp_path, edit):
@@ -134,7 +129,7 @@ def edit_copy(tmp_path, edit):
     shutil.copytree(WORKFLOWS, folder)
     before = pin_problems(folder)
     target = folder / EDITED
-    text = target.read_bytes().decode("utf-8").replace("\r\n", "\n")
+    text = markdown_text(target)
     edited = edit(text)
     assert edited != text, "the edit changed nothing"
     target.write_bytes(edited.encode("utf-8"))
@@ -177,7 +172,7 @@ FLAGS = {
 @pytest.mark.parametrize("row", FLAGS)
 def test_pin_check_flags(tmp_path, row):
     edit, value = FLAGS[row]
-    sha, version = pin_of(checkout_line((WORKFLOWS / EDITED).read_bytes().decode("utf-8").replace("\r\n", "\n")))
+    sha, version = pin_of(checkout_line(markdown_text(WORKFLOWS / EDITED)))
     (problems, _, count), (after, _, after_count) = edit_copy(tmp_path, edit)
     added = set(after) - set(problems)
     if value is None:
@@ -210,7 +205,7 @@ IGNORES = {
 @pytest.mark.parametrize("row", IGNORES)
 def test_pin_check_ignores(tmp_path, row):
     before, after = edit_copy(tmp_path, IGNORES[row])
-    assert after[0] == before[0] and after[2] == before[2]
+    assert after == before
 
 
 # --- .github/dependabot.yml keeps the pins current -------------------------------------------
@@ -223,12 +218,8 @@ EXPECTED_DEPENDABOT = {
 }
 
 
-def dependabot_text():
-    return DEPENDABOT.read_bytes().decode("utf-8").replace("\r\n", "\n")
-
-
 def test_dependabot_updates_actions_weekly():
-    assert read_workflow(DEPENDABOT.read_bytes().decode("utf-8")) == EXPECTED_DEPENDABOT
+    assert _tree_difference(read_workflow(markdown_text(DEPENDABOT)), EXPECTED_DEPENDABOT) is None
 
 
 # id: an edit to the committed file the shape check must refuse
@@ -240,7 +231,7 @@ DEPENDABOT_EDITS = {
 
 @pytest.mark.parametrize("row", DEPENDABOT_EDITS)
 def test_dependabot_check_refuses(row):
-    text = dependabot_text()
+    text = markdown_text(DEPENDABOT)
     edited = DEPENDABOT_EDITS[row](text)
     assert edited != text, "the edit changed nothing"
-    assert read_workflow(edited) != EXPECTED_DEPENDABOT
+    assert _tree_difference(read_workflow(edited), EXPECTED_DEPENDABOT) is not None
