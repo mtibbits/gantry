@@ -65,6 +65,8 @@ SCHEMA_ID = "devagent-portfolio"
 MAJOR, MINOR = 1, 3
 # The minor that added each leaf's `models` (#14).
 MODELS_MINOR = 2
+# The minor that added parse_report[].cause (devagent #1271): read only on a consumed entry.
+CAUSE_MINOR = 6
 # The classes of a leaf's `models`, in the document's order (not render's tier names).
 MODEL_KEYS = ("thinking", "checking")
 # The JSON sources a leaf's tiers are read from: a leaf with no `wbs` class has none (#14).
@@ -156,8 +158,9 @@ SUPPRESSED_ALWAYS = ("h_malformed",)
 SUPPRESSED_BY_RULE = ("leaf_no_issue", "duplicate_issue", "dep_unresolved", "est_unparseable", "dep_cycle",
                       "parser_warning")
 SUPPRESSED, SHOWN = "suppressed", "shown"
-# Consumed in every document, whatever the entry's project, line or status (#213): the message
-# starts with the absolute path of devagent's actuals.json, which is no configured root.
+# Consumed in every document, whatever the entry's project, line or status (#213). Below schema 1.6
+# the message starts with the absolute path of devagent's actuals.json, which is no configured root;
+# from 1.6 it names no path and the entry carries `cause` (devagent #1271).
 CONSUMED = ("actuals_unavailable",)
 # A mapped near miss: Gantry's own reason needs the line's text, which the document does not carry.
 SKIPPED_LINE = "WBS.md line {line}: {message}"
@@ -186,6 +189,9 @@ class DevagentEntry:
     line: int | None  # None: no line
     kind: str  # devagent's kind: never one of Gantry's REPORT_KINDS by contract
     message: str
+    # devagent's `cause` as written, on a consumed entry of a document at minor CAUSE_MINOR or later;
+    # None otherwise, and always None on a shown entry.
+    cause: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -587,8 +593,9 @@ def _check_issues(project, where):
 
 def _check_shapes(doc, source):
     """Pass 1: every field the reader uses has its shape, in document order.
-    (generated_at, whether the minor carries leaf `models`, whether the
-    document is wired, the actuals file's time or None)."""
+    (generated_at, whether the minor carries leaf `models`, whether it carries
+    a consumed entry's `cause`, whether the document is wired, the actuals
+    file's time or None)."""
     _need(isinstance(doc, dict), "$", "not an object")
     _need(doc.get("schema") == SCHEMA_ID and isinstance(doc.get("schema"), str), "$.schema", f'not "{SCHEMA_ID}"')
     version = doc.get("schema_version")
@@ -597,6 +604,7 @@ def _check_shapes(doc, source):
     if int(match.group(1)) != MAJOR:
         raise _error("version", source, found=version)
     models_ok = int(match.group(2)) >= MODELS_MINOR
+    cause_ok = int(match.group(2)) >= CAUSE_MINOR
     generated = _utc_time(doc.get("generated_at"), TIME_RE, "$.generated_at", "not an RFC 3339 UTC time")
     projects = doc.get("projects")
     _need(isinstance(projects, list), "$.projects", "missing or not a list")
@@ -636,7 +644,9 @@ def _check_shapes(doc, source):
         _need(line is None or _is_line(line), f"{where}.source_line", "not an integer from 1 to 999999999 or null")
         _need(_is_filled(entry.get("kind")), f"{where}.kind", "not a non-empty string")
         _need(isinstance(entry.get("message"), str), f"{where}.message", "not a string")
-    return generated, models_ok, wired, _check_actuals_time(doc["actuals"]) if wired else None
+        if cause_ok and entry["kind"] in CONSUMED and "cause" in entry:
+            _need(isinstance(entry["cause"], str), f"{where}.cause", "not a string")
+    return generated, models_ok, cause_ok, wired, _check_actuals_time(doc["actuals"]) if wired else None
 
 
 def _check_actuals_time(top):
@@ -1072,7 +1082,7 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     """A parsed portfolio document as a PortfolioInput. `doc` is never changed;
     `source` names it in an error."""
     try:
-        generated, models_ok, wired, actuals_at = _check_shapes(doc, source)
+        generated, models_ok, cause_ok, wired, actuals_at = _check_shapes(doc, source)
         _check_parents(doc)
     except _Problem as e:
         raise _error("schema", source, where=e.where, problem=e.problem) from None
@@ -1085,7 +1095,8 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     shown, consumed = [], []
     for entry in doc["parse_report"]:
         if entry["kind"] in CONSUMED:
-            consumed.append(DevagentEntry(entry["project"], entry["source_line"], entry["kind"], entry["message"]))
+            consumed.append(DevagentEntry(entry["project"], entry["source_line"], entry["kind"], entry["message"],
+                                          cause=entry.get("cause") if cause_ok else None))
             continue
         site = sites.get(entry["project"])
         disposition = _dispose(site, entry)

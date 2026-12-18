@@ -267,7 +267,10 @@ Gantry never runs it.
   document is not wired: there nothing under `projects[].issues[].actuals`
   is looked at. `report` holds the entries the reader consumes
   ([Report sources](#report-sources)), in document order, in every
-  document. The strategic page's effort figures (#25) are derived from
+  document. Each one's `cause` is devagent's `cause` as written from schema
+  1.6 (devagent #1271), a value Gantry does not know included, and `None`
+  below 1.6 or where the entry has none; a shown entry's is always `None`.
+  The strategic page's effort figures (#25) are derived from
   this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
 - `issue_facts` (#202): `(project, issue)` to what the reader keeps of
@@ -342,7 +345,10 @@ project's reason, an entry's line; a slot's `time`, `tokens` and
 object, a project name or node id used twice, and a source line used twice
 in one project are refused. Then it checks parent links: a parent is a node
 of the same project on an earlier line, and no node nests deeper than 64
-levels. A load error stops the whole document, so one project nested deeper
+levels. From schema minor 6, a consumed `actuals_unavailable` entry's
+`cause`, when present, is a string; at a lower minor the field is unknown
+and ignored unchecked, as is a `cause` on an entry of any other kind. A load
+error stops the whole document, so one project nested deeper
 than 64 levels stops every site: `gantry build` exits 1 naming the place
 (`$.projects[i].nodes[j].parent`) and writes nothing. A parent cycle always
 breaks the earlier-line rule, so no document makes the reader loop.
