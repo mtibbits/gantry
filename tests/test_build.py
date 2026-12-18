@@ -417,6 +417,28 @@ def test_added_project_with_its_document_appears(tmp_path, monkeypatch):
     assert (copy / "gantry.sample.toml").read_bytes() == before
 
 
+def test_skipped_entries_print_one_line(tmp_path, monkeypatch):
+    # Two issue entries the reader cannot read (#202): one warning line, the same exit code and pages.
+    def spoil(doc):
+        orchard = next(p for p in doc["projects"] if p["project"] == "orchard")
+        orchard["issues"][0]["checklist"] = "done"
+        orchard["issues"][1]["next_step_number"] = True
+        return doc
+
+    plain = copy_samples(tmp_path / "plain")
+    spoiled = copy_samples(tmp_path / "spoiled")
+    hp.rewrite_document(spoiled, spoil)
+    code, out, _, stderr = demo_build(tmp_path / "plain", monkeypatch, copy=plain)
+    assert code == 0 and "issue entries not read" not in stderr
+    spoiled_code, spoiled_out, _, spoiled_stderr = demo_build(tmp_path / "spoiled", monkeypatch, copy=spoiled)
+    assert spoiled_code == code
+    line = ("gantry: warning: portfolio JSON: 2 issue entries not read; first: "
+            "$.projects[1].issues[0].checklist: not one of absent, open, complete\n")
+    assert spoiled_stderr.count("issue entries not read") == 1 and line in spoiled_stderr
+    assert spoiled_stderr.replace(line, "") == stderr
+    assert written_pages(spoiled_out) == written_pages(out)
+
+
 # --- link integrity and the Pages demo ------------------------------------------------
 
 

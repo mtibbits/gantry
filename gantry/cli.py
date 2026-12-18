@@ -102,6 +102,8 @@ UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries}
                  "the index lists them")
 # A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
 VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
+# #202: issue entries of the portfolio JSON the reader did not carry; never a page or the exit code.
+SKIPPED_FACTS_LINE = "gantry: warning: portfolio JSON: {n} issue entries not read; first: {where}: {problem}"
 RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
 # An invalid devagent capacity declaration (#39) is not used, its pauses included; {count} is
 # "1 violation" or "N violations".
@@ -290,6 +292,10 @@ def _build_all(config, *, marker=False):
         _config_error(e, marker)
         return 1
     _warn(result.warnings)
+    skipped = result.document.issue_facts_skipped
+    if skipped:
+        _, _, where, problem = skipped[0]
+        print(SKIPPED_FACTS_LINE.format(n=len(skipped), where=where, problem=problem), file=sys.stderr)
     # The plan's text is made here, before any view is rendered from the result.
     plan_text = plan_to_json(result.plan)
     result, written, index_error = write_all(result)

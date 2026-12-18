@@ -661,7 +661,7 @@ steps; only the Ubuntu legs run the test.
 Gantry has asked devagent for a per-issue stuck flag and next-step field in
 its portfolio JSON (mtibbits/devagent#725, emitted by mtibbits/devagent#726).
 devagent writes them, as each issue's `stuck`, `checklist`, `next_step` and
-`next_step_number` under `projects[].issues`; Gantry does not read them yet.
+`next_step_number` under `projects[].issues`, and Gantry reads them (#202).
 Gantry reads that JSON for every site's nodes (#12), so **whether an
 issue is STUCK**, **the STUCK marker's reason and time** (`stuck` holds
 `step`, `reason` and `since`) and **its next step** can come from there.
@@ -670,7 +670,7 @@ nodes and report and, of its per-issue entries (`projects[].issues`),
 each issue's `actuals` (#213), of which it also reads `time.agent_busy_s`,
 `time.kinds` and `tokens.by_model` where they are present (#235; the rules
 are in [worksite-page.md](worksite-page.md#reading-devagents-portfolio-json));
-it does not read their `stuck`, `checklist` or `next_step` yet. Reading those, and narrowing this module's adapter, is
-mtibbits/gantry#202, a follow-up issue filed from #12. **The parked state, whether a checklist shows
+it reads their `stuck`, `checklist`, `next_step` and `next_step_number` too. Reading those, and narrowing this
+module's adapter, is mtibbits/gantry#202, a follow-up issue filed from #12. **The parked state, whether a checklist shows
 progress, and the plan's next task** stay with this module unless devagent
 emits them too. The callers' types do not change shape when a source moves.

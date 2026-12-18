@@ -500,6 +500,16 @@ def with_actuals(doc, slots, generated_at=ACTUALS_AT) -> dict:
     return out
 
 
+def facts(entry, stuck=None, checklist="absent", next_step=None, next_step_number=None) -> dict:
+    """A copy of the `issues[]` entry `entry` with the four per-issue keys devagent writes on every
+    entry (#202): `stuck` (null or {step, reason, since}), `checklist`, `next_step` and
+    `next_step_number`. Pinned against the aggregator's own entries by test_portfolio_issue_facts."""
+    out = copy.deepcopy(entry)
+    out.update({"stuck": copy.deepcopy(stuck), "checklist": checklist, "next_step": next_step,
+                "next_step_number": next_step_number})
+    return out
+
+
 def unavailable(doc, message, projects=None) -> dict:
     """A copy of `doc` with one actuals_unavailable entry of `message`, with no line, per project
     named in `projects` (default: every project of the document, as devagent writes them).
