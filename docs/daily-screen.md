@@ -222,9 +222,9 @@ it, and so does a report with no status at all. For each source:
 ### The stdout line
 
 The build reads the checklist of every issue folder, opens no plan (#171)
-and opens only the STUCK markers the portfolio JSON does not document (#202). The pages need every folder's checklist for their
-phase rows (#173), so reading only the folders that hold a STUCK file would
-not do. On an installation with hundreds of issue folders that read is
+and opens only the STUCK markers the portfolio JSON does not document
+(#202). The pages need every folder's checklist for their phase rows
+(#173), so reading only the folders that hold a STUCK file would not do. On an installation with hundreds of issue folders that read is
 still most of a warm build. To time a build there, run
 `python3 tools/time_build.py --config <config> --profile`: it prints a cold
 build time, five warm build times, the records read's share of each and

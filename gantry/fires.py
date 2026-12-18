@@ -19,13 +19,12 @@ this module binds to them. Record and fires-list text is kept verbatim:
 escaping happens once, where a page renders it.
 """
 
+import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry import fires_list, priority
-import os
-
 from gantry.devagent_records import (
     ABSENT,
     FOLDER_MISSING,

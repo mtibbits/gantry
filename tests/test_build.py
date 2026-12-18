@@ -2395,6 +2395,36 @@ def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
     assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
 
 
+@pytest.mark.parametrize("offset, listed", [(-10**9, True), (0, True), (10**9, False)], ids=["-1s", "0s", "+1s"])
+def test_documented_stuck_newer_than_document_is_opened(tmp_path, offset, listed):
+    """Outside sample mode (#202), a documented STUCK changed in a later whole second than the
+    document's generated_at is opened and fires with the disk's reason; one not newer is listed and
+    fires with the document's. The two disagree, or the test would prove nothing."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = _two_sites(tmp_path)
+
+    def document(doc):
+        stuck = {"step": "2 draft", "reason": "from the document", "since": "2026-01-12 08:00"}
+        hp.named_project(doc, "alpha").setdefault("issues", []).append(
+            hp.facts({"issue": "Issue-2", "nodes": ["n2"]}, stuck, "open", "2 draft", 2))
+        return doc
+
+    hp.rewrite_document(tmp_path, document)
+    folder = tmp_path / "0" / "Issue-2"
+    folder.mkdir()
+    checklist = Path(__file__).parent / "fixtures" / "devagent_records" / "written" / "Issue-13" / "checklist.md"
+    (folder / "checklist.md").write_bytes(checklist.read_bytes())
+    (folder / "STUCK").write_bytes(b"Step:        2 draft\nReason:      from disk\nLast good:   (none)\n"
+                                   b"Created:     2026-01-12 09:00\n")
+    when = DOCUMENT_TIME_NS + offset
+    os.utime(folder / "STUCK", ns=(when, when))
+    result = build_all(load_config(config))
+    assert result.records["alpha"].issues["Issue-2"].stuck.status == (dr.LISTED if listed else dr.PRESENT)
+    whys = [f.why for f in result.fires.fires if "stuck" in f.kinds and f.site == "alpha" and f.issue == "Issue-2"]
+    assert whys == [("step 2 draft: " + ("from the document" if listed else "from disk"),)]
+
+
 def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):
     """A WBS.md whose time cannot be read gets no report and stops nothing."""
     config = _two_sites(tmp_path, 10**9)

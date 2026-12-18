@@ -65,15 +65,15 @@ site's `devdoc_dir` and `<issue>` is a leaf's `issue:` value. An **issue
 folder** may hold three records: `STUCK`, `checklist.md` and `imPlan.md`.
 
 `read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
-stuck_newer_than=None)` lists the planning
-directory's direct subfolders and reads each one that holds at least one of
-the three, keyed by its name exactly as on disk. It does not descend further,
-so captures and other folders holding none of the three are left out. It
-reads each folder's `STUCK` and `checklist.md` and never opens `imPlan.md`:
-a plan its listing shows as a plain file is `listed`. A `STUCK` marker the
-portfolio JSON documents is `listed` too, under the rules in
-[Documented STUCK markers in a build](#documented-stuck-markers-in-a-build). A folder holding only
-`imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
+stuck_newer_than=None)` lists the planning directory's direct subfolders and
+reads each one that holds at least one of the three, keyed by its name
+exactly as on disk. It does not descend further, so captures and other
+folders holding none of the three are left out. It reads each folder's
+`STUCK` and `checklist.md` and never opens `imPlan.md`: a plan its listing
+shows as a plain file is `listed`. A `STUCK` marker the portfolio JSON
+documents is `listed` too, under the rules in
+[Documented STUCK markers in a build](#documented-stuck-markers-in-a-build).
+A folder holding only `imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
 three records `unreadable`: it is not known to hold none of them, so the
 reader fails closed.
 `read_issue_records(roots, issue_dir, *, site=None)` reads one folder, all
