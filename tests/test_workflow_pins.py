@@ -8,16 +8,26 @@ edit here. Each file is parsed with the pages workflow's reader, and every
 workflow's `USES_RE`: this file has no second reader and no second pin form.
 A `uses:` inside a `run:` value or a comment is not a key, so it is not read.
 
-The trade: the reader reads a subset of YAML. A key it cannot read (quoted,
-flow-mapping item, explicit `? uses`, escaped) makes the file unreadable, and
-an unreadable file is a problem. Two forms the reader reads without raising
-are refused here too, because it would misread them: a single-line value that
-is a flow collection holding a mapping (the reader keeps `[{uses: ...}]` as an
-opaque string), and a sequence dash followed by more than one space (the
-reader takes the item's keys at the dash's column + 2). So the check fails
-closed; a future workflow that uses such a construct is refused until the
-reader grows. The UNREADABLE rows of `test_pin_check_flags` and the rows of
-`test_pin_check_refuses_misread_forms` show it.
+The trade: the reader reads a subset of YAML: block mappings, `- ` lists of
+mappings, the block-scalar headers, and single-line values (a flow list of
+scalars such as `[main]` stays one string). Anything else is refused as
+unreadable, and an unreadable file is a problem, so a workflow outside the
+subset fails this test until the reader grows. The reader itself raises on a
+key it cannot read (quoted, flow-mapping item, explicit `? uses`, escaped), a
+list of bare scalars, or a mis-nested line. This file also refuses what the
+reader would misread without raising:
+- a single-line value outside a `run:` that is a flow collection holding a
+  mapping (`[{uses: ...}]`, `{uses: ...}`), since the reader keeps it as one
+  opaque string;
+- a single-line value outside a `run:` that starts with an anchor, alias or
+  tag (`&`, `*`, `!`), since the reader does not resolve them;
+- a sequence dash followed by more than one space, anywhere in the text (a
+  `run:` block included), since the reader places the item's keys at the
+  dash's column + 2;
+- a bare CR line ending, since the reader splits on LF.
+The UNREADABLE rows of `test_pin_check_flags` and the rows of
+`test_pin_check_refuses_misread_forms` show each. A known gap: a multi-line
+quoted scalar holding `key: |` is misread, and nothing here catches it.
 """
 
 import re
@@ -55,27 +65,31 @@ def _uses_values(node):
             yield from _uses_values(item)
 
 
-def _flow_mappings(node):
-    """Single-line values that are flow collections holding a mapping (`${{ }}` expressions aside)."""
+def _misread_values(node):
+    """(why, value) for each single-line value outside `uses` and `run` the reader keeps unresolved."""
     if isinstance(node, dict):
         for key, value in node.items():
-            if key != "uses":
-                yield from _flow_mappings(value)
+            if key not in ("uses", "run"):
+                yield from _misread_values(value)
     elif isinstance(node, list):
         for item in node:
-            yield from _flow_mappings(item)
+            yield from _misread_values(item)
     elif isinstance(node, str) and "\n" not in node:
         bare = node.replace("${{", "")
-        if bare.startswith("{") or (bare.startswith("[") and "{" in bare):
-            yield node
+        if bare[:1] in ("&", "*", "!"):
+            yield "an anchor, alias or tag", node
+        elif bare.startswith("{") or (bare.startswith("[") and "{" in bare):
+            yield "a flow collection holding a mapping", node
 
 
 def _misread(text, tree):
     """Why the reader's tree cannot be trusted for this text, or None."""
+    if "\r" in text.replace("\r\n", ""):
+        return "a bare CR line ending"
     if (m := WIDE_DASH.search(text)):
         return f"a sequence dash followed by more than one space: {m.group(0).strip()!r}"
-    if (flow := next(_flow_mappings(tree), None)) is not None:
-        return f"a flow collection holding a mapping: {flow!r}"
+    if (found := next(_misread_values(tree), None)) is not None:
+        return "{}: {!r}".format(*found)
     return None
 
 
@@ -236,7 +250,9 @@ IGNORES = {
     "commented-out": before_checkout("      # - uses: actions/checkout@v4"),
     "word-ending-in-uses": before_checkout("      - run: |\n          echo refuses: none"),
     "uses-in-run-value": before_checkout("      - run: |\n          echo this step uses: nothing"),
-    "expression-in-list": before_checkout("      - run: echo\n        env:\n          OS: ${{ matrix.os }}"),
+    "expression-in-list": before_checkout("      - run: echo\n        env:\n          OS: [x, ${{ matrix.os }}]"),
+    "one-line-run-block": before_checkout('      - run: |\n          { echo a; } >> "$GITHUB_OUTPUT"'),
+    "multi-line-block-value": before_checkout('      - run: echo\n        env:\n          JSON: |\n            {"a": 1}\n            {"b": 2}'),
     "uses-in-trailing-comment": comment_on_a_plain_line,
 }
 
@@ -247,8 +263,18 @@ MISREAD = {
     "flow-job": "jobs:\n  reuse: {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
     "flow-jobs": "on: [pull_request]\njobs: {build: {runs-on: x, steps: [{uses: actions/checkout@v4}]}}\n",
     "flow-escaped-key": 'jobs:\n  build:\n    runs-on: x\n    steps: [{"u\\x73es": actions/checkout@v4}]\n',
+    "flow-spaced": "jobs:\n  build:\n    runs-on: x\n    steps: [ {uses: actions/checkout@v4}]\n",
+    "anchored-flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: &s [{uses: actions/checkout@v4}]\n",
+    "anchored-flow-job": "jobs:\n  reuse: &j {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
+    "tagged-flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: !!seq [{uses: actions/checkout@v4}]\n",
     "wide-dash": "jobs:\n  build:\n    runs-on: x\n    steps:\n      -   name: |\n            Check out\n          uses: actions/checkout@v4\n",
+    "wide-dash-two": "jobs:\n  build:\n    runs-on: x\n    steps:\n      -  name: |\n           Check out\n         uses: actions/checkout@v4\n",
+    "bare-cr": "jobs:\r  build:\r    runs-on: x\r    steps:\r      - uses: actions/checkout@v4\r",
 }
+
+# The reason each row's first word expects.
+MISREAD_REASON = {"flow": "a flow collection holding a mapping", "anchored": "an anchor, alias or tag",
+                  "tagged": "an anchor, alias or tag", "wide": "a sequence dash", "bare": "a bare CR line ending"}
 
 
 @pytest.mark.parametrize("row", MISREAD)
@@ -259,7 +285,7 @@ def test_pin_check_refuses_misread_forms(tmp_path, row):
     (folder / "probe.yml").write_bytes(MISREAD[row].encode("utf-8"))
     after = pin_problems(folder)
     [problem] = set(after[0]) - set(before[0])
-    assert problem.startswith("probe.yml: unreadable: a "), problem
+    assert problem.startswith(f"probe.yml: unreadable: {MISREAD_REASON[row.split('-')[0]]}"), problem
     assert after[2] == before[2]
 
 
