@@ -9,12 +9,18 @@ workflow's `USES_RE`: this file has no second reader and no second pin form.
 A `uses:` inside a `run:` value or a comment is not a key, so it is not read.
 
 The trade: the reader reads a subset of YAML. A key it cannot read (quoted,
-flow-mapping, explicit `? uses`, escaped) makes the file unreadable, and an
-unreadable file is a problem, so the check fails closed. A future workflow
-that uses such a construct is refused until the reader grows; the
-`test_pin_check_flags` UNREADABLE rows show it.
+flow-mapping item, explicit `? uses`, escaped) makes the file unreadable, and
+an unreadable file is a problem. Two forms the reader reads without raising
+are refused here too, because it would misread them: a single-line value that
+is a flow collection holding a mapping (the reader keeps `[{uses: ...}]` as an
+opaque string), and a sequence dash followed by more than one space (the
+reader takes the item's keys at the dash's column + 2). So the check fails
+closed; a future workflow that uses such a construct is refused until the
+reader grows. The UNREADABLE rows of `test_pin_check_flags` and the rows of
+`test_pin_check_refuses_misread_forms` show it.
 """
 
+import re
 import shutil
 from pathlib import Path
 
@@ -27,12 +33,14 @@ from test_samples import ROOT
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 # A floor and a subset, never an equality: adding a workflow or a step needs no
-# edit here; removing a known workflow, or any one `uses:` step, does.
+# edit here; removing a known workflow, or a `uses:` step that takes the count
+# below the floor, does.
 KNOWN = {"commit-check.yml", "manifest-check.yml", "pages.yml", "quickstart.yml", "test.yml"}
-USES_FLOOR = 12  # 1 + 2 + 6 + 0 + 3
+USES_FLOOR = 12  # in KNOWN's order: 2 + 1 + 6 + 0 + 3
 
 PROBLEM = "{name}: not pinned to a 40-character SHA with a # vX.Y.Z comment: uses: {value}"
 UNREADABLE = "{name}: unreadable: {error}"
+WIDE_DASH = re.compile(r"^[ \t]*-[ \t]{2,}\S", re.MULTILINE)
 
 
 def _uses_values(node):
@@ -47,15 +55,43 @@ def _uses_values(node):
             yield from _uses_values(item)
 
 
+def _flow_mappings(node):
+    """Single-line values that are flow collections holding a mapping (`${{ }}` expressions aside)."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key != "uses":
+                yield from _flow_mappings(value)
+    elif isinstance(node, list):
+        for item in node:
+            yield from _flow_mappings(item)
+    elif isinstance(node, str) and "\n" not in node:
+        bare = node.replace("${{", "")
+        if bare.startswith("{") or (bare.startswith("[") and "{" in bare):
+            yield node
+
+
+def _misread(text, tree):
+    """Why the reader's tree cannot be trusted for this text, or None."""
+    if (m := WIDE_DASH.search(text)):
+        return f"a sequence dash followed by more than one space: {m.group(0).strip()!r}"
+    if (flow := next(_flow_mappings(tree), None)) is not None:
+        return f"a flow collection holding a mapping: {flow!r}"
+    return None
+
+
 def pin_problems(folder: Path) -> tuple[list[str], list[str], int]:
     """(problems, the sorted names of the files scanned, the count of `uses` keys read)."""
     files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml"))
     problems, count = [], 0
     for path in files:
+        text = path.read_bytes().decode("utf-8")
         try:
-            tree = read_workflow(path.read_bytes().decode("utf-8"))
+            tree = read_workflow(text)
         except Unreadable as e:
             problems.append(UNREADABLE.format(name=path.name, error=e))
+            continue
+        if (why := _misread(text, tree)):
+            problems.append(UNREADABLE.format(name=path.name, error=why))
             continue
         for value in _uses_values(tree):
             count += 1
@@ -136,12 +172,13 @@ def edit_copy(tmp_path, edit):
     return before, pin_problems(folder)
 
 
-def V4(sha, version):
+def checkout_v4(sha, version):
     return "actions/checkout@v4"
+
 
 # id: (edit, the flagged uses value from (sha, version), or None for an unreadable file)
 FLAGS = {
-    "floating-tag": (floating, V4),
+    "floating-tag": (floating, checkout_v4),
     "branch": (on_line(lambda line, sha, version: line.split("@")[0] + "@main"),
                lambda sha, version: "actions/checkout@main"),
     "short-sha": (on_line(lambda line, sha, version: line.replace(sha, sha[:7])),
@@ -154,14 +191,14 @@ FLAGS = {
                            lambda sha, version: f"actions/checkout@{sha} # {version.split('.')[0]}"),
     "quoted-value": (on_line(lambda *_: '      - uses: "actions/checkout@v4"'),
                      lambda sha, version: '"actions/checkout@v4"'),
-    "name-first-step": (on_line(lambda *_: "      - name: Check out\n        uses: actions/checkout@v4"), V4),
+    "name-first-step": (on_line(lambda *_: "      - name: Check out\n        uses: actions/checkout@v4"), checkout_v4),
     "local-action": (on_line(lambda *_: "      - uses: ./.github/actions/setup"),
                      lambda sha, version: "./.github/actions/setup"),
     "docker": (on_line(lambda *_: "      - uses: docker://alpine:3.20"),
                lambda sha, version: "docker://alpine:3.20"),
     "reusable-workflow": (lambda t: t.replace("\njobs:\n", "\njobs:\n  reuse:\n    uses: octo-org/ci/.github/workflows/ci.yml@main\n", 1),
                           lambda sha, version: "octo-org/ci/.github/workflows/ci.yml@main"),
-    "crlf": (lambda t: floating(t).replace("\n", "\r\n"), V4),
+    "crlf": (lambda t: floating(t).replace("\n", "\r\n"), checkout_v4),
     "quoted-key": (on_line(lambda *_: '      - "uses": actions/checkout@v4'), None),
     "flow-mapping": (on_line(lambda *_: "      - {uses: actions/checkout@v4}"), None),
     "explicit-key": (on_line(lambda *_: "      - ? uses\n        : actions/checkout@v4"), None),
@@ -176,7 +213,8 @@ def test_pin_check_flags(tmp_path, row):
     (problems, _, count), (after, _, after_count) = edit_copy(tmp_path, edit)
     added = set(after) - set(problems)
     if value is None:
-        assert len(added) == 1 and added.pop().startswith(f"{EDITED}: unreadable:"), added
+        [problem] = added
+        assert problem.startswith(f"{EDITED}: unreadable: not a key"), problem
     else:
         assert added == {PROBLEM.format(name=EDITED, value=value(sha, version))}
         assert after_count >= count
@@ -196,10 +234,33 @@ def test_pin_check_scans_every_yaml_file(tmp_path):
 # id: an edit the check must not flag
 IGNORES = {
     "commented-out": before_checkout("      # - uses: actions/checkout@v4"),
-    "word-ending-in-uses": before_checkout("      - run: echo refuses: none"),
-    "uses-in-run-value": before_checkout("      - run: echo this step uses: nothing"),
+    "word-ending-in-uses": before_checkout("      - run: |\n          echo refuses: none"),
+    "uses-in-run-value": before_checkout("      - run: |\n          echo this step uses: nothing"),
+    "expression-in-list": before_checkout("      - run: echo\n        env:\n          OS: ${{ matrix.os }}"),
     "uses-in-trailing-comment": comment_on_a_plain_line,
 }
+
+
+# id: a whole workflow GitHub reads with a floating `uses`, which the reader would misread
+MISREAD = {
+    "flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: [{uses: actions/checkout@v4}]\n",
+    "flow-job": "jobs:\n  reuse: {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
+    "flow-jobs": "on: [pull_request]\njobs: {build: {runs-on: x, steps: [{uses: actions/checkout@v4}]}}\n",
+    "flow-escaped-key": 'jobs:\n  build:\n    runs-on: x\n    steps: [{"u\\x73es": actions/checkout@v4}]\n',
+    "wide-dash": "jobs:\n  build:\n    runs-on: x\n    steps:\n      -   name: |\n            Check out\n          uses: actions/checkout@v4\n",
+}
+
+
+@pytest.mark.parametrize("row", MISREAD)
+def test_pin_check_refuses_misread_forms(tmp_path, row):
+    folder = tmp_path / "workflows"
+    shutil.copytree(WORKFLOWS, folder)
+    before = pin_problems(folder)
+    (folder / "probe.yml").write_bytes(MISREAD[row].encode("utf-8"))
+    after = pin_problems(folder)
+    [problem] = set(after[0]) - set(before[0])
+    assert problem.startswith("probe.yml: unreadable: a "), problem
+    assert after[2] == before[2]
 
 
 @pytest.mark.parametrize("row", IGNORES)
