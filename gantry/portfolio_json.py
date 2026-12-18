@@ -146,10 +146,10 @@ MESSAGES = {
 # thing, shown as devagent wrote it, or consumed: kept in the result's actuals
 # part and never shown as written (the strategic page shows the cause
 # gantry.actuals reads from it, #25). MAPPED is devagent's kind -> Gantry's.
-MAPPED = {"near_miss_line": "skipped_line", "dep_unresolved": "unresolved_ref"}
+MAPPED = {"near_miss_line": "skipped_line"}
 # devagent's kind -> Gantry's own kind of the same finding (#203). Gantry reports its own from its
 # passes over the nodes; devagent's twin is suppressed only where Gantry's own entry covers the node.
-TWINS = {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue"}
+TWINS = {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue", "dep_unresolved": "unresolved_ref"}
 # Suppressed on every node that holds the key: gantry.attention.check_h reports each.
 SUPPRESSED_ALWAYS = ("h_malformed",)
 # Suppressed only where the rule in _dispose finds Gantry's own entry or check.
@@ -713,7 +713,7 @@ class _Site:
     """A read project's nodes and Gantry's own findings about them."""
 
     __slots__ = ("name", "nodes", "by_line", "first", "leaves", "rows", "links", "held_out", "report", "cycles",
-                 "dep_rank", "models_ok", "bad_models", "own")
+                 "models_ok", "bad_models", "own")
 
 
 def _scan(raw_nodes):
@@ -838,7 +838,7 @@ def _read_site(name, raw_nodes, models_ok):
     """A read project's nodes, named and built, with Gantry's own report entries.
     `models_ok`: whether the document's minor carries leaf `models`."""
     site = _Site()
-    site.name, site.report, site.cycles, site.dep_rank, site.models_ok = name, [], None, {}, models_ok
+    site.name, site.report, site.cycles, site.models_ok = name, [], None, models_ok
     site.bad_models = set()  # (line, key) of each leaf bad_model entry, filled by map_document
     site.nodes = _scan(raw_nodes)
     site.by_line = {node.line: node for node in site.nodes}
@@ -848,8 +848,8 @@ def _read_site(name, raw_nodes, models_ok):
         site.report.append(ReportEntry(name, None, "no_nodes", MESSAGES["no_nodes"]))
     by_issue = {issue: node.key for issue, node in site.first.items()}
     site.links, site.held_out, resolved = resolve(name, site.leaves, site.rows, by_issue)
-    # devagent reports a local entry that names nothing (dep_unresolved); Gantry's copy is dropped.
-    site.report += [entry for entry in resolved if entry.kind != "unresolved_ref"]
+    # Every entry is Gantry's own, unresolved_ref included: _dispose suppresses devagent's twin (#203).
+    site.report += resolved
     # Gantry's own entries by (line, kind), built once: _dispose looks a twin up here (#203).
     own = {}
     for entry in site.report:
@@ -859,9 +859,9 @@ def _read_site(name, raw_nodes, models_ok):
 
 
 def _site_data(site):
-    # A mapped unresolved_ref keeps its place in the node's depends_on, as Gantry's
-    # own reader orders them, not the order devagent's report gives them.
-    report = sorted(site.report, key=lambda entry: (report_order(entry), site.dep_rank.get(entry, 0)))
+    # The sort is stable and gantry.deps writes a node's entries in depends_on order,
+    # so entries of one kind on one line keep that order.
+    report = sorted(site.report, key=report_order)
     return SiteData(site.leaves, site.rows, site.links, site.held_out, tuple(report), site.models_ok)
 
 
@@ -1008,7 +1008,7 @@ def _named_entry(node, message):
 
 def _dispose(site, entry):
     """One devagent report entry's disposition: Gantry's ReportEntry when
-    mapped, else SUPPRESSED or SHOWN. `near_miss_line` and a local `dep_unresolved` are mapped.
+    mapped, else SUPPRESSED or SHOWN. Only `near_miss_line` is mapped.
 
     `site` is the entry's project when the document holds it and it was read,
     else None. A CONSUMED kind never comes here: map_document keeps it in the
@@ -1017,9 +1017,10 @@ def _dispose(site, entry):
     reports the same thing about the same node: gantry.deps (cycle,
     malformed_ref), gantry.crosssite (the foreign kinds), gantry.inputs
     (est_unparseable), gantry.attention (bad_h), gantry.trace (satisfies,
-    objective) or this module (bad_priority, no_issue, duplicate_issue: a
+    objective) or this module (bad_priority, no_issue, duplicate_issue). A
     TWINS entry is suppressed only where Gantry's own entry of its twin kind
-    is on its line, #203). The one exception is a leaf's
+    is on its line, and a local dep_unresolved only where gantry.deps'
+    unresolved_ref names the same entry (#203). The one exception is a leaf's
     thinking or checking warning: devagent's own bad_model entry for that key
     on that line covers it, and that entry is shown (#14).
     """
@@ -1037,20 +1038,17 @@ def _dispose(site, entry):
         return SHOWN
     is_leaf = not node.children
     is_open = node.glyph not in FINISHED_GLYPHS
-    if kind in TWINS:
-        if (line, TWINS[kind]) in site.own:
-            return SUPPRESSED
-    elif kind == "dep_unresolved":
+    if kind == "dep_unresolved":
         about = _named_entry(node, message)
         if about is not None:
             ref = classify(about, site.name)
             if ref.kind != "local":
                 return SUPPRESSED  # foreign or malformed: Gantry classifies and reports those itself
-            if ref.issue not in site.first:
-                mapped = ReportEntry(site.name, line, MAPPED[kind], DEPS_MESSAGES["unresolved_ref"].format(
-                    line=line, entry=about))
-                site.dep_rank[mapped] = _dep_index(node)[about]
-                return mapped
+            if DEPS_MESSAGES["unresolved_ref"].format(line=line, entry=about) in site.own.get((line, TWINS[kind]), ()):
+                return SUPPRESSED
+    elif kind in TWINS:
+        if (line, TWINS[kind]) in site.own:
+            return SUPPRESSED
     elif kind == "est_unparseable":
         if is_leaf and is_open and node.est.kind == "unparseable":
             return SUPPRESSED

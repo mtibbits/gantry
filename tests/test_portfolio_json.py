@@ -939,9 +939,9 @@ def test_reader_imports_no_parser_of_its_own():
 
 # --- one disposition per devagent report entry (Task 5) -------------------------------------
 
-MAPPED_KINDS = ("skipped_line", "unresolved_ref")
+MAPPED_KINDS = ("skipped_line",)
 # Gantry's own kinds whose devagent twins are suppressed where Gantry's entry covers the node (#203).
-OWN_KINDS = ("no_issue", "duplicate_issue")
+OWN_KINDS = ("no_issue", "duplicate_issue", "unresolved_ref")
 
 
 def entry(project_name, line, kind, message):
@@ -1000,9 +1000,10 @@ def own_covers(data, raw, twin_kind):
 
 
 def test_disposition_constants():
-    assert pj.TWINS == {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue"}
+    assert pj.TWINS == {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue",
+                        "dep_unresolved": "unresolved_ref"}
     assert tuple(pj.TWINS.values()) == OWN_KINDS
-    assert pj.MAPPED == {"near_miss_line": "skipped_line", "dep_unresolved": "unresolved_ref"}
+    assert pj.MAPPED == {"near_miss_line": "skipped_line"}
     assert tuple(pj.MAPPED.values()) == MAPPED_KINDS
     assert pj.SUPPRESSED_BY_RULE == ("leaf_no_issue", "duplicate_issue", "dep_unresolved", "est_unparseable",
                                      "dep_cycle", "parser_warning")
@@ -1042,19 +1043,20 @@ def test_every_entry_has_one_disposition():
     assert [(e.project, e.line, e.kind) for e in got.actuals.report] == [
         (name, None, "actuals_unavailable") for name in names]
     assert len(names) == 20
-    # Before `edges`: 59 = 6 mapped + 35 suppressed + 5 shown + 13 consumed. The suppressed share is the
+    # Before `edges`: 59 = 2 mapped + 39 suppressed + 5 shown + 13 consumed. The suppressed share is the
     # remainder, so these sums hold by construction; the twin count below is what checks it (#203).
-    assert partition(earlier) == (59, 6, 35, 5, 13)
-    assert mapped_counts(got, earlier) == {"skipped_line": 2, "unresolved_ref": 4}
-    # Gantry's own entries, from its own passes: the twins of 6 leaf_no_issue and 1 duplicate_issue.
-    assert own_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1}
+    assert partition(earlier) == (59, 2, 39, 5, 13)
+    assert mapped_counts(got, earlier) == {"skipped_line": 2}
+    # Gantry's own entries, from its own passes: the twins of 6 leaf_no_issue, 1 duplicate_issue and 4 local
+    # dep_unresolved.
+    assert own_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1, "unresolved_ref": 4}
     assert [(e.project, e.line, e.kind) for e in got.devagent_report if e.project not in later] == [
         ("cycle", 7, "dep_cycle"), ("fences", 17, "parser_warning"), ("nesting", 10, "unknown_meta_key"),
         ("rows", 9, "dep_cycle"), ("rows", 13, "parent_done_leaf_pending")]
-    # With `edges`: four near misses and two unresolved refs mapped; two est_unparseable, an
+    # With `edges`: four near misses mapped and two local dep_unresolved suppressed; two est_unparseable, an
     # issue_malformed and a meta_unreadable shown.
-    assert partition(names) == (97, 19, 41, 17, 20)
-    assert partition(["edges"]) == (11, 6, 0, 4, 1)
+    assert partition(names) == (97, 13, 47, 17, 20)
+    assert partition(["edges"]) == (11, 4, 2, 4, 1)
     # With `fires` (#12): seven near misses mapped and five issue-less leaves suppressed, Gantry's own no_issue
     # covering each; two meta_unreadable and an unknown_meta_key shown (the fires count all three as unread
     # lines, #204).
@@ -1077,8 +1079,11 @@ def test_every_entry_has_one_disposition():
             gone[raw["kind"]] = gone.get(raw["kind"], 0) + 1
     assert gone == {"h_malformed": 14, "est_unparseable": 2, "dep_cycle": 2, "dep_unresolved": 17,
                     "leaf_no_issue": 11, "duplicate_issue": 1}
-    assert gone["dep_unresolved"] - mapped_counts(got, names)["unresolved_ref"] == 11  # foreign or malformed
-    assert 14 + 2 + 2 + 11 + 11 + 1 == 41
+    # 6 local + 11 foreign or malformed, told apart by classifying each entry, never by Gantry's count of its
+    # own unresolved_ref (the two are equal on this document, so comparing them would pass by coincidence).
+    local = sum(is_twin(raw, ("dep_unresolved",)) for raw in doc["parse_report"] if as_shown(raw) not in kept)
+    assert (local, gone["dep_unresolved"] - local) == (6, 11)
+    assert 14 + 2 + 2 + 17 + 11 + 1 == 47
     # Each twin not shown is covered by Gantry's own entry on its line, and that entry comes from Gantry's own
     # passes: it is there with every twin stripped from the document (#203).
     own = map_document(strip_twins(doc, pj.TWINS)[0])
@@ -1087,7 +1092,7 @@ def test_every_entry_has_one_disposition():
         if is_twin(raw, pj.TWINS) and as_shown(raw) not in kept:
             covered[raw["kind"]] += own_covers(project(own, raw["project"]).data, raw, pj.TWINS[raw["kind"]])
     assert covered == {kind: sum(is_twin(raw, (kind,)) for raw in doc["parse_report"]) for kind in pj.TWINS}
-    assert covered == {"leaf_no_issue": 11, "duplicate_issue": 1}
+    assert covered == {"leaf_no_issue": 11, "duplicate_issue": 1, "dep_unresolved": 6}
 
 
 def test_own_entries_take_gantrys_texts():
@@ -1107,10 +1112,11 @@ def test_own_entries_take_gantrys_texts():
     assert shown_at(got, "ids", 4) == shown_at(got, "ids", 9) == shown_at(got, "ids", 10) == []
 
 
-@pytest.mark.parametrize("kind, count", [("leaf_no_issue", 11), ("duplicate_issue", 1)])
+@pytest.mark.parametrize("kind, count", [("leaf_no_issue", 11), ("duplicate_issue", 1), ("dep_unresolved", 6)])
 def test_site_report_does_not_need_devagents_twins(kind, count):
-    # Gantry's no_issue and duplicate_issue come from its own passes over the nodes (#203): with devagent's
-    # twins taken out of the document, every project reads the same.
+    # Gantry's no_issue, duplicate_issue and unresolved_ref come from its own passes over the nodes (#203):
+    # with devagent's twins (a local dep_unresolved only) taken out of the document, every project reads the
+    # same.
     doc = hp.written_doc()
     stripped, removed = strip_twins(doc, (kind,))
     assert removed == count
@@ -1136,6 +1142,24 @@ def test_twin_without_gantrys_entry_is_shown():
         ("issue_malformed", 'issue ["Issue-9"] is not a string; the node carries no issue'),
         ("leaf_no_issue", listed["message"])]
     assert at(edges, 12, "no_issue") == []
+
+
+def test_reworded_dep_unresolved_keeps_gantrys_entry():
+    # A dep_unresolved whose message names no entry of the node is shown; Gantry's own unresolved_ref about
+    # that entry stands either way (#203).
+    reworded = "depends_on Issue-99 names nothing here"
+
+    def reword(doc):
+        (raw,) = [e for e in doc["parse_report"] if (e["project"], e["source_line"], e["kind"]) == (
+            "ids", 9, "dep_unresolved") and "'Issue-99'" in e["message"]]
+        raw["message"] = reworded
+
+    got = with_entries(change=reword)
+    ids = project(got, "ids").data
+    assert [e.message for e in at(ids, 9, "unresolved_ref")] == [
+        "WBS.md line 9: depends_on entry '1.4' names no issue: id in this file",
+        "WBS.md line 9: depends_on entry 'Issue-99' names no issue: id in this file"]
+    assert shown_at(got, "ids", 9) == [("dep_unresolved", reworded)]
 
 
 def test_foreign_entry_yields_only_gantrys_entry():
@@ -1239,7 +1263,7 @@ def test_bad_priority_and_malformed_entry_appear_once():
     assert [e.kind for e in at(refs_data, 4)] == ["malformed_ref"] * 4
     assert malformed.count(deps.MESSAGES["malformed_ref"].format(line=4, entry=":Issue-1")) == 1
     assert shown_at(got, "refs", 4) == []
-    # Line 5 holds one of each: a local entry naming nothing (mapped) and a malformed one (Gantry's).
+    # Line 5 holds one of each, both Gantry's own: a local entry naming nothing and a malformed one.
     assert [(e.kind, e.message) for e in at(refs_data, 5) if e.kind != "bad_priority"] == [
         ("unresolved_ref", "WBS.md line 5: depends_on entry 'Issue-99' names no issue: id in this file"),
         ("malformed_ref", "WBS.md line 5: depends_on entry 'a:b:c' is not an id or <site>:<id>")]
