@@ -139,6 +139,40 @@ def read_stuck(text: str) -> StuckMarker:
     return StuckMarker(step, step_name, reason, last_good, created, created_format, tuple(problems))
 
 
+DOCUMENT_STUCK_UNUSABLE = "document_stuck needs a stuck with content"
+
+
+def _set(value) -> bool:
+    """A string that is not empty after stripping."""
+    return isinstance(value, str) and value.strip() != ""
+
+
+def document_stuck_usable(stuck) -> bool:
+    """Whether the portfolio JSON's `stuck` (#202; duck-typed on .step, .reason and .since, as
+    portfolio_json.IssueStuck holds them) can stand for its STUCK file: its step and since are both
+    set and parse with this module's own grammar (STUCK_STEP_RE, parse_created). Any other marker,
+    an all-null, empty or BOM-led one included, is read from disk."""
+    if stuck is None:
+        return False
+    step, since = stuck.step, stuck.since
+    return (_set(step) and STUCK_STEP_RE.fullmatch(step) is not None
+            and _set(since) and parse_created(since)[0] is not None)
+
+
+def document_stuck(stuck) -> "Record":
+    """The STUCK Record of a usable document `stuck` (document_stuck_usable): PRESENT, with the
+    StuckMarker read_stuck would build from devagent's values. The reason is devagent's (the first
+    `Reason:` line, stripped), and `last_good` is None: the document does not carry it. An unusable
+    `stuck` raises ValueError: a caller's bug, never a data outcome."""
+    if not document_stuck_usable(stuck):
+        raise ValueError(DOCUMENT_STUCK_UNUSABLE)
+    match = STUCK_STEP_RE.fullmatch(stuck.step)
+    created, created_format = parse_created(stuck.since)
+    problems = () if stuck.reason is not None else (STUCK_NO_REASON,)
+    value = StuckMarker(int(match.group(1)), match.group(2), stuck.reason, None, created, created_format, problems)
+    return Record(PRESENT, value, None)
+
+
 # --- checklists ------------------------------------------------------------------------------
 
 # devagent's step line (scripts/lib/checklist.sh:68 at the pin), with
