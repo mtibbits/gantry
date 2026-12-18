@@ -354,8 +354,7 @@ def documented_marker(context, entry, issue, folder):
     document holds no usable marker for is read from disk, as every other disagreement is."""
     if folder.stuck.status != LISTED:
         return folder
-    facts = getattr(getattr(context.result, "document", None), "issue_facts", None) or {}
-    fact = facts.get((entry.name, issue))
+    fact = context.result.document.issue_facts.get((entry.name, issue))
     if fact is not None and document_stuck_usable(fact.stuck):
         return replace(folder, stuck=document_stuck(fact.stuck))
     disk = read_issue_records(context.result.roots, os.path.join(os.fspath(entry.planning_dir), issue),

@@ -36,7 +36,7 @@ def two_issues(*entries, report=()) -> dict:
 
 
 def refusal(project, line, issue="x y"):
-    return (project, line, "issue_not_id", f"issue '{issue}' is not an issue id; its issue dir is not read")
+    return (project, line, "issue_not_id", hp.not_id_message(issue))
 
 
 def test_facts_helper_matches_the_written_entries():
@@ -53,11 +53,10 @@ def test_facts_helper_matches_the_written_entries():
 
 def test_written_document_carries_every_entry():
     doc = sp.written_doc()
-    page = next(p for p in doc["projects"] if p["project"] == "page")
+    page = hp.named_project(doc, "page")
     node = next(n for n in page["nodes"] if n["issue"] is not None)
     holders = [n for n in page["nodes"] if n["issue"] == node["issue"]]
-    doc["parse_report"].append({"project": "page", "source_line": node["source_line"], "kind": "issue_not_id",
-                                "message": f"issue '{node['issue']}' is not an issue id; its issue dir is not read"})
+    doc["parse_report"].append(hp.refusal_entry("page", node["source_line"], node["issue"]))
     got = map_document(doc)
     entries = [(p["project"], e["issue"]) for p in doc["projects"] if p["status"] == "read" for e in p["issues"]]
     refused = [key for key in entries if key == ("page", node["issue"])]

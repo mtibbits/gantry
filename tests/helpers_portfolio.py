@@ -362,12 +362,22 @@ def auto_entry(entry, project_name):
     return deps.classify(message[len(head):-len(tail)], project_name).kind == "local"
 
 
-def _named_project(doc, project_name) -> dict:
+def named_project(doc, project_name) -> dict:
     """`project_name`'s entry in `doc`'s projects; ValueError when it has none."""
     proj = next((p for p in doc["projects"] if p["project"] == project_name), None)
     if proj is None:
         raise ValueError(f"the document holds no project {project_name!r}")
     return proj
+
+
+def not_id_message(issue) -> str:
+    """devagent's issue_not_id message for `issue`: the issue dir it refused to read."""
+    return f"issue '{issue}' is not an issue id; its issue dir is not read"
+
+
+def refusal_entry(project, line, issue) -> dict:
+    """A parse_report entry by which devagent refused `issue` on `project`'s `line` (#202)."""
+    return {"project": project, "source_line": line, "kind": "issue_not_id", "message": not_id_message(issue)}
 
 
 def append_nodes(doc, project_name, *nodes) -> dict:
@@ -377,7 +387,7 @@ def append_nodes(doc, project_name, *nodes) -> dict:
     entries of the kinds auto_report writes are written again, and every other
     entry (a foreign or malformed dep_unresolved among them) is kept."""
     out = copy.deepcopy(doc)
-    proj = _named_project(out, project_name)
+    proj = named_project(out, project_name)
     last = max((n["source_line"] for n in proj["nodes"]), default=0)
     added = project(project_name, *nodes, start=last + 1)["nodes"]
     ids = {n["id"]: f"n{i}" for i, n in enumerate(added, start=_highest_id(out) + 1)}
@@ -398,7 +408,7 @@ def set_models(doc, project_name, line, *, thinking, checking) -> dict:
 
     Each class is None (null), `(value, source)` or ABSENT (the key dropped).
     The node gets a `models` object when it has none. Returns `doc`."""
-    proj = _named_project(doc, project_name)
+    proj = named_project(doc, project_name)
     node = next((n for n in proj["nodes"] if n["source_line"] == line), None)
     if node is None:
         raise ValueError(f"project {project_name!r} has no node on line {line}")

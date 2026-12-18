@@ -401,10 +401,10 @@ class _Problem(Exception):
         self.where, self.problem = where, problem
 
 
-def _is_line(value):
-    """An integer from 1 to 999,999,999, as many digits as the message patterns
+def _is_line(value, low=1):
+    """An integer from `low` (1) to 999,999,999, as many digits as the message patterns
     read; a bool is not an integer. A larger one is too long to format."""
-    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LINE
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= MAX_LINE
 
 
 def _is_filled(value):
@@ -890,7 +890,7 @@ def _slots(doc):
 
 def _is_step_number(value):
     """An integer from 0 to MAX_LINE, or None; a bool is not an integer."""
-    return value is None or (isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_LINE)
+    return value is None or _is_line(value, low=0)
 
 
 def _is_text_or_null(value):
@@ -905,7 +905,7 @@ def _entry_facts(entry, at):
         for key in STUCK_KEYS:
             _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
     checklist = entry["checklist"]
-    _need(isinstance(checklist, str) and checklist in CHECKLIST_VALUES, f"{at}.checklist",
+    _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
           "not one of " + ", ".join(CHECKLIST_VALUES))
     _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
     _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
@@ -934,8 +934,7 @@ def _issue_facts(doc):
             continue
         name, seen = project["project"], set()
         for j, entry in enumerate(project.get("issues", ())):
-            present = [key for key in FACT_KEYS if key in entry]
-            if not present:
+            if not any(key in entry for key in FACT_KEYS):
                 continue
             at, issue = f"$.projects[{i}].issues[{j}]", entry.get("issue")
             issue = issue if _is_filled(issue) else None

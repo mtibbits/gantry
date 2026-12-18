@@ -44,7 +44,7 @@ from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
 from gantry.crosssite import resolve_foreign
-from gantry.devagent_records import NOT_READ, SiteRecords, document_stuck_usable, read_site_records
+from gantry.devagent_records import NOT_READ, SiteRecords, document_stuck_usable, newer_than_document, read_site_records
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
@@ -342,7 +342,6 @@ def wbs_newer(config, roots, sites, generated_at, *, samples=None) -> frozenset[
     skipped. Sample mode (stamp.sample_mode, `samples` as there) makes no stat and finds none."""
     if sample_mode(config, samples=samples, roots=roots):
         return frozenset()
-    doc_s = (generated_at - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(seconds=1)
     found = set()
     for site in sites:
         if site.problem is not None or site.planning_dir is None:
@@ -351,7 +350,7 @@ def wbs_newer(config, roots, sites, generated_at, *, samples=None) -> frozenset[
             st = stat_confined(roots, wbs_path(site.planning_dir), key="WBS.md", site=site.name)
         except (OSError, ValueError, OutsideRoots):
             continue
-        if st.st_mtime_ns // 10**9 > doc_s:
+        if newer_than_document(st.st_mtime_ns, generated_at):
             found.add(site.name)
     return frozenset(found)
 

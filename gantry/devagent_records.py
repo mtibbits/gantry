@@ -145,11 +145,6 @@ def read_stuck(text: str) -> StuckMarker:
 DOCUMENT_STUCK_UNUSABLE = "document_stuck needs a stuck with content"
 
 
-def _set(value) -> bool:
-    """A string that is not empty after stripping."""
-    return isinstance(value, str) and value.strip() != ""
-
-
 def document_stuck_usable(stuck) -> bool:
     """Whether the portfolio JSON's `stuck` (#202; duck-typed on .step, .reason and .since, as
     portfolio_json.IssueStuck holds them) can stand for its STUCK file: its step and since are both
@@ -158,8 +153,8 @@ def document_stuck_usable(stuck) -> bool:
     if stuck is None:
         return False
     step, since = stuck.step, stuck.since
-    return (_set(step) and STUCK_STEP_RE.fullmatch(step) is not None
-            and _set(since) and parse_created(since)[0] is not None)
+    return (isinstance(step, str) and STUCK_STEP_RE.fullmatch(step) is not None
+            and isinstance(since, str) and parse_created(since)[0] is not None)
 
 
 def document_stuck(stuck) -> "Record":
@@ -445,10 +440,17 @@ def _record(roots, folder, entries, name, reader, site) -> Record:
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
+def newer_than_document(mtime_ns: int, generated_at: datetime) -> bool:
+    """Whether a file modified at `mtime_ns` changed in a later whole second than the portfolio
+    JSON's `generated_at` (#205, #202): devagent writes that time in whole seconds (a fraction is
+    floored), so a file written in the second it stamps is not newer."""
+    return mtime_ns // 10**9 > (generated_at - _EPOCH) // timedelta(seconds=1)
+
+
 def _stuck_listed(entries, newer_than) -> bool:
     """Whether a documented STUCK may be LISTED rather than opened (#202): the listing shows it as
     a plain file, and, when `newer_than` (the portfolio JSON's generated_at) is given, it was not
-    modified in a later whole second than that, as build.wbs_newer judges WBS.md. A listing that
+    modified in a later whole second than that (newer_than_document, as for WBS.md). A listing that
     gives no mtime counts as newer: the marker is opened."""
     entry = entries.get(STUCK_FILE)
     if entry is None or entry.is_link or not entry.is_file:
@@ -457,7 +459,7 @@ def _stuck_listed(entries, newer_than) -> bool:
         return True
     if entry.mtime_ns is None:
         return False
-    return entry.mtime_ns // 10**9 <= (newer_than - _EPOCH) // timedelta(seconds=1)
+    return not newer_than_document(entry.mtime_ns, newer_than)
 
 
 def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented=False,

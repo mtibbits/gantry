@@ -420,7 +420,7 @@ def test_added_project_with_its_document_appears(tmp_path, monkeypatch):
 def test_skipped_entries_print_one_line(tmp_path, monkeypatch):
     # Two issue entries the reader cannot read (#202): one warning line, the same exit code and pages.
     def spoil(doc):
-        orchard = next(p for p in doc["projects"] if p["project"] == "orchard")
+        orchard = hp.named_project(doc, "orchard")
         orchard["issues"][0]["checklist"] = "done"
         orchard["issues"][1]["next_step_number"] = True
         return doc
@@ -1766,13 +1766,12 @@ def test_documented_stuck_from_document(tmp_path):
     assert set(got) == set(projects) and got["lighthouse"] == frozenset()
 
     doc = sp.sample_doc()
-    harbor = next(p for p in doc["projects"] if p["project"] == "harbor")
+    harbor = hp.named_project(doc, "harbor")
     entries = {e["issue"]: e for e in harbor["issues"]}
     entries["Issue-6"]["stuck"] = {"step": None, "reason": None, "since": None}
     entries["Issue-7"]["stuck"] = {"step": "", "reason": "", "since": ""}
     line = next(n["source_line"] for n in harbor["nodes"] if n["issue"] == "Issue-14")
-    doc["parse_report"].append({"project": "harbor", "source_line": line, "kind": "issue_not_id",
-                                "message": "issue 'Issue-14' is not an issue id; its issue dir is not read"})
+    doc["parse_report"].append(hp.refusal_entry("harbor", line, "Issue-14"))
     planted = map_document(doc)
     # Issue-6 and Issue-7 are carried, with a stuck that holds no usable content; Issue-14 is refused.
     carried = [planted.issue_facts[("harbor", i)].stuck for i in ("Issue-6", "Issue-7")]

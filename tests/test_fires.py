@@ -885,19 +885,15 @@ def test_sample_build_takes_documented_markers(tmp_path):
 def test_refused_issue_reads_disk(tmp_path):
     """An issue devagent refused (an issue_not_id entry on its node's line) is not carried, so its
     marker is opened and read from disk."""
-    import json
-
-    import sample_portfolio as sp
     from helpers_config import copy_samples
 
+    def refuse(doc):
+        line = next(n["source_line"] for n in hp.named_project(doc, "harbor")["nodes"] if n["issue"] == "Issue-13")
+        doc["parse_report"].append(hp.refusal_entry("harbor", line, "Issue-13"))
+        return doc
+
     copy = copy_samples(tmp_path)
-    path = copy.joinpath("devagent", "out", *sp.DOCUMENT)
-    doc = json.loads(path.read_bytes())
-    harbor = next(p for p in doc["projects"] if p["project"] == "harbor")
-    line = next(n["source_line"] for n in harbor["nodes"] if n["issue"] == "Issue-13")
-    doc["parse_report"].append({"project": "harbor", "source_line": line, "kind": "issue_not_id",
-                                "message": "issue 'Issue-13' is not an issue id; its issue dir is not read"})
-    path.write_bytes(sp.dumps(doc))
+    hp.rewrite_document(copy, refuse)
     (copy / "harbor" / "Issue-13" / "STUCK").write_bytes(stuck_text("from disk"))
     result = sample_build_of(copy)
     harbor_records = result.records["harbor"].issues

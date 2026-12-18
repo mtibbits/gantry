@@ -633,18 +633,26 @@ def test_site_read_without_documented_stuck_is_unchanged():
     assert got == expected
 
 
-def stuck_opens(monkeypatch):
-    """The STUCK paths read_bytes_confined is asked to open, by the name devagent_records binds."""
+def opens(monkeypatch, name=None):
+    """What read_bytes_confined is asked to open, by the name devagent_records binds: every opened
+    file's name, or with `name` the folder of each opened file so named."""
     opened = []
     real = dr.read_bytes_confined
 
     def spy(roots, path, **kwargs):
-        if os.path.basename(path) == "STUCK":
+        if name is None:
+            opened.append(os.path.basename(path))
+        elif os.path.basename(path) == name:
             opened.append(os.path.basename(os.path.dirname(path)))
         return real(roots, path, **kwargs)
 
     monkeypatch.setattr(dr, "read_bytes_confined", spy)
     return opened
+
+
+def stuck_opens(monkeypatch):
+    """The folders whose STUCK read_bytes_confined is asked to open."""
+    return opens(monkeypatch, "STUCK")
 
 
 def three_stuck_folders(plan_dir):
@@ -700,14 +708,7 @@ def test_documented_stuck_link_is_unreadable(tmp_path, monkeypatch):
 def test_issue_read_still_opens_all_three(tmp_path, monkeypatch):
     plan_dir = tmp_path / "plan"
     folder = issue_folder(plan_dir)
-    opened = []
-    real = dr.read_bytes_confined
-
-    def spy(roots, path, **kwargs):
-        opened.append(os.path.basename(path))
-        return real(roots, path, **kwargs)
-
-    monkeypatch.setattr(dr, "read_bytes_confined", spy)
+    opened = opens(monkeypatch)
     got = dr.read_issue_records(directory_roots([plan_dir]), folder)
     assert sorted(opened) == sorted(RECORD_NAMES)
     assert [r.status for r in records_of(got)] == [dr.PRESENT] * 3
