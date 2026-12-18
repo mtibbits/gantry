@@ -18,7 +18,8 @@ list of bare scalars, or a mis-nested line. This file also refuses what the
 reader would misread without raising:
 - a single-line value outside a `run:` that is a flow collection holding a
   mapping (`[{uses: ...}]`, `{uses: ...}`, or a brace-less pair such as
-  `[uses: ...]`), since the reader keeps it as one opaque string;
+  `[uses: ...]` or `["uses":...]`), since the reader keeps it as one opaque
+  string; a job named `run` is walked like any other;
 - a single-line value outside a `run:` that starts with an anchor, alias or
   tag (`&`, `*`, `!`), since the reader does not resolve them;
 - a sequence dash followed by more than one space, anywhere in the text (a
@@ -65,12 +66,14 @@ def _uses_values(node):
             yield from _uses_values(item)
 
 
-def _misread_values(node):
-    """(why, value) for each single-line value outside `uses` and `run` the reader keeps unresolved."""
+def _misread_values(node, parent=None):
+    """(why, value) for each single-line value outside `uses` and a step's `run` the reader keeps unresolved."""
     if isinstance(node, dict):
         for key, value in node.items():
-            if key not in ("uses", "run"):
-                yield from _misread_values(value)
+            # A step's `run:` is shell text; a job may also be named `run`, and it is read like any job.
+            if key == "uses" or (key == "run" and parent != "jobs"):
+                continue
+            yield from _misread_values(value, key)
     elif isinstance(node, list):
         for item in node:
             yield from _misread_values(item)
@@ -78,7 +81,7 @@ def _misread_values(node):
         bare = node.replace("${{", "")
         if bare[:1] in ("&", "*", "!"):
             yield "an anchor, alias or tag", node
-        elif bare.startswith("{") or (bare.startswith("[") and ("{" in bare or re.search(r":[\s,\]]", bare))):
+        elif bare.startswith("{") or (bare.startswith("[") and ("{" in bare or re.search(r":[\s,\]]|[\"']:", bare))):
             yield "a flow collection holding a mapping", node
 
 
@@ -266,6 +269,10 @@ MISREAD = {
     "flow-escaped-key": 'jobs:\n  build:\n    runs-on: x\n    steps: [{"u\\x73es": actions/checkout@v4}]\n',
     "flow-spaced": "jobs:\n  build:\n    runs-on: x\n    steps: [ {uses: actions/checkout@v4}]\n",
     "flow-pair": "jobs:\n  build:\n    runs-on: x\n    steps: [uses: actions/checkout@v4]\n",
+    "flow-quoted-pair": 'jobs:\n  build:\n    runs-on: x\n    steps: ["uses":actions/checkout@v4]\n',
+    "flow-steps-job-named-run": "jobs:\n  run:\n    runs-on: x\n    steps: [{uses: actions/checkout@v4}]\n",
+    "flow-job-named-run": "jobs:\n  run: {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
+    "anchored-steps-job-named-run": "jobs:\n  run:\n    runs-on: x\n    steps: &s [{uses: actions/checkout@v4}]\n",
     "flow-empty-pair": "jobs:\n  build:\n    runs-on: x\n    steps: [uses:, run: x]\n",
     "anchored-flow-steps": "jobs:\n  build:\n    runs-on: x\n    steps: &s [{uses: actions/checkout@v4}]\n",
     "anchored-flow-job": "jobs:\n  reuse: &j {uses: octo-org/ci/.github/workflows/ci.yml@main}\n",
