@@ -12,13 +12,16 @@ reads its one site's for its rows, and the time thieves (#29) read each WIP
 leaf's checklist from them and no plan. The site read opens no plan (#171):
 each plan in it is LISTED, and a caller that needs one, as the warm-up list
 (#33) will (provisional), reads its issue folder with read_issue_records.
+Nor does it open a STUCK marker the portfolio JSON documents (#202): that
+record is LISTED with no value, and a reader takes the document's marker
+through document_stuck, as the fire collector does.
 Record text comes back verbatim: escaping happens once, where a page renders it.
 """
 
 import os
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from gantry.config import error_reason
 from gantry.roots import OutsideRoots, list_confined, read_bytes_confined
@@ -340,8 +343,10 @@ RECORD_FILES = ((STUCK_FILE, "stuck", read_stuck), (CHECKLIST_FILE, "checklist",
 PRESENT = "present"
 ABSENT = "absent"
 UNREADABLE = "unreadable"
-# A plain imPlan.md the site read's listing shows, not opened (#171): never ABSENT, so a caller
-# cannot read "no plan" from it. read_issue_records reads the plan; read_site_records lists it.
+# A plain file the site read's listing shows and does not open: every imPlan.md (#171), and a
+# STUCK marker the portfolio JSON documents (#202). Never ABSENT, so a caller cannot read "no
+# plan" or "no marker" from it, and it carries no value: a listed STUCK's marker is the
+# document's, taken through document_stuck. read_issue_records opens all three files.
 LISTED = "listed"
 READ = "read"
 NOT_READ = "not_read"
@@ -366,7 +371,7 @@ REASONS = (FILE_IS_LINK, FILE_NOT_FILE, FILE_CANNOT_READ, FILE_NOT_UTF8, FOLDER_
 
 @dataclass(frozen=True)
 class Record:
-    status: str  # PRESENT, ABSENT, UNREADABLE, or LISTED (a plan the site read did not open)
+    status: str  # PRESENT, ABSENT, UNREADABLE, or LISTED (a plan or documented STUCK the site read did not open)
     value: object  # the parsed StuckMarker, ChecklistState or PlanState when present
     reason: str | None  # why it is unreadable; never an absolute path
 
@@ -437,9 +442,30 @@ def _record(roots, folder, entries, name, reader, site) -> Record:
     return Record(PRESENT, reader(text), None)
 
 
-def _read_folder(roots, folder: str, issue: str, site, *, plans=True) -> IssueRecords:
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _stuck_listed(entries, newer_than) -> bool:
+    """Whether a documented STUCK may be LISTED rather than opened (#202): the listing shows it as
+    a plain file, and, when `newer_than` (the portfolio JSON's generated_at) is given, it was not
+    modified in a later whole second than that, as build.wbs_newer judges WBS.md. A listing that
+    gives no mtime counts as newer: the marker is opened."""
+    entry = entries.get(STUCK_FILE)
+    if entry is None or entry.is_link or not entry.is_file:
+        return False
+    if newer_than is None:
+        return True
+    if entry.mtime_ns is None:
+        return False
+    return entry.mtime_ns // 10**9 <= (newer_than - _EPOCH) // timedelta(seconds=1)
+
+
+def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented=False,
+                 newer_than=None) -> IssueRecords:
     """The three records of a folder already known not to be a link. With plans=False the plan
-    is never opened: a plain imPlan.md the listing shows is LISTED (#171)."""
+    is never opened: a plain imPlan.md the listing shows is LISTED (#171). With documented=True
+    (the portfolio JSON holds this issue's marker, #202) a STUCK that _stuck_listed admits is
+    LISTED too; every other STUCK is opened as before."""
     try:
         listed = _list(roots, folder, site)
     except FileNotFoundError:
@@ -449,8 +475,11 @@ def _read_folder(roots, folder: str, issue: str, site, *, plans=True) -> IssueRe
     except (OSError, ValueError, OutsideRoots) as e:
         return _all_unreadable(issue, FOLDER_CANNOT_READ.format(error=_why(e)))
     entries = {entry.name: entry for entry in listed}
-    stuck, checklist = (_record(roots, folder, entries, name, reader, site)
-                        for name, _, reader in RECORD_FILES if name != PLAN_FILE)
+    if documented and _stuck_listed(entries, newer_than):
+        stuck = Record(LISTED, None, None)
+    else:
+        stuck = _record(roots, folder, entries, STUCK_FILE, read_stuck, site)
+    checklist = _record(roots, folder, entries, CHECKLIST_FILE, read_checklist, site)
     if plans:
         plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
     else:
@@ -498,7 +527,8 @@ def read_issue_records(roots, issue_dir, *, site=None) -> IssueRecords:
     return _read_folder(roots, folder, issue, site)
 
 
-def read_site_records(roots, planning_dir, *, site=None) -> SiteRecords:
+def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
+                      stuck_newer_than=None) -> SiteRecords:
     """The records of every direct subfolder of a planning directory that
     holds at least one of the three files, keyed by its name on disk. A
     linked subfolder is not read and is listed in `skipped`; nothing deeper
@@ -507,7 +537,13 @@ def read_site_records(roots, planning_dir, *, site=None) -> SiteRecords:
     STUCK and checklist.md are read; imPlan.md is never opened (#171). Its
     record comes from the folder's listing: ABSENT, UNREADABLE for a link or
     a non-file, else LISTED. A caller that needs a plan reads its issue
-    folder with read_issue_records."""
+    folder with read_issue_records.
+
+    `stuck_listed` names the folders whose STUCK marker the portfolio JSON
+    documents (#202). Such a folder's STUCK, when its listing shows a plain
+    file not modified after `stuck_newer_than` (the document's generated_at;
+    None checks no time), is LISTED and not opened; every other STUCK is
+    read as before, so the default opens every one."""
     try:
         listed = _list(roots, planning_dir, site)
     except FileNotFoundError:
@@ -525,7 +561,7 @@ def read_site_records(roots, planning_dir, *, site=None) -> SiteRecords:
         if not entry.is_dir:
             continue
         records = _read_folder(roots, os.path.join(os.fspath(planning_dir), entry.name), entry.name, site,
-                               plans=False)
+                               plans=False, documented=entry.name in stuck_listed, newer_than=stuck_newer_than)
         if any(record.status != ABSENT for record in (records.stuck, records.checklist, records.plan)):
             issues[entry.name] = records
     return SiteRecords(READ, None, issues, skipped)

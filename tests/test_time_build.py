@@ -52,7 +52,7 @@ def test_output_is_fixed_words_and_numbers(tmp_path, capsys):
     out, err = capsys.readouterr()
     assert err == ""
     lines = out.splitlines()
-    assert lines[0] == "time_build 1"
+    assert lines[0] == "time_build 2"
     assert len(lines) > 10
     for line in lines[1:]:
         assert LINE_RE.fullmatch(line), line
@@ -99,12 +99,32 @@ def test_counts_match_the_build(tmp_path, capsys, monkeypatch):
         "folders": len(issues),
         "linked": sum(len(records.skipped) for records in result.records.values()),
         "stuck": sum(issue.stuck.status == "present" for issue in issues),
+        "stuck_listed": sum(issue.stuck.status == "listed" for issue in issues),
         "checklists": sum(issue.checklist.status == "present" for issue in issues),
         "plans_present": sum(issue.plan.status == "present" for issue in issues),
         "plans_listed": sum(issue.plan.status == "listed" for issue in issues),
     }
     assert printed == expected
     assert expected["folders"] > 0 and expected["stuck"] > 0
+
+
+def test_time_build_counts_listed_stuck():
+    """`stuck` counts the STUCK markers opened and present; `stuck_listed` the ones the portfolio
+    JSON documents, listed and not opened (#202)."""
+    from types import SimpleNamespace
+
+    from gantry import devagent_records as dr
+
+    def folder(name, stuck_status):
+        stuck = dr.Record(stuck_status, None, None)
+        absent = dr.Record(dr.ABSENT, None, None)
+        return dr.IssueRecords(name, stuck, absent, absent)
+
+    issues = {"Issue-1": folder("Issue-1", dr.LISTED), "Issue-2": folder("Issue-2", dr.LISTED),
+              "Issue-3": folder("Issue-3", dr.PRESENT), "Issue-4": folder("Issue-4", dr.ABSENT)}
+    result = SimpleNamespace(sites=(), records={"a": dr.SiteRecords(dr.READ, None, issues, {})})
+    got = time_build.counts(result)
+    assert (got["stuck"], got["stuck_listed"], got["folders"]) == (1, 2, 4)
 
 
 def test_span_table_names_live_functions(tmp_path, capsys):
@@ -157,7 +177,7 @@ def test_tree_argument_runs_a_copy_to_the_end(tmp_path):
     assert ran.returncode == 0, ran.stderr
     assert ran.stderr == b""
     lines = ran.stdout.decode("utf-8").splitlines()
-    assert lines[0] == "time_build 1" and lines[2] == "runs: cold 1 warm 0"
+    assert lines[0] == "time_build 2" and lines[2] == "runs: cold 1 warm 0"
 
 
 def test_tree_whose_package_resolves_elsewhere_is_refused(tmp_path):

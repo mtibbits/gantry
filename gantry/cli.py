@@ -209,7 +209,9 @@ def _build_site(config, roots, sites, name, flag, projects, document):
         print(VERIFICATION_LINE.format(reason=verification_error), file=sys.stderr)
     # This site's devagent records (#173), by the full build's own read, so the
     # phase rows match.
-    records = read_records(roots, [site]).get(site.name, RECORDS_MISSING)
+    # It draws rows only and collects no fires, so it lists no STUCK marker (#202).
+    records = read_records(roots, [site], stuck_listed={}, stuck_newer_than=None)
+    records = records.get(site.name, RECORDS_MISSING)
     try:
         text, m = render_site(site.name, inputs, config, stamp_text(config, generated_at=document.generated_at, roots=roots),
                               catalog=catalog, records=records,

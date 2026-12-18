@@ -44,7 +44,7 @@ from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
 from gantry.crosssite import resolve_foreign
-from gantry.devagent_records import NOT_READ, SiteRecords, read_site_records
+from gantry.devagent_records import NOT_READ, SiteRecords, document_stuck_usable, read_site_records
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
@@ -196,6 +196,8 @@ class BuildResult:
     # {site: its devagent issue records}, every site with a planning directory, in config order,
     # read once before the pages (#173); the pages' phase rows and the fires share it. No plan is
     # read (#171): a plan here is never `present`, and a caller needing one uses read_issue_records.
+    # A STUCK the portfolio JSON documents is `listed` with no value (#202): take its marker from
+    # result.document.issue_facts through devagent_records.document_stuck, as fires.StuckSource does.
     records: dict[str, SiteRecords] = field(default_factory=dict)
     fires: FireReport | None = None
     # {site: its page_model}, every site rendered in this build; write_all keeps it
@@ -583,7 +585,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
-    records = read_records(roots, sites)
+    # No STUCK is listed yet (#202): the fire source does not take a marker from the document.
+    records = read_records(roots, sites, stuck_listed={}, stuck_newer_than=None)
     resolved, foreign = resolve_foreign(sites, raw, reasons)
     traces, trace_failed = site_traces(resolved, catalog, roots)
     # Made once, before any render: rerender_failed changes `reasons` later (#73 keeps this value).
@@ -648,16 +651,36 @@ def devagent_by_project(document, roots) -> dict:
     return found
 
 
-def read_records(roots, sites) -> dict:
+def documented_stuck(projects, document) -> dict[str, frozenset[str]]:
+    """{site: the issues whose STUCK marker the portfolio JSON documents} (#202), for every site
+    `projects` (match_sites' map) holds: a key for each, an empty set included. Only a read
+    project's carried issues count, and only those whose `stuck` document_stuck_usable admits. A
+    site match_sites did not pair with its project (out of date, disagreeing, or not compared)
+    has no key, so its markers are read from disk."""
+    found = {name: set() for name in projects}
+    for (project, issue), facts in document.issue_facts.items():
+        held = projects.get(project)
+        if held is not None and held.status == "read" and document_stuck_usable(facts.stuck):
+            found[project].add(issue)
+    return {name: frozenset(issues) for name, issues in found.items()}
+
+
+def read_records(roots, sites, *, stuck_listed, stuck_newer_than) -> dict:
     """{site: SiteRecords} for every site with a planning directory, in
     config order, each read in its own `try`. A not-read reason names no
-    root by its path (public_text): it reaches the pages."""
+    root by its path (public_text): it reaches the pages.
+
+    `stuck_listed` ({site: frozenset}, documented_stuck's map) and
+    `stuck_newer_than` (the document's generated_at, or None) go to each
+    site's read_site_records (#202); a site with no key lists no STUCK."""
     found = {}
     for site in sites:
         if site.planning_dir is None:
             continue
         try:
-            got = read_site_records(roots, site.planning_dir, site=site.name)
+            got = read_site_records(roots, site.planning_dir, site=site.name,
+                                    stuck_listed=stuck_listed.get(site.name, frozenset()),
+                                    stuck_newer_than=stuck_newer_than)
             if got.status == NOT_READ and got.reason is not None:
                 got = replace(got, reason=public_text(got.reason, roots))
         except Exception as e:

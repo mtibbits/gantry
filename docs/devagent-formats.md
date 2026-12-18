@@ -59,12 +59,15 @@ devagent keeps an issue's records in `<planning directory>/<issue>/`
 site's `devdoc_dir` and `<issue>` is a leaf's `issue:` value. An **issue
 folder** may hold three records: `STUCK`, `checklist.md` and `imPlan.md`.
 
-`read_site_records(roots, planning_dir, *, site=None)` lists the planning
+`read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
+stuck_newer_than=None)` lists the planning
 directory's direct subfolders and reads each one that holds at least one of
 the three, keyed by its name exactly as on disk. It does not descend further,
 so captures and other folders holding none of the three are left out. It
 reads each folder's `STUCK` and `checklist.md` and never opens `imPlan.md`:
-a plan its listing shows as a plain file is `listed`. A folder holding only
+a plan its listing shows as a plain file is `listed`. A `STUCK` marker the
+portfolio JSON documents is `listed` too, under the rules in
+[Documented STUCK markers in a build](#documented-stuck-markers-in-a-build). A folder holding only
 `imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
 three records `unreadable`: it is not known to hold none of them, so the
 reader fails closed.
@@ -84,6 +87,33 @@ listing alone. A caller that needs a plan reads that issue folder with
 `read_issue_records`. The warm-up list (#33) will read each of today's
 planned leaves that way (provisional until #33 lands). The time thieves
 (#29) read checklists from the build's records and no plan.
+
+### Documented STUCK markers in a build
+
+The full build gives the site read the folders whose STUCK marker devagent's
+portfolio JSON already holds (#202): the issues a read project carries in
+`projects[].issues` with a `stuck` whose step and time parse by this page's
+grammar ([How `read_stuck` reads a marker](#how-read_stuck-reads-a-marker)).
+Such a folder's `STUCK` is `listed`, not opened, when its listing shows a
+plain file and the file was not modified in a later whole second than the
+document's `generated_at` (the rule `wbs_newer` applies to WBS.md; sample
+mode makes no such check). The listing decides whether the marker exists:
+
+- a named folder whose listing shows no `STUCK` gets `absent`, as before;
+- a `STUCK` in a folder not named, one newer than the document, and one that
+  is a link or not a file are read as before, so the document is never used
+  through a link;
+- a site that is not matched with a read project (out of date, disagreeing
+  with the document, or not compared) names no folder.
+
+A `listed` STUCK carries no value in `BuildResult.records`. The fire
+collector takes its marker from the document
+([daily-screen.md](daily-screen.md#stuck-markers)), and any other reader of
+the build's records must do the same, through
+`devagent_records.document_stuck`. Checklists are opened as before: the
+phase rows, the parked test and the time thieves read them.
+`read_issue_records` still opens all three files. A `--site` build names no
+folder: it collects no fires.
 
 ### Links
 
@@ -326,8 +356,9 @@ happens once, where a page renders them.
 
 `read_issue_records` returns the folder's name and a `Record` per file, with
 `status` `present` (and the parsed value), `absent`, or `unreadable` (and a
-reason). `read_site_records` gives the same, except that a plain plan file
-is `listed`, with no value and no reason: it was not opened. A STUCK marker
+reason). `read_site_records` gives the same, except that a plain plan file,
+and a documented STUCK marker, is `listed`, with no value and no reason: it
+was not opened. A STUCK marker
 with unparseable text is still `present`. No reason holds a path:
 
 | Case | Reason |
