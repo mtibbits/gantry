@@ -1,0 +1,111 @@
+{
+ "bakery": {
+  "issues": {},
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ },
+ "harbor": {
+  "issues": {
+   "Issue-12": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='P'), parked_step=Step(number=2, name='draft', glyph='P'), stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='P'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-13": [
+    "Record(status='present', value=StuckMarker(step=2, step_name='draft', reason='The harbour crane is waiting for a spare part.', last_good='step 0 pull', created=datetime.datetime(2026, 1, 12, 9, 30), created_format='local_minutes', problems=()), reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='!'), parked_step=None, stuck_step=Step(number=2, name='draft', glyph='!'), all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='!'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-14": [
+    "Record(status='present', value=StuckMarker(step=2, step_name='draft', reason='The tide table for the north quay is missing.', last_good='0 pull', created=datetime.datetime(2026, 1, 12, 9, 30, tzinfo=datetime.timezone.utc), created_format='iso_offset', problems=()), reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='!'), parked_step=None, stuck_step=Step(number=2, name='draft', glyph='!'), all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='!'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-15": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=0, name='pull', glyph=' '), parked_step=None, stuck_step=None, all_done=False, shows_progress=False, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph=' '), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph=' '), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-16": [
+    "Record(status='present', value=StuckMarker(step=15, step_name='review', reason='The warehouse inspector has not signed off the review.', last_good='step 14 draftmr', created=datetime.datetime(2026, 1, 12, 9, 30), created_format='local_minutes', problems=()), reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=15, name='review', glyph='!'), parked_step=None, stuck_step=Step(number=15, name='review', glyph='!'), all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='x'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph='x'), Step(number=5, name='improve', glyph='x'), Step(number=6, name='prune', glyph='x'), Step(number=7, name='tighten', glyph='x'), Step(number=8, name='branch', glyph='x'), Step(number=9, name='implement', glyph='x'), Step(number=10, name='quality', glyph='x'), Step(number=11, name='document', glyph='x'), Step(number=12, name='commit', glyph='x'), Step(number=13, name='analyze', glyph='x'), Step(number=14, name='draftmr', glyph='x'), Step(number=15, name='review', glyph='!'), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-6": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='~'), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='~'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='listed', value=None, reason=None)"
+   ],
+   "Issue-7": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph=' '), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph=' '), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='listed', value=None, reason=None)"
+   ],
+   "Issue-8": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph=' '), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph=' '), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='listed', value=None, reason=None)"
+   ]
+  },
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ },
+ "lighthouse": {
+  "issues": {
+   "Issue-12": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='o'), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=('checklist_bad_glyph',), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='o'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-9": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=20, name='mergemr', glyph='?'), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='x'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph='x'), Step(number=5, name='improve', glyph='x'), Step(number=6, name='prune', glyph='x'), Step(number=7, name='tighten', glyph='x'), Step(number=8, name='branch', glyph='x'), Step(number=9, name='implement', glyph='x'), Step(number=10, name='quality', glyph='x'), Step(number=11, name='document', glyph='x'), Step(number=12, name='commit', glyph='x'), Step(number=13, name='analyze', glyph='x'), Step(number=14, name='draftmr', glyph='x'), Step(number=15, name='review', glyph='x'), Step(number=16, name='redmr', glyph='x'), Step(number=17, name='preship', glyph='x'), Step(number=18, name='ship', glyph='x'), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph='?'), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ]
+  },
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ },
+ "marsh": {
+  "issues": {},
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ },
+ "orchard": {
+  "issues": {},
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ },
+ "quarry": {
+  "issues": {
+   "Issue-20": [
+    "Record(status='present', value=StuckMarker(step=2, step_name='draft', reason=\"The crusher's spare jaw plate has not been ordered.\", last_good='step 0 pull', created=datetime.datetime(2026, 1, 13, 10, 15), created_format='local_minutes', problems=()), reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=2, name='draft', glyph='!'), parked_step=None, stuck_step=Step(number=2, name='draft', glyph='!'), all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='!'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph=' '), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-3": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=13, name='analyze', glyph=' '), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='x'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph='x'), Step(number=5, name='improve', glyph='x'), Step(number=6, name='prune', glyph='x'), Step(number=7, name='tighten', glyph='x'), Step(number=8, name='branch', glyph='x'), Step(number=9, name='implement', glyph='x'), Step(number=10, name='quality', glyph='x'), Step(number=11, name='document', glyph='x'), Step(number=12, name='commit', glyph='x'), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-5": [
+    "Record(status='absent', value=None, reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=9, name='implement', glyph='~'), parked_step=None, stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='x'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph='x'), Step(number=5, name='improve', glyph='x'), Step(number=6, name='prune', glyph='x'), Step(number=7, name='tighten', glyph='x'), Step(number=8, name='branch', glyph='x'), Step(number=9, name='implement', glyph='~'), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ],
+   "Issue-9": [
+    "Record(status='present', value=StuckMarker(step=4, step_name='scope', reason='The calibration weights are on loan to another site.', last_good='2 draft', created=datetime.datetime(2026, 1, 14, 8, 0, tzinfo=datetime.timezone.utc), created_format='iso_offset', problems=()), reason=None)",
+    "Record(status='present', value=ChecklistState(next_step=Step(number=4, name='scope', glyph='P'), parked_step=Step(number=4, name='scope', glyph='P'), stuck_step=None, all_done=False, shows_progress=True, revision=1, problems=(), steps=(Step(number=0, name='pull', glyph='x'), Step(number=1, name='research', glyph='-'), Step(number=2, name='draft', glyph='x'), Step(number=3, name='spike', glyph='-'), Step(number=4, name='scope', glyph='P'), Step(number=5, name='improve', glyph=' '), Step(number=6, name='prune', glyph=' '), Step(number=7, name='tighten', glyph=' '), Step(number=8, name='branch', glyph=' '), Step(number=9, name='implement', glyph=' '), Step(number=10, name='quality', glyph=' '), Step(number=11, name='document', glyph=' '), Step(number=12, name='commit', glyph=' '), Step(number=13, name='analyze', glyph=' '), Step(number=14, name='draftmr', glyph=' '), Step(number=15, name='review', glyph=' '), Step(number=16, name='redmr', glyph=' '), Step(number=17, name='preship', glyph=' '), Step(number=18, name='ship', glyph=' '), Step(number=19, name='mergetoall', glyph='-'), Step(number=20, name='mergemr', glyph=' '), Step(number=21, name='updatewbs', glyph=' '), Step(number=22, name='impact', glyph=' '), Step(number=23, name='lessonslearned', glyph=' '), Step(number=24, name='cleanup', glyph=' '))), reason=None)",
+    "Record(status='absent', value=None, reason=None)"
+   ]
+  },
+  "reason": null,
+  "skipped": {},
+  "status": "read"
+ }
+}

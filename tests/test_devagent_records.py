@@ -598,6 +598,41 @@ def test_readers_never_raise_on_bytes(tmp_path):
     assert again.checklist.value.revision is None and again.stuck.value.step is None
 
 
+# --- documented STUCK markers in the site read (#202) --------------------------------------
+
+import json  # noqa: E402
+
+SITE_READ_SNAPSHOT = FIXTURES / "site_read_snapshot.json"
+
+
+def sample_site_reads(**kwargs) -> dict:
+    """{site: its read_site_records, as plain text} for every sample site with a planning
+    directory; `kwargs` go to each read."""
+    from gantry.config import load_config
+    from gantry.sites import config_roots, load_sites
+
+    config = load_config(SAMPLE_CONFIG)
+    roots = config_roots(config)
+    found = {}
+    for site in load_sites(config, roots)[0]:
+        if site.planning_dir is None:
+            continue
+        got = dr.read_site_records(roots, site.planning_dir, site=site.name, **kwargs)
+        found[site.name] = {"status": got.status, "reason": got.reason, "skipped": got.skipped,
+                            "issues": {name: [repr(r) for r in records_of(records)]
+                                       for name, records in got.issues.items()}}
+    return found
+
+
+def test_site_read_without_documented_stuck_is_unchanged():
+    """A guard taken before #202's change (pothole devagent Issue-799): with no documented STUCK
+    named, the site read equals the committed snapshot of the read before it, record for record."""
+    expected = json.loads(SITE_READ_SNAPSHOT.read_text(encoding="utf-8"))
+    got = sample_site_reads()
+    assert sum(len(site["issues"]) for site in got.values()) > 0
+    assert got == expected
+
+
 # --- verbatim text and the single-reader rule (Task 7) -------------------------------------
 
 import ast  # noqa: E402
