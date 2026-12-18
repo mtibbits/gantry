@@ -782,6 +782,30 @@ def git_work_tree(root):
     return os.path.samefile(decode_bytes(result.stdout).strip(), root)
 
 
+NOT_WORK_TREE = "the gantry root is not a git work tree"
+WORK_TREE_CI_SUFFIX = " (CI is set, so an attribute test fails instead of skipping)"
+
+
+def require_work_tree(root, env=None, probe=None):
+    """Return when root is a git work tree; else skip, or fail under a non-empty CI."""
+    env = os.environ if env is None else env
+    probe = git_work_tree if probe is None else probe
+    if probe(root):
+        return
+    if not env.get("CI"):
+        pytest.skip(NOT_WORK_TREE)
+    detail = ""
+    if HAVE_GIT:
+        # Uncached: git_work_tree keeps only the verdict, not git's reason.
+        result = git(root, "rev-parse", "--show-toplevel")
+        if result.returncode != 0:
+            lines = decode_bytes(result.stderr).strip().splitlines()
+            detail = ": git says: " + (lines[0] if lines else "exit %d" % result.returncode)
+        else:
+            detail = ": the toplevel is " + decode_bytes(result.stdout).strip()
+    pytest.fail(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX + detail, pytrace=False)
+
+
 def sample_files(root, hermetic=False):
     root = Path(root)
     if git_work_tree(root):
@@ -937,6 +961,52 @@ def test_attrs_pin_every_sample_file():
     if not git_work_tree(ROOT):
         pytest.skip("the gantry root is not a git work tree")
     assert unpinned(ROOT, sample_files(ROOT)) == []
+
+
+def not_a_tree(root):
+    return False
+
+
+@pytest.mark.parametrize("env", [{}, {"CI": ""}], ids=["unset", "empty"])
+def test_work_tree_gate_skips_without_ci(tmp_path, env):
+    with pytest.raises(pytest.skip.Exception) as excinfo:
+        require_work_tree(tmp_path, env=env, probe=not_a_tree)
+    assert excinfo.value.msg == NOT_WORK_TREE
+
+
+@pytest.mark.parametrize("ci", ["true", "1"])
+def test_work_tree_gate_fails_in_ci(tmp_path, ci):
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": ci}, probe=not_a_tree)
+    assert excinfo.value.msg.startswith(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX)
+
+
+@pytest.mark.parametrize("env", [{}, {"CI": "true"}], ids=["unset", "ci"])
+def test_work_tree_gate_passes_on_work_tree(tmp_path, env):
+    assert require_work_tree(tmp_path, env=env, probe=lambda root: True) is None
+
+
+@needs_git
+def test_work_tree_gate_names_gits_reason(tmp_path):
+    """On the CI fail path the gate appends what git said about the root."""
+    result = git(tmp_path, "init", "-q", hermetic=True)
+    assert result.returncode == 0, decode_bytes(result.stderr)
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": "true"}, probe=not_a_tree)
+    prefix = NOT_WORK_TREE + WORK_TREE_CI_SUFFIX + ": the toplevel is "
+    msg = excinfo.value.msg
+    assert msg.startswith(prefix), msg
+    # git prints the resolved toplevel, in its own path form.
+    assert os.path.samefile(msg[len(prefix):], tmp_path), msg
+
+
+@needs_git
+def test_work_tree_gate_real_non_tree(tmp_path):
+    """The default probe is git_work_tree: a plain folder fails under CI."""
+    assert not git_work_tree(tmp_path)
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": "true"})
+    assert excinfo.value.msg.startswith(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX)
 
 
 def _temp_tree(tmp_path, with_git):
