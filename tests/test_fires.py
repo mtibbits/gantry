@@ -762,6 +762,172 @@ def test_stuck_outcomes_hold_with_no_document_facts():
     assert all(r.stuck.status != dr.LISTED for site in records.values() for r in site.issues.values())
 
 
+def stuck_text(reason, created="2026-01-12 09:30"):
+    return f"Step:        2 draft\nReason:      {reason}\nLast good:   (none)\nCreated:     {created}\n".encode()
+
+
+def disk_site(tmp_path, issues):
+    """(roots, planning directory) of a tmp site whose folders hold the given STUCK bytes (None:
+    no STUCK) and an unparked checklist."""
+    from gantry.roots import directory_roots
+
+    plan_dir = tmp_path / "plan"
+    checklist_bytes = (ROOT_DIR / "tests" / "fixtures" / "devagent_records" / "written" / "Issue-13"
+                       / "checklist.md").read_bytes()
+    for issue, data in issues.items():
+        folder = plan_dir / issue
+        folder.mkdir(parents=True)
+        (folder / "checklist.md").write_bytes(checklist_bytes)
+        if data is not None:
+            (folder / "STUCK").write_bytes(data)
+    return directory_roots([plan_dir]), plan_dir
+
+
+def on_disk(result, roots, plan_dir):
+    """`result` with its one site read from `plan_dir` under `roots`, as build_all hands it over."""
+    from gantry.sites import SiteEntry
+
+    result.roots = roots
+    result.sites = (SiteEntry(result.sites[0].name, plan_dir, None),)
+    return result
+
+
+def document_facts(stuck_by_issue, site_name="harbor"):
+    return {(site_name, issue): pj.IssueFacts(stuck, "open", "2 draft", 2) for issue, stuck in stuck_by_issue.items()}
+
+
+FROM_DOCUMENT = pj.IssueStuck("2 draft", "from the document", "2026-01-14 08:00")
+
+
+def test_document_marker_wins_over_disk(tmp_path):
+    """A `listed` STUCK fires with the document's step, reason and time, never the disk's: the two
+    sources disagree here, or the test would prove nothing (pothole Issue-118)."""
+    roots, plan_dir = disk_site(tmp_path, {"Issue-1": stuck_text("from disk")})
+    records = {"harbor": dr.read_site_records(roots, plan_dir, stuck_listed=frozenset({"Issue-1"}))}
+    assert records["harbor"].issues["Issue-1"].stuck.status == dr.LISTED
+    result = on_disk(fake_result(site("harbor", [leaf("Issue-1")]),
+                                 issue_facts=document_facts({"Issue-1": FROM_DOCUMENT})), roots, plan_dir)
+    report = stuck(result, records)
+    assert [f.why for f in report.fires] == [("step 2 draft: from the document",)]
+    fire = report.fires[0]
+    assert fire.since == datetime(2026, 1, 14, 8, 0, tzinfo=REFERENCE.tzinfo) and fire.unreadable is False
+    assert by_source(report, "stuck") == [("harbor", "read", None)]
+
+
+def test_listed_without_fact_reads_disk(tmp_path):
+    """A `listed` STUCK the document holds no usable marker for (only a fake, or a document read
+    mid-change, gives one) is read from disk, and goes through the same outcome order."""
+    roots, plan_dir = disk_site(tmp_path, {"Issue-1": stuck_text("from disk"), "Issue-2": stuck_text("parked")})
+    listed = frozenset({"Issue-1", "Issue-2"})
+    records = {"harbor": dr.read_site_records(roots, plan_dir, stuck_listed=listed)}
+    unusable = pj.IssueStuck(None, None, None)
+    result = on_disk(fake_result(site("harbor", [leaf("Issue-1"), leaf("Issue-2", "parked")]),
+                                 issue_facts=document_facts({"Issue-2": unusable})), roots, plan_dir)
+    report = stuck(result, records)
+    assert [(f.issue, f.why) for f in report.fires] == [("Issue-1", ("step 2 draft: from disk",))]
+    assert report.stuck_parked == {"harbor": ("Issue-2",)}
+    assert by_source(report, "stuck") == [("harbor", "read", None)]
+
+
+def test_disagreement_follows_the_disk(tmp_path):
+    """End to end over build.read_records (Q2 B): a STUCK on disk whose document `stuck` is null
+    fires with the disk's reason; a documented STUCK deleted from disk gives no fire."""
+    from gantry import build
+
+    roots, plan_dir = disk_site(tmp_path, {"Issue-1": stuck_text("from disk"), "Issue-2": None})
+    facts = document_facts({"Issue-1": None, "Issue-2": FROM_DOCUMENT})
+    document = SimpleNamespace(issue_facts=MappingProxyType(facts))
+    listed = build.documented_stuck({"harbor": SimpleNamespace(status="read")}, document)
+    assert listed == {"harbor": frozenset({"Issue-2"})}
+    result = on_disk(fake_result(site("harbor", [leaf("Issue-1"), leaf("Issue-2")]), issue_facts=facts),
+                     roots, plan_dir)
+    records = build.read_records(roots, result.sites, stuck_listed=listed, stuck_newer_than=None)
+    assert records["harbor"].issues["Issue-2"].stuck.status == dr.ABSENT
+    report = stuck(result, records)
+    assert [(f.issue, f.why) for f in report.fires] == [("Issue-1", ("step 2 draft: from disk",))]
+    assert by_source(report, "stuck") == [("harbor", "read", None)]
+
+
+def sample_build_of(copy):
+    from gantry.build import build_all
+    from gantry.config import load_config
+
+    return build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+
+
+def stuck_fires(result, site_name):
+    return [(f.issue, f.fail_closed, f.why) for f in result.fires.fires if "stuck" in f.kinds and f.site == site_name]
+
+
+HARBOR_FIRES = [
+    ("Issue-13", None, ("step 2 draft: The harbour crane is waiting for a spare part.",)),
+    ("Issue-14", None, ("step 2 draft: The tide table for the north quay is missing.",)),
+    ("Issue-16", None, ("step 15 review: The warehouse inspector has not signed off the review.",))]
+
+
+def test_sample_build_takes_documented_markers(tmp_path):
+    """The samples' document holds harbor's three markers and quarry's Issue-9: their STUCK files
+    are listed, not opened, and the fires keep their reasons. quarry/Issue-20, which no node names
+    (so the document has no entry for it), stays on the folder walk (stuck_no_open_leaf)."""
+    from helpers_config import copy_samples
+
+    result = sample_build_of(copy_samples(tmp_path))
+    statuses = {(site_name, issue): records.stuck.status for site_name, site_records in result.records.items()
+                for issue, records in site_records.issues.items() if records.stuck.status != dr.ABSENT}
+    assert statuses == {("harbor", "Issue-13"): dr.LISTED, ("harbor", "Issue-14"): dr.LISTED,
+                        ("harbor", "Issue-16"): dr.LISTED, ("quarry", "Issue-9"): dr.LISTED,
+                        ("quarry", "Issue-20"): dr.PRESENT}
+    assert stuck_fires(result, "harbor") == HARBOR_FIRES
+    assert result.fires.stuck_parked == {"quarry": ("Issue-9",)}
+    assert result.fires.stuck_no_open_leaf == {"quarry": ("Issue-20",)}
+
+
+def test_refused_issue_reads_disk(tmp_path):
+    """An issue devagent refused (an issue_not_id entry on its node's line) is not carried, so its
+    marker is opened and read from disk."""
+    import json
+
+    import sample_portfolio as sp
+    from helpers_config import copy_samples
+
+    copy = copy_samples(tmp_path)
+    path = copy.joinpath("devagent", "out", *sp.DOCUMENT)
+    doc = json.loads(path.read_bytes())
+    harbor = next(p for p in doc["projects"] if p["project"] == "harbor")
+    line = next(n["source_line"] for n in harbor["nodes"] if n["issue"] == "Issue-13")
+    doc["parse_report"].append({"project": "harbor", "source_line": line, "kind": "issue_not_id",
+                                "message": "issue 'Issue-13' is not an issue id; its issue dir is not read"})
+    path.write_bytes(sp.dumps(doc))
+    (copy / "harbor" / "Issue-13" / "STUCK").write_bytes(stuck_text("from disk"))
+    result = sample_build_of(copy)
+    harbor_records = result.records["harbor"].issues
+    assert harbor_records["Issue-13"].stuck.status == dr.PRESENT
+    assert harbor_records["Issue-14"].stuck.status == dr.LISTED
+    assert stuck_fires(result, "harbor")[0] == ("Issue-13", None, ("step 2 draft: from disk",))
+
+
+def test_unread_site_still_fails_closed(tmp_path):
+    """Two legs, each a leaf_unknown fire from the disk marker, never the document's content: a
+    site whose WBS.md was not read (marsh: its project is unreadable and carries no issue), and a
+    site the document still reads but Gantry finds disagreeing (harbor, its WBS.md deleted after
+    the aggregator ran)."""
+    from helpers_config import copy_samples
+
+    copy = copy_samples(tmp_path)
+    (copy / "marsh" / "Issue-1").mkdir()
+    (copy / "marsh" / "Issue-1" / "STUCK").write_bytes(stuck_text("marsh from disk"))
+    (copy / "harbor" / "WBS.md").unlink()
+    for issue in ("Issue-13", "Issue-14", "Issue-16"):
+        (copy / "harbor" / issue / "STUCK").write_bytes(stuck_text(f"{issue} from disk"))
+    result = sample_build_of(copy)
+    assert stuck_fires(result, "marsh") == [
+        ("Issue-1", "leaf_unknown", ("leaf unknown: WBS.md was not read into the build; step 2 draft: marsh from disk",))]
+    assert [why for _, _, why in stuck_fires(result, "harbor")] == [
+        (f"leaf unknown: WBS.md was not read into the build; step 2 draft: {issue} from disk",)
+        for issue in ("Issue-13", "Issue-14", "Issue-16")]
+    assert {r.stuck.status for r in result.records["harbor"].issues.values()} <= {dr.PRESENT, dr.ABSENT}
+
+
 def test_stuck_missing_records_entry():
     result = fake_result(site("harbor", [leaf("Issue-1")]), site("quarry", [leaf("Issue-1")]))
     report = stuck(result, {"quarry": site_records()})

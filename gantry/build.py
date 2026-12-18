@@ -585,8 +585,10 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
-    # No STUCK is listed yet (#202): the fire source does not take a marker from the document.
-    records = read_records(roots, sites, stuck_listed={}, stuck_newer_than=None)
+    # A STUCK marker the document holds is listed, not opened (#202): the fire source takes it
+    # from the document. Outside sample mode, one changed after the document is opened.
+    records = read_records(roots, sites, stuck_listed=documented_stuck(projects, document),
+                           stuck_newer_than=None if sample else document.generated_at)
     resolved, foreign = resolve_foreign(sites, raw, reasons)
     traces, trace_failed = site_traces(resolved, catalog, roots)
     # Made once, before any render: rerender_failed changes `reasons` later (#73 keeps this value).
