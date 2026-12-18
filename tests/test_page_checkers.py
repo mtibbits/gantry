@@ -50,6 +50,7 @@ from page_script.harness import (
 )
 from helpers_docs import section
 from helpers_gate import gate_run
+from test_pages_workflow import PIN_RE
 from test_samples import ROOT
 from test_source_scan import ALLOW
 
@@ -1365,7 +1366,8 @@ def test_handshake_waits_the_longer_timeout(monkeypatch, reply_timeout, expected
 WORKFLOW = ".github/workflows/test.yml"
 # jsdom 30.1.3's engines floor (^24.15.0 on the 24 line).
 NODE_FLOOR = (24, 15, 0)
-SETUP_NODE_RE = re.compile(r"(?:- )?uses: actions/setup-node@v(\d+)")
+SETUP_PYTHON_RE = re.compile(r"(?:- )?uses: actions/setup-python" + PIN_RE.pattern)
+SETUP_NODE_RE = re.compile(r"(?:- )?uses: actions/setup-node" + PIN_RE.pattern)
 
 
 def workflow_lines():
@@ -1381,9 +1383,9 @@ def workflow_node_major():
 def test_test_workflow_installs_node():
     lines = workflow_lines()
     steps = [
-        lambda line: line in ("uses: actions/setup-python@v5", "- uses: actions/setup-python@v5"),
-        # A newer setup-node major takes the same inputs.
-        lambda line: (m := SETUP_NODE_RE.fullmatch(line)) is not None and int(m.group(1)) >= 4,
+        lambda line: SETUP_PYTHON_RE.fullmatch(line) is not None,
+        # A newer setup-node major (read from the pin's version comment) takes the same inputs.
+        lambda line: SETUP_NODE_RE.fullmatch(line) is not None and int(line.rsplit("# v", 1)[1].split(".")[0]) >= 4,
         lambda line: line == 'node-version: "24"',
         lambda line: line == "- run: npm ci --prefix tests/page_script",
         lambda line: line == "- run: python -m pytest -q -rs -n 4 --dist loadfile",
