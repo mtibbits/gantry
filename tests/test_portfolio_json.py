@@ -1471,6 +1471,7 @@ def test_many_unresolved_entries_cost_one_pass(monkeypatch):
     found = at(project(got, "edges").data, 11, "unresolved_ref")
     assert [e.message for e in found] == [deps.MESSAGES["unresolved_ref"].format(line=11, entry=name)
                                           for name in names]
+    assert shown_at(got, "edges", 11) == []  # each of the 2,000 twins is matched to its entry and suppressed
     assert sum(raw is not None and len(real(raw)) == 2000 for raw in calls) == 1
 
 

@@ -639,8 +639,8 @@ pin and a test holds it equal to `tests/devagent.pin`:
   about, a `dep_cycle`'s members). The `dep_unresolved` rule only decides
   whether devagent's entry is suppressed or shown: Gantry's `unresolved_ref`
   comes from its own pass (#203), and a reworded message leaves it in place
-  and shows devagent's entry beside it. They fail soft, as a shown entry, so
-  a reworded message changes no page silently: `update_expected_leaves.py
+  and shows devagent's entry beside it. All three fail soft, as a shown
+  entry, so a reworded message changes no page silently: `update_expected_leaves.py
   --check` reddens and names each snapshot it moved (#12). The fires key
   on one more (#204): an `unknown_meta_key` entry's key, read from
   devagent's `unknown metadata key '<key>'` (`scripts/lib/portfolio.py:1118`).
