@@ -38,10 +38,11 @@ FINISH_EVENTS = ("closed", "mr_merged")
 # The portfolio file's key for the effort window, in weeks.
 WINDOW_KEY = "thresholds.effort_window_weeks"
 
-# devagent's actuals_unavailable message is the actuals file's path, then one of four fixed forms (its
-# ACTUALS_* texts, scripts/lib/portfolio.py at the pin). The cause is read from the fixed text after the
-# path, and the forms are tried in this order: two of them carry a detail, devagent's free text, which
-# can hold or end with another form's words. The message itself is never rendered: it starts with a path.
+# Below schema 1.6, devagent's actuals_unavailable message is the actuals file's path, then one of four
+# fixed forms (its ACTUALS_* texts, scripts/lib/portfolio.py at the pin). The cause is read from the fixed
+# text after the path, and the forms are tried in this order: two of them carry a detail, devagent's free
+# text, which can hold or end with another form's words. From 1.6 the entry's `cause` is read instead
+# (entry_cause) and the message is not a contract. The message itself is never rendered.
 UNUSABLE_MARK = " is not a usable actuals document: "
 UNUSABLE_END = "; actuals are empty; run /devagent:actuals"
 UNREADABLE_MARK = " could not be read: "
@@ -51,6 +52,8 @@ STALE_MARK = " was generated at "
 STALE_END_RE = re.compile(  # used with search
     r", more than [0-9]+ days before this document; actuals are empty; run /devagent:actuals\Z")
 INVALID, UNREADABLE, MISSING, STALE = "invalid", "unreadable", "missing", "stale"
+# devagent's `cause` (schema 1.6, #1271) to Gantry's word; any other value is unknown.
+DEVAGENT_CAUSES = {"missing": MISSING, "unreadable": UNREADABLE, "unusable": INVALID, "stale": STALE}
 
 # Why the page has no actuals to show: one reason for the whole page.
 NO_DATA_CAUSE = "no data: actuals {cause}"  # one of the four causes above
@@ -157,13 +160,21 @@ def cause_of(message) -> str | None:
     return None
 
 
+def entry_cause(entry) -> str | None:
+    """One consumed entry's cause (a DevagentEntry): its `cause` through DEVAGENT_CAUSES when it has
+    one (schema 1.6), None for a value Gantry does not know; else read from its message (cause_of)."""
+    if entry.cause is not None:
+        return DEVAGENT_CAUSES.get(entry.cause)
+    return cause_of(entry.message)
+
+
 def report_cause(actuals) -> str | None:
     """Why devagent reported its actuals file unavailable, from a document's actuals part (an
-    ActualsInput): the report entries' one cause, or `unreadable` when an entry has none or two
-    differ. None when the report is empty."""
+    ActualsInput): the entries' one cause (`cause` from schema 1.6, else read from the message), or
+    `unreadable` when an entry has none or two differ. None when the report is empty."""
     if not actuals.report:
         return None
-    causes = {cause_of(entry.message) for entry in actuals.report}
+    causes = {entry_cause(entry) for entry in actuals.report}
     cause = causes.pop() if len(causes) == 1 else None
     return cause if cause is not None else UNREADABLE
 
@@ -171,7 +182,8 @@ def report_cause(actuals) -> str | None:
 def no_data_reason(actuals) -> str | None:
     """Why the page has no actuals to show, from the document's actuals part (an ActualsInput), or
     None when it has some. The first that applies: devagent reported its actuals file unavailable
-    (the entries' one cause, or `unreadable` when one has no cause or two differ); the document was
+    (the entries' one cause, `cause` from schema 1.6, else read from the message; or `unreadable`
+    when one has no cause or two differ); the document was
     built without actuals, or no slot in it is seen."""
     cause = report_cause(actuals)
     if cause is not None:

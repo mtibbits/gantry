@@ -788,6 +788,10 @@ def test_strategic_doc_covers_the_actuals_points():
         assert f"| `{cause}` | `{message}` |" in text, cause
     assert "the forms tried in this order" in text and "The message itself is never shown" in text
     assert "read `unreadable`" in text  # a message in no form, and entries that differ
+    # From devagent's schema 1.6 the entry's `cause` is read (#260); the forms above are below 1.6.
+    for phrase in ("From devagent's schema 1.6 the cause is the entry's `cause`", "`unusable` reads `invalid`",
+                   "a value Gantry does not know reads `unreadable`"):
+        assert phrase in text, phrase
     # The six states, in the order they are tried: each after the first says so.
     states = ("**No actuals.**", "**Event history not read**", "**No sessions in the window**", "**Partial**",
               "**No recorded work**", "**Complete**")
