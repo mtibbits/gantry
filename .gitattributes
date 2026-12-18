@@ -20,6 +20,10 @@ samples/**/*.toml text eol=lf
 samples/**/*.json text eol=lf
 samples/**/*.xml text eol=lf
 tools/*.sh text eol=lf
+# docs/ is LF (#124), so a doc test need not strip CRLF in a checkout made
+# since; refresh an older one with rm docs/*.md && git checkout -- docs.
+# A binary added under docs/ needs its own -text line after this rule.
+docs/** text eol=lf
 # The page assets are read as bytes and written into pages as they are (#9).
 gantry/templates/** text eol=lf
 gantry/static/** text eol=lf

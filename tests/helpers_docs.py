@@ -4,7 +4,8 @@ links, the docs index and the README's view lines.
 A plain module, not a test module; tests/test_docs.py drives it against the
 real tree and against planted trees, so a guard and its probe share one
 predicate. Text is normalised to LF here, whatever the caller passes, since
-README.md and docs/ are CRLF in a Windows working tree.
+README.md may be CRLF in a Windows working tree (docs/ is LF since #124,
+though a checkout made before it may still hold CRLF).
 
 The universe of docs is docs/**/*.md as git sees it in a checkout (tracked,
 plus untracked files that are not ignored, so a new doc counts before its
