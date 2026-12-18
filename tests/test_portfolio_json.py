@@ -734,7 +734,8 @@ def test_field_lists():
     names = lambda cls: [f.name for f in dataclasses.fields(cls)]  # noqa: E731
     assert names(DevagentEntry) == ["project", "line", "kind", "message"]
     assert names(ProjectInput) == ["name", "status", "reason", "data"]
-    assert names(PortfolioInput) == ["projects", "devagent_report", "generated_at", "schema_version", "actuals"]
+    assert names(PortfolioInput) == ["projects", "devagent_report", "generated_at", "schema_version", "actuals",
+                                     "issue_facts", "issue_facts_skipped"]
     assert names(ActualsInput) == ["wired", "generated_at", "issues", "report"]
     assert names(IssueActuals) == ["hosts", "operator_s", "agent_wall_s", "tokens", "events", "agent_busy_s", "tests_s",
                                    "ci_s", "model_s", "fable_tokens"]
@@ -1549,17 +1550,15 @@ def test_unwired_documents_read_as_today(tmp_path):
         assert (got.projects, got.devagent_report, got.generated_at) == (
             wired.projects, wired.devagent_report, wired.generated_at), minor
         assert dataclasses.replace(wired, actuals=got.actuals) == got
-        # In an unwired document nothing under projects[].issues is looked at: garbage there reads the same.
+        # In an unwired document nothing under projects[].issues[].actuals is looked at: garbage there reads the
+        # same. #213's unwired contract also left `issues` itself unlooked at; #202 checks its shape in every
+        # document (test_portfolio_issue_facts.test_issues_not_a_list_is_refused_in_every_document).
         for spoil in ("garbage", [hp.slot()], None):
             spoiled = copy.deepcopy(doc)
             for project in spoiled["projects"]:
                 for item in project["issues"]:
                     item["actuals"] = spoil
             assert map_document(spoiled) == got, (minor, spoil)
-        spoiled = copy.deepcopy(doc)
-        for project in spoiled["projects"]:
-            project["issues"] = "garbage"
-        assert map_document(spoiled) == got, minor
     # The older minors differ from the reader's own only in the model tiers (#14).
     assert got.schema_version == "1.3" and got.projects == mapped().projects
 

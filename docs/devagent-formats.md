@@ -2,7 +2,12 @@
 
 devagent keeps a folder per issue in each site's planning directory, holding
 that issue's STUCK marker, checklist and plan. Gantry reads them to find
-fires, parked issues and a line of context per planned task. These are
+fires and parked issues and to draw each leaf's phase row; where devagent's
+portfolio JSON already holds a STUCK marker's step, reason and time, Gantry
+takes them from there
+([What comes from the portfolio JSON](#what-comes-from-the-portfolio-json)).
+The warm-up list (#33) will read a line of context per planned task from the
+plans (provisional). These are
 devagent's internal formats, which devagent owns and may change, so one
 module, `gantry/devagent_records.py`, is the only Gantry code that reads
 them. This page lists every format it depends on, the devagent source lines
@@ -59,15 +64,18 @@ devagent keeps an issue's records in `<planning directory>/<issue>/`
 site's `devdoc_dir` and `<issue>` is a leaf's `issue:` value. An **issue
 folder** may hold three records: `STUCK`, `checklist.md` and `imPlan.md`.
 
-`read_site_records(roots, planning_dir, *, site=None)` lists the planning
-directory's direct subfolders and reads each one that holds at least one of
-the three, keyed by its name exactly as on disk. It does not descend further,
-so captures and other folders holding none of the three are left out. It
-reads each folder's `STUCK` and `checklist.md` and never opens `imPlan.md`:
-a plan its listing shows as a plain file is `listed`. A folder holding only
-`imPlan.md` is kept. A subfolder that cannot be listed is kept, with all
-three records `unreadable`: it is not known to hold none of them, so the
-reader fails closed.
+`read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
+stuck_newer_than=None)` lists the planning directory's direct subfolders and
+reads each one that holds at least one of the three, keyed by its name
+exactly as on disk. It does not descend further, so captures and other
+folders holding none of the three are left out. It reads each folder's
+`STUCK` and `checklist.md` and never opens `imPlan.md`: a plan its listing
+shows as a plain file is `listed`. A `STUCK` marker the portfolio JSON
+documents is `listed` too, under the rules in
+[Documented STUCK markers in a build](#documented-stuck-markers-in-a-build).
+A folder holding only `imPlan.md` is kept. A subfolder that cannot be
+listed is kept, with all three records `unreadable`: it is not known to hold
+none of them, so the reader fails closed.
 `read_issue_records(roots, issue_dir, *, site=None)` reads one folder, all
 three records, the plan included. Both read through the run's roots under
 the `devdoc_dir` key
@@ -84,6 +92,42 @@ listing alone. A caller that needs a plan reads that issue folder with
 `read_issue_records`. The warm-up list (#33) will read each of today's
 planned leaves that way (provisional until #33 lands). The time thieves
 (#29) read checklists from the build's records and no plan.
+
+### Documented STUCK markers in a build
+
+The full build gives the site read the folders whose STUCK marker devagent's
+portfolio JSON already holds (#202): the issues a read project carries in
+`projects[].issues` with a `stuck` whose step and time parse by this page's
+grammar ([How `read_stuck` reads a marker](#how-read_stuck-reads-a-marker)).
+Such a folder's `STUCK` is `listed`, not opened, when its listing shows a
+plain file and the file was not modified in a later whole second than the
+document's `generated_at` (the rule `wbs_newer` applies to WBS.md; sample
+mode makes no such check). The listing decides whether the marker exists:
+
+- a named folder whose listing shows no `STUCK` gets `absent`, as before;
+- a `STUCK` in a folder not named, one newer than the document, and one that
+  is a link or not a file are read as before, so the document is never used
+  through a link;
+- a site that is not matched with a read project (out of date, disagreeing
+  with the document, or not compared) names no folder.
+
+The freshness check has the WBS.md check's limits
+([worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode)): it
+trusts modification times, so a file clock behind the aggregator's, or a
+time kept or set into the past (`cp -p`, `touch -d`), can hide an edit, and
+then the fire shows the document's step, reason and time with no warning.
+With a relative `devdoc_dir` that devagent resolves elsewhere, the folder
+the build lists may not be the one devagent read
+([config.md](config.md#where-a-build-may-read-and-write)).
+
+A `listed` STUCK carries no value in `BuildResult.records`. The fire
+collector takes its marker from the document
+([daily-screen.md](daily-screen.md#stuck-markers)), and any other reader of
+the build's records must do the same, through
+`devagent_records.document_stuck`. Checklists are opened as before: the
+phase rows, the parked test and the time thieves read them.
+`read_issue_records` still opens all three files. A `--site` build names no
+folder: it collects no fires.
 
 ### Links
 
@@ -326,8 +370,9 @@ happens once, where a page renders them.
 
 `read_issue_records` returns the folder's name and a `Record` per file, with
 `status` `present` (and the parsed value), `absent`, or `unreadable` (and a
-reason). `read_site_records` gives the same, except that a plain plan file
-is `listed`, with no value and no reason: it was not opened. A STUCK marker
+reason). `read_site_records` gives the same, except that a plain plan file,
+and a documented STUCK marker, is `listed`, with no value and no reason: it
+was not opened. A STUCK marker
 with unparseable text is still `present`. No reason holds a path:
 
 | Case | Reason |
@@ -656,21 +701,36 @@ clones devagent at the pin and checks the tag's commit against the
 fixtures' `provenance.json`, because the test workflow has no conditional
 steps; only the Ubuntu legs run the test.
 
-## What can move to the portfolio JSON
+## What comes from the portfolio JSON
 
 Gantry has asked devagent for a per-issue stuck flag and next-step field in
 its portfolio JSON (mtibbits/devagent#725, emitted by mtibbits/devagent#726).
 devagent writes them, as each issue's `stuck`, `checklist`, `next_step` and
-`next_step_number` under `projects[].issues`; Gantry does not read them yet.
-Gantry reads that JSON for every site's nodes (#12), so **whether an
-issue is STUCK**, **the STUCK marker's reason and time** (`stuck` holds
-`step`, `reason` and `since`) and **its next step** can come from there.
-The portfolio reader (`gantry/portfolio_json.py`) reads the document's
-nodes and report and, of its per-issue entries (`projects[].issues`),
-each issue's `actuals` (#213), of which it also reads `time.agent_busy_s`,
-`time.kinds` and `tokens.by_model` where they are present (#235; the rules
-are in [worksite-page.md](worksite-page.md#reading-devagents-portfolio-json));
-it does not read their `stuck`, `checklist` or `next_step` yet. Reading those, and narrowing this module's adapter, is
-mtibbits/gantry#202, a follow-up issue filed from #12. **The parked state, whether a checklist shows
-progress, and the plan's next task** stay with this module unless devagent
-emits them too. The callers' types do not change shape when a source moves.
+`next_step_number` under `projects[].issues`, and Gantry reads them (#202).
+Gantry reads that JSON for every site's nodes (#12). The portfolio reader
+(`gantry/portfolio_json.py`) reads the document's nodes and report and, of
+its per-issue entries (`projects[].issues`), each issue's `actuals` (#213),
+of which it also reads `time.agent_busy_s`, `time.kinds` and
+`tokens.by_model` where they are present (#235; the rules are in
+[worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)); it
+reads their `stuck`, `checklist`, `next_step` and `next_step_number` too.
+Using them, and narrowing this module's adapter, is mtibbits/gantry#202, a
+follow-up issue filed from #12. The callers' types do not change shape when
+a source moves.
+
+Each field's source, when the document carries the issue (a read project's
+entry with all four keys, not refused) and the folder's listing agrees with
+it, and otherwise:
+
+| Field | Source when the document carries it and the listing agrees | Source otherwise | Why |
+|---|---|---|---|
+| whether the issue holds a STUCK | the folder's listing | the folder's listing, then the file read from disk | the listing is read at build time; the document can be older |
+| the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
+| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list and the daily screen (#33, #34); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
+| the phase row (the steps and their glyphs) | the checklist | the checklist | the document carries only the next step, not every step a row shows |
+| the parked state | the leaf's glyph and the checklist | the same | the pinned release's document has no `parked` (devagent writes it from 4.0.0) |
+| checklist progress | the checklist | the checklist | the document does not carry it |
+| the plan's next task | `read_issue_records` only (#171) | the same | the build reads no plan; the warm-up list (#33) will read it |
+
+The parked state, whether a checklist shows progress, and the plan's next
+task stay with this module unless devagent emits them too.

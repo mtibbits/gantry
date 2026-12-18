@@ -318,7 +318,9 @@ they disagree, the site is listed as out of date with both statuses and not
 built (#12). With a relative `devdoc_dir` that devagent resolves elsewhere,
 the `WBS.md` whose time the build compares with the portfolio JSON's
 `generated_at` (#205, [worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode))
-may not be the one devagent read.
+may not be the one devagent read, and a STUCK marker the build lists may
+carry the step, reason and time of another folder's marker (#202,
+[devagent-formats.md](devagent-formats.md#documented-stuck-markers-in-a-build)).
 
 A `[site.<name>]` table naming no devagent project is a **warning**: it is
 printed on stderr and also returned as data with the sites, for later pages

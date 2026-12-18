@@ -43,7 +43,7 @@ import time
 from pathlib import Path, PurePath
 
 ROOT = Path(__file__).resolve().parents[1]
-FORMAT = 1  # the first line's number; a change to the lines below bumps it
+FORMAT = 2  # the first line's number; a change to the lines below bumps it
 RUNS = 5
 
 # (span word, module base name, function name, what is read). "cum" reads the
@@ -61,7 +61,7 @@ SPANS = (
     ("stuck_parse", "devagent_records", "read_stuck", "cum"),
 )
 
-COUNTS = ("sites", "planning_dirs", "not_read", "folders", "linked", "stuck", "checklists",
+COUNTS = ("sites", "planning_dirs", "not_read", "folders", "linked", "stuck", "stuck_listed", "checklists",
           "plans_present", "plans_listed")
 
 # Every word stdout may hold. A test checks each printed word is here.
@@ -122,7 +122,8 @@ def counts(result) -> dict:
         found["folders"] += len(site_records.issues)
         found["linked"] += len(site_records.skipped)
         for issue in site_records.issues.values():
-            found["stuck"] += issue.stuck.status == "present"
+            found["stuck"] += issue.stuck.status == "present"  # opened and present
+            found["stuck_listed"] += issue.stuck.status == "listed"  # documented, not opened (#202)
             found["checklists"] += issue.checklist.status == "present"
             found["plans_present"] += issue.plan.status == "present"
             found["plans_listed"] += issue.plan.status == "listed"

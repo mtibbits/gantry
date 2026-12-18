@@ -1138,13 +1138,22 @@ def test_pin_move_recipe_names_the_new_tools_and_files(capsys):
                  "tests/fixtures/week_plan/trees.json"):
         assert name in part, name
     # #83 moved no pin; #12 reads the JSON's nodes. Of projects[].issues the reader reads each issue's actuals
-    # (#213); the rest is a follow-up of #12's.
+    # (#213) and, since #202 (a follow-up of #12's), its four per-issue keys.
     assert "#83" not in text
     flat = " ".join(text.split())
     assert "Gantry reads that JSON for every site's nodes (#12)" in flat and "a follow-up issue filed from #12" in flat
     assert "each issue's `actuals` (#213)" in flat and "mtibbits/gantry#202" in flat
-    assert "it does not read their `stuck`, `checklist` or `next_step` yet" in flat
+    assert "it reads their `stuck`, `checklist`, `next_step` and `next_step_number` too" in flat
+    assert "does not read their" not in flat and "does not read them yet" not in flat
     assert "and not its per-issue entries" not in flat
+    # #202 Task 6: the section names each field's source in a table, under its new heading.
+    assert "What can move to the portfolio JSON" not in text
+    table = section(text, "## What comes from the portfolio JSON")
+    assert table is not None
+    for row in ("| whether the issue holds a STUCK |", "| the STUCK step, reason and time | the document's `stuck` |",
+                "| the checklist's state and next step |", "| the phase row (the steps and their glyphs) | the checklist |",
+                "| the parked state |", "| checklist progress |", "| the plan's next task | `read_issue_records` only"):
+        assert row in table, row
     # trees.json's generator is in tools/ (#206). Built from pieces, so a search for the old words misses this test.
     stale = ("not in the repository " + "yet", "gen_" + "trees")
     assert not [n for n in stale if n in flat]

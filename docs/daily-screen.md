@@ -84,6 +84,29 @@ an open, unparked leaf. A folder that vanished while the build listed it
 holds no marker, as a STUCK file deleted mid-read is absent; any other
 folder that could not be listed holds an unreadable one.
 
+Where a marker's step, reason and time come from (#202):
+
+| Field | Source when the portfolio JSON documents the marker | Source otherwise |
+|---|---|---|
+| whether the folder holds a STUCK | the folder's listing | the folder's listing |
+| step, reason and time | the portfolio JSON's `projects[].issues[].stuck` | the `STUCK` file, read from disk |
+| the leaf, and whether it is parked | `WBS.md` and the folder's `checklist.md` | the same |
+
+The portfolio JSON documents a marker when its read project carries the
+issue with a `stuck` whose step and time parse, and the folder's listing
+shows a plain `STUCK` file not modified after the document's `generated_at`
+(sample mode makes no time check). Every other marker is opened and read from
+disk as before: one the document does not name (a folder no node names, an
+issue devagent refused, a site Gantry did not match with a read project), one
+the document says is absent, one changed after the document was written, and
+one that is a link. A documented marker the listing no longer shows is absent:
+the listing decides whether a marker exists. devagent keeps only the first
+`Reason:` line of a marker, stripped, so a documented marker's reason is that
+line. [devagent-formats.md](devagent-formats.md#documented-stuck-markers-in-a-build)
+states the site read's rules, and
+[What comes from the portfolio JSON](devagent-formats.md#what-comes-from-the-portfolio-json)
+the source of every per-issue field.
+
 A STUCK fire's reason reads `step N name: reason`, with `step unknown` or
 `reason unknown` for what the marker does not say, after
 `leaf unknown: WBS.md was not read into the build` (it could not be read,
@@ -91,8 +114,11 @@ or its site failed after the read) or
 `parked unknown: checklist.md could not be read` when it failed closed.
 
 Every STUCK fire has `this_machine` set: STUCK markers are read from this
-build machine's planning directories, so a page labels them "as seen by
-this build machine". A marker on another machine is not seen.
+build machine's planning directories, and the portfolio JSON is written from
+the same directories when every `devdoc_dir` is absolute
+([config.md](config.md#where-a-build-may-read-and-write)), so a page labels
+them "as seen by this build machine".
+A marker on another machine is not seen.
 
 ### The order of fires
 
@@ -197,11 +223,12 @@ it, and so does a report with no status at all. For each source:
 
 ### The stdout line
 
-The build reads the STUCK marker and checklist of every issue folder and
-opens no plan (#171). The pages need every folder's checklist for their
-phase rows (#173), so reading only the folders that hold a STUCK file would
-not do. On an installation with hundreds of issue folders that read is
-still most of a warm build. To time a build there, run
+The build reads the checklist of every issue folder, opens no plan (#171)
+and opens only the STUCK markers the portfolio JSON does not document
+(#202). The pages need every folder's checklist for their phase rows
+(#173), so reading only the folders that hold a STUCK file would not do.
+On an installation with hundreds of issue folders that read is still most
+of a warm build. To time a build there, run
 `python3 tools/time_build.py --config <config> --profile`: it prints a cold
 build time, five warm build times, the records read's share of each and
 the input's counts, never a name or a path, so its output can be pasted

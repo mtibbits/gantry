@@ -260,14 +260,37 @@ Gantry never runs it.
   ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
   The reader never keeps a session's `cwd_slug` or `session`, an
   event's `source`, `tokens.raw`, a model's id, another kind of busy time,
-  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is null, or that has no
-  `actuals` key, has no entry, and a project with no `issues` list has no
-  slots. The map is read-only, and empty when the document is not wired:
-  there nothing under `projects[].issues` is looked at. `report` holds the
-  entries the reader consumes ([Report sources](#report-sources)), in
-  document order, in every document. The strategic page's effort figures
-  (#25) are derived from this part, and it is all they read of the actuals
+  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is
+  null, or that has no `actuals` key, has no entry, and a project with no
+  `issues` list has no slots. The map is read-only, and empty when the
+  document is not wired: there nothing under `projects[].issues[].actuals`
+  is looked at. `report` holds the entries the reader consumes
+  ([Report sources](#report-sources)), in document order, in every
+  document. The strategic page's effort figures (#25) are derived from
+  this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
+- `issue_facts` (#202): `(project, issue)` to what the reader keeps of
+  each issue entry (`projects[].issues[]`) of a read project, in document
+  order and in every document, wired or not: `stuck` (`None`, or its
+  `step`, `reason` and `since` as devagent wrote them), `checklist`
+  (`absent`, `open` or `complete`), `next_step` and `next_step_number`.
+  An entry carries these only when it holds all four keys; one with none
+  of them (Gantry's test builder writes such entries) has no entry here.
+  An issue devagent refused to read, named by an `issue_not_id` report
+  entry on the line of a node that holds it, has none either: its `stuck`
+  means "not read", never "no marker". The STUCK fires take a marker's
+  step, reason and time from here
+  ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
+  `next_step` and `next_step_number` are read for the warm-up list and the
+  daily screen (#33, #34) and used by no build output yet: the phase rows
+  read the checklist itself. `checklist` is `absent` also for a refused
+  issue and for a folder or checklist devagent could not read. The map is
+  read-only.
+- `issue_facts_skipped`: one `(project, issue, place, problem)` per issue
+  entry that was not carried because of a value problem; `issue` is `None`
+  when the entry's own `issue` is the problem. `gantry build` prints one
+  warning when there are any, naming the count and the first:
+  `portfolio JSON: N issue entries not read; first: <place>: <problem>`.
 
 The document is never changed. The build calls `read_portfolio`, the test
 builder `map_document`.
@@ -290,9 +313,10 @@ Any minor of major 1 is read, older or newer, and a field the reader does
 not use is ignored. The reader first checks shapes, in document order: the
 schema id, the version, the time (RFC 3339, UTC), each project's name,
 status and reason, each node's id, parent, text, glyph, state, source line,
-issue and `meta`, and each report entry. In a wired document (one with a
-top-level `actuals` key, #213) it also checks the actuals it keeps: each
-project's `issues`, when the key is there (a list of objects); each issue's
+issue and `meta`, each project's `issues`, when the key is there (a list of
+objects, in every document since #202), and each report entry. In a wired
+document (one with a top-level `actuals` key, #213) it also checks the
+actuals it keeps: each issue's
 `actuals` (`null` or an object); and, for a slot that is not null, its
 `issue` (a non-empty string, once per project among those slots), its
 `sessions` (a list of objects, each with a string `host`), its `time` and
@@ -321,6 +345,17 @@ levels. A load error stops the whole document, so one project nested deeper
 than 64 levels stops every site: `gantry build` exits 1 naming the place
 (`$.projects[i].nodes[j].parent`) and writes nothing. A parent cycle always
 breaks the earlier-line rule, so no document makes the reader loop.
+
+An issue entry's four per-issue keys (#202) never stop a build. An entry
+that holds some of them but not all, or a value outside devagent's shapes,
+is not carried, and `issue_facts_skipped` names its place and the first
+problem: `stuck` not an object or null; its `step`, `reason` or `since` not
+a string or null (a missing one too); `checklist` not one of `absent`,
+`open` and `complete` (a value a newer minor adds included); `next_step`
+not a string or null; `next_step_number` not an integer from 0 to
+999999999 or null (a boolean is not an integer); and the entry's `issue`
+not a non-empty string, or used by an earlier carrying entry of the same
+project. Other keys of an entry, and of its `stuck`, are ignored.
 
 ### Names and metadata
 
@@ -910,8 +945,12 @@ workflow phase: `plan`, `implement`, `check`, `merge` and `wrap up`. The row
 is worked out from the checklist's active block alone (the steps after its
 last `## Revision N` heading; [devagent-formats.md](devagent-formats.md)),
 so it is the checklist's view: the box outline keeps showing the `WBS.md`
-state, and the two may disagree. A leaf with no `issue:` value, no issue
-folder, or no checklist in it, draws no row. Every box is 78 high and rows
+state, and the two may disagree. The row's source is the checklist alone,
+never devagent's portfolio JSON: the document carries an issue's next step
+but not every step and glyph a row shows
+([devagent-formats.md](devagent-formats.md#what-comes-from-the-portfolio-json)).
+A leaf with no `issue:` value, no issue folder, or no checklist in it, draws
+no row. Every box is 78 high and rows
 are 92 apart, row or not.
 
 Steps join phases by **name**, never by number, because devagent #558

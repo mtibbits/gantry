@@ -19,6 +19,12 @@ actuals, and devagent's actuals_unavailable entries, which it consumes: no
 page shows one. gantry.actuals derives the strategic page's effort figures
 from the part (#25), and reads only a cause from those entries.
 
+The result's `issue_facts` (#202) holds each issue entry's `stuck`, `checklist`,
+`next_step` and `next_step_number`, in every document. A value problem in one
+entry never refuses the document: that entry is not carried, and is named in
+`issue_facts_skipped`. gantry.fires takes a STUCK marker's step, reason and time
+from it (through gantry.devagent_records.document_stuck).
+
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and
 no parent link is followed before it has been checked.
@@ -92,6 +98,14 @@ EST_CLASS_KINDS = {"absent": "absent", "placeholder": "placeholder", "time": "ti
                    "unparseable": "unparseable"}
 # devagent's `est.src` values; any other reads as None (operator-owned).
 EST_SRC_VALUES = ("confirmed", "derived")
+# The per-issue keys devagent writes on every `projects[].issues[]` entry (#202), and a
+# `checklist`'s values at the pin. An entry carries facts only when it holds all four.
+FACT_KEYS = ("stuck", "checklist", "next_step", "next_step_number")
+CHECKLIST_VALUES = ("absent", "open", "complete")
+STUCK_KEYS = ("step", "reason", "since")
+# The report kind devagent writes on each node line whose issue it refused to read (its issue
+# dir is not read, so that entry's `stuck` null means "not read", never "no marker").
+ISSUE_NOT_ID = "issue_not_id"
 
 ROOTS_KEY = "portfolio_json"
 DEFAULT_SOURCE = "the portfolio document"
@@ -222,12 +236,38 @@ class ActualsInput:
 
 
 @dataclass(frozen=True)
+class IssueStuck:
+    """An issue entry's `stuck` that is not null: devagent's values verbatim (its STUCK marker's
+    first Step:, Reason: and Created: values, each stripped), any of them None."""
+    step: str | None
+    reason: str | None
+    since: str | None
+
+
+@dataclass(frozen=True)
+class IssueFacts:
+    """What the reader keeps of one carried issue entry (#202). `stuck` is None when devagent
+    found no marker. `checklist`, `next_step` and `next_step_number` are provisional: read for
+    the warm-up list and the daily screen (#33, #34), and consumed by no build output; the phase
+    rows read the checklist itself. `checklist` "absent" also covers an issue devagent refused,
+    and a folder or checklist it could not read."""
+    stuck: IssueStuck | None
+    checklist: str  # one of CHECKLIST_VALUES
+    next_step: str | None
+    next_step_number: int | None
+
+
+@dataclass(frozen=True)
 class PortfolioInput:
     projects: tuple[ProjectInput, ...]  # in document order
     devagent_report: tuple[DevagentEntry, ...]  # the shown entries, in document order
     generated_at: datetime  # aware, UTC
     schema_version: str  # as written
     actuals: ActualsInput
+    # {(project, issue): IssueFacts}, read-only, in document order: the carried entries of read projects.
+    issue_facts: MappingProxyType
+    # (project, issue or None, where, problem) per entry not carried because of a value problem.
+    issue_facts_skipped: tuple
 
 
 def _error(kind, source, text=None, **fields):
@@ -361,10 +401,10 @@ class _Problem(Exception):
         self.where, self.problem = where, problem
 
 
-def _is_line(value):
-    """An integer from 1 to 999,999,999, as many digits as the message patterns
+def _is_line(value, low=1):
+    """An integer from `low` (1) to 999,999,999, as many digits as the message patterns
     read; a bool is not an integer. A larger one is too long to format."""
-    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LINE
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= MAX_LINE
 
 
 def _is_filled(value):
@@ -514,19 +554,23 @@ def _check_slot(slot, where):
             _need(isinstance(row.get(key), str), f"{where}.milestones[{k}].{key}", "not a string")
 
 
-def _check_issues(project, where):
-    """A wired document's project: its `issues`, when it has the key, and each
-    actuals slot. An entry with no `actuals` key, or a null one, has no slot,
-    and nothing else of it is looked at: its `issue` is checked only where the
-    slot is kept."""
+def _check_issue_list(project, where):
+    """A project's `issues`, when it has the key, in every document: a list of objects (#202)."""
     if "issues" not in project:
         return
-    issues = project["issues"]
-    _need(isinstance(issues, list), f"{where}.issues", "not a list")
+    _need(isinstance(project["issues"], list), f"{where}.issues", "not a list")
+    for j, entry in enumerate(project["issues"]):
+        _need(isinstance(entry, dict), f"{where}.issues[{j}]", "not an object")
+
+
+def _check_issues(project, where):
+    """A wired document's project: each actuals slot of its `issues` (whose shape
+    _check_issue_list checked). An entry with no `actuals` key, or a null one, has
+    no slot, and nothing else of it is looked at here: its `issue` is checked only
+    where the slot is kept."""
     kept = set()
-    for j, entry in enumerate(issues):
+    for j, entry in enumerate(project.get("issues", ())):
         at = f"{where}.issues[{j}]"
-        _need(isinstance(entry, dict), at, "not an object")
         slot = entry.get("actuals")
         _need(slot is None or isinstance(slot, dict), f"{at}.actuals", "not an object or null")
         if slot is None:
@@ -576,7 +620,8 @@ def _check_shapes(doc, source):
         lines = set()
         for j, node in enumerate(nodes):
             _check_node(node, f"{where}.nodes[{j}]", ids, lines, models_ok)
-        if wired:  # in a document that is not wired, nothing under `issues` is looked at
+        _check_issue_list(project, where)
+        if wired:  # in a document that is not wired, no `issues[].actuals` is looked at
             _check_issues(project, where)
     report = doc.get("parse_report")
     _need(isinstance(report, list), "$.parse_report", "not a list")
@@ -840,6 +885,75 @@ def _slots(doc):
             if entry.get("actuals") is not None}
 
 
+# --- per-issue facts (#202) --------------------------------------------------------------------
+
+
+def _is_step_number(value):
+    """An integer from 0 to MAX_LINE, or None; a bool is not an integer."""
+    return value is None or _is_line(value, low=0)
+
+
+def _is_text_or_null(value):
+    return value is None or isinstance(value, str)
+
+
+def _entry_facts(entry, at):
+    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape."""
+    stuck = entry["stuck"]
+    _need(stuck is None or isinstance(stuck, dict), f"{at}.stuck", "not an object or null")
+    if stuck is not None:
+        for key in STUCK_KEYS:
+            _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
+    checklist = entry["checklist"]
+    _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
+          "not one of " + ", ".join(CHECKLIST_VALUES))
+    _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
+    _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
+          f"not an integer from 0 to {MAX_LINE} or null")
+    return IssueFacts(None if stuck is None else IssueStuck(*(stuck[key] for key in STUCK_KEYS)), checklist,
+                      entry["next_step"], entry["next_step_number"])
+
+
+def _refused(doc):
+    """{(project, issue)} devagent refused: an issue held by a node of that project on a line that
+    carries an ISSUE_NOT_ID report entry of the same project. Decided by kind and line only."""
+    lines = {(e["project"], e["source_line"]) for e in doc["parse_report"]
+             if e["kind"] == ISSUE_NOT_ID and e["source_line"] is not None}
+    return {(project["project"], node["issue"]) for project in doc["projects"] for node in project["nodes"]
+            if node["issue"] is not None and (project["project"], node["source_line"]) in lines}
+
+
+def _issue_facts(doc):
+    """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
+    with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
+    not carried and is named in `skipped`; a refused issue is not carried, and is named only when
+    its entry also has a value problem."""
+    refused = _refused(doc)
+    facts, skipped = {}, []
+    for i, project in enumerate(doc["projects"]):
+        if project["status"] != "read":
+            continue
+        name, seen = project["project"], set()
+        for j, entry in enumerate(project.get("issues", ())):
+            if not any(key in entry for key in FACT_KEYS):
+                continue
+            at, issue = f"$.projects[{i}].issues[{j}]", entry.get("issue")
+            issue = issue if _is_filled(issue) else None
+            try:
+                _need(issue is not None, f"{at}.issue", "not a non-empty string")
+                _need(issue not in seen, f"{at}.issue", "used twice in this project")
+                seen.add(issue)
+                missing = next((key for key in FACT_KEYS if key not in entry), None)
+                _need(missing is None, f"{at}.{missing}", f"missing {missing}")
+                found = _entry_facts(entry, at)
+            except _Problem as e:
+                skipped.append((name, issue, e.where, e.problem))
+                continue
+            if (name, issue) not in refused:
+                facts[(name, issue)] = found
+    return facts, tuple(skipped)
+
+
 # --- devagent's report entries ----------------------------------------------------------------
 
 
@@ -987,4 +1101,6 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
             data = SiteData((), (), (), (), report, models_ok)
         projects.append(ProjectInput(name, status, reason, data))
     actuals = ActualsInput(wired, actuals_at, MappingProxyType(_slots(doc) if wired else {}), tuple(consumed))
-    return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals)
+    facts, skipped = _issue_facts(doc)
+    return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals,
+                          MappingProxyType(facts), skipped)

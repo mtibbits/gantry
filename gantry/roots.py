@@ -23,7 +23,7 @@ import os
 import shutil
 import stat
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import PurePath
 from typing import Literal
 
@@ -71,6 +71,10 @@ class Entry:
     is_file: bool
     is_link: bool
     leaves_roots: bool
+    # The entry's own lstat mtime in nanoseconds, from the listing's data; None for a link. It is
+    # left out of equality: the listing differential compares kinds only (#202 reads it to tell a
+    # STUCK marker changed after the portfolio JSON was written).
+    mtime_ns: int | None = field(default=None, compare=False)
 
 
 class OutsideRoots(Exception):
@@ -558,7 +562,8 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
         for e in it:
             lst = e.stat(follow_symlinks=False)
             if not _is_link_stat(lst):
-                entries.append(Entry(e.name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False))
+                entries.append(Entry(e.name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False,
+                                     lst.st_mtime_ns))
                 continue
             child = os.path.join(resolved, e.name)
             target = os.path.realpath(child)
