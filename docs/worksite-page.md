@@ -343,12 +343,12 @@ wrong type, even where `null` is allowed (a node's parent and issue, a read
 project's reason, an entry's line; a slot's `time`, `tokens` and
 `milestones`). A key used twice in one JSON
 object, a project name or node id used twice, and a source line used twice
-in one project are refused. Then it checks parent links: a parent is a node
-of the same project on an earlier line, and no node nests deeper than 64
-levels. From schema minor 6, a consumed `actuals_unavailable` entry's
-`cause`, when present, is a string; at a lower minor the field is unknown
-and ignored unchecked, as is a `cause` on an entry of any other kind. A load
-error stops the whole document, so one project nested deeper
+in one project are refused. From schema minor 6, a consumed
+`actuals_unavailable` entry's `cause`, when present, is a string; at a lower
+minor the field is unknown and ignored unchecked, as is a `cause` on an
+entry of any other kind. Then it checks parent links: a parent is a node of
+the same project on an earlier line, and no node nests deeper than 64
+levels. A load error stops the whole document, so one project nested deeper
 than 64 levels stops every site: `gantry build` exits 1 naming the place
 (`$.projects[i].nodes[j].parent`) and writes nothing. A parent cycle always
 breaks the earlier-line rule, so no document makes the reader loop.
@@ -614,8 +614,8 @@ the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
 devagent's own, with nothing replaced, so below schema 1.6 each of those
 messages names the sample home's `actuals.json` by its absolute path; the
-reader consumes them ([Report sources](#report-sources)). A samples folder whose
-`actuals/actuals.json` is missing, unreadable or not a JSON object is
+reader consumes them ([Report sources](#report-sources)). A samples folder
+whose `actuals/actuals.json` is missing, unreadable or not a JSON object is
 refused before anything is deleted, and the tool exits 1: with `--samples`,
 a folder that has no actuals file needs `--without-actuals`.
 

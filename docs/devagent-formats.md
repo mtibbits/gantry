@@ -649,9 +649,10 @@ pin and a test holds it equal to `tests/devagent.pin`:
   STUCK statuses; the contract test's cite row and the fires test of
   `written.json`'s nesting line 10 redden.
 - The cause of unavailable actuals (#25): from devagent's schema 1.6
-  Gantry reads the entry's `cause` (devagent #1271, read since #260) and
-  does not depend on the message; below 1.6 it is another dependence on
-  message text, and not the reader's. Below 1.6 the strategic page says why
+  Gantry reads the entry's `cause` when present (devagent #1271, read since
+  #260), and the message only for an entry without one; below 1.6, and for
+  such an entry, it is another dependence on message text, and not the
+  reader's. Below 1.6 the strategic page says why
   devagent's actuals file was unavailable in one word, read from the fixed
   text of devagent's `actuals_unavailable` message: the file's path, then
   one of four wordings, `ACTUALS_MISSING`, `ACTUALS_UNREADABLE`,
