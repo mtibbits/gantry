@@ -1556,19 +1556,25 @@ def test_actuals_cause_kept_from_1_6(tmp_path, leg):
             assert [e.cause for e in got.actuals.report] == ["missing", "stale"]
 
 
-# From minor 6 a consumed entry's `cause`, when present, is a string (schema-history/1.6.json).
+# From minor 6 a consumed entry's `cause`, when present, is a string (schema-history/1.6.json); one leg
+# per case (Issue-123).
+@pytest.mark.parametrize("leg", ["refused-at-1.6", "ignored-at-1.5", "other-kind-at-1.6"])
 @pytest.mark.parametrize("bad", [7, None, [], {}], ids=["int", "null", "list", "object"])
-def test_actuals_cause_shape_refused(bad):
-    doc = cause_doc("1.6", bad)
-    k = next(i for i, raw in enumerate(doc["parse_report"]) if raw["kind"] == hp.ACTUALS_KIND)
-    with pytest.raises(PortfolioLoadError) as info:
-        map_document(doc)
-    assert info.value.kind == "schema"
-    assert str(info.value) == schema_text("the portfolio document", f"$.parse_report[{k}].cause", "not a string")
-    # Below minor 6 the field is unknown and not looked at; at 1.6 only a consumed entry's is.
-    assert [e.cause for e in map_document(cause_doc("1.5", bad)).actuals.report] == [None]
-    later = {**entry("ids", None, "kind_from_a_later_release", "something new"), "cause": bad}
-    assert map_document(cause_doc("1.6", "stale", extra=[later])).actuals.report[0].cause == "stale"
+def test_actuals_cause_shape_refused(bad, leg):
+    if leg == "refused-at-1.6":
+        doc = cause_doc("1.6", bad)
+        k = next(i for i, raw in enumerate(doc["parse_report"]) if raw["kind"] == hp.ACTUALS_KIND)
+        with pytest.raises(PortfolioLoadError) as info:
+            map_document(doc)
+        assert info.value.kind == "schema"
+        assert str(info.value) == schema_text("the portfolio document", f"$.parse_report[{k}].cause", "not a string")
+    elif leg == "ignored-at-1.5":
+        # Below minor 6 the field is unknown and not looked at.
+        assert [e.cause for e in map_document(cause_doc("1.5", bad)).actuals.report] == [None]
+    else:
+        # At 1.6 only a consumed entry's is looked at.
+        later = {**entry("ids", None, "kind_from_a_later_release", "something new"), "cause": bad}
+        assert map_document(cause_doc("1.6", "stale", extra=[later])).actuals.report[0].cause == "stale"
 
 
 def test_actuals_generated_at(tmp_path):

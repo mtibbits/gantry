@@ -653,8 +653,8 @@ pin and a test holds it equal to `tests/devagent.pin`:
   does not depend on the message; below 1.6 it is another dependence on
   message text, and not the reader's. Below 1.6 the strategic page says why
   devagent's actuals file was unavailable in one word, read from the fixed
-  text of devagent's `actuals_unavailable` message: the file's path, then one of
-  four wordings, `ACTUALS_MISSING`, `ACTUALS_UNREADABLE`,
+  text of devagent's `actuals_unavailable` message: the file's path, then
+  one of four wordings, `ACTUALS_MISSING`, `ACTUALS_UNREADABLE`,
   `ACTUALS_UNUSABLE` and `ACTUALS_STALE` in devagent's
   `scripts/lib/portfolio.py`
   ([strategic-page.md](strategic-page.md#when-there-are-no-actuals)). So

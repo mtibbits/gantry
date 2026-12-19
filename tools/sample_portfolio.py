@@ -374,7 +374,8 @@ def _pathless(doc) -> bool:
 
 def fix_home_path(doc, da_home) -> dict:
     """`doc` with devagent's actuals.json path, `<da_home>/actuals.json`, written as
-    ACTUALS_PLACEHOLDER in every actuals_unavailable message, in place (#213); returns `doc`.
+    ACTUALS_PLACEHOLDER in every actuals_unavailable message below schema 1.6, in place (#213);
+    returns `doc`.
 
     `da_home` is the devagent home run_aggregator was given. Below schema 1.6 it is refused
     when such a message does not hold the path. From 1.6 (PATHLESS_MINOR) a message names no

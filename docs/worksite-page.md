@@ -613,8 +613,8 @@ stderr, which names no path. `--without-actuals` skips
 the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
 devagent's own, with nothing replaced, so below schema 1.6 each of those
-messages names the sample home's `actuals.json` by its absolute path; the reader consumes them
-([Report sources](#report-sources)). A samples folder whose
+messages names the sample home's `actuals.json` by its absolute path; the
+reader consumes them ([Report sources](#report-sources)). A samples folder whose
 `actuals/actuals.json` is missing, unreadable or not a JSON object is
 refused before anything is deleted, and the tool exits 1: with `--samples`,
 a folder that has no actuals file needs `--without-actuals`.
