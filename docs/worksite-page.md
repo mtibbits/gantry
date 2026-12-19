@@ -267,7 +267,10 @@ Gantry never runs it.
   document is not wired: there nothing under `projects[].issues[].actuals`
   is looked at. `report` holds the entries the reader consumes
   ([Report sources](#report-sources)), in document order, in every
-  document. The strategic page's effort figures (#25) are derived from
+  document. Each one's `cause` is devagent's `cause` as written from schema
+  1.6 (devagent #1271), a value Gantry does not know included, and `None`
+  below 1.6 or where the entry has none; a shown entry's is always `None`.
+  The strategic page's effort figures (#25) are derived from
   this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
 - `issue_facts` (#202): `(project, issue)` to what the reader keeps of
@@ -340,8 +343,11 @@ wrong type, even where `null` is allowed (a node's parent and issue, a read
 project's reason, an entry's line; a slot's `time`, `tokens` and
 `milestones`). A key used twice in one JSON
 object, a project name or node id used twice, and a source line used twice
-in one project are refused. Then it checks parent links: a parent is a node
-of the same project on an earlier line, and no node nests deeper than 64
+in one project are refused. From schema minor 6, a consumed
+`actuals_unavailable` entry's `cause`, when present, is a string; at a lower
+minor the field is unknown and ignored unchecked, as is a `cause` on an
+entry of any other kind. Then it checks parent links: a parent is a node of
+the same project on an earlier line, and no node nests deeper than 64
 levels. A load error stops the whole document, so one project nested deeper
 than 64 levels stops every site: `gantry build` exits 1 naming the place
 (`$.projects[i].nodes[j].parent`) and writes nothing. A parent cycle always
@@ -431,7 +437,7 @@ their twins.
 | `dep_cycle` | Suppressed when its members' lines are the lines of one cycle Gantry finds among the project's open leaves, and no member belongs to another project: Gantry's `cycle` reports it. |
 | `parser_warning` | Suppressed when its message is about `priority` or `h` on a node holding that key, `depends_on` on an open leaf holding it, `satisfies` or `objective` on a leaf holding it, or `thinking` or `checking` on a leaf holding it when a `bad_model` entry on the same line names that key. |
 | `bad_model` | Shown as written: a leaf's malformed `thinking:` or `checking:` key, at its line, or a bad project `step_models` value, with no line (#14). Gantry has no check of its own for either. |
-| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Its message starts with the absolute path of devagent's `actuals.json`, which is no configured root. The strategic page says why actuals are unavailable in one word, read from the fixed text of the message, and never shows the message (#25, [strategic-page.md](strategic-page.md#when-there-are-no-actuals)). |
+| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Below schema 1.6 its message starts with the absolute path of devagent's `actuals.json`, which is no configured root; from 1.6 it names no path and carries `cause`. The strategic page says why actuals are unavailable in one word, from the entry's `cause` (schema 1.6), else from the fixed text of the message, and never shows the message (#25, [strategic-page.md](strategic-page.md#when-there-are-no-actuals)). |
 | any other kind | Shown as written. So is a kind added by a later devagent release. |
 
 An entry above whose condition does not hold is shown as written. So is an
@@ -606,10 +612,10 @@ tool still writes the document and exits 0, and warns of it in one line on
 stderr, which names no path. `--without-actuals` skips
 the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
-devagent's own, with nothing replaced, so each of those messages names the
-sample home's `actuals.json` by its absolute path; the reader consumes them
-([Report sources](#report-sources)). A samples folder whose
-`actuals/actuals.json` is missing, unreadable or not a JSON object is
+devagent's own, with nothing replaced, so below schema 1.6 each of those
+messages names the sample home's `actuals.json` by its absolute path; the
+reader consumes them ([Report sources](#report-sources)). A samples folder
+whose `actuals/actuals.json` is missing, unreadable or not a JSON object is
 refused before anything is deleted, and the tool exits 1: with `--samples`,
 a folder that has no actuals file needs `--without-actuals`.
 
@@ -619,9 +625,11 @@ copy of `samples/` made with the sample actuals, and
 `samples_provenance.json`, the sha256 of the devagent config, of each
 configured `WBS.md` it read and of the sample actuals file. Both documents
 get a fixed `generated_at`, and a fixed text, `devagent-home/actuals.json`,
-for the path each `actuals_unavailable` message starts with: the throwaway
-devagent home's `actuals.json`, an absolute path that differs on every run
-(#213). Only `written.json` holds such entries. The sample document's
+for the path each `actuals_unavailable` message below schema 1.6 starts
+with: the throwaway devagent home's `actuals.json`, an absolute path that
+differs on every run (#213). A 1.6 message names no path and is kept as
+written, and the tool still refuses a document that holds the home's path
+anywhere. Only `written.json` holds such entries. The sample document's
 `actuals.generated_at`, the run's time, is set to the same fixed time, so
 `--check` can repeat it; and a sample document that holds an
 `actuals_unavailable` entry, or names no actuals file, is refused and never

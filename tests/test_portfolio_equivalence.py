@@ -577,6 +577,45 @@ def test_fixture_home_path_is_replaced(tmp_path):
     assert "made with --without-actuals" in flat
 
 
+# From schema 1.6 a message names no path (devagent #1271) and is kept as written; one leg per case (Issue-123).
+@pytest.mark.parametrize("leg", ["kept-at-1.6", "home-path-at-1.6", "lead-at-1.5", "version-1.x", "no-version",
+                                 "version-not-a-string"])
+def test_fixture_home_path_from_1_6(tmp_path, leg):
+    home = tmp_path / "throwaway" / "da"
+    text = sp.home_text(home)
+    doc = hp.document(hp.project("alpha", hp.node("A")), hp.project("beta", hp.node("B")),
+                      report=[("alpha", 1, "parser_note", "kept as written")])
+    doc = hp.unavailable(doc, hp.LEAD_MISSING, projects=["alpha"], cause="missing")
+    doc = hp.unavailable(doc, hp.LEAD_STALE, projects=["beta"], cause="stale")
+    if leg == "kept-at-1.6":
+        doc = hp.with_version(doc, "1.6")
+        before = sp.dumps(doc)
+        assert sp.fix_home_path(doc, home) is doc
+        assert sp.dumps(doc) == before
+        return
+    if leg == "home-path-at-1.6":
+        doc = hp.with_version(doc, "1.6")
+        doc["parse_report"][-1]["message"] = hp.ACTUALS_STALE.format(path=f"{text}/actuals.json")
+        with pytest.raises(sp.Refused) as info:
+            sp.fix_home_path(doc, home)
+        assert str(info.value) == "devagent's home path would reach a fixture"
+        return
+    # Every other document keeps the pre-1.6 rule, a malformed version included: a message with no home path is refused.
+    if leg == "no-version":
+        del doc["schema_version"]
+    else:
+        doc = hp.with_version(doc, {"lead-at-1.5": "1.5", "version-1.x": "1.x", "version-not-a-string": 7}[leg])
+    with pytest.raises(sp.Refused) as info:
+        sp.fix_home_path(doc, home)
+    assert str(info.value) == "an actuals_unavailable message does not name devagent's home path"
+
+
+def test_fixture_version_rule_is_the_readers():
+    # The tool imports no gantry, so it copies the reader's version form and the minor of #1271.
+    assert sp.VERSION_RE.pattern == pj.VERSION_RE.pattern
+    assert sp.PATHLESS_MINOR == pj.CAUSE_MINOR
+
+
 def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
     """Both --fixtures documents go through fix_home_path; the sample document of the first form does not.
     The sample fixture then refuses the entry (#25): its refusal names the file by the placeholder."""
