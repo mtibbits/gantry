@@ -103,8 +103,10 @@ FIXED_TIME = "2026-01-12T09:30:00Z"
 # What a committed fixture holds in place of `<the throwaway devagent home>/actuals.json`, the
 # absolute path devagent's actuals_unavailable messages start with below schema 1.6 (#213).
 ACTUALS_PLACEHOLDER = "devagent-home/actuals.json"
-# devagent #1271: from schema 1.6 an actuals_unavailable message names no path.
+# devagent #1271: from schema 1.6 an actuals_unavailable message names no path. Both are the
+# reader's (CAUSE_MINOR, VERSION_RE in gantry/portfolio_json.py), copied: this tool imports no gantry.
 PATHLESS_MINOR = 6
+VERSION_RE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 ACTUALS_KIND = "actuals_unavailable"
 # The fictional actuals file (#25), relative to the samples folder; its copy's name in the devagent
 # home, where devagent reads it; and the form of its `generated_at` (devagent's: UTC, to the second).
@@ -366,8 +368,8 @@ def _pathless(doc) -> bool:
     """Whether `doc`'s schema_version is MAJOR.MINOR with a minor of PATHLESS_MINOR or later. Any
     other value, an absent or malformed one included, is not: it keeps the pre-1.6 rule."""
     version = doc.get("schema_version")
-    match = re.fullmatch(r"[0-9]+\.([0-9]+)", version) if isinstance(version, str) else None
-    return match is not None and int(match.group(1)) >= PATHLESS_MINOR
+    match = VERSION_RE.fullmatch(version) if isinstance(version, str) else None
+    return match is not None and int(match.group(2)) >= PATHLESS_MINOR
 
 
 def fix_home_path(doc, da_home) -> dict:
@@ -380,12 +382,13 @@ def fix_home_path(doc, da_home) -> dict:
     the document afterwards: no fixture is written with it."""
     home = home_text(da_home)
     path = f"{home}/{ACTUALS_NAME}"
-    for entry in () if _pathless(doc) else doc["parse_report"]:
-        if entry["kind"] != ACTUALS_KIND:
-            continue
-        if path not in entry["message"]:
-            raise Refused("an actuals_unavailable message does not name devagent's home path")
-        entry["message"] = entry["message"].replace(path, ACTUALS_PLACEHOLDER, 1)
+    if not _pathless(doc):
+        for entry in doc["parse_report"]:
+            if entry["kind"] != ACTUALS_KIND:
+                continue
+            if path not in entry["message"]:
+                raise Refused("an actuals_unavailable message does not name devagent's home path")
+            entry["message"] = entry["message"].replace(path, ACTUALS_PLACEHOLDER, 1)
     # Compared as JSON writes it, so a path holding a quote or a backslash is found too.
     if json.dumps(home, ensure_ascii=False)[1:-1] in json.dumps(doc, ensure_ascii=False):
         raise Refused("devagent's home path would reach a fixture")

@@ -1526,9 +1526,8 @@ def cause_doc(version, *causes, extra=()):
     (on "ids" then "not_utf8", ...), each led by ACTUALS_LEAD, plus `extra` raw entries; at `version`."""
     doc = hp.with_actuals(hp.written_doc(), {})
     doc["parse_report"] = [raw for raw in doc["parse_report"] if raw["kind"] != hp.ACTUALS_KIND]
-    message = hp.ACTUALS_MISSING.format(path=hp.ACTUALS_LEAD)
     for name, cause in zip(("ids", "not_utf8", "gone"), causes):
-        doc["parse_report"].append({**entry(name, None, hp.ACTUALS_KIND, message), "cause": cause})
+        doc["parse_report"].append({**entry(name, None, hp.ACTUALS_KIND, hp.LEAD_MISSING), "cause": cause})
     doc["parse_report"] += [dict(raw) for raw in extra]
     return hp.with_version(doc, version)
 

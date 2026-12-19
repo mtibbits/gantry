@@ -182,9 +182,7 @@ def report_cause(actuals) -> str | None:
 def no_data_reason(actuals) -> str | None:
     """Why the page has no actuals to show, from the document's actuals part (an ActualsInput), or
     None when it has some. The first that applies: devagent reported its actuals file unavailable
-    (the entries' one cause, `cause` from schema 1.6, else read from the message; or `unreadable`
-    when one has no cause or two differ); the document was
-    built without actuals, or no slot in it is seen."""
+    (report_cause); the document was built without actuals, or no slot in it is seen."""
     cause = report_cause(actuals)
     if cause is not None:
         return NO_DATA_CAUSE.format(cause=cause)

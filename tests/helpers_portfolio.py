@@ -439,8 +439,11 @@ ACTUALS_STALE = ("{path} was generated at 2026-01-01T00:00:00Z, more than 7 days
 # pin by the same test). `{detail}` is devagent's one-line reason.
 ACTUALS_UNREADABLE = "{path} could not be read: {detail}; actuals are empty"
 ACTUALS_UNUSABLE = "{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals"
-# What a message starts with in place of the path from schema 1.6, which also carries `cause` (#1271).
+# What a message starts with in place of the path from schema 1.6, which also carries `cause` (#1271),
+# and two such messages.
 ACTUALS_LEAD = "actuals.json"
+LEAD_MISSING = ACTUALS_MISSING.format(path=ACTUALS_LEAD)
+LEAD_STALE = ACTUALS_STALE.format(path=ACTUALS_LEAD)
 # The entry's kind. devagent writes it only in a document that has the top-level `actuals` key (its
 # build_document), so it is about the document, not about a site's WBS.md text.
 ACTUALS_KIND = sp.ACTUALS_KIND

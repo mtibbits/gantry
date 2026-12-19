@@ -593,9 +593,8 @@ def _check_issues(project, where):
 
 def _check_shapes(doc, source):
     """Pass 1: every field the reader uses has its shape, in document order.
-    (generated_at, whether the minor carries leaf `models`, whether it carries
-    a consumed entry's `cause`, whether the document is wired, the actuals
-    file's time or None)."""
+    (generated_at, the document's minor, whether the document is wired, the
+    actuals file's time or None)."""
     _need(isinstance(doc, dict), "$", "not an object")
     _need(doc.get("schema") == SCHEMA_ID and isinstance(doc.get("schema"), str), "$.schema", f'not "{SCHEMA_ID}"')
     version = doc.get("schema_version")
@@ -603,8 +602,8 @@ def _check_shapes(doc, source):
     _need(match is not None, "$.schema_version", "not MAJOR.MINOR")
     if int(match.group(1)) != MAJOR:
         raise _error("version", source, found=version)
-    models_ok = int(match.group(2)) >= MODELS_MINOR
-    cause_ok = int(match.group(2)) >= CAUSE_MINOR
+    minor = int(match.group(2))
+    models_ok = minor >= MODELS_MINOR
     generated = _utc_time(doc.get("generated_at"), TIME_RE, "$.generated_at", "not an RFC 3339 UTC time")
     projects = doc.get("projects")
     _need(isinstance(projects, list), "$.projects", "missing or not a list")
@@ -644,9 +643,9 @@ def _check_shapes(doc, source):
         _need(line is None or _is_line(line), f"{where}.source_line", "not an integer from 1 to 999999999 or null")
         _need(_is_filled(entry.get("kind")), f"{where}.kind", "not a non-empty string")
         _need(isinstance(entry.get("message"), str), f"{where}.message", "not a string")
-        if cause_ok and entry["kind"] in CONSUMED and "cause" in entry:
+        if minor >= CAUSE_MINOR and entry["kind"] in CONSUMED and "cause" in entry:
             _need(isinstance(entry["cause"], str), f"{where}.cause", "not a string")
-    return generated, models_ok, cause_ok, wired, _check_actuals_time(doc["actuals"]) if wired else None
+    return generated, minor, wired, _check_actuals_time(doc["actuals"]) if wired else None
 
 
 def _check_actuals_time(top):
@@ -1082,10 +1081,11 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     """A parsed portfolio document as a PortfolioInput. `doc` is never changed;
     `source` names it in an error."""
     try:
-        generated, models_ok, cause_ok, wired, actuals_at = _check_shapes(doc, source)
+        generated, minor, wired, actuals_at = _check_shapes(doc, source)
         _check_parents(doc)
     except _Problem as e:
         raise _error("schema", source, where=e.where, problem=e.problem) from None
+    models_ok = minor >= MODELS_MINOR
     sites = {raw["project"]: _read_site(raw["project"], raw["nodes"], models_ok)
              for raw in doc["projects"] if raw["status"] == "read"}
     for entry in doc["parse_report"]:
@@ -1096,7 +1096,7 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     for entry in doc["parse_report"]:
         if entry["kind"] in CONSUMED:
             consumed.append(DevagentEntry(entry["project"], entry["source_line"], entry["kind"], entry["message"],
-                                          cause=entry.get("cause") if cause_ok else None))
+                                          cause=entry.get("cause") if minor >= CAUSE_MINOR else None))
             continue
         site = sites.get(entry["project"])
         disposition = _dispose(site, entry)

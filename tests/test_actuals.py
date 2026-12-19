@@ -242,17 +242,11 @@ def wired_at(version, *entries):
     return hp.with_version(doc, version)
 
 
-# 1.6 texts: led by ACTUALS_LEAD, no path (devagent #1271).
-LEAD_MISSING = hp.ACTUALS_MISSING.format(path=hp.ACTUALS_LEAD)
-LEAD_STALE = hp.ACTUALS_STALE.format(path=hp.ACTUALS_LEAD)
-
-
 # From 1.6 the cause is the entry's `cause`; each message here reads another cause (Issue-118).
-@pytest.mark.parametrize("devagent_cause, gantry_cause",
-                         [("missing", "missing"), ("unreadable", "unreadable"), ("unusable", "invalid"),
-                          ("stale", "stale")])
-def test_cause_field_wins_over_message(devagent_cause, gantry_cause):
-    message = LEAD_MISSING if devagent_cause == "stale" else LEAD_STALE
+@pytest.mark.parametrize("devagent_cause, message, gantry_cause",
+                         [("missing", hp.LEAD_STALE, "missing"), ("unreadable", hp.LEAD_STALE, "unreadable"),
+                          ("unusable", hp.LEAD_STALE, "invalid"), ("stale", hp.LEAD_MISSING, "stale")])
+def test_cause_field_wins_over_message(devagent_cause, message, gantry_cause):
     read = map_document(wired_at("1.6", (None, message, devagent_cause))).actuals
     assert actuals.report_cause(read) == gantry_cause
     assert actuals.no_data_reason(read) == actuals.NO_DATA_CAUSE.format(cause=gantry_cause)
@@ -263,10 +257,7 @@ def test_cause_field_wins_over_message(devagent_cause, gantry_cause):
                          ids=["unknown", "empty", "case", "stale-beside-unknown", "stale-beside-missing"])
 def test_unknown_cause_is_unreadable(causes):
     # Every entry carries the same missing message: read from the message alone, the cause is `missing`.
-    if len(causes) == 1:
-        doc = wired_at("1.6", (None, LEAD_MISSING, causes[0]))
-    else:
-        doc = wired_at("1.6", (["alpha"], LEAD_MISSING, causes[0]), (["beta"], LEAD_MISSING, causes[1]))
+    doc = wired_at("1.6", *(([name], hp.LEAD_MISSING, cause) for name, cause in zip(("alpha", "beta"), causes)))
     assert reason(doc) == "no data: actuals unreadable"
 
 

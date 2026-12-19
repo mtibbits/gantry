@@ -585,8 +585,8 @@ def test_fixture_home_path_from_1_6(tmp_path, leg):
     text = sp.home_text(home)
     doc = hp.document(hp.project("alpha", hp.node("A")), hp.project("beta", hp.node("B")),
                       report=[("alpha", 1, "parser_note", "kept as written")])
-    doc = hp.unavailable(doc, hp.ACTUALS_MISSING.format(path=hp.ACTUALS_LEAD), projects=["alpha"], cause="missing")
-    doc = hp.unavailable(doc, hp.ACTUALS_STALE.format(path=hp.ACTUALS_LEAD), projects=["beta"], cause="stale")
+    doc = hp.unavailable(doc, hp.LEAD_MISSING, projects=["alpha"], cause="missing")
+    doc = hp.unavailable(doc, hp.LEAD_STALE, projects=["beta"], cause="stale")
     if leg == "kept-at-1.6":
         doc = hp.with_version(doc, "1.6")
         before = sp.dumps(doc)
@@ -608,6 +608,12 @@ def test_fixture_home_path_from_1_6(tmp_path, leg):
     with pytest.raises(sp.Refused) as info:
         sp.fix_home_path(doc, home)
     assert str(info.value) == "an actuals_unavailable message does not name devagent's home path"
+
+
+def test_fixture_version_rule_is_the_readers():
+    # The tool imports no gantry, so it copies the reader's version form and the minor of #1271.
+    assert sp.VERSION_RE.pattern == pj.VERSION_RE.pattern
+    assert sp.PATHLESS_MINOR == pj.CAUSE_MINOR
 
 
 def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
