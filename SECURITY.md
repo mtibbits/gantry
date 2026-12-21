@@ -61,8 +61,9 @@ report.
 - **The plugin running the wrong code.** Anything that makes `/gantry:build`
   run a `gantry` package other than the installed plugin's, or widens the
   `allowed-tools` grant in `commands/build.md`.
-- **Network use.** Anything that makes a Gantry command open an outbound
-  network connection when it runs with supported tools.
+- **Network use.** Anything that makes a Gantry command, run with supported
+  tools, open an outbound network connection, or listen for one, except as
+  the next item sets out for `gantry serve`.
 - **The page server.** Anything that makes `gantry serve` listen on an
   address the installation config does not name, answer a request whose
   `Host` it should refuse, or serve anything but a file of the live build

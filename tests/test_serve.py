@@ -10,6 +10,7 @@ import dataclasses
 import inspect
 import ipaddress
 import os
+import select
 import shutil
 import socket
 import struct
@@ -311,6 +312,18 @@ def make_site(tmp_path, *, address="127.0.0.1", hostnames=()) -> Site:
 @pytest.fixture
 def site(tmp_path):
     return make_site(tmp_path)
+
+
+def before_each_request(server, hook):
+    """Run `hook` on each request's own thread, before the request is read."""
+    handler = server.RequestHandlerClass  # made per start_server call, so nothing to restore
+    real = handler.setup
+
+    def setup(self):
+        hook()
+        real(self)
+
+    handler.setup = setup
 
 
 @pytest.fixture(autouse=True)
@@ -636,7 +649,7 @@ def test_target_rule_refuses_before_any_file_call(site, monkeypatch):
         return any(text == kept or kept.startswith(text.rstrip(os.sep) + os.sep) for kept in (current, generation))
 
     with running(site.config) as server:
-        server.RequestHandlerClass.thread_hook = spy.hook
+        before_each_request(server, spy.hook)
         # Controls: each layer sees a served file, and a direct os.stat on a server thread is seen.
         assert request(server, "/index.html").status == 200
         calls = spy.take()
@@ -880,9 +893,14 @@ def test_idle_connections_time_out(site):
             assert 0.5 < closed_after(one) < 5  # the 1 s given, not the 10 s default
         finally:
             one.close()
+    with running(site.config, read_timeout=3) as server:
+        host, port = server.server_address[:2]
         many = [idle() for _ in range(50)]
         try:
+            # Accepted in order, so an answer here means the 50 were accepted before it.
             assert request(server, "/", deadline=deadline).status == 200
+            closed, _, _ = select.select(many, [], [], 0)
+            assert closed == [], f"{len(closed)} of 50 idle connections were already closed"
             for sock in many:
                 closed_after(sock)
         finally:
@@ -916,11 +934,11 @@ def test_bound_to_one_address_only(site):
         port = server.server_address[1]
         with pytest.raises(ConnectionRefusedError):
             socket.create_connection(("127.0.0.2", port), timeout=5).close()
-    # Control: a listener on every interface accepts the same connection.
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as every:
-        every.bind(("0.0.0.0", 0))
-        every.listen()
-        socket.create_connection(("127.0.0.2", every.getsockname()[1]), timeout=5).close()
+    # Control: the same connection is accepted when something listens on that address.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as other:
+        other.bind(("127.0.0.2", 0))
+        other.listen()
+        socket.create_connection(("127.0.0.2", other.getsockname()[1]), timeout=5).close()
 
 
 @CON_3
@@ -1012,7 +1030,8 @@ def assert_port_free(port):
 def test_a_second_interrupt_during_the_stop_is_still_a_clean_end(site, monkeypatch, capsys):
     import signal
 
-    before = signal.getsignal(signal.SIGINT)
+    numbers = (signal.SIGINT, signal.SIGTERM)
+    before = [signal.getsignal(number) for number in numbers]
     real = serve._Server.shutdown
 
     def shutdown(self):
@@ -1020,10 +1039,14 @@ def test_a_second_interrupt_during_the_stop_is_still_a_clean_end(site, monkeypat
         real(self)
 
     monkeypatch.setattr(serve._Server, "shutdown", shutdown)
-    monkeypatch.setattr(serve.time, "sleep", lambda seconds: signal.raise_signal(signal.SIGINT))
-    assert serve.run(with_serve(site.config, "127.0.0.1", free_port())) == 0
+    monkeypatch.setattr(serve, "_wait", lambda caught: signal.raise_signal(signal.SIGINT))
+    try:
+        code = serve.run(with_serve(site.config, "127.0.0.1", free_port()))
+    except KeyboardInterrupt:  # let out, it would end the whole pytest session
+        pytest.fail("the second interrupt was not caught")
+    assert code == 0
     assert capsys.readouterr().err == ""
-    assert signal.getsignal(signal.SIGINT) is before
+    assert [signal.getsignal(number) for number in numbers] == before
 
 
 @CON_3
@@ -1120,7 +1143,7 @@ def test_a_client_that_goes_away_prints_nothing(site, monkeypatch, capsys):
             raise RuntimeError("planted")
 
         ended.clear()
-        server.RequestHandlerClass.thread_hook = broken
+        before_each_request(server, broken)
         assert exchange(server, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n") == b""
         assert ended.wait(10)
         assert "RuntimeError: planted" in capsys.readouterr().err
@@ -1128,9 +1151,10 @@ def test_a_client_that_goes_away_prints_nothing(site, monkeypatch, capsys):
 
 @CON_3
 def test_a_slow_reader_gets_the_whole_page(site):
-    # The timeout bounds a gap with no progress, never the page or a slice of it: this client takes
-    # about 2 s over each 64 KiB, longer than the timeout, and never stops reading. The small socket
-    # buffers keep the kernel from taking the page off the server's hands.
+    # The timeout bounds each wait for the system to take more, never the whole page: this client
+    # takes longer than the timeout over the page and never stops reading. Its row is for these small
+    # socket buffers alone. With large ones the system frees room in larger steps, and a reader slower
+    # than one step per timeout is cut off.
     page = bytes(range(256)) * (160 * 4)  # 160 KiB
     (site.generation / "big.html").write_bytes(page)
     deadline = Deadline(60)

@@ -405,7 +405,9 @@ and reads the installation config and the devagent config once, at start.
 - **A request with no HTTP version** gets no answer: its connection is
   closed.
 - **Each connection has a read timeout of 10 seconds**: one that sends
-  nothing for that long is closed, so idle connections cannot pile up.
+  nothing for that long is closed, so idle connections cannot pile up. So
+  is one that takes a page so slowly that the system can pass it nothing
+  more for that long.
 - It has no write endpoint, no login and no request log. Who may reach it
   is the private network's rule ([Who can reach the pages](#who-can-reach-the-pages)).
 

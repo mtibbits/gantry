@@ -56,7 +56,7 @@ PLAIN = "text/plain; charset=utf-8"
 SERVING = "serving on {address} port {port}"
 CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
 # The most bytes of a response body offered to one send.
-WRITE_SLICE = 64 * 1024
+WRITE_SLICE = 16 * 1024
 # How often the command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
 TYPES = ((".html", "text/html; charset=utf-8"), (".json", "application/json"))
@@ -194,14 +194,6 @@ class _Handler(BaseHTTPRequestHandler):
     bound = None
     hostnames = ()
     timeout = READ_TIMEOUT_SECONDS
-    # A test-only hook, called on the request's thread before it is read.
-    thread_hook = None
-
-    def setup(self):
-        hook = type(self).thread_hook
-        if hook is not None:
-            hook()
-        super().setup()
 
     def __getattr__(self, name):
         # Every method has a handler, so none gets the library's 501 with no Allow header.
@@ -274,8 +266,9 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
-            # send, not sendall (which wfile.write is): the connection's timeout then bounds
-            # each gap with no progress, never the delivery of a page to a slow reader.
+            # send, not sendall (which wfile.write is): the connection's timeout then bounds each
+            # wait for the system to take more, never the whole page. A reader so slow that its
+            # full buffers free no room for that long is still cut off.
             left = memoryview(body)
             while left:
                 left = left[self.connection.send(left[:WRITE_SLICE]):]
@@ -301,6 +294,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Connections waiting to be accepted: the library's 5 stalls a burst for a second or more.
+    request_queue_size = 128
     # On Windows the flag would let a second listener take the same port.
     allow_reuse_address = os.name != "nt"
 
@@ -364,8 +359,7 @@ def run(config, *, until=None) -> int:
             if until is not None:
                 until()
             else:
-                while not caught:
-                    time.sleep(WAIT_STEP)
+                _wait(caught)
         except KeyboardInterrupt:
             pass
     finally:
@@ -375,6 +369,11 @@ def run(config, *, until=None) -> int:
         for number, handler in previous.items():
             signal.signal(number, handler)
     return 0
+
+
+def _wait(caught):
+    while not caught:
+        time.sleep(WAIT_STEP)
 
 
 def _catch(caught) -> dict:
