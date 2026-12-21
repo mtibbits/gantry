@@ -143,7 +143,7 @@ def target_segments(target) -> tuple[str, ...] | None:
     ASCII only; the query and fragment cut off; a single leading `/`; `/` is
     index.html. Each segment must decode (percent escapes, strict UTF-8) to a
     non-empty name other than `.` and `..`, holding no `/`, `\\`, `:` or
-    control character. So no target can name a drive, a share or a device.
+    control character. So no target can name a drive or a share.
     """
     if TARGET_RE.fullmatch(target) is None:
         return None
@@ -310,6 +310,11 @@ class _Server(ThreadingHTTPServer):
         super(HTTPServer, self).server_bind()
         self.server_name, self.server_port = self.server_address[:2]
 
+    def handle_error(self, request, client_address):
+        """Silent for a client that went away; the library's traceback for anything else."""
+        if not isinstance(sys.exc_info()[1], ConnectionError):
+            super().handle_error(request, client_address)
+
 
 def start_server(config, *, port=None, read_timeout=None):
     """Bind `[serve] address` on `port` (None: `[serve] port`; 0: a free port), start serving
@@ -351,16 +356,16 @@ def run(config, *, until=None) -> int:
         print("gantry: error: " + CANNOT_LISTEN.format(address=address, port=config.serve.port, reason=reason),
               file=sys.stderr)
         return 1
-    stop = threading.Event()
-    previous = {} if until is not None else _catch(stop)
+    caught = []
+    previous = {} if until is not None else _catch(caught)
     try:
         print(SERVING.format(address=address, port=server.server_address[1]), flush=True)
         try:
             if until is not None:
                 until()
             else:
-                while not stop.wait(WAIT_STEP):
-                    pass
+                while not caught:
+                    time.sleep(WAIT_STEP)
         except KeyboardInterrupt:
             pass
     finally:
@@ -371,9 +376,12 @@ def run(config, *, until=None) -> int:
     return 0
 
 
-def _catch(stop) -> dict:
-    """Set `stop` on SIGINT and SIGTERM; the handlers they replace, to restore."""
+def _catch(caught) -> dict:
+    """Add each SIGINT and SIGTERM to `caught`; the handlers they replace, to restore.
+
+    A list, not an Event: Event.set takes the lock Event.wait holds, so a signal landing
+    inside the wait could block its own handler for good."""
     def handler(number, frame):
-        stop.set()
+        caught.append(number)
 
     return {number: signal.signal(number, handler) for number in (signal.SIGINT, signal.SIGTERM)}

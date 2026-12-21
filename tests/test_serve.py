@@ -12,6 +12,7 @@ import ipaddress
 import os
 import shutil
 import socket
+import struct
 import sys
 import threading
 import time
@@ -38,6 +39,8 @@ BRULE_3 = pytest.mark.verifies("gantry:BRule-3")
 
 SLASH = "/"
 DRIVE = "C" + ":"
+# struct linger: two shorts on Windows, two ints elsewhere.
+LINGER = "hh" if os.name == "nt" else "ii"
 
 
 def with_serve(config, address, port=8080, hostnames=()):
@@ -730,6 +733,16 @@ def test_refresh_swaps_are_served(tmp_path, stand_in):
     assert rdir(config).is_dir()
 
 
+@SR_3
+def test_a_fifo_is_404(site):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("only POSIX has FIFOs")
+    os.mkfifo(site.generation / "pipe.html")
+    with running(site.config) as server:
+        reply = request(server, "/pipe.html", deadline=Deadline(5))
+        assert (reply.status, reply.body) == (404, serve.BODIES[404])
+
+
 # --- the request rules: no version, Host, method, headers, timeout, exact bind --------------
 
 THREE_HEADERS = (("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"),
@@ -864,7 +877,7 @@ def test_idle_connections_time_out(site):
 
         one = idle()
         try:
-            assert closed_after(one) > 0.5
+            assert 0.5 < closed_after(one) < 5  # the 1 s given, not the 10 s default
         finally:
             one.close()
         many = [idle() for _ in range(50)]
@@ -949,9 +962,13 @@ CLI_REFUSALS = {
 
 @CON_3
 @pytest.mark.parametrize("row", sorted(CLI_REFUSALS), ids=sorted(CLI_REFUSALS))
-def test_cli_refuses_rows(tmp_path, capsys, row):
+def test_cli_refuses_rows(tmp_path, capsys, monkeypatch, row):
     from gantry.cli import main
 
+    def bound(self):
+        raise AssertionError("a refused config reached the bind")
+
+    monkeypatch.setattr(serve._Server, "server_bind", bound)  # so a lost rule fails here and never listens
     assert len(CLI_REFUSALS) == 8
     lines, named = CLI_REFUSALS[row]
     path = serve_config(tmp_path / "inst", lines, refresh=row != "no-refresh-dir")
@@ -1059,6 +1076,36 @@ def test_cli_child_serves_and_ends_on_a_signal(site, ending):
         if child.poll() is None:
             child.kill()
             child.wait(timeout=10)
+
+
+def test_a_client_that_goes_away_prints_nothing(site, monkeypatch, capsys):
+    (site.generation / "big.html").write_bytes(b"x" * (32 * 1024 * 1024))
+    ended = threading.Event()
+    real = serve._Server.shutdown_request
+
+    def shutdown_request(self, request):  # runs after handle_error, on the request's thread
+        real(self, request)
+        ended.set()
+
+    monkeypatch.setattr(serve._Server, "shutdown_request", shutdown_request)
+    with running(site.config) as server:
+        with socket.create_connection(server.server_address[:2], timeout=5) as sock:
+            sock.sendall(b"GET /big.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+            assert sock.recv(1024).startswith(b"HTTP/1.0 200")
+            # Linger 0: closing resets the connection while the page is being written.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack(LINGER, 1, 0))
+        assert ended.wait(10)
+        assert capsys.readouterr().err == ""
+
+        # Control: any other error on a request's thread is still reported.
+        def broken():
+            raise RuntimeError("planted")
+
+        ended.clear()
+        server.RequestHandlerClass.thread_hook = broken
+        assert exchange(server, b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n") == b""
+        assert ended.wait(10)
+        assert "RuntimeError: planted" in capsys.readouterr().err
 
 
 @CON_3

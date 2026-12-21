@@ -392,7 +392,7 @@ and reads the installation config and the devagent config once, at start.
   fragment are ignored, and `/` is `index.html`. Each segment is
   percent-decoded as UTF-8; an escape that does not decode, or a segment
   that is empty, `.` or `..`, or holds `/`, `\`, `:` or a control character,
-  is 404. So no request can name a drive, a share or a device. The file
+  is 404. So no request can name a drive or a share. The file
   must then be a regular file inside the live generation, with links
   followed: a folder, a missing file or a link out of the generation is
   404, with no listing.
