@@ -66,6 +66,9 @@ jobs:
       # checked against its SHA-256, and every other git deleted, so this git
       # is the only `git` on PATH from here on. Placed after the devagent
       # clones above, which need https (this git is built without curl).
+      # -std=gnu17: git 2.45.0 does not build as C23, GCC 15's default (its
+      # unreachable() clashes with C23's); the NO_* switches drop what the suite
+      # never uses.
       - shell: bash
         run: |
           curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/zlib.tar.gz" "https://zlib.net/fossils/zlib-$FLOOR_ZLIB.tar.gz"

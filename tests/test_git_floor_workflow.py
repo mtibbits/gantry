@@ -36,6 +36,7 @@ FLOOR_PYTHON = '"3.11"'
 FLOOR_BIN = "$RUNNER_TEMP/git-floor/bin"
 FLOOR_RE = re.compile(r"\d+\.\d+\.\d+")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
+FLOOR_ENV = {"FLOOR_GIT", "FLOOR_GIT_SHA256", "FLOOR_ZLIB", "FLOOR_ZLIB_SHA256"}
 
 # Each download: (its SHA env, the archive, its exact curl line, its tar line).
 CURL = "curl -fsSL --proto '=https' --tlsv1.2 -o "
@@ -198,6 +199,13 @@ def git_floor_problems(floor_text, test_text, readme_text):
         problems.append("no-bypass: the job or a step has continue-on-error")
     if "if" in job or any(isinstance(s, dict) and "if" in s for s in floor_steps):
         problems.append("no-bypass: the job or a floor step has an `if`")
+    # An env (PYTEST_ADDOPTS, say) could make the floor run collect only.
+    if set(env) != FLOOR_ENV or not isinstance(job.get("env"), dict):
+        problems.append(f"no-bypass: the job's env keys are {sorted(env)}, not exactly {sorted(FLOOR_ENV)}")
+    if "env" in tree or "defaults" in tree or "defaults" in job:
+        problems.append("no-bypass: the workflow or job sets env or defaults beyond the job's FLOOR_* env")
+    if any(isinstance(s, dict) and "env" in s for s in floor_steps):
+        problems.append("no-bypass: a floor step sets env")
     return problems
 
 
@@ -273,6 +281,8 @@ MUTATIONS = {
                                     "        if: matrix.os == 'ubuntu-latest'\n"), "coupled"),
     "coupled-python": ("test", sub('python: ["3.11", "3.x"]', 'python: ["3.12", "3.x"]'), "coupled"),
     "no-bypass": ("floor", sub(JOB_TIMEOUT, JOB_TIMEOUT + "    continue-on-error: true\n"), "no-bypass"),
+    "no-bypass-env": ("floor", sub("      FLOOR_GIT: 2.45.0\n", '      PYTEST_ADDOPTS: "--co"\n      FLOOR_GIT: 2.45.0\n'),
+                      "no-bypass"),
 }
 
 
