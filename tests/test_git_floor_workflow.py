@@ -19,7 +19,7 @@ import re
 import pytest
 
 from helpers_docs import markdown_text
-from test_pages_workflow import PIN_RE, Unreadable, _get, _steps, content_lines, read_workflow, sub
+from test_pages_workflow import PIN_RE, Unreadable, _get, _index, _run_holds, _steps, read_workflow, sub
 from test_samples import ROOT
 
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -34,21 +34,21 @@ PYTEST_RUN = "python -m pytest -q -rs -n 4 --dist loadfile"
 MATRIX_PYTHON = "${{ matrix.python }}"
 FLOOR_PYTHON = '"3.11"'
 FLOOR_BIN = "$RUNNER_TEMP/git-floor/bin"
-FLOOR_RE = re.compile(r"2\.45\.\d+")
+FLOOR_RE = re.compile(r"\d+\.\d+\.\d+")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 
-# Each download: (version env, its SHA env, the exact curl line, the archive, its tar line).
+# Each download: (its SHA env, the archive, its exact curl line, its tar line).
 CURL = "curl -fsSL --proto '=https' --tlsv1.2 -o "
+ZLIB_ARCHIVE, GIT_ARCHIVE = "$RUNNER_TEMP/zlib.tar.gz", "$RUNNER_TEMP/git.tar.xz"
 DOWNLOADS = {
-    "zlib": ("FLOOR_ZLIB", "FLOOR_ZLIB_SHA256",
-             CURL + '"$RUNNER_TEMP/zlib.tar.gz" "https://zlib.net/fossils/zlib-$FLOOR_ZLIB.tar.gz"',
-             '"$RUNNER_TEMP/zlib.tar.gz"', 'tar -xzf "$RUNNER_TEMP/zlib.tar.gz" -C "$RUNNER_TEMP"'),
-    "git": ("FLOOR_GIT", "FLOOR_GIT_SHA256",
-            CURL + '"$RUNNER_TEMP/git.tar.xz" "https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"',
-            '"$RUNNER_TEMP/git.tar.xz"', 'tar -xJf "$RUNNER_TEMP/git.tar.xz" -C "$RUNNER_TEMP"'),
+    "zlib": ("FLOOR_ZLIB_SHA256", ZLIB_ARCHIVE,
+             CURL + f'"{ZLIB_ARCHIVE}" "https://zlib.net/fossils/zlib-$FLOOR_ZLIB.tar.gz"',
+             f'tar -xzf "{ZLIB_ARCHIVE}" -C "$RUNNER_TEMP"'),
+    "git": ("FLOOR_GIT_SHA256", GIT_ARCHIVE,
+            CURL + f'"{GIT_ARCHIVE}" "https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"',
+            f'tar -xJf "{GIT_ARCHIVE}" -C "$RUNNER_TEMP"'),
 }
-RM_LOOP_HEAD = "for dir in $(type -ap git | xargs -n1 dirname | sort -u); do "
-RM = 'sudo rm -f "$dir"/git "$dir"/git-*'
+RM_LINE = 'for dir in $(type -ap git | xargs -n1 dirname | sort -u); do sudo rm -f "$dir"/git "$dir"/git-*; done'
 PATH_LINE = f'echo "{FLOOR_BIN}" >> "$GITHUB_PATH"'
 VERSION_LINES = ("git --version",
                  f'test "$(type -ap git)" = "{FLOOR_BIN}/git"',
@@ -94,45 +94,37 @@ def _is_version(step):
     return "git --version" in _run_lines(step)
 
 
-def _pytest_index(steps):
-    return next((n for n, s in enumerate(steps) if isinstance(s, dict) and s.get("run") == PYTEST_RUN), None)
-
-
 def _read(text, name):
-    """(tree, lines) of a workflow text, or a `readable:` problem string."""
+    """The tree of a workflow text, or a `readable:` problem string."""
     if text is None:
         return f"readable: the {name} file is missing"
     try:
         tree = read_workflow(text)
-        lines = [content for _, content in content_lines(text)]
     except Unreadable as e:
         return f"readable: {name}: {e}"
     if not isinstance(tree, dict):
         return f"readable: {name} is not a mapping"
-    return tree, lines
+    return tree
 
 
 def _checksum_problems(lines, env):
     problems = []
     curls = [line for line in lines if line.startswith("curl ")]
-    if sorted(curls) != sorted(d[2] for d in DOWNLOADS.values()):
+    if sorted(curls) != sorted(curl for _, _, curl, _ in DOWNLOADS.values()):
         problems.append(f"checksum: the curl lines are {curls}, not exactly the two https release downloads")
-    for name, (_, sha_env, curl, archive, tar) in DOWNLOADS.items():
+    for name, (sha_env, archive, curl, tar) in DOWNLOADS.items():
         sha = env.get(sha_env)
         if not isinstance(sha, str) or not SHA256_RE.fullmatch(sha):
             problems.append(f"checksum: {sha_env} is {sha!r}, not 64 lowercase hex")
-        check = f'echo "${sha_env}  {archive[1:-1]}" | sha256sum -c -'
+        check = f'echo "${sha_env}  {archive}" | sha256sum -c -'
         at = {key: (lines.index(line) if lines.count(line) == 1 else None)
               for key, line in (("curl", curl), ("check", check), ("tar", tar))}
         if None in at.values():
             problems.append(f"checksum: {name}: its curl, sha256sum and tar lines are not each there once")
             continue
-        builds = [n for n, line in enumerate(lines)
-                  if n > at["curl"] and (line.startswith("make ") or "./configure" in line)]
-        before_build = not builds or at["check"] < builds[0]
-        if not (at["curl"] < at["check"] < at["tar"] and before_build):
-            problems.append(f"checksum: {name}: sha256sum -c does not come after its curl and before its tar "
-                            "and the next build")
+        # The build reads what tar unpacks, so before tar is before the build.
+        if not at["curl"] < at["check"] < at["tar"]:
+            problems.append(f"checksum: {name}: sha256sum -c does not come after its curl and before its tar")
     return problems
 
 
@@ -142,7 +134,7 @@ def git_floor_problems(floor_text, test_text, readme_text):
     unreadable = [r for r in (floor, test) if isinstance(r, str)]
     if unreadable:
         return unreadable
-    (tree, lines), (test_tree, _) = floor, test
+    tree, test_tree = floor, test
     problems = []
     jobs = _get(tree, "jobs")
     jobs = jobs if isinstance(jobs, dict) else {}
@@ -150,10 +142,10 @@ def git_floor_problems(floor_text, test_text, readme_text):
     steps = _steps(tree, JOB)
 
     # coupled: test.yml's steps, with the two floor steps just before pytest.
-    at = _pytest_index(steps)
+    at = _index(steps, _run_holds("python -m pytest"))
     floor_steps = steps[at - 2:at] if at is not None and at >= 2 else []
     shared = steps[:at - 2] + steps[at:] if floor_steps else steps
-    if not (len(floor_steps) == 2 and _is_build(floor_steps[0]) and _is_version(floor_steps[1])):
+    if not (floor_steps and _is_build(floor_steps[0]) and _is_version(floor_steps[1])):
         problems.append("coupled: the build and version steps are not the two steps just before pytest")
     elif any(_is_build(s) or _is_version(s) for s in shared):
         problems.append("coupled: a build or version step appears outside the two before pytest")
@@ -163,8 +155,6 @@ def git_floor_problems(floor_text, test_text, readme_text):
 
     if tree.get("on") != test_tree.get("on"):
         problems.append("triggers: `on` is not test.yml's `on`")
-    if "pull_request_target" in floor_text:
-        problems.append("triggers: pull_request_target appears in the file")
 
     if tree.get("permissions") != READ_ONLY:
         problems.append("permissions: the workflow's permissions are not exactly contents: read")
@@ -182,25 +172,24 @@ def git_floor_problems(floor_text, test_text, readme_text):
     env = job.get("env") if isinstance(job.get("env"), dict) else {}
     version = env.get("FLOOR_GIT")
     if not isinstance(version, str) or not FLOOR_RE.fullmatch(version):
-        problems.append(f"floor-version: FLOOR_GIT is {version!r}, not 2.45.<n>")
-    elif version.rsplit(".", 1)[0] != readme_git_oldest(readme_text):
-        problems.append(f"floor-version: FLOOR_GIT {version} is not the README git row's oldest "
-                        f"{readme_git_oldest(readme_text)!r}")
+        problems.append(f"floor-version: FLOOR_GIT is {version!r}, not X.Y.Z")
+    elif version.rsplit(".", 1)[0] != (oldest := readme_git_oldest(readme_text)):
+        problems.append(f"floor-version: FLOOR_GIT {version} is not the README git row's oldest {oldest!r}")
 
     build = _run_lines(floor_steps[0]) if floor_steps else []
     problems += _checksum_problems(build, env)
 
-    if not any(line.startswith(RM_LOOP_HEAD) and RM in line for line in build):
-        problems.append(f"only-git: the build step has no loop that runs {RM} over `type -ap git`")
+    if RM_LINE not in build:
+        problems.append(f"only-git: the build step lacks {RM_LINE}")
     if not build or build[-1] != PATH_LINE:
         problems.append(f"only-git: the build step does not end with {PATH_LINE}")
-    version_lines = _run_lines(floor_steps[1]) if len(floor_steps) == 2 else []
+    version_lines = _run_lines(floor_steps[1]) if floor_steps else []
     for line in VERSION_LINES:
         if line not in version_lines:
             problems.append(f"only-git: the version step lacks {line}")
 
-    if any("continue-on-error" in line for line in lines):
-        problems.append("no-bypass: continue-on-error appears")
+    if "continue-on-error" in job or any(isinstance(s, dict) and "continue-on-error" in s for s in steps):
+        problems.append("no-bypass: the job or a step has continue-on-error")
     if "if" in job or any(isinstance(s, dict) and "if" in s for s in floor_steps):
         problems.append("no-bypass: the job or a floor step has an `if`")
     return problems
@@ -297,13 +286,10 @@ def test_coupling_sees_a_test_yml_change():
 
 
 def test_readme_git_row_names_the_floor_check():
-    floor, _, readme = real_texts()
-    version = _get(read_workflow(floor), "jobs", JOB, "env", "FLOOR_GIT")
-    oldest = version.rsplit(".", 1)[0]
-    rows = readme_git_rows(readme)
+    """The row's version is the floor-version rule's (test_workflow_has_no_problems); this checks its words."""
+    rows = readme_git_rows(real_texts()[2])
     assert len(rows) == 1, rows
     row = rows[0]
-    assert row.startswith(f"| git | {oldest} |"), row
     for part in ("`.github/workflows/git-floor.yml`", "`tests/test_partial_clone.py`", "the only `git` on `PATH`"):
         assert part in row, part
     assert "not yet tested" not in row

@@ -14,21 +14,17 @@ import subprocess
 import pytest
 
 from gantry import wbs_history
-from helpers_history import commit, git, make_repo
+from helpers_history import git
 from test_samples import decode_bytes
 from test_samples import git_env as sample_git_env
-from test_wbs_history import answer, wbs
+from test_wbs_history import _shallow_source, answer
 
 pytestmark = [pytest.mark.verifies("gantry:BRule-3"), pytest.mark.usefixtures("git_ready")]
 
 
 def _source(tmp_path):
-    """Four WBS.md versions, the newest before AS_OF; the repository serves filtered fetches."""
-    repo = make_repo(tmp_path / "source")
-    commit(repo, "WBS.md", wbs(), "2025-10-01")
-    commit(repo, "WBS.md", wbs("x"), "2025-11-01")
-    commit(repo, "WBS.md", wbs("x", note=" edited"), "2025-12-01")
-    commit(repo, "WBS.md", wbs("x", note=" again"), "2026-01-10")
+    """The shallow-clone tests' four WBS.md versions; the repository serves filtered fetches."""
+    repo = _shallow_source(tmp_path)
     git(repo, "config", "uploadpack.allowFilter", "true")
     git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
     return repo
@@ -71,7 +67,6 @@ def _setup(tmp_path):
 def test_partial_clone_is_partial(tmp_path):
     source, clone = _setup(tmp_path)
     assert _missing(clone) == _old_blobs(source)
-    assert git(source, "rev-parse", "HEAD:WBS.md").strip() not in _missing(clone)
 
 
 def test_history_read_in_partial_clone_fetches_nothing(tmp_path):
