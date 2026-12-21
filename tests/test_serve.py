@@ -1009,6 +1009,24 @@ def assert_port_free(port):
 
 
 @CON_3
+def test_a_second_interrupt_during_the_stop_is_still_a_clean_end(site, monkeypatch, capsys):
+    import signal
+
+    before = signal.getsignal(signal.SIGINT)
+    real = serve._Server.shutdown
+
+    def shutdown(self):
+        signal.raise_signal(signal.SIGINT)  # the second Ctrl+C, while the server is stopping
+        real(self)
+
+    monkeypatch.setattr(serve._Server, "shutdown", shutdown)
+    monkeypatch.setattr(serve.time, "sleep", lambda seconds: signal.raise_signal(signal.SIGINT))
+    assert serve.run(with_serve(site.config, "127.0.0.1", free_port())) == 0
+    assert capsys.readouterr().err == ""
+    assert signal.getsignal(signal.SIGINT) is before
+
+
+@CON_3
 def test_run_bind_error_is_exit_1(site, capsys):
     assert serve.run(with_serve(site.config, "192.0.2.1", free_port()), until=lambda: None) == 1
     out, err = capsys.readouterr()
@@ -1110,23 +1128,26 @@ def test_a_client_that_goes_away_prints_nothing(site, monkeypatch, capsys):
 
 @CON_3
 def test_a_slow_reader_gets_the_whole_page(site):
-    # The read timeout bounds each idle gap, not the whole response: a client that keeps
-    # reading, slowly, gets every byte of a page that takes longer than the timeout to send.
-    page = bytes(range(256)) * (32 * 1024 * 4)  # 32 MiB
+    # The timeout bounds a gap with no progress, never the page or a slice of it: this client takes
+    # about 2 s over each 64 KiB, longer than the timeout, and never stops reading. The small socket
+    # buffers keep the kernel from taking the page off the server's hands.
+    page = bytes(range(256)) * (160 * 4)  # 160 KiB
     (site.generation / "big.html").write_bytes(page)
     deadline = Deadline(60)
-    with running(site.config, read_timeout=1) as server:
-        host, port = server.server_address[:2]
+    timeout = 1.5
+    with running(site.config, read_timeout=timeout) as server:
+        server.socket.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16 * 1024)
         start = time.monotonic()
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 16 * 1024)
             sock.settimeout(deadline.left())
-            sock.connect((host, port))
+            sock.connect(server.server_address[:2])
             sock.sendall(b"GET /big.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
             chunks = []
-            while chunk := sock.recv(64 * 1024):
+            while chunk := sock.recv(4 * 1024):
                 chunks.append(chunk)
-                time.sleep(0.005)
+                time.sleep(0.125)
+                sock.settimeout(deadline.left())
         reply = parse_reply(b"".join(chunks))
-    assert time.monotonic() - start > 1.5  # slower than the timeout, or the row proves nothing
+    assert time.monotonic() - start > 2 * timeout  # or the row proves nothing
     assert reply.status == 200 and len(reply.body) == len(page) and reply.body == page

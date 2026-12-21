@@ -391,7 +391,8 @@ pages, the index, the reasons and the errors. The page's durations use
 | 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
-`gantry refresh` and `gantry serve` have their own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)).
+`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so does
+`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)).
 
 ## Supported platforms
 

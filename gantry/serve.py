@@ -55,7 +55,7 @@ BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n",
 PLAIN = "text/plain; charset=utf-8"
 SERVING = "serving on {address} port {port}"
 CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
-# The most bytes of a response body sent in one call.
+# The most bytes of a response body offered to one send.
 WRITE_SLICE = 64 * 1024
 # How often the command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
@@ -274,11 +274,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
-            # In slices: the connection's timeout bounds each send, so it limits an idle
-            # reader, never the whole delivery of a large page to a slow one.
-            view = memoryview(body)
-            for start in range(0, len(view), WRITE_SLICE):
-                self.wfile.write(view[start:start + WRITE_SLICE])
+            # send, not sendall (which wfile.write is): the connection's timeout then bounds
+            # each gap with no progress, never the delivery of a page to a slow reader.
+            left = memoryview(body)
+            while left:
+                left = left[self.connection.send(left[:WRITE_SLICE]):]
 
     def end_headers(self):
         for name, value in HEADERS:
@@ -369,10 +369,11 @@ def run(config, *, until=None) -> int:
         except KeyboardInterrupt:
             pass
     finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
         server.shutdown()
         server.server_close()
+        # Last, so a second Ctrl+C during the stop is still caught.
+        for number, handler in previous.items():
+            signal.signal(number, handler)
     return 0
 
 
