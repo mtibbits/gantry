@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# Coupled: .github/workflows/git-floor.yml copies this job's steps; tests/test_git_floor_workflow.py compares them.
+# The floor job has no matrix: a step may read matrix.python only (use runner.os for an OS condition).
 jobs:
   pytest:
     strategy:
