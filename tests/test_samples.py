@@ -708,12 +708,14 @@ GITIGNORE = ROOT / ".gitignore"
 MARSH_PATH = "samples/marsh/WBS.md"
 MARSH_OVERRIDE = MARSH_PATH + " -text"
 STUCK_LINE = "samples/**/STUCK text eol=lf"
+DOCS_LINE = "docs/** text eol=lf"
 LF_LINES = [
     "samples/**/*.md text eol=lf",
     "samples/**/*.toml text eol=lf",
     "samples/**/*.json text eol=lf",
     "samples/**/*.xml text eol=lf",
     STUCK_LINE,
+    DOCS_LINE,
 ]
 ISSUE_FILES = [
     "samples/README.md",
@@ -771,28 +773,68 @@ def git(root, *args, input=None, hermetic=False):
     )
 
 
+def git_toplevel(root):
+    """Uncached: git's answer to rev-parse --show-toplevel in root."""
+    return git(root, "rev-parse", "--show-toplevel")
+
+
 # Cached: a root's git-ness does not change once probed, and each probe spawns git.
 @functools.cache
 def git_work_tree(root):
     if not HAVE_GIT:
         return False
-    result = git(root, "rev-parse", "--show-toplevel")
+    result = git_toplevel(root)
     if result.returncode != 0:
         return False
     return os.path.samefile(decode_bytes(result.stdout).strip(), root)
 
 
+NOT_WORK_TREE = "the gantry root is not a git work tree"
+WORK_TREE_CI_SUFFIX = " (CI is set, so an attribute test fails instead of skipping)"
+
+
+def require_work_tree(root, env=None, probe=None):
+    """Return when root is a git work tree; else skip, or fail under a non-empty CI."""
+    env = os.environ if env is None else env
+    probe = git_work_tree if probe is None else probe
+    if probe(root):
+        return
+    if not env.get("CI"):
+        pytest.skip(NOT_WORK_TREE)
+    detail = ""
+    if HAVE_GIT:
+        # git_work_tree caches only the verdict, not git's reason.
+        result = git_toplevel(root)
+        if result.returncode != 0:
+            lines = decode_bytes(result.stderr).strip().splitlines()
+            detail = ": git says: " + (lines[0] if lines else "exit %d" % result.returncode)
+        else:
+            detail = ": the toplevel is " + decode_bytes(result.stdout).strip()
+    pytest.fail(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX + detail, pytrace=False)
+
+
+def ls_files(root, *args, hermetic=False):
+    """Sorted paths from git ls-files -z with args."""
+    result = git(root, "ls-files", "-z", *args, hermetic=hermetic)
+    assert result.returncode == 0, decode_bytes(result.stderr)
+    return sorted(p for p in decode_bytes(result.stdout).split("\0") if p)
+
+
 def sample_files(root, hermetic=False):
     root = Path(root)
     if git_work_tree(root):
-        result = git(
-            root, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-            "--", "samples/", hermetic=hermetic,
+        return ls_files(
+            root, "--cached", "--others", "--exclude-standard", "--", "samples/", hermetic=hermetic
         )
-        assert result.returncode == 0, decode_bytes(result.stderr)
-        return sorted(p for p in decode_bytes(result.stdout).split("\0") if p)
     # No folder named out is entered: in the real tree another worker may be building one (#240).
     return sorted(p.relative_to(root).as_posix() for p in walk_outside_out(root / "samples") if p.is_file())
+
+
+def tracked_docs(root, hermetic=False):
+    """Every tracked path under docs/: the pin check's universe. Unlike
+    helpers_docs.doc_files, an untracked doc is not counted, since git
+    gives a file its eol only once it is checked out."""
+    return ls_files(root, "--", "docs/", hermetic=hermetic)
 
 
 def cr_offenders(root, files):
@@ -850,6 +892,7 @@ def test_gitattributes_lines():
     for line in LF_LINES:
         assert line in lines, line
     assert MARSH_OVERRIDE in lines
+    assert lines.index(DOCS_LINE) < lines.index(MARSH_OVERRIDE)
     after = lines[lines.index(MARSH_OVERRIDE) + 1:]
     patterns = [l.split()[0] for l in after if l.strip() and not l.lstrip().startswith("#")]
     assert not [p for p in patterns if _gitglob_re(p).match(MARSH_PATH)], patterns
@@ -934,9 +977,62 @@ def test_test_sources_hold_no_path_form():
 
 @needs_git
 def test_attrs_pin_every_sample_file():
-    if not git_work_tree(ROOT):
-        pytest.skip("the gantry root is not a git work tree")
+    require_work_tree(ROOT)
     assert unpinned(ROOT, sample_files(ROOT)) == []
+
+
+@needs_git
+def test_attrs_pin_every_docs_file():
+    require_work_tree(ROOT)
+    files = tracked_docs(ROOT)
+    assert {"docs/README.md", "docs/week-plan.md"} <= set(files), files
+    assert unpinned(ROOT, files) == []
+
+
+def not_a_tree(root):
+    return False
+
+
+@pytest.mark.parametrize("env", [{}, {"CI": ""}], ids=["unset", "empty"])
+def test_work_tree_gate_skips_without_ci(tmp_path, env):
+    with pytest.raises(pytest.skip.Exception) as excinfo:
+        require_work_tree(tmp_path, env=env, probe=not_a_tree)
+    assert excinfo.value.msg == NOT_WORK_TREE
+
+
+@pytest.mark.parametrize("ci", ["true", "1"])
+def test_work_tree_gate_fails_in_ci(tmp_path, ci):
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": ci}, probe=not_a_tree)
+    assert excinfo.value.msg.startswith(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX)
+
+
+@pytest.mark.parametrize("env", [{}, {"CI": "true"}], ids=["unset", "ci"])
+def test_work_tree_gate_passes_on_work_tree(tmp_path, env):
+    require_work_tree(tmp_path, env=env, probe=lambda root: True)
+
+
+@needs_git
+def test_work_tree_gate_names_gits_reason(tmp_path):
+    """On the CI fail path the gate appends what git said about the root."""
+    result = git(tmp_path, "init", "-q", hermetic=True)
+    assert result.returncode == 0, decode_bytes(result.stderr)
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": "true"}, probe=not_a_tree)
+    prefix = NOT_WORK_TREE + WORK_TREE_CI_SUFFIX + ": the toplevel is "
+    msg = excinfo.value.msg
+    assert msg.startswith(prefix), msg
+    # git prints the resolved toplevel, in its own path form.
+    assert os.path.samefile(msg[len(prefix):], tmp_path), msg
+
+
+@needs_git
+def test_work_tree_gate_real_non_tree(tmp_path):
+    """The default probe is git_work_tree: a plain folder fails under CI."""
+    assert not git_work_tree(tmp_path)
+    with pytest.raises(pytest.fail.Exception) as excinfo:
+        require_work_tree(tmp_path, env={"CI": "true"})
+    assert excinfo.value.msg.startswith(NOT_WORK_TREE + WORK_TREE_CI_SUFFIX)
 
 
 def _temp_tree(tmp_path, with_git):
@@ -948,6 +1044,18 @@ def _temp_tree(tmp_path, with_git):
         result = git(tree, "init", "-q", hermetic=True)
         assert result.returncode == 0, decode_bytes(result.stderr)
     return tree
+
+
+def drop_attr_line(tree, line):
+    """Remove line from tree's .gitattributes, keeping the other lines' own
+    endings; return the original bytes for a restore."""
+    attrs = tree / ".gitattributes"
+    before = attrs.read_bytes()
+    lines = before.decode("utf-8").splitlines(keepends=True)
+    kept = [entry for entry in lines if entry.rstrip("\r\n") != line]
+    assert len(kept) == len(lines) - 1, "line not found: " + line
+    attrs.write_bytes("".join(kept).encode("utf-8"))
+    return before
 
 
 PLANTED_BYTES = b"\xef\xbb\xbfx\r\n" + ("D" + ":" + "\\" + "work").encode("ascii") + b"\n"
@@ -990,24 +1098,34 @@ def test_attr_check_names_unpinned_stuck(tmp_path):
     files = sample_files(tree, hermetic=True)
     assert unpinned(tree, files, hermetic=True) == []
 
-    attrs = tree / ".gitattributes"
-    before = attrs.read_bytes().decode("utf-8")
-    # Line-wise, keeping the other lines' own endings.
-    lines = before.splitlines(keepends=True)
-    kept = [line for line in lines if line.rstrip("\r\n") != STUCK_LINE]
-    assert len(kept) == len(lines) - 1, "the STUCK line was not found"
-    stripped = "".join(kept)
-    assert stripped != before
-    attrs.write_bytes(stripped.encode("utf-8"))
+    before = drop_attr_line(tree, STUCK_LINE)
     got = unpinned(tree, files, hermetic=True)
     assert "samples/harbor/STUCK" in got
     assert sorted(got) == sorted(f for f in files if f.endswith("/STUCK"))
     assert len(got) == 6  # harbor's three (#31, #173), quarry's two (#32) and the planted one
 
-    attrs.write_bytes(before.encode("utf-8"))
+    (tree / ".gitattributes").write_bytes(before)
     assert unpinned(tree, files, hermetic=True) == []
     marsh = git(tree, "check-attr", "text", "--", MARSH_PATH, hermetic=True)
     assert decode_bytes(marsh.stdout).strip().endswith("text: unset")
+
+
+@needs_git
+def test_attr_check_names_unpinned_docs(tmp_path):
+    """The docs line (#124) pins every tracked doc; without it the check
+    names each one."""
+    tree = tmp_path / "tree"
+    shutil.copytree(ROOT / "docs", tree / "docs")
+    shutil.copyfile(GITATTRIBUTES, tree / ".gitattributes")
+    for args in (("init", "-q"), ("add", "docs")):
+        result = git(tree, *args, hermetic=True)
+        assert result.returncode == 0, decode_bytes(result.stderr)
+    files = tracked_docs(tree, hermetic=True)
+    assert files
+    assert unpinned(tree, files, hermetic=True) == []
+
+    drop_attr_line(tree, DOCS_LINE)
+    assert sorted(unpinned(tree, files, hermetic=True)) == files
 
 
 # --- samples/README.md --------------------------------------------------------

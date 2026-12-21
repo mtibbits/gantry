@@ -732,9 +732,10 @@ def at(data, line, kind=None):
 
 def test_field_lists():
     names = lambda cls: [f.name for f in dataclasses.fields(cls)]  # noqa: E731
-    assert names(DevagentEntry) == ["project", "line", "kind", "message"]
+    assert names(DevagentEntry) == ["project", "line", "kind", "message", "cause"]
     assert names(ProjectInput) == ["name", "status", "reason", "data"]
-    assert names(PortfolioInput) == ["projects", "devagent_report", "generated_at", "schema_version", "actuals"]
+    assert names(PortfolioInput) == ["projects", "devagent_report", "generated_at", "schema_version", "actuals",
+                                     "issue_facts", "issue_facts_skipped"]
     assert names(ActualsInput) == ["wired", "generated_at", "issues", "report"]
     assert names(IssueActuals) == ["hosts", "operator_s", "agent_wall_s", "tokens", "events", "agent_busy_s", "tests_s",
                                    "ci_s", "model_s", "fable_tokens"]
@@ -938,7 +939,9 @@ def test_reader_imports_no_parser_of_its_own():
 
 # --- one disposition per devagent report entry (Task 5) -------------------------------------
 
-MAPPED_KINDS = ("no_issue", "duplicate_issue", "skipped_line", "unresolved_ref")
+MAPPED_KINDS = ("skipped_line",)
+# Gantry's own kinds whose devagent twins are suppressed where Gantry's entry covers the node (#203).
+OWN_KINDS = ("no_issue", "duplicate_issue", "unresolved_ref")
 
 
 def entry(project_name, line, kind, message):
@@ -967,10 +970,44 @@ def mapped_counts(got, names):
             for kind in MAPPED_KINDS}
 
 
+def own_counts(got, names):
+    return {kind: sum(e.kind == kind for p in got.projects if p.name in names for e in p.data.report)
+            for kind in OWN_KINDS}
+
+
+def is_twin(raw, kinds):
+    """True for a devagent entry of one of `kinds`; of dep_unresolved, only a local one (#203)."""
+    return raw["kind"] in kinds and (raw["kind"] != "dep_unresolved" or hp.auto_entry(raw, raw["project"]))
+
+
+def strip_twins(doc, kinds):
+    """A copy of `doc` without devagent's twin entries of `kinds`, and how many were removed."""
+    doc = copy.deepcopy(doc)
+    kept = [raw for raw in doc["parse_report"] if not is_twin(raw, kinds)]
+    removed = len(doc["parse_report"]) - len(kept)
+    doc["parse_report"] = kept
+    return doc, removed
+
+
+def own_covers(data, raw, twin_kind):
+    """True when Gantry's own `twin_kind` entry covers devagent's entry `raw` in `data`'s report."""
+    on_line = at(data, raw["source_line"], twin_kind)
+    if raw["kind"] != "dep_unresolved":
+        return bool(on_line)
+    about = raw["message"][len(hp.LOCAL_UNRESOLVED[0]):-len(hp.LOCAL_UNRESOLVED[1])]
+    want = deps.MESSAGES["unresolved_ref"].format(line=raw["source_line"], entry=about)
+    return any(e.message == want for e in on_line)
+
+
 def test_disposition_constants():
-    assert pj.MAPPED == {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue",
-                         "near_miss_line": "skipped_line", "dep_unresolved": "unresolved_ref"}
+    assert pj.TWINS == {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue",
+                        "dep_unresolved": "unresolved_ref"}
+    assert tuple(pj.TWINS.values()) == OWN_KINDS
+    assert pj.MAPPED == {"near_miss_line": "skipped_line"}
     assert tuple(pj.MAPPED.values()) == MAPPED_KINDS
+    assert pj.SUPPRESSED_BY_RULE == ("leaf_no_issue", "duplicate_issue", "dep_unresolved", "est_unparseable",
+                                     "dep_cycle", "parser_warning")
+    assert set(pj.TWINS) <= set(pj.SUPPRESSED_BY_RULE) and not set(pj.TWINS) & set(pj.MAPPED)
     assert pj.SUPPRESSED_ALWAYS == ("h_malformed",)
     assert pj.CONSUMED == ("actuals_unavailable",)
     assert not set(pj.CONSUMED) & (set(pj.MAPPED) | set(pj.SUPPRESSED_ALWAYS) | set(pj.SUPPRESSED_BY_RULE))
@@ -1006,19 +1043,24 @@ def test_every_entry_has_one_disposition():
     assert [(e.project, e.line, e.kind) for e in got.actuals.report] == [
         (name, None, "actuals_unavailable") for name in names]
     assert len(names) == 20
-    # Before `edges`: 59 = 13 mapped + 28 suppressed + 5 shown + 13 consumed.
-    assert partition(earlier) == (59, 13, 28, 5, 13)
-    assert mapped_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1, "skipped_line": 2, "unresolved_ref": 4}
+    # Before `edges`: 59 = 2 mapped + 39 suppressed + 5 shown + 13 consumed. The suppressed share is the
+    # remainder, so these sums hold by construction; the twin count below is what checks it (#203).
+    assert partition(earlier) == (59, 2, 39, 5, 13)
+    assert mapped_counts(got, earlier) == {"skipped_line": 2}
+    # Gantry's own entries, from its own passes: the twins of 6 leaf_no_issue, 1 duplicate_issue and 4 local
+    # dep_unresolved.
+    assert own_counts(got, earlier) == {"no_issue": 6, "duplicate_issue": 1, "unresolved_ref": 4}
     assert [(e.project, e.line, e.kind) for e in got.devagent_report if e.project not in later] == [
         ("cycle", 7, "dep_cycle"), ("fences", 17, "parser_warning"), ("nesting", 10, "unknown_meta_key"),
         ("rows", 9, "dep_cycle"), ("rows", 13, "parent_done_leaf_pending")]
-    # With `edges`: four near misses and two unresolved refs mapped; two est_unparseable, an
+    # With `edges`: four near misses mapped and two local dep_unresolved suppressed; two est_unparseable, an
     # issue_malformed and a meta_unreadable shown.
-    assert partition(names) == (97, 31, 29, 17, 20)
-    assert partition(["edges"]) == (11, 6, 0, 4, 1)
-    # With `fires` (#12): five issue-less leaves and seven near misses mapped; two meta_unreadable and an
-    # unknown_meta_key shown (the fires count all three as unread lines, #204).
-    assert partition(["fires"]) == (16, 12, 0, 3, 1)
+    assert partition(names) == (97, 13, 47, 17, 20)
+    assert partition(["edges"]) == (11, 4, 2, 4, 1)
+    # With `fires` (#12): seven near misses mapped and five issue-less leaves suppressed, Gantry's own no_issue
+    # covering each; two meta_unreadable and an unknown_meta_key shown (the fires count all three as unread
+    # lines, #204).
+    assert partition(["fires"]) == (16, 7, 5, 3, 1)
     assert [(e.line, e.kind) for e in got.devagent_report if e.project == "fires"] == [
         (12, "meta_unreadable"), (13, "unknown_meta_key"), (16, "meta_unreadable")]
     # With `models` and `models_project` (#14): two bad_model entries each, shown.
@@ -1032,16 +1074,28 @@ def test_every_entry_has_one_disposition():
     # What is suppressed, by devagent's kind: each is an entry Gantry's own passes report.
     gone = {}
     kept = set(got.devagent_report)
-    mapped_from = {"leaf_no_issue", "duplicate_issue", "near_miss_line"}
     for raw in doc["parse_report"]:
-        if as_shown(raw) not in kept and raw["kind"] not in mapped_from and raw["kind"] not in pj.CONSUMED:
+        if as_shown(raw) not in kept and raw["kind"] != "near_miss_line" and raw["kind"] not in pj.CONSUMED:
             gone[raw["kind"]] = gone.get(raw["kind"], 0) + 1
-    assert gone == {"h_malformed": 14, "est_unparseable": 2, "dep_cycle": 2, "dep_unresolved": 17}
-    assert gone["dep_unresolved"] - mapped_counts(got, names)["unresolved_ref"] == 11  # foreign or malformed
-    assert 14 + 2 + 2 + 11 == 29
+    assert gone == {"h_malformed": 14, "est_unparseable": 2, "dep_cycle": 2, "dep_unresolved": 17,
+                    "leaf_no_issue": 11, "duplicate_issue": 1}
+    # 6 local + 11 foreign or malformed, told apart by classifying each entry, never by Gantry's count of its
+    # own unresolved_ref (the two are equal on this document, so comparing them would pass by coincidence).
+    local = sum(is_twin(raw, ("dep_unresolved",)) for raw in doc["parse_report"] if as_shown(raw) not in kept)
+    assert (local, gone["dep_unresolved"] - local) == (6, 11)
+    assert 14 + 2 + 2 + 17 + 11 + 1 == 47
+    # Each twin not shown is covered by Gantry's own entry on its line, and that entry comes from Gantry's own
+    # passes: it is there with every twin stripped from the document (#203).
+    own = map_document(strip_twins(doc, pj.TWINS)[0])
+    covered = dict.fromkeys(pj.TWINS, 0)
+    for raw in doc["parse_report"]:
+        if is_twin(raw, pj.TWINS) and as_shown(raw) not in kept:
+            covered[raw["kind"]] += own_covers(project(own, raw["project"]).data, raw, pj.TWINS[raw["kind"]])
+    assert covered == {kind: sum(is_twin(raw, (kind,)) for raw in doc["parse_report"]) for kind in pj.TWINS}
+    assert covered == {"leaf_no_issue": 11, "duplicate_issue": 1, "dep_unresolved": 6}
 
 
-def test_mapped_entries_take_gantrys_texts():
+def test_own_entries_take_gantrys_texts():
     got = mapped()
     ids = project(got, "ids").data
     assert [e.message for e in at(ids, 4, "duplicate_issue")] == [
@@ -1056,6 +1110,56 @@ def test_mapped_entries_take_gantrys_texts():
     assert [(e.kind, e.message) for e in at(ids, 11)] == [
         ("skipped_line", "WBS.md line 11: looks like a node but is not one: - [ ]")]
     assert shown_at(got, "ids", 4) == shown_at(got, "ids", 9) == shown_at(got, "ids", 10) == []
+
+
+@pytest.mark.parametrize("kind, count", [("leaf_no_issue", 11), ("duplicate_issue", 1), ("dep_unresolved", 6)])
+def test_site_report_does_not_need_devagents_twins(kind, count):
+    # Gantry's no_issue, duplicate_issue and unresolved_ref come from its own passes over the nodes (#203):
+    # with devagent's twins (a local dep_unresolved only) taken out of the document, every project reads the
+    # same.
+    doc = hp.written_doc()
+    stripped, removed = strip_twins(doc, (kind,))
+    assert removed == count
+    got, bare = map_document(doc), map_document(stripped)
+    for full, less in zip(got.projects, bare.projects, strict=True):
+        assert (less.name, less.data) == (full.name, full.data)
+    assert bare.devagent_report == got.devagent_report
+
+
+def test_twin_without_gantrys_entry_is_shown():
+    """A twin on a node Gantry reports nothing about is shown as written (#203).
+
+    The `nesting` leg (a row with no issue) is green before #203 too. The `edges` leg is not: there a
+    leaf's `issue:` is a list, devagent's issue_malformed, and Gantry reports no no_issue for it (D1)."""
+    frame = entry("nesting", 8, "leaf_no_issue", "leaf 'Frame' has no issue")
+    listed = entry("edges", 12, "leaf_no_issue", "leaf 'List issue' has no issue")
+    # A duplicate_issue on the first holder is shown too: test_unnamed_and_colliding_kinds_are_shown_as_written.
+    got = with_entries(frame, listed)
+    nesting, edges = project(got, "nesting").data, project(got, "edges").data
+    assert shown_at(got, "nesting", 8) == [("leaf_no_issue", frame["message"])]
+    assert at(nesting, 8, "no_issue") == []
+    assert shown_at(got, "edges", 12) == [
+        ("issue_malformed", 'issue ["Issue-9"] is not a string; the node carries no issue'),
+        ("leaf_no_issue", listed["message"])]
+    assert at(edges, 12, "no_issue") == []
+
+
+def test_reworded_dep_unresolved_keeps_gantrys_entry():
+    # A dep_unresolved whose message names no entry of the node is shown; Gantry's own unresolved_ref about
+    # that entry stands either way (#203).
+    reworded = "depends_on Issue-99 names nothing here"
+
+    def reword(doc):
+        (raw,) = [e for e in doc["parse_report"] if (e["project"], e["source_line"], e["kind"]) == (
+            "ids", 9, "dep_unresolved") and "'Issue-99'" in e["message"]]
+        raw["message"] = reworded
+
+    got = with_entries(change=reword)
+    ids = project(got, "ids").data
+    assert [e.message for e in at(ids, 9, "unresolved_ref")] == [
+        "WBS.md line 9: depends_on entry '1.4' names no issue: id in this file",
+        "WBS.md line 9: depends_on entry 'Issue-99' names no issue: id in this file"]
+    assert shown_at(got, "ids", 9) == [("dep_unresolved", reworded)]
 
 
 def test_foreign_entry_yields_only_gantrys_entry():
@@ -1159,7 +1263,7 @@ def test_bad_priority_and_malformed_entry_appear_once():
     assert [e.kind for e in at(refs_data, 4)] == ["malformed_ref"] * 4
     assert malformed.count(deps.MESSAGES["malformed_ref"].format(line=4, entry=":Issue-1")) == 1
     assert shown_at(got, "refs", 4) == []
-    # Line 5 holds one of each: a local entry naming nothing (mapped) and a malformed one (Gantry's).
+    # Line 5 holds one of each, both Gantry's own: a local entry naming nothing and a malformed one.
     assert [(e.kind, e.message) for e in at(refs_data, 5) if e.kind != "bad_priority"] == [
         ("unresolved_ref", "WBS.md line 5: depends_on entry 'Issue-99' names no issue: id in this file"),
         ("malformed_ref", "WBS.md line 5: depends_on entry 'a:b:c' is not an id or <site>:<id>")]
@@ -1347,8 +1451,9 @@ def test_warned_key_re_matches_the_pinned_parser_texts():
 
 
 def test_many_unresolved_entries_cost_one_pass(monkeypatch):
-    # One node with 2,000 entries that name nothing: each devagent entry is matched through one index of the
-    # node's depends_on, built once, so the work grows with the entries, not with their square.
+    # One node with 2,000 entries that name nothing. Gantry's own unresolved_ref entries, in depends_on order,
+    # come from gantry.deps (#203); each devagent twin is matched through one index of the node's depends_on,
+    # built once, so the work grows with the entries, not with their square: the meta_values count pins that.
     doc = hp.written_doc()
     edges = next(p for p in doc["projects"] if p["project"] == "edges")
     node = next(n for n in edges["nodes"] if n["source_line"] == 11)
@@ -1366,6 +1471,7 @@ def test_many_unresolved_entries_cost_one_pass(monkeypatch):
     found = at(project(got, "edges").data, 11, "unresolved_ref")
     assert [e.message for e in found] == [deps.MESSAGES["unresolved_ref"].format(line=11, entry=name)
                                           for name in names]
+    assert shown_at(got, "edges", 11) == []  # each of the 2,000 twins is matched to its entry and suppressed
     assert sum(raw is not None and len(real(raw)) == 2000 for raw in calls) == 1
 
 
@@ -1413,6 +1519,62 @@ def test_actuals_entries_are_consumed(tmp_path):
     doc = hp.written_doc()
     doc["parse_report"] = [raw for raw in doc["parse_report"] if raw["kind"] != "actuals_unavailable"]
     assert map_document(doc).actuals.report == ()
+
+
+def cause_doc(version, *causes, extra=()):
+    """written.json, wired, with its own actuals_unavailable entries replaced by one per cause
+    (on "ids" then "not_utf8", ...), each led by ACTUALS_LEAD, plus `extra` raw entries; at `version`."""
+    doc = hp.with_actuals(hp.written_doc(), {})
+    doc["parse_report"] = [raw for raw in doc["parse_report"] if raw["kind"] != hp.ACTUALS_KIND]
+    for name, cause in zip(("ids", "not_utf8", "gone"), causes):
+        doc["parse_report"].append({**entry(name, None, hp.ACTUALS_KIND, hp.LEAD_MISSING), "cause": cause})
+    doc["parse_report"] += [dict(raw) for raw in extra]
+    return hp.with_version(doc, version)
+
+
+# devagent's cause from schema 1.6 (#1271), kept as written on a consumed entry; one leg per case (Issue-123).
+@pytest.mark.parametrize("leg", ["kept-at-1.6", "none-at-1.5", "other-kind-at-1.6", "both-readers-agree"])
+def test_actuals_cause_kept_from_1_6(tmp_path, leg):
+    if leg == "kept-at-1.6":
+        got = map_document(cause_doc("1.6", "unusable", "frobbed"))
+        # As written and in document order, a value Gantry does not know included.
+        assert [(e.project, e.cause) for e in got.actuals.report] == [("ids", "unusable"), ("not_utf8", "frobbed")]
+    elif leg == "none-at-1.5":
+        # Below the minor that added it the field is unknown: ignored, never read.
+        got = map_document(cause_doc("1.5", "unusable", "frobbed"))
+        assert [e.cause for e in got.actuals.report] == [None, None]
+        assert [e.project for e in got.actuals.report] == ["ids", "not_utf8"]
+    elif leg == "other-kind-at-1.6":
+        later = {**entry("ids", None, "kind_from_a_later_release", "something new"), "cause": "missing"}
+        got = map_document(cause_doc("1.6", "stale", extra=[later]))
+        shown = [e for e in got.devagent_report if e.kind == "kind_from_a_later_release"]
+        assert [(e.message, e.cause) for e in shown] == [("something new", None)]
+        assert [e.cause for e in got.actuals.report] == ["stale"]
+    else:
+        doc = cause_doc("1.6", "missing", "stale")
+        for got in (map_document(doc), hp.read_doc(tmp_path, doc)):
+            assert [e.cause for e in got.actuals.report] == ["missing", "stale"]
+
+
+# From minor 6 a consumed entry's `cause`, when present, is a string (schema-history/1.6.json); one leg
+# per case (Issue-123).
+@pytest.mark.parametrize("leg", ["refused-at-1.6", "ignored-at-1.5", "other-kind-at-1.6"])
+@pytest.mark.parametrize("bad", [7, None, [], {}], ids=["int", "null", "list", "object"])
+def test_actuals_cause_shape_refused(bad, leg):
+    if leg == "refused-at-1.6":
+        doc = cause_doc("1.6", bad)
+        k = next(i for i, raw in enumerate(doc["parse_report"]) if raw["kind"] == hp.ACTUALS_KIND)
+        with pytest.raises(PortfolioLoadError) as info:
+            map_document(doc)
+        assert info.value.kind == "schema"
+        assert str(info.value) == schema_text("the portfolio document", f"$.parse_report[{k}].cause", "not a string")
+    elif leg == "ignored-at-1.5":
+        # Below minor 6 the field is unknown and not looked at.
+        assert [e.cause for e in map_document(cause_doc("1.5", bad)).actuals.report] == [None]
+    else:
+        # At 1.6 only a consumed entry's is looked at.
+        later = {**entry("ids", None, "kind_from_a_later_release", "something new"), "cause": bad}
+        assert map_document(cause_doc("1.6", "stale", extra=[later])).actuals.report[0].cause == "stale"
 
 
 def test_actuals_generated_at(tmp_path):
@@ -1549,17 +1711,15 @@ def test_unwired_documents_read_as_today(tmp_path):
         assert (got.projects, got.devagent_report, got.generated_at) == (
             wired.projects, wired.devagent_report, wired.generated_at), minor
         assert dataclasses.replace(wired, actuals=got.actuals) == got
-        # In an unwired document nothing under projects[].issues is looked at: garbage there reads the same.
+        # In an unwired document nothing under projects[].issues[].actuals is looked at: garbage there reads the
+        # same. #213's unwired contract also left `issues` itself unlooked at; #202 checks its shape in every
+        # document (test_portfolio_issue_facts.test_issues_not_a_list_is_refused_in_every_document).
         for spoil in ("garbage", [hp.slot()], None):
             spoiled = copy.deepcopy(doc)
             for project in spoiled["projects"]:
                 for item in project["issues"]:
                     item["actuals"] = spoil
             assert map_document(spoiled) == got, (minor, spoil)
-        spoiled = copy.deepcopy(doc)
-        for project in spoiled["projects"]:
-            project["issues"] = "garbage"
-        assert map_document(spoiled) == got, minor
     # The older minors differ from the reader's own only in the model tiers (#14).
     assert got.schema_version == "1.3" and got.projects == mapped().projects
 

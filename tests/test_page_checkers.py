@@ -513,8 +513,8 @@ OWN = {"package.json", "package-lock.json", "driver.js", "harness.py", "gate.py"
 EXPECTED = {"page_rules.json", "known_bad/element_context.html", "known_bad/attribute_context.html"} | OWN
 ASCII_LF = sorted({f"{PAGE_SCRIPT}/{rel}" for rel in EXPECTED} | {"tests/page_safety.py", "tests/test_page_checkers.py"})
 SKIP_DIRS = {"__pycache__", "node_modules"}
-# docs/ has no eol rule and may be CRLF on a Windows checkout: the commit
-# check, not the byte test.
+# docs/ is LF since #124, but a checkout made before it may still hold CRLF:
+# this doc stays under the commit check, not the byte test.
 DOC = "docs/page-safety.md"
 
 
@@ -1365,7 +1365,8 @@ def test_handshake_waits_the_longer_timeout(monkeypatch, reply_timeout, expected
 WORKFLOW = ".github/workflows/test.yml"
 # jsdom 30.1.3's engines floor (^24.15.0 on the 24 line).
 NODE_FLOOR = (24, 15, 0)
-SETUP_NODE_RE = re.compile(r"(?:- )?uses: actions/setup-node@v(\d+)")
+# The pin form itself is test_workflow_pins.py's check; here only the action and its major.
+SETUP_NODE_RE = re.compile(r"(?:- )?uses: actions/setup-node@\S+ # v(\d+)\.\d+\.\d+")
 
 
 def workflow_lines():
@@ -1381,8 +1382,8 @@ def workflow_node_major():
 def test_test_workflow_installs_node():
     lines = workflow_lines()
     steps = [
-        lambda line: line in ("uses: actions/setup-python@v5", "- uses: actions/setup-python@v5"),
-        # A newer setup-node major takes the same inputs.
+        lambda line: line.removeprefix("- ").startswith("uses: actions/setup-python@"),
+        # A newer setup-node major (read from the pin's version comment) takes the same inputs.
         lambda line: (m := SETUP_NODE_RE.fullmatch(line)) is not None and int(m.group(1)) >= 4,
         lambda line: line == 'node-version: "24"',
         lambda line: line == "- run: npm ci --prefix tests/page_script",

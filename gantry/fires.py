@@ -3,7 +3,9 @@ every site. docs/daily-screen.md states the rules.
 
 A pure collector: it reads only what build_all hands it (the BuildResult,
 the config, the fires list as the run read it, {site: SiteRecords} and one
-aware reference time) and never opens a file or reads the clock. Each
+aware reference time) and never reads the clock. It opens no file, with one
+defensive exception: a STUCK the site read listed but the portfolio JSON
+holds no usable marker for is read from disk (#202). Each
 source in the ordered registry SOURCES returns fires and a read status for
 what it read; collect_fires isolates a source that fails, merges an open P0
 leaf with its STUCK fire, orders the fires and builds the report, so
@@ -17,12 +19,23 @@ this module binds to them. Record and fires-list text is kept verbatim:
 escaping happens once, where a page renders it.
 """
 
+import os
 import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry import fires_list, priority
-from gantry.devagent_records import ABSENT, FOLDER_MISSING, PRESENT, READ, UNREADABLE
+from gantry.devagent_records import (
+    ABSENT,
+    FOLDER_MISSING,
+    LISTED,
+    PRESENT,
+    READ,
+    UNREADABLE,
+    document_stuck,
+    document_stuck_usable,
+    read_issue_records,
+)
 from gantry.sites import NO_WBS
 from gantry.stamp import public_text
 
@@ -315,7 +328,8 @@ FINISHED_STATES = ("done", "skipped")
 def holds_marker(records) -> bool:
     """Whether an issue folder holds a STUCK marker. A folder that vanished
     between listings holds none, as #31 reads a STUCK deleted between listing
-    and read; any other folder #31 could not list holds an unreadable one."""
+    and read; any other folder #31 could not list holds an unreadable one. A
+    `listed` STUCK (one the portfolio JSON documents, #202) is a marker."""
     record = records.stuck
     if record.status == ABSENT:
         return False
@@ -323,7 +337,8 @@ def holds_marker(records) -> bool:
 
 
 def marker_why(record) -> str:
-    """`step N name: reason`, with what is missing named as unknown."""
+    """`step N name: reason`, with what is missing named as unknown. A `listed` STUCK (#202) is
+    never passed here: StuckSource first takes its marker from the document (documented_marker)."""
     if record.status != PRESENT:
         return MARKER_UNKNOWN_WHY
     m = record.value
@@ -332,13 +347,29 @@ def marker_why(record) -> str:
     return f"{step}: {reason}"
 
 
+def documented_marker(context, entry, issue, folder):
+    """`folder` with its `listed` STUCK replaced by the marker the portfolio JSON holds for
+    (site, issue), through document_stuck (#202); any other folder unchanged. A listed STUCK the
+    document holds no usable marker for is read from disk, as every other disagreement is."""
+    if folder.stuck.status != LISTED:
+        return folder
+    fact = context.result.document.issue_facts.get((entry.name, issue))
+    if fact is not None and document_stuck_usable(fact.stuck):
+        return replace(folder, stuck=document_stuck(fact.stuck))
+    disk = read_issue_records(context.result.roots, os.path.join(os.fspath(entry.planning_dir), issue),
+                              site=entry.name)
+    return replace(folder, stuck=disk.stuck)
+
+
 class StuckSource(PerSiteSource):
     """Every STUCK marker in a site's issue folders. Each has exactly one
     outcome, tested in this order: a fire when the site's WBS.md was not read
     (leaf_unknown); the no-open-leaf count when no leaf names the folder or
     the first leaf that does is done or skipped (or the site has no WBS.md);
     the parked count when that leaf or its checklist is parked; else a fire
-    (parked_unknown when the checklist could not be read)."""
+    (parked_unknown when the checklist could not be read). A `listed` STUCK
+    takes its step, reason and time from the portfolio JSON before any
+    outcome is decided (#202; documented_marker)."""
 
     name = "stuck"
 
@@ -356,7 +387,7 @@ class StuckSource(PerSiteSource):
             joined.setdefault(leaf.issue, leaf)
         found, parked, no_leaf = [], [], []
         for issue in sorted(records.issues):
-            folder = records.issues[issue]
+            folder = documented_marker(context, entry, issue, records.issues[issue])
             if not holds_marker(folder):
                 continue
             leaf = joined.get(issue)

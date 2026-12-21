@@ -32,8 +32,9 @@ tables) with `generated_at` set to a fixed time, and provenance.json beside it; 
 aggregator's document over a copy of samples/ with the same fixed time, and
 samples_provenance.json, the sha256 of each input it read (#84). In both
 documents the throwaway devagent home's actuals.json path, which each
-actuals_unavailable message starts with, is written as
-devagent-home/actuals.json (#213). The sample document is made with the
+actuals_unavailable message below schema 1.6 starts with, is written as
+devagent-home/actuals.json (#213); a 1.6 message names no path and is kept
+as written. The sample document is made with the
 sample actuals: its `actuals.generated_at` is set to the same fixed time, and
 one that holds an actuals_unavailable entry is refused, never written (#25).
 --check
@@ -50,7 +51,7 @@ or --check found a difference; 2 a usage error, no bash, or --devagent is not
 a devagent checkout at the pinned release. The aggregator runs offline with five environment names (PATH,
 HOME, DA_HOME, TZ, LC_ALL) and every path made absolute first. No absolute
 path reaches a file --fixtures writes. The sample document is devagent's own:
-made with --without-actuals, at schema 1.3 its actuals_unavailable messages
+made with --without-actuals, below schema 1.6 its actuals_unavailable messages
 name the sample home's actuals.json by its absolute path.
 docs/worksite-page.md states the rules.
 
@@ -61,6 +62,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -99,8 +101,12 @@ DOCUMENT = ("portfolio", "portfolio.json")
 OUT = "devagent/out"  # the sample devagent home, relative to the samples folder
 FIXED_TIME = "2026-01-12T09:30:00Z"
 # What a committed fixture holds in place of `<the throwaway devagent home>/actuals.json`, the
-# absolute path devagent's actuals_unavailable messages start with (#213).
+# absolute path devagent's actuals_unavailable messages start with below schema 1.6 (#213).
 ACTUALS_PLACEHOLDER = "devagent-home/actuals.json"
+# devagent #1271: from schema 1.6 an actuals_unavailable message names no path. Both are the
+# reader's (CAUSE_MINOR, VERSION_RE in gantry/portfolio_json.py), copied: this tool imports no gantry.
+PATHLESS_MINOR = 6
+VERSION_RE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 ACTUALS_KIND = "actuals_unavailable"
 # The fictional actuals file (#25), relative to the samples folder; its copy's name in the devagent
 # home, where devagent reads it; and the form of its `generated_at` (devagent's: UTC, to the second).
@@ -108,7 +114,7 @@ ACTUALS_SAMPLE = "actuals/actuals.json"
 ACTUALS_NAME = "actuals.json"
 ACTUALS_STAMP = "%Y-%m-%dT%H:%M:%SZ"
 # The first form's warning, on stderr, when the sample actuals were copied and devagent's document
-# holds an actuals_unavailable entry all the same. devagent's own message starts with a path: not shown.
+# holds an actuals_unavailable entry all the same. Below 1.6 devagent's own message starts with a path: not shown.
 ACTUALS_NOT_TAKEN = ("warning: devagent did not take the sample actuals; the document holds none, and its "
                      "parse_report says why")
 NOT_CHECKOUT = "--devagent is not a devagent checkout (no .claude-plugin/plugin.json version)"
@@ -358,21 +364,32 @@ def compare(items, differs="differs"):
     return lines
 
 
+def _pathless(doc) -> bool:
+    """Whether `doc`'s schema_version is MAJOR.MINOR with a minor of PATHLESS_MINOR or later. Any
+    other value, an absent or malformed one included, is not: it keeps the pre-1.6 rule."""
+    version = doc.get("schema_version")
+    match = VERSION_RE.fullmatch(version) if isinstance(version, str) else None
+    return match is not None and int(match.group(2)) >= PATHLESS_MINOR
+
+
 def fix_home_path(doc, da_home) -> dict:
     """`doc` with devagent's actuals.json path, `<da_home>/actuals.json`, written as
-    ACTUALS_PLACEHOLDER in every actuals_unavailable message, in place (#213); returns `doc`.
+    ACTUALS_PLACEHOLDER in every actuals_unavailable message below schema 1.6, in place (#213);
+    returns `doc`.
 
-    `da_home` is the devagent home run_aggregator was given. Refused when such a message
-    does not hold the path, and when the home's path is still anywhere in the document
-    afterwards: no fixture is written with it."""
+    `da_home` is the devagent home run_aggregator was given. Below schema 1.6 it is refused
+    when such a message does not hold the path. From 1.6 (PATHLESS_MINOR) a message names no
+    path and is kept as written. Either way it is refused when the home's path is anywhere in
+    the document afterwards: no fixture is written with it."""
     home = home_text(da_home)
     path = f"{home}/{ACTUALS_NAME}"
-    for entry in doc["parse_report"]:
-        if entry["kind"] != ACTUALS_KIND:
-            continue
-        if path not in entry["message"]:
-            raise Refused("an actuals_unavailable message does not name devagent's home path")
-        entry["message"] = entry["message"].replace(path, ACTUALS_PLACEHOLDER, 1)
+    if not _pathless(doc):
+        for entry in doc["parse_report"]:
+            if entry["kind"] != ACTUALS_KIND:
+                continue
+            if path not in entry["message"]:
+                raise Refused("an actuals_unavailable message does not name devagent's home path")
+            entry["message"] = entry["message"].replace(path, ACTUALS_PLACEHOLDER, 1)
     # Compared as JSON writes it, so a path holding a quote or a backslash is found too.
     if json.dumps(home, ensure_ascii=False)[1:-1] in json.dumps(doc, ensure_ascii=False):
         raise Refused("devagent's home path would reach a fixture")

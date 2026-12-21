@@ -598,6 +598,141 @@ def test_readers_never_raise_on_bytes(tmp_path):
     assert again.checklist.value.revision is None and again.stuck.value.step is None
 
 
+# --- documented STUCK markers in the site read (#202) --------------------------------------
+
+import json  # noqa: E402
+
+SITE_READ_SNAPSHOT = FIXTURES / "site_read_snapshot.json"
+
+
+def sample_site_reads(**kwargs) -> dict:
+    """{site: its read_site_records, as plain text} for every sample site with a planning
+    directory; `kwargs` go to each read."""
+    from gantry.config import load_config
+    from gantry.sites import config_roots, load_sites
+
+    config = load_config(SAMPLE_CONFIG)
+    roots = config_roots(config)
+    found = {}
+    for site in load_sites(config, roots)[0]:
+        if site.planning_dir is None:
+            continue
+        got = dr.read_site_records(roots, site.planning_dir, site=site.name, **kwargs)
+        found[site.name] = {"status": got.status, "reason": got.reason, "skipped": got.skipped,
+                            "issues": {name: [repr(r) for r in records_of(records)]
+                                       for name, records in got.issues.items()}}
+    return found
+
+
+def test_site_read_without_documented_stuck_is_unchanged():
+    """A guard taken before #202's change (pothole devagent Issue-799): with no documented STUCK
+    named, the site read equals the committed snapshot of the read before it, record for record."""
+    expected = json.loads(SITE_READ_SNAPSHOT.read_text(encoding="utf-8"))
+    got = sample_site_reads()
+    assert sum(len(site["issues"]) for site in got.values()) > 0
+    assert got == expected
+
+
+def opens(monkeypatch, name=None):
+    """What read_bytes_confined is asked to open, by the name devagent_records binds: every opened
+    file's name, or with `name` the folder of each opened file so named."""
+    opened = []
+    real = dr.read_bytes_confined
+
+    def spy(roots, path, **kwargs):
+        if name is None:
+            opened.append(os.path.basename(path))
+        elif os.path.basename(path) == name:
+            opened.append(os.path.basename(os.path.dirname(path)))
+        return real(roots, path, **kwargs)
+
+    monkeypatch.setattr(dr, "read_bytes_confined", spy)
+    return opened
+
+
+def stuck_opens(monkeypatch):
+    """The folders whose STUCK read_bytes_confined is asked to open."""
+    return opens(monkeypatch, "STUCK")
+
+
+def three_stuck_folders(plan_dir):
+    for name in ("Issue-13", "Issue-14", "Issue-16"):
+        issue_folder(plan_dir, name)
+    return directory_roots([plan_dir])
+
+
+def test_documented_stuck_is_listed_not_opened(tmp_path, monkeypatch):
+    plan_dir = tmp_path / "plan"
+    roots = three_stuck_folders(plan_dir)
+    opened = stuck_opens(monkeypatch)
+    got = dr.read_site_records(roots, plan_dir, stuck_listed=frozenset({"Issue-13", "Issue-14"}))
+    assert got.issues["Issue-13"].stuck == got.issues["Issue-14"].stuck == dr.Record(dr.LISTED, None, None)
+    assert got.issues["Issue-16"].stuck.status == dr.PRESENT
+    # The one folder not named is opened; the two named are not.
+    assert opened == ["Issue-16"]
+    # Checklists are still opened: the phase rows, the parked test and the time thieves read them.
+    assert all(records.checklist.status == dr.PRESENT for records in got.issues.values())
+
+
+def test_documented_stuck_missing_on_disk_is_absent(tmp_path):
+    plan_dir = tmp_path / "plan"
+    issue_folder(plan_dir, files={"checklist.md": (WRITTEN / "Issue-13" / "checklist.md").read_bytes()})
+    got = dr.read_site_records(directory_roots([plan_dir]), plan_dir, stuck_listed=frozenset({"Issue-13"}))
+    assert got.issues["Issue-13"].stuck == dr.Record(dr.ABSENT, None, None)
+
+
+def test_undocumented_stuck_on_disk_is_read(tmp_path):
+    plan_dir = tmp_path / "plan"
+    roots = three_stuck_folders(plan_dir)
+    got = dr.read_site_records(roots, plan_dir, stuck_listed=frozenset({"Issue-13"}))
+    expected = dr.read_stuck((WRITTEN / "Issue-13" / "STUCK").read_text(encoding="utf-8"))
+    assert got.issues["Issue-14"].stuck == dr.Record(dr.PRESENT, expected, None)
+
+
+def test_documented_stuck_link_is_unreadable(tmp_path, monkeypatch):
+    plan_dir = tmp_path / "plan"
+    folder = issue_folder(plan_dir, files={})
+    target = tmp_path / "target"
+    target.write_bytes(b"Step:        2 SENTINEL-NEVER-READ\nReason:      SENTINEL-NEVER-READ\n")
+    helpers_links.symlink(target, folder / "STUCK")
+    outside = issue_folder(tmp_path / "elsewhere", "Issue-99")
+    helpers_links.link_dir(outside, plan_dir / "Issue-99")
+    opened = stuck_opens(monkeypatch)
+    got = dr.read_site_records(directory_roots([plan_dir]), plan_dir,
+                               stuck_listed=frozenset({"Issue-13", "Issue-99"}))
+    assert got.issues["Issue-13"].stuck == dr.Record("unreadable", None, "STUCK is a link")
+    assert got.skipped == {"Issue-99": "is a link"} and "Issue-99" not in got.issues
+    assert opened == [] and "SENTINEL" not in repr(got)
+
+
+def test_issue_read_still_opens_all_three(tmp_path, monkeypatch):
+    plan_dir = tmp_path / "plan"
+    folder = issue_folder(plan_dir)
+    opened = opens(monkeypatch)
+    got = dr.read_issue_records(directory_roots([plan_dir]), folder)
+    assert sorted(opened) == sorted(RECORD_NAMES)
+    assert [r.status for r in records_of(got)] == [dr.PRESENT] * 3
+
+
+def test_documented_stuck_newer_than_document_is_read(tmp_path):
+    plan_dir = tmp_path / "plan"
+    roots = three_stuck_folders(plan_dir)
+    generated_at = datetime(2026, 3, 1, 12, 0, 0, tzinfo=timezone.utc)
+    stamp = generated_at.timestamp()
+    os.utime(plan_dir / "Issue-13" / "STUCK", (stamp + 5, stamp + 5))  # changed after the document
+    os.utime(plan_dir / "Issue-14" / "STUCK", (stamp - 60, stamp - 60))  # older than the document
+    # Written in the document's own second: not newer (devagent floors generated_at to the second).
+    os.utime(plan_dir / "Issue-16" / "STUCK", (stamp + 0.5, stamp + 0.5))
+    named = frozenset({"Issue-13", "Issue-14", "Issue-16"})
+    got = dr.read_site_records(roots, plan_dir, stuck_listed=named, stuck_newer_than=generated_at)
+    assert got.issues["Issue-13"].stuck.status == dr.PRESENT
+    assert got.issues["Issue-14"].stuck.status == dr.LISTED
+    assert got.issues["Issue-16"].stuck.status == dr.LISTED
+    # No document time (the sample-mode carve-out): every named marker stays listed.
+    unchecked = dr.read_site_records(roots, plan_dir, stuck_listed=named)
+    assert {r.stuck.status for r in unchecked.issues.values()} == {dr.LISTED}
+
+
 # --- verbatim text and the single-reader rule (Task 7) -------------------------------------
 
 import ast  # noqa: E402

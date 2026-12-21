@@ -213,7 +213,8 @@ def _local_deps(node, project_name):
 
 
 def auto_report(project) -> list[dict]:
-    """The report entries devagent writes of every project and Gantry maps, in line order:
+    """The report entries devagent writes of every project and Gantry suppresses where its own pass
+    reports the node (#203), in line order:
     a leaf with no issue key, an issue repeated from an earlier line, and a local
     depends_on entry that names no issue of the project."""
     name = project["project"]
@@ -362,12 +363,22 @@ def auto_entry(entry, project_name):
     return deps.classify(message[len(head):-len(tail)], project_name).kind == "local"
 
 
-def _named_project(doc, project_name) -> dict:
+def named_project(doc, project_name) -> dict:
     """`project_name`'s entry in `doc`'s projects; ValueError when it has none."""
     proj = next((p for p in doc["projects"] if p["project"] == project_name), None)
     if proj is None:
         raise ValueError(f"the document holds no project {project_name!r}")
     return proj
+
+
+def not_id_message(issue) -> str:
+    """devagent's issue_not_id message for `issue`: the issue dir it refused to read."""
+    return f"issue '{issue}' is not an issue id; its issue dir is not read"
+
+
+def refusal_entry(project, line, issue) -> dict:
+    """A parse_report entry by which devagent refused `issue` on `project`'s `line` (#202)."""
+    return {"project": project, "source_line": line, "kind": "issue_not_id", "message": not_id_message(issue)}
 
 
 def append_nodes(doc, project_name, *nodes) -> dict:
@@ -377,7 +388,7 @@ def append_nodes(doc, project_name, *nodes) -> dict:
     entries of the kinds auto_report writes are written again, and every other
     entry (a foreign or malformed dep_unresolved among them) is kept."""
     out = copy.deepcopy(doc)
-    proj = _named_project(out, project_name)
+    proj = named_project(out, project_name)
     last = max((n["source_line"] for n in proj["nodes"]), default=0)
     added = project(project_name, *nodes, start=last + 1)["nodes"]
     ids = {n["id"]: f"n{i}" for i, n in enumerate(added, start=_highest_id(out) + 1)}
@@ -398,7 +409,7 @@ def set_models(doc, project_name, line, *, thinking, checking) -> dict:
 
     Each class is None (null), `(value, source)` or ABSENT (the key dropped).
     The node gets a `models` object when it has none. Returns `doc`."""
-    proj = _named_project(doc, project_name)
+    proj = named_project(doc, project_name)
     node = next((n for n in proj["nodes"] if n["source_line"] == line), None)
     if node is None:
         raise ValueError(f"project {project_name!r} has no node on line {line}")
@@ -417,7 +428,8 @@ def set_models(doc, project_name, line, *, thinking, checking) -> dict:
 # usable file every slot is null and each project gets one actuals_unavailable entry.
 
 # devagent's message when the file does not exist (ACTUALS_MISSING in its scripts/lib/portfolio.py;
-# test_actuals_message_is_the_tags holds it to the pin). `{path}` is the file's absolute path.
+# test_actuals_message_is_the_tags holds it to the pin). `{path}` is the file's absolute path below
+# schema 1.6, and ACTUALS_LEAD from 1.6 (devagent #1271); these texts are the floor pin's, at 1.3.
 ACTUALS_MISSING = "{path} does not exist; actuals are empty; run /devagent:actuals"
 # devagent's message for a file more than 7 days older than the document (here, one generated 2026-01-01).
 ACTUALS_STALE = ("{path} was generated at 2026-01-01T00:00:00Z, more than 7 days before this document; "
@@ -427,6 +439,11 @@ ACTUALS_STALE = ("{path} was generated at 2026-01-01T00:00:00Z, more than 7 days
 # pin by the same test). `{detail}` is devagent's one-line reason.
 ACTUALS_UNREADABLE = "{path} could not be read: {detail}; actuals are empty"
 ACTUALS_UNUSABLE = "{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals"
+# What a message starts with in place of the path from schema 1.6, which also carries `cause` (#1271),
+# and two such messages.
+ACTUALS_LEAD = "actuals.json"
+LEAD_MISSING = ACTUALS_MISSING.format(path=ACTUALS_LEAD)
+LEAD_STALE = ACTUALS_STALE.format(path=ACTUALS_LEAD)
 # The entry's kind. devagent writes it only in a document that has the top-level `actuals` key (its
 # build_document), so it is about the document, not about a site's WBS.md text.
 ACTUALS_KIND = sp.ACTUALS_KIND
@@ -500,9 +517,20 @@ def with_actuals(doc, slots, generated_at=ACTUALS_AT) -> dict:
     return out
 
 
-def unavailable(doc, message, projects=None) -> dict:
+def facts(entry, stuck=None, checklist="absent", next_step=None, next_step_number=None) -> dict:
+    """A copy of the `issues[]` entry `entry` with the four per-issue keys devagent writes on every
+    entry (#202): `stuck` (null or {step, reason, since}), `checklist`, `next_step` and
+    `next_step_number`. Pinned against the aggregator's own entries by test_portfolio_issue_facts."""
+    out = copy.deepcopy(entry)
+    out.update({"stuck": copy.deepcopy(stuck), "checklist": checklist, "next_step": next_step,
+                "next_step_number": next_step_number})
+    return out
+
+
+def unavailable(doc, message, projects=None, *, cause=None) -> dict:
     """A copy of `doc` with one actuals_unavailable entry of `message`, with no line, per project
-    named in `projects` (default: every project of the document, as devagent writes them).
+    named in `projects` (default: every project of the document, as devagent writes them). With
+    `cause`, each entry also carries it after `message`, as devagent writes from schema 1.6.
 
     Each goes where devagent's report order puts it: after the earlier projects' entries and its
     own line-less ones, before its entries that have a line. A name the document lacks gets its
@@ -518,7 +546,17 @@ def unavailable(doc, message, projects=None) -> dict:
                 if rank > order[name] or (rank == order[name] and item["source_line"] is not None):
                     at = i
                     break
-        report.insert(at, {"project": name, "source_line": None, "kind": ACTUALS_KIND, "message": message})
+        item = {"project": name, "source_line": None, "kind": ACTUALS_KIND, "message": message}
+        if cause is not None:
+            item["cause"] = cause
+        report.insert(at, item)
+    return out
+
+
+def with_version(doc, version) -> dict:
+    """A copy of `doc` with `schema_version` set to `version`."""
+    out = copy.deepcopy(doc)
+    out["schema_version"] = version
     return out
 
 

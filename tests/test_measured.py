@@ -273,6 +273,14 @@ def test_actuals_cause_gives_no_ratio(tmp_path, cause):
     assert all(r.basis is None and r.site_ratio is None for r in got.values())
 
 
+def test_cause_reaches_measured(tmp_path):
+    # From schema 1.6 the entry's `cause` is read: devagent's `unusable` is `invalid`, whatever the message says.
+    sites = {"alpha": site([0.1, 0.2, 0.3, 0.4, 0.5]), "beta": site([0.2])}
+    got = measure(tmp_path / "b", sites,
+                  edit=lambda doc: hp.with_version(hp.unavailable(doc, hp.LEAD_MISSING, cause="unusable"), "1.6"))
+    assert [figures(r) for r in got.values()] == [(None, 0, 0, 0, "actuals invalid")] * 2
+
+
 def test_ratio_above_max_refused(tmp_path):
     got = one(tmp_path, [30] * 5)
     assert figures(got) == (None, 5, 0, 0, "median above 24")

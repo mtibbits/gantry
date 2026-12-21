@@ -19,6 +19,12 @@ actuals, and devagent's actuals_unavailable entries, which it consumes: no
 page shows one. gantry.actuals derives the strategic page's effort figures
 from the part (#25), and reads only a cause from those entries.
 
+The result's `issue_facts` (#202) holds each issue entry's `stuck`, `checklist`,
+`next_step` and `next_step_number`, in every document. A value problem in one
+entry never refuses the document: that entry is not carried, and is named in
+`issue_facts_skipped`. gantry.fires takes a STUCK marker's step, reason and time
+from it (through gantry.devagent_records.document_stuck).
+
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and
 no parent link is followed before it has been checked.
@@ -59,6 +65,8 @@ SCHEMA_ID = "devagent-portfolio"
 MAJOR, MINOR = 1, 3
 # The minor that added each leaf's `models` (#14).
 MODELS_MINOR = 2
+# The minor that added parse_report[].cause (devagent #1271): read only on a consumed entry.
+CAUSE_MINOR = 6
 # The classes of a leaf's `models`, in the document's order (not render's tier names).
 MODEL_KEYS = ("thinking", "checking")
 # The JSON sources a leaf's tiers are read from: a leaf with no `wbs` class has none (#14).
@@ -92,6 +100,14 @@ EST_CLASS_KINDS = {"absent": "absent", "placeholder": "placeholder", "time": "ti
                    "unparseable": "unparseable"}
 # devagent's `est.src` values; any other reads as None (operator-owned).
 EST_SRC_VALUES = ("confirmed", "derived")
+# The per-issue keys devagent writes on every `projects[].issues[]` entry (#202), and a
+# `checklist`'s values at the pin. An entry carries facts only when it holds all four.
+FACT_KEYS = ("stuck", "checklist", "next_step", "next_step_number")
+CHECKLIST_VALUES = ("absent", "open", "complete")
+STUCK_KEYS = ("step", "reason", "since")
+# The report kind devagent writes on each node line whose issue it refused to read (its issue
+# dir is not read, so that entry's `stuck` null means "not read", never "no marker").
+ISSUE_NOT_ID = "issue_not_id"
 
 ROOTS_KEY = "portfolio_json"
 DEFAULT_SOURCE = "the portfolio document"
@@ -132,15 +148,19 @@ MESSAGES = {
 # thing, shown as devagent wrote it, or consumed: kept in the result's actuals
 # part and never shown as written (the strategic page shows the cause
 # gantry.actuals reads from it, #25). MAPPED is devagent's kind -> Gantry's.
-MAPPED = {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue", "near_miss_line": "skipped_line",
-          "dep_unresolved": "unresolved_ref"}
+MAPPED = {"near_miss_line": "skipped_line"}
+# devagent's kind -> Gantry's own kind of the same finding (#203). Gantry reports its own from its
+# passes over the nodes; devagent's twin is suppressed only where Gantry's own entry covers the node.
+TWINS = {"leaf_no_issue": "no_issue", "duplicate_issue": "duplicate_issue", "dep_unresolved": "unresolved_ref"}
 # Suppressed on every node that holds the key: gantry.attention.check_h reports each.
 SUPPRESSED_ALWAYS = ("h_malformed",)
 # Suppressed only where the rule in _dispose finds Gantry's own entry or check.
-SUPPRESSED_BY_RULE = ("dep_unresolved", "est_unparseable", "dep_cycle", "parser_warning")
+SUPPRESSED_BY_RULE = ("leaf_no_issue", "duplicate_issue", "dep_unresolved", "est_unparseable", "dep_cycle",
+                      "parser_warning")
 SUPPRESSED, SHOWN = "suppressed", "shown"
-# Consumed in every document, whatever the entry's project, line or status (#213): the message
-# starts with the absolute path of devagent's actuals.json, which is no configured root.
+# Consumed in every document, whatever the entry's project, line or status (#213). Below schema 1.6
+# the message starts with the absolute path of devagent's actuals.json, which is no configured root;
+# from 1.6 it names no path and the entry carries `cause` (devagent #1271).
 CONSUMED = ("actuals_unavailable",)
 # A mapped near miss: Gantry's own reason needs the line's text, which the document does not carry.
 SKIPPED_LINE = "WBS.md line {line}: {message}"
@@ -169,6 +189,9 @@ class DevagentEntry:
     line: int | None  # None: no line
     kind: str  # devagent's kind: never one of Gantry's REPORT_KINDS by contract
     message: str
+    # devagent's `cause` as written, on a consumed entry of a document at minor CAUSE_MINOR or later;
+    # None otherwise, and always None on a shown entry.
+    cause: str | None = field(default=None, kw_only=True)
 
 
 @dataclass(frozen=True)
@@ -222,12 +245,38 @@ class ActualsInput:
 
 
 @dataclass(frozen=True)
+class IssueStuck:
+    """An issue entry's `stuck` that is not null: devagent's values verbatim (its STUCK marker's
+    first Step:, Reason: and Created: values, each stripped), any of them None."""
+    step: str | None
+    reason: str | None
+    since: str | None
+
+
+@dataclass(frozen=True)
+class IssueFacts:
+    """What the reader keeps of one carried issue entry (#202). `stuck` is None when devagent
+    found no marker. `checklist`, `next_step` and `next_step_number` are provisional: read for
+    the warm-up list and the daily screen (#33, #34), and consumed by no build output; the phase
+    rows read the checklist itself. `checklist` "absent" also covers an issue devagent refused,
+    and a folder or checklist it could not read."""
+    stuck: IssueStuck | None
+    checklist: str  # one of CHECKLIST_VALUES
+    next_step: str | None
+    next_step_number: int | None
+
+
+@dataclass(frozen=True)
 class PortfolioInput:
     projects: tuple[ProjectInput, ...]  # in document order
     devagent_report: tuple[DevagentEntry, ...]  # the shown entries, in document order
     generated_at: datetime  # aware, UTC
     schema_version: str  # as written
     actuals: ActualsInput
+    # {(project, issue): IssueFacts}, read-only, in document order: the carried entries of read projects.
+    issue_facts: MappingProxyType
+    # (project, issue or None, where, problem) per entry not carried because of a value problem.
+    issue_facts_skipped: tuple
 
 
 def _error(kind, source, text=None, **fields):
@@ -361,10 +410,10 @@ class _Problem(Exception):
         self.where, self.problem = where, problem
 
 
-def _is_line(value):
-    """An integer from 1 to 999,999,999, as many digits as the message patterns
+def _is_line(value, low=1):
+    """An integer from `low` (1) to 999,999,999, as many digits as the message patterns
     read; a bool is not an integer. A larger one is too long to format."""
-    return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LINE
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= MAX_LINE
 
 
 def _is_filled(value):
@@ -514,19 +563,23 @@ def _check_slot(slot, where):
             _need(isinstance(row.get(key), str), f"{where}.milestones[{k}].{key}", "not a string")
 
 
-def _check_issues(project, where):
-    """A wired document's project: its `issues`, when it has the key, and each
-    actuals slot. An entry with no `actuals` key, or a null one, has no slot,
-    and nothing else of it is looked at: its `issue` is checked only where the
-    slot is kept."""
+def _check_issue_list(project, where):
+    """A project's `issues`, when it has the key, in every document: a list of objects (#202)."""
     if "issues" not in project:
         return
-    issues = project["issues"]
-    _need(isinstance(issues, list), f"{where}.issues", "not a list")
+    _need(isinstance(project["issues"], list), f"{where}.issues", "not a list")
+    for j, entry in enumerate(project["issues"]):
+        _need(isinstance(entry, dict), f"{where}.issues[{j}]", "not an object")
+
+
+def _check_issues(project, where):
+    """A wired document's project: each actuals slot of its `issues` (whose shape
+    _check_issue_list checked). An entry with no `actuals` key, or a null one, has
+    no slot, and nothing else of it is looked at here: its `issue` is checked only
+    where the slot is kept."""
     kept = set()
-    for j, entry in enumerate(issues):
+    for j, entry in enumerate(project.get("issues", ())):
         at = f"{where}.issues[{j}]"
-        _need(isinstance(entry, dict), at, "not an object")
         slot = entry.get("actuals")
         _need(slot is None or isinstance(slot, dict), f"{at}.actuals", "not an object or null")
         if slot is None:
@@ -540,8 +593,8 @@ def _check_issues(project, where):
 
 def _check_shapes(doc, source):
     """Pass 1: every field the reader uses has its shape, in document order.
-    (generated_at, whether the minor carries leaf `models`, whether the
-    document is wired, the actuals file's time or None)."""
+    (generated_at, the document's minor, whether the document is wired, the
+    actuals file's time or None)."""
     _need(isinstance(doc, dict), "$", "not an object")
     _need(doc.get("schema") == SCHEMA_ID and isinstance(doc.get("schema"), str), "$.schema", f'not "{SCHEMA_ID}"')
     version = doc.get("schema_version")
@@ -549,7 +602,8 @@ def _check_shapes(doc, source):
     _need(match is not None, "$.schema_version", "not MAJOR.MINOR")
     if int(match.group(1)) != MAJOR:
         raise _error("version", source, found=version)
-    models_ok = int(match.group(2)) >= MODELS_MINOR
+    minor = int(match.group(2))
+    models_ok = minor >= MODELS_MINOR
     generated = _utc_time(doc.get("generated_at"), TIME_RE, "$.generated_at", "not an RFC 3339 UTC time")
     projects = doc.get("projects")
     _need(isinstance(projects, list), "$.projects", "missing or not a list")
@@ -576,7 +630,8 @@ def _check_shapes(doc, source):
         lines = set()
         for j, node in enumerate(nodes):
             _check_node(node, f"{where}.nodes[{j}]", ids, lines, models_ok)
-        if wired:  # in a document that is not wired, nothing under `issues` is looked at
+        _check_issue_list(project, where)
+        if wired:  # in a document that is not wired, no `issues[].actuals` is looked at
             _check_issues(project, where)
     report = doc.get("parse_report")
     _need(isinstance(report, list), "$.parse_report", "not a list")
@@ -588,7 +643,9 @@ def _check_shapes(doc, source):
         _need(line is None or _is_line(line), f"{where}.source_line", "not an integer from 1 to 999999999 or null")
         _need(_is_filled(entry.get("kind")), f"{where}.kind", "not a non-empty string")
         _need(isinstance(entry.get("message"), str), f"{where}.message", "not a string")
-    return generated, models_ok, wired, _check_actuals_time(doc["actuals"]) if wired else None
+        if minor >= CAUSE_MINOR and entry["kind"] in CONSUMED and "cause" in entry:
+            _need(isinstance(entry["cause"], str), f"{where}.cause", "not a string")
+    return generated, minor, wired, _check_actuals_time(doc["actuals"]) if wired else None
 
 
 def _check_actuals_time(top):
@@ -665,7 +722,7 @@ class _Site:
     """A read project's nodes and Gantry's own findings about them."""
 
     __slots__ = ("name", "nodes", "by_line", "first", "leaves", "rows", "links", "held_out", "report", "cycles",
-                 "dep_rank", "models_ok", "bad_models")
+                 "models_ok", "bad_models", "own")
 
 
 def _scan(raw_nodes):
@@ -711,12 +768,8 @@ def _name(site):
     site.first = first
 
 
-def _entry(site, line, kind, **fields):
-    return ReportEntry(site.name, line, kind, MESSAGES[kind].format(line=line, **fields))
-
-
 def _report(site, line, kind, **fields):
-    site.report.append(_entry(site, line, kind, **fields))
+    site.report.append(ReportEntry(site.name, line, kind, MESSAGES[kind].format(line=line, **fields)))
 
 
 def _top(node):
@@ -768,11 +821,17 @@ def _build(site):
         priority = node.meta.get("priority")
         if priority is not None and not is_valid(priority):
             _report(site, node.line, "bad_priority", raw=priority)
+        if node.issue is not None and site.first[node.issue] is not node:
+            _report(site, node.line, "duplicate_issue", issue=node.issue, first=site.first[node.issue].line,
+                    key=node.key)
         if node.children:
             parent = node.parent.key if node.parent is not None else None
             rows.append(Row(node.key, node.issue, node.outline, node.title, node.glyph, state, node.line, parent,
                             node.meta))
             continue
+        # A list issue: is devagent's issue_malformed, shown as written; Gantry reports no no_issue for it (#203).
+        if node.issue is None and not isinstance(node.meta.get("issue"), list):
+            _report(site, node.line, "no_issue", key=node.key)
         epic = _top(node).key if node.parent is not None else None
         leaves.append(Leaf(node.key, node.issue, node.outline, node.title, node.glyph, state,
                            node.glyph not in FINISHED_GLYPHS, priority, refs(node.meta, site.name), node.meta, epic,
@@ -784,7 +843,7 @@ def _read_site(name, raw_nodes, models_ok):
     """A read project's nodes, named and built, with Gantry's own report entries.
     `models_ok`: whether the document's minor carries leaf `models`."""
     site = _Site()
-    site.name, site.report, site.cycles, site.dep_rank, site.models_ok = name, [], None, {}, models_ok
+    site.name, site.report, site.cycles, site.models_ok = name, [], None, models_ok
     site.bad_models = set()  # (line, key) of each leaf bad_model entry, filled by map_document
     site.nodes = _scan(raw_nodes)
     site.by_line = {node.line: node for node in site.nodes}
@@ -794,15 +853,19 @@ def _read_site(name, raw_nodes, models_ok):
         site.report.append(ReportEntry(name, None, "no_nodes", MESSAGES["no_nodes"]))
     by_issue = {issue: node.key for issue, node in site.first.items()}
     site.links, site.held_out, resolved = resolve(name, site.leaves, site.rows, by_issue)
-    # devagent reports a local entry that names nothing (dep_unresolved); Gantry's copy is dropped.
-    site.report += [entry for entry in resolved if entry.kind != "unresolved_ref"]
+    # Every entry is Gantry's own, unresolved_ref included: _dispose suppresses devagent's twin (#203).
+    site.report += resolved
+    # Gantry's own entries by (line, kind), built once: _dispose looks a twin up here (#203).
+    site.own = {}
+    for entry in site.report:
+        site.own.setdefault((entry.line, entry.kind), set()).add(entry.message)
     return site
 
 
 def _site_data(site):
-    # A mapped unresolved_ref keeps its place in the node's depends_on, as Gantry's
-    # own reader orders them, not the order devagent's report gives them.
-    report = sorted(site.report, key=lambda entry: (report_order(entry), site.dep_rank.get(entry, 0)))
+    # The sort is stable and gantry.deps writes a node's entries in depends_on order,
+    # so entries of one kind on one line keep that order.
+    report = sorted(site.report, key=report_order)
     return SiteData(site.leaves, site.rows, site.links, site.held_out, tuple(report), site.models_ok)
 
 
@@ -840,6 +903,75 @@ def _slots(doc):
             if entry.get("actuals") is not None}
 
 
+# --- per-issue facts (#202) --------------------------------------------------------------------
+
+
+def _is_step_number(value):
+    """An integer from 0 to MAX_LINE, or None; a bool is not an integer."""
+    return value is None or _is_line(value, low=0)
+
+
+def _is_text_or_null(value):
+    return value is None or isinstance(value, str)
+
+
+def _entry_facts(entry, at):
+    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape."""
+    stuck = entry["stuck"]
+    _need(stuck is None or isinstance(stuck, dict), f"{at}.stuck", "not an object or null")
+    if stuck is not None:
+        for key in STUCK_KEYS:
+            _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
+    checklist = entry["checklist"]
+    _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
+          "not one of " + ", ".join(CHECKLIST_VALUES))
+    _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
+    _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
+          f"not an integer from 0 to {MAX_LINE} or null")
+    return IssueFacts(None if stuck is None else IssueStuck(*(stuck[key] for key in STUCK_KEYS)), checklist,
+                      entry["next_step"], entry["next_step_number"])
+
+
+def _refused(doc):
+    """{(project, issue)} devagent refused: an issue held by a node of that project on a line that
+    carries an ISSUE_NOT_ID report entry of the same project. Decided by kind and line only."""
+    lines = {(e["project"], e["source_line"]) for e in doc["parse_report"]
+             if e["kind"] == ISSUE_NOT_ID and e["source_line"] is not None}
+    return {(project["project"], node["issue"]) for project in doc["projects"] for node in project["nodes"]
+            if node["issue"] is not None and (project["project"], node["source_line"]) in lines}
+
+
+def _issue_facts(doc):
+    """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
+    with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
+    not carried and is named in `skipped`; a refused issue is not carried, and is named only when
+    its entry also has a value problem."""
+    refused = _refused(doc)
+    facts, skipped = {}, []
+    for i, project in enumerate(doc["projects"]):
+        if project["status"] != "read":
+            continue
+        name, seen = project["project"], set()
+        for j, entry in enumerate(project.get("issues", ())):
+            if not any(key in entry for key in FACT_KEYS):
+                continue
+            at, issue = f"$.projects[{i}].issues[{j}]", entry.get("issue")
+            issue = issue if _is_filled(issue) else None
+            try:
+                _need(issue is not None, f"{at}.issue", "not a non-empty string")
+                _need(issue not in seen, f"{at}.issue", "used twice in this project")
+                seen.add(issue)
+                missing = next((key for key in FACT_KEYS if key not in entry), None)
+                _need(missing is None, f"{at}.{missing}", f"missing {missing}")
+                found = _entry_facts(entry, at)
+            except _Problem as e:
+                skipped.append((name, issue, e.where, e.problem))
+                continue
+            if (name, issue) not in refused:
+                facts[(name, issue)] = found
+    return facts, tuple(skipped)
+
+
 # --- devagent's report entries ----------------------------------------------------------------
 
 
@@ -853,11 +985,9 @@ def _cycle_lines(site):
 
 
 def _dep_index(node):
-    """{depends_on entry: its first place}, built once per node."""
+    """The node's depends_on entries as a set, built once per node."""
     if node.dep_index is None:
-        node.dep_index = {}
-        for i, entry in enumerate(meta_values(node.meta.get("depends_on"))):
-            node.dep_index.setdefault(entry, i)
+        node.dep_index = frozenset(meta_values(node.meta.get("depends_on")))
     return node.dep_index
 
 
@@ -880,7 +1010,7 @@ def _named_entry(node, message):
 
 def _dispose(site, entry):
     """One devagent report entry's disposition: Gantry's ReportEntry when
-    mapped, else SUPPRESSED or SHOWN.
+    mapped, else SUPPRESSED or SHOWN. Only `near_miss_line` is mapped.
 
     `site` is the entry's project when the document holds it and it was read,
     else None. A CONSUMED kind never comes here: map_document keeps it in the
@@ -889,7 +1019,10 @@ def _dispose(site, entry):
     reports the same thing about the same node: gantry.deps (cycle,
     malformed_ref), gantry.crosssite (the foreign kinds), gantry.inputs
     (est_unparseable), gantry.attention (bad_h), gantry.trace (satisfies,
-    objective) or this module (bad_priority). The one exception is a leaf's
+    objective) or this module (bad_priority, no_issue, duplicate_issue). A
+    TWINS entry is suppressed only where Gantry's own entry of its twin kind
+    is on its line, and a local dep_unresolved only where gantry.deps'
+    unresolved_ref names the same entry (#203). The one exception is a leaf's
     thinking or checking warning: devagent's own bad_model entry for that key
     on that line covers it, and that entry is shown (#14).
     """
@@ -907,24 +1040,17 @@ def _dispose(site, entry):
         return SHOWN
     is_leaf = not node.children
     is_open = node.glyph not in FINISHED_GLYPHS
-    if kind == "leaf_no_issue":
-        if is_leaf and node.issue is None:
-            return _entry(site, line, MAPPED[kind], key=node.key)
-    elif kind == "duplicate_issue":
-        if node.issue is not None and site.first[node.issue] is not node:
-            return _entry(site, line, MAPPED[kind], issue=node.issue, first=site.first[node.issue].line,
-                          key=node.key)
-    elif kind == "dep_unresolved":
+    if kind == "dep_unresolved":
         about = _named_entry(node, message)
         if about is not None:
             ref = classify(about, site.name)
             if ref.kind != "local":
                 return SUPPRESSED  # foreign or malformed: Gantry classifies and reports those itself
-            if ref.issue not in site.first:
-                mapped = ReportEntry(site.name, line, MAPPED[kind], DEPS_MESSAGES["unresolved_ref"].format(
-                    line=line, entry=about))
-                site.dep_rank[mapped] = _dep_index(node)[about]
-                return mapped
+            if DEPS_MESSAGES["unresolved_ref"].format(line=line, entry=about) in site.own.get((line, TWINS[kind]), ()):
+                return SUPPRESSED
+    elif kind in TWINS:
+        if (line, TWINS[kind]) in site.own:
+            return SUPPRESSED
     elif kind == "est_unparseable":
         if is_leaf and is_open and node.est.kind == "unparseable":
             return SUPPRESSED
@@ -955,10 +1081,11 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     """A parsed portfolio document as a PortfolioInput. `doc` is never changed;
     `source` names it in an error."""
     try:
-        generated, models_ok, wired, actuals_at = _check_shapes(doc, source)
+        generated, minor, wired, actuals_at = _check_shapes(doc, source)
         _check_parents(doc)
     except _Problem as e:
         raise _error("schema", source, where=e.where, problem=e.problem) from None
+    models_ok = minor >= MODELS_MINOR
     sites = {raw["project"]: _read_site(raw["project"], raw["nodes"], models_ok)
              for raw in doc["projects"] if raw["status"] == "read"}
     for entry in doc["parse_report"]:
@@ -968,7 +1095,8 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
     shown, consumed = [], []
     for entry in doc["parse_report"]:
         if entry["kind"] in CONSUMED:
-            consumed.append(DevagentEntry(entry["project"], entry["source_line"], entry["kind"], entry["message"]))
+            consumed.append(DevagentEntry(entry["project"], entry["source_line"], entry["kind"], entry["message"],
+                                          cause=entry.get("cause") if minor >= CAUSE_MINOR else None))
             continue
         site = sites.get(entry["project"])
         disposition = _dispose(site, entry)
@@ -987,4 +1115,6 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
             data = SiteData((), (), (), (), report, models_ok)
         projects.append(ProjectInput(name, status, reason, data))
     actuals = ActualsInput(wired, actuals_at, MappingProxyType(_slots(doc) if wired else {}), tuple(consumed))
-    return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals)
+    facts, skipped = _issue_facts(doc)
+    return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals,
+                          MappingProxyType(facts), skipped)

@@ -417,6 +417,28 @@ def test_added_project_with_its_document_appears(tmp_path, monkeypatch):
     assert (copy / "gantry.sample.toml").read_bytes() == before
 
 
+def test_skipped_entries_print_one_line(tmp_path, monkeypatch):
+    # Two issue entries the reader cannot read (#202): one warning line, the same exit code and pages.
+    def spoil(doc):
+        orchard = hp.named_project(doc, "orchard")
+        orchard["issues"][0]["checklist"] = "done"
+        orchard["issues"][1]["next_step_number"] = True
+        return doc
+
+    plain = copy_samples(tmp_path / "plain")
+    spoiled = copy_samples(tmp_path / "spoiled")
+    hp.rewrite_document(spoiled, spoil)
+    code, out, _, stderr = demo_build(tmp_path / "plain", monkeypatch, copy=plain)
+    assert code == 0 and "issue entries not read" not in stderr
+    spoiled_code, spoiled_out, _, spoiled_stderr = demo_build(tmp_path / "spoiled", monkeypatch, copy=spoiled)
+    assert spoiled_code == code
+    line = ("gantry: warning: portfolio JSON: 2 issue entries not read; first: "
+            "$.projects[1].issues[0].checklist: not one of absent, open, complete\n")
+    assert spoiled_stderr.count("issue entries not read") == 1 and line in spoiled_stderr
+    assert spoiled_stderr.replace(line, "") == stderr
+    assert written_pages(spoiled_out) == written_pages(out)
+
+
 # --- link integrity and the Pages demo ------------------------------------------------
 
 
@@ -1170,7 +1192,7 @@ def test_full_build_reads_fires_and_records_once(tmp_path, monkeypatch):
     lists = spy_on(monkeypatch, build, "read_fires_list")
     sites_named = []
     records = spy_on(monkeypatch, build, "read_site_records",
-                     before=lambda roots, planning_dir, *, site=None: sites_named.append(site))
+                     before=lambda roots, planning_dir, *, site=None, **k: sites_named.append(site))
     collected = spy_on(monkeypatch, build, "collect_fires")
     result = sample_build(tmp_path)
     assert len(lists) == 1 and len(collected) == 1
@@ -1219,10 +1241,10 @@ def test_fires_never_change_exit_status(tmp_path, monkeypatch):
 def test_collector_failure_is_isolated(tmp_path, monkeypatch):
     real = build.read_site_records
 
-    def refuse(roots, planning_dir, *, site=None):
+    def refuse(roots, planning_dir, *, site=None, **kwargs):
         if site == BUSY:
             raise RuntimeError("no records")
-        return real(roots, planning_dir, site=site)
+        return real(roots, planning_dir, site=site, **kwargs)
 
     monkeypatch.setattr(build, "read_site_records", refuse)
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
@@ -1587,12 +1609,12 @@ def harbor_failure(monkeypatch, leg):
     real = build.read_site_records
     reason = "planning directory cannot be listed: Permission denied"
 
-    def patched(roots, planning_dir, *, site=None):
+    def patched(roots, planning_dir, *, site=None, **kwargs):
         if site == BUSY:
             if leg == "raises":
                 raise RuntimeError("no records")
             return dr.SiteRecords(dr.NOT_READ, reason, {}, {})
-        return real(roots, planning_dir, site=site)
+        return real(roots, planning_dir, site=site, **kwargs)
 
     monkeypatch.setattr(build, "read_site_records", patched)
     return "records read failed: RuntimeError" if leg == "raises" else reason
@@ -1699,9 +1721,10 @@ def test_records_reasons_name_no_path(tmp_path, monkeypatch):
     real = build.read_site_records
     planted = {"value": None}
 
-    def patched(roots, planning_dir, *, site=None):
-        return planted["value"] if site == BUSY and planted["value"] is not None else real(roots, planning_dir,
-                                                                                          site=site)
+    def patched(roots, planning_dir, *, site=None, **kwargs):
+        if site == BUSY and planted["value"] is not None:
+            return planted["value"]
+        return real(roots, planning_dir, site=site, **kwargs)
 
     monkeypatch.setattr(build, "read_site_records", patched)
     cases = [dr.SiteRecords(dr.NOT_READ, dr.PLANNING_MISSING, {}, {}),
@@ -1710,7 +1733,7 @@ def test_records_reasons_name_no_path(tmp_path, monkeypatch):
                             {})]
     for case in cases:
         planted["value"] = case
-        got = build.read_records(roots, sites)[BUSY]
+        got = build.read_records(roots, sites, stuck_listed={}, stuck_newer_than=None)[BUSY]
         assert got.status == dr.NOT_READ
         assert not any(path in got.reason for path in paths), got.reason
     assert "refused: " in got.reason
@@ -1724,6 +1747,44 @@ def test_site_build_reads_one_sites_records(tmp_path, monkeypatch):
     assert code == 0, stderr
     assert (lists, named) == ([], ["quarry"])
     assert not [line for line in stdout.splitlines() if line.startswith("fires:")]
+
+
+def test_documented_stuck_from_document(tmp_path):
+    """documented_stuck (#202): the issues each matched site's read project carries with a usable
+    `stuck`. The samples hold no exclusion case, so each is planted (seed Issue-151)."""
+    import sample_portfolio as sp
+    from gantry.portfolio_json import map_document
+    from gantry.sites import config_roots
+
+    copy = copy_samples(tmp_path)
+    config = load_config(copy / "gantry.sample.toml")
+    roots = config_roots(config)
+    sites, projects = matched_sites(config, roots)
+    document = map_document(sp.sample_doc())
+    got = build.documented_stuck(projects, document)
+    assert got["harbor"] == {"Issue-13", "Issue-14", "Issue-16"} and got["quarry"] == {"Issue-9"}
+    assert set(got) == set(projects) and got["lighthouse"] == frozenset()
+
+    doc = sp.sample_doc()
+    harbor = hp.named_project(doc, "harbor")
+    entries = {e["issue"]: e for e in harbor["issues"]}
+    entries["Issue-6"]["stuck"] = {"step": None, "reason": None, "since": None}
+    entries["Issue-7"]["stuck"] = {"step": "", "reason": "", "since": ""}
+    line = next(n["source_line"] for n in harbor["nodes"] if n["issue"] == "Issue-14")
+    doc["parse_report"].append(hp.refusal_entry("harbor", line, "Issue-14"))
+    planted = map_document(doc)
+    # Issue-6 and Issue-7 are carried, with a stuck that holds no usable content; Issue-14 is refused.
+    carried = [planted.issue_facts[("harbor", i)].stuck for i in ("Issue-6", "Issue-7")]
+    assert len(carried) == 2 and all(stuck is not None for stuck in carried)
+    assert ("harbor", "Issue-14") not in planted.issue_facts
+    assert build.documented_stuck(projects, planted)["harbor"] == {"Issue-13", "Issue-16"}
+
+    # A site whose own status disagrees with the document's (its WBS.md deleted after the
+    # aggregator ran) is not matched: no key, so read_records lists none of its markers.
+    (copy / "harbor" / "WBS.md").unlink()
+    _, disagreeing = matched_sites(config, roots)
+    got = build.documented_stuck(disagreeing, document)
+    assert "harbor" not in got and got["quarry"] == {"Issue-9"}
 
 
 # --- the time thieves' history reads and wiring (#29) ------------------------------------------
@@ -2332,6 +2393,36 @@ def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
     result = build_all(load_config(config))
     assert result.document.generated_at.microsecond == 900000
     assert ("wbs_newer" in report_kinds(result, "alpha")) == reported
+
+
+@pytest.mark.parametrize("offset, listed", [(-10**9, True), (0, True), (10**9, False)], ids=["-1s", "0s", "+1s"])
+def test_documented_stuck_newer_than_document_is_opened(tmp_path, offset, listed):
+    """Outside sample mode (#202), a documented STUCK changed in a later whole second than the
+    document's generated_at is opened and fires with the disk's reason; one not newer is listed and
+    fires with the document's. The two disagree, or the test would prove nothing."""
+    from helpers_config import DOCUMENT_TIME_NS
+
+    config = _two_sites(tmp_path)
+
+    def document(doc):
+        stuck = {"step": "2 draft", "reason": "from the document", "since": "2026-01-12 08:00"}
+        hp.named_project(doc, "alpha").setdefault("issues", []).append(
+            hp.facts({"issue": "Issue-2", "nodes": ["n2"]}, stuck, "open", "2 draft", 2))
+        return doc
+
+    hp.rewrite_document(tmp_path, document)
+    folder = tmp_path / "0" / "Issue-2"
+    folder.mkdir()
+    checklist = Path(__file__).parent / "fixtures" / "devagent_records" / "written" / "Issue-13" / "checklist.md"
+    (folder / "checklist.md").write_bytes(checklist.read_bytes())
+    (folder / "STUCK").write_bytes(b"Step:        2 draft\nReason:      from disk\nLast good:   (none)\n"
+                                   b"Created:     2026-01-12 09:00\n")
+    when = DOCUMENT_TIME_NS + offset
+    os.utime(folder / "STUCK", ns=(when, when))
+    result = build_all(load_config(config))
+    assert result.records["alpha"].issues["Issue-2"].stuck.status == (dr.LISTED if listed else dr.PRESENT)
+    whys = [f.why for f in result.fires.fires if "stuck" in f.kinds and f.site == "alpha" and f.issue == "Issue-2"]
+    assert whys == [("step 2 draft: " + ("from the document" if listed else "from disk"),)]
 
 
 def test_wbs_newer_skips_a_failed_stat(tmp_path, monkeypatch):

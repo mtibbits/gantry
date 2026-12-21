@@ -577,6 +577,45 @@ def test_fixture_home_path_is_replaced(tmp_path):
     assert "made with --without-actuals" in flat
 
 
+# From schema 1.6 a message names no path (devagent #1271) and is kept as written; one leg per case (Issue-123).
+@pytest.mark.parametrize("leg", ["kept-at-1.6", "home-path-at-1.6", "lead-at-1.5", "version-1.x", "no-version",
+                                 "version-not-a-string"])
+def test_fixture_home_path_from_1_6(tmp_path, leg):
+    home = tmp_path / "throwaway" / "da"
+    text = sp.home_text(home)
+    doc = hp.document(hp.project("alpha", hp.node("A")), hp.project("beta", hp.node("B")),
+                      report=[("alpha", 1, "parser_note", "kept as written")])
+    doc = hp.unavailable(doc, hp.LEAD_MISSING, projects=["alpha"], cause="missing")
+    doc = hp.unavailable(doc, hp.LEAD_STALE, projects=["beta"], cause="stale")
+    if leg == "kept-at-1.6":
+        doc = hp.with_version(doc, "1.6")
+        before = sp.dumps(doc)
+        assert sp.fix_home_path(doc, home) is doc
+        assert sp.dumps(doc) == before
+        return
+    if leg == "home-path-at-1.6":
+        doc = hp.with_version(doc, "1.6")
+        doc["parse_report"][-1]["message"] = hp.ACTUALS_STALE.format(path=f"{text}/actuals.json")
+        with pytest.raises(sp.Refused) as info:
+            sp.fix_home_path(doc, home)
+        assert str(info.value) == "devagent's home path would reach a fixture"
+        return
+    # Every other document keeps the pre-1.6 rule, a malformed version included: a message with no home path is refused.
+    if leg == "no-version":
+        del doc["schema_version"]
+    else:
+        doc = hp.with_version(doc, {"lead-at-1.5": "1.5", "version-1.x": "1.x", "version-not-a-string": 7}[leg])
+    with pytest.raises(sp.Refused) as info:
+        sp.fix_home_path(doc, home)
+    assert str(info.value) == "an actuals_unavailable message does not name devagent's home path"
+
+
+def test_fixture_version_rule_is_the_readers():
+    # The tool imports no gantry, so it copies the reader's version form and the minor of #1271.
+    assert sp.VERSION_RE.pattern == pj.VERSION_RE.pattern
+    assert sp.PATHLESS_MINOR == pj.CAUSE_MINOR
+
+
 def test_fixture_documents_carry_the_placeholder(tmp_path, monkeypatch):
     """Both --fixtures documents go through fix_home_path; the sample document of the first form does not.
     The sample fixture then refuses the entry (#25): its refusal names the file by the placeholder."""
@@ -1067,7 +1106,7 @@ def parses(words):
 
 
 def test_doc_states_the_reader_rules(capsys):
-    # markdown_text: docs/ is CRLF in a Windows working tree.
+    # markdown_text: docs/ is LF since #124; an older Windows checkout may hold CRLF.
     text = markdown_text(WORKSITE_DOC)
     part = section(text, READER_HEADING)
     assert part is not None
@@ -1089,6 +1128,13 @@ def test_doc_states_the_reader_rules(capsys):
     assert part.count("\n### Report sources\n") == 1
     sources = part.split("\n### Report sources\n")[1].split("\n### ")[0]
     assert "four outcomes" in sources and "**consumed**" in sources
+    # Gantry's own kinds and devagent's twins (#203): each twin's row says it is suppressed where Gantry's
+    # own entry of its kind is reported.
+    rows = {line.split(" | ", 1)[0][2:]: line for line in sources.split("\n") if line.startswith("| `")}
+    for devagent_kind, gantry_kind in pj.TWINS.items():
+        row = rows[f"`{devagent_kind}`"]
+        assert "suppressed" in row.lower() and f"`{gantry_kind}`" in row, devagent_kind
+    assert "from its own passes" in " ".join(sources.split())
     for kind in pj.CONSUMED:
         assert f"| `{kind}` | Consumed" in sources, kind
     assert "`actuals.report`" in sources and "A consumed kind is the exception: it is never shown." in " ".join(
@@ -1138,13 +1184,22 @@ def test_pin_move_recipe_names_the_new_tools_and_files(capsys):
                  "tests/fixtures/week_plan/trees.json"):
         assert name in part, name
     # #83 moved no pin; #12 reads the JSON's nodes. Of projects[].issues the reader reads each issue's actuals
-    # (#213); the rest is a follow-up of #12's.
+    # (#213) and, since #202 (a follow-up of #12's), its four per-issue keys.
     assert "#83" not in text
     flat = " ".join(text.split())
     assert "Gantry reads that JSON for every site's nodes (#12)" in flat and "a follow-up issue filed from #12" in flat
     assert "each issue's `actuals` (#213)" in flat and "mtibbits/gantry#202" in flat
-    assert "it does not read their `stuck`, `checklist` or `next_step` yet" in flat
+    assert "it reads their `stuck`, `checklist`, `next_step` and `next_step_number` too" in flat
+    assert "does not read their" not in flat and "does not read them yet" not in flat
     assert "and not its per-issue entries" not in flat
+    # #202 Task 6: the section names each field's source in a table, under its new heading.
+    assert "What can move to the portfolio JSON" not in text
+    table = section(text, "## What comes from the portfolio JSON")
+    assert table is not None
+    for row in ("| whether the issue holds a STUCK |", "| the STUCK step, reason and time | the document's `stuck` |",
+                "| the checklist's state and next step |", "| the phase row (the steps and their glyphs) | the checklist |",
+                "| the parked state |", "| checklist progress |", "| the plan's next task | `read_issue_records` only"):
+        assert row in table, row
     # trees.json's generator is in tools/ (#206). Built from pieces, so a search for the old words misses this test.
     stale = ("not in the repository " + "yet", "gen_" + "trees")
     assert not [n for n in stale if n in flat]

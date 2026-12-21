@@ -105,7 +105,8 @@ reported `duplicate_issue`, keyed by its outline, and every reference to the
 id resolves to the first. An issue-less node is keyed by its outline. When
 an outline key equals any `issue:` id in the file, `~<line>` is appended
 until it equals none, and the node is reported `key_collision` with the line
-of the id its outline equalled. An issue-less leaf is reported `no_issue`;
+of the id its outline equalled. An issue-less leaf is reported `no_issue`,
+unless its `issue:` is a list, which devagent reports as `issue_malformed`;
 an issue-less row is not.
 
 Nodes are value objects that hold a `dict`, so they are unhashable: key
@@ -179,7 +180,7 @@ in this table's order.
 
 | Kind | When it fires | What a page does |
 |---|---|---|
-| `no_issue` | an open or finished leaf has no `issue:` id | shows the leaf under its outline key and lists it in the report |
+| `no_issue` | an open or finished leaf has no `issue:` id (not a list `issue:`, which devagent reports as `issue_malformed`) | shows the leaf under its outline key and lists it in the report |
 | `duplicate_issue` | a second node holds an `issue:` id already used | shows both nodes; references reach the first |
 | `key_collision` | an outline key equals an `issue:` id | shows the node under its `~<line>` key |
 | `unresolved_ref` | a local `depends_on` entry names no `issue:` id in the file | draws no link and lists the entry |
@@ -260,14 +261,40 @@ Gantry never runs it.
   ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
   The reader never keeps a session's `cwd_slug` or `session`, an
   event's `source`, `tokens.raw`, a model's id, another kind of busy time,
-  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is null, or that has no
-  `actuals` key, has no entry, and a project with no `issues` list has no
-  slots. The map is read-only, and empty when the document is not wired:
-  there nothing under `projects[].issues` is looked at. `report` holds the
-  entries the reader consumes ([Report sources](#report-sources)), in
-  document order, in every document. The strategic page's effort figures
-  (#25) are derived from this part, and it is all they read of the actuals
+  `projects[].actuals` or `actuals.unassigned`. An issue whose slot is
+  null, or that has no `actuals` key, has no entry, and a project with no
+  `issues` list has no slots. The map is read-only, and empty when the
+  document is not wired: there nothing under `projects[].issues[].actuals`
+  is looked at. `report` holds the entries the reader consumes
+  ([Report sources](#report-sources)), in document order, in every
+  document. Each one's `cause` is devagent's `cause` as written from schema
+  1.6 (devagent #1271), a value Gantry does not know included, and `None`
+  below 1.6 or where the entry has none; a shown entry's is always `None`.
+  The strategic page's effort figures (#25) are derived from
+  this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
+- `issue_facts` (#202): `(project, issue)` to what the reader keeps of
+  each issue entry (`projects[].issues[]`) of a read project, in document
+  order and in every document, wired or not: `stuck` (`None`, or its
+  `step`, `reason` and `since` as devagent wrote them), `checklist`
+  (`absent`, `open` or `complete`), `next_step` and `next_step_number`.
+  An entry carries these only when it holds all four keys; one with none
+  of them (Gantry's test builder writes such entries) has no entry here.
+  An issue devagent refused to read, named by an `issue_not_id` report
+  entry on the line of a node that holds it, has none either: its `stuck`
+  means "not read", never "no marker". The STUCK fires take a marker's
+  step, reason and time from here
+  ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
+  `next_step` and `next_step_number` are read for the warm-up list and the
+  daily screen (#33, #34) and used by no build output yet: the phase rows
+  read the checklist itself. `checklist` is `absent` also for a refused
+  issue and for a folder or checklist devagent could not read. The map is
+  read-only.
+- `issue_facts_skipped`: one `(project, issue, place, problem)` per issue
+  entry that was not carried because of a value problem; `issue` is `None`
+  when the entry's own `issue` is the problem. `gantry build` prints one
+  warning when there are any, naming the count and the first:
+  `portfolio JSON: N issue entries not read; first: <place>: <problem>`.
 
 The document is never changed. The build calls `read_portfolio`, the test
 builder `map_document`.
@@ -290,9 +317,10 @@ Any minor of major 1 is read, older or newer, and a field the reader does
 not use is ignored. The reader first checks shapes, in document order: the
 schema id, the version, the time (RFC 3339, UTC), each project's name,
 status and reason, each node's id, parent, text, glyph, state, source line,
-issue and `meta`, and each report entry. In a wired document (one with a
-top-level `actuals` key, #213) it also checks the actuals it keeps: each
-project's `issues`, when the key is there (a list of objects); each issue's
+issue and `meta`, each project's `issues`, when the key is there (a list of
+objects, in every document since #202), and each report entry. In a wired
+document (one with a top-level `actuals` key, #213) it also checks the
+actuals it keeps: each issue's
 `actuals` (`null` or an object); and, for a slot that is not null, its
 `issue` (a non-empty string, once per project among those slots), its
 `sessions` (a list of objects, each with a string `host`), its `time` and
@@ -315,12 +343,26 @@ wrong type, even where `null` is allowed (a node's parent and issue, a read
 project's reason, an entry's line; a slot's `time`, `tokens` and
 `milestones`). A key used twice in one JSON
 object, a project name or node id used twice, and a source line used twice
-in one project are refused. Then it checks parent links: a parent is a node
-of the same project on an earlier line, and no node nests deeper than 64
+in one project are refused. From schema minor 6, a consumed
+`actuals_unavailable` entry's `cause`, when present, is a string; at a lower
+minor the field is unknown and ignored unchecked, as is a `cause` on an
+entry of any other kind. Then it checks parent links: a parent is a node of
+the same project on an earlier line, and no node nests deeper than 64
 levels. A load error stops the whole document, so one project nested deeper
 than 64 levels stops every site: `gantry build` exits 1 naming the place
 (`$.projects[i].nodes[j].parent`) and writes nothing. A parent cycle always
 breaks the earlier-line rule, so no document makes the reader loop.
+
+An issue entry's four per-issue keys (#202) never stop a build. An entry
+that holds some of them but not all, or a value outside devagent's shapes,
+is not carried, and `issue_facts_skipped` names its place and the first
+problem: `stuck` not an object or null; its `step`, `reason` or `since` not
+a string or null (a missing one too); `checklist` not one of `absent`,
+`open` and `complete` (a value a newer minor adds included); `next_step`
+not a string or null; `next_step_number` not an integer from 0 to
+999999999 or null (a boolean is not an integer); and the entry's `issue`
+not a non-empty string, or used by an earlier carrying entry of the same
+project. Other keys of an entry, and of its `stuck`, are ignored.
 
 ### Names and metadata
 
@@ -379,18 +421,23 @@ suppression without a Gantry pass behind it is a leaf's `thinking` or
 `checking` warning: devagent's own `bad_model` entry for that key on that
 line covers it, and that entry is shown.
 
+Gantry's `no_issue`, `duplicate_issue` and `unresolved_ref` come from its own
+passes over the document's nodes (#203), whatever devagent's report holds;
+devagent's `leaf_no_issue`, `duplicate_issue` and local `dep_unresolved` are
+their twins.
+
 | devagent's kind | What the reader does with it |
 |---|---|
-| `leaf_no_issue` | Mapped to `no_issue`, in Gantry's words, when its line holds a leaf with no `issue:` id. |
-| `duplicate_issue` | Mapped to `duplicate_issue`, in Gantry's words, when its node holds an id whose first holder is another node. |
-| `dep_unresolved` | About a local entry that names nothing: mapped to `unresolved_ref`, in Gantry's words. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. |
+| `leaf_no_issue` | Suppressed when Gantry's own `no_issue` is on its line: a leaf with no `issue:` id. A list `issue:` is devagent's `issue_malformed`, shown as written, and Gantry reports no `no_issue` for it. |
+| `duplicate_issue` | Suppressed when Gantry's own `duplicate_issue` is on its line: a node holding an id whose first holder is another node. |
+| `dep_unresolved` | About a local entry: suppressed when Gantry's own `unresolved_ref` names that entry on that line. About an entry Gantry classes as foreign or malformed: suppressed, since Gantry's `foreign_site_absent`, `foreign_unresolved` or `malformed_ref` reports it (the foreign kinds in a full build only: a `--site` build runs no cross-site pass, so there neither is shown). The entry it is about is the longest `depends_on` entry of the node that its message opens with. An entry whose message names no entry of the node is shown; Gantry's `unresolved_ref` stands either way. |
 | `near_miss_line` | Mapped to `skipped_line` when no node is on its line. The message is `WBS.md line N: ` and devagent's own text, because Gantry's reason needs the line's text and the document does not carry it. |
 | `est_unparseable` | Suppressed on an open leaf whose typed `est` reads unparseable (its class, not its text, #13): Gantry's `est_unparseable` lists it. Shown on a row or a finished leaf, which Gantry's pass skips. |
 | `h_malformed` | Suppressed on a node that holds `h:`: Gantry's `bad_h` reports every one. |
 | `dep_cycle` | Suppressed when its members' lines are the lines of one cycle Gantry finds among the project's open leaves, and no member belongs to another project: Gantry's `cycle` reports it. |
 | `parser_warning` | Suppressed when its message is about `priority` or `h` on a node holding that key, `depends_on` on an open leaf holding it, `satisfies` or `objective` on a leaf holding it, or `thinking` or `checking` on a leaf holding it when a `bad_model` entry on the same line names that key. |
 | `bad_model` | Shown as written: a leaf's malformed `thinking:` or `checking:` key, at its line, or a bad project `step_models` value, with no line (#14). Gantry has no check of its own for either. |
-| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Its message starts with the absolute path of devagent's `actuals.json`, which is no configured root. The strategic page says why actuals are unavailable in one word, read from the fixed text of the message, and never shows the message (#25, [strategic-page.md](strategic-page.md#when-there-are-no-actuals)). |
+| `actuals_unavailable` | Consumed, in every document and whatever its project, line or status: it goes to `actuals.report`, in document order, and never to `devagent_report`, a "Missing or unreadable" panel or an index warning. Below schema 1.6 its message starts with the absolute path of devagent's `actuals.json`, which is no configured root; from 1.6 it names no path and carries `cause`. The strategic page says why actuals are unavailable in one word, from the entry's `cause` (schema 1.6), else from the fixed text of the message, and never shows the message (#25, [strategic-page.md](strategic-page.md#when-there-are-no-actuals)). |
 | any other kind | Shown as written. So is a kind added by a later devagent release. |
 
 An entry above whose condition does not hold is shown as written. So is an
@@ -411,9 +458,10 @@ nowhere, so neither Gantry nor its page can show it. The gap is reported as
 mtibbits/devagent#1236; Gantry's rule shows a row's model-key warning as
 written if a later release emits one.
 
-Gantry's own entries about the reader's nodes are unchanged: `key_collision`,
-`bad_priority`, `no_nodes`, `malformed_ref`, `cycle` and `waits_on_cycle`
-from the reader, and the foreign kinds, the estimates kinds and `bad_h` from
+Gantry's own entries about the reader's nodes come from its own passes:
+`no_issue`, `duplicate_issue`, `key_collision`, `bad_priority`, `no_nodes`,
+`unresolved_ref`, `malformed_ref`, `cycle` and `waits_on_cycle` from the
+reader, and the foreign kinds, the estimates kinds and `bad_h` from
 the passes that run after it ([The report](#the-report)).
 
 ### Statuses
@@ -564,10 +612,10 @@ tool still writes the document and exits 0, and warns of it in one line on
 stderr, which names no path. `--without-actuals` skips
 the step, and devagent writes the document of a home with no actuals: every
 slot null and one `actuals_unavailable` entry per project. That document is
-devagent's own, with nothing replaced, so each of those messages names the
-sample home's `actuals.json` by its absolute path; the reader consumes them
-([Report sources](#report-sources)). A samples folder whose
-`actuals/actuals.json` is missing, unreadable or not a JSON object is
+devagent's own, with nothing replaced, so below schema 1.6 each of those
+messages names the sample home's `actuals.json` by its absolute path; the
+reader consumes them ([Report sources](#report-sources)). A samples folder
+whose `actuals/actuals.json` is missing, unreadable or not a JSON object is
 refused before anything is deleted, and the tool exits 1: with `--samples`,
 a folder that has no actuals file needs `--without-actuals`.
 
@@ -577,9 +625,11 @@ copy of `samples/` made with the sample actuals, and
 `samples_provenance.json`, the sha256 of the devagent config, of each
 configured `WBS.md` it read and of the sample actuals file. Both documents
 get a fixed `generated_at`, and a fixed text, `devagent-home/actuals.json`,
-for the path each `actuals_unavailable` message starts with: the throwaway
-devagent home's `actuals.json`, an absolute path that differs on every run
-(#213). Only `written.json` holds such entries. The sample document's
+for the path each `actuals_unavailable` message below schema 1.6 starts
+with: the throwaway devagent home's `actuals.json`, an absolute path that
+differs on every run (#213). A 1.6 message names no path and is kept as
+written, and the tool still refuses a document that holds the home's path
+anywhere. Only `written.json` holds such entries. The sample document's
 `actuals.generated_at`, the run's time, is set to the same fixed time, so
 `--check` can repeat it; and a sample document that holds an
 `actuals_unavailable` entry, or names no actuals file, is refused and never
@@ -910,8 +960,12 @@ workflow phase: `plan`, `implement`, `check`, `merge` and `wrap up`. The row
 is worked out from the checklist's active block alone (the steps after its
 last `## Revision N` heading; [devagent-formats.md](devagent-formats.md)),
 so it is the checklist's view: the box outline keeps showing the `WBS.md`
-state, and the two may disagree. A leaf with no `issue:` value, no issue
-folder, or no checklist in it, draws no row. Every box is 78 high and rows
+state, and the two may disagree. The row's source is the checklist alone,
+never devagent's portfolio JSON: the document carries an issue's next step
+but not every step and glyph a row shows
+([devagent-formats.md](devagent-formats.md#what-comes-from-the-portfolio-json)).
+A leaf with no `issue:` value, no issue folder, or no checklist in it, draws
+no row. Every box is 78 high and rows
 are 92 apart, row or not.
 
 Steps join phases by **name**, never by number, because devagent #558

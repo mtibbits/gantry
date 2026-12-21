@@ -234,6 +234,45 @@ def test_report_cause_is_no_data_reasons_cause(tmp_path):
     assert actuals.report_cause(map_document(plain()).actuals) is None
 
 
+def wired_at(version, *entries):
+    """plain(), wired with no usable file, at `version`, with each (projects, message, cause) as entries."""
+    doc = hp.with_actuals(plain(), {}, generated_at=None)
+    for projects, message, cause in entries:
+        doc = hp.unavailable(doc, message, projects=projects, cause=cause)
+    return hp.with_version(doc, version)
+
+
+# From 1.6 the cause is the entry's `cause`; each message here reads another cause (Issue-118).
+@pytest.mark.parametrize("devagent_cause, message, gantry_cause",
+                         [("missing", hp.LEAD_STALE, "missing"), ("unreadable", hp.LEAD_STALE, "unreadable"),
+                          ("unusable", hp.LEAD_STALE, "invalid"), ("stale", hp.LEAD_MISSING, "stale")])
+def test_cause_field_wins_over_message(devagent_cause, message, gantry_cause):
+    read = map_document(wired_at("1.6", (None, message, devagent_cause))).actuals
+    assert actuals.report_cause(read) == gantry_cause
+    assert actuals.no_data_reason(read) == actuals.NO_DATA_CAUSE.format(cause=gantry_cause)
+
+
+# A cause Gantry does not know is unreadable, never read from the message; so are two causes.
+@pytest.mark.parametrize("causes", [("frobbed",), ("",), ("Missing",), ("stale", "frobbed"), ("stale", "missing")],
+                         ids=["unknown", "empty", "case", "stale-beside-unknown", "stale-beside-missing"])
+def test_unknown_cause_is_unreadable(causes):
+    # Every entry carries the same missing message: read from the message alone, the cause is `missing`.
+    doc = wired_at("1.6", *(([name], hp.LEAD_MISSING, cause) for name, cause in zip(("alpha", "beta"), causes)))
+    assert reason(doc) == "no data: actuals unreadable"
+
+
+def test_cause_below_1_6_is_the_message(tmp_path):
+    # At 1.5 the field is unknown: the message's form is the cause.
+    doc = wired_at("1.5", (None, hp.ACTUALS_MISSING.format(path=actuals_path(tmp_path)), "stale"))
+    assert reason(doc) == "no data: actuals missing"
+
+
+def test_1_6_entry_without_cause_reads_the_message():
+    # devagent's schema makes `cause` optional; with none, the 1.6 message's form is read.
+    message = hp.ACTUALS_UNUSABLE.format(path=hp.ACTUALS_LEAD, detail="actuals_version 2.0 is not major 1")
+    assert reason(wired_at("1.6", (None, message, None))) == "no data: actuals invalid"
+
+
 def test_report_wins_over_slots(tmp_path):
     path = actuals_path(tmp_path)
     filled = hp.with_actuals(plain(), {("alpha", "Issue-1"): hp.slot()})

@@ -959,21 +959,26 @@ When the document holds no actuals a page can use, one reason stands for
 the whole page, the first that applies:
 
 1. devagent reported its actuals file unavailable:
-   `no data: actuals {cause}`. devagent's message is the file's path and
+   `no data: actuals {cause}`. From devagent's schema 1.6 the cause is the
+   entry's `cause`: devagent's `missing`, `unreadable` and `stale` read as
+   written, and `unusable` reads `invalid`; a value Gantry does not know reads
+   `unreadable`. An entry with no `cause`, and every entry below 1.6, is read
+   from its message. Below 1.6 devagent's message is the file's path and
    then one of four fixed forms, and the cause is read from the fixed words
    after the path, the forms tried in this order (two of them carry
    devagent's own detail, which could hold another form's words):
 
-   | Cause | devagent's message | What devagent found |
-   |---|---|---|
-   | `invalid` | `{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals` | the file is not an actuals document it can use |
-   | `unreadable` | `{path} could not be read: {detail}; actuals are empty` | it could not read the file |
-   | `missing` | `{path} does not exist; actuals are empty; run /devagent:actuals` | the file does not exist |
-   | `stale` | `{path} was generated at {at}, more than {days} days before this document; actuals are empty; run /devagent:actuals` | the file was generated more than devagent's limit in days before the portfolio JSON |
+   | Cause | devagent's message | What devagent found | devagent's `cause` (1.6) |
+   |---|---|---|---|
+   | `invalid` | `{path} is not a usable actuals document: {detail}; actuals are empty; run /devagent:actuals` | the file is not an actuals document it can use | `unusable` |
+   | `unreadable` | `{path} could not be read: {detail}; actuals are empty` | it could not read the file | `unreadable` |
+   | `missing` | `{path} does not exist; actuals are empty; run /devagent:actuals` | the file does not exist | `missing` |
+   | `stale` | `{path} was generated at {at}, more than {days} days before this document; actuals are empty; run /devagent:actuals` | the file was generated more than devagent's limit in days before the portfolio JSON | `stale` |
 
    A message in none of those forms, and entries whose causes differ, read
    `unreadable`. The message itself is never shown, on this page or any
-   other: it starts with the file's path on the machine devagent ran on.
+   other: below 1.6 it starts with the file's path on the machine devagent
+   ran on, and from 1.6 its wording is not devagent's contract.
 2. The document was written without actuals, or no object anywhere in it
    has actuals here: `no data: no actuals in the portfolio JSON`. The check
    is over the whole document, not over the built sites' issues: an object
