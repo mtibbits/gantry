@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
 
+# Coupled: .github/workflows/git-floor.yml copies this job's steps; tests/test_git_floor_workflow.py compares them.
 jobs:
   pytest:
     strategy:
