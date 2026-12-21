@@ -294,3 +294,16 @@ def test_coupling_sees_a_test_yml_change():
     edited = test.replace(PYTEST_STEP, "      - run: python -m pip list\n" + PYTEST_STEP, 1)
     problems = git_floor_problems(floor, edited, readme)
     assert any(p.startswith("coupled: ") for p in problems), problems
+
+
+def test_readme_git_row_names_the_floor_check():
+    floor, _, readme = real_texts()
+    version = _get(read_workflow(floor), "jobs", JOB, "env", "FLOOR_GIT")
+    oldest = version.rsplit(".", 1)[0]
+    rows = readme_git_rows(readme)
+    assert len(rows) == 1, rows
+    row = rows[0]
+    assert row.startswith(f"| git | {oldest} |"), row
+    for part in ("`.github/workflows/git-floor.yml`", "`tests/test_partial_clone.py`", "the only `git` on `PATH`"):
+        assert part in row, part
+    assert "not yet tested" not in row
