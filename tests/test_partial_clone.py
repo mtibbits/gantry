@@ -23,7 +23,8 @@ pytestmark = [pytest.mark.verifies("gantry:BRule-3"), pytest.mark.usefixtures("g
 
 
 def _source(tmp_path):
-    """The shallow-clone tests' four WBS.md versions; the repository serves filtered fetches."""
+    """The shallow-clone tests' four WBS.md versions, each distinct (HEAD~1..3 and the counts below
+    rely on that); the repository serves filtered fetches."""
     repo = _shallow_source(tmp_path)
     git(repo, "config", "uploadpack.allowFilter", "true")
     git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
@@ -72,7 +73,7 @@ def test_partial_clone_is_partial(tmp_path):
 def test_history_read_in_partial_clone_fetches_nothing(tmp_path):
     _, clone = _setup(tmp_path)
     before = (_missing(clone), _objects(clone))
-    got = answer(tmp_path / "inst", clone)
+    got = answer(tmp_path, clone)
     # First, so removing GIT_NO_LAZY_FETCH fails here: nothing was fetched.
     assert (_missing(clone), _objects(clone)) == before
     assert got.no_data is not None and got.no_data.git, got
@@ -92,7 +93,7 @@ def test_control_without_no_lazy_fetch_fetches(tmp_path, monkeypatch):
         return env
 
     monkeypatch.setattr(wbs_history, "git_env", lazy_env)
-    got = answer(tmp_path / "inst", clone)
+    got = answer(tmp_path, clone)
     assert (got.no_data, got.commits_read) == (None, 2)
     assert _objects(clone) > before_count
     assert _missing(clone) < before_missing

@@ -50,7 +50,7 @@ DOWNLOADS = {
 }
 RM_LINE = 'for dir in $(type -ap git | xargs -n1 dirname | sort -u); do sudo rm -f "$dir"/git "$dir"/git-*; done'
 PATH_LINE = f'echo "{FLOOR_BIN}" >> "$GITHUB_PATH"'
-VERSION_LINES = ("git --version",
+VERSION_LINES = ("type -ap git", "git --version",
                  f'test "$(type -ap git)" = "{FLOOR_BIN}/git"',
                  'test "$(git --version)" = "git version $FLOOR_GIT"')
 
@@ -149,6 +149,13 @@ def git_floor_problems(floor_text, test_text, readme_text):
         problems.append("coupled: the build and version steps are not the two steps just before pytest")
     elif any(_is_build(s) or _is_version(s) for s in shared):
         problems.append("coupled: a build or version step appears outside the two before pytest")
+    # The floor job has no matrix: a copied step that reads one would be skipped or empty.
+    if "matrix." in repr(_normalized(shared)):
+        problems.append(f"coupled: a shared step reads the matrix beyond {MATRIX_PYTHON}")
+    pythons = _get(test_tree, "jobs", TEST_JOB, "strategy", "matrix", "python")
+    # The pages reader keeps a flow list as its text, so the quoted value is looked for in it.
+    if not isinstance(pythons, str) or FLOOR_PYTHON not in pythons:
+        problems.append(f"coupled: test.yml's matrix python is {pythons!r}, without {FLOOR_PYTHON}")
     if _normalized(shared) != _normalized(_steps(test_tree, TEST_JOB)):
         problems.append(f"coupled: the job's other steps are not test.yml's {TEST_JOB} steps "
                         f"(python {MATRIX_PYTHON} read as {FLOOR_PYTHON})")
@@ -184,9 +191,8 @@ def git_floor_problems(floor_text, test_text, readme_text):
     if not build or build[-1] != PATH_LINE:
         problems.append(f"only-git: the build step does not end with {PATH_LINE}")
     version_lines = _run_lines(floor_steps[1]) if floor_steps else []
-    for line in VERSION_LINES:
-        if line not in version_lines:
-            problems.append(f"only-git: the version step lacks {line}")
+    if tuple(version_lines) != VERSION_LINES:
+        problems.append(f"only-git: the version step's lines are not exactly {VERSION_LINES}")
 
     if "continue-on-error" in job or any(isinstance(s, dict) and "continue-on-error" in s for s in steps):
         problems.append("no-bypass: the job or a step has continue-on-error")
@@ -260,6 +266,12 @@ MUTATIONS = {
     "only-git-type": ("floor", drop_line('test "$(type -ap git)"'), "only-git"),
     "only-git-rm": ("floor", drop_line("sudo rm -f"), "only-git"),
     "only-git-version": ("floor", drop_line('= "git version $FLOOR_GIT"'), "only-git"),
+    "only-git-extra": ("floor", sub("          type -ap git\n          git --version\n",
+                                    "          set +e\n          type -ap git\n          git --version\n"), "only-git"),
+    "coupled-matrix": ("floor", sub("      - run: npm ci --prefix tests/page_script\n",
+                                    "      - run: npm ci --prefix tests/page_script\n"
+                                    "        if: matrix.os == 'ubuntu-latest'\n"), "coupled"),
+    "coupled-python": ("test", sub('python: ["3.11", "3.x"]', 'python: ["3.12", "3.x"]'), "coupled"),
     "no-bypass": ("floor", sub(JOB_TIMEOUT, JOB_TIMEOUT + "    continue-on-error: true\n"), "no-bypass"),
 }
 
