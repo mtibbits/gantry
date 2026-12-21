@@ -619,15 +619,20 @@ def test_refresh_doc_commands_parse():
     _commands_parse("refresh")
 
 
-def test_refresh_doc_scheduler_examples_hold_no_path_or_host():
+def _examples_hold_no_path_or_host(heading):
+    """The section's service examples use the placeholders, and hold no path form or host."""
     from commit_check import path_form_hits
 
-    scheduling = section(markdown_text(REFRESH_DOC), "## Scheduling")
-    assert "ExecStart=" in scheduling and "schtasks /Create" in scheduling and "/TR " in scheduling
+    text = section(markdown_text(REFRESH_DOC), heading)
+    assert "ExecStart=" in text and "schtasks /Create" in text and "/TR " in text
     for placeholder in ("<python>", "<config>"):
-        assert placeholder in scheduling, placeholder
-    assert path_form_hits(scheduling) == []
-    assert not re.search(r"https?://|\\\\|@[a-z]", scheduling)
+        assert placeholder in text, placeholder
+    assert path_form_hits(text) == []
+    assert not re.search(r"https?://|\\\\|@[a-z]", text)
+
+
+def test_refresh_doc_scheduler_examples_hold_no_path_or_host():
+    _examples_hold_no_path_or_host("## Scheduling")
 
 
 def test_refresh_doc_record_examples_read():
@@ -710,15 +715,9 @@ def test_refresh_doc_install_step_uses_the_release_tag_and_survives_a_reboot():
     assert "loginctl enable-linger" in scheduling and "/RU" in scheduling
 
 
-
 # --- the serving half of the doc (#64) ---------------------------------------------------
 
 SERVE_ANCHORS = ("serving-the-pages", "starting-the-server-at-boot", "who-can-reach-the-pages")
-HOST_PATTERN = r"https?://|\\\\|@[a-z]"  # the refresh twin's host pattern
-
-
-def _flat(text):
-    return " ".join(text.split())
 
 
 def test_serve_doc_covers_the_setup_points():
@@ -758,14 +757,7 @@ def test_serve_doc_commands_parse():
 
 
 def test_serve_doc_service_examples_hold_no_path_or_host():
-    from commit_check import path_form_hits
-
-    boot = section(markdown_text(REFRESH_DOC), "## Starting the server at boot")
-    assert "ExecStart=" in boot and "schtasks /Create" in boot and "/TR " in boot
-    for placeholder in ("<python>", "<config>"):
-        assert placeholder in boot, placeholder
-    assert path_form_hits(boot) == []
-    assert not re.search(HOST_PATTERN, boot)
+    _examples_hold_no_path_or_host("## Starting the server at boot")
 
 
 def test_serve_doc_states_the_code_values():
@@ -786,6 +778,8 @@ def test_serve_doc_states_the_code_values():
 
 
 def test_readme_and_index_list_serve():
+    from test_plugin_versioning import UNINSTALL_BEGIN, UNINSTALL_END, UPGRADE_BEGIN, UPGRADE_END, marked_block
+
     index = markdown_text(ROOT / "docs" / "README.md")
     (item,) = [item for item in index.split("\n- ") if item.startswith("[refresh-and-serve.md]")]
     assert "`gantry serve`" in _flat(item)
@@ -794,8 +788,8 @@ def test_readme_and_index_list_serve():
     assert "`gantry serve --config <file>`" in runs
     contract = _flat(readme.split("a command's contract:", 1)[1].split(";", 1)[0])
     assert "`gantry serve`" in contract
-    upgrade = _flat(readme.split("<!-- upgrade:begin -->", 1)[1].split("<!-- upgrade:end -->", 1)[0])
-    uninstall = _flat(readme.split("<!-- uninstall:begin -->", 1)[1].split("<!-- uninstall:end -->", 1)[0])
+    upgrade = _flat(marked_block(readme, UPGRADE_BEGIN, UPGRADE_END))
+    uninstall = _flat(marked_block(readme, UNINSTALL_BEGIN, UNINSTALL_END))
     assert "`gantry serve`" in upgrade and "gantry-serve.service" in uninstall and '"Gantry serve"' in uninstall
 
 

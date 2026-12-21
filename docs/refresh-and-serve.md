@@ -517,9 +517,10 @@ was up: lengthen the `/DELAY`, and start the task by hand (`schtasks /Run
 - **`gantry serve` ends with `cannot listen on <address> port <port>`**
   when it starts before the private network is up: the address does not
   exist on the machine until the interface has it. Start it after the
-  private network is up, or let its service start it again on failure, as
-  the [boot examples](#starting-the-server-at-boot) do. The same line with
-  another reason can mean another program holds the port.
+  private network is up. Of the [boot examples](#starting-the-server-at-boot),
+  the systemd unit starts it again on failure; the Windows task does not, so
+  lengthen its delay and start it by hand. The same line with another reason
+  can mean another program holds the port.
 - **If every request is 421**, the `Host` the devices or the proxy send is
   neither the bound address nor a name in `[serve] hostnames`: list the
   name ([Who can reach the pages](#who-can-reach-the-pages)).

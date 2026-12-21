@@ -28,8 +28,9 @@ from gantry import config as cfg
 from gantry import serve
 from gantry.sites import config_roots
 from helpers_config import literal, write_config, write_site_tree
+from helpers_demo import child_env
 from helpers_links import link_dir, symlink
-from helpers_refresh import installation, rdir, script
+from helpers_refresh import installation, rdir, stand_in  # noqa: F401 (stand_in is a fixture)
 
 CON_3 = pytest.mark.verifies("gantry:CON-3")
 SR_3 = pytest.mark.verifies("gantry:SR-3")
@@ -309,6 +310,14 @@ def site(tmp_path):
     return make_site(tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def quick_shutdown(monkeypatch):
+    """shutdown() waits for serve_forever's next poll: the library's 0.5 s, some 60 times over, is most
+    of this file's run time."""
+    real = serve._Server.serve_forever
+    monkeypatch.setattr(serve._Server, "serve_forever", lambda self: real(self, poll_interval=0.01))
+
+
 @contextmanager
 def running(config, **kwargs):
     """A server started through start_server on a free port; always stopped and closed."""
@@ -342,14 +351,10 @@ def parse_reply(raw) -> Reply:
     return Reply(raw, status, headers, body)
 
 
-def exchange(server, data: bytes, deadline=None, *, address=None) -> bytes:
-    """Send `data` on a new connection to the server and read until it closes."""
+def exchange_to(address, data: bytes, deadline=None) -> bytes:
+    """Send `data` on a new connection to (host, port) and read until it closes."""
     deadline = deadline or Deadline()
-    host, port = server.server_address[:2]
-    family = socket.AF_INET6 if ":" in host else socket.AF_INET
-    with socket.socket(family, socket.SOCK_STREAM) as sock:
-        sock.settimeout(deadline.left())
-        sock.connect((address or host, port))
+    with socket.create_connection(address, timeout=deadline.left()) as sock:
         sock.sendall(data)
         chunks = []
         while True:
@@ -362,6 +367,10 @@ def exchange(server, data: bytes, deadline=None, *, address=None) -> bytes:
                 break
             chunks.append(chunk)
     return b"".join(chunks)
+
+
+def exchange(server, data: bytes, deadline=None) -> bytes:
+    return exchange_to(server.server_address[:2], data, deadline)
 
 
 def request(server, target, *, method="GET", hosts=("127.0.0.1",), extra=(), deadline=None) -> Reply:
@@ -499,8 +508,9 @@ NO_LIVE = {
 
 @SR_3
 @pytest.mark.parametrize("row", sorted(NO_LIVE), ids=sorted(NO_LIVE))
-def test_no_live_generation_is_503(site, row):
+def test_no_live_generation_is_503(site, row, monkeypatch):
     assert len(NO_LIVE) == 10
+    monkeypatch.setattr(serve, "CURRENT_STEP", 0)
     with running(site.config) as server:
         assert request(server, "/").status == 200  # control: the same fixture, a good current
         NO_LIVE[row](site)
@@ -597,24 +607,17 @@ def file_target(path):
     return SLASH * 2 + urllib.parse.quote(str(path).lstrip(SLASH), safe=SLASH)
 
 
+TARGET_LIMB = ("dotdot", "escaped-dotdot", "escaped-slash-dotdot", "drive-letter", "absolute-form", "asterisk",
+               "backslash", "escaped-nul", "bad-escape", "colon", "escaped-unc-slash", "escaped-unc-backslash")
+
+
 def target_limb(site):
     """The sixth criterion's target limb: each must be 404 before any file call."""
-    return {
-        "dotdot": "/../update.json",
-        "escaped-dotdot": "/%2e%2e/update.json",
-        "escaped-slash-dotdot": "/..%2fupdate.json",
+    refused = refused_targets()
+    return {row: refused[row] for row in TARGET_LIMB} | {
         "double-slash-update": file_target(site.refresh / "update.json"),
         "double-slash-planning": file_target(site.planning / "secret.md"),
         "double-slash-fires": file_target(site.fires),
-        "drive-letter": SLASH + DRIVE + SLASH + "secret.txt",
-        "absolute-form": "http" + ":" + SLASH * 2 + "other" + SLASH + "index.html",
-        "asterisk": "*",
-        "backslash": "/sites\\harbor.html",
-        "escaped-nul": "/index%00.html",
-        "bad-escape": "/%zz",
-        "colon": "/index.html:stream",
-        "escaped-unc-slash": "/%2F192.0.2.1/share/x",
-        "escaped-unc-backslash": "/%5C192.0.2.1%5Cshare%5Cx",
     }
 
 
@@ -657,28 +660,13 @@ def test_target_rule_refuses_before_any_file_call(site, monkeypatch):
             assert ("entry_confined", site.generation) in [(n, Path(a)) for n, a in calls], (row, calls)
 
 
-def _file_link(target_of):
-    def make(site, link):
-        symlink(target_of(site), link)
-    return make
-
-
-def _folder_link(target_of):
-    def make(site, link):
-        link_dir(target_of(site), link)
-    return make
-
-
 LINKS = {
-    "file-to-planning": (_file_link(lambda s: s.planning / "secret.md"), "to-planning.md",
-                         "/to-planning.md", lambda s: s.planning / "secret.md"),
-    "file-to-fires": (_file_link(lambda s: s.fires), "to-fires.md", "/to-fires.md", lambda s: s.fires),
-    "file-to-update": (_file_link(lambda s: s.refresh / "update.json"), "to-update.json", "/to-update.json",
-                       lambda s: s.refresh / "update.json"),
-    "folder-to-planning": (_folder_link(lambda s: s.planning), "planning", "/planning/secret.md",
-                           lambda s: s.planning / "secret.md"),
-    "folder-to-refresh": (_folder_link(lambda s: s.refresh), "refresh", "/refresh/update.json",
-                          lambda s: s.refresh / "update.json"),
+    # (the link's maker, what it points to, its name, the file asked for below it)
+    "file-to-planning": (symlink, lambda s: s.planning / "secret.md", "to-planning.md", ""),
+    "file-to-fires": (symlink, lambda s: s.fires, "to-fires.md", ""),
+    "file-to-update": (symlink, lambda s: s.refresh / "update.json", "to-update.json", ""),
+    "folder-to-planning": (link_dir, lambda s: s.planning, "planning", "secret.md"),
+    "folder-to-refresh": (link_dir, lambda s: s.refresh, "refresh", "update.json"),
 }
 
 
@@ -686,12 +674,13 @@ LINKS = {
 @pytest.mark.parametrize("row", sorted(LINKS), ids=sorted(LINKS))
 def test_links_out_of_the_generation_are_404(site, row):
     assert len(LINKS) == 5
-    make, name, target, planted = LINKS[row]
-    make(site, site.generation / name)
+    link, source, name, below = LINKS[row]
+    link(source(site), site.generation / name)
+    target = SLASH + name + (SLASH + below if below else "")
     # Precondition: the server's own roots read the target through the link, so only D5 refuses it.
     roots = config_roots(site.config, purpose="serve")
-    through = site.generation / target.lstrip(SLASH)
-    assert gantry.roots.read_bytes_confined(roots, through, key="x") == planted(site).read_bytes()
+    planted = (source(site) / below).read_bytes()
+    assert gantry.roots.read_bytes_confined(roots, site.generation / name / below, key="x") == planted
     with running(site.config) as server:
         reply = request(server, target)
         assert (reply.status, reply.body) == (404, serve.BODIES[404])
@@ -721,38 +710,23 @@ def test_missing_file_and_folder_are_404(site, target):
         assert b"harbor" not in reply.raw and b"index.html" not in reply.raw
 
 
-# A build stand-in: writes index.html holding its first argument into --output-dir, and a
-# matching build.json when its second is "marker".
-SWAP_STAND_IN = """
-    import os, sys
-    text, marker, out = sys.argv[1], sys.argv[2], sys.argv[4]
-    os.makedirs(out, exist_ok=True)
-    with open(os.path.join(out, "index.html"), "wb") as handle:
-        handle.write(text.encode("ascii"))
-    if marker == "marker":
-        with open(os.path.join(out, "build.json"), "wb") as handle:
-            handle.write(b'{"build_version": 1, "exit": 0}\\n')
-"""
-
-
 @SR_3
-def test_refresh_swaps_are_served(tmp_path):
+def test_refresh_swaps_are_served(tmp_path, stand_in):
     from gantry.refresh import refresh
 
     config = installation(tmp_path, tail='\n[serve]\naddress = "127.0.0.1"\n')
-    path = script(tmp_path / "helpers", "swap_stand_in", SWAP_STAND_IN)
 
-    def build(text, marker):
-        return refresh(config, build_command=[sys.executable, str(path), text, marker])
+    def build(mode):
+        return refresh(config, build_command=stand_in(mode))
 
     with running(config) as server:
         assert request(server, "/").status == 503
-        assert build("page-A", "marker") == 0
-        assert request(server, "/").body == b"page-A"
-        assert build("page-B", "marker") == 0
-        assert request(server, "/").body == b"page-B"
-        build("page-C", "none")
-        assert request(server, "/").body == b"page-B"
+        assert build("ok") == 0
+        assert request(server, "/").body == b"index ok"
+        assert build("exit1") == 1  # a build with some pages missing is still swapped in
+        assert request(server, "/").body == b"index exit1"
+        build("no-marker")
+        assert request(server, "/").body == b"index exit1"
     assert rdir(config).is_dir()
 
 
@@ -1017,16 +991,6 @@ def assert_port_free(port):
         again.listen()
 
 
-def exchange_to(address, data, deadline=None) -> bytes:
-    deadline = deadline or Deadline()
-    with socket.create_connection(address, timeout=deadline.left()) as sock:
-        sock.sendall(data)
-        chunks = []
-        while chunk := sock.recv(65536):
-            chunks.append(chunk)
-    return b"".join(chunks)
-
-
 @CON_3
 def test_run_bind_error_is_exit_1(site, capsys):
     assert serve.run(with_serve(site.config, "192.0.2.1", free_port()), until=lambda: None) == 1
@@ -1043,12 +1007,10 @@ def _child(config_path, deadline):
 
     from test_samples import ROOT
 
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONUNBUFFERED"}
-    env["PYTHONPATH"] = str(ROOT)
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     child = subprocess.Popen([sys.executable, "-m", "gantry", "serve", "--config", str(config_path)],
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                             env=env, creationflags=flags)
+                             env=child_env(ROOT), creationflags=flags)
     lines = queue.Queue()
     threading.Thread(target=lambda: [lines.put(line) for line in iter(child.stdout.readline, b"")] + [lines.put(b"")],
                      daemon=True).start()

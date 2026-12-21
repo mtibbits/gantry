@@ -43,6 +43,8 @@ STAND_IN = """
             handle.write(markers[mode])
     sys.exit({"ok": 0, "no-marker": 0, "mismatch": 1, "exit1": 1, "exit2": 2, "garbage": 0}[mode])
 """
+
+
 @pytest.fixture
 def stand_in(tmp_path):
     """stand_in(mode) -> the stand-in build command for that mode."""

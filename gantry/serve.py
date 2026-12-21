@@ -20,7 +20,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-from gantry.config import ConfigError, error_reason, quoted
+from gantry.config import HOSTNAME_RE, ConfigError, error_reason, quoted
 from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
 from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
 from gantry.sites import config_roots
@@ -68,8 +68,9 @@ TARGET_RE = re.compile(r"[\x21-\x7e]+")
 BAD_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 # What a decoded segment may never hold: a control character, a separator or a drive's colon.
 BAD_SEGMENT_RE = re.compile(r"[\x00-\x1f\x7f-\x9f/\\:]")
-# One Host value: a bracketed IPv6 address or a name (or IPv4 address), then any port; fullmatch.
-HOST_RE = re.compile(r"(?:\[(?P<v6>[0-9A-Fa-f:.]{2,45})\]|(?P<name>[A-Za-z0-9.-]{1,253}))"
+# One Host value: a bracketed IPv6 address or a name (or IPv4 address) in the form the loader
+# takes in `hostnames`, then any port; fullmatch.
+HOST_RE = re.compile(rf"(?:\[(?P<v6>[0-9A-Fa-f:.]{{2,45}})\]|(?P<name>{HOSTNAME_RE.pattern}))"
                      r"(?::[0-9]{0,5})?")
 
 
@@ -173,8 +174,6 @@ def content_type(name) -> str:
     return OTHER_TYPE
 
 
-
-
 # --- the server -------------------------------------------------------------------------
 
 
@@ -213,23 +212,22 @@ class _Handler(BaseHTTPRequestHandler):
     def _no_version(self) -> bool:
         """The request line has no HTTP version: two words, or the library still reads
         it as HTTP/0.9."""
-        return self.request_version == "HTTP/0.9" or len(getattr(self, "requestline", "").split()) == 2
+        return self.request_version == "HTTP/0.9" or len(self.requestline.split()) == 2
 
     def _handle(self):
         if self._no_version():
             return
         if not host_allowed(self.headers.get_all("Host") or [], self.bound, self.hostnames):
-            return self._reply(421, BODIES[421])
+            return self._refuse(421)
         if self.command not in ALLOWED_METHODS:
-            return self._reply(405, BODIES[405], allow=True)
+            return self._refuse(405)
         generation = self._live_generation()
         if generation is None:
-            return self._reply(503, BODIES[503])
-        words = self.requestline.split()
-        segments = target_segments(words[1]) if len(words) >= 2 else None
+            return self._refuse(503)
+        segments = target_segments(self.requestline.split()[1])
         data = None if segments is None else self._file(generation, segments)
         if data is None:
-            return self._reply(404, BODIES[404])
+            return self._refuse(404)
         self._reply(200, data, content_type(segments[-1]))
 
     def _live_generation(self):
@@ -264,10 +262,13 @@ class _Handler(BaseHTTPRequestHandler):
         except (OSError, OutsideRoots, ValueError):
             return None
 
-    def _reply(self, status, body, kind=PLAIN, *, allow=False):
+    def _refuse(self, status):
+        self._reply(status, BODIES[status], PLAIN)
+
+    def _reply(self, status, body, kind):
         """The status, Gantry's own Content-Type and a true Content-Length; HEAD gets no body."""
         self.send_response(status)
-        if allow:
+        if status == 405:
             self.send_header("Allow", ", ".join(ALLOWED_METHODS))
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
