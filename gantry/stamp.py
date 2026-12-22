@@ -52,8 +52,6 @@ def sample_mode(config, *, samples=None, roots=None) -> bool:
     if samples is None:
         # The module global at call time, so a test can patch it.
         samples = sample_dir()
-    if samples is None:
-        return False
     if roots is None:
         roots = config_roots(config)
     return not outside(roots, samples)

@@ -396,8 +396,12 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
 
     `follow_links=False` refuses a path with a link component below its root
     with LinkRefused, without opening the target (gantry/devagent_records.py). A
-    write mode opens the refresh job's lock and log (#35).
+    write mode opens the refresh job's lock and log (#35). Text is UTF-8 unless
+    `encoding` says otherwise, never the locale's; newlines are still the host's,
+    so a caller that needs exact bytes opens in binary.
     """
+    if encoding is None and "b" not in mode:
+        encoding = "utf-8"
     write = any(c in mode for c in "wax+")
     resolved = _check(roots, path, key=key, site=site, write=write, admits=_admits_entry if write else _admits)
     if not follow_links:

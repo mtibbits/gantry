@@ -194,6 +194,23 @@ def test_write_modes_need_a_writable_root(tree, mode):
         assert target.stat().st_mode & 0o777 == (copy / "out" / "plain.txt").stat().st_mode & 0o777
 
 
+def test_text_mode_is_utf8_unless_told_otherwise(tmp_path):
+    """Not the locale's encoding (#123)."""
+    roots, path = directory_roots([], writable=[tmp_path]), tmp_path / "f.txt"
+    with open_confined(roots, path, "w", key="x") as handle:
+        assert handle.encoding == "utf-8"
+        handle.write("\u00e9")
+    assert path.read_bytes() == b"\xc3\xa9"
+    with open_confined(roots, path, key="x") as handle:
+        assert handle.encoding == "utf-8" and handle.read() == "\u00e9"
+    with open_confined(roots, path, "w", key="x", encoding="latin-1") as handle:
+        handle.write("\u00e9")
+    assert path.read_bytes() == b"\xe9"
+    with open_confined(roots, path, "wb", key="x") as handle:
+        handle.write(b"\x00")
+    assert path.read_bytes() == b"\x00"
+
+
 def test_read_refusal_kind_is_read(tree):
     _, roots, elsewhere = tree
     with pytest.raises(OutsideRoots) as e:
