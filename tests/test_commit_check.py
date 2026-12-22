@@ -153,6 +153,10 @@ def test_line_hits_counts_newlines_only():
     assert text.split("\n")[1][start:end] == "~" + "/"
 
 
+def test_decode_blob_strips_the_mark():
+    assert commit_check.decode_blob(b"\xef\xbb\xbfa") == "a"
+
+
 # --- the exemption list (Task 2) --------------------------------------------------
 
 HOME = "/" + "home" + "/" + "someone" + "/"
@@ -312,6 +316,9 @@ def stage_all(repo, cases):
     run_git(repo, "add", "-f", "--", *cases)
 
 
+NOT_SELF_CONTAINED = "installation-config (fixture value not self-contained)"
+
+
 @pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_generated_and_config(repo):
@@ -323,8 +330,6 @@ def test_staged_flags_generated_and_config(repo):
         "tests/fixtures/x/update.json": "generated-output (generated file name)",
         "samples/harbor/out/page.txt": "generated-output (under an out/ folder)",
         "conf/gantry.toml": "installation-config (outside samples/)",
-        "tests/fixtures/leak/gantry.toml":
-            "installation-config (fixture value not self-contained: output_dir)",
         "samples/x.local.toml": "installation-config (*.local.toml)",
     }
     stage_all(repo, {
@@ -343,6 +348,7 @@ def test_staged_flags_generated_and_config(repo):
     lines = out.splitlines()
     for path, finding in expected.items():
         assert f"{path}: {finding}" in lines, (path, out)
+    assert f"tests/fixtures/leak/gantry.toml:2: {NOT_SELF_CONTAINED}" in lines, out
 
 
 @needs_git
@@ -369,11 +375,63 @@ def test_rule2_fixture_dotdot_fails(repo):
     stage(repo, "tests/fixtures/dd/gantry.toml", 'config_version = 1\noutput_dir = "out"\n[a]\nb = ["../x"]\n')
     rc, out, err = tool(repo, "staged")
     assert rc == 1, (out, err)
-    assert ("tests/fixtures/dd/gantry.toml: installation-config "
-            "(fixture value not self-contained: a.b[0])") in out.splitlines()
+    assert f"tests/fixtures/dd/gantry.toml:4: {NOT_SELF_CONTAINED}" in out.splitlines()
+
+
+@needs_git
+def test_rule2_finding_names_no_key(repo):
+    stage(repo, "tests/fixtures/leak/gantry.toml", (
+        'config_version = 1\ndevagent_config = "devagent.toml"\n'
+        '[site.zork]\nrequirements = "' + HOME + 'x"\n'))
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert finding_lines(out) == [
+        f"tests/fixtures/leak/gantry.toml:4: {NOT_SELF_CONTAINED}",
+        "tests/fixtures/leak/gantry.toml:4: absolute-path (posix_home)",
+    ]
+    assert "zork" not in out + err
+
+
+@needs_git
+@pytest.mark.parametrize("body,where", [
+    # the same value in a comment above and in a later key
+    ('# "../x"\na = "../x"\nb = "../x"\n', ":3"),
+    # spelled in a way the tool cannot place
+    ('a = "' + commit_check.BACK + 'u002e./y"\n', ""),
+])
+def test_rule2_line_is_the_values_own(repo, body, where):
+    assert "../x" in body or commit_check.BACK + "u002e" in body
+    stage(repo, "tests/fixtures/own/gantry.toml",
+          'config_version = 1\n' + body + 'output_dir = "out"\n')
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert finding_lines(out) == [f"tests/fixtures/own/gantry.toml{where}: {NOT_SELF_CONTAINED}"]
+
+
+@pytest.mark.parametrize("path,why", [
+    ("docs/Out/x.txt", "under an out/ folder"),
+    ("OUT/x", "under an out/ folder"),
+    ("docs/Out.md", None),
+    ("Out", None),  # a file, not a folder
+])
+def test_out_folder_in_any_case(path, why):
+    assert commit_check.generated_output(path) == why
 
 
 # --- staged: rule 3 and the index (Task 5) ----------------------------------------
+
+@pytest.mark.parametrize("path,exempt,expected", [
+    ("notes/a.md", True, [(3, "tilde", TILDE)]),
+    ("notes/a.md", False, [(1, "posix_home", HOME.removesuffix("someone/")), (3, "tilde", TILDE)]),
+    (commit_check.EXEMPT_PATH, False, []),  # read as the list, never scanned
+])
+def test_absolute_path_hits(path, exempt, expected):
+    text = f"see {HOME}x\nclean\nand {TILDE}y\n"
+    entries, errors = commit_check.parse_exemptions(
+        f"notes/a.md | absolute-path | see {HOME}x | a reason\n" if exempt else "")
+    assert errors == [] and len(entries) == exempt
+    assert commit_check.absolute_path_hits(path, text, entries) == expected
+
 
 @pytest.mark.verifies("gantry:CON-3")
 @needs_git
@@ -611,6 +669,7 @@ def test_range_root_commit(tmp_path):
 def test_range_needs_two_commits(repo):
     rc, out, err = tool(repo, "range", "HEAD", "no-such-rev")
     assert rc == 2, (out, err)
+    assert "not a commit: no-such-rev" in err
 
 
 EDITOR_BLOCK = "{c} Please enter the commit message for your changes. Lines starting\n"
@@ -717,6 +776,16 @@ def test_ci_push_new_branch_or_unknown_before(ci_repo, tmp_path, before):
     assert rc == 1, (out, err)
     assert out.splitlines()[0] == f"ci: range {inside[:12]} --not origin/main"
     assert named(out, inside) and not named(out, on_main)
+
+
+@needs_git
+@pytest.mark.parametrize("missing", ["base", "head"])
+def test_ci_pull_request_commit_not_in_clone(ci_repo, tmp_path, missing):
+    repo, before, inside = ci_repo
+    ends = {"base": {"sha": before}, "head": {"sha": inside}, missing: {"sha": "1" * 40}}
+    rc, out, err = ci(repo, tmp_path, "pull_request", {"pull_request": ends})
+    assert rc == 2, (out, err)
+    assert "is not in the clone" in err
 
 
 @needs_git
@@ -859,10 +928,29 @@ def test_names_counts_staged_path(repo, denylist):
     f"fixed in {ENTRY}/repo#7",
     f"Co-Authored-By: {ENTRY} <x@example.invalid>",
     f"Signed-off-by: {ENTRY} <x@example.invalid>",
+    "https://github.com/" + ENTRY + "/" + "r/pull/1",
+    f"github.com/o/r.{ENTRY}",  # "." is valid in a repository name
 ])
 def test_names_removals_count_zero(repo, denylist, text):
     stage(repo, "notes/a.md", "subject\n" + text + "\n")
     assert names(repo, denylist, "--staged")[0] == 0
+
+
+@needs_git
+@pytest.mark.parametrize("glued", [
+    "github.com/o/r,",
+    "github.com/o/r;",
+    "github.com/o/r|",
+    "github.com/o/r#",
+    "github.com/o/r?q=",
+    "github.com/o/r" + chr(0x2014),
+    "github.com/o/r/blob/main/a,",
+    "github.com/o/r" + chr(0x212A) + "/",  # the Kelvin sign folds to "k"
+    "g" + chr(0x131) + "thub.com/",  # a dotless i folds to "i"
+])
+def test_names_counts_text_glued_to_a_url(repo, denylist, glued):
+    stage(repo, "notes/a.md", f"see {glued}{ENTRY} here\n")
+    assert names(repo, denylist, "--staged")[0] == 1
 
 
 @needs_git
@@ -883,6 +971,113 @@ def test_names_authorship_fields_count_zero(repo, denylist):
           json.dumps({"author": {"name": "Someone Else"}, "description": f"for {ENTRY}"}))
     commit(repo)
     assert names(repo, denylist, "--all")[0] == 1
+
+
+E_UMLAUT = chr(0xEB)
+PLUGIN = ".claude-plugin/plugin.json"
+MARKETPLACE = ".claude-plugin/marketplace.json"
+OWNER_JSON = '"owner": {"name": "' + ENTRY + '"}'
+
+AUTHORSHIP_CASES = {
+    # the name is also somewhere the author field is not
+    "json-description-after": (PLUGIN, json.dumps(
+        {"author": {"name": ENTRY}, "description": f"made by {ENTRY}"}), 1),
+    "json-description-before": (PLUGIN, json.dumps(
+        {"description": ENTRY, "author": {"name": ENTRY}}), 1),
+    "json-indented": (PLUGIN, json.dumps(
+        {"author": {"name": ENTRY}, "description": f"made by {ENTRY}"}, indent=2), 1),
+    "json-key": (PLUGIN, json.dumps({"author": {"name": ENTRY}, "x": {ENTRY: 1}}), 1),
+    "json-author-twice": (PLUGIN, (
+        '{"author": {"name": "' + ENTRY + '"}, "author": {"name": "' + ENTRY + '"}}'), 1),
+    "json-plugin-name": (MARKETPLACE, json.dumps({
+        "owner": {"name": ENTRY},
+        "plugins": [{"name": ENTRY, "author": {"name": ENTRY}},
+                    {"name": "b", "author": {"name": ENTRY}}],
+    }), 1),
+    # the parser keeps the last owner in the first one's place, so document order
+    # is not text order; the first owner and the homepage count
+    "json-owner-repeated": (MARKETPLACE, "{" + OWNER_JSON + ', "plugins": ' + json.dumps(
+        [{"author": {"name": ENTRY}, "homepage": ENTRY}, {"author": {"name": ENTRY}}],
+    ) + ", " + OWNER_JSON + "}", 2),
+    "toml-description": ("pyproject.toml", (
+        f'[project]\nauthors = [{{name = "{ENTRY}"}}]\ndescription = "by {ENTRY}"\n'), 1),
+    "toml-comment": ("pyproject.toml", (
+        f'# by {ENTRY}\n[project]\nname = "g"\n[[project.authors]]\nname = "{ENTRY}"\n'), 1),
+    # the name is only in the author field
+    "json-raw-umlaut-and-quotes": (PLUGIN, json.dumps(
+        {"author": {"name": f'Jo{E_UMLAUT} "{ENTRY}"'}}, ensure_ascii=False), 0),
+    "json-escaped-umlaut": (PLUGIN, json.dumps({"author": {"name": f"Jo{E_UMLAUT} {ENTRY}"}}), 0),
+    "toml-single-quotes-and-email": ("pyproject.toml", (
+        f"[[project.authors]]\nname = '{ENTRY}'\nemail = \"{ENTRY}@example.invalid\"\n"), 0),
+    "toml-nan": ("pyproject.toml", (
+        f'[project]\nauthors = [{{name = "{ENTRY}"}}]\n[tool.x]\nv = nan\n'), 0),
+    # no position found, so nothing is skipped
+    "json-unplaceable-escape": (PLUGIN, (
+        '{"author": {"name": "a' + commit_check.BACK + "/" + f' {ENTRY}"}}}}'), 1),
+    "json-cut-short": (PLUGIN, json.dumps({"author": {"name": ENTRY}})[:-1], 1),
+}
+
+
+@needs_git
+@pytest.mark.parametrize("case", sorted(AUTHORSHIP_CASES))
+def test_names_authorship_blanks_only_the_field(repo, denylist, case):
+    path, text, expected = AUTHORSHIP_CASES[case]
+    if case == "json-escaped-umlaut":
+        assert commit_check.BACK + "u00eb" in text
+    stage(repo, path, text)
+    assert names(repo, denylist, "--staged")[0] == expected
+
+
+@needs_git
+def test_names_where_after_authorship_blank(repo, denylist):
+    stage(repo, "pyproject.toml",
+          f'[project]\nauthors = [{{name = "{ENTRY}"}}]\ndescription = "by {ENTRY}"\n')
+    _, out, _ = names(repo, denylist, "--staged", "--where")
+    assert out.splitlines() == ["names: pyproject.toml:3", "names: 1 match"]
+
+
+@needs_git
+def test_names_where_with_author_over_two_lines(repo, denylist):
+    # Blanking this value would remove a newline and move every later line number.
+    stage(repo, "pyproject.toml",
+          f'[[project.authors]]\nname = """{ENTRY}\nJo"""\n[tool.x]\nd = "by {ENTRY}"\n')
+    _, out, _ = names(repo, denylist, "--staged", "--where")
+    assert out.splitlines() == [
+        "names: pyproject.toml:2", "names: pyproject.toml:5", "names: 2 matches"]
+
+
+def test_leaf_spans_stops_once_every_spelled_leaf_is_placed(monkeypatch):
+    text = json.dumps({"owner": {"name": ENTRY, "email": ""},
+                       "plugins": [{"description": ENTRY}] * 40})
+    calls, loads = [], json.loads
+    monkeypatch.setattr(commit_check.json, "loads", lambda s: calls.append(1) or loads(s))
+    start = text.index(ENTRY)
+    assert commit_check.authorship_spans(MARKETPLACE, text) == [(start, start + len(ENTRY))]
+    assert len(calls) == 2  # the document, then the one place that is the owner's
+
+
+def test_leaf_spans_parses_each_place_once(monkeypatch):
+    raw = f"Joe {ENTRY}"
+    plugin = ('{"description": "' + raw + '", "author": {"name": "Jo'
+              + commit_check.BACK + f'u0065 {ENTRY}"}}}}')
+    text = '{"plugins": [' + ", ".join([plugin] * 40) + "]}"
+    assert commit_check.BACK + "u0065" in text
+    assert json.loads(text)["plugins"][0]["author"]["name"] == raw
+    calls, loads = [], json.loads
+    monkeypatch.setattr(commit_check.json, "loads", lambda s: calls.append(1) or loads(s))
+    assert commit_check.authorship_spans(MARKETPLACE, text) == []
+    assert 1 < len(calls) <= text.count(raw) + 1
+
+
+def test_authorship_span_is_the_value_not_an_equal_key():
+    text = json.dumps({"author": {ENTRY: ENTRY}})
+    start = text.rindex(ENTRY)
+    assert commit_check.authorship_spans(PLUGIN, text) == [(start, start + len(ENTRY))]
+
+
+def test_walk_strings_dotted_form():
+    node = {"a": {"b": ["x", {"c": "y"}]}}
+    assert list(commit_check.walk_strings(node)) == [("a.b[0]", "x"), ("a.b[1].c", "y")]
 
 
 @needs_git
@@ -1042,8 +1237,14 @@ def test_install_hook_refuses_denylist_in_main_worktree_from_linked(repo, denyli
 
 @needs_git
 def test_install_hook_reinstalls_over_own(hooked, denylist):
+    older = f"#!/bin/sh\n{commit_check.HOOK_MARK}v0\nexit 0\n".encode("utf-8")
+    for name in HOOKS:
+        (hooks_dir(hooked) / name).write_bytes(older)
     rc, out, err = tool(hooked, "install-hook", "--denylist", str(denylist))
     assert rc == 0, (out, err)
+    for name in HOOKS:
+        written = (hooks_dir(hooked) / name).read_bytes()
+        assert written == commit_check.HOOK_TEXTS[name].encode("utf-8"), name
 
 
 @needs_git
@@ -1132,6 +1333,54 @@ def test_hook_dead_interpreter_names_key(hooked, tmp_path):
     assert head(hooked) == start
 
 
+# --- exit codes -------------------------------------------------------------------------
+
+@pytest.fixture
+def in_process(repo, monkeypatch):
+    """main() runs on repo in this process, so a listing can be replaced."""
+    found = commit_check.Repo(repo, HERMETIC_ENV)
+    monkeypatch.setattr(commit_check.Repo, "find", lambda: found)
+    return monkeypatch
+
+
+@needs_git
+@pytest.mark.parametrize("prefix,args", [
+    ("commit-check", ["tree"]),
+    ("names", ["names", "--all"]),
+])
+def test_internal_error_exits_2_naming_only_the_type(in_process, denylist, capsys, prefix, args):
+    def broken(*_):
+        raise RuntimeError(ENTRY) from ValueError(HOME)
+
+    in_process.setattr(commit_check, "tree_files", broken)
+    if prefix == "names":
+        args = [*args, "--denylist", str(denylist)]
+    assert commit_check.main(args) == 2
+    out, err = capsys.readouterr()
+    assert [l for l in err.splitlines() if "internal error" in l] == [
+        f"{prefix}: internal error: RuntimeError"]
+    for private in (ENTRY, HOME, "Traceback"):
+        assert private not in out + err
+
+
+@needs_git
+def test_closed_stdout_is_an_internal_error(in_process, capsys):
+    in_process.setattr(sys, "stdout", None)
+    assert commit_check.main(["tree"]) == 2
+    assert capsys.readouterr().err == "commit-check: internal error: AttributeError\n"
+
+
+@needs_git
+@pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
+def test_interrupt_and_exit_pass_through(in_process, error):
+    def stopped(*_):
+        raise error
+
+    in_process.setattr(commit_check, "tree_files", stopped)
+    with pytest.raises(error):
+        commit_check.main(["tree"])
+
+
 # --- repo-level guards (Task 11) ------------------------------------------------------
 
 DOCS = ROOT / "docs" / "commit-check.md"
@@ -1160,6 +1409,12 @@ def test_repo_tree_is_clean():
     assert (rc, finding_lines(out)) == (0, []), (out, err)
 
 
+def test_tool_source_non_ascii_is_known():
+    # An invisible character cannot be seen in an editor or a diff; spell it as an escape.
+    text = TOOL.read_text(encoding="utf-8")
+    assert {c for c in text if ord(c) > 127} == {chr(0x2026)}
+
+
 def test_docs_cover_contract():
     text = DOCS.read_text(encoding="utf-8")
     for token in ("`tree`", "`range", "`staged`", "`message", "`ci`", "`names`", "`install-hook",
@@ -1167,6 +1422,36 @@ def test_docs_cover_contract():
                   "gantry.denylist", "gantry.python", "commit_check_exempt.txt",
                   "fetch-depth", "--no-verify", "AUTHORSHIP_FIELDS", "::warning"):
         assert token in text, token
+
+
+RULES_HEADING = "## Rules"
+MODES_HEADING = "## Modes"
+NAMES_HEADING = "## The local hook: names and hostnames"
+
+
+@pytest.mark.parametrize("heading,statement", [
+    (NAMES_HEADING, "A URL ends at the first character that is not an ASCII letter, a digit, "
+                    "`.`, `_`, `-` or `/`, and what follows is checked"),
+    (NAMES_HEADING, "Only the field's own occurrence is skipped: the same name elsewhere in "
+                    "that file is counted"),
+    (RULES_HEADING, "any file under a folder named `out`, in any letter case"),
+    (RULES_HEADING, "gives the line of one such value, never its key"),
+    (MODES_HEADING, "An internal error prints one line with the error's type and withholds "
+                    "its message"),
+])
+def test_docs_state_issue_120_behaviors(heading, statement):
+    assert statement in " ".join(docs_section(heading).split())
+
+
+@needs_git
+@pytest.mark.parametrize("args", [("range", "HEAD", "no-such-rev"), ("message", "no-such-file")])
+def test_docs_traceback_command_runs_any_mode(args):
+    code = re.search(r'python3 -c "([^"]+)"', docs_section(MODES_HEADING)).group(1)
+    done = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                          capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 1
+    assert "Traceback" in done.stderr
+    assert done.stderr.splitlines()[-1].startswith("commit_check.SetupError")
 
 
 def test_authorship_fields_constant():

@@ -23,13 +23,18 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
 1. **Generated output, anywhere in the tree.** Refused: an `.html` file outside
    `gantry/templates/` and `tests/page_script/known_bad/`; a file named
    `week-plan.json`, `build.json`, `update.json` or `rtm.csv`; any file under a folder
-   named `out`. Why: a page or data file built from real data holds private
-   project content. None is committed, not even from samples or fixtures.
+   named `out`, in any letter case. Why: a page or data file built from real
+   data holds private project content. None is committed, not even from samples
+   or fixtures.
 2. **Installation-config files.** Refused: a `.toml` file that parses and has a
    top-level `config_version` together with `devagent_config` or `output_dir`,
    unless it is under `samples/`, or under `tests/fixtures/` as a
    self-contained fixture (see below). Any file named `*.local.toml` is refused
-   everywhere. Why: a real installation config names private folders.
+   everywhere. Why: a real installation config names private folders. The
+   finding for a fixture that is not self-contained gives the line of one such
+   value, never its key, because a key can be a private project name and
+   Actions logs on a public repo are public. When the tool cannot determine the
+   line, the finding names only the file.
 3. **Absolute local paths**, in every tracked text file and in commit messages:
    a drive-letter path (`<drive>:\…` or with a forward slash), a UNC path
    (`\\<server>\<share>`), a rooted path under a home, Users, root or mnt
@@ -59,7 +64,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
 
 The form list is one constant, `PATH_FORMS`, in the tool;
 `tests/test_source_scan.py` and `tests/test_samples.py` import it, so the three
-checks never disagree.
+checks never disagree. The tool and `tests/test_source_scan.py` also share one
+scan loop, `absolute_path_hits`.
 
 ## Modes
 
@@ -90,10 +96,19 @@ lines, so a `#`-led subject is checked. `commit.cleanup` is honoured
 again. A comment block in another language reads as no editor, so every line
 is checked.
 
-Exit codes: `0` clean, `1` a finding, `2` a usage, setup or install error.
-Findings go to standard output, one per line, and the last line is
+Exit codes: `0` clean, `1` a finding, `2` a usage, setup, install or internal
+error. Findings go to standard output, one per line, and the last line is
 `commit-check: clean` or `commit-check: <N> findings`; errors go to standard
 error.
+
+An internal error prints one line with the error's type and withholds its
+message, which can carry a key, a path or file text into a public log. To see
+the traceback, run the command this way on your own machine, never in CI. From
+the top of the repo, with the mode and its arguments at the end:
+
+```bash
+python3 -c "import sys; sys.path.insert(0, 'tools'); import commit_check as c; a = c.build_parser().parse_args(sys.argv[1:]); sys.exit(c.COMMANDS[a.command](c.Repo.find(), a))" names --staged
+```
 
 ### How `ci` picks its range
 
@@ -199,7 +214,10 @@ matches file paths as well as contents. Before matching it removes:
 
 - `<owner>/<repo>#N` references, `github.com/...` URLs and the
   `Signed-off-by:` and `Co-Authored-By:` trailer lines (what #16's name search
-  removes);
+  removes). A URL ends at the first character that is not an ASCII letter, a
+  digit, `.`, `_`, `-` or `/`, and what follows is checked, a query or fragment
+  included. Text glued on by `.` is removed with the URL, because `.` is valid
+  in a repository name;
 - this clone's own public identity, derived at run time from
   `git remote get-url origin`: `<owner>/<repo>` (bare, or in any URL) and
   `<owner>.github.io/<repo>`. Without a GitHub `origin` it removes no identity
@@ -208,8 +226,11 @@ matches file paths as well as contents. Before matching it removes:
 - authorship metadata, the fields that must carry the author's name:
   `LICENSE`, `author` in `.claude-plugin/plugin.json`, `owner` and each plugin
   entry's `author` in `.claude-plugin/marketplace.json`, and `authors` in
-  `pyproject.toml`. The list is one constant, `AUTHORSHIP_FIELDS`, in the
-  tool; an issue that adds an authorship field extends it.
+  `pyproject.toml`. Only the field's own occurrence is skipped: the same name
+  elsewhere in that file is counted, and so is an authorship value whose
+  position the tool cannot determine. `LICENSE` is skipped whole. The list is
+  one constant, `AUTHORSHIP_FIELDS`, in the tool; an issue that adds an
+  authorship field extends it.
 
 `names` reports a **count only**: `names: <N> matches`. `--where` adds each
 match's file and line, never the matched text or the entry (a match inside a
