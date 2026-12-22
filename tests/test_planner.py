@@ -3588,7 +3588,9 @@ def test_week_plan_doc_states_planner():
         "first ready on the working day after", "never raises its blocker's priority",
         "local entry that names nothing is not a dependency", "cross-site blocker is itself `beyond_horizon`",
         planner.SHARE_NOTE, "no intended shares apply on", "one whole minute at a time", "exact fractions",
-        "held by", "never two in a row", "accrues its whole share until it cannot",
+        "held by", "never two in a row",
+        "gains at most the attention charged to it that day plus its headroom, unless every",
+        "Its **headroom** is the attention it could still be charged today", "carries over in its deficit",
         "judged when its tier's blocks have been planned",
         "waits on lanes alone, with two exceptions",
         "waits on attention alone, whichever placement then takes the last lane minute",
@@ -3598,7 +3600,8 @@ def test_week_plan_doc_states_planner():
     assert [w for w in wanted if w not in doc] == []
     # The interim rule is gone. Split, so this test is not itself a hit of the sweep's grep.
     absent = ["Until " + "#37", "most urgent site " + "first", "at most one block a day", "planned like any other",
-              "with one exception", "the day's attention could not give the agent minutes it wanted"]
+              "with one exception", "the day's attention could not give the agent minutes it wanted",
+              "accrues its whole " + "share until it cannot"]
     assert [a for a in absent if a in doc] == []
     assert len(planner.UNPLANNED_REASONS) == 9 and len(NO_PLAN) == 9
     # The planner's rules are in its section, the file's in its own.

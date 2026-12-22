@@ -720,14 +720,31 @@ that can use the pool, judged before the charge: a site can use attention
 while it has a ready leaf of rate above 0 with less than a lane's day
 placed that day, and lanes while it has any ready leaf with less than a
 lane's day placed. A site that cannot absorb a minute today accrues
-nothing, so the share it cannot use
-goes to the share sites that can. A site that can absorb a little, such as
-one slow leaf still short of a lane's day, accrues its whole share until
-it cannot: its target can run ahead of anything it will use, and the other
-share sites then sit over their own targets, so their blocks hand over at
-`block_default_hours` while both fit.
+nothing, so the share it cannot use goes to the share sites that can.
 
-| A charge to | In phases | Each share site that can use the pool gains | Each share-less site that can use it gains |
+A site that can absorb only a little does not accrue its whole share
+(#155). Its **headroom** is the attention it could still be charged today:
+the operator minutes its ready leaves of rate above 0 could still take
+today, each up to a lane's day and the lane minutes left, with the start
+cost of a new block added when its block is not open; or, when that is
+more, what its block must still be charged to reach `block_min_hours`. In a
+day, a site's attention target gains at most the attention charged to it
+that day plus its headroom, unless every site of its class that can use
+attention is at that cap. So each attention charge is divided as the table
+below says, except that a site the division would carry past its cap gains
+only up to it, and the rest goes to the other sites of its class that can
+use attention, by their shares (share-less sites equally); what is left
+when all of them are at their caps is divided as the table says. A block's
+extension reads each site's headroom once for each leaf, before placing it.
+
+On a day a slow site cannot use its share, the sites that can use attention
+gain the rest of it, so their blocks can run on past `block_default_hours`
+instead of handing over. The share a site could use and was not given
+carries over in its deficit, so it can wait for a later block, or a later
+day, while another site's block runs on. Lane minutes are divided as the
+table says, with no cap.
+
+| A charge to | In phases | Each share site that can use the pool gains (attention capped as above) | Each share-less site that can use it gains (attention capped as above) |
 |---|---|---|---|
 | a share site | any | minutes × its share ÷ the shares of those sites | nothing |
 | a share-less site | 1 to 4 | minutes × its share ÷ the shares of those sites | minutes ÷ their number |
@@ -1489,7 +1506,10 @@ reader takes a missing `measured_ratio` as null. #40 changes no field's
 meaning: `capacity.declared_ratio` was always what devagent declares, and
 which sites take it is each site's `ratio_source`, whose values already
 included `measured`; a reader that decides per site from `ratio_source`
-reads a file written after #40 correctly.
+reads a file written after #40 correctly. #155 changes no field's meaning:
+`attention_hours_target` is still the fair-share target that [Fair share
+between sites](#fair-share-between-sites) defines; its values follow that
+section's cap.
 
 A file written before #39 lacks `capacity`, each day's
 `attention_hours_lost_to_cap` and each report entry's `text`. A reader takes
