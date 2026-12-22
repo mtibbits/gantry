@@ -454,11 +454,13 @@ A later issue that needs a key adds it, in its own change, to:
 5. for a path key (its kind a path, a path or `false`, or
    a path or a list of paths: `PATH_KINDS` in `gantry/config.py`), its root
    kind (`root="file"` or `root="directory"` on its registry entry; a test
-   checks every path key has one). `config_roots` in
+   checks every path key has one; a `[site.<name>]` key with a directory root
+   is also an input root, which no writable root may hold). `config_roots` in
    `gantry/sites.py` makes roots only from `KEYS`, `SITE_KEYS` and
    `REFRESH_KEYS`, so a path key in another table also needs that table
    walked there, or its value gets no root and every access to it is
-   refused.
+   refused. A test sets every path key and fails, naming the key, when one gets
+   no root.
 
 A new optional key needs no version bump; anything else follows the version
 rule above.

@@ -49,6 +49,8 @@ class Root:
     kind: str  # one of KINDS
     writable: bool
     site: str | None = None
+    # Set where the root is built: an input that no writable root may equal or contain (#123).
+    is_input: bool = False
 
 
 @dataclass(frozen=True)
@@ -239,22 +241,22 @@ def _refuse_links(roots, path, *, key, site):
 # --- building roots -------------------------------------------------------------------
 
 
-def _resolved_root(given, *, key, kind, writable=False, site=None) -> Root:
+def _resolved_root(given, *, key, kind, writable=False, site=None, is_input=False) -> Root:
     """A root at `given` resolved; ValueError for a NUL, OSError from resolution."""
     if kind not in KINDS:
         raise ValueError(f"unknown root kind {kind!r}")
     text = _text(given)
-    return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site)
+    return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site, is_input)
 
 
 def _file_root(given, *, key) -> Root:
-    """A read-only file root, built lexically when it cannot be resolved, so
-    the read then fails into the reader's own message."""
+    """A config file's root: read-only, always an input, and built lexically when
+    it cannot be resolved, so the read then fails into the reader's own message."""
     try:
-        return _resolved_root(given, key=key, kind="file")
+        return _resolved_root(given, key=key, kind="file", is_input=True)
     except (OSError, ValueError):
         text = os.fspath(given)
-        return Root(PurePath(text), PurePath(text), key, "file", False)
+        return Root(PurePath(text), PurePath(text), key, "file", False, is_input=True)
 
 
 def bootstrap_roots(config_path) -> Roots:
@@ -266,13 +268,14 @@ def bootstrap_roots(config_path) -> Roots:
 
 
 def with_file(roots, path, *, key) -> Roots:
-    """`roots` plus one read-only file root."""
+    """`roots` plus a config file's root: one read-only file, always an input."""
     return Roots(roots.roots + (_file_root(path, key=key),))
 
 
-def add_root(roots, path, *, key, kind, writable=False, site=None) -> Roots:
+def add_root(roots, path, *, key, kind, writable=False, site=None, is_input=False) -> Roots:
     """`roots` plus one root; ValueError for a NUL, OSError if it cannot be resolved."""
-    return Roots(roots.roots + (_resolved_root(path, key=key, kind=kind, writable=writable, site=site),))
+    return Roots(roots.roots + (_resolved_root(path, key=key, kind=kind, writable=writable, site=site,
+                                               is_input=is_input),))
 
 
 def directory_roots(paths, *, writable=()) -> Roots:
@@ -304,7 +307,7 @@ def sample_dir() -> PurePath:
 
 def package_root() -> Root:
     path = gantry_root() / "gantry"
-    return Root(path, path, PACKAGE_KEY, "package", False)
+    return Root(path, path, PACKAGE_KEY, "package", False, is_input=True)
 
 
 def package_roots() -> Roots:

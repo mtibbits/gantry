@@ -823,6 +823,70 @@ def test_every_path_key_has_a_root_kind():
             assert key.root in ("file", "directory"), key.name
 
 
+# Each key registry in gantry.config, and how a root made from one of its keys is named.
+PATH_KEY_TABLES = {"KEYS": "", "SITE_KEYS": "site.s.", "REQUIREMENTS_KEYS": "requirements.",
+                   "REFRESH_KEYS": "refresh."}
+
+
+def _every_path_key(folder):
+    """({dotted name: root kind}, roots): config_roots of a config that sets every path key.
+
+    The config is synthetic, not TOML, so a key patched into a registry needs no
+    loader field. A key that holds a list gets one path, so its root has its own name.
+    """
+    from gantry.config import PATH_KINDS
+    from gantry.sites import config_roots
+
+    wanted, tables = {}, {}
+    for table, dotted in PATH_KEY_TABLES.items():
+        values = tables[table] = SimpleNamespace()
+        for key in getattr(gantry.config, table):
+            is_path = key.kind in PATH_KINDS
+            setattr(values, key.name, folder / (dotted + key.name) if is_path else None)
+            if is_path:
+                wanted[dotted + key.name] = key.root
+    config = tables["KEYS"]
+    config.path = folder / "gantry.toml"
+    config.devagent_config.write_bytes(b'[project.s]\ndevdoc_dir = "planning"\n')
+    config.sites = {"s": tables["SITE_KEYS"]}
+    config.requirements, config.refresh = tables["REQUIREMENTS_KEYS"], tables["REFRESH_KEYS"]
+    return wanted, config_roots(config)
+
+
+def _rootless(folder):
+    """The path keys that hold a value and got no root of their kind."""
+    wanted, roots = _every_path_key(folder)
+    made = {(r.key, r.kind) for r in roots.roots}
+    return [name for name, kind in wanted.items() if (name, kind) not in made]
+
+
+@pytest.mark.verifies("gantry:SR-3")
+def test_every_path_key_with_a_value_becomes_a_root(tmp_path):
+    """A path key with no root is refused at every access (#123)."""
+    wanted, _ = _every_path_key(tmp_path)
+    assert {"output_dir", "site.s.history", "refresh.dir"} <= set(wanted)
+    assert _rootless(tmp_path) == []
+
+
+def test_a_path_key_in_an_unwalked_table_is_named(tmp_path, monkeypatch):
+    planted = gantry.config.Key("planted", "path", False, None, "#0", "`planted`", "file")
+    monkeypatch.setattr(gantry.config, "REQUIREMENTS_KEYS", (*gantry.config.REQUIREMENTS_KEYS, planted))
+    assert _rootless(tmp_path) == ["requirements.planted"]
+
+
+def test_every_key_registry_is_in_the_path_key_tables():
+    """A new table's registry joins PATH_KEY_TABLES, or the tripwire above misses it."""
+    found = {name for name, value in vars(gantry.config).items()
+             if isinstance(value, tuple) and value and all(isinstance(v, gantry.config.Key) for v in value)}
+    assert found == set(PATH_KEY_TABLES)
+
+
+def test_input_roots_are_flagged_where_they_are_built(tmp_path):
+    _, roots = _every_path_key(tmp_path)
+    assert {r.key for r in roots.roots if r.is_input} == {
+        gantry.roots.CONFIG_KEY, "devagent_config", "site.s.history", "devdoc_dir", PACKAGE_KEY}
+
+
 def _with_verification(tmp_path, tail):
     from helpers_config import write_site_tree
 
