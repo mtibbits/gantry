@@ -2317,22 +2317,35 @@ def test_other_sites_fit_is_judged_at_the_bound(tmp_path):
     assert [(entry["key"], mins(entry["agent_hours"])) for entry in block["leaves"]] == [("Issue-1", 270)]
 
 
-@pytest.mark.verifies("gantry:QA-4")
-def test_equal_shares_byte_identical_under_hash_seeds(tmp_path):
+def plan_bytes_under_seeds(folder) -> set[bytes]:
+    """The plan files that `gantry build` writes for the installation, each under its own PYTHONHASHSEED."""
     import os
     import subprocess
     import sys
 
+    texts = set()
+    for seed in ("1", "777", "31337"):
+        written = folder / "out" / planner.PLAN_FILE
+        written.unlink(missing_ok=True)
+        result = subprocess.run([sys.executable, "-m", "gantry", "build", "--config", str(folder / "gantry.toml")],
+                                cwd=ROOT, capture_output=True,
+                                env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONHASHSEED": seed})
+        assert result.returncode == 0, result.stderr
+        texts.add(written.read_bytes())
+    return texts
+
+
+@pytest.mark.verifies("gantry:QA-4")
+def test_equal_shares_byte_identical_under_hash_seeds(tmp_path):
     for base in ("share_unbuilt", "two_sites"):
-        texts = set()
-        for seed in ("1", "777", "31337"):
-            folder = install(tmp_path, base)
-            result = subprocess.run([sys.executable, "-m", "gantry", "build", "--config", str(folder / "gantry.toml")],
-                                    cwd=ROOT, capture_output=True,
-                                    env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONHASHSEED": seed})
-            assert result.returncode == 0, result.stderr
-            texts.add((folder / "out" / planner.PLAN_FILE).read_bytes())
-        assert len(texts) == 1, base
+        assert len(plan_bytes_under_seeds(install(tmp_path, base))) == 1, base
+
+
+@pytest.mark.verifies("gantry:QA-4")
+def test_slow_site_byte_identical_under_hash_seeds(tmp_path, trace):
+    copy = three_sites_copy(tmp_path, zxy(60, 20, 20), PLAIN)
+    assert fired(trace, traced(trace, copy))  # the plan compared below is one the cap changes
+    assert len(plan_bytes_under_seeds(copy)) == 1
 
 
 # --- the priority property (#37) ----------------------------------------------------------------
@@ -2456,6 +2469,33 @@ def test_raising_priority_never_delays_first_placement(tmp_path):
     # The spike's per-installation counts over 12 fixtures sum to 71 (its "75" was a slip);
     # cross_site_cycle adds 2.
     assert total >= 73, total
+
+
+@pytest.mark.verifies("gantry:FR-8")
+def test_raising_priority_never_delays_first_placement_on_slow_site(tmp_path):
+    # Leaves of mixed lengths and rates: which of them a day takes changes what is left of each, and
+    # so what its site could still be charged on a later day (its headroom).
+    x = wbs_md(leaf(1, est="4h", h=4), leaf(2, est="20h", h=3), leaf(3, est="8h", h=2), leaf(4, est="30h", h=4))
+    y = wbs_md(leaf(1, est="12h", h=2), leaf(2, est="6h", h=4), leaf(3, est="20h", h=3), leaf(4, est="15h", h=4))
+    copy = three_sites_copy(tmp_path, zxy(60, 20, 20), y, x_leaves=x)
+    mornings, capped = [], []
+
+    def build():
+        found = []
+        args = built(copy)
+        plan = plan_week(*args, trace=found)
+        first = {}
+        for entry in charges(found, pool=ATTENTION):
+            first.setdefault(entry["date"], entry["headroom"])
+        mornings.append(first)
+        capped.append(bool(fired(found, plan)))
+        return args[0], plan
+
+    placed_n, later = priority_property(copy, build)
+    assert later == []
+    assert placed_n == 9
+    assert all(capped)
+    assert any(first != mornings[0] for first in mornings[1:])
 
 
 @pytest.mark.verifies("gantry:FR-8")
