@@ -23,13 +23,18 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
 1. **Generated output, anywhere in the tree.** Refused: an `.html` file outside
    `gantry/templates/` and `tests/page_script/known_bad/`; a file named
    `week-plan.json`, `build.json`, `update.json` or `rtm.csv`; any file under a folder
-   named `out`. Why: a page or data file built from real data holds private
-   project content. None is committed, not even from samples or fixtures.
+   named `out`, in any letter case. Why: a page or data file built from real
+   data holds private project content. None is committed, not even from samples
+   or fixtures.
 2. **Installation-config files.** Refused: a `.toml` file that parses and has a
    top-level `config_version` together with `devagent_config` or `output_dir`,
    unless it is under `samples/`, or under `tests/fixtures/` as a
    self-contained fixture (see below). Any file named `*.local.toml` is refused
-   everywhere. Why: a real installation config names private folders.
+   everywhere. Why: a real installation config names private folders. The
+   finding for a fixture that is not self-contained gives the line of the first
+   such value, never its key, because a key can be a private project name and
+   Actions logs on a public repo are public. When the tool cannot determine the
+   line, the finding names only the file.
 3. **Absolute local paths**, in every tracked text file and in commit messages:
    a drive-letter path (`<drive>:\…` or with a forward slash), a UNC path
    (`\\<server>\<share>`), a rooted path under a home, Users, root or mnt

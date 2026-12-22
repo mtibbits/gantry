@@ -312,6 +312,9 @@ def stage_all(repo, cases):
     run_git(repo, "add", "-f", "--", *cases)
 
 
+NOT_SELF_CONTAINED = "installation-config (fixture value not self-contained)"
+
+
 @pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_generated_and_config(repo):
@@ -323,8 +326,6 @@ def test_staged_flags_generated_and_config(repo):
         "tests/fixtures/x/update.json": "generated-output (generated file name)",
         "samples/harbor/out/page.txt": "generated-output (under an out/ folder)",
         "conf/gantry.toml": "installation-config (outside samples/)",
-        "tests/fixtures/leak/gantry.toml":
-            "installation-config (fixture value not self-contained: output_dir)",
         "samples/x.local.toml": "installation-config (*.local.toml)",
     }
     stage_all(repo, {
@@ -343,6 +344,7 @@ def test_staged_flags_generated_and_config(repo):
     lines = out.splitlines()
     for path, finding in expected.items():
         assert f"{path}: {finding}" in lines, (path, out)
+    assert f"tests/fixtures/leak/gantry.toml:2: {NOT_SELF_CONTAINED}" in lines, out
 
 
 @needs_git
@@ -369,8 +371,47 @@ def test_rule2_fixture_dotdot_fails(repo):
     stage(repo, "tests/fixtures/dd/gantry.toml", 'config_version = 1\noutput_dir = "out"\n[a]\nb = ["../x"]\n')
     rc, out, err = tool(repo, "staged")
     assert rc == 1, (out, err)
-    assert ("tests/fixtures/dd/gantry.toml: installation-config "
-            "(fixture value not self-contained: a.b[0])") in out.splitlines()
+    assert f"tests/fixtures/dd/gantry.toml:4: {NOT_SELF_CONTAINED}" in out.splitlines()
+
+
+@needs_git
+def test_rule2_finding_names_no_key(repo):
+    stage(repo, "tests/fixtures/leak/gantry.toml", (
+        'config_version = 1\ndevagent_config = "devagent.toml"\n'
+        '[site.zork]\nrequirements = "' + HOME + 'x"\n'))
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert finding_lines(out) == [
+        f"tests/fixtures/leak/gantry.toml:4: {NOT_SELF_CONTAINED}",
+        "tests/fixtures/leak/gantry.toml:4: absolute-path (posix_home)",
+    ]
+    assert "zork" not in out + err
+
+
+@needs_git
+@pytest.mark.parametrize("body,where", [
+    # the same value in a comment above and in a later key
+    ('# "../x"\na = "../x"\nb = "../x"\n', ":3"),
+    # spelled in a way the tool cannot place
+    ('a = "' + chr(92) + 'u002e./y"\n', ""),
+])
+def test_rule2_line_is_the_values_own(repo, body, where):
+    assert "../x" in body or chr(92) + "u002e" in body
+    stage(repo, "tests/fixtures/own/gantry.toml",
+          'config_version = 1\n' + body + 'output_dir = "out"\n')
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert finding_lines(out) == [f"tests/fixtures/own/gantry.toml{where}: {NOT_SELF_CONTAINED}"]
+
+
+@pytest.mark.parametrize("path,why", [
+    ("docs/Out/x.txt", "under an out/ folder"),
+    ("OUT/x", "under an out/ folder"),
+    ("docs/Out.md", None),
+    ("Out", None),  # a file, not a folder
+])
+def test_out_folder_in_any_case(path, why):
+    assert commit_check.generated_output(path) == why
 
 
 # --- staged: rule 3 and the index (Task 5) ----------------------------------------
@@ -1272,6 +1313,7 @@ def test_docs_cover_contract():
         assert token in text, token
 
 
+RULES_HEADING = "## Rules"
 NAMES_HEADING = "## The local hook: names and hostnames"
 
 
@@ -1280,6 +1322,8 @@ NAMES_HEADING = "## The local hook: names and hostnames"
                     "`.`, `_`, `-` or `/`, and what follows is checked"),
     (NAMES_HEADING, "Only the field's own occurrence is skipped: the same name elsewhere in "
                     "that file is counted"),
+    (RULES_HEADING, "any file under a folder named `out`, in any letter case"),
+    (RULES_HEADING, "gives the line of the first such value, never its key"),
 ])
 def test_docs_state_issue_120_behaviors(heading, statement):
     assert statement in " ".join(docs_section(heading).split())

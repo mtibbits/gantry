@@ -318,7 +318,7 @@ def generated_output(path):
         return "html page"
     if parts[-1].casefold() in GENERATED_NAMES:
         return "generated file name"
-    if "out" in parts[:-1]:
+    if "out" in (part.casefold() for part in parts[:-1]):
         return "under an out/ folder"
     return None
 
@@ -403,9 +403,13 @@ def _resolves_inside(folder, value):
 
 
 def installation_config(path, data):
-    """Rule 2: why path is a refused installation config, or None."""
+    """Rule 2: (why path is a refused installation config, line or None), or None.
+
+    The reason holds no key: a key can be a private project name, and Actions
+    logs on a public repo are public.
+    """
     if posixpath.basename(path).lower().endswith(".local.toml"):
-        return "*.local.toml"
+        return "*.local.toml", None
     if not path.lower().endswith(".toml") or path.startswith(SAMPLE_ROOT + SEP):
         return None
     text = decode_blob(data)
@@ -416,11 +420,13 @@ def installation_config(path, data):
     if "config_version" not in doc or not ("devagent_config" in doc or "output_dir" in doc):
         return None
     if not path.startswith(FIXTURE_ROOT):
-        return "outside samples/"
+        return "outside samples/", None
     folder = posixpath.dirname(path)
-    for dotted, value in walk_strings(doc):
+    for at, value in leaf_paths(doc):
         if not _resolves_inside(folder, value):
-            return f"fixture value not self-contained: {dotted}"
+            span = leaf_spans(path, text, doc, [(at, value)]).get(at)
+            line = text.count("\n", 0, span[0]) + 1 if span else None
+            return "fixture value not self-contained", line
     return None
 
 
@@ -430,9 +436,10 @@ def check_file(path, data, exemptions):
     why = generated_output(path)
     if why:
         findings.append(f"{path}: generated-output ({why})")
-    why = installation_config(path, data)
-    if why:
-        findings.append(f"{path}: installation-config ({why})")
+    refused = installation_config(path, data)
+    if refused:
+        why, line = refused
+        findings.append(f"{path}{f':{line}' if line else ''}: installation-config ({why})")
     text = decode_blob(data) if path != EXEMPT_PATH else None
     if text is not None:
         lines = text.split("\n")
