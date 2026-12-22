@@ -58,6 +58,7 @@ TEST_LINES = (
 )
 # Raise it when adding launcher tests; the job must never select fewer.
 LAUNCHER_FLOOR = 8
+WINDOWS_ONLY_MARK = "pytest.mark.skipif(os.name == 'nt',"
 
 
 def readme_bash_rows(readme_text):
@@ -71,14 +72,23 @@ def readme_bash_oldest(readme_text):
 
 
 def _subject_problems(cli_text):
-    """`-k test_launcher` selects by name, so the names and the bash mark must agree."""
-    functions = [node for node in ast.parse(cli_text).body if isinstance(node, ast.FunctionDef)]
+    """`-k test_launcher` selects by name, so the names and the bash mark must agree; and since pytest
+    exits 0 when every test skips, that mark may skip on Windows only and be the tests' only decorator."""
+    body = ast.parse(cli_text).body
+    functions = [node for node in body if isinstance(node, ast.FunctionDef)]
     named = {f.name for f in functions if f.name.startswith("test_launcher_")}
     marked = {f.name for f in functions
               if any(isinstance(d, ast.Name) and d.id == "needs_posix_bash" for d in f.decorator_list)}
     problems = []
     if named != marked:
         problems.append(f"subjects: test_launcher_* and @needs_posix_bash differ on {sorted(named ^ marked)}")
+    decorated = sorted(f.name for f in functions if f.name in named and len(f.decorator_list) > 1)
+    if decorated:
+        problems.append(f"subjects: a decorator beside @needs_posix_bash on {decorated}")
+    marks = [ast.unparse(node.value) for node in body if isinstance(node, ast.Assign)
+             and [ast.unparse(target) for target in node.targets] == ["needs_posix_bash"]]
+    if len(marks) != 1 or not marks[0].startswith(WINDOWS_ONLY_MARK):
+        problems.append(f"subjects: needs_posix_bash is {marks}, not one {WINDOWS_ONLY_MARK} ...)")
     if len(named) < LAUNCHER_FLOOR:
         problems.append(f"subjects: {len(named)} test_launcher_* tests, fewer than {LAUNCHER_FLOOR}")
     return problems
@@ -223,6 +233,8 @@ MUTATIONS = {
     "test-shell": ("floor", sub(TEST_HEAD, TEST_HEAD.replace("shell: bash", "shell: echo {0}")), "test-step"),
     "subjects-unmarked": ("cli", sub("@needs_posix_bash\n", ""), "subjects"),
     "subjects-renamed": ("cli", sub("def test_launcher_", "def check_launcher_"), "subjects"),
+    "subjects-skipped": ("cli", sub("@needs_posix_bash\n", "@needs_posix_bash\n@pytest.mark.skip\n"), "subjects"),
+    "subjects-mark-skips": ("cli", sub('skipif(\n    os.name == "nt",', "skipif(\n    True,"), "subjects"),
     "no-bypass": ("floor", sub(JOB_TIMEOUT, JOB_TIMEOUT + "    continue-on-error: true\n"), "no-bypass"),
     "no-bypass-env": ("floor", sub(JOB_ENV, JOB_ENV + '      PYTEST_ADDOPTS: "--co"\n'), "no-bypass"),
     "no-bypass-step-env": ("floor", in_step(TEST_HEAD, 'env:\n          PYTEST_ADDOPTS: "--co"'), "no-bypass"),
