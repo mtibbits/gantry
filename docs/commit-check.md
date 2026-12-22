@@ -31,8 +31,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    unless it is under `samples/`, or under `tests/fixtures/` as a
    self-contained fixture (see below). Any file named `*.local.toml` is refused
    everywhere. Why: a real installation config names private folders. The
-   finding for a fixture that is not self-contained gives the line of the first
-   such value, never its key, because a key can be a private project name and
+   finding for a fixture that is not self-contained gives the line of one such
+   value, never its key, because a key can be a private project name and
    Actions logs on a public repo are public. When the tool cannot determine the
    line, the finding names only the file.
 3. **Absolute local paths**, in every tracked text file and in commit messages:
@@ -103,11 +103,11 @@ error.
 
 An internal error prints one line with the error's type and withholds its
 message, which can carry a key, a path or file text into a public log. To see
-the traceback, call the command's function on your own machine, never in CI.
-For `tree`, from the top of the repo:
+the traceback, run the command this way on your own machine, never in CI. From
+the top of the repo, with the mode and its arguments at the end:
 
 ```bash
-python3 -c "import sys; sys.path.insert(0, 'tools'); import commit_check as c; c.cmd_tree(c.Repo.find(), None)"
+python3 -c "import sys; sys.path.insert(0, 'tools'); import commit_check as c; a = c.build_parser().parse_args(sys.argv[1:]); sys.exit(c.COMMANDS[a.command](c.Repo.find(), a))" names --staged
 ```
 
 ### How `ci` picks its range

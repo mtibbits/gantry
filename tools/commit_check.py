@@ -364,7 +364,7 @@ def leaf_spans(path, text, doc, ats):
     place is parsed once however many leaves share the spelling.
     """
     strings = list(leaf_paths(doc))
-    wanted = {at: _spellings(value) for at, value in strings if at in ats}
+    wanted = {at: forms for at, value in strings if at in ats and (forms := _spellings(value))}
     ends = set()
     for form in {form for forms in wanted.values() for form in forms}:
         start = text.find(form)
@@ -793,9 +793,10 @@ AUTHORSHIP_FIELDS = (
 TRAILER_RE = re.compile(r"(?im)^[ \t]*(?:signed-off-by|co-authored-by):.*$")
 # A URL ends at the first character no owner or repository path holds, so a word
 # glued on after one, a query or a fragment is checked (fail closed). "." stays: it
-# is valid in a repository name.
+# is valid in a repository name. ASCII case only: Unicode case folding would let
+# four other letters stand for "i", "k" or "s".
 GITHUB_URL_RE = re.compile(
-    r"(?i)(?:https?:" + SEP * 2 + r")?(?:www\.)?github\.com" + SEP + r"[A-Za-z0-9._" + SEP + r"-]*")
+    r"(?ai)(?:https?:" + SEP * 2 + r")?(?:www\.)?github\.com" + SEP + r"[A-Za-z0-9._" + SEP + r"-]*")
 REPO_REF_RE = re.compile(r"(?<![\w.-])[A-Za-z0-9][A-Za-z0-9-]*" + SEP + r"[A-Za-z0-9._-]+#\d+")
 ORIGIN_RE = re.compile(
     r"^(?:https?:" + SEP * 2 + r"(?:[^@" + SEP + r"]+@)?github\.com" + SEP

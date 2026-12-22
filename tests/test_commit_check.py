@@ -432,6 +432,7 @@ def test_absolute_path_hits(path, exempt, expected):
     assert errors == [] and len(entries) == exempt
     assert commit_check.absolute_path_hits(path, text, entries) == expected
 
+
 @pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_every_form_in_every_shape(repo):
@@ -944,6 +945,8 @@ def test_names_removals_count_zero(repo, denylist, text):
     "github.com/o/r?q=",
     "github.com/o/r" + chr(0x2014),
     "github.com/o/r/blob/main/a,",
+    "github.com/o/r" + chr(0x212A) + "/",  # the Kelvin sign folds to "k"
+    "g" + chr(0x131) + "thub.com/",  # a dotless i folds to "i"
 ])
 def test_names_counts_text_glued_to_a_url(repo, denylist, glued):
     stage(repo, "notes/a.md", f"see {glued}{ENTRY} here\n")
@@ -981,6 +984,8 @@ AUTHORSHIP_CASES = {
         {"author": {"name": ENTRY}, "description": f"made by {ENTRY}"}), 1),
     "json-description-before": (PLUGIN, json.dumps(
         {"description": ENTRY, "author": {"name": ENTRY}}), 1),
+    "json-indented": (PLUGIN, json.dumps(
+        {"author": {"name": ENTRY}, "description": f"made by {ENTRY}"}, indent=2), 1),
     "json-key": (PLUGIN, json.dumps({"author": {"name": ENTRY}, "x": {ENTRY: 1}}), 1),
     "json-author-twice": (PLUGIN, (
         '{"author": {"name": "' + ENTRY + '"}, "author": {"name": "' + ENTRY + '"}}'), 1),
@@ -1029,6 +1034,26 @@ def test_names_where_after_authorship_blank(repo, denylist):
           f'[project]\nauthors = [{{name = "{ENTRY}"}}]\ndescription = "by {ENTRY}"\n')
     _, out, _ = names(repo, denylist, "--staged", "--where")
     assert out.splitlines() == ["names: pyproject.toml:3", "names: 1 match"]
+
+
+@needs_git
+def test_names_where_with_author_over_two_lines(repo, denylist):
+    # Blanking this value would remove a newline and move every later line number.
+    stage(repo, "pyproject.toml",
+          f'[[project.authors]]\nname = """{ENTRY}\nJo"""\n[tool.x]\nd = "by {ENTRY}"\n')
+    _, out, _ = names(repo, denylist, "--staged", "--where")
+    assert out.splitlines() == [
+        "names: pyproject.toml:2", "names: pyproject.toml:5", "names: 2 matches"]
+
+
+def test_leaf_spans_stops_once_every_spelled_leaf_is_placed(monkeypatch):
+    text = json.dumps({"owner": {"name": ENTRY, "email": ""},
+                       "plugins": [{"description": ENTRY}] * 40})
+    calls, loads = [], json.loads
+    monkeypatch.setattr(commit_check.json, "loads", lambda s: calls.append(1) or loads(s))
+    start = text.index(ENTRY)
+    assert commit_check.authorship_spans(MARKETPLACE, text) == [(start, start + len(ENTRY))]
+    assert len(calls) == 2  # the document, then the one place that is the owner's
 
 
 def test_leaf_spans_parses_each_place_once(monkeypatch):
@@ -1410,12 +1435,23 @@ NAMES_HEADING = "## The local hook: names and hostnames"
     (NAMES_HEADING, "Only the field's own occurrence is skipped: the same name elsewhere in "
                     "that file is counted"),
     (RULES_HEADING, "any file under a folder named `out`, in any letter case"),
-    (RULES_HEADING, "gives the line of the first such value, never its key"),
+    (RULES_HEADING, "gives the line of one such value, never its key"),
     (MODES_HEADING, "An internal error prints one line with the error's type and withholds "
                     "its message"),
 ])
 def test_docs_state_issue_120_behaviors(heading, statement):
     assert statement in " ".join(docs_section(heading).split())
+
+
+@needs_git
+@pytest.mark.parametrize("args", [("range", "HEAD", "no-such-rev"), ("message", "no-such-file")])
+def test_docs_traceback_command_runs_any_mode(args):
+    code = re.search(r'python3 -c "([^"]+)"', docs_section(MODES_HEADING)).group(1)
+    done = subprocess.run([sys.executable, "-c", code, *args], cwd=ROOT,
+                          capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 1
+    assert "Traceback" in done.stderr
+    assert done.stderr.splitlines()[-1].startswith("commit_check.SetupError")
 
 
 def test_authorship_fields_constant():
