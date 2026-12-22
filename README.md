@@ -317,6 +317,11 @@ are still unsafe, so run one pytest session per checkout at a time, with
 any number of workers inside it (see [Parallel runs](#parallel-runs)). See
 [docs/wbs-history.md](docs/wbs-history.md).
 
+The launcher's tests (`tests/test_cli.py`, the `test_launcher_*` tests)
+need `bash` on the path and follow the same rule: without it they skip,
+except under `CI`, where they fail. On Windows they always skip; the
+launcher there is checked by hand.
+
 The devagent contract test, and the portfolio tests that run devagent's
 aggregator (`tests/test_portfolio_equivalence.py`), need a devagent checkout
 at the release named in `tests/devagent.pin`, given by
