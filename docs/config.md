@@ -231,8 +231,7 @@ roots for this rule: one may sit inside `output_dir`, and a build can then overw
 This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
 with `key 'output_dir' contains the config file itself`. Point `output_dir` at a
-folder of its own, such as `out`. Since #123 the rule also holds on Windows when only
-one of the two paths is written with the `\\?\` prefix. A missing `output_dir` and its missing
+folder of its own, such as `out`. A missing `output_dir` and its missing
 parents are still created.
 
 **Git reads a history directory's repository.** To read a site's `WBS.md`

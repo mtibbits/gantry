@@ -8,12 +8,12 @@ devagent config), plus the package directory. Each function takes the run's
 (links and junctions followed, `..` collapsed), refuses it unless the result
 lies under a root (for a write, a writable one), and then acts on the
 resolved path it checked, never on the path as given. A file root is never
-listed, and a directory root's own path is never written, renamed or removed
-(only `mkdir_confined` makes it): that entry lies in the folder above (#123).
-A refusal raises
-`OutsideRoots`, whose message names the config key or file kind (and the
-site) and never an absolute path. There is no module state, and every value
-handed out that carries a path is a `PurePath`.
+listed, and a root's own path is never written, renamed or removed, because
+that entry lies in the folder above the root; only `mkdir_confined` accepts
+it, to make the root (#123). A refusal raises `OutsideRoots`, whose message
+names the config key or file kind (and the site) and never an absolute path.
+There is no module state, and every value handed out that carries a path is a
+`PurePath`.
 
 This module imports only the standard library. Under gantry/, roots come
 only from `bootstrap_roots`, `with_file`, `add_root`, `config_roots` (in
@@ -135,10 +135,11 @@ def _comparable(text) -> str:
     if rest.startswith(share):
         server = rest[len(share):]
         # A server named "?" or "." would turn into another device form.
-        plain = sep * 2 + server if server[:1] not in ("", "?", ".", sep) else None
-    else:
-        plain = rest if "a" <= rest[:1] <= "z" and rest[1:3] == ":" + sep else None
-    return text if plain is None else os.path.normpath(plain)
+        if server[:1] not in ("", "?", ".", sep):
+            return os.path.normpath(sep * 2 + server)
+    elif "a" <= rest[:1] <= "z" and rest[1:3] == ":" + sep:
+        return os.path.normpath(rest)
+    return text
 
 
 def _canon(text) -> str:
@@ -160,18 +161,19 @@ def _admits(root: Root, canon: str) -> bool:
 
 
 def _admits_entry(root: Root, canon: str) -> bool:
-    """`_admits` for an operation on the path's entry in its parent folder: a
-    directory root's own entry lies outside it."""
-    return _admits(root, canon) and (root.kind == "file" or canon != _comparable(str(root.path)))
+    """`_admits` without the root's own path: the rule for every write."""
+    return _admits(root, canon) and canon != _comparable(str(root.path))
 
 
 def _admits_listing(root: Root, canon: str) -> bool:
     return root.kind != "file" and _admits(root, canon)
 
 
-def _admitting(roots, path, write, admits=_admits):
+def _admitting(roots, path, write, admits=None):
     """The first root (for a write, the first writable one) that `admits` the
-    resolved `path`, or None."""
+    resolved `path`, or None. By default a write is admitted only below a root."""
+    if admits is None:
+        admits = _admits_entry if write else _admits
     canon = _comparable(path)
     for root in roots.roots:
         if (root.writable or not write) and admits(root, canon):
@@ -179,7 +181,7 @@ def _admitting(roots, path, write, admits=_admits):
     return None
 
 
-def _check(roots, path, *, key, site, write=False, admits=_admits):
+def _check(roots, path, *, key, site, write=False, admits=None):
     """The resolved path text, or raise OutsideRoots."""
     resolved = os.path.realpath(_text(path))
     root = _admitting(roots, resolved, write, admits)
@@ -196,9 +198,10 @@ def _check_entry(roots, path, *, key, site):
     text = _text(path)
     head, leaf = os.path.split(text)
     if leaf in ("", ".", ".."):
-        return _check(roots, path, key=key, site=site, write=True, admits=_admits_entry)
-    resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
-    if _admitting(roots, resolved, True, _admits_entry) is None:
+        resolved = os.path.realpath(text)
+    else:
+        resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
+    if _admitting(roots, resolved, True) is None:
         raise OutsideRoots(key, "write", site)
     return resolved
 
@@ -406,7 +409,7 @@ def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, e
     if encoding is None and "b" not in mode:
         encoding = "utf-8"
     write = any(c in mode for c in "wax+")
-    resolved = _check(roots, path, key=key, site=site, write=write, admits=_admits_entry if write else _admits)
+    resolved = _check(roots, path, key=key, site=site, write=write)
     if not follow_links:
         _refuse_links(roots, path, key=key, site=site)
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
@@ -597,7 +600,6 @@ def stat_confined(roots, path, *, key, site=None) -> os.stat_result:
 
 def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     """The folder's entries; outside every root it raises, never answers empty.
-    A file root admits no listing, so a folder only a file key names is refused.
 
     Each entry's type comes from the listing's own entry data (#171): on
     Windows that is the directory read itself, reparse tag included, with no
@@ -643,8 +645,7 @@ def resolve_confined(roots, path, *, key, site=None) -> PurePath:
 def write_confined(roots, path, data: bytes, *, key, site=None):
     """Write `data` through a temporary file in the same folder and a rename:
     no partial file. The file gets the mode any new file gets; a link at
-    `path` is replaced, not followed. A root's own path is refused: both files
-    would be made in the folder above it."""
+    `path` is replaced, not followed."""
     resolved = _check_entry(roots, path, key=key, site=site)
     folder = os.path.dirname(resolved)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{PurePath(resolved).stem}.", suffix=".tmp")
@@ -681,7 +682,7 @@ def mkdir_confined(roots, path, *, key, site=None):
     writable root or be one; the root's own missing ancestors (a new
     output_dir's parents) are created too, the one write outside a writable
     root."""
-    resolved = _check(roots, path, key=key, site=site, write=True)
+    resolved = _check(roots, path, key=key, site=site, write=True, admits=_admits)
     _makedirs(resolved)
 
 

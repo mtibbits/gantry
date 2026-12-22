@@ -51,7 +51,7 @@ from gantry.roots import (
     stat_confined,
     write_confined,
 )
-from helpers_config import add_site_key, append_bytes, copy_samples, literal, open_strerror, replace_bytes
+from helpers_config import add_site_key, append_bytes, copy_samples, literal, open_strerror, replace_bytes, snapshot
 from helpers_links import CI_SUFFIX, SYMLINK_REASON, is_link, junction, link_dir, symlink
 
 WINDOWS = os.name == "nt"
@@ -394,9 +394,9 @@ def _flavour(monkeypatch, path):
     monkeypatch.setattr(gantry.roots, "os", SimpleNamespace(fspath=os.fspath, curdir=os.curdir, path=rules))
 
 
-def _nt_root(text, key="root"):
-    path = PureWindowsPath(text)
-    return Root(path, path, key, "directory", True)
+def _rules_root(text, flavour=PureWindowsPath):
+    path = flavour(text)
+    return Root(path, path, "root", "directory", True)
 
 
 # Each body after a long-path prefix, with the plain spelling it stands for, or None
@@ -451,10 +451,10 @@ def test_prefixed_and_plain_paths_are_the_same_place(monkeypatch, name, prefixed
     _flavour(monkeypatch, ntpath)
     plain, prefixed = SAME_PLACE[name]
     root_text, path_text = (prefixed, plain) if prefixed_root else (plain, prefixed)
-    root = _nt_root(root_text)
+    root = _rules_root(root_text)
     roots = Roots((root,))
-    assert relation(root, _nt_root(path_text)) == "equals"
-    assert relation(root, _nt_root(ntpath.join(path_text, "sub"))) == "contains"
+    assert relation(root, _rules_root(path_text)) == "equals"
+    assert relation(root, _rules_root(ntpath.join(path_text, "sub"))) == "contains"
     assert is_within(path_text, root_text)
     assert outside(roots, path_text) == []
     # The path handed on is the one written, its prefix kept: only the comparison drops it.
@@ -486,11 +486,11 @@ def test_other_device_forms_stay_outside(monkeypatch):
     for written in (root, LONG + root):
         for path in refused:
             with pytest.raises(OutsideRoots):
-                gantry.roots._check(Roots((_nt_root(written),)), path, key="x", site=None)
-        assert relation(_nt_root(written), _nt_root(refused[-1])) is None
-    volume = _nt_root(LONG + VOLUME)
-    assert relation(volume, _nt_root(LONG + "UNC" + BS + "?" + BS + VOLUME + "Root")) is None
-    assert relation(volume, _nt_root(LONG + VOLUME.upper() + "Root")) == "contains"
+                gantry.roots._check(Roots((_rules_root(written),)), path, key="x", site=None)
+        assert relation(_rules_root(written), _rules_root(refused[-1])) is None
+    volume = _rules_root(LONG + VOLUME)
+    assert relation(volume, _rules_root(LONG + "UNC" + BS + "?" + BS + VOLUME + "Root")) is None
+    assert relation(volume, _rules_root(LONG + VOLUME.upper() + "Root")) == "contains"
 
 
 def test_posix_paths_with_backslashes_are_untouched(monkeypatch):
@@ -498,9 +498,7 @@ def test_posix_paths_with_backslashes_are_untouched(monkeypatch):
     _flavour(monkeypatch, posixpath)
 
     def check(root, path):
-        path_root = PurePosixPath(root)
-        return gantry.roots._check(Roots((Root(path_root, path_root, "root", "directory", False),)), path,
-                                   key="x", site=None)
+        return gantry.roots._check(Roots((_rules_root(root, PurePosixPath),)), path, key="x", site=None)
 
     folder = DRIVE + BS + "Root"
     named = "/srv/" + LONG + folder
@@ -1042,17 +1040,17 @@ def test_history_root_is_a_directory_root(tmp_path):
 
 @needs_windows
 @pytest.mark.verifies("gantry:SR-3")
-def test_a_prefixed_history_root_is_read_by_its_plain_path(tmp_path):
+@pytest.mark.parametrize("prefixed_root", [True, False], ids=["prefixed-root", "prefixed-path"])
+def test_a_prefixed_history_root_is_read_by_its_plain_path(tmp_path, prefixed_root):
     """#123: one place, whichever of the root and the path is written with the prefix."""
     history = os.path.join(os.path.realpath(tmp_path), "hist")
     os.mkdir(history)
     Path(history, "WBS.md").write_bytes(b"x\n")
-    for root, path in ((LONG + history, history), (history, LONG + history)):
-        (tmp_path / str(len(root))).mkdir()
-        roots = roots_of(_with_history(tmp_path / str(len(root)), root))
-        found = [str(r.path) for r in roots.roots if r.key == "site.harbor.history"]
-        assert [f.startswith(LONG) for f in found] == [root.startswith(LONG)]
-        assert read_bytes_confined(roots, os.path.join(path, "WBS.md"), key="x") == b"x\n"
+    root, path = (LONG + history, history) if prefixed_root else (history, LONG + history)
+    roots = roots_of(_with_history(tmp_path, root))
+    found = [str(r.path) for r in roots.roots if r.key == "site.harbor.history"]
+    assert [f.startswith(LONG) for f in found] == [prefixed_root]
+    assert read_bytes_confined(roots, os.path.join(path, "WBS.md"), key="x") == b"x\n"
 
 
 def test_writable_root_may_not_contain_a_history_root(tmp_path):
@@ -1445,12 +1443,11 @@ def test_no_write_acts_at_a_writable_roots_own_path(tmp_path, state, act, form):
     roots = directory_roots([], writable=[out])
     path = {"plain": str(out), "trailing-separator": str(out) + os.sep,
             "dotdot": os.path.join(str(out), "sub", "..")}[form]
+    before = snapshot(parent)
     with pytest.raises(OutsideRoots) as e:
         ENTRY_ACTS[act](roots, path, out / "kept.txt")
     assert e.value.kind == "write"
-    assert os.listdir(parent) == (["out"] if state == "present" else [])
-    if state == "present":
-        assert os.listdir(out) == ["kept.txt"] and (out / "kept.txt").read_bytes() == b"kept"
+    assert snapshot(parent) == before
 
 
 def test_a_link_back_to_the_root_is_not_opened_for_writing(tmp_path):
