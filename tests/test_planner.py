@@ -1667,11 +1667,9 @@ def three_sites_copy(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_le
     return copy
 
 
-def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, trace=None, hours=6,
-                start_cost=0.25):
+def three_sites(tmp_path, shares, y_leaves, trace=None, **options):
     """The plan of three_sites_copy(), through traced() when a `trace` is given."""
-    copy = three_sites_copy(tmp_path, shares, y_leaves, mapping=mapping, z_leaf=z_leaf, x_leaves=x_leaves,
-                            hours=hours, start_cost=start_cost)
+    copy = three_sites_copy(tmp_path, shares, y_leaves, **options)
     return traced(trace, copy) if trace is not None else plan_week(*built(copy))
 
 
@@ -2011,17 +2009,28 @@ def test_headroom_of_a_slow_leaf(tmp_path, trace):
     assert work["headroom"]["z"] == 60 - 15  # what its open block must still be charged, over its 36
 
 
+def fair_item(site, n, left, ppm):
+    """The planner's work item of a ready fair_share leaf with `left` agent minutes at rate `ppm`."""
+    return {"site": site, "key": f"Issue-{n}", "wbs_index": n, "eff_priority": 3, "tier": planner.TIER_FAIR,
+            "preds": [], "days": [], "left": left, "today": 0, "ppm": ppm}
+
+
+def bare_day(work, shares, ledger, attention, **capacity):
+    """A planner day over the work items of each site, built with no installation."""
+    capacity = planner._Capacity(
+        declared={}, reserved={}, taken={}, attention=dict.fromkeys(planner.WEEKDAYS, attention), lost={}, rule={},
+        lane_lost=0, **capacity)
+    shareless = [name for name in work if name not in shares]
+    return planner._Day(0, date(2026, 1, 19), capacity, list(work), work, [], ledger,
+                        planner._DayShares(shares, shareless, []))
+
+
 def test_headroom_stops_at_a_lanes_day_and_the_lanes_left():
     # By hand: a day of 100 minutes a lane, 10 minutes of start cost and block_min 1; one leaf at
     # rate 1 with 500 minutes left and one at rate 0.25 with 40.
-    leaves = [{"site": "a", "key": f"Issue-{n}", "wbs_index": n, "eff_priority": 3, "tier": planner.TIER_FAIR,
-               "preds": [], "days": [], "left": left, "today": 0, "ppm": ppm}
-              for n, left, ppm in ((1, 500, 1_000_000), (2, 40, 250_000))]
-    capacity = planner._Capacity(
-        declared={}, reserved={}, taken={}, attention=dict.fromkeys(planner.WEEKDAYS, 480), lost={}, rule={}, lanes=2,
-        lane_minutes=100, lane_lost=0, block_min=1, start_cost=10, block_default=120)
-    day = planner._Day(0, date(2026, 1, 19), capacity, ["a"], {"a": leaves}, [], {},
-                       planner._DayShares({"a": Fraction(1)}, [], []))
+    leaves = [fair_item("a", 1, 500, 1_000_000), fair_item("a", 2, 40, 250_000)]
+    day = bare_day({"a": leaves}, {"a": Fraction(1)}, {}, 480, lanes=2, lane_minutes=100, block_min=1, start_cost=10,
+                   block_default=120)
     assert day.headroom("a") == 10 + 100 + 10
     leaves[0]["today"] = 70  # placed earlier that day: 30 minutes to a lane's day
     assert day.headroom("a") == 10 + 30 + 10
@@ -2181,22 +2190,23 @@ def test_slow_site_is_served_beside_started_work(tmp_path, shares, hours, y):
     assert sum(len(day["blocks"]) for day in plan.days) <= 20
 
 
-# (id, the installation's folder, the phase whose charges the cap must change some gain of: 5 or 7;
+# (the installation's folder, the phase whose charges the cap must change some gain of: 5 or 7;
 # "tier" when a phase 1-4 charge must be one the cap would have changed; None when the cap would
 # change no gain at all).
 CAPPED_SUBJECTS = [
-    ("slow share site", lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN), 5),
-    ("share-less sites", lambda tmp: three_sites_copy(
-        tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))), 7),
-    ("started share-less work, both classes gain", lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X), "tier"),
-    ("started share-less work, slow share site", lambda tmp: three_sites_copy(
-        tmp, {"z": 60, "x": 40}, STARTED_X), "tier"),
-    *((base, lambda tmp, base=base: install(tmp, base), None) for base in ("unequal_rates", "states", "leaf_boxes")),
+    pytest.param(lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN), 5, id="slow share site"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))), 7,
+                 id="share-less sites"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X), "tier",
+                 id="started share-less work, both classes gain"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"z": 60, "x": 40}, STARTED_X), "tier",
+                 id="started share-less work, slow share site"),
+    *(pytest.param(lambda tmp, base=base: install(tmp, base), None, id=base)
+      for base in ("unequal_rates", "states", "leaf_boxes")),
 ]
 
 
-@pytest.mark.parametrize(("folder", "wanted"), [case[1:] for case in CAPPED_SUBJECTS],
-                         ids=[case[0] for case in CAPPED_SUBJECTS])
+@pytest.mark.parametrize(("folder", "wanted"), CAPPED_SUBJECTS)
 def test_capped_accrual_matches_the_rule(tmp_path, trace, folder, wanted):
     copy = folder(tmp_path)
     plan = traced(trace, copy)
@@ -2244,21 +2254,16 @@ def generated_day(rng):
     if not with_shares:
         shares = {name: Fraction(1, len(names) - len(members)) for name in names if name not in members}
     default = rng.choice((30, 45, 60))
-    capacity = planner._Capacity(
-        declared={}, reserved={}, taken={}, attention=dict.fromkeys(planner.WEEKDAYS, rng.randint(1, 90)), lost={},
-        rule={}, lanes=rng.randint(1, 4), lane_minutes=60, lane_lost=0, block_min=rng.choice((15, 30)),
-        start_cost=rng.choice((0, 5, 15)), block_default=default)
-    work = {name: [{"site": name, "key": f"Issue-{n}", "wbs_index": n, "eff_priority": 3, "tier": planner.TIER_FAIR,
-                    "preds": [], "days": [], "left": rng.choice((1, 10, 40, 500)), "today": 0,
-                    "ppm": rng.choice((100_000, 250_000, 1_000_000, 2_000_000))}
+    work = {name: [fair_item(name, n, rng.choice((1, 10, 40, 500)),
+                             rng.choice((100_000, 250_000, 1_000_000, 2_000_000)))
                    for n in range(rng.randint(1, 3))] for name in names}
     ledger = {pool: {"charged": {name: rng.randint(0, 120) for name in names},
                      "target": {name: Fraction(rng.randint(0, 1200), rng.randint(5, 11)) for name in names}}
               for pool in planner.POOLS}
-    day = planner._Day(0, date(2026, 1, 19), capacity, names, work, [], ledger,
-                       planner._DayShares(shares, [name for name in names if name not in shares], []))
+    day = bare_day(work, shares, ledger, rng.randint(1, 90), lanes=rng.randint(1, 4), lane_minutes=60,
+                   block_min=rng.choice((15, 30)), start_cost=rng.choice((0, 5, 15)), block_default=default)
     day.phase = 5 if with_shares else 7
-    day.open = {"site": site, "work": rng.randint(capacity.start_cost, default + 20)}
+    day.open = {"site": site, "work": rng.randint(day.capacity.start_cost, default + 20)}
     for name in names:
         day.fair_charged[name] = rng.randint(0, 60)
         day.fair_gained[name] = Fraction(rng.randint(0, 600), rng.randint(5, 11))

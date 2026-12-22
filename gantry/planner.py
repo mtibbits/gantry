@@ -59,6 +59,8 @@ WEEK_DAYS = 5
 # started (in progress or stuck), then the rest, divided by intended shares.
 TIERS = ("p0", "started", "fair_share")
 TIER_P0, TIER_STARTED, TIER_FAIR = TIERS
+# The first of the day's phases that place fair_share work.
+FAIR_PHASE = 5
 STARTED_STATES = ("in_progress", "stuck")
 SHARE_NOTE = "no intended share set; planned only into capacity left after the sites with shares"
 # The kinds of a plan note, in the order a day's notes are written.
@@ -724,6 +726,11 @@ def _gain_steps(name, weights, rooms):
     yield math.inf, weights[name] / whole
 
 
+def _cap_covers(pool, phase) -> bool:
+    """Whether the cap covers a charge: attention charged for fair_share work."""
+    return pool == POOL_ATTENTION and phase >= FAIR_PHASE
+
+
 class _Day:
     """One day's pools and placements while it is planned.
 
@@ -741,8 +748,8 @@ class _Day:
         self.lanes = capacity.lanes * self.lane_minutes
         self.placed_order, self.ledger = placed_order, ledger
         self.shares, self.shareless = day_shares.shares, day_shares.shareless
-        # The attention charged to each site today in phases 5 to 8, and what its attention
-        # target gained from those charges: the only ones the cap covers (rooms).
+        # What today's charges that the cap covers (_cap_covers) charged each site, and what
+        # its attention target gained from them.
         self.fair_charged = dict.fromkeys(names, 0)
         self.fair_gained = dict.fromkeys(names, Fraction(0))
         # plan_week's trace: a list gets one entry per charge, lift and flag (#37); it changes no record.
@@ -798,7 +805,7 @@ class _Day:
                 if any(self.waiting(item) and (item["ppm"] or pool == POOL_LANES)
                        for tier in TIERS for item in self.order[name][tier])]
 
-    def headroom(self, name, enough=None) -> int:
+    def headroom(self, name, enough=math.inf) -> int:
         """The attention the site could still be charged today: the operator
         minutes its ready leaves of rate above 0 could still take, with a new
         block's start cost when its block is not open, and never less than
@@ -810,7 +817,7 @@ class _Day:
             least, work = self.capacity.block_min, self.capacity.start_cost
         for tier in TIERS:
             for item in self.order[name][tier]:
-                if enough is not None and (work >= enough or least >= enough):
+                if work >= enough or least >= enough:
                     return max(least, work)
                 if item["ppm"] and self.waiting(item):
                     work += _operator(self.room(item), item["ppm"])
@@ -819,16 +826,14 @@ class _Day:
     def class_weights(self, users, share) -> dict:
         """The weights a charge is divided by among the share sites (`share`) or
         the share-less ones of `users`: the day's shares, or 1 each."""
-        if share:
-            return {user: self.shares[user] for user in users if user in self.shares}
-        return {user: Fraction(1) for user in users if user not in self.shares}
+        return {user: self.shares.get(user, Fraction(1)) for user in users if (user in self.shares) == share}
 
     def rooms(self, sites, minutes):
         """{site: how much more its attention target may gain today}, or None
         when a charge of `minutes` cannot take any of them past it. Over the
         day's fair_share charges a target gains at most what they charged its
-        site plus its headroom. A room of `minutes` or more is given as `minutes`, found
-        in whole minutes without summing the site's every leaf."""
+        site plus its headroom. A room of `minutes` or more is given as
+        `minutes`, found in whole minutes without summing the site's every leaf."""
         rooms, binds = {}, False
         for site in sites:
             charged, gained = self.fair_charged[site], self.fair_gained[site]
@@ -849,9 +854,9 @@ class _Day:
         handed on, would lift the targets of sites with no attention left to
         take it that day, and the slow sites would never lead a pick."""
         users = self.users(pool)
-        capped = pool == POOL_ATTENTION and phase > 4
+        capped = _cap_covers(pool, phase)
         classes = []
-        if name in self.shares or phase <= 4:
+        if name in self.shares or phase < FAIR_PHASE:
             classes.append(self.class_weights(users, True))
         if name not in self.shares:
             classes.append(self.class_weights(users, False))
@@ -875,7 +880,7 @@ class _Day:
             if pool == POOL_ATTENTION:
                 entry["headroom"] = {user: self.headroom(user) for user in users}
                 entry["fair"] = {site: (self.fair_charged[site], self.fair_gained[site]) for site in self.names}
-        fair = pool == POOL_ATTENTION and phase > 4
+        fair = _cap_covers(pool, phase)
         for site, gain in gains.items():
             target[site] += gain
             if fair:
@@ -1057,8 +1062,7 @@ class _Day:
         rooms = self.rooms(weights, attention)
         steps = [(math.inf, weights[name] / sum(weights.values()))] if rooms is None else _gain_steps(
             name, weights, rooms)
-        ledger = self.ledger[POOL_ATTENTION]
-        at, slack = 0, default - (ledger["charged"][name] - ledger["target"][name])
+        at, slack = 0, default + self.deficit(name, POOL_ATTENTION)
         for end, gain in steps if slack >= 0 else ():
             stop = min(end, attention)
             if slack < (stop - at) * (1 - gain):
@@ -1066,8 +1070,6 @@ class _Day:
                 break
             slack -= (stop - at) * (1 - gain)
             at = stop
-            if at == attention:
-                break
         bound = max(free, math.floor(at))
         if bound < attention and not self.others_fit(name, members, attention - bound, work + bound):
             return attention, bound
@@ -1081,6 +1083,7 @@ class _Day:
         the agent minutes placed."""
         placed = 0
         lifted = budget is not None
+        capped = None  # cap()'s answer, which only a placement changes
         for item in self.order[name][TIER_FAIR]:
             if not item["ppm"]:
                 continue
@@ -1091,7 +1094,8 @@ class _Day:
             if lifted:
                 cap = max(budget, _operator(1, item["ppm"]) if not placed else 0)
             else:
-                cap, bound = self.cap(name, members)
+                capped = capped or self.cap(name, members)
+                cap, bound = capped
             agent = min(want, _agent_fit(min(self.attention, cap), item["ppm"]))
             # Stopped at the day's attention only when it, not the cap, cut the leaf.
             if fit < want and agent == fit:
@@ -1099,6 +1103,7 @@ class _Day:
             if agent <= 0:
                 continue
             operator = self.put(item, agent, fit)
+            capped = None
             placed += agent
             if lifted:
                 budget = max(0, budget - operator)
