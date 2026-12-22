@@ -317,6 +317,11 @@ are still unsafe, so run one pytest session per checkout at a time, with
 any number of workers inside it (see [Parallel runs](#parallel-runs)). See
 [docs/wbs-history.md](docs/wbs-history.md).
 
+The launcher's tests (`tests/test_cli.py`, the `test_launcher_*` tests)
+need `bash` on the path and follow the same rule: without it they skip,
+except under `CI`, where they fail. On Windows they always skip; the
+launcher there is checked by hand.
+
 The devagent contract test, and the portfolio tests that run devagent's
 aggregator (`tests/test_portfolio_equivalence.py`), need a devagent checkout
 at the release named in `tests/devagent.pin`, given by
@@ -566,7 +571,11 @@ clone loaded with
    writing `@anthropic-ai/claude-code@<version>` in place of
    `@anthropic-ai/claude-code@latest` in the workflow, and records the pin
    in that issue. The fix's pull request restores the `@latest` spec, so the
-   fix is checked with the release that turned the job red.
+   fix is checked with the release that turned the job red. The same job also
+   runs the two install commands with the oldest supported Claude Code, the
+   release `FLOOR_CLAUDE_CODE` names in the workflow, with no login. That
+   release moves only with the Claude Code row under Supported versions, and
+   it is never raised to make the job pass.
 
 4. Then push the annotated tag `gantry--v<version>`:
 
@@ -596,7 +605,8 @@ Run these while `main` is still at the tag.
 - The plugin check below runs on the latest Claude Code release: run
   `claude update` first. What is posted about the release records the
   machine's operating system, `claude --version`, `git --version` and
-  `bash --version`.
+  `bash --version`, and the `claude --version` of the check at the oldest
+  supported Claude Code.
 
 - The quickstart job at the tag: its run for the tag push, or this:
 
@@ -653,9 +663,38 @@ Run these while `main` is still at the tag.
      document's fixed `generated_at`
      (docs/worksite-page.md#the-build-stamp-and-sample-mode).
 
+- The plugin at the oldest supported Claude Code (see
+  [Supported versions](#supported-versions)), by hand, after the check
+  above. Install that release into a scratch folder `<cc>`, and run it with
+  a config folder `<cc-config>` and a home folder `<cc-home>` of its own,
+  both new and empty. Then install Gantry from its marketplace as an
+  operator does:
+
+  ```
+  npm install --prefix "<cc>" @anthropic-ai/claude-code@2.1.89
+  export PATH="<cc>/node_modules/.bin:$PATH" CLAUDE_CONFIG_DIR="<cc-config>" HOME="<cc-home>" DISABLE_AUTOUPDATER=1
+  claude --version
+  claude plugin marketplace add mtibbits/gantry
+  claude plugin install gantry@gantry
+  ```
+
+  Then repeat steps 3 to 5 of the check above from that shell; the session
+  asks to log in once. `/gantry:build` must run its launcher without asking
+  to approve the Bash call, and step 5's pages must be written. Then close
+  that shell and delete `<cc>`, `<cc-config>` and `<cc-home>`, which may hold
+  the login.
+
+- On Windows, by hand, with the latest Git for Windows: steps 4 and 5 of
+  the plugin check run too, with the latest Claude Code (`claude update`
+  first) and Gantry installed as under [Install](#install). The demo build
+  does not run on Windows, so `<clone>` there is a copy of the one prepared
+  on Linux by steps 1 to 3. `claude --version`, `git --version` and
+  `bash --version` there, run in Git Bash, are recorded with the rest.
+
 - What is posted about a release (the issue comment, and the PR's record of
-  the manifest checks) writes every local path as `<start>`, `<clone>` or
-  `<home>`, and must pass this with exit 0 before it is posted:
+  the manifest checks) writes every local path as `<start>`, `<clone>`,
+  `<home>`, `<cc>`, `<cc-config>` or `<cc-home>`, and must pass this with
+  exit 0 before it is posted:
 
   ```
   python3 tools/commit_check.py names --text "<file>"
@@ -698,8 +737,8 @@ will be read when the maintainer can. Security reports go through
 |---|---|---|
 | Python | 3.11 | On every change: 3.11 and the latest 3.x release, on Ubuntu and Windows (`.github/workflows/test.yml`). |
 | git | 2.45 | Latest: on every change, the git on the CI runners, Ubuntu and Windows, which may trail git's latest release; each release records the git it ran on. Oldest: on every change, on the Ubuntu CI runner, the whole test suite runs with git 2.45.0 as the only `git` on `PATH`, built from git's release tarball checked against its SHA-256 (`.github/workflows/git-floor.yml`), including a test that a history read in a partial clone fetches no object (`tests/test_partial_clone.py`). 2.45 is the oldest git that honours `GIT_NO_LAZY_FETCH` (see [Your data stays private](#your-data-stays-private)). |
-| Claude Code | Not yet stated | At every release: the plugin check under [Checks every release runs](#checks-every-release-runs), on the latest release. |
-| bash | Not yet stated | `/gantry:build` runs its launcher with bash. On every change: the launcher's tests, with the bash on the Ubuntu CI runner. At every release: the plugin check, with the bash Claude Code uses there. |
+| Claude Code | 2.1.89 | Latest: on every change, `claude plugin validate --strict` and a dry run of `claude plugin tag` check the plugin manifests with the latest release (`.github/workflows/manifest-check.yml`); at every release, the plugin check under [Checks every release runs](#checks-every-release-runs) runs on the latest release. Oldest: on every change, the same job installs 2.1.89 from npm and runs the two install commands with it, `claude plugin marketplace add` on the checkout and `claude plugin install gantry@gantry`, with no login; at every release, by hand, `/gantry:build` runs on the samples in a 2.1.89 session. 2.1.89 is the oldest release found where `/gantry:build` runs its launcher without asking each time and a command chained after the launcher still needs approval; both were measured on 2.1.6, 2.1.7, 2.1.87, 2.1.89 and the latest release of December 2026. Before 2.1.7, a wildcard permission rule also matched a compound command ([Claude Code's CHANGELOG](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md), 2.1.7), so the chained command ran without asking; 2.1.7 and 2.1.87 ask on every run with a config. |
+| bash | 4.1 | `/gantry:build` runs its launcher, `tools/gantry-build.sh`, with bash. Latest: on every change, the launcher's tests run with the bash on the Ubuntu CI runner, which may trail bash's latest release; at every release, the plugin check runs with the bash Claude Code uses there. Oldest, on Linux: on every change, on the Ubuntu CI runner, the launcher's tests run with bash 4.1 first on `PATH`, built from bash's release tarball checked against its SHA-256 (`.github/workflows/bash-floor.yml`). 4.1 is the oldest release checked from which every later release passes the launcher's tests: 4.0 stops on `"$@"` with no arguments under `set -u` (bash's COMPAT file, item 44), which the launcher's no-argument path hits. On Windows, only the bash that comes with the latest Git for Windows is supported, checked by hand at every release. |
 | devagent | 3.5.0 | Gantry reads the portfolio JSON (devagent's reading of every `WBS.md`), config and records devagent writes. Latest: the maintainer's own installation runs the latest devagent release. Oldest: on every change, on the Ubuntu CI runners, the contract test runs devagent's own record writers at the release `tests/devagent.pin` names (3.5.0) and compares their output with Gantry's fixtures ([devagent-formats.md](docs/devagent-formats.md#fixtures-and-the-contract-test)), and the portfolio tests run its aggregator over Gantry's `WBS.md` fixtures and samples and compare what Gantry reads from its portfolio JSON with committed snapshots ([worksite-page.md](docs/worksite-page.md#reading-devagents-portfolio-json)); the config format is not yet tested against it. The capacity declaration in that config is tested at the same release: on every change, on the Ubuntu CI runners, the agreement test runs devagent's own capacity reader on Gantry's config fixtures and compares what it prints with what Gantry reads from the same files ([devagent-formats.md](docs/devagent-formats.md#the-capacity-declaration)). Each issue's busy time by kind and tokens by model, which the oldest supported release does not write, are tested at a newer one: on every change, on the Ubuntu CI runners, the contract test runs devagent's own aggregator at the release `tests/devagent-latest.pin` names and checks what Gantry reads from its portfolio JSON ([devagent-formats.md](docs/devagent-formats.md#the-pinned-release)). |
 
 Until a tool's oldest version is stated, only its latest release is

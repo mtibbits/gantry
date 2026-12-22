@@ -46,8 +46,9 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 # A floor and a subset, never an equality: adding a workflow or a step needs no
 # edit here; removing a known workflow, or a `uses:` step that takes the count
 # below the floor, does.
-KNOWN = {"commit-check.yml", "git-floor.yml", "manifest-check.yml", "pages.yml", "quickstart.yml", "test.yml"}
-USES_FLOOR = 15  # in KNOWN's order: 2 + 3 + 1 + 6 + 0 + 3
+KNOWN = {"bash-floor.yml", "commit-check.yml", "git-floor.yml", "manifest-check.yml", "pages.yml", "quickstart.yml",
+         "test.yml"}
+USES_FLOOR = 17  # in KNOWN's order: 2 + 2 + 3 + 1 + 6 + 0 + 3
 
 PROBLEM = "{name}: not pinned to a 40-character SHA with a # vX.Y.Z comment: uses: {value}"
 UNREADABLE = "{name}: unreadable: {error}"

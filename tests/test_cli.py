@@ -568,13 +568,25 @@ def test_unread_keys_leave_pages_and_trace_inputs_change_them(tmp_path, monkeypa
 
 
 # --- the plugin launcher (tools/gantry-build.sh) -----------------------------
-# POSIX bash only: Windows is checked by hand (Task 10). The launcher uses
-# bash builtins only, so PATH can hold nothing but stand-in pythons ("shims").
+# POSIX bash only: Windows is checked by hand at every release. The launcher
+# uses bash builtins only, so PATH can hold nothing but stand-in pythons ("shims").
 
-BASH = shutil.which("bash")
+BASH_MISSING = "bash not on PATH"
+BASH_CI_SUFFIX = " (CI is set, so a launcher test fails instead of skipping)"
 needs_posix_bash = pytest.mark.skipif(
-    os.name == "nt" or not BASH, reason="Windows is checked by hand (Task 10)"
+    os.name == "nt", reason="Windows is checked by hand at every release (README, Checks every release runs)"
 )
+
+
+def require_bash(env=None):
+    """The bash on PATH; with none, skip, or fail under a truthy CI."""
+    env = os.environ if env is None else env
+    bash = shutil.which("bash", path=env.get("PATH", ""))
+    if bash:
+        return bash
+    if env.get("CI"):
+        pytest.fail(BASH_MISSING + BASH_CI_SUFFIX, pytrace=False)
+    pytest.skip(BASH_MISSING)
 
 
 def launcher_copy(tmp_path):
@@ -601,15 +613,57 @@ def shim_dir(tmp_path, names, body=None):
 
 
 def run_launcher(copy, args, shims, cwd, tmp_path):
+    bash = require_bash()
     mark = tmp_path / "mark"
     result = subprocess.run(
-        [BASH, str(copy / "tools" / "gantry-build.sh"), *args],
+        [bash, str(copy / "tools" / "gantry-build.sh"), *args],
         cwd=cwd,
         capture_output=True,
         env={**os.environ, "PATH": str(shims), "MARK": str(mark)},
     )
     names = set(mark.read_text().split()) if mark.exists() else set()
     return result, names
+
+
+# --- the bash gate (#147) ---
+
+
+@pytest.fixture
+def no_bash(tmp_path, monkeypatch):
+    """An empty folder to search for bash, and the current one: Windows looks there too."""
+    folder = tmp_path / "empty"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return str(folder)
+
+
+def test_bash_gate_fails_under_ci(no_bash):
+    with pytest.raises(pytest.fail.Exception) as caught:
+        require_bash({"CI": "true", "PATH": no_bash})
+    assert str(caught.value) == BASH_MISSING + BASH_CI_SUFFIX
+
+
+@pytest.mark.parametrize("env", [{}, {"CI": ""}], ids=["unset", "empty"])
+def test_bash_gate_skips_without_ci(no_bash, env):
+    with pytest.raises(pytest.skip.Exception) as caught:
+        require_bash({**env, "PATH": no_bash})
+    assert str(caught.value) == BASH_MISSING
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes only")
+def test_bash_gate_returns_the_bash_on_path(tmp_path):
+    stub = tmp_path / "bash"
+    stub.write_bytes(b"#!/bin/sh\n")
+    stub.chmod(0o755)
+    assert require_bash({"CI": "true", "PATH": str(tmp_path)}) == str(stub)
+
+
+def test_bash_gate_guards_run_launcher(no_bash, tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", no_bash)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(pytest.fail.Exception) as caught:
+        run_launcher(tmp_path, [], tmp_path, tmp_path, tmp_path)
+    assert str(caught.value) == BASH_MISSING + BASH_CI_SUFFIX
 
 
 def sample_line_count(result):

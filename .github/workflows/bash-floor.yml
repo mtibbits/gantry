@@ -1,0 +1,58 @@
+# The oldest supported bash (#147; README, Supported versions, the `| bash |`
+# row): the launcher's tests (tests/test_cli.py, test_launcher_*) on Ubuntu
+# with bash 4.1 first on PATH. bash is built from its release tarball,
+# checked against its SHA-256, beside Python 3.11 (the Python floor); a
+# bash:<version> image would bring Alpine's Python, not 3.11. The floor bash is
+# never written to GITHUB_PATH: only the test step puts it first, so every
+# step's own shell stays the runner's bash. tests/test_bash_floor_workflow.py
+# pins this file's shape and checks FLOOR_BASH against the README row. The
+# job id `bash-floor` is the check name, should it ever be made a required check.
+name: bash-floor
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  bash-floor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      FLOOR_BASH: "4.1"
+      FLOOR_BASH_SHA256: 3f627124a83c6d34db503a923e20710d370573a29dd5d11d6f116d1aee7be1da
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -e ".[dev]"
+      # The flags go in CC, not CFLAGS: bash's build-host tools (mkbuiltins) are
+      # compiled with CFLAGS_FOR_BUILD, which CFLAGS does not reach.
+      # -std=gnu17: bash 4.1's K&R declarations, such as xmalloc(), break as C23,
+      # GCC 15's default. -fpermissive: GCC 14+ turns implicit declarations and
+      # implicit int into errors; this turns them back into warnings.
+      - shell: bash
+        run: |
+          curl -fsSL --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/bash.tar.gz" "https://ftp.gnu.org/gnu/bash/bash-$FLOOR_BASH.tar.gz"
+          echo "$FLOOR_BASH_SHA256  $RUNNER_TEMP/bash.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/bash.tar.gz" -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/bash-$FLOOR_BASH" && ./configure --prefix="$RUNNER_TEMP/bash-floor" CC="gcc -std=gnu17 -fpermissive" && make -j"$(nproc)" && make install)
+      # The last line refuses a skipped test: pytest exits 0 when tests skip, and
+      # its summary then names them between the passed and deselected counts.
+      - shell: bash
+        run: |
+          export PATH="$RUNNER_TEMP/bash-floor/bin:$PATH"
+          type -ap bash
+          bash --version
+          test "$(command -v bash)" = "$RUNNER_TEMP/bash-floor/bin/bash"
+          test "$(bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"')" = "$FLOOR_BASH.0"
+          python -m pytest -q -rs tests/test_cli.py -k test_launcher | tee "$RUNNER_TEMP/launcher.txt"
+          grep -qE '^[0-9]+ passed, [0-9]+ deselected(, [0-9]+ warnings?)? in ' "$RUNNER_TEMP/launcher.txt" || { echo "not every launcher test passed: see the summary above"; exit 1; }
