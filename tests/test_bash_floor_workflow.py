@@ -30,7 +30,8 @@ from test_git_floor_workflow import (
     short_sha,
     text_or_none,
 )
-from test_pages_workflow import _get, _index, _steps, _uses, content_lines, sub
+from test_manifest_check_workflow import readme_oldest, readme_version_rows
+from test_pages_workflow import _get, _index, _run_holds, _steps, _uses, content_lines, sub
 from test_samples import ROOT
 
 FLOOR = WORKFLOWS / "bash-floor.yml"
@@ -59,16 +60,6 @@ TEST_LINES = (
 # Raise it when adding launcher tests; the job must never select fewer.
 LAUNCHER_FLOOR = 8
 WINDOWS_ONLY_MARK = "pytest.mark.skipif(os.name == 'nt',"
-
-
-def readme_bash_rows(readme_text):
-    return [line for line in readme_text.split("\n") if line.startswith("| bash |")]
-
-
-def readme_bash_oldest(readme_text):
-    """The README bash row's second cell, the oldest supported bash (X.Y); None without one row."""
-    rows = readme_bash_rows(readme_text)
-    return rows[0].split("|")[2].strip() if len(rows) == 1 else None
 
 
 def _subject_problems(cli_text):
@@ -105,7 +96,7 @@ def bash_floor_problems(floor_text, readme_text, cli_text):
     job = jobs.get(JOB) if isinstance(jobs.get(JOB), dict) else {}
     steps = [s for s in _steps(tree, JOB) if isinstance(s, dict)]
     last = steps[-1] if steps else {}
-    build_at = _index(steps, lambda s: "./configure" in str(s.get("run", "")))
+    build_at = _index(steps, _run_holds("./configure"))
     build = steps[build_at] if build_at is not None else {}
     build_lines = _run_lines(build)
     run_lines = [line for step in steps for line in _run_lines(step)]
@@ -137,7 +128,7 @@ def bash_floor_problems(floor_text, readme_text, cli_text):
 
     env = job.get("env") if isinstance(job.get("env"), dict) else {}
     # The reader keeps a value's quotes; YAML needs them, since it reads 3.0 as 3.
-    version, oldest = str(env.get("FLOOR_BASH")).strip('"'), readme_bash_oldest(readme_text)
+    version, oldest = str(env.get("FLOOR_BASH")).strip('"'), readme_oldest(readme_text, "bash")
     if not FLOOR_RE.fullmatch(version) or version != oldest:
         problems.append(f"floor-version: FLOOR_BASH is {version!r}, not the X.Y of the README bash row, {oldest!r}")
 
@@ -190,7 +181,7 @@ def test_workflow_has_no_problems():
 
 
 JOB_TIMEOUT = "    timeout-minutes: 15\n"
-JOB_ENV = '      FLOOR_BASH: "4.1"\n'
+JOB_ENV = '      FLOOR_BASH: "'  # up to the version, so raising the floor edits no row
 BASH_RUN = "      - shell: bash\n        run: |\n"
 BUILD_HEAD = BASH_RUN + "          curl "
 TEST_HEAD = BASH_RUN + "          export PATH="
@@ -199,6 +190,11 @@ TEST_HEAD = BASH_RUN + "          export PATH="
 def in_step(head, line):
     """Add a key line to the step that starts with `head`."""
     return sub(head, head.replace("        run: |\n", f"        {line}\n        run: |\n"))
+
+
+def drop_launcher_test(text):
+    """Without one marked test the names and marks still agree, so only the count catches it."""
+    return re.sub(r"@needs_posix_bash\ndef test_launcher_no_python\(.*?(?=\n\n\n)", "", text, flags=re.DOTALL)
 
 
 # id: (which text the edit applies to, the edit, the rule whose problem it must produce)
@@ -214,8 +210,8 @@ MUTATIONS = {
     "runner-container": ("floor", sub(JOB_TIMEOUT, JOB_TIMEOUT + "    container: bash:5.2\n"), "runner"),
     "python": ("floor", sub('python-version: "3.11"', 'python-version: "3.12"'), "python"),
     "python-no-install": ("floor", sub(f"      - run: {PIP_RUN}\n", ""), "python"),
-    "floor-version": ("floor", sub(JOB_ENV, JOB_ENV.replace("4.1", "4.2")), "floor-version"),
-    "floor-version-readme": ("readme", sub("| bash | 4.1 |", "| bash | 4.2 |"), "floor-version"),
+    "floor-version": ("floor", sub(JOB_ENV, JOB_ENV + "9"), "floor-version"),
+    "floor-version-readme": ("readme", sub("| bash | ", "| bash | 9"), "floor-version"),
     "checksum-short": ("floor", short_sha("FLOOR_BASH_SHA256"), "checksum"),
     "checksum-order": ("floor", move_after("| sha256sum -c -", 'tar -xzf "'), "checksum"),
     "checksum-url": ("floor", sub("https://ftp", "http://ftp"), "checksum"),
@@ -235,8 +231,9 @@ MUTATIONS = {
     "subjects-renamed": ("cli", sub("def test_launcher_", "def check_launcher_"), "subjects"),
     "subjects-skipped": ("cli", sub("@needs_posix_bash\n", "@needs_posix_bash\n@pytest.mark.skip\n"), "subjects"),
     "subjects-mark-skips": ("cli", sub('skipif(\n    os.name == "nt",', "skipif(\n    True,"), "subjects"),
+    "subjects-count": ("cli", drop_launcher_test, "subjects"),
     "no-bypass": ("floor", sub(JOB_TIMEOUT, JOB_TIMEOUT + "    continue-on-error: true\n"), "no-bypass"),
-    "no-bypass-env": ("floor", sub(JOB_ENV, JOB_ENV + '      PYTEST_ADDOPTS: "--co"\n'), "no-bypass"),
+    "no-bypass-env": ("floor", sub(JOB_ENV, '      PYTEST_ADDOPTS: "--co"\n' + JOB_ENV), "no-bypass"),
     "no-bypass-step-env": ("floor", in_step(TEST_HEAD, 'env:\n          PYTEST_ADDOPTS: "--co"'), "no-bypass"),
     "no-bypass-if": ("floor", in_step(BUILD_HEAD, "if: false"), "no-bypass"),
 }
@@ -254,19 +251,9 @@ def test_mutation_flags_its_rule(case):
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
 
-def test_subjects_need_the_whole_launcher_set():
-    """Dropping one marked test keeps the names and marks equal, so the count is what catches it."""
-    texts = real_texts()
-    pattern = r"@needs_posix_bash\ndef test_launcher_no_python\(.*?(?=\n\n\n)"
-    edited, count = re.subn(pattern, "", texts["cli"], flags=re.DOTALL)
-    assert count == 1
-    problems = _subject_problems(edited)
-    assert problems == [f"subjects: {LAUNCHER_FLOOR - 1} test_launcher_* tests, fewer than {LAUNCHER_FLOOR}"]
-
-
 def test_readme_bash_row_names_the_floor_check():
     """The row's version is the floor-version rule's (test_workflow_has_no_problems); this checks its words."""
-    rows = readme_bash_rows(real_texts()["readme"])
+    rows = readme_version_rows(real_texts()["readme"], "bash")
     assert len(rows) == 1, rows
     for part in ("`.github/workflows/bash-floor.yml`", "`tools/gantry-build.sh`", "first on `PATH`",
                  "the oldest release checked", "item 44",

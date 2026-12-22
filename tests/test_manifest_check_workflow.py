@@ -123,13 +123,14 @@ def _normalized(tree):
     return tree
 
 
-def readme_claude_code_rows(readme):
-    return [line for line in readme.split("\n") if line.startswith("| Claude Code |")]
+def readme_version_rows(readme, tool):
+    """The README lines of the Supported versions row for `tool`."""
+    return [line for line in readme.split("\n") if line.startswith(f"| {tool} |")]
 
 
-def readme_claude_code_oldest(readme):
-    """The README Claude Code row's second cell, the oldest supported release; None without one row."""
-    rows = readme_claude_code_rows(readme)
+def readme_oldest(readme, tool):
+    """The second cell of `tool`'s row, its oldest supported version; None without one row."""
+    rows = readme_version_rows(readme, tool)
     return rows[0].split("|")[2].strip() if len(rows) == 1 else None
 
 
@@ -217,7 +218,7 @@ def manifest_check_problems(text, readme):
     if set(floor_env) != {FLOOR_KEY}:
         problems.append(f"no-bypass: the last step's env keys are {sorted(floor_env)}, not exactly [{FLOOR_KEY!r}]")
 
-    floor, oldest = floor_env.get(FLOOR_KEY), readme_claude_code_oldest(readme)
+    floor, oldest = floor_env.get(FLOOR_KEY), readme_oldest(readme, "Claude Code")
     if not isinstance(floor, str) or not FLOOR_RE.fullmatch(floor) or floor != oldest:
         problems.append(f"floor-version: {FLOOR_KEY} is {floor!r}, not the X.Y.Z of the README Claude Code "
                         f"row's oldest, {oldest!r}")
@@ -259,7 +260,7 @@ def second_checkout(text):
 
 
 FLOOR_COMMENT = "      # The oldest supported Claude Code"
-FLOOR_ENV_LINE = f"          {FLOOR_KEY}: 2.1.0\n"
+FLOOR_ENV_LINE = f"          {FLOOR_KEY}: "  # up to the version, so raising the floor edits no row
 
 
 def floor_step_first(text):
@@ -309,7 +310,7 @@ MUTATIONS = {
     "job-needs": (sub(TIMEOUT, TIMEOUT + "    needs: [x]\n"), "check-name"),
     "extra-line": (sub(PATH_LINE, PATH_LINE + '          echo x >> "$GITHUB_PATH"\n'), "exact"),
     "mis-nested": (sub(TIMEOUT, "  " + TIMEOUT), "readable"),
-    "floor-version": (sub(FLOOR_ENV_LINE, FLOOR_ENV_LINE.replace("2.1.0", "2.1.1")), "floor-version"),
+    "floor-version": (sub(FLOOR_ENV_LINE, FLOOR_ENV_LINE + "9"), "floor-version"),
     "floor-no-path": (sub(f"          {FLOOR_EXPORT}\n", ""), "floor-commands"),
     "floor-shared-config": (sub("claude-config-floor", "claude-config"), "floor-commands"),
     "floor-shared-home": (sub(' HOME="$RUNNER_TEMP/claude-home-floor"', ""), "floor-commands"),
@@ -319,7 +320,7 @@ MUTATIONS = {
                       "outside-tree"),
     "floor-latest": (sub(f'@${FLOOR_KEY}"', '@latest"'), "cli-release"),
     "floor-first": (floor_step_first, "commands"),
-    "floor-env-bypass": (sub(FLOOR_ENV_LINE, FLOOR_ENV_LINE + '          npm_config_dry_run: "true"\n'), "no-bypass"),
+    "floor-env-bypass": (sub(FLOOR_ENV_LINE, '          npm_config_dry_run: "true"\n' + FLOOR_ENV_LINE), "no-bypass"),
     "job-env": (sub(TIMEOUT, TIMEOUT + '    env:\n      DISABLE_AUTOUPDATER: "1"\n'), "no-bypass"),
 }
 
@@ -351,8 +352,8 @@ def test_exact_release_pin_is_accepted():
 @pytest.mark.verifies("gantry:QA-7")
 def test_floor_follows_the_readme_row():
     readme = readme_text()
-    edited = readme.replace("| Claude Code | 2.1.0 |", "| Claude Code | 2.1.1 |", 1)
-    assert edited != readme, "the README row does not state 2.1.0"
+    edited = readme.replace("| Claude Code | ", "| Claude Code | 9", 1)
+    assert edited != readme, "the README has no Claude Code row"
     problems = manifest_check_problems(workflow_text(), edited)
     assert any(p.startswith("floor-version: ") for p in problems), problems
 
@@ -360,7 +361,7 @@ def test_floor_follows_the_readme_row():
 @pytest.mark.verifies("gantry:QA-7")
 def test_readme_claude_code_row_names_the_floor_check():
     """The row's version is the floor-version rule's (test_workflow_has_no_problems); this checks its words."""
-    rows = readme_claude_code_rows(readme_text())
+    rows = readme_version_rows(readme_text(), "Claude Code")
     assert len(rows) == 1, rows
     for part in ("`.github/workflows/manifest-check.yml`", "`claude plugin marketplace add`",
                  "`claude plugin install gantry@gantry`", "with no login",
@@ -424,12 +425,16 @@ def step3_problems(readme, workflow):
     return problems
 
 
+def drop_literal(text, literal):
+    """`text` with `literal` removed once, whitespace-tolerantly."""
+    return re.sub(r"\s+".join(map(re.escape, literal.split())), "", text, count=1)
+
+
 def drop_from_step3(text, literal):
-    """The README with `literal` removed once from step 3's own lines, whitespace-tolerantly."""
+    """The README with `literal` removed once from step 3's own lines."""
     start = text.index("\n3. ", text.index(CUTTING))
     end = text.index("\n4. ", start)
-    pattern = r"\s+".join(map(re.escape, literal.split()))
-    return text[:start] + re.sub(pattern, "", text[start:end], count=1) + text[end:]
+    return text[:start] + drop_literal(text[start:end], literal) + text[end:]
 
 
 def test_readme_step_3_has_no_problems():
@@ -484,7 +489,7 @@ def release_floor_problems(readme):
     """Every problem with the floor and Windows bullets, each `<rule>: <what>`; [] when they have none."""
     # Read whitespace-collapsed: a re-wrap changes nothing.
     checks = _flat(_subsection(readme, RELEASE_CHECKS))
-    oldest = readme_claude_code_oldest(readme)
+    oldest = readme_oldest(readme, "Claude Code")
     problems = []
     named = re.findall(re.escape(PACKAGE) + r"@(\d+\.\d+\.\d+)", checks)
     if named != [oldest]:
@@ -513,8 +518,8 @@ def test_release_checks_have_no_floor_problems():
 @pytest.mark.verifies("gantry:QA-7")
 def test_release_floor_follows_the_row():
     text = readme_text()
-    edited = edit_release_checks(text, lambda checks: checks.replace(PACKAGE + "@2.1.0", PACKAGE + "@2.1.1"))
-    assert edited != text, "the release checks do not name 2.1.0"
+    edited = edit_release_checks(text, lambda checks: checks.replace(PACKAGE + "@", PACKAGE + "@9"))
+    assert edited != text, "the release checks name no release"
     problems = release_floor_problems(edited)
     assert any(p.startswith("release-floor: ") for p in problems), problems
 
@@ -523,8 +528,7 @@ def test_release_floor_follows_the_row():
 @pytest.mark.parametrize("literal", RELEASE_FLOOR_LITERALS + WINDOWS_RELEASE_LITERALS)
 def test_release_floor_literal_dropped(literal):
     text = readme_text()
-    pattern = r"\s+".join(map(re.escape, literal.split()))
-    edited = edit_release_checks(text, lambda checks: re.sub(pattern, "", checks, count=1))
+    edited = edit_release_checks(text, lambda checks: drop_literal(checks, literal))
     assert edited != text, f"{literal!r} is not in the release checks"
     rule = "release-windows" if literal in WINDOWS_RELEASE_LITERALS else "release-floor"
     assert release_floor_problems(edited) == [f"{rule}: lacks {literal!r}"]
