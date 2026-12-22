@@ -1902,11 +1902,11 @@ def test_leaf_split_and_resumed_same_day_counts_once(tmp_path, trace):
     assert all("b" not in e["users"] for e in day[finished + 1:])
 
 
-def test_three_z_day_five(tmp_path):
+def test_three_z_day_four(tmp_path):
     # Hand-derived from the model lead: y's P0 block, z's, then x's long block, not y z x y.
     plan = three_sites(tmp_path, {"z": 40, "x": 30, "y": 30}, P0_CHAIN)
-    assert block_sites(plan.days[4]) == ["y", "z", "x"]
-    assert plan.days[4]["blocks"][2]["length_hours"] > 2.0
+    assert block_sites(plan.days[3]) == ["y", "z", "x"]
+    assert plan.days[3]["blocks"][2]["length_hours"] > 2.0
 
 
 @pytest.mark.parametrize(("mapping", "hours"), [(None, 8), (MAPPING_2, 12)], ids=["default mapping", "mapping 2.0"])
@@ -2009,6 +2009,26 @@ def test_headroom_of_a_slow_leaf(tmp_path, trace):
     assert start["headroom"]["x"] == 15 + 3 * 360
     work = next(entry for entry in found if entry["what"] == "work")
     assert work["headroom"]["z"] == 60 - 15  # what its open block must still be charged, over its 36
+
+
+def test_headroom_stops_at_a_lanes_day_and_the_lanes_left():
+    # By hand: a day of 100 minutes a lane, 10 minutes of start cost and block_min 1; one leaf at
+    # rate 1 with 500 minutes left and one at rate 0.25 with 40.
+    leaves = [{"site": "a", "key": f"Issue-{n}", "wbs_index": n, "eff_priority": 3, "tier": planner.TIER_FAIR,
+               "preds": [], "days": [], "left": left, "today": 0, "ppm": ppm}
+              for n, left, ppm in ((1, 500, 1_000_000), (2, 40, 250_000))]
+    capacity = planner._Capacity(
+        declared={}, reserved={}, taken={}, attention=dict.fromkeys(planner.WEEKDAYS, 480), lost={}, rule={}, lanes=2,
+        lane_minutes=100, lane_lost=0, block_min=1, start_cost=10, block_default=120)
+    day = planner._Day(0, date(2026, 1, 19), capacity, ["a"], {"a": leaves}, [], {},
+                       planner._DayShares({"a": Fraction(1)}, [], []))
+    assert day.headroom("a") == 10 + 100 + 10
+    leaves[0]["today"] = 70  # placed earlier that day: 30 minutes to a lane's day
+    assert day.headroom("a") == 10 + 30 + 10
+    day.lanes = 8  # each leaf could still take the 8 lane minutes left
+    assert day.headroom("a") == 10 + 8 + 2
+    leaves[0]["today"] = 100
+    assert day.headroom("a") == 10 + 2
 
 
 def test_block_may_always_reach_block_default(tmp_path, trace):
@@ -2142,20 +2162,35 @@ def test_slow_site_rows_never_more_blocks(tmp_path, shares):
         assert blocks < BLOCKS_37[shares]
 
 
-# (id, the installation's folder, whether a capped gain is one the subject is there for: the charge,
-# the site whose gain the cap changed and the day's shares; None when no gain is ever capped).
+# (shares, hours a day, y's leaves): y has started work, which goes before any fair_share work.
+STARTED_90 = wbs_md(leaf(1, "~", est="90h", h=4), leaf(2, est="90h", h=4))
+STARTED_30 = wbs_md(leaf(1, "~", est="30h", h=4), leaf(2, est="90h", h=4))
+BESIDE_STARTED = [(zxy(60, 20, 20), 8, STARTED_90), ({"z": 80, "x": 20}, 8, STARTED_90),
+                  ({"z": 80, "x": 20}, 10, STARTED_90), (zxy(60, 20, 20), 8, STARTED_30)]
+
+
+@pytest.mark.verifies("gantry:FR-26")
+@pytest.mark.parametrize(("shares", "hours", "y"), BESIDE_STARTED,
+                         ids=["share site", "share-less", "share-less, 10 h", "finishes"])
+def test_slow_site_is_served_beside_started_work(tmp_path, shares, hours, y):
+    # Capping the gains of a started leaf's long charge too handed z's part of it to x, whose target
+    # then outran z's every day: z, with most of the share, got no block (0 to 4 days) in any of these.
+    plan = three_sites(tmp_path, shares, y, hours=hours)
+    # #37's planner served z every day in these, in 20 blocks.
+    assert [day["date"] for day in plan.days if "z" in block_sites(day)] == plan.horizon_days
+    assert sum(len(day["blocks"]) for day in plan.days) <= 20
+
+
+# (id, the installation's folder, the phase whose charges the cap must change some gain of: 5 or 7;
+# "tier" when a phase 1-4 charge must be one the cap would have changed; None when the cap would
+# change no gain at all).
 CAPPED_SUBJECTS = [
-    ("slow share site", lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN),
-     lambda entry, site, shares: entry["phase"] == 5),
-    ("slow share-less site, both classes gain",
-     lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X),
-     lambda entry, site, shares: entry["phase"] <= 4 and entry["site"] not in shares and site not in shares),
-    ("slow share site, a share-less charge",
-     lambda tmp: three_sites_copy(tmp, {"z": 60, "x": 40}, STARTED_X),
-     lambda entry, site, shares: entry["phase"] <= 4 and entry["site"] not in shares and site in shares),
-    ("share-less sites alone",
-     lambda tmp: three_sites_copy(tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))),
-     lambda entry, site, shares: entry["phase"] == 7),
+    ("slow share site", lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN), 5),
+    ("share-less sites", lambda tmp: three_sites_copy(
+        tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))), 7),
+    ("started share-less work, both classes gain", lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X), "tier"),
+    ("started share-less work, slow share site", lambda tmp: three_sites_copy(
+        tmp, {"z": 60, "x": 40}, STARTED_X), "tier"),
     *((base, lambda tmp, base=base: install(tmp, base), None) for base in ("unequal_rates", "states", "leaf_boxes")),
 ]
 
@@ -2166,32 +2201,35 @@ def test_capped_accrual_matches_the_rule(tmp_path, trace, folder, wanted):
     copy = folder(tmp_path)
     plan = traced(trace, copy)
     check_invariants(plan, copy / "portfolio.md")
-    hits, today, on = 0, {}, None
+    hits, fair, on = 0, {}, None
     for entry in charges(trace):
         shares = day_shares(plan, entry["date"])
         plain, gains = plain_gains(entry, shares), deltas(entry)
         if entry["pool"] == LANES:
             assert gains == plain, entry
             continue
-        # The day's charges and gains, kept here from the charges and never read from the entry.
+        # The day's fair_share charges and gains, kept here from the charges and never read from the entry.
         if entry["date"] != on:
-            on, today = entry["date"], {name: (0, Fraction(0)) for name in entry["before"]}
-        assert entry["today"] == today, entry
-        rooms = {name: max(Fraction(0), today[name][0] + entry["headroom"][name] - today[name][1])
+            on, fair = entry["date"], {name: (0, Fraction(0)) for name in entry["before"]}
+        assert entry["fair"] == fair, entry
+        rooms = {name: max(Fraction(0), fair[name][0] + entry["headroom"][name] - fair[name][1])
                  for name in entry["users"]}
-        ruled = {}
+        capped = {}
         for weights in gaining_classes(entry, shares):
             filled = water_fill(entry["minutes"], weights, rooms)
             assert sum(filled.values()) == entry["minutes"]
-            ruled |= filled
-        assert gains == {name: gain for name, gain in ruled.items() if gain}, entry
-        changed = [name for name in plain if gains.get(name, 0) != plain[name]]
+            capped |= filled
+        capped = {name: gain for name, gain in capped.items() if gain}
+        if entry["phase"] <= 4:
+            assert gains == plain, entry
+            hits += wanted == "tier" and capped != plain
+            continue
+        assert gains == capped, entry
         if wanted is None:
-            assert not changed, entry
-        else:
-            hits += any(wanted(entry, name, shares) for name in changed)
-        today = {name: (charged + (entry["minutes"] if name == entry["site"] else 0), gained + gains.get(name, 0))
-                 for name, (charged, gained) in today.items()}
+            assert capped == plain, entry
+        hits += entry["phase"] == wanted and capped != plain
+        fair = {name: (charged + (entry["minutes"] if name == entry["site"] else 0), gained + gains.get(name, 0))
+                for name, (charged, gained) in fair.items()}
     assert hits or wanted is None  # the case cannot pass vacuously
 
 
@@ -2222,8 +2260,8 @@ def generated_day(rng):
     day.phase = 5 if with_shares else 7
     day.open = {"site": site, "work": rng.randint(capacity.start_cost, default + 20)}
     for name in names:
-        day.charged_today[name] = rng.randint(0, 60)
-        day.gained_today[name] = Fraction(rng.randint(0, 600), rng.randint(5, 11))
+        day.fair_charged[name] = rng.randint(0, 60)
+        day.fair_gained[name] = Fraction(rng.randint(0, 600), rng.randint(5, 11))
     return day, site
 
 
@@ -2235,7 +2273,7 @@ def test_cap_closed_form_matches_minute_search():
         day, site = generated_day(rng)
         members = list(day.shares) if day.phase == 5 else day.shareless
         weights = {name: day.shares.get(name, Fraction(1)) for name in members}
-        rooms = {name: max(Fraction(0), day.charged_today[name] + day.headroom(name) - day.gained_today[name])
+        rooms = {name: max(Fraction(0), day.fair_charged[name] + day.headroom(name) - day.fair_gained[name])
                  for name in members}
         attention, work, default = day.attention, day.open["work"], day.capacity.block_default
         charged, target = (day.ledger[ATTENTION][key][site] for key in ("charged", "target"))
@@ -3589,7 +3627,8 @@ def test_week_plan_doc_states_planner():
         "local entry that names nothing is not a dependency", "cross-site blocker is itself `beyond_horizon`",
         planner.SHARE_NOTE, "no intended shares apply on", "one whole minute at a time", "exact fractions",
         "held by", "never two in a row",
-        "gains at most the attention charged to it that day plus its headroom, unless every",
+        "gains at most what they have charged it plus its headroom, judged before each charge, unless every",
+        "in phases 1 to 4, is divided as the table says, with no cap",
         "Its **headroom** is the attention it could still be charged today", "carries over in its deficit",
         "judged when its tier's blocks have been planned",
         "waits on lanes alone, with two exceptions",

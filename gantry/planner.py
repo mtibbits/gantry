@@ -741,9 +741,10 @@ class _Day:
         self.lanes = capacity.lanes * self.lane_minutes
         self.placed_order, self.ledger = placed_order, ledger
         self.shares, self.shareless = day_shares.shares, day_shares.shareless
-        # The attention charged to each site today, and what its attention target gained today.
-        self.charged_today = dict.fromkeys(names, 0)
-        self.gained_today = dict.fromkeys(names, Fraction(0))
+        # The attention charged to each site today in phases 5 to 8, and what its attention
+        # target gained from those charges: the only ones the cap covers (rooms).
+        self.fair_charged = dict.fromkeys(names, 0)
+        self.fair_gained = dict.fromkeys(names, Fraction(0))
         # plan_week's trace: a list gets one entry per charge, lift and flag (#37); it changes no record.
         self.trace = trace
         self.position = {name: position for position, name in enumerate(names)}
@@ -824,13 +825,13 @@ class _Day:
 
     def rooms(self, sites, minutes):
         """{site: how much more its attention target may gain today}, or None
-        when a charge of `minutes` cannot take any of them past it. In a day a
-        target gains at most the attention charged to its site that day plus
-        its headroom. A room of `minutes` or more is given as `minutes`, found
+        when a charge of `minutes` cannot take any of them past it. Over the
+        day's fair_share charges a target gains at most what they charged its
+        site plus its headroom. A room of `minutes` or more is given as `minutes`, found
         in whole minutes without summing the site's every leaf."""
         rooms, binds = {}, False
         for site in sites:
-            charged, gained = self.charged_today[site], self.gained_today[site]
+            charged, gained = self.fair_charged[site], self.fair_gained[site]
             enough = minutes + math.ceil(gained) - charged
             headroom = self.headroom(site, enough)
             if headroom >= enough:
@@ -843,8 +844,12 @@ class _Day:
     def accrual(self, name, pool, phase, minutes):
         """({site: its target's gain from `minutes` charged to `name`}, the
         can-use set): the rule and the table in docs/week-plan.md, Fair share
-        between sites. Only attention is capped (rooms)."""
+        between sites. Only attention charged for fair_share work is capped
+        (rooms): a long charge for P0 or started work, its slow sites' part
+        handed on, would lift the targets of sites with no attention left to
+        take it that day, and the slow sites would never lead a pick."""
         users = self.users(pool)
+        capped = pool == POOL_ATTENTION and phase > 4
         classes = []
         if name in self.shares or phase <= 4:
             classes.append(self.class_weights(users, True))
@@ -852,7 +857,7 @@ class _Day:
             classes.append(self.class_weights(users, False))
         gains = {}
         for weights in classes:
-            rooms = self.rooms(weights, minutes) if pool == POOL_ATTENTION and len(weights) > 1 else None
+            rooms = self.rooms(weights, minutes) if capped and len(weights) > 1 else None
             gains |= _by_weight(minutes, weights) if rooms is None else _capped(minutes, weights, rooms)
         return gains, users
 
@@ -869,14 +874,15 @@ class _Day:
                      "before": {site: (charged[site], target[site]) for site in self.names}, "users": users}
             if pool == POOL_ATTENTION:
                 entry["headroom"] = {user: self.headroom(user) for user in users}
-                entry["today"] = {site: (self.charged_today[site], self.gained_today[site]) for site in self.names}
+                entry["fair"] = {site: (self.fair_charged[site], self.fair_gained[site]) for site in self.names}
+        fair = pool == POOL_ATTENTION and phase > 4
         for site, gain in gains.items():
             target[site] += gain
-            if pool == POOL_ATTENTION:
-                self.gained_today[site] += gain
+            if fair:
+                self.fair_gained[site] += gain
         charged[name] += minutes
-        if pool == POOL_ATTENTION:
-            self.charged_today[name] += minutes
+        if fair:
+            self.fair_charged[name] += minutes
         if entry is not None:
             entry["after"] = {site: (charged[site], target[site]) for site in self.names}
             self.trace.append(entry)
