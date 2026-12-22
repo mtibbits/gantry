@@ -365,8 +365,8 @@ def test_readme_claude_code_row_names_the_floor_check():
     assert len(rows) == 1, rows
     for part in ("`.github/workflows/manifest-check.yml`", "`claude plugin marketplace add`",
                  "`claude plugin install gantry@gantry`", "with no login",
-                 "[Checks every release runs](#checks-every-release-runs)", "`${CLAUDE_PLUGIN_ROOT}`",
-                 "a wildcard rule no longer matches a compound command"):
+                 "[Checks every release runs](#checks-every-release-runs)", "runs its launcher without asking each time",
+                 "a command chained after the launcher still needs approval"):
         assert part in rows[0], part
     assert "Not yet stated" not in rows[0]
 

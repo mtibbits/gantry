@@ -56,7 +56,8 @@ TEST_LINES = (
     'test "$(command -v bash)" = "$RUNNER_TEMP/bash-floor/bin/bash"',
     'test "$(bash -c \'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"\')" = "$FLOOR_BASH.0"',
     'python -m pytest -q -rs tests/test_cli.py -k test_launcher | tee "$RUNNER_TEMP/launcher.txt"',
-    "grep -qE '^[0-9]+ passed, [0-9]+ deselected in ' \"$RUNNER_TEMP/launcher.txt\"",
+    "grep -qE '^[0-9]+ passed, [0-9]+ deselected(, [0-9]+ warnings?)? in ' \"$RUNNER_TEMP/launcher.txt\" "
+    '|| { echo "not every launcher test passed: see the summary above"; exit 1; }',
 )
 # Raise it when adding launcher tests; the job must never select fewer.
 LAUNCHER_FLOOR = 8

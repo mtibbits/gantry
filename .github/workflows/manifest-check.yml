@@ -50,7 +50,7 @@ jobs:
       # the job pass.
       - shell: bash
         env:
-          FLOOR_CLAUDE_CODE: 2.1.7
+          FLOOR_CLAUDE_CODE: 2.1.89
         run: |
           npm install --prefix "$RUNNER_TEMP/claude-code-floor" --no-audit --no-fund "@anthropic-ai/claude-code@$FLOOR_CLAUDE_CODE"
           export PATH="$RUNNER_TEMP/claude-code-floor/node_modules/.bin:$PATH" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config-floor" HOME="$RUNNER_TEMP/claude-home-floor" DISABLE_AUTOUPDATER=1
