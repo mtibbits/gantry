@@ -1992,6 +1992,19 @@ def test_unusable_share_is_not_accrued(tmp_path):
     assert z["attention_hours_target"] < 0.6 * total
 
 
+def test_headroom_of_a_slow_leaf(tmp_path, trace):
+    # Derived by hand: z's leaf can take 6 agent hours at rate 0.1, 36 minutes, and x's three can
+    # take 6 agent hours each at rate 1. A block that is not open adds its 15 minutes of start cost,
+    # and no block is charged less than block_min, 60.
+    three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN, trace=trace)
+    found = charges(trace, date="2026-01-20", site="z", pool=ATTENTION)
+    start = next(entry for entry in found if entry["what"] == "start")
+    assert start["headroom"]["z"] == 60  # 15 + 36 = 51 is under block_min
+    assert start["headroom"]["x"] == 15 + 3 * 360
+    work = next(entry for entry in found if entry["what"] == "work")
+    assert work["headroom"]["z"] == 60 - 15  # what its open block must still be charged, over its 36
+
+
 def test_block_may_always_reach_block_default(tmp_path, trace):
     # x's started 30 h leaf leaves x and y over their targets while z (rate 0.1) holds a deficit
     # it cannot spend; a block whose site is past the bound when it opens still runs to

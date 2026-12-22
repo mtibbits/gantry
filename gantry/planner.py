@@ -702,6 +702,9 @@ class _Day:
         self.lanes = capacity.lanes * self.lane_minutes
         self.placed_order, self.ledger = placed_order, ledger
         self.shares, self.shareless = day_shares.shares, day_shares.shareless
+        # The attention charged to each site today, and what its attention target gained today.
+        self.charged_today = dict.fromkeys(names, 0)
+        self.gained_today = dict.fromkeys(names, Fraction(0))
         # plan_week's trace: a list gets one entry per charge, lift and flag (#37); it changes no record.
         self.trace = trace
         self.position = {name: position for position, name in enumerate(names)}
@@ -755,6 +758,23 @@ class _Day:
                 if any(self.waiting(item) and (item["ppm"] or pool == POOL_LANES)
                        for tier in TIERS for item in self.order[name][tier])]
 
+    def headroom(self, name, enough=None) -> int:
+        """The attention the site could still be charged today: the operator
+        minutes its ready leaves of rate above 0 could still take, with a new
+        block's start cost when its block is not open, and never less than
+        what its block must still be charged to reach block_min. With
+        `enough`, the count stops at the first value of at least that."""
+        if self.open_for(name):
+            least, work = self.padding(), 0
+        else:
+            least, work = self.capacity.block_min, self.capacity.start_cost
+        for item in self.ready(name):
+            if enough is not None and max(least, work) >= enough:
+                break
+            if item["ppm"] and self.waiting(item):
+                work += _operator(self.room(item), item["ppm"])
+        return max(least, work)
+
     def accrual(self, name, pool, phase):
         """({site: its target's gain per minute charged to `name`}, the can-use
         set): the table in docs/week-plan.md, Fair share between sites."""
@@ -777,14 +797,23 @@ class _Day:
             return
         gains, users = self.accrual(name, pool, phase)
         charged, target = self.ledger[pool]["charged"], self.ledger[pool]["target"]
-        before = {site: (charged[site], target[site]) for site in self.names} if self.trace is not None else None
+        entry = None
+        if self.trace is not None:
+            entry = {"date": self.text, "site": name, "pool": pool, "phase": phase, "minutes": minutes, "what": what,
+                     "before": {site: (charged[site], target[site]) for site in self.names}, "users": users}
+            if pool == POOL_ATTENTION:
+                entry["headroom"] = {user: self.headroom(user) for user in users}
+                entry["today"] = {site: (self.charged_today[site], self.gained_today[site]) for site in self.names}
         for site, gain in gains.items():
             target[site] += minutes * gain
+            if pool == POOL_ATTENTION:
+                self.gained_today[site] += minutes * gain
         charged[name] += minutes
-        if self.trace is not None:
-            self.trace.append({"date": self.text, "site": name, "pool": pool, "phase": phase, "minutes": minutes,
-                               "what": what, "before": before, "users": users,
-                               "after": {site: (charged[site], target[site]) for site in self.names}})
+        if pool == POOL_ATTENTION:
+            self.charged_today[name] += minutes
+        if entry is not None:
+            entry["after"] = {site: (charged[site], target[site]) for site in self.names}
+            self.trace.append(entry)
 
     def deficit(self, name, pool):
         return self.ledger[pool]["target"][name] - self.ledger[pool]["charged"][name]
