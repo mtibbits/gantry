@@ -8,12 +8,13 @@ devagent config), plus the package directory. Each function takes the run's
 (links and junctions followed, `..` collapsed), refuses it unless the result
 lies under a root (for a write, a writable one), and then acts on the
 resolved path it checked, never on the path as given. A file root is never
-listed, and a root's own path is never written, renamed or removed, because
-that entry lies in the folder above the root; only `mkdir_confined` accepts
-it, to make the root (#123). A refusal raises `OutsideRoots`, whose message
-names the config key or file kind (and the site) and never an absolute path.
-There is no module state, and every value handed out that carries a path is a
-`PurePath`.
+listed and never writable. A write, rename or removal must act strictly below
+some writable root, because a root's own entry lies in the folder above it;
+only `mkdir_confined` accepts the root itself, to make it (#123). A root inside
+a writable root is an ordinary path of the outer one. A refusal raises
+`OutsideRoots`, whose message names the config key or file kind (and the site)
+and never an absolute path. There is no module state, and every value handed
+out that carries a path is a `PurePath`.
 
 This module imports only the standard library. Under gantry/, roots come
 only from `bootstrap_roots`, `with_file`, `add_root`, `config_roots` (in
@@ -123,6 +124,10 @@ def _comparable(text) -> str:
     Any other form with that prefix (a volume GUID, for example) is only
     case-normalised, so it compares with its own spelling alone. This text is
     never opened: the path handed to the operating system keeps its prefix.
+
+    One limit: Windows drops the dots and spaces that end a plain name, but not
+    those of a prefixed one, and this function trims neither. Pass no name that
+    ends in one.
     """
     text = os.path.normcase(text)
     sep = os.path.sep
@@ -245,9 +250,13 @@ def _refuse_links(roots, path, *, key, site):
 
 
 def _resolved_root(given, *, key, kind, writable=False, site=None, is_input=False) -> Root:
-    """A root at `given` resolved; ValueError for a NUL, OSError from resolution."""
+    """A root at `given` resolved; ValueError for a NUL or a writable file root,
+    OSError from resolution."""
     if kind not in KINDS:
         raise ValueError(f"unknown root kind {kind!r}")
+    if writable and kind == "file":
+        # Its only path is its own, where no write is admitted (`_admits_entry`).
+        raise ValueError("a file root cannot be writable")
     text = _text(given)
     return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site, is_input)
 
@@ -275,8 +284,10 @@ def with_file(roots, path, *, key) -> Roots:
     return Roots(roots.roots + (_file_root(path, key=key),))
 
 
-def add_root(roots, path, *, key, kind, writable=False, site=None, is_input=False) -> Roots:
-    """`roots` plus one root; ValueError for a NUL, OSError if it cannot be resolved."""
+def add_root(roots, path, *, key, kind, is_input, writable=False, site=None) -> Roots:
+    """`roots` plus one root; ValueError for a NUL or a writable file root, OSError
+    if it cannot be resolved. `is_input` has no default: a caller that left it out
+    would get a root that a writable one may hold."""
     return Roots(roots.roots + (_resolved_root(path, key=key, kind=kind, writable=writable, site=site,
                                                is_input=is_input),))
 

@@ -190,7 +190,7 @@ def config_roots(config, *, purpose="build"):
     _, parsed = _parse(config, roots)
     writable = WRITABLE[purpose]
 
-    def add(roots, value, dotted, key, is_input=False):
+    def add(roots, value, dotted, key, *, is_input):
         try:
             return add_root(roots, value, key=dotted, kind=key.root, writable=dotted in writable, is_input=is_input)
         except (OSError, ValueError) as e:
@@ -201,7 +201,7 @@ def config_roots(config, *, purpose="build"):
             continue
         value = getattr(config, key.name)
         if value is not None:
-            roots = add(roots, value, key.name, key)
+            roots = add(roots, value, key.name, key, is_input=False)
     for name, override in config.sites.items():
         for key in SITE_KEYS:
             value = getattr(override, key.name)
@@ -214,7 +214,7 @@ def config_roots(config, *, purpose="build"):
     for key in REFRESH_KEYS:
         value = getattr(config.refresh, key.name)
         if key.root is not None and value is not None:
-            roots = add(roots, value, f"refresh.{key.name}", key)
+            roots = add(roots, value, f"refresh.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue

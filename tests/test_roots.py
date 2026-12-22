@@ -55,7 +55,7 @@ from helpers_config import add_site_key, append_bytes, copy_samples, literal, op
 from helpers_links import CI_SUFFIX, SYMLINK_REASON, is_link, junction, link_dir, symlink
 
 WINDOWS = os.name == "nt"
-needs_windows = pytest.mark.skipif(not WINDOWS, reason="a junction needs Windows")
+needs_windows = pytest.mark.skipif(not WINDOWS, reason="needs Windows")
 
 # --- the audit hook -------------------------------------------------------------------
 
@@ -389,9 +389,8 @@ def _flavour(monkeypatch, path):
     Only the module's name `os` changes: its functions run as they are, on no disk
     and no network, with `realpath` standing in as the lexical `normpath`.
     """
-    names = ("commonpath", "join", "normcase", "normpath", "split", "sep")
-    rules = SimpleNamespace(**{name: getattr(path, name) for name in names}, realpath=path.normpath)
-    monkeypatch.setattr(gantry.roots, "os", SimpleNamespace(fspath=os.fspath, curdir=os.curdir, path=rules))
+    rules = SimpleNamespace(**{**vars(path), "realpath": path.normpath})
+    monkeypatch.setattr(gantry.roots, "os", SimpleNamespace(**{**vars(os), "path": rules, "sep": path.sep}))
 
 
 def _rules_root(text, flavour=PureWindowsPath):
@@ -408,6 +407,8 @@ LONG_BODIES = {
     "drive-no-separator": (DRIVE + "Root", None),
     "digit-drive": ("1" + ":" + BS + "Root", None),
     "unc": ("UNC" + BS + SHARE, BS * 2 + SHARE),
+    "unc-escape": ("UNC" + BS + SHARE + BS + ".." + BS + "Secret", BS * 2 + "Server" + BS + "Share" + BS + "Secret"),
+    "unc-empty": ("UNC" + BS, None),
     "unc-query-server": ("UNC" + BS + "?" + BS + DRIVE + BS + "Root", None),
     "unc-dot-server": ("UNC" + BS + "." + BS + DRIVE + BS + "Root", None),
     "unc-no-server": ("UNC" + BS + BS + "Share", None),
@@ -462,6 +463,11 @@ def test_prefixed_and_plain_paths_are_the_same_place(monkeypatch, name, prefixed
         assert gantry.roots._check(roots, given, key="x", site=None) == ntpath.normpath(given)
     leaf = ntpath.join(path_text, "x.md")
     assert gantry.roots._check_entry(roots, leaf, key="x", site=None) == ntpath.normpath(leaf)
+    # The root's own path is no place to write, whichever way it is spelled.
+    with pytest.raises(OutsideRoots):
+        gantry.roots._check(roots, path_text, key="x", site=None, write=True)
+    with pytest.raises(OutsideRoots):
+        gantry.roots._check_entry(roots, path_text, key="x", site=None)
     if name != "drive-root":
         with pytest.raises(OutsideRoots):
             gantry.roots._check(roots, path_text + "x" + BS + "f.md", key="x", site=None)
@@ -488,9 +494,10 @@ def test_other_device_forms_stay_outside(monkeypatch):
             with pytest.raises(OutsideRoots):
                 gantry.roots._check(Roots((_rules_root(written),)), path, key="x", site=None)
         assert relation(_rules_root(written), _rules_root(refused[-1])) is None
-    volume = _rules_root(LONG + VOLUME)
-    assert relation(volume, _rules_root(LONG + "UNC" + BS + "?" + BS + VOLUME + "Root")) is None
-    assert relation(volume, _rules_root(LONG + VOLUME.upper() + "Root")) == "contains"
+    # A folder, not the bare volume: Python 3.11's pathlib drops a bare volume's last separator.
+    volume = _rules_root(LONG + VOLUME + "Root")
+    assert relation(volume, _rules_root(LONG + "UNC" + BS + "?" + BS + VOLUME + "Root" + BS + "Sub")) is None
+    assert relation(volume, _rules_root(LONG + VOLUME.upper() + "Root" + BS + "Sub")) == "contains"
 
 
 def test_posix_paths_with_backslashes_are_untouched(monkeypatch):
@@ -516,7 +523,7 @@ def test_a_prefixed_root_still_refuses_a_junction(tmp_path):
     (tmp_path / "target").mkdir()
     (tmp_path / "target" / "x.md").write_bytes(b"x")
     junction(tmp_path / "target", tmp_path / "j")
-    roots = add_root(Roots(()), LONG + base, key="root", kind="directory")
+    roots = add_root(Roots(()), LONG + base, key="root", kind="directory", is_input=False)
     assert str(roots.roots[0].path).startswith(LONG)
     path = os.path.join(base, "j", "x.md")
     assert read_bytes_confined(roots, path, key="x") == b"x"
@@ -867,6 +874,8 @@ def test_every_path_key_with_a_value_becomes_a_root(tmp_path):
 
 
 def test_a_path_key_in_an_unwalked_table_is_named(tmp_path, monkeypatch):
+    """The tripwire bites. `[requirements]` is the table `config_roots` does not walk
+    today: once it is walked, plant the key in another one."""
     planted = gantry.config.Key("planted", "path", False, None, "#0", "`planted`", "file")
     monkeypatch.setattr(gantry.config, "REQUIREMENTS_KEYS", (*gantry.config.REQUIREMENTS_KEYS, planted))
     assert _rootless(tmp_path) == ["requirements.planted"]
@@ -883,6 +892,8 @@ def test_input_roots_are_flagged_where_they_are_built(tmp_path):
     _, roots = _every_path_key(tmp_path)
     assert {r.key for r in roots.roots if r.is_input} == {
         gantry.roots.CONFIG_KEY, "devagent_config", "site.s.history", "devdoc_dir", PACKAGE_KEY}
+    unresolvable = gantry.roots.bootstrap_roots("bad\0name")
+    assert [r.is_input for r in unresolvable.roots] == [True]
 
 
 def _with_verification(tmp_path, tail):
@@ -1392,10 +1403,16 @@ def test_a_file_root_is_never_listed(tmp_path, what):
         (path / "secret.txt").write_bytes(b"x")
     elif what == "file":
         path.write_bytes(b"x")
-    roots = add_root(Roots(()), path, key="portfolio_file", kind="file")
+    roots = add_root(Roots(()), path, key="portfolio_file", kind="file", is_input=False)
     with pytest.raises(OutsideRoots) as e:
         list_confined(roots, path, key="portfolio_file")
     assert e.value.kind == "read"
+
+
+def test_a_file_root_cannot_be_writable(tmp_path):
+    """No helper could write it: a write is admitted only below a root."""
+    with pytest.raises(ValueError, match="a file root cannot be writable"):
+        add_root(Roots(()), tmp_path / "f", key="k", kind="file", writable=True, is_input=False)
 
 
 @pytest.mark.parametrize("file_root_first", [True, False])
@@ -1406,7 +1423,7 @@ def test_a_folder_in_a_directory_root_is_listed_whatever_else_names_it(tmp_path,
     adds = [(folder, "estimates", "file"), (tmp_path / "plan", "devdoc_dir", "directory")]
     roots = Roots(())
     for path, key, kind in adds if file_root_first else adds[::-1]:
-        roots = add_root(roots, path, key=key, kind=kind)
+        roots = add_root(roots, path, key=key, kind=kind, is_input=False)
     assert [e.name for e in list_confined(roots, folder, key="x")] == ["x.md"]
     assert [e.name for e in list_confined(roots, tmp_path / "plan", key="x")] == ["deep"]
 

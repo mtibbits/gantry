@@ -220,9 +220,10 @@ the working directory, the home folder or the environment.
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
 writes only under its `[refresh] dir`, and a later `gantry serve` writes
-nothing. Every other root is read-only. A write, rename or removal acts below
-a writable root, never at the root's own path, because that would change the
-folder above it. Creating the root folder is the one exception. A writable
+nothing. Every other root is read-only. A write, rename or removal must act
+below some writable root: at a root's own path it would change the folder
+above. Creating the root folder is the one exception. A root inside a writable
+root is an ordinary path of the outer one. A writable
 root may not equal or contain an input root (either config file, a planning
 directory, a site's `history` directory or the package directory): that is a config error, exit 1, naming the key
 (`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
