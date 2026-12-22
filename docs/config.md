@@ -251,6 +251,9 @@ checked, and git never receives the path
 moment of use, with symlinks and Windows junctions followed and `..`
 collapsed, and compared with each root (case-insensitively on Windows,
 exactly elsewhere).
+On Windows a path written with the `\\?\` long-path prefix, on a drive or on a
+network share, compares as the same path without it; the path opened keeps
+the prefix.
 A path that lands outside every root is refused, and the refusal names the
 config key or file kind and the site, never a path: `WBS.md for site harbor
 is outside the configured roots`. The refusal is reported where that file's

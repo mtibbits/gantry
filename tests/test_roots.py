@@ -6,12 +6,15 @@ at import, for the whole test process (one per xdist worker), and cannot be
 removed; it records only inside `recording()` and never raises.
 """
 
+import ntpath
 import os
+import posixpath
 import re
 import sys
 from contextlib import contextmanager
 from datetime import date
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,10 +27,14 @@ from gantry.roots import (
     PACKAGE_KEY,
     LinkRefused,
     OutsideRoots,
+    Root,
+    Roots,
     Unread,
+    add_root,
     directory_roots,
     exists_confined,
     gantry_root,
+    is_within,
     list_confined,
     mkdir_confined,
     open_confined,
@@ -35,6 +42,7 @@ from gantry.roots import (
     package_roots,
     read_bytes_confined,
     read_utf8_confined,
+    relation,
     remove_confined,
     replace_confined,
     resolve_confined,
@@ -345,6 +353,168 @@ def test_follow_links_false_refuses_a_link_before_dotdot(tmp_path):
     link_dir(a / "deep" / "inner", a / "dj")
     with pytest.raises(LinkRefused):
         read_bytes_confined(roots, str(a / "dj") + os.sep + ".." + os.sep + "x.md", key="x", follow_links=False)
+
+
+# --- the long-path prefix (#123) ------------------------------------------------------
+
+BS = "\\"
+DRIVE = "C" + ":"
+LONG = BS * 2 + "?" + BS  # Windows' long-path prefix
+LONG_SLASHES = "//" + "?/"
+DEVICE = BS * 2 + "." + BS
+SHARE = "Server" + BS + "Share" + BS + "Root"
+VOLUME = "Volume{0A1b}" + BS
+
+
+def _flavour(monkeypatch, path):
+    """gantry.roots under `path`'s rules (ntpath or posixpath) on any operating system.
+
+    Only the module's name `os` changes: its functions run as they are, on no disk
+    and no network, with `realpath` standing in as the lexical `normpath`.
+    """
+    names = ("commonpath", "join", "normcase", "normpath", "split", "sep")
+    rules = SimpleNamespace(**{name: getattr(path, name) for name in names}, realpath=path.normpath)
+    monkeypatch.setattr(gantry.roots, "os", SimpleNamespace(fspath=os.fspath, curdir=os.curdir, path=rules))
+
+
+def _nt_root(text, key="root"):
+    path = PureWindowsPath(text)
+    return Root(path, path, key, "directory", True)
+
+
+# Each body after a long-path prefix, with the plain spelling it stands for, or None
+# when it is another kind of name that no plain path spells.
+LONG_BODIES = {
+    "drive": (DRIVE + BS + "Root" + BS + "Sub", DRIVE + BS + "Root" + BS + "Sub"),
+    "drive-root": (DRIVE + BS, DRIVE + BS),
+    "escape": (DRIVE + BS + "Root" + BS + ".." + BS + "Secret", DRIVE + BS + "Secret"),
+    "drive-no-separator": (DRIVE + "Root", None),
+    "digit-drive": ("1" + ":" + BS + "Root", None),
+    "unc": ("UNC" + BS + SHARE, BS * 2 + SHARE),
+    "unc-query-server": ("UNC" + BS + "?" + BS + DRIVE + BS + "Root", None),
+    "unc-dot-server": ("UNC" + BS + "." + BS + DRIVE + BS + "Root", None),
+    "unc-no-server": ("UNC" + BS + BS + "Share", None),
+    "volume": (VOLUME + "Root", None),
+    "globalroot": ("GLOBALROOT" + BS + "Device" + BS + "Root", None),
+}
+
+
+@pytest.mark.parametrize("body", list(LONG_BODIES))
+@pytest.mark.parametrize("prefix", [LONG, LONG_SLASHES, DEVICE], ids=["long", "long-slashes", "device"])
+def test_comparable_forms(monkeypatch, prefix, body):
+    """A long-path spelling compares as the plain path it stands for; every other
+    text is only case-normalised."""
+    _flavour(monkeypatch, ntpath)
+    written, plain = LONG_BODIES[body]
+    text = prefix + written
+    expected = text if plain is None or prefix == DEVICE else plain
+    assert gantry.roots._comparable(text) == ntpath.normcase(expected)
+    if plain is not None:
+        assert gantry.roots._comparable(plain) == ntpath.normcase(plain)
+
+
+@pytest.mark.parametrize("text", [LONG + DRIVE + BS + "Root", LONG_SLASHES + "c" + ":/Root", "/srv/Root"])
+def test_comparable_leaves_posix_text_alone(monkeypatch, text):
+    _flavour(monkeypatch, posixpath)
+    assert gantry.roots._comparable(text) == text
+
+
+SAME_PLACE = {
+    "drive": (DRIVE + BS + "Root", LONG + DRIVE + BS + "Root"),
+    "drive-root": (DRIVE + BS, LONG + DRIVE + BS),
+    "slashes": (DRIVE + "/Root", LONG_SLASHES + DRIVE + "/Root"),
+    "unc": (BS * 2 + SHARE, LONG + "UNC" + BS + SHARE),
+}
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("name", list(SAME_PLACE))
+@pytest.mark.parametrize("prefixed_root", [True, False], ids=["prefixed-root", "prefixed-path"])
+def test_prefixed_and_plain_paths_are_the_same_place(monkeypatch, name, prefixed_root):
+    _flavour(monkeypatch, ntpath)
+    plain, prefixed = SAME_PLACE[name]
+    root_text, path_text = (prefixed, plain) if prefixed_root else (plain, prefixed)
+    root = _nt_root(root_text)
+    roots = Roots((root,))
+    assert relation(root, _nt_root(path_text)) == "equals"
+    assert relation(root, _nt_root(ntpath.join(path_text, "sub"))) == "contains"
+    assert is_within(path_text, root_text)
+    assert outside(roots, path_text) == []
+    # The path handed on is the one written, its prefix kept: only the comparison drops it.
+    for given in (path_text, ntpath.join(path_text, "sub", "x.md")):
+        assert gantry.roots._check(roots, given, key="x", site=None) == ntpath.normpath(given)
+    leaf = ntpath.join(path_text, "x.md")
+    assert gantry.roots._check_entry(roots, leaf, key="x", site=None) == ntpath.normpath(leaf)
+    if name != "drive-root":
+        with pytest.raises(OutsideRoots):
+            gantry.roots._check(roots, path_text + "x" + BS + "f.md", key="x", site=None)
+
+
+@pytest.mark.verifies("gantry:SR-3")
+def test_other_device_forms_stay_outside(monkeypatch):
+    """What is still a device form after resolution compares only with its own spelling.
+
+    This covers the text left by `realpath`, not what Windows resolves first: a
+    volume GUID that names an existing file may resolve to its drive form there.
+    """
+    _flavour(monkeypatch, ntpath)
+    root = DRIVE + BS + "Root"
+    refused = [
+        LONG + VOLUME + "Root" + BS + "x.md",
+        LONG + "GLOBALROOT" + BS + "Device" + BS + "Root" + BS + "x.md",
+        DEVICE + DRIVE + BS + "Root" + BS + "x.md",
+        LONG + "D" + ":" + BS + "Root" + BS + "x.md",
+        LONG + root + BS + ".." + BS + "Secret",
+    ]
+    for written in (root, LONG + root):
+        for path in refused:
+            with pytest.raises(OutsideRoots):
+                gantry.roots._check(Roots((_nt_root(written),)), path, key="x", site=None)
+        assert relation(_nt_root(written), _nt_root(refused[-1])) is None
+    volume = _nt_root(LONG + VOLUME)
+    assert relation(volume, _nt_root(LONG + "UNC" + BS + "?" + BS + VOLUME + "Root")) is None
+    assert relation(volume, _nt_root(LONG + VOLUME.upper() + "Root")) == "contains"
+
+
+def test_posix_paths_with_backslashes_are_untouched(monkeypatch):
+    """Off Windows a backslash is a letter of a name and two leading slashes are a plain path."""
+    _flavour(monkeypatch, posixpath)
+
+    def check(root, path):
+        path_root = PurePosixPath(root)
+        return gantry.roots._check(Roots((Root(path_root, path_root, "root", "directory", False),)), path,
+                                   key="x", site=None)
+
+    folder = DRIVE + BS + "Root"
+    named = "/srv/" + LONG + folder
+    assert check(named, named + "/x.md") == named + "/x.md"
+    with pytest.raises(OutsideRoots):
+        check(named, "/srv/" + folder + "/x.md")
+    drive = "c" + ":" + "/Root"
+    with pytest.raises(OutsideRoots):
+        check(LONG_SLASHES + drive, drive + "/x.md")
+
+
+@needs_windows
+def test_a_prefixed_root_still_refuses_a_junction(tmp_path):
+    base = os.path.realpath(tmp_path)
+    (tmp_path / "target").mkdir()
+    (tmp_path / "target" / "x.md").write_bytes(b"x")
+    junction(tmp_path / "target", tmp_path / "j")
+    roots = add_root(Roots(()), LONG + base, key="root", kind="directory")
+    assert str(roots.roots[0].path).startswith(LONG)
+    path = os.path.join(base, "j", "x.md")
+    assert read_bytes_confined(roots, path, key="x") == b"x"
+    with pytest.raises(LinkRefused):
+        read_bytes_confined(roots, path, key="x", follow_links=False)
+
+
+def test_a_long_missing_path_is_an_os_error(tmp_path):
+    """An observation of #123's untested claim, not a guard: a missing file whose path
+    is longer than 260 characters gives the operating system's error, no refusal."""
+    path = tmp_path / ("a" * 100) / ("b" * 100) / ("c" * 100) / "x.md"
+    with pytest.raises(OSError):
+        read_bytes_confined(directory_roots([tmp_path]), path, key="x")
 
 
 # --- #128: the one UTF-8 reader -------------------------------------------------------
@@ -787,6 +957,21 @@ def test_history_root_is_a_directory_root(tmp_path):
     found = [r for r in roots.roots if r.key == "site.harbor.history"]
     assert [(r.kind, r.writable) for r in found] == [("directory", False)]
     assert read_bytes_confined(roots, history / "deep" / "WBS.md", key="x") == b"x\n"
+
+
+@needs_windows
+@pytest.mark.verifies("gantry:SR-3")
+def test_a_prefixed_history_root_is_read_by_its_plain_path(tmp_path):
+    """#123: one place, whichever of the root and the path is written with the prefix."""
+    history = os.path.join(os.path.realpath(tmp_path), "hist")
+    os.mkdir(history)
+    Path(history, "WBS.md").write_bytes(b"x\n")
+    for root, path in ((LONG + history, history), (history, LONG + history)):
+        (tmp_path / str(len(root))).mkdir()
+        roots = roots_of(_with_history(tmp_path / str(len(root)), root))
+        found = [str(r.path) for r in roots.roots if r.key == "site.harbor.history"]
+        assert [f.startswith(LONG) for f in found] == [root.startswith(LONG)]
+        assert read_bytes_confined(roots, os.path.join(path, "WBS.md"), key="x") == b"x\n"
 
 
 def test_writable_root_may_not_contain_a_history_root(tmp_path):

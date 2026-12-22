@@ -109,12 +109,39 @@ def _text(path) -> str:
     return text
 
 
+def _comparable(text) -> str:
+    """The form every comparison here uses, of a resolved or normalised path (#123).
+
+    On Windows a path written with the long-path prefix, on a drive or on a
+    network share, compares as the path without it. It is normalised again once
+    the prefix is gone, because `..` is a plain name to Windows under the prefix.
+    Any other form with that prefix (a volume GUID, for example) is only
+    case-normalised, so it compares with its own spelling alone. This text is
+    never opened: the path handed to the operating system keeps its prefix.
+    """
+    text = os.path.normcase(text)
+    sep = os.path.sep
+    prefix = sep * 2 + "?" + sep
+    # Elsewhere a backslash is a letter of a name, and "//?/" an ordinary path.
+    if sep != "\\" or not text.startswith(prefix):
+        return text
+    rest = text[len(prefix):]
+    share = "unc" + sep
+    if rest.startswith(share):
+        server = rest[len(share):]
+        # A server named "?" or "." would turn into another device form.
+        plain = sep * 2 + server if server[:1] not in ("", "?", ".", sep) else None
+    else:
+        plain = rest if "a" <= rest[:1] <= "z" and rest[1:3] == ":" + sep else None
+    return text if plain is None else os.path.normpath(plain)
+
+
 def _canon(text) -> str:
-    return os.path.normcase(os.path.realpath(text))
+    return _comparable(os.path.realpath(text))
 
 
 def _within(inner: str, outer: str) -> bool:
-    """Whether canonical `inner` is `outer` or under it."""
+    """Whether `inner` is `outer` or under it, both in `_comparable` form."""
     try:
         return os.path.commonpath([outer, inner]) == outer
     except ValueError:
@@ -123,13 +150,16 @@ def _within(inner: str, outer: str) -> bool:
 
 
 def _admits(root: Root, canon: str) -> bool:
-    mine = os.path.normcase(str(root.path))
+    mine = _comparable(str(root.path))
     return canon == mine if root.kind == "file" else _within(canon, mine)
 
 
-def _admitting(roots, canon, write):
+def _admitting(roots, path, write, admits=_admits):
+    """The first root (for a write, the first writable one) that `admits` the
+    resolved `path`, or None."""
+    canon = _comparable(path)
     for root in roots.roots:
-        if (root.writable or not write) and _admits(root, canon):
+        if (root.writable or not write) and admits(root, canon):
             return root
     return None
 
@@ -137,7 +167,7 @@ def _admitting(roots, canon, write):
 def _check(roots, path, *, key, site, write=False):
     """The resolved path text, or raise OutsideRoots."""
     resolved = os.path.realpath(_text(path))
-    root = _admitting(roots, os.path.normcase(resolved), write)
+    root = _admitting(roots, resolved, write)
     if root is None:
         raise OutsideRoots(key, "write" if write else "read", site)
     return resolved
@@ -153,7 +183,7 @@ def _check_entry(roots, path, *, key, site):
     if leaf in ("", ".", ".."):
         return _check(roots, path, key=key, site=site, write=True)
     resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
-    if _admitting(roots, os.path.normcase(resolved), True) is None:
+    if _admitting(roots, resolved, True) is None:
         raise OutsideRoots(key, "write", site)
     return resolved
 
@@ -189,7 +219,7 @@ def _refuse_links(roots, path, *, key, site):
         parent, prefix = prefix, os.path.join(prefix, part)
         if part == ".." or not _is_link(prefix):
             continue
-        if _admitting(roots, _canon(parent), False) is not None:
+        if _admitting(roots, os.path.realpath(parent), False) is not None:
             raise LinkRefused(key, "read", site)
 
 
@@ -275,7 +305,7 @@ def with_package(roots) -> Roots:
 
 def relation(outer: Root, inner: Root) -> str | None:
     """"equals" or "contains" when `outer` is or holds `inner`, else None."""
-    a, b = os.path.normcase(str(outer.path)), os.path.normcase(str(inner.path))
+    a, b = _comparable(str(outer.path)), _comparable(str(inner.path))
     if a == b:
         return "equals"
     return "contains" if _within(b, a) else None
@@ -285,7 +315,7 @@ def is_within(inner, outer) -> bool:
     """Whether `inner` is `outer` or under it, compared as given (normalised and
     case-normalised, not resolved): the caller passes resolved paths (#28)."""
     def canon(path):
-        return os.path.normcase(os.path.normpath(_text(path)))
+        return _comparable(os.path.normpath(_text(path)))
 
     return _within(canon(inner), canon(outer))
 
@@ -567,7 +597,7 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
                 continue
             child = os.path.join(resolved, e.name)
             target = os.path.realpath(child)
-            if _admitting(roots, os.path.normcase(target), False) is None:
+            if _admitting(roots, target, False) is None:
                 # Out of the roots: the target is never stat'd.
                 entries.append(Entry(e.name, False, False, True, True))
                 continue
