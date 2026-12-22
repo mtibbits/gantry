@@ -1638,10 +1638,17 @@ def charges(found, **match):
     return [entry for entry in found if "pool" in entry and all(entry[k] == v for k, v in match.items())]
 
 
-def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, trace=None, hours=6,
-                start_cost=0.25):
+# The leaves three_sites() gives a site: three long ones at rate 1, the same behind a started one,
+# and a slow site's one long leaf at rate 0.25.
+PLAIN = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
+STARTED_X = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
+Z_RATE_025 = wbs_md(leaf(1, est="90h", h=2))
+
+
+def three_sites_copy(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, hours=6,
+                     start_cost=0.25) -> Path:
     """two_sites/ with sites x, y and z in that config order, `hours` of attention a
-    weekday: `shares` maps a site to its share from 2026-01-05."""
+    weekday: `shares` maps a site to its share from 2026-01-05. The copy's folder."""
     copy = install(tmp_path, "two_sites", portfolio=two_sites_portfolio(
         allocation("2026-01-05", **shares), hours=hours, start_cost=start_cost), config=None)
     shutil.move(copy / "a", copy / "x")
@@ -1649,25 +1656,26 @@ def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=
     (copy / "z").mkdir()
     (copy / "devagent.toml").write_bytes(
         b"".join(f'[project.{n}]\ndevdoc_dir = "{n}"\n\n'.encode() for n in ("x", "y", "z")))
-    sites = {"x": x_leaves or wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3))), "y": y_leaves,
-             "z": z_leaf or wbs_md(leaf(1, est="90h", h=1))}
+    sites = {"x": x_leaves or PLAIN, "y": y_leaves, "z": z_leaf or wbs_md(leaf(1, est="90h", h=1))}
     for name, source in sites.items():
         (copy / name / "WBS.md").write_bytes(source.text)
     hp.rewrite_document(copy, lambda doc: hp.site_document(sites))  # #197: the document of x, y and z
     if mapping is not None:
         text = (copy / "portfolio.md").read_bytes().decode().replace("[capacity]\n", f"[capacity]\n{mapping}")
         (copy / "portfolio.md").write_bytes(text.encode())
+    return copy
+
+
+def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, trace=None, hours=6,
+                start_cost=0.25):
+    """The plan of three_sites_copy(), through traced() when a `trace` is given."""
+    copy = three_sites_copy(tmp_path, shares, y_leaves, mapping=mapping, z_leaf=z_leaf, x_leaves=x_leaves,
+                            hours=hours, start_cost=start_cost)
     return traced(trace, copy) if trace is not None else plan_week(*built(copy))
 
 
 P0_CHAIN = wbs_md(leaf(1, priority="P0", est="1h", h=4),
                   *(leaf(n, priority="P0", est="1h", h=4, depends_on=f"[Issue-{n - 1}]") for n in range(2, 11)))
-# y's 2 h P0 chain and two fair_share leaves: y's P0 work leaves its deficit far below x's,
-# while z (60, rate 0.1) holds a deficit it cannot use once at its 6 agent hours. When x's
-# block reaches its cap, x still has the largest deficit of the sites that fit.
-LIFT_Y = wbs_md(leaf(1, priority="P0", est="2h", h=4),
-                *(leaf(n, priority="P0", est="2h", h=4, depends_on=f"[Issue-{n - 1}]") for n in range(2, 11)),
-                leaf(11, est="90h", h=4), leaf(12, est="90h", h=4))
 SEVENTY_FIVE = two_sites_portfolio(allocation("2026-01-05", a=75, b=25))
 
 
@@ -1898,9 +1906,13 @@ def test_three_z_day_five(tmp_path):
     assert plan.days[4]["blocks"][2]["length_hours"] > 2.0
 
 
-@pytest.mark.parametrize("mapping", [None, MAPPING_2], ids=["default mapping", "mapping 2.0"])
-def test_three_sites_continue_rule(tmp_path, trace, mapping):
-    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, LIFT_Y, mapping=mapping, trace=trace, hours=10)
+@pytest.mark.parametrize(("mapping", "hours"), [(None, 8), (MAPPING_2, 12)], ids=["default mapping", "mapping 2.0"])
+def test_three_sites_continue_rule(tmp_path, trace, mapping, hours):
+    # x's started 30 h leaf leaves x far over its target, while z (60, rate 0.25) can take only a
+    # little a day. When y's block reaches its cap, y still has the largest deficit of the sites
+    # that fit.
+    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN, mapping=mapping, z_leaf=Z_RATE_025,
+                       x_leaves=STARTED_X, trace=trace, hours=hours)
     lifts = [entry for entry in trace if entry.get("lift")]
     assert lifts  # the case cannot pass vacuously
     for lift in lifts:
@@ -1973,8 +1985,7 @@ def test_binding_pool_cells_under_fair_share(tmp_path):
 
 
 def test_unusable_share_is_not_accrued(tmp_path):
-    plain = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, plain)
+    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN)
     assert sum(len(day["blocks"]) for day in plan.days) < 30
     total = sum(site["attention_hours_charged"] for site in plan.sites)
     z = site_record(plan, "z")
@@ -1985,9 +1996,7 @@ def test_block_may_always_reach_block_default(tmp_path, trace):
     # x's started 30 h leaf leaves x and y over their targets while z (rate 0.1) holds a deficit
     # it cannot spend; a block whose site is past the bound when it opens still runs to
     # block_default, measured over the whole block.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
+    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, PLAIN, x_leaves=STARTED_X,
                        z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, trace=trace)
     found = 0
     for day in plan.days:
@@ -2028,9 +2037,7 @@ def test_tier_blocks_before_its_rate_0_leaves(tmp_path):
 def test_start_cost_at_block_default_still_fills_every_block(tmp_path):
     # A start cost of block_default leaves a block opened past the bound no allowance at all:
     # every block that opens still holds at least one agent minute.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
+    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, PLAIN, x_leaves=STARTED_X,
                        z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, start_cost=1.995)
     # The portfolio file compares as written (1.995 < 2, #156); the planner rounds both to 120.
     assert planner.to_minutes(1.995) == planner.to_minutes(2) == 120
