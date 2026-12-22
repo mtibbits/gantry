@@ -1512,6 +1512,17 @@ def test_no_home_defers_to_38():
     assert_no_stale(stale, [*swept_files(), ROOT / "tests" / "test_plan_file.py"])
 
 
+def test_no_home_defers_to_167():
+    from helpers_docs import section
+
+    # The week view reads all of `report` now. Split, so this test is not itself a hit.
+    stale = ("view reads a `cross_site_cycle` " + "entry yet", "stays provisional " + "until one", "#167 " + "will",
+             "#167 " + "must not")
+    assert_no_stale(stale, swept_files())
+    text = (ROOT / "docs" / "week-plan.md").read_bytes().decode("utf-8")
+    assert "the shape of `report` is settled" in " ".join(section(text, "## The plan file").split())
+
+
 # --- the site page models the week view reads (#170) --------------------------------------
 
 

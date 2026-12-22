@@ -1168,11 +1168,11 @@ know (#39): its `text` is the line devagent's reader writes about it, its
 `leaves` are empty, and these entries keep devagent's order, on a `no_plan`
 plan too. A `cross_site_cycle` entry has a null `text` and names its
 `leaves` in devagent's config order of site, then `WBS.md` order; such
-entries go in the order of their first leaf. The week view lists the
-capacity entries' lines ([The week view page](#the-week-view-page)); no
-view reads a `cross_site_cycle` entry yet (the week view shows cycle leaves
-by their reason), so the shape of `report` stays provisional until one
-does (#167); a kind with another shape changes the pinned shape and this
+entries go in the order of their first leaf. The week view reads all three
+kinds: it lists the capacity entries' lines and shows each
+`cross_site_cycle` entry as a group of its leaves
+([The week view page](#the-week-view-page)). So the shape of `report` is
+settled (#167); a kind with another shape changes the pinned shape and this
 section in the same change.
 
 A planned file, from `tests/fixtures/week_plan/binds_lanes/`, with `days`,
