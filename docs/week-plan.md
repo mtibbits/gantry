@@ -1168,11 +1168,11 @@ know (#39): its `text` is the line devagent's reader writes about it, its
 `leaves` are empty, and these entries keep devagent's order, on a `no_plan`
 plan too. A `cross_site_cycle` entry has a null `text` and names its
 `leaves` in devagent's config order of site, then `WBS.md` order; such
-entries go in the order of their first leaf. The week view lists the
-capacity entries' lines ([The week view page](#the-week-view-page)); no
-view reads a `cross_site_cycle` entry yet (the week view shows cycle leaves
-by their reason), so the shape of `report` stays provisional until one
-does (#167); a kind with another shape changes the pinned shape and this
+entries go in the order of their first leaf. The week view reads all three
+kinds: it lists the capacity entries' lines and shows each
+`cross_site_cycle` entry as a group of its leaves
+([The week view page](#the-week-view-page)). So the shape of `report` is
+settled (#167); a kind with another shape changes the pinned shape and this
 section in the same change.
 
 A planned file, from `tests/fixtures/week_plan/binds_lanes/`, with `days`,
@@ -1721,6 +1721,17 @@ behind a `show or hide` button. A site with none reads
 `{name}: not built: {reason}`, including a site whose page could not be
 written: its leaves stay in the days, unlinked.
 
+**Cycles across sites.** Directly under the `Unplanned leaves` heading,
+before the first site, the page shows each `cross_site_cycle` entry of the
+plan's `report` as one group (#167), under `Cycles across sites`. A group
+reads `{n} leaves wait on each other, directly or not`, then names each
+leaf as `{site}:{key}` with its title, linked as in the lists below it.
+Groups and leaves keep the plan's order, which is not the order in which
+they wait. A leaf that is unplanned for an earlier reason
+([Unplanned leaves](#unplanned-leaves)) is in its group all the same, and
+its site's list gives that reason. A plan with no such entry shows neither
+the heading nor a group.
+
 **Per site.** Under `Per site`, a table with the columns `site`,
 `share on {weekday} {date}` (the plan's first day; a site with no share
 that day reads `no intended share set`) and each pool, where each pool's
@@ -1762,8 +1773,8 @@ written. A `week.html` from an earlier build is not deleted
 ([docs/worksite-page.md](worksite-page.md#every-site-and-the-index)).
 
 The page reads the plan's file form. Of `report` it renders the lines of
-the two capacity kinds (#39) and no other entry: it shows cycle leaves by
-their reason. #167 will read `report` for its cycles. The capacity entries'
-lines are on the page already, so #167 must not render them a second time.
+the two capacity kinds (#39) above the days, or under the reason on a page
+with no plan, and the `cross_site_cycle` entries under `Unplanned leaves`
+(#167), each entry once.
 The page's embedded data holds the plan, then, per leaf the page names, its
 site, key, title, `est:` value, own priority and model tiers.
