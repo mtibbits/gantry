@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from helpers_docs import markdown_text
+from test_docs import _flat, _subsection
 from test_pages_workflow import (
     SHA_LINE,
     USES_RE,
@@ -456,3 +457,91 @@ def test_readme_step_3_follows_the_workflow_triggers():
                                                ("name: x\n", WORKFLOW_UNREADABLE)])
 def test_readme_step_3_needs_a_readable_workflow(workflow, problem):
     assert step3_problems(readme_text(), workflow) == [problem]
+
+
+# --- README "Checks every release runs": the plugin check at the oldest Claude Code, and on Windows (#147) ---
+
+RELEASE_CHECKS = "### Checks every release runs"
+RELEASE_FLOOR_LITERALS = (
+    "claude plugin marketplace add mtibbits/gantry",
+    "DISABLE_AUTOUPDATER=1",
+    'CLAUDE_CONFIG_DIR="<cc-config>"',
+    'HOME="<cc-home>"',
+    "without asking to approve the Bash call",
+)
+WINDOWS_RELEASE_LITERALS = (
+    "On Windows, by hand, with the latest Git for Windows",
+    "steps 3 to 5 of the plugin check run too",
+    "a copy of the one prepared on Linux",
+    "`claude --version`, `git --version` and `bash --version` there are recorded",
+)
+# The rule for what a release posts must cover the floor bullet's folders too.
+FLOOR_PLACEHOLDERS = ("`<cc>`", "`<cc-config>`", "`<cc-home>`")
+PATH_RULE_RE = re.compile(r"writes every local path as (.*?), and must pass", re.DOTALL)
+
+
+def release_floor_problems(readme):
+    """Every problem with the floor and Windows bullets, each `<rule>: <what>`; [] when they have none."""
+    # Read whitespace-collapsed: a re-wrap changes nothing.
+    checks = _flat(_subsection(readme, RELEASE_CHECKS))
+    oldest = readme_claude_code_oldest(readme)
+    problems = []
+    named = re.findall(re.escape(PACKAGE) + r"@(\d+\.\d+\.\d+)", checks)
+    if named != [oldest]:
+        problems.append(f"release-floor: the {PACKAGE} releases named are {named}, not the README row's {oldest!r} once")
+    problems += [f"release-floor: lacks {literal!r}" for literal in RELEASE_FLOOR_LITERALS if literal not in checks]
+    problems += [f"release-windows: lacks {literal!r}" for literal in WINDOWS_RELEASE_LITERALS if literal not in checks]
+    rule = PATH_RULE_RE.search(checks)
+    missing = [name for name in FLOOR_PLACEHOLDERS if rule is None or name not in rule.group(1)]
+    if missing:
+        problems.append(f"release-paths: the posted-path rule lacks {', '.join(missing)}")
+    return problems
+
+
+def edit_release_checks(text, edit):
+    """The README with `edit` applied to the release checks' own lines."""
+    checks = _subsection(text, RELEASE_CHECKS)
+    assert checks and text.count(checks) == 1
+    return text.replace(checks, edit(checks))
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_checks_have_no_floor_problems():
+    assert release_floor_problems(readme_text()) == []
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_floor_follows_the_row():
+    text = readme_text()
+    edited = edit_release_checks(text, lambda checks: checks.replace(PACKAGE + "@2.1.0", PACKAGE + "@2.1.1"))
+    assert edited != text, "the release checks do not name 2.1.0"
+    problems = release_floor_problems(edited)
+    assert any(p.startswith("release-floor: ") for p in problems), problems
+
+
+@pytest.mark.verifies("gantry:QA-7")
+@pytest.mark.parametrize("literal", RELEASE_FLOOR_LITERALS + WINDOWS_RELEASE_LITERALS)
+def test_release_floor_literal_dropped(literal):
+    text = readme_text()
+    pattern = r"\s+".join(map(re.escape, literal.split()))
+    edited = edit_release_checks(text, lambda checks: re.sub(pattern, "", checks, count=1))
+    assert edited != text, f"{literal!r} is not in the release checks"
+    rule = "release-windows" if literal in WINDOWS_RELEASE_LITERALS else "release-floor"
+    assert release_floor_problems(edited) == [f"{rule}: lacks {literal!r}"]
+
+
+@pytest.mark.verifies("gantry:QA-7")
+@pytest.mark.parametrize("name", FLOOR_PLACEHOLDERS)
+def test_release_path_rule_placeholder_dropped(name):
+    text = readme_text()
+    edited = edit_release_checks(
+        text, lambda checks: PATH_RULE_RE.sub(lambda m: m.group(0).replace(name, "", 1), checks, count=1))
+    assert edited != text, f"{name} is not in the posted-path rule"
+    assert release_floor_problems(edited) == [f"release-paths: the posted-path rule lacks {name}"]
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_checks_run_the_plugin_on_windows():
+    checks = _flat(_subsection(readme_text(), RELEASE_CHECKS))
+    assert [checks.count(literal) for literal in WINDOWS_RELEASE_LITERALS] == [1] * len(WINDOWS_RELEASE_LITERALS)
+    assert not [p for p in release_floor_problems(readme_text()) if p.startswith("release-windows: ")]

@@ -605,7 +605,8 @@ Run these while `main` is still at the tag.
 - The plugin check below runs on the latest Claude Code release: run
   `claude update` first. What is posted about the release records the
   machine's operating system, `claude --version`, `git --version` and
-  `bash --version`.
+  `bash --version`, and the `claude --version` of the check at the oldest
+  supported Claude Code.
 
 - The quickstart job at the tag: its run for the tag push, or this:
 
@@ -662,9 +663,36 @@ Run these while `main` is still at the tag.
      document's fixed `generated_at`
      (docs/worksite-page.md#the-build-stamp-and-sample-mode).
 
+- The plugin at the oldest supported Claude Code (see
+  [Supported versions](#supported-versions)), by hand, after the check
+  above. Install that release into a scratch folder `<cc>`, and run it with
+  a config folder `<cc-config>` and a home folder `<cc-home>` of its own,
+  both new and empty. Then install Gantry from its marketplace as an
+  operator does:
+
+  ```
+  npm install --prefix "<cc>" @anthropic-ai/claude-code@2.1.0
+  export PATH="<cc>/node_modules/.bin:$PATH" CLAUDE_CONFIG_DIR="<cc-config>" HOME="<cc-home>" DISABLE_AUTOUPDATER=1
+  claude --version
+  claude plugin marketplace add mtibbits/gantry
+  claude plugin install gantry@gantry
+  ```
+
+  Then repeat steps 3 to 5 of the check above from that shell; the session
+  asks to log in once. `/gantry:build` must run its launcher without asking
+  to approve the Bash call, and step 5's pages must be written.
+
+- On Windows, by hand, with the latest Git for Windows: steps 3 to 5 of
+  the plugin check run too, with the latest Claude Code (`claude update`
+  first) and Gantry installed as under [Install](#install). The demo build
+  does not run on Windows, so `<clone>` there is a copy of the one prepared
+  on Linux by steps 1 to 3. `claude --version`, `git --version` and
+  `bash --version` there are recorded with the rest.
+
 - What is posted about a release (the issue comment, and the PR's record of
-  the manifest checks) writes every local path as `<start>`, `<clone>` or
-  `<home>`, and must pass this with exit 0 before it is posted:
+  the manifest checks) writes every local path as `<start>`, `<clone>`,
+  `<home>`, `<cc>`, `<cc-config>` or `<cc-home>`, and must pass this with
+  exit 0 before it is posted:
 
   ```
   python3 tools/commit_check.py names --text "<file>"
