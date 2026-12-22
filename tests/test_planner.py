@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import random
 import re
 import shutil
 import time
@@ -1638,10 +1639,17 @@ def charges(found, **match):
     return [entry for entry in found if "pool" in entry and all(entry[k] == v for k, v in match.items())]
 
 
-def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, trace=None, hours=6,
-                start_cost=0.25):
+# The leaves three_sites() gives a site: three long ones at rate 1, the same behind a started one,
+# and a slow site's one long leaf at rate 0.25.
+PLAIN = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
+STARTED_X = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
+Z_RATE_025 = wbs_md(leaf(1, est="90h", h=2))
+
+
+def three_sites_copy(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=None, hours=6,
+                     start_cost=0.25) -> Path:
     """two_sites/ with sites x, y and z in that config order, `hours` of attention a
-    weekday: `shares` maps a site to its share from 2026-01-05."""
+    weekday: `shares` maps a site to its share from 2026-01-05. The copy's folder."""
     copy = install(tmp_path, "two_sites", portfolio=two_sites_portfolio(
         allocation("2026-01-05", **shares), hours=hours, start_cost=start_cost), config=None)
     shutil.move(copy / "a", copy / "x")
@@ -1649,25 +1657,24 @@ def three_sites(tmp_path, shares, y_leaves, mapping=None, z_leaf=None, x_leaves=
     (copy / "z").mkdir()
     (copy / "devagent.toml").write_bytes(
         b"".join(f'[project.{n}]\ndevdoc_dir = "{n}"\n\n'.encode() for n in ("x", "y", "z")))
-    sites = {"x": x_leaves or wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3))), "y": y_leaves,
-             "z": z_leaf or wbs_md(leaf(1, est="90h", h=1))}
+    sites = {"x": x_leaves or PLAIN, "y": y_leaves, "z": z_leaf or wbs_md(leaf(1, est="90h", h=1))}
     for name, source in sites.items():
         (copy / name / "WBS.md").write_bytes(source.text)
     hp.rewrite_document(copy, lambda doc: hp.site_document(sites))  # #197: the document of x, y and z
     if mapping is not None:
         text = (copy / "portfolio.md").read_bytes().decode().replace("[capacity]\n", f"[capacity]\n{mapping}")
         (copy / "portfolio.md").write_bytes(text.encode())
+    return copy
+
+
+def three_sites(tmp_path, shares, y_leaves, trace=None, **options):
+    """The plan of three_sites_copy(), through traced() when a `trace` is given."""
+    copy = three_sites_copy(tmp_path, shares, y_leaves, **options)
     return traced(trace, copy) if trace is not None else plan_week(*built(copy))
 
 
 P0_CHAIN = wbs_md(leaf(1, priority="P0", est="1h", h=4),
                   *(leaf(n, priority="P0", est="1h", h=4, depends_on=f"[Issue-{n - 1}]") for n in range(2, 11)))
-# y's 2 h P0 chain and two fair_share leaves: y's P0 work leaves its deficit far below x's,
-# while z (60, rate 0.1) holds a deficit it cannot use once at its 6 agent hours. When x's
-# block reaches its cap, x still has the largest deficit of the sites that fit.
-LIFT_Y = wbs_md(leaf(1, priority="P0", est="2h", h=4),
-                *(leaf(n, priority="P0", est="2h", h=4, depends_on=f"[Issue-{n - 1}]") for n in range(2, 11)),
-                leaf(11, est="90h", h=4), leaf(12, est="90h", h=4))
 SEVENTY_FIVE = two_sites_portfolio(allocation("2026-01-05", a=75, b=25))
 
 
@@ -1875,7 +1882,9 @@ def test_leaf_split_and_resumed_same_day_counts_once(tmp_path, trace):
         return node
 
     a = edited_source("week_plan/two_sites", "a", text, no_estimate)
-    plan = traced(trace, install(tmp_path, "two_sites", wbs={"a": a, "b": wbs_md(leaf(1, est="0.5h", h=4))},
+    # b's 2 h leaf can use its half of a's first block, so that block hands over at its cap (#155).
+    plan = traced(trace, install(tmp_path, "two_sites", wbs={"a": a, "b": wbs_md(leaf(1, est="2h", h=4))},
+                                 portfolio=two_sites_portfolio(allocation("2026-01-05", a=50, b=50), hours=8),
                                  config={"default_unit_hours": "12"}))
     first = plan.days[0]
     assert block_sites(first) == ["a", "b", "a"]
@@ -1891,16 +1900,21 @@ def test_leaf_split_and_resumed_same_day_counts_once(tmp_path, trace):
     assert all("b" not in e["users"] for e in day[finished + 1:])
 
 
-def test_three_z_day_five(tmp_path):
-    # Hand-derived from the model lead: y's P0 block, z's, then x's long block, not y z x y.
+def test_three_z_day_four(tmp_path):
+    # y's P0 block, z's, then x's long block, not y z x y. Day four, not five, since #155: z,
+    # its target capped, now waits on day five.
     plan = three_sites(tmp_path, {"z": 40, "x": 30, "y": 30}, P0_CHAIN)
-    assert block_sites(plan.days[4]) == ["y", "z", "x"]
-    assert plan.days[4]["blocks"][2]["length_hours"] > 2.0
+    assert block_sites(plan.days[3]) == ["y", "z", "x"]
+    assert plan.days[3]["blocks"][2]["length_hours"] > 2.0
 
 
-@pytest.mark.parametrize("mapping", [None, MAPPING_2], ids=["default mapping", "mapping 2.0"])
-def test_three_sites_continue_rule(tmp_path, trace, mapping):
-    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, LIFT_Y, mapping=mapping, trace=trace, hours=10)
+@pytest.mark.parametrize(("mapping", "hours"), [(None, 8), (MAPPING_2, 12)], ids=["default mapping", "mapping 2.0"])
+def test_three_sites_continue_rule(tmp_path, trace, mapping, hours):
+    # x's started 30 h leaf leaves x far over its target, while z (60, rate 0.25) can take only a
+    # little a day. When y's block reaches its cap, y still has the largest deficit of the sites
+    # that fit.
+    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN, mapping=mapping, z_leaf=Z_RATE_025,
+                       x_leaves=STARTED_X, trace=trace, hours=hours)
     lifts = [entry for entry in trace if entry.get("lift")]
     assert lifts  # the case cannot pass vacuously
     for lift in lifts:
@@ -1964,31 +1978,98 @@ def test_binding_pool_cells_under_fair_share(tmp_path):
     assert placed(plan, "a", "Issue-1")["days"] == [first["date"]]
     assert first["ran_out"] == []
     # A leaf cut by the cap, not by the day's attention, then the only lane runs out: lanes alone.
+    # a's block stops at 240 minutes, 225 of them on the lane; b's 135 take the rest of it, in a
+    # block of 150, and 90 minutes of attention are left.
     plan = plan_of(tmp_path, "two_sites",
-                   portfolio=portfolio_md(hours=6, lanes=1, tail=allocation("2026-01-05", a=50, b=50)),
-                   wbs={"a": wbs_md(leaf(1, est="6h", h=4)), "b": wbs_md(leaf(1, est="2.25h", h=1))})
+                   portfolio=portfolio_md(hours=8, lanes=1, tail=allocation("2026-01-05", a=50, b=50)),
+                   wbs={"a": wbs_md(leaf(1, est="6h", h=4)), "b": wbs_md(leaf(1, est="2.25h", h=4))})
     first = plan.days[0]
-    assert first["left"] == {"attention_hours": 1.0, "lane_hours": 0.0}
+    assert [(b["site"], mins(b["length_hours"])) for b in first["blocks"]] == [("a", 240), ("b", 150)]
+    assert first["left"] == {"attention_hours": 1.5, "lane_hours": 0.0}
     assert first["ran_out"] == [LANES]
 
 
 def test_unusable_share_is_not_accrued(tmp_path):
-    plain = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, plain)
+    plan = three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN)
     assert sum(len(day["blocks"]) for day in plan.days) < 30
     total = sum(site["attention_hours_charged"] for site in plan.sites)
     z = site_record(plan, "z")
     assert z["attention_hours_target"] < 0.6 * total
 
 
+def test_headroom_of_a_slow_leaf(tmp_path, trace):
+    # Derived by hand: z's leaf can take 6 agent hours at rate 0.1, 36 minutes, and x's three, on
+    # the day's two lanes, twice 6 agent hours at rate 1. A block that is not open adds its 15
+    # minutes of start cost, and no block is charged less than block_min, 60.
+    three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN, trace=trace)
+    found = charges(trace, date="2026-01-20", site="z", pool=ATTENTION)
+    start = next(entry for entry in found if entry["what"] == "start")
+    assert start["headroom"]["z"] == 60  # 15 + 36 = 51 is under block_min
+    assert start["headroom"]["x"] == 15 + 2 * 360
+    work = next(entry for entry in found if entry["what"] == "work")
+    assert work["headroom"]["z"] == 60 - 15  # what its open block must still be charged, over its 36
+
+
+def fair_item(site, n, left, ppm):
+    """The planner's work item of a ready fair_share leaf with `left` agent minutes at rate `ppm`."""
+    return {"site": site, "key": f"Issue-{n}", "wbs_index": n, "eff_priority": 3, "tier": planner.TIER_FAIR,
+            "preds": [], "days": [], "left": left, "today": 0, "ppm": ppm}
+
+
+def bare_day(work, shares, ledger, attention, **capacity):
+    """A planner day over the work items of each site, built with no installation."""
+    capacity = planner._Capacity(
+        declared={}, reserved={}, taken={}, attention=dict.fromkeys(planner.WEEKDAYS, attention), lost={}, rule={},
+        lane_lost=0, **capacity)
+    shareless = [name for name in work if name not in shares]
+    return planner._Day(0, date(2026, 1, 19), capacity, list(work), work, [], ledger,
+                        planner._DayShares(shares, shareless, []))
+
+
+def test_headroom_stops_at_a_lanes_day_and_the_lanes_left():
+    # By hand: a day of 100 minutes a lane, 10 minutes of start cost and block_min 1; one leaf at
+    # rate 1 with 500 minutes left and one at rate 0.25 with 40.
+    leaves = [fair_item("a", 1, 500, 1_000_000), fair_item("a", 2, 40, 250_000)]
+    day = bare_day({"a": leaves}, {"a": Fraction(1)}, {}, 480, lanes=2, lane_minutes=100, block_min=1, start_cost=10,
+                   block_default=120)
+    assert day.headroom("a") == 10 + 100 + 10
+    leaves[0]["today"] = 70  # placed earlier that day: 30 minutes to a lane's day
+    assert day.headroom("a") == 10 + 30 + 10
+    day.lanes = 8  # each leaf could still take the 8 lane minutes left
+    assert day.headroom("a") == 10 + 8 + 2
+    leaves[0]["today"] = 100
+    assert day.headroom("a") == 10 + 2
+
+
+def test_headroom_shares_the_lanes_between_leaves():
+    # By hand: two lanes of 100 minutes and 10 minutes of start cost. a's three leaves can hold two
+    # lanes between them, the one at rate 1 first.
+    slow = [fair_item("a", n, 500, 250_000) for n in (1, 2)]
+    fast, other = fair_item("a", 3, 500, 1_000_000), fair_item("b", 1, 500, 1_000_000)
+    day = bare_day({"a": [*slow, fast], "b": [other]}, {"a": Fraction(1, 2), "b": Fraction(1, 2)}, {}, 480, lanes=2,
+                   lane_minutes=100, block_min=1, start_cost=10, block_default=120)
+    assert day.headroom("a") == 10 + 100 + 25
+    day.place(other, 100)  # b's lane: each of a's leaves still fits the lane left, and a's claim stays
+    assert day.headroom("a") == 10 + 100 + 25
+    day.place(slow[0], 40)  # a's own: a leaf fits the 60 lane minutes left, all three 160 of a's day
+    assert day.headroom("a") == 10 + 60 + 15 + 10
+
+
+def test_room_just_under_a_charge_binds():
+    # A target that gained half a minute leaves a room half a minute under the headroom.
+    day = bare_day({"a": [fair_item("a", 1, 50, 1_000_000)]}, {"a": Fraction(1)}, {}, 480, lanes=1, lane_minutes=100,
+                   block_min=1, start_cost=10, block_default=120)
+    assert day.rooms(["a"], 60) is None
+    day.fair_gained["a"] = Fraction(1, 2)
+    assert day.rooms(["a"], 60) == {"a": Fraction(119, 2)}
+
+
 def test_block_may_always_reach_block_default(tmp_path, trace):
-    # x's started 30 h leaf leaves x and y over their targets while z (rate 0.1) holds a deficit
-    # it cannot spend; a block whose site is past the bound when it opens still runs to
-    # block_default, measured over the whole block.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
-                       z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, trace=trace)
+    # x's started 30 h leaf and z's large share, of which it can use only a little a day (rate 0.25),
+    # leave x and y over their targets; a block whose site is past the bound when it opens still runs
+    # to block_default, measured over the whole block.
+    plan = three_sites(tmp_path, {"z": 80, "x": 10, "y": 10}, PLAIN, x_leaves=STARTED_X, z_leaf=Z_RATE_025,
+                       hours=10, trace=trace)
     found = 0
     for day in plan.days:
         starts = charges(trace, date=day["date"], what="start")
@@ -2012,6 +2093,254 @@ def test_unusable_share_goes_to_sites_that_can(tmp_path):
     assert [(b["site"], mins(b["length_hours"])) for b in plan.days[0]["blocks"]] == [("x", 240), ("y", 120)]
 
 
+# --- a slow site's share (#155) ---
+
+# {(z, x, y) shares: blocks} of three_sites() with PLAIN x and y over the 10 days, measured on #37's
+# planner at c554cff: the issue's table.
+BLOCKS_37 = {(60, 20, 20): 28, (40, 30, 30): 19, (10, 45, 45): 16}
+
+
+def zxy(z, x, y):
+    return {"z": z, "x": x, "y": y}
+
+
+def day_shares(plan, day):
+    """{share site: its share of the day as a Fraction}, from the plan's site records: a float of
+    the plan file, so the nearest fraction of a small denominator."""
+    i = plan.horizon_days.index(day)
+    recorded = {site["name"]: site["shares"][i]["share"] for site in plan.sites}
+    return {name: (Fraction(share) / 100).limit_denominator(10_000)
+            for name, share in recorded.items() if share is not None}
+
+
+def gaining_classes(entry, shares):
+    """The weights of each class that gains on a charge: the table in docs/week-plan.md, Fair share
+    between sites."""
+    users = entry["users"]
+    classes = []
+    if entry["site"] in shares or entry["phase"] <= 4:
+        classes.append({name: shares[name] for name in users if name in shares})
+    if entry["site"] not in shares:
+        classes.append({name: Fraction(1) for name in users if name not in shares})
+    return [weights for weights in classes if weights]
+
+
+def by_weight(minutes, weights):
+    return {name: minutes * weight / sum(weights.values()) for name, weight in weights.items()}
+
+
+def water_fill(minutes, weights, rooms):
+    """`minutes` by weight, each site up to its room, then the rest by weight: the test's own, filling
+    every open site at once until one is full."""
+    gains, left = dict.fromkeys(weights, Fraction(0)), Fraction(minutes)
+    while left:
+        below = {name: weight for name, weight in weights.items() if gains[name] < rooms[name]}
+        if not below:
+            return {name: gains[name] + more for name, more in by_weight(left, weights).items()}
+        step = min(left / sum(below.values()), *((rooms[name] - gains[name]) / w for name, w in below.items()))
+        for name, weight in below.items():
+            gains[name] += step * weight
+        left -= step * sum(below.values())
+    return gains
+
+
+def deltas(entry):
+    """{site: its target's gain} on a charge, the sites that gained only."""
+    gains = {name: entry["after"][name][1] - entry["before"][name][1] for name in entry["after"]}
+    return {name: gain for name, gain in gains.items() if gain}
+
+
+def plain_gains(entry, shares):
+    """The gains of a charge with no cap: the docs' table alone."""
+    return {name: gain for weights in gaining_classes(entry, shares)
+            for name, gain in by_weight(entry["minutes"], weights).items()}
+
+
+def fired(found, plan):
+    """The attention charges on which the cap changed some site's gain."""
+    return [entry for entry in charges(found, pool=ATTENTION)
+            if deltas(entry) != plain_gains(entry, day_shares(plan, entry["date"]))]
+
+
+@pytest.mark.verifies("gantry:FR-26")
+def test_slow_site_share_goes_to_fast_sites(tmp_path, trace):
+    copy = three_sites_copy(tmp_path, zxy(60, 20, 20), PLAIN)
+    plan = traced(trace, copy)
+    blocks = [block for day in plan.days for block in day["blocks"]]
+    # #37's planner made 28 blocks, 7 h of start cost.
+    assert len(blocks) < BLOCKS_37[60, 20, 20]
+    assert sum(block["start_cost_hours"] for block in blocks) < 7.0
+    # Each fast site ends every day within one block (block_default_hours) of its target.
+    charged = {"x": 0, "y": 0}
+    for day in plan.days:
+        for site, pool, minutes in day_charges(day):
+            if pool == ATTENTION and site in charged:
+                charged[site] += minutes
+        end = charges(trace, date=day["date"], pool=ATTENTION)[-1]["after"]
+        for site in charged:
+            assert end[site][0] == charged[site]
+            assert abs(charged[site] - end[site][1]) <= DEFAULT_MINUTES, (day["date"], site)
+    assert fired(trace, plan)
+    # The slow site is still served: nine of its ten hours under #37.
+    assert site_record(plan, "z")["attention_hours_charged"] >= 9.0
+    check_invariants(plan, copy / "portfolio.md")
+
+
+@pytest.mark.parametrize("shares", BLOCKS_37, ids=lambda shares: "/".join(map(str, shares)))
+def test_issue_rows_never_more_blocks(tmp_path, shares):
+    # The issue's three rows only: other mixes of shares, rates and hours can make more blocks.
+    plan = three_sites(tmp_path, zxy(*shares), PLAIN)
+    blocks = sum(len(day["blocks"]) for day in plan.days)
+    assert blocks <= BLOCKS_37[shares]
+    if shares != (10, 45, 45):
+        assert blocks < BLOCKS_37[shares]
+
+
+@pytest.mark.parametrize("leaves", [2, 3, 6])
+def test_slow_leaves_beyond_the_lanes_add_no_headroom(tmp_path, trace, leaves):
+    # Two lanes hold two of z's leaves at rate 0.1: 36 operator minutes each and 15 of start cost.
+    plan = three_sites(tmp_path, zxy(60, 20, 20), PLAIN, trace=trace,
+                       z_leaf=wbs_md(*(leaf(n, est="90h", h=1) for n in range(1, leaves + 1))))
+    assert charges(trace, pool=ATTENTION)[0]["headroom"]["z"] == 15 + 2 * 36
+    # #37's planner charged 23.25 of the 60 hours: z's slow work held the lanes most of each day.
+    assert sum(site["attention_hours_charged"] for site in plan.sites) >= 39
+
+
+# (shares, hours a day, y's leaves): y has started work, which goes before any fair_share work.
+STARTED_90 = wbs_md(leaf(1, "~", est="90h", h=4), leaf(2, est="90h", h=4))
+STARTED_30 = wbs_md(leaf(1, "~", est="30h", h=4), leaf(2, est="90h", h=4))
+BESIDE_STARTED = [(zxy(60, 20, 20), 8, STARTED_90), ({"z": 80, "x": 20}, 8, STARTED_90),
+                  ({"z": 80, "x": 20}, 10, STARTED_90), (zxy(60, 20, 20), 8, STARTED_30)]
+
+
+@pytest.mark.verifies("gantry:FR-26")
+@pytest.mark.parametrize(("shares", "hours", "y"), BESIDE_STARTED,
+                         ids=["share site", "share-less", "share-less, 10 h", "finishes"])
+def test_slow_site_is_served_beside_started_work(tmp_path, shares, hours, y):
+    # Capping the gains of a started leaf's long charge too handed z's part of it to x, whose target
+    # then outran z's every day: z, with most of the share, got no block (0 to 4 days) in any of these.
+    plan = three_sites(tmp_path, shares, y, hours=hours)
+    # #37's planner served z every day in these, in 20 blocks.
+    assert [day["date"] for day in plan.days if "z" in block_sites(day)] == plan.horizon_days
+    assert sum(len(day["blocks"]) for day in plan.days) <= 20
+
+
+# (the installation's folder, the phase whose charges the cap must change some gain of: 5 or 7;
+# "tier" when a phase 1-4 charge must be one the cap would have changed; None when the cap would
+# change no gain at all).
+CAPPED_SUBJECTS = [
+    pytest.param(lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN), 5, id="slow share site"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN, z_leaf=wbs_md(
+        *(leaf(n, est="90h", h=1) for n in range(1, 7)))), 5, id="slow share site, more leaves than lanes"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))), 7,
+                 id="share-less sites"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X), "tier",
+                 id="started share-less work, both classes gain"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, {"z": 60, "x": 40}, STARTED_X), "tier",
+                 id="started share-less work, slow share site"),
+    *(pytest.param(lambda tmp, base=base: install(tmp, base), None, id=base)
+      for base in ("unequal_rates", "states", "leaf_boxes")),
+]
+
+
+@pytest.mark.parametrize(("folder", "wanted"), CAPPED_SUBJECTS)
+def test_capped_accrual_matches_the_rule(tmp_path, trace, folder, wanted):
+    copy = folder(tmp_path)
+    plan = traced(trace, copy)
+    check_invariants(plan, copy / "portfolio.md")
+    hits, fair, on = 0, {}, None
+    for entry in charges(trace):
+        shares = day_shares(plan, entry["date"])
+        plain, gains = plain_gains(entry, shares), deltas(entry)
+        if entry["pool"] == LANES:
+            assert gains == plain, entry
+            continue
+        # The day's fair_share charges and gains, kept here from the charges and never read from the entry.
+        if entry["date"] != on:
+            on, fair = entry["date"], {name: (0, Fraction(0)) for name in entry["before"]}
+        assert entry["fair"] == fair, entry
+        rooms = {name: max(Fraction(0), fair[name][0] + entry["headroom"][name] - fair[name][1])
+                 for name in entry["users"]}
+        capped = {}
+        for weights in gaining_classes(entry, shares):
+            filled = water_fill(entry["minutes"], weights, rooms)
+            assert sum(filled.values()) == entry["minutes"]
+            capped |= filled
+        capped = {name: gain for name, gain in capped.items() if gain}
+        if entry["phase"] <= 4:
+            assert gains == plain, entry
+            hits += wanted == "tier" and capped != plain
+            continue
+        assert gains == capped, entry
+        if wanted is None:
+            assert capped == plain, entry
+        hits += entry["phase"] == wanted and capped != plain
+        fair = {name: (charged + (entry["minutes"] if name == entry["site"] else 0), gained + gains.get(name, 0))
+                for name, (charged, gained) in fair.items()}
+    assert hits or wanted is None  # the case cannot pass vacuously
+
+
+def generated_day(rng):
+    """(a day in phase 5 or 7 with an open block, its site): random sites, leaves, ledgers and pools."""
+    names = ["a", "b", "c", "d"][:rng.choice((1, 2, 3, 3, 4))]
+    site = rng.choice(names)
+    with_shares = rng.random() < 0.6
+    members = [name for name in names if name == site or rng.random() < 0.85]
+    weights = {name: Fraction(rng.randint(1, 9)) for name in members}
+    shares = {name: weight / sum(weights.values()) for name, weight in weights.items()}
+    if not with_shares:
+        shares = {name: Fraction(1, len(names) - len(members)) for name in names if name not in members}
+    default = rng.choice((30, 45, 60))
+    work = {name: [fair_item(name, n, rng.choice((1, 10, 40, 500)),
+                             rng.choice((100_000, 250_000, 1_000_000, 2_000_000)))
+                   for n in range(rng.randint(1, 3))] for name in names}
+    ledger = {pool: {"charged": {name: rng.randint(0, 120) for name in names},
+                     "target": {name: Fraction(rng.randint(0, 1200), rng.randint(5, 11)) for name in names}}
+              for pool in planner.POOLS}
+    day = bare_day(work, shares, ledger, rng.randint(1, 90), lanes=rng.randint(1, 4), lane_minutes=60,
+                   block_min=rng.choice((15, 30)), start_cost=rng.choice((0, 5, 15)), block_default=default)
+    day.phase = 5 if with_shares else 7
+    day.open = {"site": site, "work": rng.randint(day.capacity.start_cost, default + 20)}
+    for name in names:
+        day.fair_charged[name] = rng.randint(0, 60)
+        day.fair_gained[name] = Fraction(rng.randint(0, 600), rng.randint(5, 11))
+    return day, site
+
+
+def test_cap_closed_form_matches_minute_search():
+    rng = random.Random(155)
+    seen = dict.fromkeys(("lone user", "all at the cap", "site at its cap first", "rate above 1", "past the bound",
+                          "share-less", "bound past a breakpoint"), 0)
+    for _ in range(600):
+        day, site = generated_day(rng)
+        members = list(day.shares) if day.phase == 5 else day.shareless
+        weights = {name: day.shares.get(name, Fraction(1)) for name in members}
+        rooms = {name: max(Fraction(0), day.fair_charged[name] + day.headroom(name) - day.fair_gained[name])
+                 for name in members}
+        attention, work, default = day.attention, day.open["work"], day.capacity.block_default
+        charged, target = (day.ledger[ATTENTION][key][site] for key in ("charged", "target"))
+
+        def over(minutes):
+            return charged + minutes - target - water_fill(minutes, weights, rooms)[site] - default
+
+        free = min(attention, max(0, default - work))
+        bound = max((k for k in range(free, attention + 1) if over(k) <= 0), default=free)
+        if len(members) == 1:
+            bound = attention  # it gains every minute it is charged: nothing to stay within
+        fits = day.others_fit(site, members, attention - bound, work + bound)
+        assert day.cap(site, members) == (bound if bound == attention or fits else attention, bound)
+        first = min(rooms[name] / weights[name] for name in members)
+        seen["lone user"] += len(members) == 1
+        seen["all at the cap"] += len(members) > 1 and sum(rooms.values()) < attention
+        seen["site at its cap first"] += len(members) > 1 and (
+            rooms[site] / weights[site] == first < Fraction(attention) / sum(weights.values()))
+        seen["rate above 1"] += any(item["ppm"] > planner.PPM for item in day.ready(site))
+        seen["past the bound"] += over(free) > 0
+        seen["share-less"] += day.phase == 7
+        seen["bound past a breakpoint"] += free < bound < attention and first * sum(weights.values()) < bound
+    assert min(seen.values()) >= 20, seen
+
+
 def test_p0_tier_wins_over_started(tmp_path):
     plan = plan_of(tmp_path, "states", wbs={"a": wbs_md(leaf(1, "~", priority="P0", est="1h", h=1))})
     assert placed(plan, "a", "Issue-1")["tier"] == "p0"
@@ -2028,9 +2357,7 @@ def test_tier_blocks_before_its_rate_0_leaves(tmp_path):
 def test_start_cost_at_block_default_still_fills_every_block(tmp_path):
     # A start cost of block_default leaves a block opened past the bound no allowance at all:
     # every block that opens still holds at least one agent minute.
-    x = wbs_md(leaf(1, "~", est="30h", h=4), *(leaf(n, est="90h", h=4) for n in (2, 3, 4)))
-    y = wbs_md(*(leaf(n, est="90h", h=4) for n in (1, 2, 3)))
-    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, y, x_leaves=x,
+    plan = three_sites(tmp_path, {"x": 34, "y": 33, "z": 33}, PLAIN, x_leaves=STARTED_X,
                        z_leaf=wbs_md(leaf(1, est="90h", h=1)), hours=8, start_cost=1.995)
     # The portfolio file compares as written (1.995 < 2, #156); the planner rounds both to 120.
     assert planner.to_minutes(1.995) == planner.to_minutes(2) == 120
@@ -2070,22 +2397,35 @@ def test_other_sites_fit_is_judged_at_the_bound(tmp_path):
     assert [(entry["key"], mins(entry["agent_hours"])) for entry in block["leaves"]] == [("Issue-1", 270)]
 
 
-@pytest.mark.verifies("gantry:QA-4")
-def test_equal_shares_byte_identical_under_hash_seeds(tmp_path):
+def plan_bytes_under_seeds(folder) -> set[bytes]:
+    """The plan files that `gantry build` writes for the installation, each under its own PYTHONHASHSEED."""
     import os
     import subprocess
     import sys
 
+    texts = set()
+    for seed in ("1", "777", "31337"):
+        written = folder / "out" / planner.PLAN_FILE
+        written.unlink(missing_ok=True)
+        result = subprocess.run([sys.executable, "-m", "gantry", "build", "--config", str(folder / "gantry.toml")],
+                                cwd=ROOT, capture_output=True,
+                                env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONHASHSEED": seed})
+        assert result.returncode == 0, result.stderr
+        texts.add(written.read_bytes())
+    return texts
+
+
+@pytest.mark.verifies("gantry:QA-4")
+def test_equal_shares_byte_identical_under_hash_seeds(tmp_path):
     for base in ("share_unbuilt", "two_sites"):
-        texts = set()
-        for seed in ("1", "777", "31337"):
-            folder = install(tmp_path, base)
-            result = subprocess.run([sys.executable, "-m", "gantry", "build", "--config", str(folder / "gantry.toml")],
-                                    cwd=ROOT, capture_output=True,
-                                    env={**os.environ, "PYTHONPATH": str(ROOT), "PYTHONHASHSEED": seed})
-            assert result.returncode == 0, result.stderr
-            texts.add((folder / "out" / planner.PLAN_FILE).read_bytes())
-        assert len(texts) == 1, base
+        assert len(plan_bytes_under_seeds(install(tmp_path, base))) == 1, base
+
+
+@pytest.mark.verifies("gantry:QA-4")
+def test_slow_site_byte_identical_under_hash_seeds(tmp_path, trace):
+    copy = three_sites_copy(tmp_path, zxy(60, 20, 20), PLAIN)
+    assert fired(trace, traced(trace, copy))  # the plan compared below is one the cap changes
+    assert len(plan_bytes_under_seeds(copy)) == 1
 
 
 # --- the priority property (#37) ----------------------------------------------------------------
@@ -2209,6 +2549,33 @@ def test_raising_priority_never_delays_first_placement(tmp_path):
     # The spike's per-installation counts over 12 fixtures sum to 71 (its "75" was a slip);
     # cross_site_cycle adds 2.
     assert total >= 73, total
+
+
+@pytest.mark.verifies("gantry:FR-8")
+def test_raising_priority_never_delays_first_placement_on_slow_site(tmp_path):
+    # Leaves of mixed lengths and rates: which of them a day takes changes what is left of each, and
+    # so what its site could still be charged on a later day (its headroom).
+    x = wbs_md(leaf(1, est="4h", h=4), leaf(2, est="20h", h=3), leaf(3, est="8h", h=2), leaf(4, est="30h", h=4))
+    y = wbs_md(leaf(1, est="12h", h=2), leaf(2, est="6h", h=4), leaf(3, est="20h", h=3), leaf(4, est="15h", h=4))
+    copy = three_sites_copy(tmp_path, zxy(60, 20, 20), y, x_leaves=x)
+    mornings, capped = [], []
+
+    def build():
+        found = []
+        args = built(copy)
+        plan = plan_week(*args, trace=found)
+        first = {}
+        for entry in charges(found, pool=ATTENTION):
+            first.setdefault(entry["date"], entry["headroom"])
+        mornings.append(first)
+        capped.append(bool(fired(found, plan)))
+        return args[0], plan
+
+    placed_n, later = priority_property(copy, build)
+    assert later == []
+    assert placed_n == 9
+    assert all(capped)
+    assert any(first != mornings[0] for first in mornings[1:])
 
 
 @pytest.mark.verifies("gantry:FR-8")
@@ -3301,7 +3668,10 @@ def test_week_plan_doc_states_planner():
         "first ready on the working day after", "never raises its blocker's priority",
         "local entry that names nothing is not a dependency", "cross-site blocker is itself `beyond_horizon`",
         planner.SHARE_NOTE, "no intended shares apply on", "one whole minute at a time", "exact fractions",
-        "held by", "never two in a row", "accrues its whole share until it cannot",
+        "held by", "never two in a row",
+        "gains at most what they have charged it plus its headroom, judged before each charge, unless every",
+        "in phases 1 to 4, is divided as the table says, with no cap",
+        "Its **headroom** is the attention it could still be charged today", "carries over in its deficit",
         "judged when its tier's blocks have been planned",
         "waits on lanes alone, with two exceptions",
         "waits on attention alone, whichever placement then takes the last lane minute",
@@ -3311,7 +3681,8 @@ def test_week_plan_doc_states_planner():
     assert [w for w in wanted if w not in doc] == []
     # The interim rule is gone. Split, so this test is not itself a hit of the sweep's grep.
     absent = ["Until " + "#37", "most urgent site " + "first", "at most one block a day", "planned like any other",
-              "with one exception", "the day's attention could not give the agent minutes it wanted"]
+              "with one exception", "the day's attention could not give the agent minutes it wanted",
+              "accrues its whole " + "share until it cannot"]
     assert [a for a in absent if a in doc] == []
     assert len(planner.UNPLANNED_REASONS) == 9 and len(NO_PLAN) == 9
     # The planner's rules are in its section, the file's in its own.
