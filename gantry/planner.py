@@ -685,6 +685,45 @@ def _operator(agent, ppm) -> int:
     return (ppm * agent + PPM - 1) // PPM
 
 
+def _by_weight(minutes, weights) -> dict:
+    """{site: its part of `minutes`} by weight, as exact fractions."""
+    total = sum(weights.values())
+    return {site: minutes * weight / total for site, weight in weights.items()}
+
+
+def _by_room(weights, rooms) -> list:
+    """The sites of `weights` in the order a growing charge brings them to their rooms."""
+    return sorted(weights, key=lambda site: rooms[site] / weights[site])
+
+
+def _capped(minutes, weights, rooms) -> dict:
+    """{site: its part of `minutes`} by weight, each site up to its room; what
+    is left when every site is at its room is divided by weight."""
+    rest = minutes - sum(rooms.values())
+    if rest >= 0:
+        return {site: rooms[site] + more for site, more in _by_weight(rest, weights).items()}
+    gains, left, total = {}, Fraction(minutes), sum(weights.values())
+    for site in _by_room(weights, rooms):
+        gains[site] = min(rooms[site], left * weights[site] / total)
+        left -= gains[site]
+        total -= weights[site]
+    return gains
+
+
+def _gain_steps(name, weights, rooms):
+    """(the charge up to which it holds, `name`'s gain per minute) for each
+    stretch of a growing charge that _capped divides at one rate; the last
+    holds for any charge."""
+    total = whole = sum(weights.values())
+    filled, below = 0, True
+    for site in _by_room(weights, rooms):
+        yield filled + rooms[site] / weights[site] * total, weights[name] / total if below else 0
+        filled += rooms[site]
+        total -= weights[site]
+        below = below and site != name
+    yield math.inf, weights[name] / whole
+
+
 class _Day:
     """One day's pools and placements while it is planned.
 
@@ -768,26 +807,53 @@ class _Day:
             least, work = self.padding(), 0
         else:
             least, work = self.capacity.block_min, self.capacity.start_cost
-        for item in self.ready(name):
-            if enough is not None and max(least, work) >= enough:
-                break
-            if item["ppm"] and self.waiting(item):
-                work += _operator(self.room(item), item["ppm"])
+        for tier in TIERS:
+            for item in self.order[name][tier]:
+                if enough is not None and (work >= enough or least >= enough):
+                    return max(least, work)
+                if item["ppm"] and self.waiting(item):
+                    work += _operator(self.room(item), item["ppm"])
         return max(least, work)
 
-    def accrual(self, name, pool, phase):
-        """({site: its target's gain per minute charged to `name`}, the can-use
-        set): the table in docs/week-plan.md, Fair share between sites."""
+    def class_weights(self, users, share) -> dict:
+        """The weights a charge is divided by among the share sites (`share`) or
+        the share-less ones of `users`: the day's shares, or 1 each."""
+        if share:
+            return {user: self.shares[user] for user in users if user in self.shares}
+        return {user: Fraction(1) for user in users if user not in self.shares}
+
+    def rooms(self, sites, minutes):
+        """{site: how much more its attention target may gain today}, or None
+        when a charge of `minutes` cannot take any of them past it. In a day a
+        target gains at most the attention charged to its site that day plus
+        its headroom. A room of `minutes` or more is given as `minutes`, found
+        in whole minutes without summing the site's every leaf."""
+        rooms, binds = {}, False
+        for site in sites:
+            charged, gained = self.charged_today[site], self.gained_today[site]
+            enough = minutes + math.ceil(gained) - charged
+            headroom = self.headroom(site, enough)
+            if headroom >= enough:
+                rooms[site] = minutes
+            else:
+                rooms[site] = max(Fraction(0), charged + headroom - gained)
+                binds = True
+        return rooms if binds else None
+
+    def accrual(self, name, pool, phase, minutes):
+        """({site: its target's gain from `minutes` charged to `name`}, the
+        can-use set): the rule and the table in docs/week-plan.md, Fair share
+        between sites. Only attention is capped (rooms)."""
         users = self.users(pool)
-        gains = {}
+        classes = []
         if name in self.shares or phase <= 4:
-            share_users = [user for user in users if user in self.shares]
-            total = sum(self.shares[user] for user in share_users)
-            gains = {user: self.shares[user] / total for user in share_users}
+            classes.append(self.class_weights(users, True))
         if name not in self.shares:
-            shareless = [user for user in users if user not in self.shares]
-            for user in shareless:
-                gains[user] = gains.get(user, 0) + Fraction(1, len(shareless))
+            classes.append(self.class_weights(users, False))
+        gains = {}
+        for weights in classes:
+            rooms = self.rooms(weights, minutes) if pool == POOL_ATTENTION and len(weights) > 1 else None
+            gains |= _by_weight(minutes, weights) if rooms is None else _capped(minutes, weights, rooms)
         return gains, users
 
     def charge(self, name, pool, minutes, phase, what="work"):
@@ -795,7 +861,7 @@ class _Day:
         the minutes are placed: a caller charges, then places."""
         if minutes <= 0:
             return
-        gains, users = self.accrual(name, pool, phase)
+        gains, users = self.accrual(name, pool, phase, minutes)
         charged, target = self.ledger[pool]["charged"], self.ledger[pool]["target"]
         entry = None
         if self.trace is not None:
@@ -805,9 +871,9 @@ class _Day:
                 entry["headroom"] = {user: self.headroom(user) for user in users}
                 entry["today"] = {site: (self.charged_today[site], self.gained_today[site]) for site in self.names}
         for site, gain in gains.items():
-            target[site] += minutes * gain
+            target[site] += gain
             if pool == POOL_ATTENTION:
-                self.gained_today[site] += minutes * gain
+                self.gained_today[site] += gain
         charged[name] += minutes
         if pool == POOL_ATTENTION:
             self.charged_today[name] += minutes
@@ -973,17 +1039,30 @@ class _Day:
         which those the extension bound allows): it may reach block_default
         over the whole block, then extends a minute at a time while
         charged + 1 - target after that minute <= block_default, or while no
-        other site of the class has a leaf that fits. The bound's step is
-        closed-form: the site's charge less target grows by 1 - its gain a
-        minute, and the other sites' fit only shrinks as minutes are placed."""
+        other site of the class has a leaf that fits. The bound is closed-form:
+        the site's charge less target grows by 1 - its gain a minute, over the
+        stretches of _gain_steps, each site's room read once, now; and the
+        other sites' fit only shrinks as minutes are placed."""
         attention, work, default = self.attention, self.open["work"], self.capacity.block_default
         free = min(attention, max(0, default - work))
-        gain = self.accrual(name, POOL_ATTENTION, self.phase)[0].get(name, 0)
-        if gain >= 1:
-            return attention, attention
-        slack = default - (self.ledger[POOL_ATTENTION]["charged"][name] + free
-                           - self.ledger[POOL_ATTENTION]["target"][name] - free * gain)
-        bound = free + min(attention - free, max(0, math.floor(slack / (1 - gain))))
+        weights = self.class_weights(self.users(POOL_ATTENTION), name in self.shares)
+        if len(weights) == 1:
+            return attention, attention  # it gains every minute it is charged
+        rooms = self.rooms(weights, attention)
+        steps = [(math.inf, weights[name] / sum(weights.values()))] if rooms is None else _gain_steps(
+            name, weights, rooms)
+        ledger = self.ledger[POOL_ATTENTION]
+        at, slack = 0, default - (ledger["charged"][name] - ledger["target"][name])
+        for end, gain in steps if slack >= 0 else ():
+            stop = min(end, attention)
+            if slack < (stop - at) * (1 - gain):
+                at += slack / (1 - gain)
+                break
+            slack -= (stop - at) * (1 - gain)
+            at = stop
+            if at == attention:
+                break
+        bound = max(free, math.floor(at))
         if bound < attention and not self.others_fit(name, members, attention - bound, work + bound):
             return attention, bound
         return bound, bound
