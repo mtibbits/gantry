@@ -746,6 +746,8 @@ class _Day:
         self.attention = capacity.attention[self.weekday]
         self.lane_minutes = capacity.lane_minutes
         self.lanes = capacity.lanes * self.lane_minutes
+        # The day's lane minutes less those each site has taken itself (headroom).
+        self.site_lanes = dict.fromkeys(names, self.lanes)
         self.placed_order, self.ledger = placed_order, ledger
         self.shares, self.shareless = day_shares.shares, day_shares.shareless
         # What today's charges that the cap covers (_cap_covers) charged each site, and what
@@ -783,6 +785,9 @@ class _Day:
             fresh = [item for item in ready if not item["days"]]
             ordered = _site_order(started) + _site_order(fresh)
             self.order[name] = {tier: [item for item in ordered if item["tier"] == tier] for tier in TIERS}
+        # Each site's ready leaves of rate above 0, the highest rate first (headroom).
+        self.by_rate = {name: sorted((item for item in self.ready(name) if item["ppm"]),
+                                     key=lambda item: item["ppm"], reverse=True) for name in names}
 
     def ready(self, name):
         """The site's ready leaves, every tier, in tier order."""
@@ -807,20 +812,25 @@ class _Day:
 
     def headroom(self, name, enough=math.inf) -> int:
         """The attention the site could still be charged today: the operator
-        minutes its ready leaves of rate above 0 could still take, with a new
-        block's start cost when its block is not open, and never less than
-        what its block must still be charged to reach block_min. With
+        minutes its ready leaves of rate above 0 could still take, the highest
+        rate first, together within the day's lanes less what the site has
+        taken itself, with a new block's start cost when its block is not
+        open, and never less than what its block must still be charged to
+        reach block_min. Lane minutes other sites took limit each leaf but not
+        their sum, or a site would lose its claim to whoever went first. With
         `enough`, the count stops at the first value of at least that."""
         if self.open_for(name):
             least, work = self.padding(), 0
         else:
             least, work = self.capacity.block_min, self.capacity.start_cost
-        for tier in TIERS:
-            for item in self.order[name][tier]:
-                if work >= enough or least >= enough:
-                    return max(least, work)
-                if item["ppm"] and self.waiting(item):
-                    work += _operator(self.room(item), item["ppm"])
+        lanes = self.site_lanes[name]
+        for item in self.by_rate[name]:
+            if work >= enough or least >= enough or not lanes:
+                break
+            if self.waiting(item):
+                agent = min(self.room(item), lanes)
+                lanes -= agent
+                work += _operator(agent, item["ppm"])
         return max(least, work)
 
     def class_weights(self, users, share) -> dict:
@@ -938,6 +948,7 @@ class _Day:
         if item["days"][-1:] != [self.text]:
             item["days"].append(self.text)
         self.lanes -= room
+        self.site_lanes[item["site"]] -= room
 
     def close(self):
         """Close the open block, if any: charge its padding and record its length."""
@@ -1083,7 +1094,7 @@ class _Day:
         the agent minutes placed."""
         placed = 0
         lifted = budget is not None
-        capped = None  # cap()'s answer, which only a placement changes
+        allowed = None  # cap()'s answer, which only a placement changes
         for item in self.order[name][TIER_FAIR]:
             if not item["ppm"]:
                 continue
@@ -1094,8 +1105,8 @@ class _Day:
             if lifted:
                 cap = max(budget, _operator(1, item["ppm"]) if not placed else 0)
             else:
-                capped = capped or self.cap(name, members)
-                cap, bound = capped
+                allowed = allowed or self.cap(name, members)
+                cap, bound = allowed
             agent = min(want, _agent_fit(min(self.attention, cap), item["ppm"]))
             # Stopped at the day's attention only when it, not the cap, cut the leaf.
             if fit < want and agent == fit:
@@ -1103,7 +1114,7 @@ class _Day:
             if agent <= 0:
                 continue
             operator = self.put(item, agent, fit)
-            capped = None
+            allowed = None
             placed += agent
             if lifted:
                 budget = max(0, budget - operator)

@@ -1901,7 +1901,8 @@ def test_leaf_split_and_resumed_same_day_counts_once(tmp_path, trace):
 
 
 def test_three_z_day_four(tmp_path):
-    # Hand-derived from the model lead: y's P0 block, z's, then x's long block, not y z x y.
+    # y's P0 block, z's, then x's long block, not y z x y. Day four, not five, since #155: z,
+    # its target capped, now waits on day five.
     plan = three_sites(tmp_path, {"z": 40, "x": 30, "y": 30}, P0_CHAIN)
     assert block_sites(plan.days[3]) == ["y", "z", "x"]
     assert plan.days[3]["blocks"][2]["length_hours"] > 2.0
@@ -1997,14 +1998,14 @@ def test_unusable_share_is_not_accrued(tmp_path):
 
 
 def test_headroom_of_a_slow_leaf(tmp_path, trace):
-    # Derived by hand: z's leaf can take 6 agent hours at rate 0.1, 36 minutes, and x's three can
-    # take 6 agent hours each at rate 1. A block that is not open adds its 15 minutes of start cost,
-    # and no block is charged less than block_min, 60.
+    # Derived by hand: z's leaf can take 6 agent hours at rate 0.1, 36 minutes, and x's three, on
+    # the day's two lanes, twice 6 agent hours at rate 1. A block that is not open adds its 15
+    # minutes of start cost, and no block is charged less than block_min, 60.
     three_sites(tmp_path, {"z": 60, "x": 20, "y": 20}, PLAIN, trace=trace)
     found = charges(trace, date="2026-01-20", site="z", pool=ATTENTION)
     start = next(entry for entry in found if entry["what"] == "start")
     assert start["headroom"]["z"] == 60  # 15 + 36 = 51 is under block_min
-    assert start["headroom"]["x"] == 15 + 3 * 360
+    assert start["headroom"]["x"] == 15 + 2 * 360
     work = next(entry for entry in found if entry["what"] == "work")
     assert work["headroom"]["z"] == 60 - 15  # what its open block must still be charged, over its 36
 
@@ -2038,6 +2039,29 @@ def test_headroom_stops_at_a_lanes_day_and_the_lanes_left():
     assert day.headroom("a") == 10 + 8 + 2
     leaves[0]["today"] = 100
     assert day.headroom("a") == 10 + 2
+
+
+def test_headroom_shares_the_lanes_between_leaves():
+    # By hand: two lanes of 100 minutes and 10 minutes of start cost. a's three leaves can hold two
+    # lanes between them, the one at rate 1 first.
+    slow = [fair_item("a", n, 500, 250_000) for n in (1, 2)]
+    fast, other = fair_item("a", 3, 500, 1_000_000), fair_item("b", 1, 500, 1_000_000)
+    day = bare_day({"a": [*slow, fast], "b": [other]}, {"a": Fraction(1, 2), "b": Fraction(1, 2)}, {}, 480, lanes=2,
+                   lane_minutes=100, block_min=1, start_cost=10, block_default=120)
+    assert day.headroom("a") == 10 + 100 + 25
+    day.place(other, 100)  # b's lane: each of a's leaves still fits the lane left, and a's claim stays
+    assert day.headroom("a") == 10 + 100 + 25
+    day.place(slow[0], 40)  # a's own: a leaf fits the 60 lane minutes left, all three 160 of a's day
+    assert day.headroom("a") == 10 + 60 + 15 + 10
+
+
+def test_room_just_under_a_charge_binds():
+    # A target that gained half a minute leaves a room half a minute under the headroom.
+    day = bare_day({"a": [fair_item("a", 1, 50, 1_000_000)]}, {"a": Fraction(1)}, {}, 480, lanes=1, lane_minutes=100,
+                   block_min=1, start_cost=10, block_default=120)
+    assert day.rooms(["a"], 60) is None
+    day.fair_gained["a"] = Fraction(1, 2)
+    assert day.rooms(["a"], 60) == {"a": Fraction(119, 2)}
 
 
 def test_block_may_always_reach_block_default(tmp_path, trace):
@@ -2163,12 +2187,23 @@ def test_slow_site_share_goes_to_fast_sites(tmp_path, trace):
 
 
 @pytest.mark.parametrize("shares", BLOCKS_37, ids=lambda shares: "/".join(map(str, shares)))
-def test_slow_site_rows_never_more_blocks(tmp_path, shares):
+def test_issue_rows_never_more_blocks(tmp_path, shares):
+    # The issue's three rows only: other mixes of shares, rates and hours can make more blocks.
     plan = three_sites(tmp_path, zxy(*shares), PLAIN)
     blocks = sum(len(day["blocks"]) for day in plan.days)
     assert blocks <= BLOCKS_37[shares]
     if shares != (10, 45, 45):
         assert blocks < BLOCKS_37[shares]
+
+
+@pytest.mark.parametrize("leaves", [2, 3, 6])
+def test_slow_leaves_beyond_the_lanes_add_no_headroom(tmp_path, trace, leaves):
+    # Two lanes hold two of z's leaves at rate 0.1: 36 operator minutes each and 15 of start cost.
+    plan = three_sites(tmp_path, zxy(60, 20, 20), PLAIN, trace=trace,
+                       z_leaf=wbs_md(*(leaf(n, est="90h", h=1) for n in range(1, leaves + 1))))
+    assert charges(trace, pool=ATTENTION)[0]["headroom"]["z"] == 15 + 2 * 36
+    # #37's planner charged 23.25 of the 60 hours: z's slow work held the lanes most of each day.
+    assert sum(site["attention_hours_charged"] for site in plan.sites) >= 39
 
 
 # (shares, hours a day, y's leaves): y has started work, which goes before any fair_share work.
@@ -2195,6 +2230,8 @@ def test_slow_site_is_served_beside_started_work(tmp_path, shares, hours, y):
 # change no gain at all).
 CAPPED_SUBJECTS = [
     pytest.param(lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN), 5, id="slow share site"),
+    pytest.param(lambda tmp: three_sites_copy(tmp, zxy(60, 20, 20), PLAIN, z_leaf=wbs_md(
+        *(leaf(n, est="90h", h=1) for n in range(1, 7)))), 5, id="slow share site, more leaves than lanes"),
     pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, PLAIN, x_leaves=wbs_md(leaf(1, est="2h", h=4))), 7,
                  id="share-less sites"),
     pytest.param(lambda tmp: three_sites_copy(tmp, {"x": 100}, STARTED_X), "tier",

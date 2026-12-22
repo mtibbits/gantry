@@ -726,28 +726,33 @@ A site that can absorb only a little does not accrue its whole share of the
 attention charged for `fair_share` work, in phases 5 and 7 (#155). Its
 **headroom** is the attention it could still be charged today: the operator
 minutes its ready leaves of rate above 0 could still take today, each up to
-a lane's day and the lane minutes left, with the start cost of a new block
-added when its block is not open; or, when that is more, what its block
-must still be charged to reach `block_min_hours`. Over a day's charges of
-those phases, a site's attention target gains at most what they have
-charged it plus its headroom, judged before each charge, unless every site
-of its class that can use attention is at that cap. So each of those
-charges is divided as the table below says, except that a site the division
-would carry past its cap gains only up to it, and the rest goes to the
-other sites of its class that can use attention, by their shares
+a lane's day and the lane minutes left, and together, the highest rate
+first, within the day's lane minutes less those the site has taken itself;
+with the start cost of a new block added when its block is not open; or,
+when that is more, what its block must still be charged to reach
+`block_min_hours`. So three slow leaves on two lanes count as two. Over a
+day's charges of those phases, a site's attention target gains at most what
+they have charged it plus its headroom, judged before each charge, unless
+every site of its class that can use attention is at that cap. So each of
+those charges is divided as the table below says, except that a site the
+division would carry past its cap gains only up to it, and the rest goes to
+the other sites of its class that can use attention, by their shares
 (share-less sites equally); what is left when all of them are at their caps
 is divided as the table says. A block's extension reads each site's
 headroom once for each leaf, before placing it.
 
 On a day a slow site cannot use its share, the sites that can use attention
 gain the rest of it, so their blocks can run on past `block_default_hours`
-instead of handing over. The share a site could use and was not given
-carries over in its deficit, so it can wait for a later block, or a later
-day, while another site's block runs on. Attention charged for P0 and
-started work, in phases 1 to 4, is divided as the table says, with no cap,
-and does not count towards one: such a charge can take most of a day, and
-the other sites have no attention left that day to use a slow site's part
-of it. Lane minutes are divided as the table says, with no cap.
+instead of handing over. That usually makes fewer blocks, but not always:
+targets held closer to what each site is charged can also make two sites
+take turns within a day where one would have run on. The share a site could
+use and was not given carries over in its deficit, so it can wait for a
+later block, or a later day, while another site's block runs on. Attention
+charged for P0 and started work, in phases 1 to 4, is divided as the table
+says, with no cap, and does not count towards one: such a charge can take
+most of a day, and the other sites have no attention left that day to use a
+slow site's part of it. Lane minutes are divided as the table says, with no
+cap.
 
 | A charge to | In phases | Each share site that can use the pool gains (attention in phases 5 and 7 capped as above) | Each share-less site that can use it gains (attention in phases 5 and 7 capped as above) |
 |---|---|---|---|
