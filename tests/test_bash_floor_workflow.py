@@ -43,7 +43,7 @@ FLOOR_ENV = {"FLOOR_BASH", "FLOOR_BASH_SHA256"}
 FLOOR_RE = re.compile(r"\d+\.\d+")
 FLOOR_BIN = "bash-floor/bin"
 PIP_RUN = 'python -m pip install -e ".[dev]"'
-CURL_LINE = ("curl -fsSL --proto '=https' --tlsv1.2 -o \"$RUNNER_TEMP/bash.tar.gz\" "
+CURL_LINE = ("curl -fsSL --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -o \"$RUNNER_TEMP/bash.tar.gz\" "
              '"https://ftp.gnu.org/gnu/bash/bash-$FLOOR_BASH.tar.gz"')
 CHECK_LINE = 'echo "$FLOOR_BASH_SHA256  $RUNNER_TEMP/bash.tar.gz" | sha256sum -c -'
 TAR_LINE = 'tar -xzf "$RUNNER_TEMP/bash.tar.gz" -C "$RUNNER_TEMP"'
@@ -55,7 +55,8 @@ TEST_LINES = (
     "bash --version",
     'test "$(command -v bash)" = "$RUNNER_TEMP/bash-floor/bin/bash"',
     'test "$(bash -c \'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"\')" = "$FLOOR_BASH.0"',
-    "python -m pytest -q -rs tests/test_cli.py -k test_launcher",
+    'python -m pytest -q -rs tests/test_cli.py -k test_launcher | tee "$RUNNER_TEMP/launcher.txt"',
+    "grep -qE '^[0-9]+ passed, [0-9]+ deselected in ' \"$RUNNER_TEMP/launcher.txt\"",
 )
 # Raise it when adding launcher tests; the job must never select fewer.
 LAUNCHER_FLOOR = 8
@@ -225,7 +226,8 @@ MUTATIONS = {
     "test-no-export": ("floor", drop_line('export PATH="$RUNNER_TEMP/bash-floor/bin'), "test-step"),
     "test-no-version": ("floor", drop_line("BASH_VERSINFO"), "test-step"),
     "test-no-print": ("floor", sub("          bash --version\n", ""), "test-step"),
-    "test-select": ("floor", sub("-k test_launcher\n", "-k test_launcher_no_python\n"), "test-step"),
+    "test-select": ("floor", sub("-k test_launcher |", "-k test_launcher_no_python |"), "test-step"),
+    "test-skips-pass": ("floor", drop_line("grep -qE"), "test-step"),
     "test-shell": ("floor", sub(TEST_HEAD, TEST_HEAD.replace("shell: bash", "shell: echo {0}")), "test-step"),
     "subjects-unmarked": ("cli", sub("@needs_posix_bash\n", ""), "subjects"),
     "subjects-renamed": ("cli", sub("def test_launcher_", "def check_launcher_"), "subjects"),

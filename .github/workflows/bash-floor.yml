@@ -41,10 +41,12 @@ jobs:
       # implicit int into errors; this turns them back into warnings.
       - shell: bash
         run: |
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/bash.tar.gz" "https://ftp.gnu.org/gnu/bash/bash-$FLOOR_BASH.tar.gz"
+          curl -fsSL --retry 3 --retry-all-errors --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/bash.tar.gz" "https://ftp.gnu.org/gnu/bash/bash-$FLOOR_BASH.tar.gz"
           echo "$FLOOR_BASH_SHA256  $RUNNER_TEMP/bash.tar.gz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/bash.tar.gz" -C "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP/bash-$FLOOR_BASH" && ./configure --prefix="$RUNNER_TEMP/bash-floor" CC="gcc -std=gnu17 -fpermissive" && make -j"$(nproc)" && make install)
+      # The last line refuses a skipped test: pytest exits 0 when tests skip, and
+      # its summary then names them between the passed and deselected counts.
       - shell: bash
         run: |
           export PATH="$RUNNER_TEMP/bash-floor/bin:$PATH"
@@ -52,4 +54,5 @@ jobs:
           bash --version
           test "$(command -v bash)" = "$RUNNER_TEMP/bash-floor/bin/bash"
           test "$(bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}.${BASH_VERSINFO[2]}"')" = "$FLOOR_BASH.0"
-          python -m pytest -q -rs tests/test_cli.py -k test_launcher
+          python -m pytest -q -rs tests/test_cli.py -k test_launcher | tee "$RUNNER_TEMP/launcher.txt"
+          grep -qE '^[0-9]+ passed, [0-9]+ deselected in ' "$RUNNER_TEMP/launcher.txt"

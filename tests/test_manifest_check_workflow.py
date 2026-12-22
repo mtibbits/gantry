@@ -365,7 +365,8 @@ def test_readme_claude_code_row_names_the_floor_check():
     assert len(rows) == 1, rows
     for part in ("`.github/workflows/manifest-check.yml`", "`claude plugin marketplace add`",
                  "`claude plugin install gantry@gantry`", "with no login",
-                 "[Checks every release runs](#checks-every-release-runs)", "`${CLAUDE_PLUGIN_ROOT}`"):
+                 "[Checks every release runs](#checks-every-release-runs)", "`${CLAUDE_PLUGIN_ROOT}`",
+                 "a wildcard rule no longer matches a compound command"):
         assert part in rows[0], part
     assert "Not yet stated" not in rows[0]
 
@@ -473,12 +474,13 @@ RELEASE_FLOOR_LITERALS = (
     'CLAUDE_CONFIG_DIR="<cc-config>"',
     'HOME="<cc-home>"',
     "without asking to approve the Bash call",
+    "close that shell and delete `<cc>`, `<cc-config>` and `<cc-home>`",
 )
 WINDOWS_RELEASE_LITERALS = (
     "On Windows, by hand, with the latest Git for Windows",
-    "steps 3 to 5 of the plugin check run too",
+    "steps 4 and 5 of the plugin check run too",
     "a copy of the one prepared on Linux",
-    "`claude --version`, `git --version` and `bash --version` there are recorded",
+    "`claude --version`, `git --version` and `bash --version` there, run in Git Bash, are recorded",
 )
 # The rule for what a release posts must cover the floor bullet's folders too.
 FLOOR_PLACEHOLDERS = ("`<cc>`", "`<cc-config>`", "`<cc-home>`")
