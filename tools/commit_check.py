@@ -994,14 +994,20 @@ def build_parser():
 
 
 def main(argv=None):
-    for stream in (sys.stdout, sys.stderr):
-        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    args = build_parser().parse_args(argv)  # a usage error exits 2
+    prefix = "commit-check"
     try:
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        args = build_parser().parse_args(argv)  # a usage error exits 2
+        if args.command == "names":
+            prefix = "names"
         return COMMANDS[args.command](Repo.find(), args)
     except SetupError as e:
-        print(f"{'names' if args.command == 'names' else 'commit-check'}: {e}", file=sys.stderr)
-        return 2
+        print(f"{prefix}: {e}", file=sys.stderr)
+    except Exception as e:
+        # Only the type: the message can carry a key, a path or file text into a public log.
+        print(f"{prefix}: internal error: {type(e).__name__}", file=sys.stderr)
+    return 2
 
 
 if __name__ == "__main__":

@@ -95,10 +95,19 @@ lines, so a `#`-led subject is checked. `commit.cleanup` is honoured
 again. A comment block in another language reads as no editor, so every line
 is checked.
 
-Exit codes: `0` clean, `1` a finding, `2` a usage, setup or install error.
-Findings go to standard output, one per line, and the last line is
+Exit codes: `0` clean, `1` a finding, `2` a usage, setup, install or internal
+error. Findings go to standard output, one per line, and the last line is
 `commit-check: clean` or `commit-check: <N> findings`; errors go to standard
 error.
+
+An internal error prints one line with the error's type and withholds its
+message, which can carry a key, a path or file text into a public log. To see
+the traceback, call the command's function on your own machine, never in CI.
+For `tree`, from the top of the repo:
+
+```bash
+python3 -c "import sys; sys.path.insert(0, 'tools'); import commit_check as c; c.cmd_tree(c.Repo.find(), None)"
+```
 
 ### How `ci` picks its range
 

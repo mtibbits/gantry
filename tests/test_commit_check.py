@@ -1276,6 +1276,54 @@ def test_hook_dead_interpreter_names_key(hooked, tmp_path):
     assert head(hooked) == start
 
 
+# --- exit codes -------------------------------------------------------------------------
+
+@pytest.fixture
+def in_process(repo, monkeypatch):
+    """main() runs on repo in this process, so a listing can be replaced."""
+    found = commit_check.Repo(repo, HERMETIC_ENV)
+    monkeypatch.setattr(commit_check.Repo, "find", lambda: found)
+    return monkeypatch
+
+
+@needs_git
+@pytest.mark.parametrize("prefix,args", [
+    ("commit-check", ["tree"]),
+    ("names", ["names", "--all"]),
+])
+def test_internal_error_exits_2_naming_only_the_type(in_process, denylist, capsys, prefix, args):
+    def broken(*_):
+        raise RuntimeError(ENTRY) from ValueError(HOME)
+
+    in_process.setattr(commit_check, "tree_files", broken)
+    if prefix == "names":
+        args = [*args, "--denylist", str(denylist)]
+    assert commit_check.main(args) == 2
+    out, err = capsys.readouterr()
+    assert [l for l in err.splitlines() if "internal error" in l] == [
+        f"{prefix}: internal error: RuntimeError"]
+    for private in (ENTRY, HOME, "Traceback"):
+        assert private not in out + err
+
+
+@needs_git
+def test_closed_stdout_is_an_internal_error(in_process, capsys):
+    in_process.setattr(sys, "stdout", None)
+    assert commit_check.main(["tree"]) == 2
+    assert capsys.readouterr().err == "commit-check: internal error: AttributeError\n"
+
+
+@needs_git
+@pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
+def test_interrupt_and_exit_pass_through(in_process, error):
+    def stopped(*_):
+        raise error
+
+    in_process.setattr(commit_check, "tree_files", stopped)
+    with pytest.raises(error):
+        commit_check.main(["tree"])
+
+
 # --- repo-level guards (Task 11) ------------------------------------------------------
 
 DOCS = ROOT / "docs" / "commit-check.md"
@@ -1314,6 +1362,7 @@ def test_docs_cover_contract():
 
 
 RULES_HEADING = "## Rules"
+MODES_HEADING = "## Modes"
 NAMES_HEADING = "## The local hook: names and hostnames"
 
 
@@ -1324,6 +1373,8 @@ NAMES_HEADING = "## The local hook: names and hostnames"
                     "that file is counted"),
     (RULES_HEADING, "any file under a folder named `out`, in any letter case"),
     (RULES_HEADING, "gives the line of the first such value, never its key"),
+    (MODES_HEADING, "An internal error prints one line with the error's type and withholds "
+                    "its message"),
 ])
 def test_docs_state_issue_120_behaviors(heading, statement):
     assert statement in " ".join(docs_section(heading).split())
