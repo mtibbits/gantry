@@ -721,7 +721,11 @@ AUTHORSHIP_FIELDS = (
 # What #16's name search removes before matching. Removals become one space and
 # never join lines.
 TRAILER_RE = re.compile(r"(?im)^[ \t]*(?:signed-off-by|co-authored-by):.*$")
-GITHUB_URL_RE = re.compile(r"(?i)(?:https?:" + SEP * 2 + r")?(?:www\.)?github\.com" + SEP + r"[^\s<>()\[\]\"'`]*")
+# A URL ends at the first character no owner or repository path holds, so a word
+# glued on after one, a query or a fragment is checked (fail closed). "." stays: it
+# is valid in a repository name.
+GITHUB_URL_RE = re.compile(
+    r"(?i)(?:https?:" + SEP * 2 + r")?(?:www\.)?github\.com" + SEP + r"[A-Za-z0-9._" + SEP + r"-]*")
 REPO_REF_RE = re.compile(r"(?<![\w.-])[A-Za-z0-9][A-Za-z0-9-]*" + SEP + r"[A-Za-z0-9._-]+#\d+")
 ORIGIN_RE = re.compile(
     r"^(?:https?:" + SEP * 2 + r"(?:[^@" + SEP + r"]+@)?github\.com" + SEP

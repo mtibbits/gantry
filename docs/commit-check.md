@@ -199,7 +199,10 @@ matches file paths as well as contents. Before matching it removes:
 
 - `<owner>/<repo>#N` references, `github.com/...` URLs and the
   `Signed-off-by:` and `Co-Authored-By:` trailer lines (what #16's name search
-  removes);
+  removes). A URL ends at the first character that is not an ASCII letter, a
+  digit, `.`, `_`, `-` or `/`, and what follows is checked, a query or fragment
+  included. Text glued on by `.` is removed with the URL, because `.` is valid
+  in a repository name;
 - this clone's own public identity, derived at run time from
   `git remote get-url origin`: `<owner>/<repo>` (bare, or in any URL) and
   `<owner>.github.io/<repo>`. Without a GitHub `origin` it removes no identity

@@ -859,10 +859,27 @@ def test_names_counts_staged_path(repo, denylist):
     f"fixed in {ENTRY}/repo#7",
     f"Co-Authored-By: {ENTRY} <x@example.invalid>",
     f"Signed-off-by: {ENTRY} <x@example.invalid>",
+    "https://github.com/" + ENTRY + "/" + "r/pull/1",
+    f"github.com/o/r.{ENTRY}",  # "." is valid in a repository name
 ])
 def test_names_removals_count_zero(repo, denylist, text):
     stage(repo, "notes/a.md", "subject\n" + text + "\n")
     assert names(repo, denylist, "--staged")[0] == 0
+
+
+@needs_git
+@pytest.mark.parametrize("glued", [
+    "github.com/o/r,",
+    "github.com/o/r;",
+    "github.com/o/r|",
+    "github.com/o/r#",
+    "github.com/o/r?q=",
+    "github.com/o/r" + chr(0x2014),
+    "github.com/o/r/blob/main/a,",
+])
+def test_names_counts_text_glued_to_a_url(repo, denylist, glued):
+    stage(repo, "notes/a.md", f"see {glued}{ENTRY} here\n")
+    assert names(repo, denylist, "--staged")[0] == 1
 
 
 @needs_git
@@ -1167,6 +1184,17 @@ def test_docs_cover_contract():
                   "gantry.denylist", "gantry.python", "commit_check_exempt.txt",
                   "fetch-depth", "--no-verify", "AUTHORSHIP_FIELDS", "::warning"):
         assert token in text, token
+
+
+NAMES_HEADING = "## The local hook: names and hostnames"
+
+
+@pytest.mark.parametrize("heading,statement", [
+    (NAMES_HEADING, "A URL ends at the first character that is not an ASCII letter, a digit, "
+                    "`.`, `_`, `-` or `/`, and what follows is checked"),
+])
+def test_docs_state_issue_120_behaviors(heading, statement):
+    assert statement in " ".join(docs_section(heading).split())
 
 
 def test_authorship_fields_constant():
