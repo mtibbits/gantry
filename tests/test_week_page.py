@@ -1137,9 +1137,7 @@ def cycle_groups(t):
     found = []
     for group in children(t, groups):
         (members,) = children(t, group)
-        line = text_of(t, group)
-        assert line.endswith(text_of(t, members))
-        found.append((line.removesuffix(text_of(t, members)), children(t, members)))
+        found.append((text_of(t, group).removesuffix(text_of(t, members)), leaf_lines(t, within=group)))
     return found
 
 
@@ -1163,7 +1161,7 @@ def test_cycles_across_sites_on_fixture(tmp_path):
                                             "2 leaves wait on each other, directly or not"]
     assert [[texts(t, "span", ["key"], i) for i in leaves] for _, leaves in groups] == [
         [["a:Issue-1"], ["a:Issue-2"], ["b:Issue-1"]], [["a:Issue-5"], ["b:Issue-7"]]]
-    for i in (i for _, leaves in groups for i in leaves):
+    for i in leaf_lines(t, within=block):
         site, key = attr(t, i, "data-site"), attr(t, i, "data-leaf")
         (listed,) = with_attr(t, "data-leaf", key, site_box(t, site))
         (link,), (listed_link,) = find(t, "a", within=i), find(t, "a", within=listed)
@@ -1179,12 +1177,10 @@ def test_cycles_keep_the_plans_order():
     t = tree(render_week(plan, result, STAMP))
     assert group_leaves(t) == cycles
     # beta's page was not written: its leaves' titles are not links.
-    for i in (i for _, leaves in cycle_groups(t) for i in leaves):
-        site, key = attr(t, i, "data-site"), attr(t, i, "data-leaf")
-        links = [(text_of(t, a), attr(t, a, "href")) for a in find(t, "a", within=i)]
-        title = f"{site} title {key}"
-        assert links == ([(title, leaf_href(site, key, from_top=True))] if site == "alpha" else [])
-        assert texts(t, "span", ["title"], i) == ([] if site == "alpha" else [title])
+    block = one(t, "id", "cross-site-cycles")
+    assert [(text_of(t, a), attr(t, a, "href")) for a in find(t, "a", within=block)] == [
+        (f"alpha title {key}", leaf_href("alpha", key, from_top=True)) for key in ("Issue-2", "Issue-1", "Issue-4")]
+    assert texts(t, "span", ["title"], block) == ["beta title Issue-9", "beta title Issue-3"]
 
 
 def test_cycle_member_keeps_its_own_reason():

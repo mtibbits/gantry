@@ -435,16 +435,15 @@ def _cycles(page) -> str:
     """The plan's cross_site_cycle report entries, one group each, in the
     plan's order; "" without one. The capacity entries are _capacity_notes'.
     A group gives no reason: a member can be unplanned for an earlier one."""
+    cycles = [entry["leaves"] for entry in page.plan.report if entry["kind"] == planner.CROSS_SITE_CYCLE]
+    if not cycles:
+        return ""
     groups = []
-    for entry in page.plan.report:
-        if entry["kind"] != planner.CROSS_SITE_CYCLE:
-            continue
+    for leaves in cycles:
         items = "".join(f'<li data-site="{esc(leaf["site"])}" data-leaf="{esc(leaf["key"])}">'
                         f'{_span("key", CYCLE_LEAF.format(**leaf))} {page.link(leaf["site"], leaf["key"])}</li>'
-                        for leaf in entry["leaves"])
-        groups.append(f'<li>{esc(CYCLE.format(n=len(entry["leaves"])))}<ul>{items}</ul></li>')
-    if not groups:
-        return ""
+                        for leaf in leaves)
+        groups.append(f'<li>{esc(CYCLE.format(n=len(leaves)))}<ul>{items}</ul></li>')
     return f'<div id="cross-site-cycles"><h3>{esc(CYCLES_HEAD)}</h3><ul>{"".join(groups)}</ul></div>'
 
 
