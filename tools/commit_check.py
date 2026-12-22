@@ -227,7 +227,7 @@ def decode_blob(data):
     if b"\0" in data:
         return None
     text = data.decode("utf-8", "replace")
-    return text[1:] if text.startswith("﻿") else text
+    return text[1:] if text.startswith("\ufeff") else text
 
 
 # --- rule 4: the ignore rules ------------------------------------------------------
@@ -430,6 +430,18 @@ def installation_config(path, data):
     return None
 
 
+def absolute_path_hits(path, text, exemptions):
+    """Rule 3: [(line number, form, matched text)] for each hit in text not exempt."""
+    if path == EXEMPT_PATH:  # read as the list, never scanned
+        return []
+    lines = text.split("\n")
+    return [
+        (lineno, form, lines[lineno - 1][start:end])
+        for lineno, form, start, end in line_hits(text)
+        if not is_exempt(path, lines[lineno - 1], start, end, exemptions)
+    ]
+
+
 def check_file(path, data, exemptions):
     """Rules 1-3 for one file version: finding lines without a commit prefix."""
     findings = []
@@ -440,12 +452,8 @@ def check_file(path, data, exemptions):
     if refused:
         why, line = refused
         findings.append(f"{path}{f':{line}' if line else ''}: installation-config ({why})")
-    text = decode_blob(data) if path != EXEMPT_PATH else None
-    if text is not None:
-        lines = text.split("\n")
-        for lineno, form, start, end in line_hits(text):
-            if not is_exempt(path, lines[lineno - 1], start, end, exemptions):
-                findings.append(f"{path}:{lineno}: absolute-path ({form})")
+    for lineno, form, _ in absolute_path_hits(path, decode_blob(data) or "", exemptions):
+        findings.append(f"{path}:{lineno}: absolute-path ({form})")
     return findings
 
 

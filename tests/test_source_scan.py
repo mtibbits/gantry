@@ -19,9 +19,8 @@ import pytest
 from commit_check import (
     EXEMPT_PATH,
     PATH_FORMS,
+    absolute_path_hits,
     entry_is_live,
-    is_exempt,
-    line_hits,
     parse_exemptions,
     path_form_hits,
 )
@@ -84,27 +83,18 @@ def code_files(root, hermetic=False):
     )
 
 
-def _line_scan(root, hermetic):
-    """(relpath, form, line, start, end) per hit; the exemption list is read, not scanned."""
-    for rel in code_files(root, hermetic=hermetic):
-        if rel == EXEMPT_PATH:
-            continue
-        text = (Path(root) / rel).read_bytes().decode("latin-1")
-        lines = text.split("\n")
-        for lineno, form, start, end in line_hits(text):
-            yield rel, form, lines[lineno - 1], start, end
-
-
-def raw_scan(root, hermetic=False):
-    return [(rel, form, line[start:end]) for rel, form, line, start, end in _line_scan(root, hermetic)]
+def raw_scan(root, hermetic=False, exemptions=()):
+    """(relpath, form, matched text) per hit that is not exempt."""
+    return [
+        (rel, form, matched)
+        for rel in code_files(root, hermetic=hermetic)
+        for _, form, matched in absolute_path_hits(
+            rel, (Path(root) / rel).read_bytes().decode("latin-1"), exemptions)
+    ]
 
 
 def scan(root, hermetic=False):
-    return [
-        (rel, form, line[start:end])
-        for rel, form, line, start, end in _line_scan(root, hermetic)
-        if not is_exempt(rel, line, start, end, ALLOW)
-    ]
+    return raw_scan(root, hermetic, ALLOW)
 
 
 # --- the tree ------------------------------------------------------------------

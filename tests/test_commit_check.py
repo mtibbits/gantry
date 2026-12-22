@@ -153,6 +153,10 @@ def test_line_hits_counts_newlines_only():
     assert text.split("\n")[1][start:end] == "~" + "/"
 
 
+def test_decode_blob_strips_the_mark():
+    assert commit_check.decode_blob(b"\xef\xbb\xbfa") == "a"
+
+
 # --- the exemption list (Task 2) --------------------------------------------------
 
 HOME = "/" + "home" + "/" + "someone" + "/"
@@ -416,6 +420,18 @@ def test_out_folder_in_any_case(path, why):
 
 # --- staged: rule 3 and the index (Task 5) ----------------------------------------
 
+@pytest.mark.parametrize("path,exempt,expected", [
+    ("notes/a.md", True, [(3, "tilde", TILDE)]),
+    ("notes/a.md", False, [(1, "posix_home", HOME.removesuffix("someone/")), (3, "tilde", TILDE)]),
+    (commit_check.EXEMPT_PATH, False, []),  # read as the list, never scanned
+])
+def test_absolute_path_hits(path, exempt, expected):
+    text = f"see {HOME}x\nclean\nand {TILDE}y\n"
+    entries, errors = commit_check.parse_exemptions(
+        f"notes/a.md | absolute-path | see {HOME}x | a reason\n" if exempt else "")
+    assert errors == [] and len(entries) == exempt
+    assert commit_check.absolute_path_hits(path, text, entries) == expected
+
 @pytest.mark.verifies("gantry:CON-3")
 @needs_git
 def test_staged_flags_every_form_in_every_shape(repo):
@@ -652,6 +668,7 @@ def test_range_root_commit(tmp_path):
 def test_range_needs_two_commits(repo):
     rc, out, err = tool(repo, "range", "HEAD", "no-such-rev")
     assert rc == 2, (out, err)
+    assert "not a commit: no-such-rev" in err
 
 
 EDITOR_BLOCK = "{c} Please enter the commit message for your changes. Lines starting\n"
@@ -758,6 +775,16 @@ def test_ci_push_new_branch_or_unknown_before(ci_repo, tmp_path, before):
     assert rc == 1, (out, err)
     assert out.splitlines()[0] == f"ci: range {inside[:12]} --not origin/main"
     assert named(out, inside) and not named(out, on_main)
+
+
+@needs_git
+@pytest.mark.parametrize("missing", ["base", "head"])
+def test_ci_pull_request_commit_not_in_clone(ci_repo, tmp_path, missing):
+    repo, before, inside = ci_repo
+    ends = {"base": {"sha": before}, "head": {"sha": inside}, missing: {"sha": "1" * 40}}
+    rc, out, err = ci(repo, tmp_path, "pull_request", {"pull_request": ends})
+    assert rc == 2, (out, err)
+    assert "is not in the clone" in err
 
 
 @needs_git
@@ -1186,8 +1213,14 @@ def test_install_hook_refuses_denylist_in_main_worktree_from_linked(repo, denyli
 
 @needs_git
 def test_install_hook_reinstalls_over_own(hooked, denylist):
+    older = f"#!/bin/sh\n{commit_check.HOOK_MARK}v0\nexit 0\n".encode("utf-8")
+    for name in HOOKS:
+        (hooks_dir(hooked) / name).write_bytes(older)
     rc, out, err = tool(hooked, "install-hook", "--denylist", str(denylist))
     assert rc == 0, (out, err)
+    for name in HOOKS:
+        written = (hooks_dir(hooked) / name).read_bytes()
+        assert written == commit_check.HOOK_TEXTS[name].encode("utf-8"), name
 
 
 @needs_git
@@ -1350,6 +1383,12 @@ def test_repo_tree_is_clean():
         pytest.skip("the gantry root is not a git work tree")
     rc, out, err = tool(ROOT, "tree")
     assert (rc, finding_lines(out)) == (0, []), (out, err)
+
+
+def test_tool_source_non_ascii_is_known():
+    # An invisible character cannot be seen in an editor or a diff; spell it as an escape.
+    text = TOOL.read_text(encoding="utf-8")
+    assert {c for c in text if ord(c) > 127} == {chr(0x2026)}
 
 
 def test_docs_cover_contract():

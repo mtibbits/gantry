@@ -64,7 +64,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
 
 The form list is one constant, `PATH_FORMS`, in the tool;
 `tests/test_source_scan.py` and `tests/test_samples.py` import it, so the three
-checks never disagree.
+checks never disagree. The tool and `tests/test_source_scan.py` also share one
+scan loop, `absolute_path_hits`.
 
 ## Modes
 
