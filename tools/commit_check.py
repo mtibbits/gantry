@@ -313,12 +313,12 @@ FIXTURE_ROOT = "tests/fixtures/"
 
 def generated_output(path):
     """Rule 1: why path is generated output, or None."""
-    parts = path.split(SEP)
-    if path.lower().endswith(".html") and not path.startswith(HTML_HOMES):
+    *folders, name = path.casefold().split(SEP)
+    if name.endswith(".html") and not path.startswith(HTML_HOMES):
         return "html page"
-    if parts[-1].casefold() in GENERATED_NAMES:
+    if name in GENERATED_NAMES:
         return "generated file name"
-    if "out" in (part.casefold() for part in parts[:-1]):
+    if "out" in folders:
         return "under an out/ folder"
     return None
 
@@ -355,22 +355,22 @@ def _spellings(value):
     return sorted((f for f in forms if f and "\n" not in f), key=len, reverse=True)
 
 
-def leaf_spans(path, text, doc, leaves):
-    """{key path: (start, end)} in text for each (key path, string) leaf that can be placed.
+def leaf_spans(path, text, doc, ats):
+    """{key path: (start, end)} in text for each string leaf in ats that can be placed.
 
     The parsers give no positions. So insert one letter after each place a
     wanted value is spelled and parse again: the place is a leaf's own when that
     leaf gained the letter and every other key path and string is as it was. Each
     place is parsed once however many leaves share the spelling.
     """
-    wanted = {at: _spellings(value) for at, value in leaves}
+    strings = list(leaf_paths(doc))
+    wanted = {at: _spellings(value) for at, value in strings if at in ats}
     ends = set()
     for form in {form for forms in wanted.values() for form in forms}:
         start = text.find(form)
         while start >= 0:
             ends.add(start + len(form))
             start = text.find(form, start + 1)
-    strings = list(leaf_paths(doc))
     spans = {}
     for end in sorted(ends):
         if len(spans) == len(wanted):
@@ -379,12 +379,12 @@ def leaf_spans(path, text, doc, leaves):
             trial = list(leaf_paths(parse_doc(path, text[:end] + "x" + text[end:])))
         except ValueError:
             continue
-        i = next((i for i, (old, new) in enumerate(zip(strings, trial)) if old != new), None)
-        if i is None:
+        changed = [pair for pair in zip(strings, trial) if pair[0] != pair[1]]
+        if len(trial) != len(strings) or len(changed) != 1:
             continue
-        at, value = strings[i]
+        (at, value), new = changed[0]
         form = next((f for f in wanted.get(at, ()) if text.endswith(f, 0, end)), None)
-        if form and trial == [*strings[:i], (at, value + "x"), *strings[i + 1:]]:
+        if form and new == (at, value + "x"):
             spans[at] = (end - len(form), end)
     return spans
 
@@ -414,7 +414,7 @@ def installation_config(path, data):
         return None
     text = decode_blob(data)
     try:
-        doc = tomllib.loads(text) if text is not None else {}
+        doc = parse_doc(path, text) if text is not None else {}
     except tomllib.TOMLDecodeError:
         return None
     if "config_version" not in doc or not ("devagent_config" in doc or "output_dir" in doc):
@@ -424,7 +424,7 @@ def installation_config(path, data):
     folder = posixpath.dirname(path)
     for at, value in leaf_paths(doc):
         if not _resolves_inside(folder, value):
-            span = leaf_spans(path, text, doc, [(at, value)]).get(at)
+            span = leaf_spans(path, text, doc, {at}).get(at)
             line = text.count("\n", 0, span[0]) + 1 if span else None
             return "fixture value not self-contained", line
     return None
@@ -844,11 +844,8 @@ def identity_res(repo):
 
 def _in_field(at, field):
     """True when the key path at is under the dotted field (a `[]` part is one index)."""
-    want = []
-    for part in field.split("."):
-        want += [part.removesuffix("[]"), int] if part.endswith("[]") else [part]
-    return len(at) >= len(want) and all(
-        isinstance(a, int) if w is int else a == w for a, w in zip(at, want))
+    want = [int if part == "[]" else part for part in field.replace("[]", ".[]").split(".")]
+    return [int if isinstance(a, int) else a for a in at[:len(want)]] == want
 
 
 def authorship_spans(path, text):
@@ -862,8 +859,8 @@ def authorship_spans(path, text):
         doc = parse_doc(path, text)
     except ValueError:
         return []  # nothing to skip: fail closed
-    leaves = [(at, v) for at, v in leaf_paths(doc) if any(_in_field(at, f) for f in fields)]
-    return sorted(leaf_spans(path, text, doc, leaves).values())
+    ats = {at for at, _ in leaf_paths(doc) if any(_in_field(at, f) for f in fields)}
+    return sorted(leaf_spans(path, text, doc, ats).values())
 
 
 def names_text(text, identity, spans=()):

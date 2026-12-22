@@ -397,10 +397,10 @@ def test_rule2_finding_names_no_key(repo):
     # the same value in a comment above and in a later key
     ('# "../x"\na = "../x"\nb = "../x"\n', ":3"),
     # spelled in a way the tool cannot place
-    ('a = "' + chr(92) + 'u002e./y"\n', ""),
+    ('a = "' + commit_check.BACK + 'u002e./y"\n', ""),
 ])
 def test_rule2_line_is_the_values_own(repo, body, where):
-    assert "../x" in body or chr(92) + "u002e" in body
+    assert "../x" in body or commit_check.BACK + "u002e" in body
     stage(repo, "tests/fixtures/own/gantry.toml",
           'config_version = 1\n' + body + 'output_dir = "out"\n')
     rc, out, err = tool(repo, "staged")
@@ -970,7 +970,6 @@ def test_names_authorship_fields_count_zero(repo, denylist):
     assert names(repo, denylist, "--all")[0] == 1
 
 
-BACKSLASH = chr(92)  # an escape typed in a fixture could be rewritten by an editing tool
 E_UMLAUT = chr(0xEB)
 PLUGIN = ".claude-plugin/plugin.json"
 MARKETPLACE = ".claude-plugin/marketplace.json"
@@ -1009,7 +1008,7 @@ AUTHORSHIP_CASES = {
         f'[project]\nauthors = [{{name = "{ENTRY}"}}]\n[tool.x]\nv = nan\n'), 0),
     # no position found, so nothing is skipped
     "json-unplaceable-escape": (PLUGIN, (
-        '{"author": {"name": "a' + BACKSLASH + "/" + f' {ENTRY}"}}}}'), 1),
+        '{"author": {"name": "a' + commit_check.BACK + "/" + f' {ENTRY}"}}}}'), 1),
     "json-cut-short": (PLUGIN, json.dumps({"author": {"name": ENTRY}})[:-1], 1),
 }
 
@@ -1019,7 +1018,7 @@ AUTHORSHIP_CASES = {
 def test_names_authorship_blanks_only_the_field(repo, denylist, case):
     path, text, expected = AUTHORSHIP_CASES[case]
     if case == "json-escaped-umlaut":
-        assert BACKSLASH + "u00eb" in text
+        assert commit_check.BACK + "u00eb" in text
     stage(repo, path, text)
     assert names(repo, denylist, "--staged")[0] == expected
 
@@ -1035,9 +1034,9 @@ def test_names_where_after_authorship_blank(repo, denylist):
 def test_leaf_spans_parses_each_place_once(monkeypatch):
     raw = f"Joe {ENTRY}"
     plugin = ('{"description": "' + raw + '", "author": {"name": "Jo'
-              + BACKSLASH + f'u0065 {ENTRY}"}}}}')
+              + commit_check.BACK + f'u0065 {ENTRY}"}}}}')
     text = '{"plugins": [' + ", ".join([plugin] * 40) + "]}"
-    assert BACKSLASH + "u0065" in text
+    assert commit_check.BACK + "u0065" in text
     assert json.loads(text)["plugins"][0]["author"]["name"] == raw
     calls, loads = [], json.loads
     monkeypatch.setattr(commit_check.json, "loads", lambda s: calls.append(1) or loads(s))

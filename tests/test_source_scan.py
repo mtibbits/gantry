@@ -83,7 +83,7 @@ def code_files(root, hermetic=False):
     )
 
 
-def raw_scan(root, hermetic=False, exemptions=()):
+def scan(root, hermetic=False, exemptions=ALLOW):
     """(relpath, form, matched text) per hit that is not exempt."""
     return [
         (rel, form, matched)
@@ -91,10 +91,6 @@ def raw_scan(root, hermetic=False, exemptions=()):
         for _, form, matched in absolute_path_hits(
             rel, (Path(root) / rel).read_bytes().decode("latin-1"), exemptions)
     ]
-
-
-def scan(root, hermetic=False):
-    return raw_scan(root, hermetic, ALLOW)
 
 
 # --- the tree ------------------------------------------------------------------
@@ -213,7 +209,7 @@ def test_exempt_file_not_scanned(shared_tree):
     path.write_bytes(("x | absolute-path | " + "~" + "/x | why\n").encode("utf-8"))
     try:
         assert EXEMPT_PATH in code_files(shared_tree)
-        assert raw_scan(shared_tree) == []
+        assert scan(shared_tree, exemptions=()) == []
     finally:
         path.unlink()
 
