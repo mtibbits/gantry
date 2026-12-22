@@ -1121,6 +1121,107 @@ def test_unknown_reason_as_text():
     assert "why-other" in t.elements[line]["classes"]
 
 
+# --- the cycles across sites (#167) -----------------------------------------------------------
+
+
+def cycle_entry(*leaves):
+    """A `cross_site_cycle` report entry of (site, key) pairs."""
+    return {"kind": planner.CROSS_SITE_CYCLE, "leaves": [{"site": site, "key": key} for site, key in leaves],
+            "text": None}
+
+
+def cycle_groups(t):
+    """The cycles block's groups, in page order: (the group's own line, its leaf lines)."""
+    block = one(t, "id", "cross-site-cycles")
+    (groups,) = [i for i in children(t, block) if t.elements[i]["tag"] == "ul"]
+    found = []
+    for group in children(t, groups):
+        (members,) = children(t, group)
+        line = text_of(t, group)
+        assert line.endswith(text_of(t, members))
+        found.append((line.removesuffix(text_of(t, members)), children(t, members)))
+    return found
+
+
+def group_leaves(t):
+    return [[(attr(t, i, "data-site"), attr(t, i, "data-leaf")) for i in leaves] for _, leaves in cycle_groups(t)]
+
+
+def test_cycles_across_sites_on_fixture(tmp_path):
+    result, page = fixture_build(tmp_path, "cross_site_cycle")
+    t = tree(page)
+    section = one(t, "id", "unplanned")
+    block = one(t, "id", "cross-site-cycles")
+    head = children(t, section)[0]
+    assert (t.elements[head]["tag"], text_of(t, head)) == ("h2", "Unplanned leaves")
+    assert next_sibling(t, head) == block
+    assert texts(t, "h3", within=block) == ["Cycles across sites"]
+    assert group_leaves(t) == [[(leaf["site"], leaf["key"]) for leaf in entry["leaves"]]
+                               for entry in result.plan.report]
+    groups = cycle_groups(t)
+    assert [line for line, _ in groups] == ["3 leaves wait on each other, directly or not",
+                                            "2 leaves wait on each other, directly or not"]
+    assert [[texts(t, "span", ["key"], i) for i in leaves] for _, leaves in groups] == [
+        [["a:Issue-1"], ["a:Issue-2"], ["b:Issue-1"]], [["a:Issue-5"], ["b:Issue-7"]]]
+    for i in (i for _, leaves in groups for i in leaves):
+        site, key = attr(t, i, "data-site"), attr(t, i, "data-leaf")
+        (listed,) = with_attr(t, "data-leaf", key, site_box(t, site))
+        (link,), (listed_link,) = find(t, "a", within=i), find(t, "a", within=listed)
+        assert (text_of(t, link), attr(t, link, "href")) == (text_of(t, listed_link), attr(t, listed_link, "href"))
+
+
+def test_cycles_keep_the_plans_order():
+    cycles = [[("beta", "Issue-9"), ("alpha", "Issue-2"), ("alpha", "Issue-1")],
+              [("alpha", "Issue-4"), ("beta", "Issue-3")]]
+    plan = make_plan(sites=[site_record("alpha"), site_record("beta")],
+                     report=[cycle_entry(*leaves) for leaves in cycles])
+    result = make_result([(site, key, f"{site} title {key}", None) for leaves in cycles for site, key in leaves])
+    t = tree(render_week(plan, result, STAMP))
+    assert group_leaves(t) == cycles
+    # beta's page was not written: its leaves' titles are not links.
+    for i in (i for _, leaves in cycle_groups(t) for i in leaves):
+        site, key = attr(t, i, "data-site"), attr(t, i, "data-leaf")
+        links = [(text_of(t, a), attr(t, a, "href")) for a in find(t, "a", within=i)]
+        title = f"{site} title {key}"
+        assert links == ([(title, leaf_href(site, key, from_top=True))] if site == "alpha" else [])
+        assert texts(t, "span", ["title"], i) == ([] if site == "alpha" else [title])
+
+
+def test_cycle_member_keeps_its_own_reason():
+    plan = make_plan(sites=[site_record("alpha", unplanned=[("Issue-1", "parked")]),
+                            site_record("beta", unplanned=[("Issue-2", "cross_site_cycle")])],
+                     report=[cycle_entry(("alpha", "Issue-1"), ("beta", "Issue-2"))])
+    t = tree(render_week(plan, make_result(), STAMP))
+    assert group_leaves(t) == [[("alpha", "Issue-1"), ("beta", "Issue-2")]]
+    assert texts(t, "span", ["reason"], one(t, "id", "cross-site-cycles")) == []
+    assert texts(t, "span", ["reason"], site_box(t, "alpha")) == ["parked"]
+
+
+def test_only_a_cycle_draws_the_block(tmp_path):
+    pages = {base: fixture_page(tmp_path / base, base) for base in FIXTURE_NAMES}
+    assert [base for base, page in pages.items() if with_attr(tree(page), "id", "cross-site-cycles")] == [
+        "cross_site_cycle"]
+    result, page = fixture_build(tmp_path / "no-plan", "cross_site_cycle", config={"portfolio_file": None})
+    assert (result.plan.status, result.plan.report) == ("no_plan", [])
+    assert with_attr(tree(page), "id", "cross-site-cycles") == []
+
+
+def test_cycles_leave_the_capacity_lines_alone():
+    invalid, unknown, later = "a broken rule", "an unknown key", "a later kind's line"
+    plan = make_plan(sites=[site_record("alpha"), site_record("beta")],
+                     report=[{"kind": planner.CAPACITY_INVALID, "leaves": [], "text": invalid},
+                             {"kind": planner.CAPACITY_UNKNOWN_KEY, "leaves": [], "text": unknown},
+                             {"kind": "later_kind", "leaves": [{"site": "alpha", "key": "Issue-8"}], "text": later},
+                             cycle_entry(("alpha", "Issue-1"), ("beta", "Issue-2"))])
+    page = render_week(plan, make_result(), STAMP)
+    t = tree(page)
+    assert list_lines(t, "capacity-violations") == [invalid]
+    assert list_lines(t, "capacity-warnings") == [unknown]
+    assert group_leaves(t) == [[("alpha", "Issue-1"), ("beta", "Issue-2")]]
+    # The embedded data holds every line too, so count in the visible text.
+    assert [visible_text(page).count(line) for line in (invalid, unknown, later)] == [1, 1, 0]
+
+
 # --- AC 10: per site --------------------------------------------------------------------------
 
 
@@ -1352,7 +1453,8 @@ def hostile_plan_and_result(page_models=None):
     The site name also reaches the lanes row, the P0 list (as site and
     holder) and the share-less lines; a not-built site carries [3] and [4];
     the mapping source is [5] and the allocation rule [9]. The key leaf
-    also carries PRIO, THINK and CHECK."""
+    also carries PRIO, THINK and CHECK. The report's one cycle names the
+    key leaf (linked) and [9] on a site [4] with no page."""
     h = HOSTILE
     site, key = h[3], h[2]
     assert not any(h[0] in other for other in h[1:])
@@ -1373,6 +1475,7 @@ def hostile_plan_and_result(page_models=None):
         sites=[site_record(site, unplanned=[("Issue-B", "beyond_horizon"), ("Issue-W", "waits_on_unplanned"),
                                             ("Issue-U", h[5])],
                            p0=[{"key": key, "held_by": [site]}], shareless=[HORIZON[1]])],
+        report=[cycle_entry((site, key), (h[4], h[9]))],
         unestimated_planned=1)
     planted = {"priority": PRIO, "models": Models(THINK, CHECK, "estimates_file")}
     result = make_result([(site, key, h[1], h[0], planted), (site, "Issue-B", h[3], None),
@@ -1394,6 +1497,8 @@ def test_week_hostile(node, tmp_path):
     assert texts(t, "span", ["unest"], line) == ["unestimated"]
     assert texts(t, "h4") == [HOSTILE[3]]
     assert texts(t, "span", ["held"]) == ["held by " + HOSTILE[3]]
+    assert texts(t, "span", ["key"], one(t, "id", "cross-site-cycles")) == [
+        f"{HOSTILE[3]}:{HOSTILE[2]}", f"{HOSTILE[4]}:{HOSTILE[9]}"]
     with open_page(write(tmp_path, html)) as page:
         page.drive("days", "10")
         page.drive("beyond-1", "toggle")

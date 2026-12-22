@@ -1317,10 +1317,11 @@ def test_no_home_defers_to_32():
 
 def week_link_count(plan):
     """The links the week view holds, counted off the plan file: each placement,
-    then each site's P0 and unplanned entries."""
+    then each site's P0 and unplanned entries, then each leaf of a cycle across sites."""
     n = sum(len(block["leaves"]) for day in plan["days"] for block in day["blocks"])
     n += sum(len(day["lanes_row"]) for day in plan["days"])
-    return n + sum(len(site["p0"]) + len(site["unplanned"]) for site in plan["sites"])
+    n += sum(len(site["p0"]) + len(site["unplanned"]) for site in plan["sites"])
+    return n + sum(len(entry["leaves"]) for entry in plan["report"] if entry["kind"] == "cross_site_cycle")
 
 
 def test_week_page_links_land(tmp_path, monkeypatch):
@@ -1335,6 +1336,18 @@ def test_week_page_links_land(tmp_path, monkeypatch):
     assert all(lands(out, "week.html", href) for href in links)
     assert f"bakery: not built: {NO_WBS_REASON}" in text
     assert f"marsh: not built: {UNREADABLE_REASON}" in text
+
+
+def test_week_page_links_land_with_cycles(tmp_path):
+    copy = plan_install(tmp_path, "cross_site_cycle")
+    code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
+    assert code == 0, stderr
+    out = copy / "out"
+    links = page_links((out / "week.html").read_bytes().decode("utf-8"))
+    plan = json.loads((out / "week-plan.json").read_bytes())
+    # Five leaves in the fixture's two cycles, each linked there and in its site's list.
+    assert len(links) == week_link_count(plan) == week_link_count({**plan, "report": []}) + 5
+    assert all(lands(out, "week.html", href) for href in links)
 
 
 def test_week_hostile_key_href_lands(tmp_path):
