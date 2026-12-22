@@ -5,7 +5,8 @@
 # The job id is the required check's name in the default-branch ruleset:
 # renaming the job or giving it a matrix changes that name, and removing the
 # job leaves every pull request waiting: drop the ruleset entry first.
-# tests/test_manifest_check_workflow.py pins this file's shape.
+# The last step runs the operator's install with the oldest supported release
+# instead (#147). tests/test_manifest_check_workflow.py pins this file's shape.
 name: manifest-check
 
 on:
@@ -41,3 +42,23 @@ jobs:
         run: claude plugin validate --strict .
       - shell: bash
         run: claude plugin tag --dry-run --force
+      # The oldest supported Claude Code (#147; README, Supported versions, the
+      # `| Claude Code |` row): the operator's two install commands on this
+      # checkout as a local marketplace, with no login, in a prefix, config
+      # folder and HOME of their own. PATH is changed for this step only, so the
+      # latest release stays the `claude` of the steps above. Never raised to make
+      # the job pass.
+      - shell: bash
+        env:
+          FLOOR_CLAUDE_CODE: 2.1.0
+        run: |
+          npm install --prefix "$RUNNER_TEMP/claude-code-floor" --no-audit --no-fund "@anthropic-ai/claude-code@$FLOOR_CLAUDE_CODE"
+          export PATH="$RUNNER_TEMP/claude-code-floor/node_modules/.bin:$PATH" CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config-floor" HOME="$RUNNER_TEMP/claude-home-floor" DISABLE_AUTOUPDATER=1
+          mkdir "$CLAUDE_CONFIG_DIR" "$HOME"
+          type -ap claude
+          claude --version
+          test "$(command -v claude)" = "$RUNNER_TEMP/claude-code-floor/node_modules/.bin/claude"
+          test "$(claude --version)" = "$FLOOR_CLAUDE_CODE (Claude Code)"
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
+          claude plugin install gantry@gantry
+          test "$(claude --version)" = "$FLOOR_CLAUDE_CODE (Claude Code)"
