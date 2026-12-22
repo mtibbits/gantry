@@ -211,8 +211,11 @@ matches file paths as well as contents. Before matching it removes:
 - authorship metadata, the fields that must carry the author's name:
   `LICENSE`, `author` in `.claude-plugin/plugin.json`, `owner` and each plugin
   entry's `author` in `.claude-plugin/marketplace.json`, and `authors` in
-  `pyproject.toml`. The list is one constant, `AUTHORSHIP_FIELDS`, in the
-  tool; an issue that adds an authorship field extends it.
+  `pyproject.toml`. Only the field's own occurrence is skipped: the same name
+  elsewhere in that file is counted, and so is an authorship value whose
+  position the tool cannot determine. `LICENSE` is skipped whole. The list is
+  one constant, `AUTHORSHIP_FIELDS`, in the tool; an issue that adds an
+  authorship field extends it.
 
 `names` reports a **count only**: `names: <N> matches`. `--where` adds each
 match's file and line, never the matched text or the entry (a match inside a

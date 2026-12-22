@@ -902,6 +902,92 @@ def test_names_authorship_fields_count_zero(repo, denylist):
     assert names(repo, denylist, "--all")[0] == 1
 
 
+BACKSLASH = chr(92)  # an escape typed in a fixture could be rewritten by an editing tool
+E_UMLAUT = chr(0xEB)
+PLUGIN = ".claude-plugin/plugin.json"
+MARKETPLACE = ".claude-plugin/marketplace.json"
+OWNER_JSON = '"owner": {"name": "' + ENTRY + '"}'
+
+AUTHORSHIP_CASES = {
+    # the name is also somewhere the author field is not
+    "json-description-after": (PLUGIN, json.dumps(
+        {"author": {"name": ENTRY}, "description": f"made by {ENTRY}"}), 1),
+    "json-description-before": (PLUGIN, json.dumps(
+        {"description": ENTRY, "author": {"name": ENTRY}}), 1),
+    "json-key": (PLUGIN, json.dumps({"author": {"name": ENTRY}, "x": {ENTRY: 1}}), 1),
+    "json-author-twice": (PLUGIN, (
+        '{"author": {"name": "' + ENTRY + '"}, "author": {"name": "' + ENTRY + '"}}'), 1),
+    "json-plugin-name": (MARKETPLACE, json.dumps({
+        "owner": {"name": ENTRY},
+        "plugins": [{"name": ENTRY, "author": {"name": ENTRY}},
+                    {"name": "b", "author": {"name": ENTRY}}],
+    }), 1),
+    # the parser keeps the last owner in the first one's place, so document order
+    # is not text order; the first owner and the homepage count
+    "json-owner-repeated": (MARKETPLACE, "{" + OWNER_JSON + ', "plugins": ' + json.dumps(
+        [{"author": {"name": ENTRY}, "homepage": ENTRY}, {"author": {"name": ENTRY}}],
+    ) + ", " + OWNER_JSON + "}", 2),
+    "toml-description": ("pyproject.toml", (
+        f'[project]\nauthors = [{{name = "{ENTRY}"}}]\ndescription = "by {ENTRY}"\n'), 1),
+    "toml-comment": ("pyproject.toml", (
+        f'# by {ENTRY}\n[project]\nname = "g"\n[[project.authors]]\nname = "{ENTRY}"\n'), 1),
+    # the name is only in the author field
+    "json-raw-umlaut-and-quotes": (PLUGIN, json.dumps(
+        {"author": {"name": f'Jo{E_UMLAUT} "{ENTRY}"'}}, ensure_ascii=False), 0),
+    "json-escaped-umlaut": (PLUGIN, json.dumps({"author": {"name": f"Jo{E_UMLAUT} {ENTRY}"}}), 0),
+    "toml-single-quotes-and-email": ("pyproject.toml", (
+        f"[[project.authors]]\nname = '{ENTRY}'\nemail = \"{ENTRY}@example.invalid\"\n"), 0),
+    "toml-nan": ("pyproject.toml", (
+        f'[project]\nauthors = [{{name = "{ENTRY}"}}]\n[tool.x]\nv = nan\n'), 0),
+    # no position found, so nothing is skipped
+    "json-unplaceable-escape": (PLUGIN, (
+        '{"author": {"name": "a' + BACKSLASH + "/" + f' {ENTRY}"}}}}'), 1),
+    "json-cut-short": (PLUGIN, json.dumps({"author": {"name": ENTRY}})[:-1], 1),
+}
+
+
+@needs_git
+@pytest.mark.parametrize("case", sorted(AUTHORSHIP_CASES))
+def test_names_authorship_blanks_only_the_field(repo, denylist, case):
+    path, text, expected = AUTHORSHIP_CASES[case]
+    if case == "json-escaped-umlaut":
+        assert BACKSLASH + "u00eb" in text
+    stage(repo, path, text)
+    assert names(repo, denylist, "--staged")[0] == expected
+
+
+@needs_git
+def test_names_where_after_authorship_blank(repo, denylist):
+    stage(repo, "pyproject.toml",
+          f'[project]\nauthors = [{{name = "{ENTRY}"}}]\ndescription = "by {ENTRY}"\n')
+    _, out, _ = names(repo, denylist, "--staged", "--where")
+    assert out.splitlines() == ["names: pyproject.toml:3", "names: 1 match"]
+
+
+def test_leaf_spans_parses_each_place_once(monkeypatch):
+    raw = f"Joe {ENTRY}"
+    plugin = ('{"description": "' + raw + '", "author": {"name": "Jo'
+              + BACKSLASH + f'u0065 {ENTRY}"}}}}')
+    text = '{"plugins": [' + ", ".join([plugin] * 40) + "]}"
+    assert BACKSLASH + "u0065" in text
+    assert json.loads(text)["plugins"][0]["author"]["name"] == raw
+    calls, loads = [], json.loads
+    monkeypatch.setattr(commit_check.json, "loads", lambda s: calls.append(1) or loads(s))
+    assert commit_check.authorship_spans(MARKETPLACE, text) == []
+    assert 1 < len(calls) <= text.count(raw) + 1
+
+
+def test_authorship_span_is_the_value_not_an_equal_key():
+    text = json.dumps({"author": {ENTRY: ENTRY}})
+    start = text.rindex(ENTRY)
+    assert commit_check.authorship_spans(PLUGIN, text) == [(start, start + len(ENTRY))]
+
+
+def test_walk_strings_dotted_form():
+    node = {"a": {"b": ["x", {"c": "y"}]}}
+    assert list(commit_check.walk_strings(node)) == [("a.b[0]", "x"), ("a.b[1].c", "y")]
+
+
 @needs_git
 def test_names_clone_identity(repo, denylist):
     stage(repo, "notes/a.md", f"{ENTRY}/gantry\n")
@@ -1192,6 +1278,8 @@ NAMES_HEADING = "## The local hook: names and hostnames"
 @pytest.mark.parametrize("heading,statement", [
     (NAMES_HEADING, "A URL ends at the first character that is not an ASCII letter, a digit, "
                     "`.`, `_`, `-` or `/`, and what follows is checked"),
+    (NAMES_HEADING, "Only the field's own occurrence is skipped: the same name elsewhere in "
+                    "that file is counted"),
 ])
 def test_docs_state_issue_120_behaviors(heading, statement):
     assert statement in " ".join(docs_section(heading).split())

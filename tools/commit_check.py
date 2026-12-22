@@ -323,16 +323,70 @@ def generated_output(path):
     return None
 
 
-def walk_strings(node, dotted=""):
-    """(dotted key, string) for every string leaf, in every table and array."""
+def leaf_paths(node, at=()):
+    """(key path, string) for every string leaf, in every table and array."""
     if isinstance(node, dict):
         for key, value in node.items():
-            yield from walk_strings(value, f"{dotted}.{key}" if dotted else key)
+            yield from leaf_paths(value, (*at, key))
     elif isinstance(node, list):
         for i, value in enumerate(node):
-            yield from walk_strings(value, f"{dotted}[{i}]")
+            yield from leaf_paths(value, (*at, i))
     elif isinstance(node, str):
-        yield dotted, node
+        yield at, node
+
+
+def walk_strings(node, dotted=""):
+    """(dotted key, string) for every string leaf, in every table and array."""
+    for at, value in leaf_paths(node):
+        key = dotted
+        for part in at:
+            key = f"{key}[{part}]" if isinstance(part, int) else f"{key}.{part}" if key else part
+        yield key, value
+
+
+def parse_doc(path, text):
+    """The parsed TOML or JSON document; ValueError when it does not parse."""
+    return tomllib.loads(text) if path.lower().endswith(".toml") else json.loads(text)
+
+
+def _spellings(value):
+    """The ways value is looked for in a file's text, longest first."""
+    forms = {value, json.dumps(value, ensure_ascii=False)[1:-1], json.dumps(value)[1:-1]}
+    return sorted((f for f in forms if f and "\n" not in f), key=len, reverse=True)
+
+
+def leaf_spans(path, text, doc, leaves):
+    """{key path: (start, end)} in text for each (key path, string) leaf that can be placed.
+
+    The parsers give no positions. So insert one letter after each place a
+    wanted value is spelled and parse again: the place is a leaf's own when that
+    leaf gained the letter and every other key path and string is as it was. Each
+    place is parsed once however many leaves share the spelling.
+    """
+    wanted = {at: _spellings(value) for at, value in leaves}
+    ends = set()
+    for form in {form for forms in wanted.values() for form in forms}:
+        start = text.find(form)
+        while start >= 0:
+            ends.add(start + len(form))
+            start = text.find(form, start + 1)
+    strings = list(leaf_paths(doc))
+    spans = {}
+    for end in sorted(ends):
+        if len(spans) == len(wanted):
+            break
+        try:
+            trial = list(leaf_paths(parse_doc(path, text[:end] + "x" + text[end:])))
+        except ValueError:
+            continue
+        i = next((i for i, (old, new) in enumerate(zip(strings, trial)) if old != new), None)
+        if i is None:
+            continue
+        at, value = strings[i]
+        form = next((f for f in wanted.get(at, ()) if text.endswith(f, 0, end)), None)
+        if form and trial == [*strings[:i], (at, value + "x"), *strings[i + 1:]]:
+            spans[at] = (end - len(form), end)
+    return spans
 
 
 def _lexical_join(folder, value):
@@ -709,8 +763,9 @@ def cmd_ci(repo, args):
 
 # --- names: the private denylist ------------------------------------------------
 
-# Fields that must carry the author's name; their values are public in that file
-# already, so names skips them. A later issue that adds such a field extends this.
+# Fields that must carry the author's name. names skips the field's own occurrence
+# only, and counts the same name elsewhere in that file. A later issue that adds
+# such a field extends this.
 AUTHORSHIP_FIELDS = (
     ("LICENSE", None),                                   # the whole file
     (".claude-plugin/plugin.json", "author"),
@@ -772,47 +827,43 @@ def identity_res(repo):
     ]
 
 
-def _field_leaves(node, parts):
-    """Every string leaf under the dotted field path (a `[]` part walks a list)."""
-    if not parts:
-        yield from (s for _, s in walk_strings(node))
-        return
-    key, many = parts[0].removesuffix("[]"), parts[0].endswith("[]")
-    value = node.get(key) if isinstance(node, dict) else None
-    for item in (value if many and isinstance(value, list) else [value] if not many else []):
-        yield from _field_leaves(item, parts[1:])
+def _in_field(at, field):
+    """True when the key path at is under the dotted field (a `[]` part is one index)."""
+    want = []
+    for part in field.split("."):
+        want += [part.removesuffix("[]"), int] if part.endswith("[]") else [part]
+    return len(at) >= len(want) and all(
+        isinstance(a, int) if w is int else a == w for a, w in zip(at, want))
 
 
-def authorship_values(path, text):
-    """None to skip the whole file, else the authorship strings to blank in it."""
+def authorship_spans(path, text):
+    """None to skip the whole file, else the authorship values' spans, in text order."""
     fields = [f for p, f in AUTHORSHIP_FIELDS if p == path]
     if not fields:
         return []
     if None in fields:
         return None
     try:
-        doc = tomllib.loads(text) if path.endswith(".toml") else json.loads(text)
+        doc = parse_doc(path, text)
     except ValueError:
         return []  # nothing to skip: fail closed
-    values = set()
-    for field in fields:
-        values.update(v for v in _field_leaves(doc, field.split(".")) if v)
-    return sorted(values | {json.dumps(v)[1:-1] for v in values}, key=len, reverse=True)
+    leaves = [(at, v) for at, v in leaf_paths(doc) if any(_in_field(at, f) for f in fields)]
+    return sorted(leaf_spans(path, text, doc, leaves).values())
 
 
-def names_text(text, identity, blank=()):
-    """The text after the removals, one space per removal."""
-    for value in blank:
-        text = text.replace(value, " ")
+def names_text(text, identity, spans=()):
+    """The text after the removals, one space per removal; spans are in text order."""
+    for start, end in reversed(spans):
+        text = text[:start] + " " + text[end:]
     for pattern in (TRAILER_RE, GITHUB_URL_RE, REPO_REF_RE, *identity):
         text = pattern.sub(" ", text)
     return text
 
 
-def names_lines(text, identity, matcher, blank=()):
+def names_lines(text, identity, matcher, spans=()):
     """The line number of each match, one entry per match."""
     hits = []
-    for lineno, line in enumerate(names_text(text, identity, blank).split("\n"), 1):
+    for lineno, line in enumerate(names_text(text, identity, spans).split("\n"), 1):
         hits += [lineno] * len(matcher.findall(line))
     return hits
 
@@ -828,9 +879,9 @@ def cmd_names(repo, args):
             shown = mask(path)
             where += [f"names: {shown} (path)"] * len(matcher.findall(names_text(path, identity)))
             text = decode_blob(data)
-            blank = authorship_values(path, text) if text is not None else None
-            if blank is not None:
-                where += [f"names: {shown}:{i}" for i in names_lines(text, identity, matcher, blank)]
+            spans = authorship_spans(path, text) if text is not None else None
+            if spans is not None:
+                where += [f"names: {shown}:{i}" for i in names_lines(text, identity, matcher, spans)]
     else:
         text = read_text_file(args.message or args.text)
         label = "message" if args.message else "text"
