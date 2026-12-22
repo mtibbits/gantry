@@ -1301,6 +1301,107 @@ def test_remove_replace_and_write_act_on_a_file_link_not_its_target(tree):
     assert (out / "target.txt").read_bytes() == b"target"
     assert (elsewhere / "keep.txt").read_bytes() == b"keep"
 
+# --- a root's own path (#123) ---------------------------------------------------------
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("what", ["folder", "file", "missing"])
+def test_a_file_root_is_never_listed(tmp_path, what):
+    path = tmp_path / "notafile"
+    if what == "folder":
+        path.mkdir()
+        (path / "secret.txt").write_bytes(b"x")
+    elif what == "file":
+        path.write_bytes(b"x")
+    roots = add_root(Roots(()), path, key="portfolio_file", kind="file")
+    with pytest.raises(OutsideRoots) as e:
+        list_confined(roots, path, key="portfolio_file")
+    assert e.value.kind == "read"
+
+
+@pytest.mark.parametrize("file_root_first", [True, False])
+def test_a_folder_in_a_directory_root_is_listed_whatever_else_names_it(tmp_path, file_root_first):
+    folder = tmp_path / "plan" / "deep"
+    folder.mkdir(parents=True)
+    (folder / "x.md").write_bytes(b"x")
+    adds = [(folder, "estimates", "file"), (tmp_path / "plan", "devdoc_dir", "directory")]
+    roots = Roots(())
+    for path, key, kind in adds if file_root_first else adds[::-1]:
+        roots = add_root(roots, path, key=key, kind=kind)
+    assert [e.name for e in list_confined(roots, folder, key="x")] == ["x.md"]
+    assert [e.name for e in list_confined(roots, tmp_path / "plan", key="x")] == ["deep"]
+
+
+def _opened(mode):
+    def act(roots, path, other):
+        open_confined(roots, path, mode, key="output_dir").close()
+    return act
+
+
+# Every helper that writes, renames or removes the entry `path`; `other` is a file below the root.
+ENTRY_ACTS = {
+    "write": lambda roots, path, other: write_confined(roots, path, b"x", key="output_dir"),
+    "remove": lambda roots, path, other: remove_confined(roots, path, key="output_dir"),
+    "rmtree": lambda roots, path, other: rmtree_confined(roots, path, key="output_dir"),
+    "replace-source": lambda roots, path, other: replace_confined(roots, path, other, key="output_dir"),
+    "replace-target": lambda roots, path, other: replace_confined(roots, other, path, key="output_dir"),
+    **{f"open-{mode}": _opened(mode) for mode in ("w", "wb", "a", "x", "r+")},
+}
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("form", ["plain", "trailing-separator", "dotdot"])
+@pytest.mark.parametrize("state", ["missing", "present"])
+@pytest.mark.parametrize("act", list(ENTRY_ACTS))
+def test_no_write_acts_at_a_writable_roots_own_path(tmp_path, state, act, form):
+    """The entry of a root's own path lies in the folder above it, outside the root."""
+    parent = tmp_path / "parent"
+    out = parent / "out"
+    parent.mkdir()
+    if state == "present":
+        out.mkdir()
+        (out / "kept.txt").write_bytes(b"kept")
+    roots = directory_roots([], writable=[out])
+    path = {"plain": str(out), "trailing-separator": str(out) + os.sep,
+            "dotdot": os.path.join(str(out), "sub", "..")}[form]
+    with pytest.raises(OutsideRoots) as e:
+        ENTRY_ACTS[act](roots, path, out / "kept.txt")
+    assert e.value.kind == "write"
+    assert os.listdir(parent) == (["out"] if state == "present" else [])
+    if state == "present":
+        assert os.listdir(out) == ["kept.txt"] and (out / "kept.txt").read_bytes() == b"kept"
+
+
+def test_a_link_back_to_the_root_is_not_opened_for_writing(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    link_dir(out, out / "self")
+    with pytest.raises(OutsideRoots) as e:
+        open_confined(directory_roots([], writable=[out]), out / "self", "w", key="output_dir")
+    assert e.value.kind == "write"
+
+
+def test_a_write_below_the_root_and_mkdir_at_it_still_work(tmp_path):
+    out = tmp_path / "deep" / "out"
+    roots = directory_roots([], writable=[out])
+    mkdir_confined(roots, out, key="output_dir")
+    write_confined(roots, out / "x", b"page", key="output_dir")
+    assert (out / "x").read_bytes() == b"page"
+    with open_confined(roots, out / "x", "w", key="output_dir") as handle:
+        handle.write("again")
+    assert (out / "x").read_bytes() == b"again"
+
+
+def test_a_root_inside_a_writable_root_is_written_through_the_outer_one(tmp_path):
+    out, inner = tmp_path / "out", tmp_path / "out" / "inner"
+    out.mkdir()
+    with pytest.raises(OutsideRoots):
+        write_confined(directory_roots([out], writable=[inner]), inner, b"x", key="output_dir")
+    assert os.listdir(out) == []
+    write_confined(directory_roots([], writable=[inner, out]), inner, b"x", key="output_dir")
+    assert os.listdir(out) == ["inner"] and inner.read_bytes() == b"x"
+
+
 def test_portfolio_writes_nothing_so_holds_no_writable_root(tmp_path, capsys):
     from gantry.cli import main
 

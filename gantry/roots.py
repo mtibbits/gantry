@@ -7,7 +7,10 @@ devagent config), plus the package directory. Each function takes the run's
 `Roots` first and a path second, resolves the path at the moment of use
 (links and junctions followed, `..` collapsed), refuses it unless the result
 lies under a root (for a write, a writable one), and then acts on the
-resolved path it checked, never on the path as given. A refusal raises
+resolved path it checked, never on the path as given. A file root is never
+listed, and a directory root's own path is never written, renamed or removed
+(only `mkdir_confined` makes it): that entry lies in the folder above (#123).
+A refusal raises
 `OutsideRoots`, whose message names the config key or file kind (and the
 site) and never an absolute path. There is no module state, and every value
 handed out that carries a path is a `PurePath`.
@@ -154,6 +157,16 @@ def _admits(root: Root, canon: str) -> bool:
     return canon == mine if root.kind == "file" else _within(canon, mine)
 
 
+def _admits_entry(root: Root, canon: str) -> bool:
+    """`_admits` for an operation on the path's entry in its parent folder: a
+    directory root's own entry lies outside it."""
+    return _admits(root, canon) and (root.kind == "file" or canon != _comparable(str(root.path)))
+
+
+def _admits_listing(root: Root, canon: str) -> bool:
+    return root.kind != "file" and _admits(root, canon)
+
+
 def _admitting(roots, path, write, admits=_admits):
     """The first root (for a write, the first writable one) that `admits` the
     resolved `path`, or None."""
@@ -164,26 +177,26 @@ def _admitting(roots, path, write, admits=_admits):
     return None
 
 
-def _check(roots, path, *, key, site, write=False):
+def _check(roots, path, *, key, site, write=False, admits=_admits):
     """The resolved path text, or raise OutsideRoots."""
     resolved = os.path.realpath(_text(path))
-    root = _admitting(roots, resolved, write)
+    root = _admitting(roots, resolved, write, admits)
     if root is None:
         raise OutsideRoots(key, "write" if write else "read", site)
     return resolved
 
 
 def _check_entry(roots, path, *, key, site):
-    """The resolved folder joined with the path's last part, unresolved, under
+    """The resolved folder joined with the path's last part, unresolved, below
     a writable root, or raise OutsideRoots. A write, rename or removal then
     acts on a link at `path` itself, as os.replace and os.remove do, never on
     what it points at."""
     text = _text(path)
     head, leaf = os.path.split(text)
     if leaf in ("", ".", ".."):
-        return _check(roots, path, key=key, site=site, write=True)
+        return _check(roots, path, key=key, site=site, write=True, admits=_admits_entry)
     resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
-    if _admitting(roots, resolved, True) is None:
+    if _admitting(roots, resolved, True, _admits_entry) is None:
         raise OutsideRoots(key, "write", site)
     return resolved
 
@@ -379,14 +392,14 @@ def _nofollow(path, flags):
 
 
 def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, encoding=None):
-    """open() on the resolved path, under a root (for w, a, x or +, a writable one).
+    """open() on the resolved path, under a root (for w, a, x or +, below a writable one).
 
     `follow_links=False` refuses a path with a link component below its root
     with LinkRefused, without opening the target (gantry/devagent_records.py). A
     write mode opens the refresh job's lock and log (#35).
     """
     write = any(c in mode for c in "wax+")
-    resolved = _check(roots, path, key=key, site=site, write=write)
+    resolved = _check(roots, path, key=key, site=site, write=write, admits=_admits_entry if write else _admits)
     if not follow_links:
         _refuse_links(roots, path, key=key, site=site)
     return open(resolved, mode, encoding=encoding, opener=_nofollow)
@@ -577,6 +590,7 @@ def stat_confined(roots, path, *, key, site=None) -> os.stat_result:
 
 def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     """The folder's entries; outside every root it raises, never answers empty.
+    A file root admits no listing, so a folder only a file key names is refused.
 
     Each entry's type comes from the listing's own entry data (#171): on
     Windows that is the directory read itself, reparse tag included, with no
@@ -586,7 +600,7 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     how an entry is reported: every confined open resolves and checks its own
     path again, so nothing is opened on the listing's word.
     """
-    resolved = _check(roots, path, key=key, site=site)
+    resolved = _check(roots, path, key=key, site=site, admits=_admits_listing)
     entries = []
     with os.scandir(resolved) as it:
         for e in it:
@@ -622,7 +636,8 @@ def resolve_confined(roots, path, *, key, site=None) -> PurePath:
 def write_confined(roots, path, data: bytes, *, key, site=None):
     """Write `data` through a temporary file in the same folder and a rename:
     no partial file. The file gets the mode any new file gets; a link at
-    `path` is replaced, not followed."""
+    `path` is replaced, not followed. A root's own path is refused: both files
+    would be made in the folder above it."""
     resolved = _check_entry(roots, path, key=key, site=site)
     folder = os.path.dirname(resolved)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{PurePath(resolved).stem}.", suffix=".tmp")
@@ -656,8 +671,9 @@ def remove_confined(roots, path, *, key, site=None):
 
 def mkdir_confined(roots, path, *, key, site=None):
     """Make the folder and its missing parents. The folder must lie under a
-    writable root; the root's own missing ancestors (a new output_dir's
-    parents) are created too, the one write outside a writable root."""
+    writable root or be one; the root's own missing ancestors (a new
+    output_dir's parents) are created too, the one write outside a writable
+    root."""
     resolved = _check(roots, path, key=key, site=site, write=True)
     _makedirs(resolved)
 
