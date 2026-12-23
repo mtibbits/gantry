@@ -56,13 +56,15 @@ def draw(look, *, zone=EST, stamp=STAMP, sample_mode=False):
     return render_look_back(look, zone=zone, stamp=stamp, sample_mode=sample_mode)
 
 
-def look_of(sites=WEEK, start=START, end=END, reference=AFTER):
-    """look_back() of a document of `sites`, {site: rows}; a list of rows is the site `harbor`'s."""
-    return of_document(written(sites if isinstance(sites, dict) else {"harbor": sites}), start, end, reference)
+def look_of(sites=WEEK, start=START, end=END, reference=AFTER, made=None):
+    """look_back() of a document of `sites`, {site: rows}; a list of rows is the site `harbor`'s. Its
+    actuals were `made` at the reference time unless said."""
+    doc = written(sites if isinstance(sites, dict) else {"harbor": sites}, made=stamp(made or reference))
+    return of_document(doc, start, end, reference)
 
 
-def page_of(sites=WEEK, start=START, end=END, reference=AFTER, **how):
-    return draw(look_of(sites, start, end, reference), **how)
+def page_of(sites=WEEK, start=START, end=END, reference=AFTER, made=None, **how):
+    return draw(look_of(sites, start, end, reference, made), **how)
 
 
 # --- many issues ----------------------------------------------------------------------------------

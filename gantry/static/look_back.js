@@ -32,8 +32,8 @@
     const target = event.target instanceof Element ? event.target : null;
     const bar = target === null ? null : target.closest("a.bar");
     if (bar !== null) show(bar);
-    // Elsewhere in the timeline, or in the box, the row stays: nothing flickers between two bars.
-    else if (target === null || !(time.contains(target) || box.contains(target))) hide();
+    // Elsewhere in the timeline's section, which holds the box, the row stays: nothing flickers between two bars.
+    else if (target === null || !time.contains(target)) hide();
   };
 
   head.replaceChildren(table.querySelector("thead tr").cloneNode(true));

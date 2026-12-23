@@ -20,7 +20,7 @@ from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of,
                                typical_week, worst_week)
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe, page_findings
 from page_script.harness import Planted, open_page
-from test_look_back import EDT, END, EST, START, Eastern, closed, full_document, of_document, reads, stamp, work, written
+from test_look_back import AFTER, EDT, END, EST, START, Eastern, closed, full_document, of_document, reads, stamp, work, written
 from test_leafbox import page_style
 from test_worksite_page import by_id, find, text_of, tree, write
 
@@ -118,8 +118,9 @@ def test_strip():
                                  "160 h no issue worked on, tern (perhaps too high)"]
     assert said(t, "waiting-note") == (
         "Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes "
-        "are left out. Work with no issue is not seen here, so \"no issue worked on\" does not mean that the machine "
-        "was idle.")
+        "are left out. Hours in which an issue waited do not count as \"no issue worked on\". Work with no issue is not "
+        "seen here, so \"no issue worked on\" does not mean that the machine was idle.")
+    assert not has_id(t, "made-note")
     assert said(t, "high-note") == HIGH
 
 
@@ -148,6 +149,27 @@ def test_strip_when_a_figure_is_not_measured():
         "no issue worked on, tern: not measured"]
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
+def test_strip_and_table_agree_on_waiting():
+    # Worked on gannet and waited on tern, which has no row: the wait is in both.
+    slot = work(row(1, "revision_started"), *merge(60), hosts=(G, T), spans=spans((2, 6, G), waiting=[(10, 50, T)]))
+    t = tree(page_of([("x", "Issue-1", slot)]))
+    assert items(t, "strip")[1:3] == ["4 h busy", "40 h waiting for the operator"]
+    assert rows(t)[0][6] == ["40"] and [lane[0] for lane in lane_texts(t)] == ["gannet"]
+    # An issue that only waited in the week and is still open.
+    t = tree(page_of([(" ", "Issue-1", work(hosts=(G,), spans=spans((-30, -20, G), waiting=[(-20, 100, G)])))]))
+    assert items(t, "strip") == ["0 issues finished", "0 h busy", "100 h waiting for the operator"]
+
+
+def test_actuals_made_before_the_end():
+    note = ("The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can "
+            "be too low, and \"no issue worked on\" too high.")
+    for how in ({}, {"sample_mode": True}):
+        assert said(tree(page_of(made=at(24), **how)), "made-note") == note
+    assert not has_id(tree(page_of(made=END)), "made-note")
+    assert said(tree(page_of(reference=at(63.5), made=at(63))), "made-note") == note
+
+
 NOT_READ = ("x", "Issue-9", hp.slot(events=None, sessions=((G, "-work", "id-0"),)))
 
 
@@ -172,8 +194,10 @@ def test_table():
                      "1 plan, h", "2 implement, h", "3 check, h", "4 merge, h", "5 wrap up, h", "Revisions"]
     assert text_of(t, find(t, "h2", within=by_id(t, "finished"))[0]) == "Finished issues, in order of finishing"
     assert said(t, "table-note") == (
-        "Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum "
-        'of this column. "Day only" means that the records give a date and no time.')
+        "Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum of "
+        "this column, because it has the waits of issues not in this table and waits after an issue's end. It can be "
+        "smaller, because waits at the same time on one machine and site count once there. \"Day only\" means that the "
+        "records give a date and no time.")
     got = rows(t)
     assert got == [
         [["Issue-7", "quarry", "Title of Issue-7"], ["tern"], ["Sun 2026-11-08 04:00", "before the time shown"],
@@ -225,6 +249,46 @@ def test_time_across_a_clock_change():
     assert rows(t)[0][3:5] == [["Fri 2026-10-30 12:00"], ["Sun 2026-11-01 11:00 -05:00", "after the time shown"]]
 
 
+class Folding(Eastern):
+    """Eastern with the hour that the clock shows twice, as zoneinfo has it."""
+
+    def dst(self, when):
+        if when.replace(tzinfo=None, minute=0, second=0, fold=0) == datetime(2026, 11, 1, 1):
+            return timedelta(hours=1 - when.fold)
+        return super().dst(when)
+
+    def fromutc(self, when):
+        utc = when.replace(tzinfo=None)
+        summer = datetime(2026, 3, 8, 7) <= utc < datetime(2026, 11, 1, 6)
+        local = when + timedelta(hours=-4 if summer else -5)
+        return local.replace(fold=int(datetime(2026, 11, 1, 6) <= utc < datetime(2026, 11, 1, 7)))
+
+
+def test_a_time_that_comes_twice_has_its_offset():
+    # The clock goes back at 06:00Z on 2026-11-01, so 01:30 and 01:10 there are 40 minutes apart in that order.
+    zone = Folding()
+    slot = work(("2026-11-01T04:30:00Z", "revision_started", "source"), ("2026-11-01T05:30:00Z", "step_done", "source", "draft", 1),
+                ("2026-11-01T06:10:00Z", "mr_merged", "source"), ("2026-11-01T07:10:00Z", "step_done", "source", "cleanup", 1),
+                hosts=(G,))
+    first = work(("2026-11-01T05:30:00Z", "revision_started", "source"), ("2026-11-01T07:00:00Z", "mr_merged", "source"),
+                 hosts=(G,))
+    t = tree(page_of([("x", "Issue-1", slot), ("x", "Issue-2", first)], start=datetime(2026, 10, 26, tzinfo=zone),
+                     end=datetime(2026, 11, 2, tzinfo=zone), zone=zone))
+    assert rows(t)[0][2:5] == [["Sun 2026-11-01 00:30"], ["Sun 2026-11-01 01:10 -05:00"], ["Sun 2026-11-01 02:10"]]
+    assert rows(t)[1][2:4] == [["Sun 2026-11-01 01:30 -04:00"], ["Sun 2026-11-01 02:00"]]
+
+
+def test_a_time_at_neither_ends_offset_has_its_own():
+    # From winter to winter: the heading gives -05:00, and a summer time says that it is not that.
+    zone = Eastern()
+    slot = work(("2026-07-01T16:00:00Z", "revision_started", "source"), ("2026-12-01T17:00:00Z", "mr_merged", "source"),
+                hosts=(G,))
+    t = tree(page_of([("x", "Issue-1", slot)], start=datetime(2026, 1, 5, tzinfo=zone), end=datetime(2026, 12, 7, tzinfo=zone),
+                     reference=AFTER + timedelta(days=30), zone=zone))
+    assert said(t, "zone") == "24-hour times, at offset -05:00"
+    assert rows(t)[0][2:4] == [["Wed 2026-07-01 12:00 -04:00"], ["Tue 2026-12-01 12:00"]]
+
+
 @pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_not_measured_cells():
     no_name = work(row(4, "revision_started"), row(6, "parked"), row(8, "resumed"), *merge(10), hosts=(G,))
@@ -258,13 +322,19 @@ def test_left_out_list():
         "1 finished issue without busy or waiting hours, so the totals miss it"]
     assert left_out([good, *spanless]) == [
         "2 finished issues without busy or waiting hours, so the totals miss them"]
+    partly = [("x", f"Issue-{n}", work(*merge(10), hosts=(G, T), spans=spans((2, 6, G)))) for n in (7, 8)]
+    no_row = "machines the actuals name that have no row here: tern"
+    assert left_out([partly[0]]) == [
+        "1 finished issue with a machine whose hours are not measured, so the totals can be too low", no_row]
+    assert left_out(partly) == [
+        "2 finished issues with a machine whose hours are not measured, so the totals can be too low", no_row]
     skipped = [("-", f"Issue-{n}", work(*merge(10), hosts=(G,), spans=spans((2, 6, G)))) for n in (4, 5)]
     assert left_out([good, skipped[0]]) == ["1 skipped issue, not counted as finished"]
     assert left_out([good, *skipped]) == ["2 skipped issues, not counted as finished"]
     assert left_out([good, (" ", "Issue-6", work(hosts=(T, "heron")))]) == [
         "machines the actuals name that have no row here: heron, tern"]
-    for n, text in ((1, "1 damaged time record dropped, so hours can be too low"),
-                    (2, "2 damaged time records dropped, so hours can be too low")):
+    low = "so busy and waiting hours can be too low and \"no issue worked on\" too high"
+    for n, text in ((1, f"1 damaged time record dropped, {low}"), (2, f"2 damaged time records dropped, {low}")):
         damaged = spans((2, 6, G))
         damaged["busy"] += [{"start": "x"}] * n
         assert left_out([("x", "Issue-1", work(*merge(10), hosts=(G,), spans=damaged))]) == [text]
@@ -311,12 +381,20 @@ def test_no_length():
 def test_empty_week():
     open_leaf = (" ", "Issue-1", work(hosts=(G,), spans=spans((-30, -20, G))))
     t = tree(page_of([open_leaf]))
-    assert said(t, "nothing") == "The records show no issue worked on or finished in this time."
+    assert said(t, "nothing") == "No issue finished in this time, and no work on an issue was measured in it."
     assert not has_id(t, "issues") and not has_id(t, "none-finished") and not has_id(t, "timeline")
     worked = (" ", "Issue-1", work(hosts=(G,), spans=spans((20, 30, G))))
     t = tree(page_of([worked]))
     assert said(t, "none-finished") == "No issue finished in this time."
     assert not has_id(t, "issues") and not has_id(t, "nothing")
+    # Steps in the week and no spans, as in every document until devagent#1343: nothing says that no work was done.
+    bare = (" ", "Issue-1", work(row(20, "revision_started"), row(30, "step_done", "draft"), hosts=(G,)))
+    t = tree(page_of([bare]))
+    assert items(t, "strip")[1] == "busy hours: not measured"
+    assert said(t, "nothing") == "No issue finished in this time, and no work on an issue was measured in it."
+    for more in (NOT_READ, ("x", None, None)):
+        assert said(tree(page_of([bare, more])), "nothing") == (
+            "No issue is known to have finished in this time, and no work on an issue was measured in it.")
     # A site that could not be counted may have finished one.
     for more in (NOT_READ, ("x", None, None)):
         assert said(tree(page_of([worked, more])), "none-finished") == "No issue is known to have finished in this time."
@@ -385,7 +463,7 @@ def test_lanes_in_order():
     t = tree(page_of())
     lanes = find(t, "g", ["lane"])
     assert lane_texts(t) == [
-        ["gannet", "harbor"], ["gannet", "orchard"], ["gannet", "quarry", "worked on issues that did not finish"],
+        ["gannet", "harbor"], ["gannet", "orchard"], ["gannet", "quarry", "worked on issues that did not finish in this time"],
         ["tern", "orchard", "worked on issues drawn on another machine"], ["tern", "quarry"],
         ["machine not known", "harbor", "work times not measured"]]
     paths = [[attr(t, i, "d") for i in find(t, "path", ["work"], within=g)] for g in lanes]
@@ -406,22 +484,31 @@ def test_row_without_a_bar():
 
     on_tern = spans((20, 30, T))
     open_leaf = (" ", "Issue-2", work(hosts=(T,), spans=on_tern))
-    assert note([open_leaf]) == "worked on issues that did not finish"
+    assert note([open_leaf]) == "worked on issues that did not finish in this time"
     assert note([], extra=[(7, 8, T)]) == "worked on issues drawn on another machine"
     assert note([open_leaf], extra=[(7, 8, T)]) == (
-        "worked on issues that did not finish, and on issues drawn on another machine")
-    # One that finished after the time shown did not finish in it.
-    assert note([("x", "Issue-2", work(*merge(200), hosts=(T,), spans=on_tern))]) == "worked on issues that did not finish"
+        "worked on issues that did not finish in this time, and on issues drawn on another machine")
+    # Nor did one that finished after the time shown, or before it with its wrap-up inside.
+    for hours in (200, -4):
+        assert note([("x", "Issue-2", work(*merge(hours), hosts=(T,), spans=on_tern))]) == (
+            "worked on issues that did not finish in this time")
     # A finished leaf with no known day may be the one that was worked on, so the row does not say it is not.
     undated = ("x", "Issue-2", work(row(30, "step_note"), hosts=(T,), spans=on_tern))
-    assert note([undated]) == "worked on issues not known to have finished"
+    assert note([undated]) == "worked on issues not known to have finished in this time"
     assert note([undated], extra=[(7, 8, T)]) == (
-        "worked on issues not known to have finished, and on issues drawn on another machine")
+        "worked on issues not known to have finished in this time, and on issues drawn on another machine")
     # The same for a site whose history was not read.
     unread = [("x", "Issue-2", work(*merge(40), hosts=(T,), spans=on_tern)), NOT_READ]
     (lane,) = [texts for texts in lane_texts(tree(page_of({"harbor": unread, "quarry": WEEK["quarry"]})))
                if texts[:2] == [T, "harbor"]]
-    assert lane[2] == "worked on issues not known to have finished"
+    assert lane[2] == "worked on issues not known to have finished in this time"
+
+
+def test_a_row_says_when_its_finished_issue_is_not_measured():
+    # Another issue's wait makes the row's busy hours 0, and the finished one's are still not known.
+    waited = (" ", "Issue-2", work(hosts=(G,), spans=spans(waiting=[(20, 30, G)])))
+    t = tree(page_of([("x", "Issue-1", work(*merge(10), hosts=(G,))), waited]))
+    assert lane_texts(t) == [["gannet", "harbor", "work times not measured"]]
 
 
 def box(t, a):
@@ -505,6 +592,24 @@ def test_unknown_phase():
     t = tree(page_of([("x", "Issue-1", work(row(10, "revision_started"), *merge(20), hosts=(G,)))]))
     (a,) = bars(t).values()
     assert rects(t, a, *FILLS) == [("p0", 240, 60)] and find(t, "text", ["ph"], within=a) == []
+
+
+def test_phases_show_without_color():
+    # Where a piece has no room for its number, its edge is drawn, and the bar's title says the phases in order.
+    t = tree(page_of())
+    parts, titles = {}, {}
+    for issue, a in bars(t).items():
+        parts[issue] = [attr(t, i, "d") for i in find(t, "path", ["part"], within=a)]
+        titles[issue] = text_of(t, find(t, "title", within=a)[0])
+    y = number(t, find(t, "rect", ["frame"], within=bars(t)["Issue-4"])[0], "y")
+    assert parts["Issue-4"] == ["".join(f"M{x},{y:g}v12" for x in (324, 396, 540))]
+    assert parts["Issue-7"] == parts["Issue-11"] == [] and len(parts["Issue-10"]) == len(parts["Issue-3"]) == 1
+    assert titles == {
+        "Issue-4": "Issue-4, harbor: Title of Issue-4 (1 plan, 2 implement, parked, 2 implement)",
+        "Issue-10": "Issue-10, harbor: Title of Issue-10 (2 implement, 3 check)",
+        "Issue-3": "Issue-3, orchard: Title of Issue-3 (2 implement, 5 wrap up)",
+        "Issue-11": "Issue-11, harbor: Title of Issue-11", "Issue-7": "Issue-7, quarry: Title of Issue-7 (1 plan)"}
+    assert ".part { fill: none; stroke: var(--ink); }" in page_style(page_of())
 
 
 def test_a_short_piece_is_still_seen():
@@ -674,18 +779,36 @@ def test_table_matches_bars(name):
     assert sorted(drawn, key=int) == listed == [str(n) for n in range(len(look.week.issues))]
     page = view._Page(look, EST)
     unit = 1008 / ((look.end - look.start) / timedelta(hours=1))
-    for issue in look.week.issues:
-        pieces = view._drawing(page, issue).pieces
-        hours = [0.0] * 6
-        for left, right, phase, parked in pieces:
-            hours[5 if parked else phase] += (right - left) / unit
-        want = [*(issue.phase_h or [0.0] * 5), issue.parked_h or 0.0]
-        assert hours == pytest.approx(want, abs=1e-6), issue.issue
+
+    def place(cell):
+        """Where the drawing has a cell's time: at the page's edge when it is outside the time shown."""
+        if cell[0].endswith("day only"):  # the end of that UTC day
+            when = datetime.strptime(cell[0][4:14] + " 23:59:59+0000", "%Y-%m-%d %H:%M:%S%z")
+        else:
+            when = datetime.strptime(cell[0][4:], "%Y-%m-%d %H:%M").replace(tzinfo=EST)
+        return min(max(page.x(when), view.LEFT), view.RIGHT)
+
+    minute = unit / 60 + 1e-6
+    for issue, cells in zip(look.week.issues, rows(t), strict=True):
+        drawing = view._drawing(page, issue)
+        hours = [0.0] * 6  # parked, then the phases, as the columns are
+        for left, right, phase, parked in drawing.pieces:
+            hours[0 if parked else phase + 1] += (right - left) / unit
+        waited = sum(right - left for left, right in drawing.waits) / unit
+        said_h = [0.0 if cell == [NM] else float(cell[0]) for cell in cells[6:13]]
+        assert [waited, *hours] == pytest.approx(said_h, abs=.0051), issue.issue
+        assert place(cells[3]) == pytest.approx(drawing.finish, abs=minute)
+        if drawing.pieces:
+            assert place(cells[2]) == pytest.approx(drawing.pieces[0][0], abs=minute)
+            assert place(cells[4]) == pytest.approx(drawing.pieces[-1][1], abs=minute)
+        else:
+            assert cells[2] == [NM]
 
 
 # --- the script, and print ------------------------------------------------------------------------
 
-HINT = "Point at a bar, or reach it with the Tab key, to see its row of the table here."
+HINT = ("Point at a bar, or reach it with the Tab key, to see its row of the table at the top or bottom of the window. "
+        "Escape closes it.")
 
 
 def shown(page):

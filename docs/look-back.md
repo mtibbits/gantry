@@ -160,7 +160,7 @@ site that has a finished issue or busy time in the stretch.
 - A lane's hours cover the issues measured there. So they can be 0 beside a
   finished issue whose own hours are not measured.
 - Waiting alone makes no lane. In a week in which a machine only waited, it
-  has no lane, and its waiting is not in the week's.
+  has no lane, and its waiting is still in the [week's total](#totals).
 - The machines that the actuals name and that have no lane are listed.
 
 A session's machine is `local` when it ran on the build machine, while a
@@ -175,9 +175,13 @@ machine's `host_id`, until the old name is gone from the actuals.
 ## Totals
 
 - Finished issues are counted per site.
-- The week's busy and waiting hours are the sum of its lanes'. Its waiting
-  can be larger than the sum over its issues, because time after an issue's
-  end is still in the lane.
+- The week's busy and waiting hours are the sum of its lanes'. To the waiting
+  is added that on a machine and site with no lane: an issue can be worked on
+  on one machine and wait on another, and one that did not finish can wait all
+  week.
+- So the week's waiting can be larger than the sum over its finished issues:
+  it has the waits of the other issues, and time after an issue's end. It can
+  be smaller, because spans that overlap in one lane count once.
 - For each machine that has a lane, "no issue worked on" is the part of the
   stretch in which no issue of any site was busy or waiting there. It counts
   spans on issues that no leaf holds too, which are in no lane. Work that
@@ -193,9 +197,13 @@ A figure that was not measured is absent and never 0:
 - an issue's phase hours, when no finished step has a name, and both its
   phase and its parked hours, when its start is not known;
 - the week's hours, when no lane has a figure, or when there is no lane and
-  they were measured for no leaf's issue;
+  they were measured for no leaf's issue. Waiting with no lane is a figure too;
 - a machine's "no issue worked on", when a finished or skipped issue of the
   week belongs there and its hours are not measured.
+
+A finished issue can be measured on one of its machines and not on another.
+Its hours are then those that were measured, and the totals can be too low. The
+result counts such issues apart from those that are measured nowhere.
 
 With no lane, a week whose hours are 0 is one in which no measured issue was
 worked on. An issue with no spans may still have been.
@@ -232,8 +240,10 @@ the result's own times are in UTC. The page has:
   `{start} to {end}, not over yet` for an open stretch.
 - **Its zone**, as `24-hour times, at offset {offset}`. When the clock
   changes in it, `24-hour times, at offset {offset}, then {after} after the clock change`.
-  A time outside the time shown whose offset is another one carries its own,
-  such as `Sat 2026-10-31 12:00 -04:00`.
+  A time that this does not settle carries its own offset, such as
+  `Sat 2026-10-31 12:00 -04:00`: one outside the time shown whose offset is
+  not that of the nearer end, one inside it whose offset is that of neither
+  end, and one in an hour that the clock shows twice.
 - **What the actuals cover**, in the strategic page's words
   ([strategic-page.md](strategic-page.md)): the machines, and the time the
   actuals were made, which is left out in sample mode. It ends with
@@ -243,7 +253,10 @@ the result's own times are in UTC. The page has:
 - **A strip of figures**: `issues finished` (`1 issue finished`), hours
   `busy`, hours `waiting for the operator`, and for each machine hours with
   `no issue worked on, {machine}`.
-- **A timeline**, with a row for each lane.
+- **A timeline**, with a row for each lane. A screen reader says
+  `Timeline of when issues were worked on, with a row for each machine and site`,
+  and where there is a table,
+  `Timeline of when issues were worked on, with a row for each machine and site; the table of finished issues says the same in words`.
 - **The finished issues** as a table, and **what the figures leave out**.
 
 ### Figures that are missing
@@ -261,7 +274,13 @@ A machine's figure with the mark ` (perhaps too high)` is one that
 `"Perhaps too high" means that some hours on that machine are not measured.`
 
 Under the strip there is always:
-`Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes are left out. Work with no issue is not seen here, so "no issue worked on" does not mean that the machine was idle.`
+`Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes are left out. Hours in which an issue waited do not count as "no issue worked on". Work with no issue is not seen here, so "no issue worked on" does not mean that the machine was idle.`
+
+When the actuals were made before the end of the time shown, a line says so:
+`The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can be too low, and "no issue worked on" too high.`
+That is usual for a week that is not over, by the time between the actuals and
+the build. It puts no `(perhaps too high)` on a machine's figure, which is
+about that machine's own records.
 
 ### The timeline
 
@@ -274,8 +293,10 @@ the worksite page. Bars that would touch are on separate lines of the row. The
 legend under the timeline names what a bar is made of:
 
 - a fill and a number for each phase: `1 plan`, `2 implement`, `3 check`,
-  `4 merge` and `5 wrap up`. A piece too narrow for its number has none, and
-  its hours are in the table. White is `phase not known`;
+  `4 merge` and `5 wrap up`. White is `phase not known`. A line stands between
+  two pieces. A piece narrower than 12 units, two hours of a week, has no
+  number: the bar's title names all its pieces in order, and the table has
+  their hours;
 - hatching over the bar, for `waiting for the operator`;
 - dots, for `parked`;
 - a diamond, for `finished`. A hollow one is `finished, day only`: it stands at
@@ -289,18 +310,18 @@ An issue whose start is not known has only its waits and its finish mark. An
 issue that ran on several machines is drawn once, in its main machine's row. So
 a row can have the thin line and no bar, and says why:
 
-- `worked on issues that did not finish`, which means not in the time shown;
-- `worked on issues not known to have finished`, when the site could not be
+- `worked on issues that did not finish in this time`;
+- `worked on issues not known to have finished in this time`, when the site could not be
   counted or has a finished issue whose day is not known;
 - `worked on issues drawn on another machine`;
 - `{worked}, and on issues drawn on another machine`, for both.
 
-A row whose lane has no measured busy time says `work times not measured` in
-place of the thin line. Names are cut to their column; the whole ones show on
+A row with no thin line says `work times not measured` in its place, when that
+is so of the lane or of a finished issue in it. Names are cut to their column; the whole ones show on
 pointing at them.
 
 Under the legend a script says
-`Point at a bar, or reach it with the Tab key, to see its row of the table here.`
+`Point at a bar, or reach it with the Tab key, to see its row of the table at the top or bottom of the window. Escape closes it.`
 It then shows a copy of the bar's row in a box over the half of the window
 that the bar is not in, and outlines the row in the table. The box closes on
 pointing at or reaching anything outside the timeline, and on Escape. With
@@ -313,7 +334,7 @@ columns `Issue`, `Machine`, `Started`, `Finished`, `Ended`, `Busy, h`,
 `Waiting, h`, `Parked, h`, `1 plan, h`, `2 implement, h`, `3 check, h`,
 `4 merge, h`, `5 wrap up, h` and `Revisions`. The issue's id links to its leaf
 on the worksite page. Under the heading:
-`Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum of this column. "Day only" means that the records give a date and no time.`
+`Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum of this column, because it has the waits of issues not in this table and waits after an issue's end. It can be smaller, because waits at the same time on one machine and site count once there. "Day only" means that the records give a date and no time.`
 
 - An issue that is cut has `before the time shown` under its start or
   `after the time shown` under its end.
@@ -331,9 +352,10 @@ there is nothing:
 - `{site}: finished issues not counted: {reason}`
 - `{site}: {n} finished, day not known`
 - `{n} finished issues without busy or waiting hours, so the totals miss them`
+- `{n} finished issues with a machine whose hours are not measured, so the totals can be too low`
 - `{n} skipped issues, not counted as finished`
 - `machines the actuals name that have no row here: {names}`
-- `{n} damaged time records dropped, so hours can be too low`
+- `{n} damaged time records dropped, so busy and waiting hours can be too low and "no issue worked on" too high`
 
 ### With little or nothing to show
 
@@ -341,7 +363,11 @@ there is nothing:
   one reason, and nothing else.
 - A stretch that has only just begun has no length, and in place of its
   timeline `This time has only just begun, so there is no timeline yet.`
-- With no lane: `The records show no issue worked on or finished in this time.`
+- With no lane:
+  `No issue finished in this time, and no work on an issue was measured in it.`
+  It is true too of a week whose hours were not measured. When a site could not
+  be counted, or has a finished issue whose day is not known, it is
+  `No issue is known to have finished in this time, and no work on an issue was measured in it.`
 - With lanes and no finished issue: `No issue finished in this time.` When a
   site could not be counted, or has a finished issue whose day is not known,
   it is `No issue is known to have finished in this time.`

@@ -128,8 +128,9 @@ class Week:
     machines: tuple[Machine, ...]  # by name
     without_lane: tuple[str, ...]  # the other machines the actuals name, by name
     busy_h: float | None  # the sum of the lanes'; None when nothing was measured, as `waiting_h`
-    waiting_h: float | None
+    waiting_h: float | None  # the same, and the waiting on a machine and site that has no lane
     unmeasured: int  # the finished issues whose busy or waiting hours are not measured
+    partly: int  # the other finished issues that ran on a machine where those hours are not measured
     dropped_spans: int  # the damaged spans the reader dropped, over every issue of the document
 
 
@@ -377,7 +378,8 @@ def _site_week(name, data, slots, held, build_machine, stretch):
 
 
 def _lanes(sites, held, issues, stretch) -> tuple:
-    """The Lanes of the finished `issues` and of every leaf's busy time in `stretch`."""
+    """The Lanes of the finished `issues` and of every leaf's busy time in `stretch`, and the hours of
+    waiting in it on each machine and site that has no lane."""
     # {(machine, site, kind): (start, end) pairs}, with a key only for a kind that was measured there.
     times, worked, finished = {}, {}, {}
     for site, data in sites.items():
@@ -397,12 +399,14 @@ def _lanes(sites, held, issues, stretch) -> tuple:
                 if part.name == issue.machine and getattr(part, f"{kind}_h") is not None:
                     times.setdefault((issue.machine, issue.site, kind), [])
     order = {site: n for n, site in enumerate(sites)}
-    out = []
-    for key in sorted(finished.keys() | worked.keys(), key=lambda key: (key[0] is None, key[0] or "", order[key[1]])):
+    keys, out = finished.keys() | worked.keys(), []
+    for key in sorted(keys, key=lambda key: (key[0] is None, key[0] or "", order[key[1]])):
         parts = [tuple(_union(times[*key, kind])) if (*key, kind) in times else None for kind in SPAN_KINDS]
         out.append(Lane(*key, tuple(issue.issue for issue in finished.get(key, ())), tuple(worked.get(key, ())),
                         *(part or () for part in parts), *(None if part is None else _hours(part) for part in parts)))
-    return tuple(out)
+    apart = [_hours(_union(pairs)) for (*key, kind), pairs in times.items()
+             if kind == "waiting" and pairs and tuple(key) not in keys]
+    return tuple(out), apart
 
 
 def _unmeasured(part) -> bool:
@@ -427,14 +431,17 @@ def _machines(lanes, held, week, stretch) -> tuple:
     return tuple(out)
 
 
-def _totals(sites, held, lanes):
-    """The week's busy and waiting hours, each the sum of the lanes that have it. With no lane at all it
-    is 0 when it was measured for some leaf, and else not measured, as when no lane has it."""
+def _totals(sites, held, lanes, apart):
+    """The week's busy and waiting hours, each the sum of the lanes that have it, with the waiting `apart`
+    from any lane. With no lane at all it is 0 when it was measured for some leaf, and else not measured,
+    as when no lane has it."""
     if lanes:
-        return _both_hours(lanes)
-    read = [kinds for site, data in sites.items() for issue in leaf_issues(data)
-            for kinds in held.get((site, issue), {}).values()]
-    return tuple(0.0 if any(kinds[n] is not None for kinds in read) else None for n in range(len(SPAN_KINDS)))
+        busy, waiting = _both_hours(lanes)
+    else:
+        read = [kinds for site, data in sites.items() for issue in leaf_issues(data)
+                for kinds in held.get((site, issue), {}).values()]
+        busy, waiting = (0.0 if any(kinds[n] is not None for kinds in read) else None for n in range(len(SPAN_KINDS)))
+    return busy, (waiting or 0.0) + sum(apart) if apart else waiting
 
 
 def _by_finish(issues) -> tuple:
@@ -463,10 +470,11 @@ def look_back(sites, actuals, start, end, reference) -> LookBack:
         issues += done
         skipped += dropped
     issues, skipped = _by_finish(issues), _by_finish(skipped)
-    lanes = _lanes(sites, held, issues, stretch)
+    lanes, apart = _lanes(sites, held, issues, stretch)
     named = set(covers.hosts).union(*held.values())
     return LookBack(*known, None, Week(
         issues, skipped, tuple(counts), lanes, _machines(lanes, held, issues + skipped, stretch),
-        tuple(sorted(named - {lane.machine for lane in lanes})), *_totals(sites, held, lanes),
+        tuple(sorted(named - {lane.machine for lane in lanes})), *_totals(sites, held, lanes, apart),
         sum(_unmeasured(issue) for issue in issues),
+        sum(not _unmeasured(issue) and any(map(_unmeasured, issue.machines)) for issue in issues),
         sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)))

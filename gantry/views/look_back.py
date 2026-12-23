@@ -49,15 +49,17 @@ NO_ISSUE = "no issue worked on, {machine}"
 NO_ISSUE_NONE = "no issue worked on, {machine}: not measured"
 HIGH = " (perhaps too high)"
 WAITING_NOTE = ("Waiting counts every hour from the end of a turn to the reply, nights included; waits under three "
-                "minutes are left out. Work with no issue is not seen here, so \"no issue worked on\" does not mean "
-                "that the machine was idle.")
+                "minutes are left out. Hours in which an issue waited do not count as \"no issue worked on\". Work with "
+                "no issue is not seen here, so \"no issue worked on\" does not mean that the machine was idle.")
+MADE_NOTE = ("The actuals were made before the end of the time shown, and nothing later is in these figures. So hours "
+             "can be too low, and \"no issue worked on\" too high.")
 HIGH_NOTE = '"Perhaps too high" means that some hours on that machine are not measured.'
 
 # The timeline. A row with no bar says what was worked on there, by whether any of it is drawn elsewhere.
 TIMELINE = "Timeline of when issues were worked on, with a row for each machine and site"
 TIMELINE_TABLE = TIMELINE + "; the table of finished issues says the same in words"
-UNFINISHED = "worked on issues that did not finish"
-UNKNOWN = "worked on issues not known to have finished"
+UNFINISHED = "worked on issues that did not finish in this time"
+UNKNOWN = "worked on issues not known to have finished in this time"
 ELSEWHERE = "worked on issues drawn on another machine"
 AND_ELSEWHERE = "{worked}, and on issues drawn on another machine"
 NO_WORK_TIMES = "work times not measured"
@@ -67,17 +69,21 @@ KEY_FINISHED = "finished"
 KEY_DAY_ONLY = "finished, day only"
 KEY_CUT = "goes on outside the time shown"
 KEY_WORK = "any issue worked on"
-HINT = "Point at a bar, or reach it with the Tab key, to see its row of the table here."
+HINT = ("Point at a bar, or reach it with the Tab key, to see its row of the table at the top or bottom of the "
+        "window. Escape closes it.")
 
 # In place of the timeline, the table or both.
 NO_LENGTH = "This time has only just begun, so there is no timeline yet."
-NO_LANE = "The records show no issue worked on or finished in this time."
+NO_LANE = "No issue finished in this time, and no work on an issue was measured in it."
+NO_LANE_KNOWN = "No issue is known to have finished in this time, and no work on an issue was measured in it."
 NO_FINISHED = "No issue finished in this time."
 NO_FINISHED_KNOWN = "No issue is known to have finished in this time."
 
 TABLE_HEADING = "Finished issues, in order of finishing"
 TABLE_NOTE = ("Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than "
-              "the sum of this column. \"Day only\" means that the records give a date and no time.")
+              "the sum of this column, because it has the waits of issues not in this table and waits after an issue's "
+              "end. It can be smaller, because waits at the same time on one machine and site count once there. "
+              "\"Day only\" means that the records give a date and no time.")
 PHASE = "{n} {name}"
 HEADS = ("Issue", "Machine", "Started", "Finished", "Ended")
 HOUR_HEADS = tuple(f"{name}, h" for name in ("Busy", "Waiting", "Parked", *(
@@ -92,19 +98,23 @@ OUT_SITE = "{site}: finished issues not counted: {reason}"
 OUT_DAY = "{site}: {n} finished, day not known"
 OUT_HOURS = "{n} finished issues without busy or waiting hours, so the totals miss them"
 OUT_HOURS_ONE = "1 finished issue without busy or waiting hours, so the totals miss it"
+OUT_PARTLY = "{n} finished issues with a machine whose hours are not measured, so the totals can be too low"
+OUT_PARTLY_ONE = "1 finished issue with a machine whose hours are not measured, so the totals can be too low"
 OUT_SKIPPED = "{n} skipped issues, not counted as finished"
 OUT_SKIPPED_ONE = "1 skipped issue, not counted as finished"
 OUT_MACHINES = "machines the actuals name that have no row here: {names}"
-OUT_DAMAGED = "{n} damaged time records dropped, so hours can be too low"
-OUT_DAMAGED_ONE = "1 damaged time record dropped, so hours can be too low"
+OUT_DAMAGED = ("{n} damaged time records dropped, so busy and waiting hours can be too low and \"no issue worked on\" "
+               "too high")
+OUT_DAMAGED_ONE = OUT_DAMAGED.replace("{n} damaged time records", "1 damaged time record")
 
-# Every text of the page's own, as docs/look-back.md gives it.
+# Every text of the page's own but PHASE's pattern and the singular forms, as docs/look-back.md gives it.
 WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
          BUILD_MACHINE_NAMED, FINISHED, FINISHED_NONE, LEFT_OUT, BUSY, BUSY_NONE, WAITING, WAITING_NONE, NO_ISSUE,
-         NO_ISSUE_NONE, HIGH, WAITING_NOTE, HIGH_NOTE, UNFINISHED, UNKNOWN, ELSEWHERE, AND_ELSEWHERE,
-         NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT, KEY_WORK, HINT, NO_LENGTH, NO_LANE, NO_FINISHED, NO_FINISHED_KNOWN,
+         NO_ISSUE_NONE, HIGH, WAITING_NOTE, MADE_NOTE, HIGH_NOTE, TIMELINE, TIMELINE_TABLE, UNFINISHED, UNKNOWN,
+         ELSEWHERE, AND_ELSEWHERE, NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT,
+         KEY_WORK, HINT, NO_LENGTH, NO_LANE, NO_LANE_KNOWN, NO_FINISHED, NO_FINISHED_KNOWN,
          TABLE_HEADING, TABLE_NOTE, *HEADS, *HOUR_HEADS, REVISIONS, CUT_START, CUT_END, ON_MACHINE, OUT_HEADING,
-         OUT_SITE, OUT_DAY, OUT_HOURS, OUT_SKIPPED, OUT_MACHINES, OUT_DAMAGED)
+         OUT_SITE, OUT_DAY, OUT_HOURS, OUT_PARTLY, OUT_SKIPPED, OUT_MACHINES, OUT_DAMAGED)
 
 # The drawing's geometry in its own units, a CSS pixel each on screen: a week has 6 to the hour. The names
 # are left of LEFT, and time runs from LEFT to RIGHT.
@@ -120,6 +130,10 @@ CUT_INSIDE, CUT_OUTSIDE = 5, 2  # how far a cut mark reaches into the time shown
 LABEL_GAP = 4  # between a bar and its label
 APART = 8  # between two bars, labels included, on one line
 NUMBER_ROOM, NUMBER_HALF = 12, 3  # the narrowest piece that holds its phase's number, and half a number
+
+
+# How far before or after a time the clock can show it again: zones change by an hour, and one by half of it.
+CLOCK_CHANGES = tuple(timedelta(minutes=n) for n in (-60, -30, 30, 60))
 
 
 def _offset(when) -> str:
@@ -153,12 +167,15 @@ class _Page:
         return when.astimezone(self.zone)
 
     def when(self, when) -> str:
-        """A time in the page's zone. One outside the stretch carries its offset when that is not the one
-        at the stretch's nearer end, which the page states."""
-        local = self.local(when)
+        """A time in the page's zone. It carries its offset when a reader could not tell it from what the
+        page states: outside the stretch, when it is not the one at the nearer end; inside, when it is at
+        neither end; and in an hour that the clock shows twice."""
+        local, look = self.local(when), self.look
+        ends = [look.start] if when < look.start else [look.end] if when > look.end else [look.start, look.end]
+        stated = _offset(local) in {_offset(self.local(end)) for end in ends}
+        again = any(self.local(when + near).replace(tzinfo=None) == local.replace(tzinfo=None) for near in CLOCK_CHANGES)
         text = f"{_day_text(local)} {local:%H:%M}"
-        near = min(max(when, self.look.start), self.look.end)
-        return text if _offset(local) == _offset(self.local(near)) else f"{text} {_offset(local)}"
+        return text if stated and not again else f"{text} {_offset(local)}"
 
     def moment(self, issue, when) -> str:
         """An issue's start, finish or end. A finish that is only a date is written as the records give
@@ -216,8 +233,9 @@ def _coverage(look, sample_mode) -> str:
                          None if sample_mode else look.coverage.generated_at, SCOPE)
 
 
-def _strip(week) -> str:
+def _strip(look) -> str:
     """The figures of the whole stretch, and what waiting and the figures' marks mean."""
+    week, made = look.week, look.coverage.generated_at
     uncounted = sum(site.finished is None for site in week.sites)
     n = None if week.sites and uncounted == len(week.sites) else len(week.issues)
 
@@ -236,6 +254,7 @@ def _strip(week) -> str:
                            NO_ISSUE_NONE.format(machine=name)))
     marked = any(m.may_be_high and m.no_issue_h is not None for m in week.machines)
     return (f'<ul id="strip">{"".join(lines)}</ul>' + _p("waiting-note", WAITING_NOTE)
+            + (_p("made-note", MADE_NOTE) if made is not None and made < look.end else "")
             + (_p("high-note", HIGH_NOTE) if marked else ""))
 
 
@@ -329,6 +348,12 @@ def _phase_class(phase, parked) -> str:
     return "parked" if parked else f"p{0 if phase is None else phase + 1}"
 
 
+def _piece(phase, parked) -> str:
+    """A piece of a bar in the legend's words."""
+    return (KEY_PARKED if parked else KEY_NO_PHASE if phase is None
+            else PHASE.format(n=phase + 1, name=PHASE_NAMES[phase]))
+
+
 def _number(x, y, phase) -> str:
     return _text("ph", x, y + 9.5, phase + 1, "middle")
 
@@ -338,6 +363,8 @@ def _bar(n, issue, drawing, y) -> str:
     out += [_rect(_phase_class(phase, parked), left, right, y) for left, right, phase, parked in drawing.pieces]
     if drawing.pieces:
         out.append(_rect("frame", drawing.pieces[0][0], drawing.pieces[-1][1], y))
+    edges = "".join(f"M{num(left)},{num(y)}v{BAR_HEIGHT}" for left, *_ in drawing.pieces[1:])
+    out += [f'<path class="part" d="{edges}"/>'] if edges else []
     out += [_rect("wait", left, right, y) for left, right in drawing.waits]
     out += [_number(x, y, phase) for x, phase in _numbers(issue, drawing)]
     out += [_chevron(LEFT, 1, y)] if issue.cut_start else []
@@ -346,7 +373,9 @@ def _bar(n, issue, drawing, y) -> str:
     # A label left of its bar ends there however wide its font turns out to be.
     x, anchor = (drawing.label_right, "end") if drawing.side == "left" else (drawing.label_left, "start")
     out.append(_text("num on" if drawing.side == "on" else "num", x, y + 10, drawing.label, anchor))
-    title = f"{issue.issue}, {issue.site}: {issue.title}"
+    # A narrow piece has no number, so the title says every one, in order.
+    pieces = ", ".join(_piece(phase, parked) for _, _, phase, parked in drawing.pieces)
+    title = f"{issue.issue}, {issue.site}: {issue.title}" + (f" ({pieces})" if pieces else "")
     return f'<a class="bar" href="{_href(issue)}" data-item="{n}"><title>{esc(title)}</title>{"".join(out)}</a>'
 
 
@@ -385,7 +414,7 @@ def _lane(page, lane, places, top) -> tuple:
         path = "".join(f"M{num(page.x(start))},{work + 4}h{num(max(page.x(end) - page.x(start), 1))}"
                        for start, end in lane.busy)
         out.append(f'<path class="work" d="{path}"/>')
-    elif lane.busy_h is None:
+    elif lane.busy_h is None or any(issue.busy_h is None for _, issue in issues):
         note(NO_WORK_TIMES, work + 9)
     bottom = work + WORK_HEIGHT
     machine = _machine(lane.machine)
@@ -506,6 +535,8 @@ def _left_out(week) -> str:
             lines.append(OUT_DAY.format(site=site.site, n=site.day_not_known))
     if week.unmeasured:
         lines.append(_count_line(week.unmeasured, OUT_HOURS, OUT_HOURS_ONE))
+    if week.partly:
+        lines.append(_count_line(week.partly, OUT_PARTLY, OUT_PARTLY_ONE))
     if week.skipped:
         lines.append(_count_line(len(week.skipped), OUT_SKIPPED, OUT_SKIPPED_ONE))
     if week.without_lane:
@@ -522,12 +553,12 @@ def _body(page, sample_mode) -> str:
     look, week = page.look, page.week
     if week is None:
         return _heading(page) + f'<p id="reason">{esc(look.reason)}</p>'
-    out = [_heading(page), _p("coverage", _coverage(look, sample_mode)), _strip(week)]
+    out = [_heading(page), _p("coverage", _coverage(look, sample_mode)), _strip(look)]
     if look.start == look.end:
         out.append(f'<p id="time">{esc(NO_LENGTH)}</p>')
         out.append(_table(page) if week.issues else "")
     elif not week.lanes:
-        out.append(f'<p id="nothing">{esc(NO_LANE)}</p>')
+        out.append(f'<p id="nothing">{esc(NO_LANE_KNOWN if any(map(_unsure, week.sites)) else NO_LANE)}</p>')
     else:
         out += [_timeline(page), _table(page)]
     return "".join(out) + _left_out(week)
