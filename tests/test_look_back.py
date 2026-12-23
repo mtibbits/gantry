@@ -227,7 +227,7 @@ def test_skipped_is_apart():
 
 def test_day_not_known_is_counted_per_site():
     opened = work(ev("2026-11-10", "opened"))
-    got = account({"alpha": [("x", "Issue-1", opened), ("x", "Issue-2", None), ("x", None, None), SEEN,
+    got = account({"alpha": [("x", "Issue-1", opened), ("x", "Issue-2", None), ("x", None, None), (" ", None, None), SEEN,
                              ("x", "Issue-3", work(*FINISHED)), ("x", "Issue-3", None)],
                    "beta": [("x", "Issue-1", None)]}).week
     # An issue on two leaves counts once, at its first.
@@ -373,6 +373,7 @@ def test_start():
     bare = one(closed(DAY))
     assert (bare.start, bare.stretches, bare.phase_h, bare.parked_h, bare.cut_start) == (None, (), None, None, False)
     assert bare.end == END_OF_DAY
+    assert one(closed(DAY), spans=busy((on(13), on(14), "h1")), reference=on(12, 12)).start is None  # not begun yet
     # Never after the finish, though the steps go on.
     late = one(closed(DAY), step(12, 9, "cleanup"))
     assert (late.start, late.finish, late.end) == (END_OF_DAY, END_OF_DAY, on(12, 9))
@@ -395,6 +396,7 @@ def test_cut_marks():
 def test_revisions_are_counted():
     rows = (OPENED, row(11, 9, "revision_started"), row(11, 10, "step_done"), *MERGE_ROWS)
     assert one(*rows).revisions == 2 and one(*MERGE_ROWS).revisions == 0
+    assert one(*rows, ev(DAY, "revision_started")).revisions == 3  # a date alone will do
     assert one(*rows, row(12, 9, "revision_started"), reference=on(12, 8)).revisions == 2
 
 
@@ -553,6 +555,10 @@ def test_main_machine_is_chosen_over_the_whole_life():
     got = one(*DONE_AT_14, spans=busy((on(11, 8), on(11, 11), "tower"), (on(11, 8), on(11, 11), "tower"),
                                       (on(11, 8), on(11, 12), "laptop")))
     assert got.machine == "laptop"
+    # Waiting is not work.
+    got = one(*DONE_AT_14, spans=busy((on(11, 8), on(11, 9), "tower"), (on(11, 8), on(11, 10), "laptop"),
+                                      waiting=[(on(10, 8), on(11, 8), "tower")]))
+    assert got.machine == "laptop"
     # Time after the reference is not known yet.
     got = one(*DONE_AT_14, reference=on(11, 14), spans=busy((on(11, 13), on(12), "tower"), (on(11, 8), on(11, 10), "laptop")))
     assert got.machine == "laptop"
@@ -654,6 +660,7 @@ def test_totals_not_measured():
     assert totals(SEEN) == (None, None)  # no lane, and nothing was measured
     elsewhere = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"))))
     assert totals(elsewhere) == (0.0, 0.0)  # no lane, though spans were measured
+    assert totals(elsewhere, ("x", "Issue-1", done(hosts=("h2",)))) == (None, None)  # its one lane has no figure
     assert totals(("x", "Issue-1", done(hosts=("h2",))), ("x", "Issue-3", done(spans=H1_WORK))) == (2.0, 3.0)
     # Spans on an issue that is no leaf do not make the week measured.
     doc = written({"alpha": [SEEN]})
