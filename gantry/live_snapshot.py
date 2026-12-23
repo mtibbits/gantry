@@ -12,8 +12,8 @@ characters and lone surrogates included: a page that shows one escapes it.
 """
 
 import re
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
 
 from gantry.config import describe
 from gantry.roots import UNREAD_REASONS
@@ -44,6 +44,10 @@ NOT_JSON = "the snapshot is not valid JSON: {reason}"
 REPEATED = "the snapshot uses a key twice in one object"
 SHAPE = "the snapshot does not have the format's shape: {where}: {problem}"
 VERSION = "the snapshot has snapshot_version {found}; this Gantry reads {version}"
+OTHER_MACHINE = "the snapshot names another machine than '{machine}'"
+CLOCK = ("the snapshot was taken {n} seconds after the reference time: check the clock of the machine and of the "
+         "computer Gantry runs on")
+TOO_OLD = "the snapshot was taken {n} seconds before the reference time; the limit is {limit}"
 
 # Used with fullmatch. The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
@@ -253,6 +257,28 @@ def _parse(doc) -> Snapshot:
     return snapshot
 
 
+# --- the installation's sites and the age -----------------------------------------------------
+
+
+def _own_sites(snapshot, sites) -> Snapshot:
+    """The snapshot with a session of another site reduced to its state, and an issue of one dropped."""
+    sites = frozenset(sites)
+    sessions = tuple(Session(s.state) if s.site is not None and s.site not in sites else s for s in snapshot.sessions)
+    issues = tuple(i for i in snapshot.issues if i.site in sites)
+    return replace(
+        snapshot,
+        sessions=sessions,
+        issues=issues,
+        foreign_sessions=sum(s.site is not None and s.site not in sites for s in snapshot.sessions),
+        foreign_issues=len(snapshot.issues) - len(issues),
+    )
+
+
+def _whole_seconds(span) -> int:
+    """The span in seconds, rounded up, so one past a limit never reads as the limit."""
+    return -(-span // timedelta(seconds=1))
+
+
 # --- the reader -------------------------------------------------------------------------------
 
 
@@ -261,6 +287,8 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
 
     `machine` is the configured name, `reference` the aware time that ages are
     measured from, and `sites` the names of the installation's sites."""
+    if reference.utcoffset() is None:
+        raise ValueError("reference must be an aware time")
 
     def result(status, reason, snapshot=None):
         return MachineSnapshot(machine, status, snapshot, reason)
@@ -288,4 +316,13 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
         return result(UNREADABLE, REPEATED)
     except _Shape as e:
         return result(UNREADABLE, SHAPE.format(where=e.where, problem=e.problem))
+    if snapshot.machine != machine:
+        return result(UNREADABLE, OTHER_MACHINE.format(machine=machine))
+    # taken_at is in UTC, so this is the true age whatever zone the reference is in.
+    age, limit = reference - snapshot.taken_at, timedelta(seconds=max_age_seconds)
+    if -age > limit:
+        return result(UNREADABLE, CLOCK.format(n=_whole_seconds(-age)))
+    snapshot = _own_sites(snapshot, sites)
+    if age > limit:
+        return result(OLD, TOO_OLD.format(n=_whole_seconds(age), limit=max_age_seconds), snapshot)
     return result(READ, None, snapshot)

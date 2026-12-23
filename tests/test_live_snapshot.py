@@ -1,6 +1,7 @@
 """The live snapshot reader (#278): gantry/live_snapshot.py, from constructed documents.
 
-In order: the format, then what is refused, then docs/live-snapshot.md against the code.
+In order: the format, what is refused, the status, sites this installation does not have, text, and
+docs/live-snapshot.md against the code.
 docs/live-snapshot.md states the rules.
 """
 
@@ -8,7 +9,7 @@ import copy
 import dataclasses
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ import pytest
 from gantry import live_snapshot as ls
 from gantry.live_snapshot import read_snapshot
 from gantry.strict_json import JSON_DEPTH
-from helpers_docs import markdown_text
+from helpers_docs import markdown_text, section
 from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -310,6 +311,157 @@ def test_reasons_quote_no_snapshot_text():
     assert [r for r in reasons if MARKER in r] == []
 
 
+# --- the status -------------------------------------------------------------------------------
+
+CLOCK = ("the snapshot was taken {n} seconds after the reference time: check the clock of the machine and of the "
+         "computer Gantry runs on")
+
+
+@pytest.mark.parametrize("limit", [120, 1, 86400])
+def test_age_boundaries(limit):
+    def at(seconds):
+        result = read(document(), reference=TAKEN + timedelta(seconds=seconds), max_age_seconds=limit)
+        return result.status, result.reason
+
+    for seconds in (0, limit - 1, limit, 1 - limit, -limit):
+        assert at(seconds) == (ls.READ, None), seconds
+    # Rounded up to a whole second, so the number always exceeds the limit it is compared with.
+    for seconds in (limit + 0.5, limit + 0.000001, limit + 1):
+        assert at(seconds) == (ls.OLD, f"the snapshot was taken {limit + 1} seconds before the reference time; "
+                                       f"the limit is {limit}")
+        assert at(-seconds) == (ls.UNREADABLE, CLOCK.format(n=limit + 1))
+
+
+def test_old_keeps_its_snapshot_and_unreadable_has_none():
+    old = read(document(), reference=TAKEN + timedelta(days=400))
+    assert (old.status, old.snapshot) == (ls.OLD, snapshot_of(document()))
+    assert read(document(), reference=TAKEN - timedelta(days=400)).snapshot is None
+
+
+def test_age_at_the_ends_of_the_calendar():
+    for taken, reference in (("0001-01-01T00:00:00Z", datetime.max.replace(tzinfo=timezone(timedelta(hours=-23)))),
+                             ("9999-12-31T23:59:59Z", datetime.min.replace(tzinfo=timezone(timedelta(hours=23))))):
+        assert read(document(taken_at=taken), reference=reference).status in (ls.OLD, ls.UNREADABLE)
+
+
+class Spring(tzinfo):
+    """UTC-5 until 2026-01-20 00:00 UTC, then UTC-4: a clock change between the two times."""
+
+    def utcoffset(self, when):
+        return timedelta(hours=-5 if when.replace(tzinfo=None) < datetime(2026, 1, 19, 19) else -4)
+
+    def dst(self, when):
+        return timedelta(0)
+
+
+def test_age_across_a_clock_change():
+    # 00:00:30 UTC is 20:00:30 in the new offset, 70 seconds after TAKEN.
+    reference = datetime(2026, 1, 19, 20, 0, 30, tzinfo=Spring())
+    assert reference.astimezone(timezone.utc) == TAKEN + timedelta(seconds=70)
+    assert read(document(), reference=reference, max_age_seconds=70).status == ls.READ
+    assert "taken 70 seconds before" in read(document(), reference=reference, max_age_seconds=69).reason
+
+
+def test_naive_reference_is_refused():
+    with pytest.raises(ValueError, match="reference must be an aware time"):
+        read(document(), reference=REFERENCE.replace(tzinfo=None))
+
+
+def test_other_machine_name_is_unreadable():
+    for name in ("tern", "Gannet"):
+        assert refused(document(), machine=name) == f"the snapshot names another machine than '{name}'"
+
+
+def test_reader_reads_no_clock(monkeypatch):
+    class NoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            raise AssertionError("the reader read the clock")
+
+        utcnow = today = now
+
+    monkeypatch.setattr(ls, "datetime", NoClock)
+    statuses = [read(document(), reference=TAKEN + timedelta(seconds=n)).status for n in (0, 121, -121)]
+    assert statuses == [ls.READ, ls.OLD, ls.UNREADABLE]
+
+
+# --- sites this installation does not have ----------------------------------------------------
+
+
+def test_foreign_session_keeps_only_its_state():
+    doc = document()
+    foreign = {**doc["sessions"][0], "site": "ferry"}
+    got = snapshot_of(document(sessions=[doc["sessions"][1], foreign, doc["sessions"][0]]))
+    assert got.sessions[:2] == (ls.Session("idle"), ls.Session("needs_operator"))
+    assert got.sessions[2].issue == "Issue-6"
+    assert (got.foreign_sessions, got.foreign_issues) == (1, 0)
+    # A site is matched exactly, and a session with no site is nobody's: it stays whole.
+    got = snapshot_of(document(sessions=[{"state": "idle", "site": "Harbor"}, {"state": "idle", "name": "x"}]))
+    assert got.sessions == (ls.Session("idle"), ls.Session("idle", name="x")) and got.foreign_sessions == 1
+
+
+def test_foreign_issue_is_dropped_and_counted():
+    foreign = {"site": "ferry", "issue": "Issue-6", "checklist": "x", "stuck": "y"}
+    got = snapshot_of(document(issues=[foreign, *document()["issues"]]))
+    assert [(i.site, i.issue) for i in got.issues] == [("harbor", "Issue-6")]
+    assert (got.foreign_sessions, got.foreign_issues) == (0, 1)
+
+
+def test_foreign_projects_dependencies_and_not_read_stay():
+    changes = {"projects": ["ferry"], "dependencies": [{"site": "ferry", "issue": "Issue-1", "depends_on": ["x"]}],
+               "not_read": [{"part": "state", "site": "ferry", "reason": "r"}]}
+    got = snapshot_of(document(**changes))
+    assert (got.projects, got.dependencies, got.not_read) == (
+        ("ferry",), (ls.Dependency("ferry", "Issue-1", ("x",)),), (ls.NotRead("state", "r", "ferry"),))
+
+
+# --- text ---------------------------------------------------------------------------------------
+
+HOSTILE_TEXT = ("</script><img src=x onerror=alert(1)> \"'`&amp; {{P0}} \x00 \x1b[31m \r\n \ufeff \u2028 "
+                "\u202e \ud800")
+LISTS = {ls.Session: "sessions", ls.IssueRecord: "issues", ls.Dependency: "dependencies", ls.NotRead: "not_read"}
+CLOSED = {(ls.Session, "state")}  # one of STATES; the times are not strings in a record
+
+
+def _text_paths():
+    """The path in the document of every string field, from the dataclasses: a new one joins by itself."""
+    paths = []
+
+    def add(record, prefix):
+        for f in dataclasses.fields(record):
+            if (record, f.name) in CLOSED:
+                continue
+            if f.type in (str, str | None):
+                paths.append((*prefix, f.name))
+            elif f.type == tuple[str, ...]:
+                paths.append((*prefix, f.name, 0))
+            elif f.type == ls.StoppedBefore | None:
+                add(ls.StoppedBefore, (*prefix, f.name))
+
+    add(ls.Snapshot, ())
+    for record, name in LISTS.items():
+        add(record, (name, 0))
+    return paths
+
+
+def _found(snapshot, path):
+    for step in path:
+        snapshot = snapshot[step] if isinstance(step, int) else getattr(snapshot, step)
+    return snapshot
+
+
+def test_hostile_text_comes_back_unchanged():
+    paths = _text_paths()
+    assert {("machine",), ("projects", 0), ("sessions", 0, "last_said"), ("sessions", 0, "stopped_before", "name"),
+            ("issues", 0, "stuck"), ("dependencies", 0, "depends_on", 0), ("not_read", 0, "reason")} <= set(paths)
+    for chosen in (*([path] for path in paths), paths):
+        doc, texts = document(), {path: f"{path} {HOSTILE_TEXT}" for path in chosen}
+        for path, text in texts.items():
+            _at(path, text)(doc)
+        got = snapshot_of(doc, machine=doc["machine"], sites=(*SITES, *texts.values()))
+        assert {path: _found(got, path) for path in chosen} == texts
+
+
 # --- docs/live-snapshot.md --------------------------------------------------------------------
 
 RECORDS = {"The document": ls.Snapshot, "`sessions`": ls.Session, "`stopped_before`": ls.StoppedBefore,
@@ -347,3 +499,9 @@ def test_doc_lists_every_field_state_part_and_status():
     assert tables["States"] == list(ls.STATES)
     assert tables["Parts"] == list(ls.PARTS)
     assert tables["The status"] == list(ls.STATUSES)
+
+
+def test_doc_says_a_page_escapes_it():
+    text = " ".join(section(markdown_text(DOC), "## Text in a snapshot").split())
+    assert "Every page that shows one must escape it" in text and "(page-safety.md)" in text
+    assert "lone surrogate" in text

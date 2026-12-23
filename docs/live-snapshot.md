@@ -179,3 +179,33 @@ value of another type than this page gives.
 So is one that says two things about one issue: an issue twice in `issues` or
 in `dependencies`, a project twice in `projects`, or an issue in `issues` whose
 `checklist` or `stuck` is named in `not_read`.
+
+The age is the time from `taken_at` to a **reference time**: the build's, or,
+for a page the server draws, the time of the request. A snapshot exactly as
+old as `[live] max_age_seconds` is still `read`. One taken after the reference
+time by more than that same limit is unreadable, and its reason names the
+clock, since one of the two clocks is wrong. A smaller lead is not a fault. An
+installation that pins `as_of` measures from that date, so a real snapshot
+then reads as taken in the future.
+
+A snapshot whose `machine` is not the name of the table it was read for is
+unreadable. The two must match exactly.
+
+## Sites this installation does not have
+
+A machine may report a project that is not a site of this installation:
+
+- A session of such a site keeps only its `state`.
+- An issue of such a site is dropped.
+- The result counts both, so a page can say how many there were.
+- `projects`, `dependencies` and `not_read` come back as written. They hold
+  names, ids and reasons, and whoever uses them looks up its own sites.
+
+A session with no `site` is kept whole.
+
+## Text in a snapshot
+
+The reader returns every string exactly as the snapshot holds it: markup,
+control characters and all. Every page that shows one must escape it
+([page-safety.md](page-safety.md)). A JSON string can also hold a lone
+surrogate, which cannot be written as UTF-8, so a page must replace it first.
