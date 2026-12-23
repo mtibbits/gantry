@@ -35,6 +35,11 @@ PACKAGE = ROOT / "gantry"
 SAMPLES = ROOT / "samples"
 CHILD_TIMEOUT = 120  # seconds; a measured run takes about 5
 LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME")
+# What a planted config puts in the output if it is ever read: the planted site's name, its planning
+# folder and, in PLANTED_LEAF, its leaf's title. Random, so no sample says it by chance; it matches
+# gantry's ID_TOKEN_RE, as a site name must.
+SENTINEL = "ktwqjpzqwbs1whvg"
+PLANTED_LEAF = f"{SENTINEL} leaf"
 IMPORT_FRAMES = frozenset({"<frozen importlib._bootstrap>", "<frozen importlib._bootstrap_external>"})
 PROCESS_EVENTS = frozenset({"os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile", "os.fork",
                             "os.forkpty"})
@@ -224,16 +229,16 @@ def build(record, config, *, cwd, env, out):
 
 
 PLANT_FOLDERS = ("home", "da_home", "env", "xdg", "cwd")
-PLANTED_WBS = "# Plan\n- [ ] PLANTED {issue: Issue-1}\n"
+PLANTED_WBS = f"# Plan\n- [ ] {PLANTED_LEAF} {{issue: Issue-1}}\n"
 
 
 def _devagent(config_file):
-    """A devagent config naming one site `planted` whose WBS.md holds PLANTED."""
+    """A devagent config naming one site, SENTINEL, whose WBS.md holds PLANTED_LEAF."""
     config_file = Path(config_file)
-    planning = config_file.parent / "planted"
+    planning = config_file.parent / SENTINEL
     planning.mkdir(parents=True, exist_ok=True)
     (planning / "WBS.md").write_bytes(PLANTED_WBS.encode("utf-8"))
-    config_file.write_bytes(b'[project.planted]\ndevdoc_dir = "planted"\n')
+    config_file.write_bytes(f'[project.{SENTINEL}]\ndevdoc_dir = "{SENTINEL}"\n'.encode("utf-8"))
 
 
 def _installation(config_file, devagent_rel):
@@ -243,8 +248,8 @@ def _installation(config_file, devagent_rel):
                             f'output_dir = "out"\n'
                             .encode("utf-8"))
     # devagent's reading of the planted site, beside the config (#12).
-    planted = hp.source(PLANTED_WBS.encode("utf-8"), hp.node("PLANTED", issue="Issue-1"), start=2)
-    (config_file.parent / "portfolio.json").write_bytes(hp.sp.dumps(hp.site_document({"planted": planted})))
+    planted = hp.source(PLANTED_WBS.encode("utf-8"), hp.node(PLANTED_LEAF, issue="Issue-1"), start=2)
+    (config_file.parent / "portfolio.json").write_bytes(hp.sp.dumps(hp.site_document({SENTINEL: planted})))
 
 
 def plant(p):
@@ -263,6 +268,20 @@ def plant(p):
     configs = {"home": folders["home"] / "gantry.toml", "env": folders["env"] / "gantry.toml",
                "xdg": folders["xdg"] / "gantry" / "config.toml", "cwd": folders["cwd"] / "gantry.toml"}
     return folders, configs
+
+
+def sentinel_hits(folder, skip=()):
+    """The files under `folder` whose path or bytes hold SENTINEL, as sorted relative posix
+    paths; a folder in `skip` is not entered."""
+    folder, skip = Path(folder), {Path(s) for s in skip}
+    hits = []
+    for parent, folders, files in os.walk(folder):
+        folders[:] = [name for name in folders if Path(parent, name) not in skip]
+        for path in (Path(parent, name) for name in files):
+            relative = path.relative_to(folder).as_posix()
+            if SENTINEL in relative or SENTINEL.encode("ascii") in path.read_bytes():
+                hits.append(relative)
+    return sorted(hits)
 
 
 def planted_env(folders):
@@ -371,6 +390,13 @@ def test_demo_build_reads_only_samples_and_the_package(demo_runs):
 @pytest.mark.verifies("gantry:SR-3", "gantry:FR-22", "gantry:CON-3")
 def test_planted_configs_change_nothing(demo_runs):
     baseline, planted = demo_runs["baseline"], demo_runs["planted"]
+    # No sample holds the token. The build's own output is judged apart: a hit there is no
+    # collision. history/out and devagent/out are complete here, since demo_runs asks for both.
+    out = SAMPLES / "out"
+    assert {SAMPLES / "gantry.sample.toml", SAMPLES / "harbor" / "WBS.md"} <= set(par.walk_outside_out(SAMPLES))
+    assert sentinel_hits(SAMPLES, skip=[out]) == [], "a sample holds SENTINEL: choose another token"
+    assert sentinel_hits(out) == [], ("a planted config reached samples/out, in this run or an earlier one "
+                                      "(the folder is never cleared: delete it once the leak is fixed)")
     # All but the record. Both builds write samples/out uncleared, so the tree
     # alone would not show a page the planted run failed to write; stdout does.
     assert baseline[:4] == planted[:4]
@@ -378,7 +404,7 @@ def test_planted_configs_change_nothing(demo_runs):
     assert "index.html" in tree
     assert any(re.fullmatch(r"sites/[^/]+\.html", name) for name in tree)
     for blob in (planted.stdout, planted.stderr, *tree.values()):
-        assert b"PLANTED" not in blob and b"planted" not in blob
+        assert SENTINEL.encode("ascii") not in blob
 
 
 def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
@@ -403,7 +429,18 @@ def test_each_plant_is_a_working_config(tmp_path, name):
                  env=child_env(HOME=tmp_path, USERPROFILE=tmp_path))
     read_record(ran, tmp_path / "rec.json")
     tree = written_bytes(configs[name].parent / "out")
-    assert any(b"PLANTED" in blob for blob in tree.values()), sorted(tree)
+    page = f"sites/{SENTINEL}.html"
+    assert page in tree, sorted(tree)
+    # The leaf title: the site's name alone would put SENTINEL on a page of an unread plan.
+    assert PLANTED_LEAF.encode("ascii") in tree[page]
+
+
+def test_sentinel_scan_finds_a_planted_file(tmp_path):
+    folders, _ = plant(tmp_path / "p")
+    assert f"{SENTINEL}/WBS.md" in sentinel_hits(folders["da_home"])
+    assert sentinel_hits(tmp_path / "p", skip=folders.values()) == []
+    (tmp_path / "empty").mkdir()
+    assert sentinel_hits(tmp_path / "empty") == []
 
 
 def test_runner_refuses_a_foreign_gantry(tmp_path):
