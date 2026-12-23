@@ -30,14 +30,17 @@ assumption until a release fixes them:
 
 A span with no machine, with no readable start or end, or that ends before
 it starts is dropped and counted. A missing list, or a value that is not a
-list, counts as one. None of them refuses the document.
+list, counts as one. None of them refuses the document. A list that is
+missing, is not a list, or holds nothing that can be read is not measured,
+and only an empty one says that there was no such time.
 
 Times are devagent's, with the zone it gives them. A time with no zone is
 read as UTC. Every time in the result is in UTC.
 
 Nothing is known after the time the actuals were made, which the result
 gives in `coverage`. A caller whose reference time is later sees too few
-hours.
+hours, and too many with no issue worked on. The time the actuals were made
+is itself a reference time that has neither.
 
 ## The week
 
@@ -60,6 +63,9 @@ then the first of these:
 3. the end of that date, 23:59:59 UTC, marked "day only". It is never later
    than the reference time.
 
+devagent writes merge times in UTC. With no `closed` row, a merge time in
+another zone gives the finish day of its own zone.
+
 The finish time alone decides the week, so two weeks in a row hold every
 finished issue once.
 
@@ -68,16 +74,19 @@ finished issue once.
 - A done leaf with no finish day is counted for its site as "finished, day
   not known": one with no `issue:` value, with no actuals, or with neither a
   `closed` nor an `mr_merged` row.
-- When the event history of any issue of a site was not read, the site gives
-  no issues and no counts, and says why.
+- When none of a site's issues is in the actuals, or the event history of
+  any of them was not read, the site gives no issues and no counts, and says
+  why, as on the strategic page.
 - An issue with no session is kept, unlike on the strategic page.
 
 An issue's start is the earlier of its first row with a time and its first
 busy span, and never later than its finish. With neither, its start is not
-known: it has a finish and no start, no phases and no parked hours. Its
-revisions are its `revision_started` rows. One that started before the
-stretch, or whose end is after it, is marked as cut on that side; its start
-and end times are given whole.
+known: it has a finish and no start, no phases and no parked hours. One that
+started before the stretch, or whose end is after it, is marked as cut on
+that side; its start and end times are given whole.
+
+An issue's revisions are its `revision_started` rows. devagent writes them
+from the second revision on, so an issue that was never revised has 0.
 
 When the document has no actuals to show, the result holds the strategic
 page's reason in place of the week, beside its times and `coverage`
@@ -100,7 +109,9 @@ check, merge and wrap up. `gantry/phases.py` holds the table of step names.
   before it. A first step with such a name is plan.
 - From a `parked` row to the next `resumed` one, or to the end, the issue is
   parked and in no phase. The time on each side of a park takes the phase of
-  the step that ends it.
+  the step that ends it. A step that finishes inside a park does not end the
+  park. So when devagent parked an issue, worked on it again and wrote no
+  `resumed` row, all that later time is shown as parked.
 - When no finished step has a name, the phases are not measured, and the
   parked time still is.
 
@@ -120,7 +131,8 @@ are the sum over its machines. Busy and waiting are apart: a time that is in
 both counts in both.
 
 An issue with no span that can be used is still a finished issue, with the
-same finish, and its hours are not measured. A machine that only its
+same finish, and its hours are not measured. When only one of its two lists
+could be read, only that one's hours are measured. A machine that only its
 sessions name is listed with no hours.
 
 A week with a clock change is an hour shorter or longer than 168 hours, and
@@ -135,8 +147,8 @@ site that has a finished issue or busy time in the stretch.
   its whole life up to the reference time and not only the stretch. Of
   machines with equal time, the first by name. The result names every
   machine the issue ran on, with its hours.
-- An issue with no spans belongs to the machine its sessions name, when they
-  all name one. Otherwise it is in its site's lane named "machine not
+- An issue whose busy time is not measured belongs to the machine its
+  sessions name, when they all name one. Otherwise it is in its site's lane named "machine not
   known".
 - A lane's times are those of all the site's issues on that machine,
   finished or not, joined where they overlap. So a lane can hold time of an
@@ -171,18 +183,29 @@ machine's `host_id`, until the old name is gone from the actuals.
 
 A figure that was not measured is absent and never 0:
 
-- the hours of an issue with no spans, and of a lane whose issues have none;
+- the busy or waiting hours of an issue whose spans give none, and those of a
+  lane when no issue in it has them;
 - an issue's phase hours, when no finished step has a name, and both its
   phase and its parked hours, when its start is not known;
 - the week's hours, when no lane has a figure, or when there is no lane and
-  no leaf's issue has a span;
+  they were measured for no leaf's issue;
 - a machine's "no issue worked on", when a finished or skipped issue of the
-  week that ran there has no spans.
+  week belongs there and its hours are not measured.
 
-Every machine's "no issue worked on" is marked as perhaps too high while
-such an issue is in "machine not known", or ran on `local` and Gantry could
-not work out which machine that is.
+With no lane, a week whose hours are 0 is one in which no measured issue was
+worked on. An issue with no spans may still have been.
 
-The mark covers the issues of the week only. An issue with no spans that did
-not finish, or that is in no week because its history was not read or its
-finish day is not known, can leave a figure too high with no mark.
+A machine's "no issue worked on" is marked as perhaps too high when an issue
+of the week that belongs to another machine ran there too, for hours that
+are not measured. Every machine's is marked while an issue of the week whose
+hours are not measured is in "machine not known", or ran on `local` and
+Gantry could not work out which machine that is.
+
+The mark covers the issues of the week only. These leave a figure too high
+with no mark:
+
+- an issue with no spans that did not finish, or that is in no week because
+  its history was not read or its finish day is not known;
+- a damaged span. Spans are counted as dropped over the whole document, and
+  while that count is above 0 any hours can be too low as well;
+- a reference time after the time the actuals were made.

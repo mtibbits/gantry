@@ -251,12 +251,12 @@ Gantry never runs it.
   `time.agent_wall_s` and `tokens.total`, each `None` when its object is
   null; and the event rows, or `None` when `milestones` is null (the
   events were not read, which is not an empty list). Of a row the reader
-  keeps `at`, `event`, and `step` and `revision` (devagent #1343), each
-  `None` when the row has none, or one that is not a non-empty string or
-  not an integer from 0 to 999,999,999. Five more values say how busy time and tokens divide (#235), each
-  read by its own key, whatever the document's minor, and `None` (not
-  known, never 0) when that key is absent or null, as it is in a slot from
-  an older actuals file: `time.agent_busy_s`; the seconds of the `tests`,
+  keeps `at`, `event`, `step` when it is a non-empty string, and
+  `revision` when it is an integer from 0 to 999,999,999 (devagent #1343);
+  either is `None` when it is not. Five more values say how busy time and
+  tokens divide (#235), each read by its own key, whatever the document's
+  minor, and `None` (not known, never 0) when that key is absent or null, as
+  it is in a slot from an older actuals file: `time.agent_busy_s`; the seconds of the `tests`,
   `ci` and `model` kinds of `time.kinds`, main and subagents added, all
   three `None` when one of them is missing from it; and the sum of
   `tokens.by_model` over the Fable models

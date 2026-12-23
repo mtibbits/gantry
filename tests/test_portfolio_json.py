@@ -1731,16 +1731,18 @@ def test_spans_read(tmp_path):
                                  _span(host=""), _span(host=3), _span(start="yesterday"), _span(end="2026-11-10"),
                                  _span(end=None), _span(start=1768089547), _span(end="2026-11-10T13:59:59Z")])
 def test_a_damaged_span_is_dropped_and_counted(bad):
-    assert _read_slot(spans={"busy": [bad, _span()], "waiting": [bad]}).spans == pj.IssueSpans((GOOD_SPAN,), (), 2)
+    assert _read_slot(spans={"busy": [bad, _span()], "waiting": [bad]}).spans == pj.IssueSpans((GOOD_SPAN,), None, 2)
 
 
 @pytest.mark.parametrize("spans, want", [
-    ([_span()], pj.IssueSpans((), (), 1)), ("busy", pj.IssueSpans((), (), 1)), (7, pj.IssueSpans((), (), 1)),
-    ({"busy": _span(), "waiting": [_span()]}, pj.IssueSpans((), (GOOD_SPAN,), 1)),
-    ({"busy": [_span()], "waiting": None}, pj.IssueSpans((GOOD_SPAN,), (), 1)),
-    ({"busy": [_span()]}, pj.IssueSpans((GOOD_SPAN,), (), 1)), ({}, pj.IssueSpans((), (), 2))])
+    ([_span()], pj.IssueSpans(None, None, 1)), ("busy", pj.IssueSpans(None, None, 1)), (7, pj.IssueSpans(None, None, 1)),
+    ({"busy": _span(), "waiting": [_span()]}, pj.IssueSpans(None, (GOOD_SPAN,), 1)),
+    ({"busy": [_span()], "waiting": None}, pj.IssueSpans((GOOD_SPAN,), None, 1)),
+    ({"busy": [_span()]}, pj.IssueSpans((GOOD_SPAN,), None, 1)), ({}, pj.IssueSpans(None, None, 2)),
+    ({"busy": [7, 8], "waiting": []}, pj.IssueSpans(None, (), 2))])
 def test_spans_never_refuse(spans, want):
-    # Another shape than devagent#1343's is not read, is counted, and never refuses the document.
+    # Another shape than devagent#1343's is not read, is counted, and never refuses the document. A list
+    # that is not there, or that holds nothing readable, is None: only an empty one says there was no time.
     assert _read_slot(spans=spans).spans == want
 
 

@@ -229,9 +229,10 @@ class HostSpan:
 @dataclass(frozen=True)
 class IssueSpans:
     """When an issue was worked on and when it waited for the operator (`time.spans`, devagent#1343),
-    each in the document's order."""
-    busy: tuple[HostSpan, ...]
-    waiting: tuple[HostSpan, ...]
+    each in the document's order. A list that was not read is None, not measured: it is not there, it is
+    no list, or nothing in it could be read. An empty one says that there was no such time."""
+    busy: tuple[HostSpan, ...] | None
+    waiting: tuple[HostSpan, ...] | None
     dropped: int  # the damaged parts that were not read: spans, or a whole list of them
 
 
@@ -940,12 +941,13 @@ def _spans(time):
     if spans is None:
         return None
     if not isinstance(spans, dict):
-        return IssueSpans((), (), 1)
+        return IssueSpans(None, None, 1)
     kept, dropped = [], 0
     for kind in SPAN_KINDS:
         values = spans.get(kind)
         read = [_span(value) for value in values] if isinstance(values, list) else [None]
-        kept.append(tuple(span for span in read if span is not None))
+        good = tuple(span for span in read if span is not None)
+        kept.append(good if good or not read else None)
         dropped += read.count(None)
     return IssueSpans(*kept, dropped)
 

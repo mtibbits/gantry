@@ -112,6 +112,8 @@ END_OF_DAY = utc(2026, 11, 11, 23, 59, 59)
     ([closed(DAY), ev("2026-11-10T20:00:00-05:00", "step_done")], utc(2026, 11, 11, 1), False),
     # The same for a merge: the day is matched in UTC.
     ([closed(DAY), merged("2026-11-10T22:00:00-05:00")], utc(2026, 11, 11, 3), False),
+    # With none closed the day is the merge's own date, as on the strategic page: devagent writes merges in UTC.
+    ([merged("2026-11-11T22:00:00-05:00")], END_OF_DAY, True),
     ([closed(DAY), ev("2026-11-11T25:00:00Z", "mr_merged")], END_OF_DAY, True),  # an unreadable time, a good date
     ([closed(DAY), ev(DAY, "log")], END_OF_DAY, True),
     ([closed(DAY), ev("2026-11-11 10:15", "step_done")], utc(2026, 11, 11, 10, 15), False),  # no zone is UTC
@@ -234,9 +236,17 @@ def test_day_not_known_is_counted_per_site():
     opened = work(ev("2026-11-10", "opened"))
     got = account({"alpha": [("x", "Issue-1", opened), ("x", "Issue-2", None), ("x", None, None), (" ", None, None), SEEN,
                              ("x", "Issue-3", work(*FINISHED)), ("x", "Issue-3", None)],
-                   "beta": [("x", "Issue-1", None)]}).week
+                   "beta": [("x", None, None)]}).week
     # An issue on two leaves counts once, at its first.
     assert [(site.site, site.finished, site.day_not_known) for site in got.sites] == [("alpha", 1, 3), ("beta", 0, 1)]
+
+
+def test_site_with_no_actuals():
+    # None of its issues is in the actuals: its counts are not known, and never 0.
+    got = account({"alpha": [("x", "Issue-1", work(*FINISHED))], "beta": [("x", "Issue-1", None), (" ", "Issue-2", None)]})
+    beta = got.week.sites[1]
+    assert (beta.site, beta.finished, beta.day_not_known, beta.reason) == ("beta", None, None, actuals.NO_ACTUALS)
+    assert ids(got.week.issues) == ["Issue-1"]
 
 
 def test_no_actuals_give_the_reason():
@@ -493,6 +503,28 @@ def test_no_spans_is_not_measured():
     assert hours(early.week.issues[0]) == (None, None)
 
 
+GOOD = (on(11, 9), on(11, 10), "h1")
+
+
+@pytest.mark.parametrize("unread", [hp.ABSENT, None, 7, ["x", 7]])
+def test_a_kind_that_was_not_read_is_not_measured(unread):
+    def week(kind, **more):
+        spans = {**busy(GOOD, waiting=[GOOD]), kind: unread}
+        if unread is hp.ABSENT:
+            del spans[kind]
+        return account([("x", "Issue-1", work(*DONE_AT_14, spans=spans, **more))]).week
+
+    no_busy, no_waiting = week("busy"), week("waiting")
+    for got, want in ((no_busy, (None, 1.0)), (no_waiting, (1.0, None))):
+        (issue,), (lane,), (machine,) = got.issues, got.lanes, got.issues[0].machines
+        assert [hours(part) for part in (issue, lane, machine, got)] == [want] * 4
+        # Some of the machine's time is not known, so neither is its time with no issue.
+        assert got.unmeasured == 1 and got.machines[0].no_issue_h is None
+    # The machine with most of its busy time is not known either: its sessions say where it belongs.
+    assert week("busy", hosts=("h1", "h2")).issues[0].machine is None
+    assert hours(week("busy", hosts=("h1", "h2")).lanes[0]) == (None, None)
+
+
 def test_dropped_spans_are_counted_over_the_document():
     bad = {"busy": [7], "waiting": []}
     doc = written({"alpha": [("x", "Issue-1", work(*DONE_AT_14)), (" ", "Issue-2", work(spans=bad))]})
@@ -599,6 +631,20 @@ def test_lanes():
     assert got.week.without_lane == ("h3", "h4")
 
 
+def test_waiting_alone_is_measured_in_a_lane_that_is_there():
+    # Issue-1 has no span and makes the lane; Issue-2 only waited there, and its waiting is the lane's.
+    waited = (" ", "Issue-2", work(spans=busy(waiting=[(on(11, 8), on(11, 11), "h1")])))
+    got = account([("x", "Issue-1", done()), waited, ("x", "Issue-3", done(spans=busy((on(11, 8), on(11, 9), "h2"))))])
+    assert lanes(got) == [("h1", "alpha", ("Issue-1",), (), 0.0, 3.0), ("h2", "alpha", ("Issue-3",), ("Issue-3",), 1.0, 0.0)]
+    assert (got.week.busy_h, got.week.waiting_h) == (1.0, 3.0)
+    # An issue that was measured, all of it before the week, gives its lane 0 and not "not measured".
+    before = ("x", "Issue-1", done(spans=busy((on(2), on(3), "h1"))))
+    assert lanes(account([before])) == [("h1", "alpha", ("Issue-1",), (), 0.0, 0.0)]
+    # Another issue's time there in another week does not make the lane measured.
+    far = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"))))
+    assert lanes(account([("x", "Issue-1", done()), far])) == [("h1", "alpha", ("Issue-1",), (), None, None)]
+
+
 def test_a_skipped_issue_makes_no_lane():
     got = account([("-", "Issue-1", done()), SEEN])
     assert (ids(got.week.skipped), got.week.lanes, got.week.machines) == (["Issue-1"], (), ())
@@ -640,12 +686,18 @@ def test_no_issue_worked_on():
 @pytest.mark.parametrize("glyph", ["x", "-"])
 def test_an_issue_with_no_spans_leaves_no_figure(glyph):
     measured = [("x", "Issue-1", done(spans=H1_WORK)),
-                ("x", "Issue-2", done(spans=busy((on(11, 8), on(11, 9), "h2"))))]
+                ("x", "Issue-2", done(hosts=("h2",), spans=busy((on(11, 8), on(11, 9), "h2"))))]
     got = account([*measured, (glyph, "Issue-3", done(hosts=("h1",)))])
     assert free(got) == {"h1": (None, False), "h2": (167.0, False)}
     # On a machine nobody can name it makes every figure too high, perhaps.
     got = account([*measured, (glyph, "Issue-3", done(hosts=("h1", "h2")))])
     assert free(got) == {"h1": (164.0, True), "h2": (167.0, True)}
+    # The same when it has no session at all.
+    got = account([*measured, (glyph, "Issue-3", done(hosts=()))])
+    assert free(got) == {"h1": (164.0, True), "h2": (167.0, True)}
+    # One measured on h1 whose sessions name h2 too ran there with no span: h2's figure is perhaps too high.
+    got = account([*measured, (glyph, "Issue-3", done(hosts=("h1", "h2"), spans=busy((on(11, 10), on(11, 11), "h1"))))])
+    assert free(got) == {"h1": (163.0, False), "h2": (167.0, True)}
     # One that finished in another week says nothing of this one.
     got = account([*measured, (glyph, "Issue-3", done(3, hosts=("h1", "h2")))])
     assert free(got) == {"h1": (164.0, False), "h2": (167.0, False)}
@@ -665,6 +717,8 @@ def test_totals_not_measured():
     assert totals(SEEN) == (None, None)  # no lane, and nothing was measured
     elsewhere = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"))))
     assert totals(elsewhere) == (0.0, 0.0)  # no lane, though spans were measured
+    unread = (" ", "Issue-2", work(spans={"busy": busy((on(2), on(3), "h1"))["busy"]}))
+    assert totals(unread) == (0.0, None)  # and only the kind that was
     assert totals(elsewhere, ("x", "Issue-1", done(hosts=("h2",)))) == (None, None)  # its one lane has no figure
     assert totals(("x", "Issue-1", done(hosts=("h2",))), ("x", "Issue-3", done(spans=H1_WORK))) == (2.0, 3.0)
     # Spans on an issue that is no leaf do not make the week measured.
