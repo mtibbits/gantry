@@ -15,9 +15,9 @@ from gantry import build
 from gantry.config import load_config
 from gantry.inputs import scheduled
 from gantry.model import SiteData
-from gantry.path import build_paths, split_paths, work_order
+from gantry.path import build_paths, split_paths
 from gantry.render import CLASS_TOKENS
-from gantry.schedule import plan
+from gantry.schedule import plan, work_order
 from gantry.sites import config_roots, load_sites
 from gantry.trace import build_site_trace, load_catalog, page_trace
 from gantry.views import worksite as w

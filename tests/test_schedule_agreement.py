@@ -15,8 +15,7 @@ import pytest
 
 import helpers_portfolio as hp
 from gantry.config import load_config
-from gantry.path import heaviest, work_order
-from gantry.schedule import chain_hours, limit, plan
+from gantry.schedule import chain_hours, heaviest, limit, plan, work_order
 from gantry.views.worksite import render_page
 from helpers_config import copy_samples, write_site_tree
 from helpers_gate import gate_run

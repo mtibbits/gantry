@@ -8,8 +8,7 @@ import sys
 import pytest
 
 from gantry import schedule
-from gantry.path import heaviest, work_order
-from gantry.schedule import chain_hours, limit, plan
+from gantry.schedule import chain_hours, heaviest, limit, plan, work_order
 from test_samples import ROOT
 
 
@@ -112,7 +111,7 @@ def test_plan_refusals(items, lanes, message):
     assert str(exc.value) == message
 
 
-@pytest.mark.parametrize("fn", [work_order, chain_hours], ids=lambda fn: fn.__name__)
+@pytest.mark.parametrize("fn", [work_order, heaviest, chain_hours], ids=lambda fn: fn.__name__)
 @pytest.mark.parametrize(("items", "message"), [(i, m) for i, _, m in REFUSALS if "lanes" not in m])
 def test_order_and_chain_refuse_what_plan_refuses(fn, items, message):
     with pytest.raises(ValueError) as exc:
