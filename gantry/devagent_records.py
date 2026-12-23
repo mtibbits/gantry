@@ -14,7 +14,8 @@ each plan in it is LISTED, and a caller that needs one, as the warm-up list
 (#33) will (provisional), reads its issue folder with read_issue_records.
 Nor does it open a STUCK marker the portfolio JSON documents (#202): that
 record is LISTED with no value, and a reader takes the document's marker
-through document_stuck, as the fire collector does.
+through document_stuck, as the fire collector does. It does open a documented
+question, and a documented marker of unknown kind (#284).
 Record text comes back verbatim: escaping happens once, where a page renders it.
 """
 
@@ -46,6 +47,7 @@ STUCK_NO_CREATED = "stuck_no_created"
 STUCK_CREATED_UNPARSEABLE = "stuck_created_unparseable"
 
 KIND_PREFIX = "Kind:"
+NO_KIND = "stuck"  # the portfolio JSON's `kind` for a marker with no `Kind:` line
 QUESTION = "question"  # the `Kind:` of a marker that holds a question for the operator
 
 # One line of a question's `## Options`: `- `id` [(recommended)] [[tag: value]] text`. A text that starts
@@ -347,14 +349,16 @@ def document_stuck_usable(stuck) -> bool:
 def document_stuck(stuck) -> "Record":
     """The STUCK Record of a usable document `stuck` (document_stuck_usable): PRESENT, with the
     StuckMarker read_stuck would build from devagent's values. The reason is devagent's (the first
-    `Reason:` line, stripped), and `last_good` is None: the document does not carry it. An unusable
-    `stuck` raises ValueError: a caller's bug, never a data outcome."""
+    `Reason:` line, stripped), and `last_good` is None: the document does not carry it. A `stuck` that
+    gives a kind of its own ("stuck" is devagent's word for none) is a KindMarker with no body. An
+    unusable `stuck` raises ValueError: a caller's bug, never a data outcome."""
     if not document_stuck_usable(stuck):
         raise ValueError(DOCUMENT_STUCK_UNUSABLE)
     match = STUCK_STEP_RE.fullmatch(stuck.step)
     created, created_format = parse_created(stuck.since)
     problems = () if stuck.reason is not None else (STUCK_NO_REASON,)
-    value = StuckMarker(int(match.group(1)), match.group(2), stuck.reason, None, created, created_format, problems)
+    shared = (int(match.group(1)), match.group(2), stuck.reason, None, created, created_format, problems)
+    value = StuckMarker(*shared) if stuck.kind in (None, NO_KIND) else KindMarker(*shared, stuck.kind, None)
     return Record(PRESENT, value, None)
 
 
@@ -526,9 +530,11 @@ PRESENT = "present"
 ABSENT = "absent"
 UNREADABLE = "unreadable"
 # A plain file the site read's listing shows and does not open: every imPlan.md (#171), and a
-# STUCK marker the portfolio JSON documents (#202). Never ABSENT, so a caller cannot read "no
-# plan" or "no marker" from it, and it carries no value: a listed STUCK's marker is the
-# document's, taken through document_stuck. read_issue_records opens all three files.
+# STUCK marker the portfolio JSON documents (#202). A documented STUCK that had to be opened (#284)
+# and could not be read is LISTED too, with the reason: the document still describes it. Never
+# ABSENT, so a caller cannot read "no plan" or "no marker" from it, and it carries no value: a
+# listed STUCK's marker is the document's, taken through document_stuck. read_issue_records opens
+# all three files.
 LISTED = "listed"
 READ = "read"
 NOT_READ = "not_read"
@@ -649,12 +655,27 @@ def _stuck_listed(entries, newer_than) -> bool:
     return not newer_than_document(entry.mtime_ns, newer_than)
 
 
+def _described(record: Record, stuck) -> Record:
+    """A documented STUCK's record once its file was opened for its kind (#284). `stuck` is the
+    document's. A question is the file's, and so is a marker the document wrongly calls one. Any other
+    keeps the document's step, reason and time (#202) and gains the file's kind and body."""
+    if record.status == UNREADABLE:
+        return Record(LISTED, None, record.reason)
+    if record.status != PRESENT or stuck_kind(record.value) == QUESTION or stuck.kind == QUESTION:
+        return record
+    ours = document_stuck(stuck).value
+    if isinstance(record.value, KindMarker):
+        ours = KindMarker(**vars(ours), kind=record.value.kind, body=record.value.body)
+    return Record(PRESENT, ours, None)
+
+
 def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented=False,
-                 newer_than=None) -> IssueRecords:
+                 newer_than=None, described=None) -> IssueRecords:
     """The three records of a folder already known not to be a link. With plans=False the plan
     is never opened: a plain imPlan.md the listing shows is LISTED (#171). With documented=True
     (the portfolio JSON holds this issue's marker, #202) a STUCK that _stuck_listed admits is
-    LISTED too; every other STUCK is opened as before."""
+    LISTED too, unless `described` (the document's `stuck`, #284) says to open it: then _described
+    decides. Every other STUCK is opened as before."""
     try:
         listed = _list(roots, folder, site)
     except FileNotFoundError:
@@ -666,6 +687,8 @@ def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented
     entries = {entry.name: entry for entry in listed}
     if documented and _stuck_listed(entries, newer_than):
         stuck = Record(LISTED, None, None)
+        if described is not None:
+            stuck = _described(_record(roots, folder, entries, STUCK_FILE, read_stuck, site), described)
     else:
         stuck = _record(roots, folder, entries, STUCK_FILE, read_stuck, site)
     checklist = _record(roots, folder, entries, CHECKLIST_FILE, read_checklist, site)
@@ -717,7 +740,7 @@ def read_issue_records(roots, issue_dir, *, site=None) -> IssueRecords:
 
 
 def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
-                      stuck_newer_than=None) -> SiteRecords:
+                      stuck_newer_than=None, stuck_open=None) -> SiteRecords:
     """The records of every direct subfolder of a planning directory that
     holds at least one of the three files, keyed by its name on disk. A
     linked subfolder is not read and is listed in `skipped`; nothing deeper
@@ -732,7 +755,12 @@ def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(
     documents (#202). Such a folder's STUCK, when its listing shows a plain
     file not modified after `stuck_newer_than` (the document's generated_at;
     None checks no time), is LISTED and not opened; every other STUCK is
-    read as before, so the default opens every one."""
+    read as before, so the default opens every one.
+
+    `stuck_open` ({folder name: the document's `stuck`}, #284) names those of
+    `stuck_listed` whose file is opened all the same, for its kind. A question
+    is read from its file; any other marker keeps the document's step, reason
+    and time; one that cannot be read is LISTED, with the reason."""
     try:
         listed = _list(roots, planning_dir, site)
     except FileNotFoundError:
@@ -750,7 +778,8 @@ def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(
         if not entry.is_dir:
             continue
         records = _read_folder(roots, os.path.join(os.fspath(planning_dir), entry.name), entry.name, site,
-                               plans=False, documented=entry.name in stuck_listed, newer_than=stuck_newer_than)
+                               plans=False, documented=entry.name in stuck_listed, newer_than=stuck_newer_than,
+                               described=(stuck_open or {}).get(entry.name))
         if any(record.status != ABSENT for record in (records.stuck, records.checklist, records.plan)):
             issues[entry.name] = records
     return SiteRecords(READ, None, issues, skipped)

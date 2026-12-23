@@ -44,7 +44,14 @@ from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
 from gantry.crosssite import resolve_foreign
-from gantry.devagent_records import NOT_READ, SiteRecords, document_stuck_usable, newer_than_document, read_site_records
+from gantry.devagent_records import (
+    NOT_READ,
+    QUESTION,
+    SiteRecords,
+    document_stuck_usable,
+    newer_than_document,
+    read_site_records,
+)
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
 from gantry.inputs import Inputs, apply_inputs
@@ -585,8 +592,10 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     # Every site's devagent records, once, before any page (#173): the pages'
     # phase rows and the fire collector share this read.
     # A STUCK marker the document holds is listed, not opened (#202): the fire source takes it
-    # from the document. Outside sample mode, one changed after the document is opened.
-    records = read_records(roots, sites, stuck_listed=documented_stuck(projects, document),
+    # from the document. Outside sample mode, one changed after the document is opened. So is a
+    # question, and a marker the document gives no kind for (#284).
+    documented = documented_stuck(projects, document)
+    records = read_records(roots, sites, stuck_listed=documented, stuck_open=stuck_to_open(documented, document),
                            stuck_newer_than=None if sample else document.generated_at)
     resolved, foreign = resolve_foreign(sites, raw, reasons)
     traces, trace_failed = site_traces(resolved, catalog, roots)
@@ -666,14 +675,26 @@ def documented_stuck(projects, document) -> dict[str, frozenset[str]]:
     return {name: frozenset(issues) for name, issues in found.items()}
 
 
-def read_records(roots, sites, *, stuck_listed, stuck_newer_than) -> dict:
+def stuck_to_open(listed, document) -> dict:
+    """{site: {issue: the document's `stuck`}}, of documented_stuck's map `listed`: the markers whose
+    file is opened all the same (#284). A question's parts are in the file alone, and a marker whose
+    kind the document does not give may be a question."""
+    return {site: {issue: stuck for issue in issues
+                   if (stuck := document.issue_facts[(site, issue)].stuck).kind in (None, QUESTION)}
+            for site, issues in listed.items()}
+
+
+def read_records(roots, sites, *, stuck_listed, stuck_newer_than, stuck_open=None) -> dict:
     """{site: SiteRecords} for every site with a planning directory, in
     config order, each read in its own `try`. A not-read reason names no
     root by its path (public_text): it reaches the pages.
 
     `stuck_listed` ({site: frozenset}, documented_stuck's map) and
     `stuck_newer_than` (the document's generated_at, or None) go to each
-    site's read_site_records (#202); a site with no key lists no STUCK."""
+    site's read_site_records (#202); a site with no key lists no STUCK.
+    `stuck_open` (stuck_to_open's map) goes with them (#284). It alone has a
+    default, no file opened for its kind: `stuck_listed` with no
+    `stuck_open` is #202's read, which other callers still make."""
     found = {}
     for site in sites:
         if site.planning_dir is None:
@@ -681,7 +702,8 @@ def read_records(roots, sites, *, stuck_listed, stuck_newer_than) -> dict:
         try:
             got = read_site_records(roots, site.planning_dir, site=site.name,
                                     stuck_listed=stuck_listed.get(site.name, frozenset()),
-                                    stuck_newer_than=stuck_newer_than)
+                                    stuck_newer_than=stuck_newer_than,
+                                    stuck_open=(stuck_open or {}).get(site.name))
             if got.status == NOT_READ and got.reason is not None:
                 got = replace(got, reason=public_text(got.reason, roots))
         except Exception as e:

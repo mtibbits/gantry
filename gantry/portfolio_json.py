@@ -65,6 +65,8 @@ SCHEMA_ID = "devagent-portfolio"
 MAJOR, MINOR = 1, 3
 # The minor that added each leaf's `models` (#14).
 MODELS_MINOR = 2
+# The minor that added `kind` to an issue entry's `stuck` (#284).
+KIND_MINOR = 4
 # The minor that added parse_report[].cause (devagent #1271): read only on a consumed entry.
 CAUSE_MINOR = 6
 # The classes of a leaf's `models`, in the document's order (not render's tier names).
@@ -275,10 +277,13 @@ class ActualsInput:
 @dataclass(frozen=True)
 class IssueStuck:
     """An issue entry's `stuck` that is not null: devagent's values verbatim (its STUCK marker's
-    first Step:, Reason: and Created: values, each stripped), any of them None."""
+    first Step:, Reason: and Created: values, each stripped), any of them None. `kind` is its
+    `Kind:` value, "stuck" for a marker with none, from minor KIND_MINOR on; None says it is not
+    known, and the build then opens the file (#284)."""
     step: str | None
     reason: str | None
     since: str | None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -995,8 +1000,10 @@ def _is_text_or_null(value):
     return value is None or isinstance(value, str)
 
 
-def _entry_facts(entry, at):
-    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape."""
+def _entry_facts(entry, at, kinds):
+    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape. A
+    `stuck.kind` that is not text is no problem: it leaves the kind unknown. `kinds`: whether the
+    document's minor has the key."""
     stuck = entry["stuck"]
     _need(stuck is None or isinstance(stuck, dict), f"{at}.stuck", "not an object or null")
     if stuck is not None:
@@ -1008,8 +1015,10 @@ def _entry_facts(entry, at):
     _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
     _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
           f"not an integer from 0 to {MAX_LINE} or null")
-    return IssueFacts(None if stuck is None else IssueStuck(*(stuck[key] for key in STUCK_KEYS)), checklist,
-                      entry["next_step"], entry["next_step_number"])
+    if stuck is not None:
+        kind = stuck.get("kind") if kinds else None
+        stuck = IssueStuck(*(stuck[key] for key in STUCK_KEYS), kind=kind if isinstance(kind, str) else None)
+    return IssueFacts(stuck, checklist, entry["next_step"], entry["next_step_number"])
 
 
 def _refused(doc):
@@ -1021,7 +1030,7 @@ def _refused(doc):
             if node["issue"] is not None and (project["project"], node["source_line"]) in lines}
 
 
-def _issue_facts(doc):
+def _issue_facts(doc, minor):
     """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
     with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
     not carried and is named in `skipped`; a refused issue is not carried, and is named only when
@@ -1043,7 +1052,7 @@ def _issue_facts(doc):
                 seen.add(issue)
                 missing = next((key for key in FACT_KEYS if key not in entry), None)
                 _need(missing is None, f"{at}.{missing}", f"missing {missing}")
-                found = _entry_facts(entry, at)
+                found = _entry_facts(entry, at, minor >= KIND_MINOR)
             except _Problem as e:
                 skipped.append((name, issue, e.where, e.problem))
                 continue
@@ -1195,6 +1204,6 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
             data = SiteData((), (), (), (), report, models_ok)
         projects.append(ProjectInput(name, status, reason, data))
     actuals = ActualsInput(wired, actuals_at, MappingProxyType(_slots(doc) if wired else {}), tuple(consumed))
-    facts, skipped = _issue_facts(doc)
+    facts, skipped = _issue_facts(doc, minor)
     return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals,
                           MappingProxyType(facts), skipped)
