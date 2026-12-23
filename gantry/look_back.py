@@ -3,9 +3,9 @@
     look_back(sites, actuals, start, end, reference) -> LookBack
 
 gives the issues that finished in the stretch, the machines they ran on, each machine's time per site,
-the totals and what was not measured, from the sites' leaves and the
-actuals part of devagent's portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing and
-decides no words of a page. docs/look-back.md states the rules.
+the totals and what was not measured, from the sites' leaves and the actuals part of devagent's
+portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing and decides no words of a page.
+docs/look-back.md states the rules.
 
 Nothing here reads a file or the clock: every time is passed. Times are compared and subtracted in UTC
 only: Python subtracts two times that share a zone by their wall clocks, which loses the hour of a

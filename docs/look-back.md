@@ -3,7 +3,7 @@
 A look-back is an account of one past week, or of any other stretch of
 time: which issues finished in it, on which machine, in which phases, and
 when each was worked on or waited for the operator. `gantry/look_back.py`
-works it out (#298). No page shows it yet: the page is #299.
+works it out (#298). The page that will show it is #299.
 
 `look_back(sites, actuals, start, end, reference)` reads no file and no
 clock. The caller passes the sites' leaves, the actuals part of devagent's
