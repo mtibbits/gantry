@@ -1,11 +1,14 @@
-"""The demo build reads nothing outside the sample directory and the package (#43).
+"""No gantry command over the sample config reads outside the sample directory
+and the package (#43, #119).
 
-The build runs in a child process (`python -P -B`, PYTHONPATH the gantry
-root) through tests/demo_reads_runner.py, which installs an audit hook before
-gantry is imported. The child's environment and working directory hold a
-planted config at every place a default lookup could look. One pure
-classifier, `violations`, judges the demo run, the control run over a copy of
-the samples, and a table of synthetic controls. Every path is built at run
+Every command path that loads a config is run: the plain build (`demo_runs`),
+and `build --site`, `portfolio`, `fires` and `refresh` (`command_runs`). Each
+runs in a child process (`python -P -B`, PYTHONPATH the gantry root) through
+tests/demo_reads_runner.py, which installs an audit hook before gantry is
+imported. The child's environment and working directory hold a planted config
+at every place a default lookup could look (`LOOKUP_NAMES`). One pure
+classifier, `violations`, judges the sample runs, the control runs over a copy
+of the samples, and a table of synthetic controls. Every path is built at run
 time.
 """
 
@@ -362,7 +365,7 @@ def wbs_opens(record):
 
 @pytest.fixture(scope="module")
 def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_document):
-    """The baseline, planted and control runs.
+    """The baseline, planted and control runs of the plain build; command_runs has the other commands.
 
     Builds into the real samples/out. A parallel run must use --dist loadfile,
     which keeps every test that uses it on one worker, so one process writes
