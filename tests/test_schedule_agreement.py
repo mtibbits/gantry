@@ -63,6 +63,11 @@ def constructed():
     return cases + [(f"random {i}", items, lanes) for i, (items, lanes) in enumerate(random_dags())]
 
 
+def wait_sets():
+    """Every constructed set once, as (name, items), for the functions that take no lanes."""
+    return list({name: items for name, items, _ in constructed()}.items())
+
+
 def js_plan(path, items, lanes):
     return {key: tuple(v) for key, v in run_function(path, "gantrySchedule.plan", [items, lanes])}
 
@@ -99,16 +104,15 @@ def test_agreement_on_constructed_sets(node, page_path):
         assert js_plan(page_path, items, lanes) == plan(items, lanes), (name, lanes)
 
 
-def test_limit_and_chain_agree(node, page_path):
+def test_limit_agrees(node, page_path):
     for name, items in NAMED.items():
-        assert run_function(page_path, "gantrySchedule.chainHours", [items]) == chain_hours(items), name
         for lanes in LANES:
             assert run_function(page_path, "gantrySchedule.limit", [items, lanes]) == limit(items, lanes), (name, lanes)
 
 
-def test_chain_hours_agree_on_constructed_sets(node, page_path):
+def test_chain_hours_agree(node, page_path):
     # tools/check_schedulers.py compares plan alone; the hours are held to the page's here.
-    for name, items in {name: items for name, items, _ in constructed()}.items():
+    for name, items in wait_sets():
         assert run_function(page_path, "gantrySchedule.chainHours", [items]) == chain_hours(items), name
 
 
@@ -141,19 +145,18 @@ def test_constructed_sets_plan_in_python():
 
 def test_work_order_is_the_one_lane_plan():
     # work_order is a heap form of plan(items, 1), held to it here.
-    cases = [items for _, items, _ in constructed()] + [items for items, _ in random_dags(count=64, seed=77)]
+    cases = [items for _, items in wait_sets()] + [items for items, _ in random_dags(count=64, seed=77)]
     for items in cases:
         planned = plan(items, 1)
         assert work_order(items) == sorted(planned, key=lambda k: planned[k][0])
 
 
 def every_chain(items):
-    """{keys: hours} for every chain of waits, from any item, whether or not it waits on
-    something; hours added first to last from 0.0."""
+    """{keys: hours} for every chain of waits, from any item, hours added first to last."""
     hours = {item["key"]: item["hours"] for item in items}
     after = {key: [item["key"] for item in items if key in item["preds"]] for key in hours}
     chains = {}
-    stack = [((key,), 0.0 + hours[key]) for key in hours]
+    stack = [((key,), hours[key]) for key in hours]
     while stack:
         keys, total = stack.pop()
         chains[keys] = total
@@ -163,7 +166,7 @@ def every_chain(items):
 
 def test_heaviest_is_the_heaviest_of_every_chain():
     # Exact equality: rounded addition never reverses an order, so the walk's best is the best sum.
-    for name, items, _ in constructed():
+    for name, items in wait_sets():
         chains = every_chain(items)
         keys, total = heaviest(items)
         assert chains[keys] == total == max(chains.values()) == chain_hours(items), name

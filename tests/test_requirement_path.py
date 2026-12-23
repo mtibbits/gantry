@@ -160,13 +160,10 @@ def test_totals_count_unestimated():
     assert one_row(items, lit_of(("T", "direct"))).unestimated == 0
 
 
-def test_long_chain_needs_no_recursion():
+def test_long_path_needs_no_recursion():
     n = 5000
-    items = [it(f"k{i}", 1, [f"k{i - 1}"] if i else [], ix=i) for i in range(n)]
     links = [(f"k{i - 1}", f"k{i}") for i in range(1, n)]
-    assert len(path_set([f"k{n - 1}"], [], links, {item["key"] for item in items})) == n
-    keys, total = heaviest(items)
-    assert len(keys) == n and total == float(n)
+    assert len(path_set([f"k{n - 1}"], [], links, {f"k{i}" for i in range(n)})) == n
 
 
 def test_walk_terminates_on_cycle():

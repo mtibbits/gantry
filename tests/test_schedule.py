@@ -81,16 +81,26 @@ def test_heaviest_full_tie_takes_the_earlier_item():
     assert heaviest(items) == (("p1", "T"), 6.0)
 
 
+def test_long_chain_needs_no_recursion():
+    n = 5000
+    items = [it(f"k{i}", 1, [f"k{i - 1}"] if i else [], ix=i) for i in range(n)]
+    keys = [item["key"] for item in items]
+    assert work_order(items) == keys
+    assert heaviest(items) == (tuple(keys), float(n))
+
+
 def test_order_and_chain_of_no_items():
     assert work_order([]) == []
     assert heaviest([]) == ((), 0.0)
     assert chain_hours([]) == 0.0
 
 
-REFUSALS = [
+LANE_REFUSALS = [
     ([it("a", 1)], 0, "plan: lanes must be a whole number from 1"),
     ([it("a", 1)], True, "plan: lanes must be a whole number from 1"),
     ([it("a", 1)], 2.0, "plan: lanes must be a whole number from 1"),
+]
+ITEM_REFUSALS = [
     ([it("a", 1), it("a", 2)], 1, "plan: duplicate key 'a'"),
     ([it("a", 1, ["z"])], 1, "plan: 'a' waits on 'z', which is not an item"),
     ([it("a", 0)], 1, "plan: 'a' has hours 0; hours must be a finite number above 0"),
@@ -102,6 +112,7 @@ REFUSALS = [
     ([it("a", 1, ["b"]), it("b", 1, ["a"])], 2, "plan: no item can start; the waits hold a cycle"),
     ([it("a", 1, ["a"])], 1, "plan: no item can start; the waits hold a cycle"),
 ]
+REFUSALS = LANE_REFUSALS + ITEM_REFUSALS
 
 
 @pytest.mark.parametrize(("items", "lanes", "message"), REFUSALS)
@@ -112,7 +123,7 @@ def test_plan_refusals(items, lanes, message):
 
 
 @pytest.mark.parametrize("fn", [work_order, heaviest, chain_hours], ids=lambda fn: fn.__name__)
-@pytest.mark.parametrize(("items", "message"), [(i, m) for i, _, m in REFUSALS if "lanes" not in m])
+@pytest.mark.parametrize(("items", "message"), [(i, m) for i, _, m in ITEM_REFUSALS])
 def test_order_and_chain_refuse_what_plan_refuses(fn, items, message):
     with pytest.raises(ValueError) as exc:
         fn(items)
