@@ -250,11 +250,13 @@ REFRESH_MINUTES_MAX = 1440
 # The most seconds [live] max_age_seconds may name (a day).
 LIVE_SECONDS_MAX = 86400
 
+# The kinds that are an integer from 1 to a limit -> the limit.
+_INT_LIMITS = {"int_1_to_1440": REFRESH_MINUTES_MAX, "int_1_to_86400": LIVE_SECONDS_MAX}
+
 _KIND_TEXT = {
     "int": "an integer",
     "int_min_1": "an integer, 1 or more",
-    "int_1_to_1440": f"an integer from 1 to {REFRESH_MINUTES_MAX}",
-    "int_1_to_86400": f"an integer from 1 to {LIVE_SECONDS_MAX}",
+    **{kind: f"an integer from 1 to {limit}" for kind, limit in _INT_LIMITS.items()},
     "commands": "a list of commands, each a non-empty list of strings",
     "path": "a path string",
     "date": "a TOML date (YYYY-MM-DD)",
@@ -315,10 +317,8 @@ def _kind_ok(kind: str, value) -> bool:
         return isinstance(value, int) and not isinstance(value, bool)
     if kind == "int_min_1":
         return _kind_ok("int", value) and value >= 1
-    if kind == "int_1_to_1440":
-        return _kind_ok("int", value) and 1 <= value <= REFRESH_MINUTES_MAX
-    if kind == "int_1_to_86400":
-        return _kind_ok("int", value) and 1 <= value <= LIVE_SECONDS_MAX
+    if kind in _INT_LIMITS:
+        return _kind_ok("int", value) and 1 <= value <= _INT_LIMITS[kind]
     if kind == "commands":
         return isinstance(value, list) and all(
             isinstance(command, list) and command and all(isinstance(word, str) for word in command)

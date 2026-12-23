@@ -71,31 +71,19 @@ def _pairs(pairs):
     return marked
 
 
-def _first_repeat(doc):
-    """(where, key) of the first object, in document order, that used a key twice, or None.
+def _first_repeat(value, steps=()):
+    """(steps, key) of the first object, in document order, that used a key twice, or None.
 
-    It holds one iterator and one step per open container, and writes the path
-    only for the object it returns: a path per child would hold a long key once
-    for each item below it."""
-    steps, walks = [], [iter([(None, doc)])]
-    while walks:
-        child = next(walks[-1], None)
-        if child is None:
-            walks.pop()
-            if steps:
-                steps.pop()
-            continue
-        step, value = child
-        if isinstance(value, _Repeated):
-            path = [*steps[1:], step] if steps else []
-            return "$" + "".join(f"[{s}]" if isinstance(s, int) else f".{s}" for s in path), value.key
-        if isinstance(value, dict):
-            walks.append(iter(value.items()))
-        elif isinstance(value, list):
-            walks.append(iter(enumerate(value)))
-        else:
-            continue
-        steps.append(step)
+    `steps` are the keys and indexes that lead to it, joined by the caller for the one
+    object returned: a path string per child would hold a long key once for each item
+    below it. _too_deep bounds the recursion."""
+    if isinstance(value, _Repeated):
+        return steps, value.key
+    children = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for step, child in children:
+        found = _first_repeat(child, (*steps, step))
+        if found is not None:
+            return found
     return None
 
 
@@ -151,7 +139,7 @@ def loads(data: bytes):
         reason = NOT_JSON["number"]
     else:
         if repeated:  # the walk finds the first in document order, which the parse order is not
-            where, key = _first_repeat(doc)
-            raise RepeatedKey(where, key)
+            steps, key = _first_repeat(doc)
+            raise RepeatedKey("$" + "".join(f"[{s}]" if isinstance(s, int) else f".{s}" for s in steps), key)
         return doc
     raise NotJson(reason)

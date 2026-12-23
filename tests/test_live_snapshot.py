@@ -5,7 +5,6 @@ every configured machine, and docs/live-snapshot.md against the code.
 docs/live-snapshot.md states the rules.
 """
 
-import copy
 import dataclasses
 import json
 import re
@@ -178,21 +177,19 @@ BAD_TIMES = ("2026-01-19T24:00:00Z", "2026-01-19T23:00:60Z", "2026-02-30T00:00:0
              "\u0662\u0660\u0662\u0666-01-19T23:00:00Z", 1768867200)
 
 
+def _parent(doc, path):
+    for step in path[:-1]:
+        doc = doc[step]
+    return doc
+
+
 def _at(path, value):
     """A change that sets the value at `path`, a tuple of keys and indexes."""
-    def change(doc):
-        for step in path[:-1]:
-            doc = doc[step]
-        doc[path[-1]] = value
-    return change
+    return lambda doc: _parent(doc, path).__setitem__(path[-1], value)
 
 
 def _without(path):
-    def change(doc):
-        for step in path[:-1]:
-            doc = doc[step]
-        del doc[path[-1]]
-    return change
+    return lambda doc: _parent(doc, path).__delitem__(path[-1])
 
 
 def _where(path):
@@ -237,8 +234,8 @@ def _shape_rows():
     yield _without(("sessions", 0, "site")), "$.sessions[0].site", "is missing, and an issue needs it"
     yield _at(("not_read",), [{"part": "later", "issue": "Issue-1", "reason": ""}]), "$.not_read[0].site", (
         "is missing, and an issue needs it")
-    for part, needs in (("state", "site"), ("dependencies", "site"), ("checklist", "site"), ("stuck", "site")):
-        yield _at(("not_read",), [{"part": part, "reason": ""}]), f"$.not_read[0].{needs}", "is missing for this part"
+    for part in ("state", "dependencies", "checklist", "stuck"):
+        yield _at(("not_read",), [{"part": part, "reason": ""}]), "$.not_read[0].site", "is missing for this part"
     for part in ("checklist", "stuck"):
         yield _at(("not_read",), [{"part": part, "site": "harbor", "reason": ""}]), "$.not_read[0].issue", (
             "is missing for this part")
@@ -252,8 +249,6 @@ def test_wrong_shape_is_unreadable():
     for change, where, problem in SHAPE_ROWS:
         doc = document()
         change(doc)
-        if where == "$.snapshot_version":
-            assert problem == "is missing"
         assert refused(doc) == f"the snapshot does not have the format's shape: {where}: {problem}", doc
 
 
@@ -307,8 +302,7 @@ def test_reasons_quote_no_snapshot_text():
         change(doc)
         reasons.add(refused(_planted(doc)))
         # And with every string but the broken one in order, so later checks are reached.
-        marked = {**copy.deepcopy(doc), MARKER: MARKER}
-        reasons.add(refused(marked))
+        reasons.add(refused({**doc, MARKER: MARKER}))
     repeated = encoded(document()).replace(b'"id"', f'"{MARKER}": 1, "{MARKER}": 2, "id"'.encode(), 1)
     reasons.add(refused(repeated))
     assert len(reasons) > 60

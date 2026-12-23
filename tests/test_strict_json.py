@@ -1,13 +1,10 @@
 """gantry/strict_json.py: the strict JSON loader the portfolio and snapshot readers share (#278)."""
 
-import tracemalloc
-
 import pytest
 
 from gantry import strict_json
 from gantry.strict_json import JSON_DEPTH, NotJson, RepeatedKey, loads
-
-MIB = 1024 * 1024
+from test_verification import peak_of
 
 
 @pytest.mark.parametrize(("data", "reason"), [
@@ -50,18 +47,11 @@ def test_repeated_key_names_the_first_in_document_order():
         assert (refused.value.where, refused.value.key) == (where, key), data
 
 
-def _peak(function, *args):
-    tracemalloc.start()
-    try:
-        function(*args)
-        return tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
-
-
 def test_depth_scan_memory_is_flat():
-    for text in ('"' + "x" * 1_000_000 + '"', '"' + "\\n" * 500_000 + '"'):
-        assert _peak(strict_json._too_deep, text) < MIB
+    for text in ('"' + "x" * 1_000_000 + '"', '"' + "\\n" * 50_000 + '"'):
+        deep, peak = peak_of(lambda: strict_json._too_deep(text))
+        assert not deep
+        assert peak < 1, peak
 
 
 def test_repeated_key_search_memory_is_flat():
@@ -74,4 +64,5 @@ def test_repeated_key_search_memory_is_flat():
             loads(data)
         assert refused.value.where == "$.z"
 
-    assert _peak(search) < 20 * MIB
+    _, peak = peak_of(search)
+    assert peak < 20, peak

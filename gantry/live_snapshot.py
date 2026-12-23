@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry.config import describe
-from gantry.roots import UNREAD_REASONS, read_utf8_bytes_confined
+from gantry.roots import UNREAD_REASONS, Unread, read_utf8_bytes_confined
 from gantry.strict_json import NotJson, RepeatedKey, loads
 
 SNAPSHOT_VERSION = 1
@@ -194,10 +194,7 @@ def _record(build, required, optional=None):
         for key, convert_one in (optional or {}).items():
             if value.get(key) is not None:
                 found[key] = convert_one(value[key], f"{where}.{key}")
-        record = build(**found)
-        if optional and "issue" in optional and record.issue is not None and record.site is None:
-            raise _Shape(f"{where}.site", "is missing, and an issue needs it")
-        return record
+        return build(**found)
     return convert
 
 
@@ -251,6 +248,10 @@ def _parse(doc) -> Snapshot:
     _once(snapshot.projects, "$.projects", "project")
     listed = _once([(i.site, i.issue) for i in snapshot.issues], "$.issues", "issue")
     _once([(d.site, d.issue) for d in snapshot.dependencies], "$.dependencies", "issue")
+    for name in ("sessions", "not_read"):
+        for i, record in enumerate(getattr(snapshot, name)):
+            if record.issue is not None and record.site is None:
+                raise _Shape(f"$.{name}[{i}].site", "is missing, and an issue needs it")
     for i, entry in enumerate(snapshot.not_read):
         for key in PARTS.get(entry.part, ()):
             if getattr(entry, key) is None:
@@ -266,13 +267,17 @@ def _parse(doc) -> Snapshot:
 def _own_sites(snapshot, sites) -> Snapshot:
     """The snapshot with a session of another site reduced to its state, and an issue of one dropped."""
     sites = frozenset(sites)
-    sessions = tuple(Session(s.state) if s.site is not None and s.site not in sites else s for s in snapshot.sessions)
-    issues = tuple(i for i in snapshot.issues if i.site in sites)
+
+    def foreign(record):
+        return record.site is not None and record.site not in sites
+
+    sessions = tuple(Session(s.state) if foreign(s) else s for s in snapshot.sessions)
+    issues = tuple(i for i in snapshot.issues if not foreign(i))
     return replace(
         snapshot,
         sessions=sessions,
         issues=issues,
-        foreign_sessions=sum(s.site is not None and s.site not in sites for s in snapshot.sessions),
+        foreign_sessions=sum(map(foreign, snapshot.sessions)),
         foreign_issues=len(snapshot.issues) - len(issues),
     )
 
@@ -283,6 +288,10 @@ def _whole_seconds(span) -> int:
 
 
 # --- the reader -------------------------------------------------------------------------------
+
+
+def _sentence(unread) -> str:
+    return UNREAD_REASONS[unread.kind].format(label=LABEL, detail=unread.detail)
 
 
 def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_age_seconds) -> MachineSnapshot:
@@ -297,7 +306,7 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
         return MachineSnapshot(machine, status, snapshot, reason)
 
     if len(data) > MAX_BYTES:
-        return result(UNREADABLE, UNREAD_REASONS["too_large"].format(label=LABEL, detail=MAX_BYTES))
+        return result(UNREADABLE, _sentence(Unread("too_large", MAX_BYTES)))
     try:
         data.decode("utf-8")  # first, so a fetched snapshot and a file have one sentence for it
         doc = loads(data)
@@ -312,7 +321,7 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
             return result(UNKNOWN_VERSION, VERSION.format(found=describe(version), version=SNAPSHOT_VERSION))
         snapshot = _parse(doc)
     except UnicodeDecodeError as e:
-        return result(UNREADABLE, UNREAD_REASONS["not_utf8"].format(label=LABEL, detail=e.start))
+        return result(UNREADABLE, _sentence(Unread("not_utf8", e.start)))
     except NotJson as e:
         return result(UNREADABLE, NOT_JSON.format(reason=e.reason))
     except RepeatedKey:
@@ -340,6 +349,6 @@ def read_machines(config, roots, sites, reference) -> dict[str, MachineSnapshot]
             results[name] = read_snapshot(data, name, reference, sites=sites,
                                           max_age_seconds=config.live.max_age_seconds)
         else:
-            results[name] = MachineSnapshot(name, MISSING if unread.kind == "missing" else UNREADABLE, None,
-                                            UNREAD_REASONS[unread.kind].format(label=LABEL, detail=unread.detail))
+            status = MISSING if unread.kind == "missing" else UNREADABLE
+            results[name] = MachineSnapshot(name, status, None, _sentence(unread))
     return results
