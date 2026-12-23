@@ -111,6 +111,24 @@ mode makes no such check). The listing decides whether the marker exists:
 - a site that is not matched with a read project (out of date, disagreeing
   with the document, or not compared) names no folder.
 
+One group of named folders has its `STUCK` opened all the same (#284). The
+document gives a marker's kind from schema 1.4 on, and never a question's
+options. So the build opens the file of a marker the document calls a
+`question`, and of one it gives no kind for. At a lower schema that is every
+documented marker. At 1.4 or later devagent gives a null `kind` only for a
+file it could not read, with no step or time either, so that marker is not a
+named one and is read from disk as before; a null or missing kind beside a
+usable step and time is opened to be safe. What the record then holds:
+
+| The document's kind | The file | The record |
+|---|---|---|
+| given, not `question` | not opened | `listed`, with no reason |
+| `question`, or not given | a question | `present`, read from the file |
+| not given | not a question | `present`: the document's step, reason and time, with the file's kind and `body` when it names a kind |
+| `question` | not a question | `present`, read from the file: the document no longer describes it |
+| `question`, or not given | cannot be read | `listed`, with the reason; the fire says what is not known |
+| `question`, or not given | gone when it is opened | `absent` |
+
 The freshness check has the WBS.md check's limits
 ([worksite-page.md](worksite-page.md#the-build-stamp-and-sample-mode)): it
 trusts modification times, so a file clock behind the aggregator's, or a
@@ -167,10 +185,10 @@ folder.
 ## STUCK markers
 
 devagent writes `STUCK` when a step cannot go on. Two writers write the two
-shapes Gantry reads; both mark the step `!` in the checklist first and put
+shapes below; both mark the step `!` in the checklist first and put
 `Created:` last. A third writer, new in devagent 3.5.0, writes an operator
-question in a shape of its own, which Gantry does not read yet
-([What Gantry does not read yet](#what-gantry-does-not-read-yet-operator-questions)).
+question in a shape of its own
+([Operator questions and other kinds](#operator-questions-and-other-kinds)).
 
 `scripts/stuck.sh` marks the step (`scripts/stuck.sh:59`) and writes
 (`scripts/stuck.sh:61-69`):
@@ -239,14 +257,16 @@ marker with no `Last good:` line of its own, gives that line as the last good
 step. Neither of the two writers above can produce such a marker, since both
 always write `Last good:` before `Created:`.
 
-### What Gantry does not read yet: operator questions
+### Operator questions and other kinds
 
 devagent 3.5.0 adds `scripts/hold.sh` (mtibbits/devagent#962), which stops a
-step on a question for the operator. It writes a third STUCK shape and parks
-the issue another way. Gantry reads neither yet; these are the two limits.
+step on a question for the operator. It writes a third STUCK shape, whose
+first line names its kind, and parks the issue another way. Later releases
+write other kinds with the same header, such as `watchdog`. Gantry reads
+them all (#284), except for the held park, which stays a limit (below).
 
-**The question STUCK.** `scripts/hold.sh` writes `Kind:        question`
-first, then the four header lines the other writers write
+**The header.** `scripts/hold.sh` writes `Kind:        question` first, then
+the four header lines the other writers write
 (`scripts/lib/question-actions.sh:177-178`):
 
 ```
@@ -257,16 +277,53 @@ Last good:   0 pull
 Created:     2026-01-12T09:30:00+00:00
 ```
 
-A blank line follows, then the question itself: its `## Question`,
-`## Impediment`, `## Options` and `## Evidence` sections, and a
-`## How to answer` section that ends the file.
+`read_stuck` reads a marker this way when its first line is `Kind:` with a
+value. Every other marker, one with a `Kind:` line further down included, is
+read by its trailer, as above. The header ends at the first blank line or
+the first line that starts `## `. Each key is one line of it: the first with
+a value counts, stripped of spaces and tabs. The fields, the forms of
+`Created:` and the problem kinds are the ones above. The marker also gets
+its `kind`, and its `body`: the text after the header, without the blank
+lines at both ends. For a kind other than `question`, that text is all
+Gantry keeps of it.
 
-`read_stuck` reads such a marker as present and malformed. Its first line is
-not `Step:` and its last is not `Created:`, so the problems are
-`stuck_no_step` and `stuck_no_created`, the step and the time are `None`,
-and the reason is the `Reason:` line and every line after it: the other
-header lines and the whole question. The file's existence is still the
-signal.
+**A question's parts.** A blank line follows the header, then the sections
+`## Question`, `## Impediment`, `## Options`, `## Evidence` and
+`## How to answer`. An option is one line, with at most one tag:
+
+```
+- `north` (recommended) [grant: improve +1] Berth the crane on the north quay.
+```
+
+A question gets these fields as well:
+
+- `question`, `impediment` and `evidence`: the section's text, or `None`.
+- `options`: each option's `id`, `text`, `tags` (name and value pairs) and
+  whether it is `recommended`, in file order.
+- `number`: the question's number as written (`01`), from the
+  `/devagent:answer` line under `## How to answer`.
+- `answered`: whether the file holds a `## Answer` line. devagent 5.0.0 adds
+  `scripts/answer.sh`, which writes the answer into the marker and then moves
+  the file out of the way. So an answered question still in place is an
+  answer that stopped part way, and the script's `--finish` completes it.
+
+Each section is read on its own. A damaged one is named in `problems`, after
+the header's, and costs only itself; its text is still in `body`:
+
+| Problem | When |
+|---|---|
+| `question_no_question`, `question_no_impediment`, `question_no_options`, `question_no_evidence` | the section is missing or empty |
+| `question_section_repeated` | a section, or `## Answer`, appears twice; the first counts |
+| `question_unknown_section` | another `## ` heading |
+| `question_option_malformed` | a line under `## Options` that is not an option, or an id used twice; the other options are kept |
+| `question_no_recommended`, `question_many_recommended` | there are options, and none or more than one is recommended |
+| `question_no_number` | no line under `## How to answer` gives the number |
+| `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`; or its option is not one of the question's, when every option could be read; or it has neither an option nor a text. `--finish` refuses such an answer |
+
+The fires use the number and whether the question is answered
+([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
+parts or `body` yet, so their shape is provisional until the lane board and
+the Do list land (#285, #286, #296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is
@@ -275,8 +332,11 @@ a question `scripts/park.sh:94` marks no row `P`: the `?` row stays. So
 its `next_step`; the park is only in the machine's own state, which Gantry
 does not read.
 
-No fixture recipe runs `hold.sh`: the question marker in the tests is written
-by hand to the cited layout.
+No fixture recipe runs `hold.sh`: the question markers in the unit tests and
+in the sample are written by hand to the cited layout.
+`tests/test_question_contract.py` runs the real `hold.sh` of both pinned
+releases, and the `answer.sh` of the later one, and reads back what they
+write.
 
 ## Checklists
 
@@ -303,7 +363,7 @@ The `Active revision:` header is not read.
   devagent's resume uses at `scripts/resume.sh:53-56`); `parked` is
   `parked_step is not None`. `scripts/park.sh:99` marks the current step `P`,
   unless the issue's STUCK is an operator question
-  ([What Gantry does not read yet](#what-gantry-does-not-read-yet-operator-questions)),
+  ([Operator questions and other kinds](#operator-questions-and-other-kinds)),
   and `scripts/park.sh:110` records the park in the machine's own state,
   which Gantry does not read.
 - `stuck_step`: the first `!` step, by the same rule.
@@ -372,8 +432,10 @@ happens once, where a page renders them.
 `status` `present` (and the parsed value), `absent`, or `unreadable` (and a
 reason). `read_site_records` gives the same, except that a plain plan file,
 and a documented STUCK marker, is `listed`, with no value and no reason: it
-was not opened. A STUCK marker
-with unparseable text is still `present`. No reason holds a path:
+was not opened. A documented marker the build had to open and could not read
+is `listed` too, with the reason
+([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)).
+A STUCK marker with unparseable text is still `present`. No reason holds a path:
 
 | Case | Reason |
 |---|---|
@@ -734,7 +796,9 @@ it, and otherwise:
 | Field | Source when the document carries it and the listing agrees | Source otherwise | Why |
 |---|---|---|---|
 | whether the issue holds a STUCK | the folder's listing | the folder's listing, then the file read from disk | the listing is read at build time; the document can be older |
-| the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
+| the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk, and so is a question, whichever the document says ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
+| a STUCK's kind | the document's `stuck.kind` from schema 1.4 on, else the `STUCK` file | the `STUCK` file | a document at a lower schema does not carry it |
+| a question's number, sections, options and answer | the `STUCK` file | the `STUCK` file | the document does not carry them (#284) |
 | the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list and the daily screen (#33, #34); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
 | the phase row (the steps and their glyphs) | the checklist | the checklist | the document carries only the next step, not every step a row shows |
 | the parked state | the leaf's glyph and the checklist | the same | the pinned release's document has no `parked` (devagent writes it from 4.0.0) |

@@ -1118,7 +1118,7 @@ def test_demo_plan_holds_a_cross_site_leaf(tmp_path):
 
 # --- the fires of a full build (#32) ------------------------------------------------------
 
-DEMO_FIRES_LINE = "fires: 8; sources not fully read: 1"
+DEMO_FIRES_LINE = "fires: 9; sources not fully read: 1"
 
 
 def fires_install(tmp_path, name="samples", fires_list=None):
@@ -1146,20 +1146,20 @@ def test_demo_build_collects_fires(tmp_path, monkeypatch):
     for name, data in ((n, i.data) for n, i in result.inputs.items()):
         assert not [e for e in data.report if e.kind in fires_list.REPORT_KINDS], name
     assert [(f.kinds, f.site, f.issue) for f in report.fires if f.kinds != ("fires_list",)] == [
-        (("p0_leaf",), "quarry", "Issue-8"), (("stuck",), "harbor", "Issue-13"), (("stuck",), "harbor", "Issue-14"),
-        (("stuck",), "harbor", "Issue-16")]
-    stuck = [f for f in report.fires if f.kinds == ("stuck",)]
+        (("p0_leaf",), "quarry", "Issue-8"), (("stuck",), "quarry", "Issue-9"), (("stuck",), "harbor", "Issue-13"),
+        (("stuck",), "harbor", "Issue-14"), (("stuck",), "harbor", "Issue-16")]
+    stuck = [f for f in report.fires if f.kinds == ("stuck",) and f.site == "harbor"]
     # Every devagent-written STUCK carries the fixtures' one fixed Created: time.
     assert len(stuck) == 3 and stuck[0].since == stuck[1].since == stuck[2].since
     assert {f.why[0] for f in report.fires if f.kinds == ("fires_list",)} == {
         "the east crane failed its morning check", "return the surveyor's call about the boundary",
         "the weighbridge has read low since last week", "a delivery arrived with no paperwork"}
     assert report.stuck_no_open_leaf == {"quarry": ("Issue-20",)}
-    assert report.stuck_parked == {"quarry": ("Issue-9",)}
+    assert report.stuck_parked == {}  # quarry's Issue-9 is a question, so it is held although parked (#284)
     p0 = {s.site: s.status for s in report.sources if s.source == "p0_leaf"}
     assert (p0[NO_WBS], p0[UNREADABLE]) == ("absent", "not_read")
     assert report.confirmed_none is False
-    assert (len(report.fires), report.not_fully_read) == (8, 1)
+    assert (len(report.fires), report.not_fully_read) == (9, 1)
 
 
 @pytest.mark.verifies("gantry:QA-4")
@@ -1223,7 +1223,7 @@ def test_fires_never_change_exit_status(tmp_path, monkeypatch):
     assert without_strategic(written(out)) == without_strategic(written(out2))
     assert b"incomplete: fires list not read" in written(out2)["strategic.html"]
     assert stdout.splitlines()[-1] == DEMO_FIRES_LINE
-    assert stdout2.splitlines()[-1] == "fires: 4; sources not fully read: 2"
+    assert stdout2.splitlines()[-1] == "fires: 5; sources not fully read: 2"
     result = build_all(load_config(missing / "gantry.sample.toml"), samples=missing)
     assert result.fires_list.status == "not_read"
     assert build_all(load_config(plain / "gantry.sample.toml"), samples=plain).fires_list.status == "read"
@@ -1233,7 +1233,7 @@ def test_fires_never_change_exit_status(tmp_path, monkeypatch):
     code3, out3, stdout3, _ = demo_build(tmp_path, monkeypatch, copy=unset)
     assert code3 == 0 and without_strategic(written(out3)) == without_strategic(written(out))
     assert b"no data: no fires list configured" in written(out3)["strategic.html"]
-    assert stdout3.splitlines()[-1] == "fires: 4; sources not fully read: 2"
+    assert stdout3.splitlines()[-1] == "fires: 5; sources not fully read: 2"
     result = build_all(load_config(config), samples=unset)
     assert (result.fires_list.status, result.fires_list.reason) == ("not_configured", "fires_list is not set")
 
@@ -1250,7 +1250,7 @@ def test_collector_failure_is_isolated(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     assert (out / "sites" / f"{BUSY}.html").is_file()
-    assert stdout.splitlines()[-1] == "fires: 5; sources not fully read: 2"  # DEMO_FIRES_LINE less BUSY's STUCK fires
+    assert stdout.splitlines()[-1] == "fires: 6; sources not fully read: 2"  # DEMO_FIRES_LINE less BUSY's STUCK fires
     result = sample_build(tmp_path / "again")
     (status,) = [s for s in result.fires.sources if s.source == "stuck" and s.site == BUSY]
     assert (status.status, status.reason) == ("not_read", "records read failed: RuntimeError")
@@ -2422,8 +2422,9 @@ def test_wbs_newer_floors_a_fractional_generated_at(tmp_path, offset, reported):
 @pytest.mark.parametrize("offset, listed", [(-10**9, True), (0, True), (10**9, False)], ids=["-1s", "0s", "+1s"])
 def test_documented_stuck_newer_than_document_is_opened(tmp_path, offset, listed):
     """Outside sample mode (#202), a documented STUCK changed in a later whole second than the
-    document's generated_at is opened and fires with the disk's reason; one not newer is listed and
-    fires with the document's. The two disagree, or the test would prove nothing."""
+    document's generated_at is opened and fires with the disk's reason; one not newer fires with
+    the document's, although it is opened too, for its kind (#284). The two disagree, or the test would
+    prove nothing."""
     from helpers_config import DOCUMENT_TIME_NS
 
     config = _two_sites(tmp_path)
@@ -2444,7 +2445,7 @@ def test_documented_stuck_newer_than_document_is_opened(tmp_path, offset, listed
     when = DOCUMENT_TIME_NS + offset
     os.utime(folder / "STUCK", ns=(when, when))
     result = build_all(load_config(config))
-    assert result.records["alpha"].issues["Issue-2"].stuck.status == (dr.LISTED if listed else dr.PRESENT)
+    assert result.records["alpha"].issues["Issue-2"].stuck.status == dr.PRESENT
     whys = [f.why for f in result.fires.fires if "stuck" in f.kinds and f.site == "alpha" and f.issue == "Issue-2"]
     assert whys == [("step 2 draft: " + ("from the document" if listed else "from disk"),)]
 

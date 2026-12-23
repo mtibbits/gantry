@@ -99,7 +99,7 @@ def test_problem_sites_listed_run_exits_0(tmp_path, capsys):
     # (#32): marsh's WBS.md and each problem site's P0 and STUCK sources are not read.
     lines = captured.out.splitlines()
     assert len(lines) == len(READABLE) + 9
-    assert lines[-1] == "fires: 8; sources not fully read: 5"
+    assert lines[-1] == "fires: 9; sources not fully read: 5"
 
 
 def test_control_character_names_print_escaped(tmp_path, capsys):
@@ -178,7 +178,7 @@ def test_unmatched_site_table_warns(tmp_path, capsys):
     # index and the plan file, then the in-trace sample sites' trace lines (#20, #71), then the fires line (#32).
     lines = captured.out.splitlines()
     assert len(lines) == len(READABLE) + 9
-    assert lines[-1] == "fires: 8; sources not fully read: 1"
+    assert lines[-1] == "fires: 9; sources not fully read: 1"
 
 
 def test_sample_site_problems():

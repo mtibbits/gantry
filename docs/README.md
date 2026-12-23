@@ -45,6 +45,9 @@ and how to try the demo.
   records: which issues finished, on which machine and in which phases, when
   each was worked on or waited, and what was not measured; and the page that
   draws it, which no build writes yet.
+- [live-snapshot.md](live-snapshot.md): the live snapshot, one machine
+  described at one moment: its format, and what the reader accepts, refuses
+  and reports.
 - [wbs-history.md](wbs-history.md): how Gantry reads a site's `WBS.md` history
   from its planning repository, and the sample history it is tested on.
 - [devagent-formats.md](devagent-formats.md): devagent's per-issue records

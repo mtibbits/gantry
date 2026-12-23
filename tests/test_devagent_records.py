@@ -130,20 +130,14 @@ QUESTION_STUCK = (
     "## How to answer\n\n/devagent:answer harbor Issue-13 01 north\nOther options: south\n")
 
 
-def test_question_stuck_reads_as_present_and_malformed():
-    # Gantry does not read a question STUCK yet (docs/devagent-formats.md states the limit, #213): its first
-    # line is `Kind:`, not `Step:`, and its last is not `Created:`.
+def test_question_stuck_reads_its_header():
+    # The header of a question reads as any other marker's (#284); tests/test_question_markers.py has its parts.
     got = dr.read_stuck(QUESTION_STUCK)
-    assert isinstance(got, dr.StuckMarker)
-    assert (got.step, got.step_name) == (None, None)
-    assert got.problems == ("stuck_no_step", "stuck_no_created")
-    assert (got.last_good, got.created, got.created_format) == (None, None, "unparseable")
-    # The reason begins with the `Reason:` value and holds every line after it: the question's whole text.
-    assert got.reason.startswith(
-        "Two berths fit the plan.\nLast good:   0 pull\nCreated:     2026-01-12T09:30:00+00:00\n\n## Question\n")
-    assert "Which berth takes the relief crane?" in got.reason
-    assert got.reason.endswith("/devagent:answer harbor Issue-13 01 north\nOther options: south")
-    assert got.reason == QUESTION_STUCK.split("Reason:      ", 1)[1].rstrip("\n")
+    assert dr.stuck_kind(got) == dr.QUESTION
+    assert (got.step, got.step_name) == (2, "draft")
+    assert got.reason == "Two berths fit the plan."
+    assert (got.last_good, got.problems) == ("0 pull", ())
+    assert (got.created, got.created_format) == (datetime.fromisoformat("2026-01-12T09:30:00+00:00"), "iso_offset")
     # The held park: the hold marks the step `?`, and park.sh then marks no row `P`, so the issue does not
     # read as parked. The checklist is the park fixture's with its `P` row as the hold leaves it.
     parked = written("Issue-12", "checklist.md")

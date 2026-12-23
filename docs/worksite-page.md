@@ -283,14 +283,16 @@ Gantry never runs it.
 - `issue_facts` (#202): `(project, issue)` to what the reader keeps of
   each issue entry (`projects[].issues[]`) of a read project, in document
   order and in every document, wired or not: `stuck` (`None`, or its
-  `step`, `reason` and `since` as devagent wrote them), `checklist`
+  `step`, `reason` and `since` as devagent wrote them, and its `kind` from
+  schema 1.4 on), `checklist`
   (`absent`, `open` or `complete`), `next_step` and `next_step_number`.
   An entry carries these only when it holds all four keys; one with none
   of them (Gantry's test builder writes such entries) has no entry here.
   An issue devagent refused to read, named by an `issue_not_id` report
   entry on the line of a node that holds it, has none either: its `stuck`
   means "not read", never "no marker". The STUCK fires take a marker's
-  step, reason and time from here
+  step, reason and time from here, except a question's, which come from its
+  file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
   `next_step` and `next_step_number` are read for the warm-up list and the
   daily screen (#33, #34) and used by no build output yet: the phase rows
@@ -371,7 +373,9 @@ a string or null (a missing one too); `checklist` not one of `absent`,
 not a string or null; `next_step_number` not an integer from 0 to
 999999999 or null (a boolean is not an integer); and the entry's `issue`
 not a non-empty string, or used by an earlier carrying entry of the same
-project. Other keys of an entry, and of its `stuck`, are ignored.
+project. A `stuck.kind` that is missing, null or not a string is no
+problem: the kind is then not known. Other keys of an entry, and of its
+`stuck`, are ignored.
 
 ### Names and metadata
 

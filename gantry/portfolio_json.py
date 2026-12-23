@@ -23,7 +23,8 @@ The result's `issue_facts` (#202) holds each issue entry's `stuck`, `checklist`,
 `next_step` and `next_step_number`, in every document. A value problem in one
 entry never refuses the document: that entry is not carried, and is named in
 `issue_facts_skipped`. gantry.fires takes a STUCK marker's step, reason and time
-from it (through gantry.devagent_records.document_stuck).
+from it (through gantry.devagent_records.document_stuck), except a question's,
+which gantry.build has read from its file (#284).
 
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and
@@ -31,7 +32,6 @@ no parent link is followed before it has been checked.
 docs/worksite-page.md states the rules.
 """
 
-import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -55,6 +55,7 @@ from gantry.model import (
 )
 from gantry.priority import is_valid
 from gantry.roots import OutsideRoots, read_bytes_confined
+from gantry.strict_json import JSON_DEPTH, NotJson, RepeatedKey, loads  # noqa: F401  # tests read JSON_DEPTH here
 
 SCHEMA_ID = "devagent-portfolio"
 # The schema the pinned devagent release writes (tests/devagent.pin). Another
@@ -65,6 +66,8 @@ SCHEMA_ID = "devagent-portfolio"
 MAJOR, MINOR = 1, 3
 # The minor that added each leaf's `models` (#14).
 MODELS_MINOR = 2
+# The minor that added `kind` to an issue entry's `stuck` (#284).
+KIND_MINOR = 4
 # The minor that added parse_report[].cause (devagent #1271): read only on a consumed entry.
 CAUSE_MINOR = 6
 # The classes of a leaf's `models`, in the document's order (not render's tier names).
@@ -72,10 +75,6 @@ MODEL_KEYS = ("thinking", "checking")
 # The JSON sources a leaf's tiers are read from: a leaf with no `wbs` class has none (#14).
 TIER_SOURCES = ("wbs", "project")
 MAX_DEPTH = 64  # the deepest a node may nest
-# The deepest the JSON text may nest, counted before decoding: since Python 3.14
-# the decoder's own limit is the C stack, so its verdict differs by host and
-# version. A portfolio document nests about 7 deep; every decoder handles 100.
-JSON_DEPTH = 100
 MAX_LINE = 999_999_999
 STATUSES = ("read", "no_wbs", "no_devdoc_dir", "unreadable")
 # Bounded digit groups: int() never sees a long run.
@@ -128,14 +127,6 @@ LOAD_MESSAGES = {
     "version": '{source}: portfolio schema_version "{found}" is not supported: Gantry reads major '
                f"{MAJOR} (schema {MAJOR}.{MINOR})",
     "schema": "{source}: not a portfolio document Gantry can read: {where}: {problem}",
-}
-# Why a file is not JSON, in Gantry's words: the interpreter's own text differs by version and host.
-NOT_JSON = {
-    "syntax": "syntax error at line {line} column {column}",
-    "utf8": "not UTF-8 at byte {byte}",
-    "number": "a number is too long",
-    "depth": "nesting is too deep",
-    "constant": "NaN or Infinity is not JSON",
 }
 GLYPH_LIST = ", ".join(repr(glyph) for glyph in STATE_GLYPHS)
 # Gantry's own texts for the kinds it reports itself (first written by the stopgap parser #12 deleted).
@@ -275,10 +266,13 @@ class ActualsInput:
 @dataclass(frozen=True)
 class IssueStuck:
     """An issue entry's `stuck` that is not null: devagent's values verbatim (its STUCK marker's
-    first Step:, Reason: and Created: values, each stripped), any of them None."""
+    first Step:, Reason: and Created: values, each stripped), any of them None. `kind` is its
+    `Kind:` value, "stuck" for a marker with none, from minor KIND_MINOR on; None says it is not
+    known, and the build then opens the file (#284)."""
     step: str | None
     reason: str | None
     since: str | None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -314,99 +308,14 @@ def _error(kind, source, text=None, **fields):
 # --- load -------------------------------------------------------------------------------------
 
 
-class _Constant(Exception):
-    """NaN, Infinity or -Infinity in the text."""
-
-
-def _refuse_constant(name):
-    raise _Constant(name)
-
-
-class _Repeated(dict):
-    """A JSON object that used a key twice; `key` is the first key it repeated."""
-
-    __slots__ = ("key",)
-
-
-def _pairs(pairs):
-    """An object's pairs as a dict; a _Repeated one when a key came twice."""
-    out, repeated = {}, None
-    for key, value in pairs:
-        if repeated is None and key in out:
-            repeated = key
-        out[key] = value
-    if repeated is None:
-        return out
-    marked = _Repeated(out)
-    marked.key = repeated
-    return marked
-
-
-def _first_repeat(doc):
-    """(where, key) of the first object, in document order, that used a key twice, or None."""
-    stack = [("$", doc)]
-    while stack:
-        where, value = stack.pop()
-        if isinstance(value, _Repeated):
-            return where, value.key
-        if isinstance(value, dict):
-            stack.extend((f"{where}.{key}", child) for key, child in reversed(value.items()))
-        elif isinstance(value, list):
-            stack.extend((f"{where}[{i}]", child) for i, child in reversed(list(enumerate(value))))
-    return None
-
-
-# A string (to its closing quote, or to the end when unterminated) or a bracket.
-_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"?|[\[\]{}]')
-
-
-def _too_deep(text):
-    """Whether the text nests deeper than JSON_DEPTH; brackets inside strings do not count."""
-    depth = 0
-    for token in _JSON_TOKEN.finditer(text):
-        bracket = token.group()
-        if bracket in ("[", "{"):
-            depth += 1
-            if depth > JSON_DEPTH:
-                return True
-        elif bracket in ("]", "}"):
-            depth -= 1
-    return False
-
-
 def _loads(data, source):
     """The file's bytes as a parsed document: strict UTF-8, strict JSON, no key used twice."""
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as e:
-        raise _error("not_json", source, reason=NOT_JSON["utf8"].format(byte=e.start)) from None
-    repeated = []
-
-    def pairs(items):
-        out = _pairs(items)
-        if isinstance(out, _Repeated):
-            repeated.append(out)
-        return out
-
-    if _too_deep(text):
-        raise _error("not_json", source, reason=NOT_JSON["depth"])
-    try:
-        doc = json.loads(text, parse_constant=_refuse_constant, object_pairs_hook=pairs)
-    except json.JSONDecodeError as e:
-        reason = NOT_JSON["syntax"].format(line=e.lineno, column=e.colno)
-    except _Constant:
-        reason = NOT_JSON["constant"]
-    except RecursionError:  # not reached past _too_deep; kept so a stack overflow is never a crash
-        reason = NOT_JSON["depth"]
-    except ValueError:
-        # The integer-digit limit: the decoder raises a plain ValueError for it.
-        reason = NOT_JSON["number"]
-    else:
-        if repeated:  # the walk finds the first in document order, which the parse order is not
-            where, key = _first_repeat(doc)
-            raise _error("schema", source, where=where, problem=f"key {key!r} used twice")
-        return doc
-    raise _error("not_json", source, reason=reason)
+        return loads(data)
+    except NotJson as e:
+        raise _error("not_json", source, reason=e.reason) from None
+    except RepeatedKey as e:
+        raise _error("schema", source, where=e.where, problem=f"key {e.key!r} used twice") from None
 
 
 def read_portfolio(roots, path) -> PortfolioInput:
@@ -995,21 +904,24 @@ def _is_text_or_null(value):
     return value is None or isinstance(value, str)
 
 
-def _entry_facts(entry, at):
-    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape."""
+def _entry_facts(entry, at, kinds):
+    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape. A
+    `stuck.kind` that is not text is no problem: it leaves the kind unknown. `kinds`: whether the
+    document's minor has the key."""
     stuck = entry["stuck"]
     _need(stuck is None or isinstance(stuck, dict), f"{at}.stuck", "not an object or null")
     if stuck is not None:
         for key in STUCK_KEYS:
             _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
+        kind = stuck.get("kind") if kinds else None
+        stuck = IssueStuck(*(stuck[key] for key in STUCK_KEYS), kind=kind if isinstance(kind, str) else None)
     checklist = entry["checklist"]
     _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
           "not one of " + ", ".join(CHECKLIST_VALUES))
     _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
     _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
           f"not an integer from 0 to {MAX_LINE} or null")
-    return IssueFacts(None if stuck is None else IssueStuck(*(stuck[key] for key in STUCK_KEYS)), checklist,
-                      entry["next_step"], entry["next_step_number"])
+    return IssueFacts(stuck, checklist, entry["next_step"], entry["next_step_number"])
 
 
 def _refused(doc):
@@ -1021,7 +933,7 @@ def _refused(doc):
             if node["issue"] is not None and (project["project"], node["source_line"]) in lines}
 
 
-def _issue_facts(doc):
+def _issue_facts(doc, minor):
     """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
     with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
     not carried and is named in `skipped`; a refused issue is not carried, and is named only when
@@ -1043,7 +955,7 @@ def _issue_facts(doc):
                 seen.add(issue)
                 missing = next((key for key in FACT_KEYS if key not in entry), None)
                 _need(missing is None, f"{at}.{missing}", f"missing {missing}")
-                found = _entry_facts(entry, at)
+                found = _entry_facts(entry, at, minor >= KIND_MINOR)
             except _Problem as e:
                 skipped.append((name, issue, e.where, e.problem))
                 continue
@@ -1195,6 +1107,6 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
             data = SiteData((), (), (), (), report, models_ok)
         projects.append(ProjectInput(name, status, reason, data))
     actuals = ActualsInput(wired, actuals_at, MappingProxyType(_slots(doc) if wired else {}), tuple(consumed))
-    facts, skipped = _issue_facts(doc)
+    facts, skipped = _issue_facts(doc, minor)
     return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals,
                           MappingProxyType(facts), skipped)
