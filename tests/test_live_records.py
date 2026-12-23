@@ -8,6 +8,7 @@ result made from two copies shows itself.
 import ast
 import builtins
 import copy
+import itertools
 import types
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -321,6 +322,19 @@ def test_a_session_on_an_unlisted_issue():
     assert not one(plan, machine("gannet", sessions=[Session("idle", site=KEY[0]), Session("idle")])).not_read
 
 
+@pytest.mark.parametrize("gannet", [
+    pytest.param(machine("gannet", not_read=[NotRead("state", "x", KEY[0])]), id="state"),
+    pytest.param(machine("gannet", not_read=[NotRead("sessions", "x")]), id="sessions"),
+    pytest.param(machine("gannet", status=ls.OLD), id="old"),
+    pytest.param(machine("gannet", status=ls.MISSING), id="missing"),
+])
+def test_unknown_is_about_the_issues_own_files(gannet):
+    """The machine's list may lack the issue. That is for the caller to see, on the machine."""
+    got = one(planning(record(PLANNING, [A], stuck=True)), gannet)
+    assert not (got.unknown or got.unconfirmed or got.not_read)
+    assert held_by(got.stuck) == PLANNING and got.left_over is None
+
+
 def test_a_left_over_marker():
     got = one(planning(record(PLANNING, [A], stuck=True)), machine("gannet"), machine("tern"))
     assert got.stuck is None and held_by(got.left_over) == PLANNING
@@ -407,6 +421,24 @@ def test_generated_copies_are_never_mixed():
                 won.add((used, used in has_stuck))
     assert checked == 17 * 18 * 18 - 4  # in four, nobody has the issue
     assert won == {(None, False), *((name, stuck) for name in (PLANNING, "gannet", "tern") for stuck in (False, True))}
+
+
+def test_which_machine_holds_which_copy_changes_nothing():
+    """Three machines exchange their copies, in every way. No two logs here differ and end at the same time: the
+    machine's name decides between such a pair."""
+    logs = ([A, B], [A, B, C], [A, entry("2026-01-19 09:04")], [entry("2026-02-01 09:00")], ["by hand"])
+    copies = list(itertools.product(logs, (False, True)))
+    names = ("gannet", "plover", "tern")
+    checked = 0
+    for plan in (planning(), planning(record(PLANNING, [A, B], stuck=True))):
+        for three in itertools.combinations_with_replacement(copies, 3):
+            results = set()
+            for order in itertools.permutations(range(3)):
+                got = one(plan, *(machine(name, record(name, *three[i])) for name, i in zip(names, order)))
+                results.add((tuple(e.text for e in got.log), got.stuck is not None))
+            assert len(results) == 1, three
+            checked += 1
+    assert checked == 2 * 220
 
 
 def test_the_sample_machines(tmp_path):
@@ -518,7 +550,7 @@ def test_doc_lists_every_why():
 @pytest.mark.parametrize("phrase", [
     "never mixed from two sources", "every entry of the other, in order, and more", "With equal logs",
     "more than a day", "not read", "is **past**", "**left over**", "At least one machine must be configured",
-    "File times are never compared", "(page-safety.md)", "`unconfirmed`",
+    "File times are never compared", "(page-safety.md)", "`unconfirmed`", "not about a whole machine",
 ])
 def test_doc_states_the_rules(phrase):
     text = section(markdown_text(DOC), "## Which copy of an issue counts")

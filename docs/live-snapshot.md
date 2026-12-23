@@ -287,14 +287,20 @@ An issue that a session works on, and that is in neither `issues` nor
 | `source` | the copy used: its machine, or none for the planning copy; its time; the machine's UTC offset; and whether it is past. `None` when no copy could be read |
 | `checklist`, `log`, `stuck` | the records of that copy |
 | `left_over` | a STUCK file that is left over; `stuck` is then `None` |
-| `unused` | every other copy: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word |
+| `unused` | every other copy that was given: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word. A machine's copy with a part that was not read is in `not_read` alone, since a snapshot does not list it |
 | `conflict` | the unused copies that have parted from the one used |
-| `not_read` | each part that was not read: its source, the part and the reason |
-| `unknown` | whether a STUCK file may have gone unseen: no copy could be read, or a machine could not read its own |
+| `not_read` | each of the issue's two files that was not read: its source, the part and the reason |
+| `unknown` | whether a copy of the issue's files is known to have gone unread: no copy could be read, or a machine could not read its own |
 | `unconfirmed` | whether the planning copy is used where a machine could not read its own |
 
 `unknown` can be true beside a copy that another machine read well. To ask
 whether there is a record to go by, look at `source` and `unconfirmed`.
+
+`unknown` is about one issue's files, not about a whole machine. It stays false
+when a machine gives no snapshot or an old one, or could not read its sessions
+or a project's `state`. Any of these can hide an issue, and its STUCK file with
+it. Whoever uses the result must look at each machine's status and `not_read`
+too.
 
 ### Why a copy is not used
 
@@ -303,7 +309,7 @@ whether there is a record to go by, look at `source` and `unconfirmed`.
 | `older` | the log of the copy used holds all of its entries, and more |
 | `same_log` | the logs are equal |
 | `parted` | each log has an entry that the other lacks, or has them in another order |
-| `not_read` | its checklist or its STUCK file could not be read |
+| `not_read` | its checklist or its STUCK file could not be read; only a planning copy can have this |
 
 ### Known limits
 

@@ -81,8 +81,9 @@ class LiveRecords:
 
     @property
     def unknown(self) -> bool:
-        """Whether a STUCK file may have gone unseen: there is no copy to use, or a machine could not read its
-        own. That can be true beside a copy that was read well."""
+        """Whether a copy of this issue's files is known to have gone unread: there is none to use, or a machine
+        has one that it could not read. That can be true beside a copy that was read well. It does not say
+        whether the machines' lists are complete: their own status and `not_read` do."""
         return self.source is None or any(part.source.machine is not None for part in self.not_read)
 
     @property

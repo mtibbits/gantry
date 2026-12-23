@@ -47,7 +47,8 @@ and how to try the demo.
   draws it, which no build writes yet.
 - [live-snapshot.md](live-snapshot.md): the live snapshot, one machine
   described at one moment: its format, what the reader accepts, refuses and
-  reports, and whether an issue's records come from a machine or the plan.
+  reports, and whether an issue's records come from a machine or the
+  planning repository.
 - [lane-plan.md](lane-plan.md): the lane plan, the operator's file of lanes
   and the issues each takes: its format, and what the reader leaves out, keeps
   and reports.
