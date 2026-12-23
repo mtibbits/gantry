@@ -113,7 +113,7 @@ SAMPLE_TRACE_VERIFY = (", failing 2, unverified 4, no_workflow_test 2, results_u
                        "duplicate_test 0, unlinked_error 0, undefined_verifies 0")
 SAMPLE_OWN_UNIT_TRACE_VERIFY = (", failing 1, unverified 0, no_workflow_test 1, results_unreadable 1, "
                                 "malformed_verifies 0, duplicate_test 0, unlinked_error 0, undefined_verifies 0")
-SAMPLE_FIRES_LINE = "fires: 8; sources not fully read: 1"  # the demo's fires (#32; harbor Issue-16's STUCK, #173)
+SAMPLE_FIRES_LINE = "fires: 9; sources not fully read: 1"  # the demo's fires (#32; harbor Issue-16's STUCK, #173)
 
 
 def check_written(stdout_bytes, out_dir):
@@ -536,7 +536,7 @@ def test_unread_keys_leave_pages_and_trace_inputs_change_them(tmp_path, monkeypa
     # Only the fires line differs: the fires list's four fires are gone and it is not read.
     assert plain_out.splitlines()[:-1] == nope_out.splitlines()[:-1]
     assert (plain_out.splitlines()[-1], nope_out.splitlines()[-1]) == (
-        SAMPLE_FIRES_LINE, "fires: 4; sources not fully read: 2")
+        SAMPLE_FIRES_LINE, "fires: 5; sources not fully read: 2")
 
     def trace(written, site):
         return assert_page_safe(written[f"sites/{site}.html"].decode("utf-8"), [])["trace"]

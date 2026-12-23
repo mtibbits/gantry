@@ -13,7 +13,7 @@ import helpers_portfolio as hp
 from gantry import devagent_records as dr
 from gantry.build import build_all
 from gantry.config import load_config
-from helpers_config import DOCUMENT_TIME_NS, write_site_tree
+from helpers_config import DOCUMENT_TIME_NS, copy_samples, write_site_tree
 from test_question_markers import SECTIONS, kind_text, question_text
 
 DOCUMENT = {"step": "5 improve", "reason": "from the document", "since": "2026-01-11 08:00"}
@@ -130,3 +130,18 @@ def test_documented_question_file_gone(tmp_path, monkeypatch, gone):
     if gone == "after_the_listing":
         stuck_reads(monkeypatch, before=os.unlink)
     assert stuck_record(config) == dr.Record(dr.ABSENT, None, None)
+
+
+def test_sample_site_has_a_held_question(tmp_path):
+    copy = copy_samples(tmp_path)
+    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    questions = {(name, issue): records.stuck.value for name, site in result.records.items()
+                 for issue, records in site.issues.items() if isinstance(records.stuck.value, dr.QuestionMarker)}
+    assert list(questions) == [("quarry", "Issue-9")]
+    question = questions[("quarry", "Issue-9")]
+    assert [(option.id, option.recommended) for option in question.options] == [("wait", True), ("trucks", False)]
+    assert (question.number, question.answered, question.problems) == ("01", False, ())
+    assert result.records["quarry"].issues["Issue-9"].checklist.value.parked is True
+    (fire,) = [f for f in result.fires.fires if (f.site, f.issue) == ("quarry", "Issue-9")]
+    assert fire.kinds == ("stuck",) and fire.age is not None
+    assert fire.why == ("question 01: step 4 scope: The calibration weights are on loan to another site.",)

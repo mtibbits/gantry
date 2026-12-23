@@ -879,7 +879,9 @@ def test_sample_build_takes_documented_markers(tmp_path):
                         ("harbor", "Issue-16"): dr.PRESENT, ("quarry", "Issue-9"): dr.PRESENT,
                         ("quarry", "Issue-20"): dr.PRESENT}
     assert stuck_fires(result, "harbor") == HARBOR_FIRES
-    assert result.fires.stuck_parked == {"quarry": ("Issue-9",)}
+    assert stuck_fires(result, "quarry") == [
+        ("Issue-9", None, ("question 01: step 4 scope: The calibration weights are on loan to another site.",))]
+    assert result.fires.stuck_parked == {}
     assert result.fires.stuck_no_open_leaf == {"quarry": ("Issue-20",)}
 
 

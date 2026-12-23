@@ -3,6 +3,7 @@ release write, and Gantry reads. helpers_devagent says when these tests skip and
 """
 
 import os
+import re
 import shlex
 from datetime import datetime, timezone
 
@@ -113,3 +114,19 @@ def test_floor_has_no_answer_script():
     """So a stopped answer, and the command that finishes it, come only from a later release."""
     tree = hd.require_devagent()
     assert (tree / "scripts" / "hold.sh").is_file() and not (tree / "scripts" / "answer.sh").exists()
+
+
+def test_sample_question_matches_hold_output(tmp_path):
+    """samples/quarry/Issue-9/STUCK is written by hand; the floor's hold.sh, given its parts, writes the same
+    bytes but for the time and the last good step."""
+    sample = (sp.SAMPLES / "quarry" / "Issue-9" / "STUCK").read_bytes().decode("utf-8")
+    marker = dr.read_stuck(sample)
+    question = marker.body.split("\n## How to answer\n")[0]
+    held = hh.held_issue(hd.require_devagent(), tmp_path, project="quarry", issue="Issue-9", step=marker.step_name,
+                         reason=marker.reason, question=question)
+    assert held.done.returncode == 0, held.done.stderr
+
+    def masked(text):
+        return re.sub(r"(?m)^(Created|Last good):.*$", r"\1: masked", text)
+
+    assert masked(held.stuck.read_bytes().decode("utf-8")) == masked(sample)

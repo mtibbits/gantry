@@ -344,7 +344,7 @@ def test_full_build_prints_trace_line(tmp_path, monkeypatch):
     assert code == 0, err
     lines = stdout.splitlines()
     # The trace line, then the fires line last (#32).
-    assert lines[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY, "fires: 8; sources not fully read: 1"]
+    assert lines[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY, "fires: 9; sources not fully read: 1"]
     # orchard's trace line comes first, in config order (#71).
     assert [line for line in lines if line.startswith("trace ")] == [
         SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY, SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY]
@@ -401,7 +401,7 @@ def test_trace_line_bytes(tmp_path):
     assert result.returncode == 0, result.stderr
     assert b"\r" not in result.stdout
     assert result.stdout.decode("utf-8").splitlines()[-2:] == [SAMPLE_LINE_FULL + SAMPLE_TRACE_VERIFY,
-                                                               "fires: 8; sources not fully read: 1"]
+                                                               "fires: 9; sources not fully read: 1"]
 
 
 # --- Task 5: chips and the two panels ----------------------------------------------
