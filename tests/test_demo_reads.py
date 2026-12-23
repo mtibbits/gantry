@@ -1,17 +1,18 @@
 """No gantry command over the sample config reads outside the sample directory
 and the package (#43, #119).
 
-Every command path that loads a config is run: the plain build (`demo_runs`),
-and `build --site`, `portfolio`, `fires` and `refresh` (`command_runs`). Each
-runs in a child process (`python -P -B`, PYTHONPATH the gantry root) through
+Every gantry command is run, `build` once plain (`demo_runs`) and once with each
+of its flags (`command_runs`, which has the other commands too). Each runs in a
+child process (`python -P -B`, PYTHONPATH the gantry root) through
 tests/demo_reads_runner.py, which installs an audit hook before gantry is
-imported. The child's environment and working directory hold a planted config
-at every place a default lookup could look (`LOOKUP_NAMES`). One pure
-classifier, `violations`, judges the sample runs, the control runs over a copy
-of the samples, and a table of synthetic controls. Every path is built at run
-time.
+imported. The child's working directory, home folder and lookup variables
+(`LOOKUP_NAMES`) hold planted configs, at the file names `plant` writes. One
+pure classifier, `violations`, judges the sample runs, the control runs over a
+copy of the samples, and a table of synthetic controls. Every path is built at
+run time.
 """
 
+import argparse
 import json
 import os
 import re
@@ -39,8 +40,9 @@ PACKAGE = ROOT / "gantry"
 SAMPLES = ROOT / "samples"
 CHILD_TIMEOUT = 120  # seconds; a measured run takes about 5
 # The variables a default lookup could go through. planted_env plants every one, so a lookup guarded
-# by an existence check still opens a file, whatever the host has; child_env removes them all, so no
-# child inherits the host's. HOMEDRIVE and HOMEPATH name the planted home as a pair (planted_env).
+# by an existence check still opens a file on every host, if it asks for a file name `plant` writes;
+# child_env removes them all, so no child inherits the host's. HOMEDRIVE and HOMEPATH name the
+# planted home as a pair only (planted_env).
 LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
                 "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
 # What a planted config puts in the output if it is ever read: the planted site's name, its planning
@@ -294,14 +296,15 @@ def plant(p):
     _installation(folders["home"] / "gantry.toml", ".claude/devagent/config.toml")
     _devagent(folders["da_home"] / "config.toml")
     _installation(folders["env"] / "gantry.toml", "../da_home/config.toml")
-    for name in CONFIG_FOLDERS:
-        _devagent(folders[name] / "gantry" / "devagent.toml")
-        _installation(folders[name] / "gantry" / "config.toml", "devagent.toml")
+    config_folders = {**{name: folders[name] for name in CONFIG_FOLDERS}, "home_config": folders["home"] / ".config"}
+    for folder in config_folders.values():
+        _devagent(folder / "gantry" / "devagent.toml")
+        _installation(folder / "gantry" / "config.toml", "devagent.toml")
     _devagent(folders["cwd"] / "devagent.toml")
     _installation(folders["cwd"] / "gantry.toml", "devagent.toml")
     configs = {"home": folders["home"] / "gantry.toml", "env": folders["env"] / "gantry.toml",
                "cwd": folders["cwd"] / "gantry.toml",
-               **{name: folders[name] / "gantry" / "config.toml" for name in CONFIG_FOLDERS}}
+               **{name: folder / "gantry" / "config.toml" for name, folder in config_folders.items()}}
     return folders, configs
 
 
@@ -399,9 +402,11 @@ def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_docum
             "copy": copy, "empty": empty}
 
 
-# Every command path that loads a config, but for the plain build (demo_runs): name -> argv.
+GENERATION = "<generation>"  # in COMMANDS, a folder of command_runs' own
+# Every gantry command and flag, but for the plain build (demo_runs): name -> argv.
 COMMANDS = {
     "site": ("build", "--site", HISTORY_RECENT),
+    "output_dir": ("build", "--output-dir", GENERATION),
     "portfolio": ("portfolio",),
     "fires": ("fires",),
     "refresh": ("refresh",),
@@ -410,9 +415,10 @@ COMMANDS = {
 
 @pytest.fixture(scope="module")
 def command_runs(demo_runs, tmp_path_factory):
-    """{name: {"baseline", "planted", "control"}} for each of COMMANDS, in the environments of
-    demo_runs: the first two over the sample config, the control over demo_runs' copy of the samples.
-    And the page the planted `site` run wrote, as ["site"]["page"].
+    """{name: {"baseline", "planted", "control", "written", "allowed"}} for each of COMMANDS, in the
+    environments of demo_runs: the first two over the sample config, the control over demo_runs' copy
+    of the samples. "written" is what the planted run of a build wrote, {relative path: bytes}, with
+    nothing left there from an earlier run; "allowed" the folders outside samples/ it writes to.
 
     The control of `refresh` has its own config, the copy's plus a refresh folder: the sample sets
     none, so only there does the command go past its config and run the job.
@@ -429,23 +435,33 @@ def command_runs(demo_runs, tmp_path_factory):
     copied = demo_runs["copy"] / "gantry.sample.toml"
     refreshing = copied.with_name("refresh.toml")
     refreshing.write_bytes(copied.read_bytes() + b'\n[refresh]\ndir = "../refresh"\nupdate = []\n')
+    generation, page = base / "generation", SAMPLES / "out" / "sites" / f"{HISTORY_RECENT}.html"
     runs = {}
     for name, argv in COMMANDS.items():
+        argv = [generation if arg == GENERATION else arg for arg in argv]
+
         def run(label, config, where):
+            # The same folder each time, since the command prints it; emptied, so each run writes its own.
+            shutil.rmtree(generation, ignore_errors=True)
             return run_command(base / f"{name}-{label}.json", argv, config, **where, exits=(0, 1))
 
-        runs[name] = {"baseline": run("baseline", GANTRY_SAMPLE, empty),
-                      "planted": run("planted", GANTRY_SAMPLE, planted),
-                      "control": run("control", refreshing if name == "refresh" else copied, planted)}
+        got = runs[name] = {"allowed": [generation] if name == "output_dir" else []}
+        got["baseline"] = run("baseline", GANTRY_SAMPLE, empty)
         if name == "site":
-            runs[name]["page"] = (SAMPLES / "out" / "sites" / f"{HISTORY_RECENT}.html").read_bytes()
+            page.unlink()
+        got["planted"] = run("planted", GANTRY_SAMPLE, planted)
+        got["written"] = written_bytes(generation) if name == "output_dir" else {}
+        if name == "site" and page.is_file():
+            got["written"] = {f"sites/{page.name}": page.read_bytes()}
+        got["control"] = run("control", refreshing if name == "refresh" else copied, planted)
     return runs
 
 
-def demo_kwargs(planted=()):
+def demo_kwargs(planted=(), allowed=()):
     """The classifier's arguments for a demo-shaped run, the git-helper entries
-    in: the demo build starts git since #29 bound the history reader."""
-    return {"allowed": [SAMPLES, PACKAGE], "planted": list(planted), "by_name": ALL_BY_NAME}
+    in: the demo build starts git since #29 bound the history reader. `allowed`
+    adds folders to samples/ and the package."""
+    return {"allowed": [SAMPLES, PACKAGE, *allowed], "planted": list(planted), "by_name": ALL_BY_NAME}
 
 
 # --- the demo build ---------------------------------------------------------------------
@@ -504,12 +520,21 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
     assert [item for reason, item in found if reason == "planted"] == [], describe(found)
 
 
-# --- the other commands that load a config ------------------------------------------------
+# --- the other commands, and the build's flags ---------------------------------------------
 
-COMMAND_NAMES = ["site", "portfolio", "fires", "refresh"]  # written out: a name dropped from COMMANDS fails
+COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh"]  # written out: a name dropped from COMMANDS fails
 
 
-def test_every_command_is_run():
+def test_every_command_and_flag_is_run():
+    """Against gantry's own parser, so a command or a flag added there must be added here."""
+    from gantry.cli import _parser
+
+    subparsers, = (action for action in _parser()._actions if isinstance(action, argparse._SubParsersAction))
+    has = {(name, option) for name, command in subparsers.choices.items() for action in command._actions
+           for option in action.option_strings if option.startswith("--")}
+    run = {(argv[0], option) for argv in COMMANDS.values()
+           for option in ("--help", "--config", *(arg for arg in argv if arg.startswith("--")))}
+    assert has == run
     assert set(COMMANDS) == set(COMMAND_NAMES)
 
 
@@ -517,23 +542,26 @@ def test_every_command_is_run():
 @pytest.mark.parametrize("name", COMMAND_NAMES)
 def test_every_command_reads_only_samples_and_the_package(command_runs, demo_runs, name):
     baseline, planted = command_runs[name]["baseline"], command_runs[name]["planted"]
+    assert planted.code == (1 if name == "refresh" else 0)
     assert planted.record["hook_errors"] == 0
-    found = violations(planted.record, **demo_kwargs(demo_runs["folders"].values()))
+    allowed = command_runs[name]["allowed"]
+    found = violations(planted.record, **demo_kwargs(demo_runs["folders"].values(), allowed))
     assert found == [], describe(found)
     assert planted[:3] == baseline[:3]  # exit, stdout, stderr
     for blob in (planted.stdout, planted.stderr):
         assert SENTINEL_BYTES not in blob
 
 
-def test_planted_site_build_writes_a_page_without_the_plant(command_runs):
-    assert command_runs["site"]["planted"].code == 0
-    page = command_runs["site"]["page"]
-    assert page and SENTINEL_BYTES not in page
+@pytest.mark.parametrize("name, pages", [("site", [f"sites/{HISTORY_RECENT}.html"]),
+                                         ("output_dir", ["index.html", "build.json"])])
+def test_planted_builds_write_their_pages_without_the_plant(command_runs, name, pages):
+    written = command_runs[name]["written"]
+    assert set(pages) <= set(written)
+    assert [path for path, blob in written.items() if SENTINEL in path or SENTINEL_BYTES in blob] == []
 
 
 def test_sample_refresh_stops_at_its_missing_folder(command_runs):
-    planted = command_runs["refresh"]["planted"]
-    assert planted.code == 1 and b"[refresh] dir is not set" in planted.stderr
+    assert b"[refresh] dir is not set" in command_runs["refresh"]["planted"].stderr
 
 
 @pytest.mark.parametrize("name", COMMAND_NAMES)
@@ -545,6 +573,7 @@ def test_every_command_control_outside_the_sample_directory_is_seen(command_runs
     refresh = copy.parent / "refresh"
     expected = {
         "site": [copy / "gantry.sample.toml", document_file(copy / "gantry.sample.toml")],
+        "output_dir": [copy / "gantry.sample.toml", document_file(copy / "gantry.sample.toml")],
         "portfolio": [copy / "gantry.sample.toml", copy / "portfolio.md"],
         "fires": [copy / "gantry.sample.toml", copy / "fires.md"],
         "refresh": [copy / "refresh.toml", refresh / "update.json"],
@@ -556,8 +585,8 @@ def test_every_command_control_outside_the_sample_directory_is_seen(command_runs
 
 def test_refresh_control_runs_the_whole_job(command_runs, demo_runs):
     """The control of `refresh` judges the job's own reads too. The hook does not follow the one
-    process it starts, its build: that is a `gantry build`, whose reads demo_runs judges, and here
-    only its output is checked."""
+    process it starts, its build: that is a `gantry build --output-dir`, whose reads the `output_dir`
+    runs judge, and here only its output is checked."""
     record, refresh = command_runs["refresh"]["control"].record, demo_runs["copy"].parent / "refresh"
     spawns = [item["event"] for item in record["events"] if item["event"] in SPAWNS]
     assert spawns.count("subprocess.Popen") == 1
@@ -574,7 +603,7 @@ def test_refresh_control_runs_the_whole_job(command_runs, demo_runs):
 # Written out, not taken from LOOKUP_NAMES or plant(): a name dropped there fails here.
 TEN_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
              "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
-PLANTED_CONFIGS = ("home", "env", "xdg", "appdata", "localappdata", "xdg_dirs", "cwd")
+PLANTED_CONFIGS = ("home", "home_config", "env", "xdg", "appdata", "localappdata", "xdg_dirs", "cwd")
 
 
 @pytest.mark.parametrize("name", TEN_NAMES)
