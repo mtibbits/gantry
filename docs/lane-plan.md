@@ -89,10 +89,12 @@ a name, a place and a sentence, and it costs as little as it can:
 
 - **The file or its version cannot be read:** no lane is read, and the plan says
   so (`read` is false).
-- **`lane` is not an array of tables,** as with `[lane]` for `[[lane]]`, or its
-  name is misspelt, as with `[[lanes]]`: no lane is read, and the problem is the
-  only sign of it. A plan with no lanes may be called empty only when it has no
-  problems.
+- **`lane` is not an array of tables,** as with `[lane]` for `[[lane]]`: no lane is
+  read.
+- **A lane's header is misspelt,** as with `[[lanes]]`: that lane is not read, nor
+  are its issues and its holds, and the other lanes are. One `unknown_key` problem
+  with no place is the only sign of it. A plan with no lanes may be called empty
+  only when it has no problems.
 - **A lane** with no usable name or machine, with no site left, or with a name
   its machine already has, is left out. It takes neither its name nor its
   issues, so it never hides another lane.
