@@ -158,6 +158,13 @@ The installation config names each machine in a `[machine.<name>]` table, whose
 ([the keys](config.md#keys)). `[live] max_age_seconds` says how old a snapshot
 may be, two minutes by default.
 
+The file is read only through the run's
+[roots](config.md#where-a-build-may-read-and-write). Every configured machine is
+in the result, in the config's order, and one that cannot be read never hides
+another. A file that does not exist is a `missing` snapshot. One that is there
+but cannot be opened, is a folder, or is a link that leads out of the roots is
+`unreadable`.
+
 ## The status
 
 Each machine has one status. Every status but `read` has a reason, which never

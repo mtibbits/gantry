@@ -1,7 +1,7 @@
 """The live snapshot reader (#278): gantry/live_snapshot.py, from constructed documents.
 
-In order: the format, what is refused, the status, sites this installation does not have, text, and
-docs/live-snapshot.md against the code.
+In order: the format, what is refused, the status, sites this installation does not have, text,
+every configured machine, and docs/live-snapshot.md against the code.
 docs/live-snapshot.md states the rules.
 """
 
@@ -15,9 +15,13 @@ from pathlib import Path
 import pytest
 
 from gantry import live_snapshot as ls
+from gantry.config import load_config
 from gantry.live_snapshot import read_snapshot
+from gantry.sites import config_roots
 from gantry.strict_json import JSON_DEPTH
+from helpers_config import write_config
 from helpers_docs import markdown_text, section
+from helpers_links import symlink
 from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -460,6 +464,90 @@ def test_hostile_text_comes_back_unchanged():
             _at(path, text)(doc)
         got = snapshot_of(doc, machine=doc["machine"], sites=(*SITES, *texts.values()))
         assert {path: _found(got, path) for path in chosen} == texts
+
+
+# --- every configured machine ------------------------------------------------------------------
+
+
+def machines(tmp_path, contents, *, live=""):
+    """A loaded config with one machine per name in `contents`: its file's bytes, or None for no file."""
+    folder = tmp_path / "live"
+    folder.mkdir()
+    for name, data in contents.items():
+        if data is not None:
+            (folder / f"{name}.json").write_bytes(data)
+    tail = "".join(f'\n[machine.{name}]\nfile = "live/{name}.json"\n' for name in contents)
+    return load_config(write_config(tmp_path, tail=tail + live))
+
+
+def named(machine, **changes):
+    return encoded(document(machine=machine, **changes))
+
+
+def test_good_old_and_missing_give_three_results(tmp_path):
+    config = machines(tmp_path, {"tern": named("tern", taken_at="2026-01-19T23:00:00Z"), "gannet": named("gannet"),
+                                 "plover": None})
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    assert [(name, m.machine, m.status) for name, m in got.items()] == [
+        ("tern", "tern", ls.OLD), ("gannet", "gannet", ls.READ), ("plover", "plover", ls.MISSING)]
+    assert got["gannet"] == read(document())
+    assert (got["plover"].snapshot, got["plover"].reason) == (None, "the snapshot does not exist")
+
+
+def test_every_configured_machine_is_in_the_result(tmp_path):
+    contents = {ls.UNREADABLE: b"{", ls.OLD: named("old", taken_at="2026-01-01T00:00:00Z"),
+                ls.UNKNOWN_VERSION: b'{"snapshot_version": 2}', ls.MISSING: None, ls.READ: named("read")}
+    config = machines(tmp_path, contents)
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    assert list(got) == list(contents) and all(m.status == name for name, m in got.items())
+    assert set(got) == set(ls.STATUSES)
+    none = load_config(write_config(tmp_path / "none"))
+    assert ls.read_machines(none, config_roots(none), SITES, REFERENCE) == {}
+
+
+def test_the_configured_limit_is_used(tmp_path):
+    config = machines(tmp_path, {"gannet": named("gannet")}, live="\n[live]\nmax_age_seconds = 39\n")
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    assert got["gannet"].reason.endswith("taken 40 seconds before the reference time; the limit is 39")
+
+
+def test_file_is_read_only_through_the_roots(tmp_path, monkeypatch):
+    config = machines(tmp_path, {"gannet": named("gannet"), "tern": named("tern")})
+    roots = config_roots(config)
+    without = config_roots(dataclasses.replace(config, machines={}))
+    opened, real_open = [], open
+    monkeypatch.setattr("gantry.roots.open", lambda path, *a, **k: opened.append(Path(path).name)
+                        or real_open(path, *a, **k), raising=False)
+    refusals = ls.read_machines(config, without, SITES, REFERENCE)
+    assert opened == []
+    for name, m in refusals.items():
+        assert m.status == ls.UNREADABLE and f"machine.{name}.file" in m.reason, m.reason
+        assert str(tmp_path) not in m.reason and ".json" not in m.reason
+    assert [m.status for m in ls.read_machines(config, roots, SITES, REFERENCE).values()] == [ls.READ] * 2
+    assert opened == ["gannet.json", "tern.json"]
+
+
+def test_a_link_out_of_the_roots_is_unreadable(tmp_path):
+    config = machines(tmp_path, {"gannet": named("gannet")})
+    roots = config_roots(config)
+    outside = tmp_path / "outside.json"
+    outside.write_bytes(named("gannet"))
+    file = Path(config.machines["gannet"].file)
+    file.unlink()
+    symlink(outside, file)
+    got = ls.read_machines(config, roots, SITES, REFERENCE)["gannet"]
+    assert got.status == ls.UNREADABLE and "machine.gannet.file" in got.reason
+
+
+def test_a_folder_and_an_oversized_file_are_unreadable(tmp_path, monkeypatch):
+    config = machines(tmp_path, {"gannet": None, "tern": b" " * (ls.MAX_BYTES + 1)})
+    Path(config.machines["gannet"].file).mkdir()
+    roots = config_roots(config)
+    monkeypatch.setattr("gantry.roots.open", lambda *a, **k: pytest.fail("a refused file was opened"), raising=False)
+    got = ls.read_machines(config, roots, SITES, REFERENCE)
+    assert [(m.status, m.reason) for m in got.values()] == [
+        (ls.UNREADABLE, "the snapshot is not a file"),
+        (ls.UNREADABLE, f"the snapshot is larger than {ls.MAX_BYTES} bytes")]
 
 
 # --- docs/live-snapshot.md --------------------------------------------------------------------

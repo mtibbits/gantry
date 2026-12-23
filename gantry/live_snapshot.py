@@ -1,11 +1,14 @@
 """The live snapshot: one machine described at one moment (#278).
 
     read_snapshot(data, machine, reference, sites=..., max_age_seconds=...) -> MachineSnapshot
+    read_machines(config, roots, sites, reference) -> {machine: MachineSnapshot}
 
-turns the bytes of one snapshot into a result with a status. It takes bytes,
-not a path, so a snapshot fetched from a machine (#282) reads like a file. It
-never raises on any bytes, opens nothing and reads no clock: the reference
-time is passed. docs/live-snapshot.md is the format's contract.
+read_snapshot turns the bytes of one snapshot into a result with a status. It
+takes bytes, not a path, so a snapshot fetched from a machine (#282) reads
+like a file. It never raises on any bytes. read_machines reads the file of
+every `[machine.<name>]` table, under the run's roots only. Neither reads a
+clock: the reference time is passed. docs/live-snapshot.md is the format's
+contract. No command calls either yet.
 
 Every string comes back exactly as the snapshot holds it, markup, control
 characters and lone surrogates included: a page that shows one escapes it.
@@ -16,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry.config import describe
-from gantry.roots import UNREAD_REASONS
+from gantry.roots import UNREAD_REASONS, read_utf8_bytes_confined
 from gantry.strict_json import NotJson, RepeatedKey, loads
 
 SNAPSHOT_VERSION = 1
@@ -326,3 +329,17 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
     if age > limit:
         return result(OLD, TOO_OLD.format(n=_whole_seconds(age), limit=max_age_seconds), snapshot)
     return result(READ, None, snapshot)
+
+
+def read_machines(config, roots, sites, reference) -> dict[str, MachineSnapshot]:
+    """Every configured machine's result, in config order; one machine's fault never hides another."""
+    results = {}
+    for name, machine in config.machines.items():
+        data, unread = read_utf8_bytes_confined(roots, machine.file, key=f"machine.{name}.file", limit=MAX_BYTES)
+        if unread is None:
+            results[name] = read_snapshot(data, name, reference, sites=sites,
+                                          max_age_seconds=config.live.max_age_seconds)
+        else:
+            results[name] = MachineSnapshot(name, MISSING if unread.kind == "missing" else UNREADABLE, None,
+                                            UNREAD_REASONS[unread.kind].format(label=LABEL, detail=unread.detail))
+    return results
