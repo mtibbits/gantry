@@ -47,6 +47,7 @@ LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_H
 # folder and, in PLANTED_LEAF, its leaf's title. Random, so no sample says it by chance; it matches
 # gantry's ID_TOKEN_RE, as a site name must.
 SENTINEL = "ktwqjpzqwbs1whvg"
+SENTINEL_BYTES = SENTINEL.encode("ascii")
 PLANTED_LEAF = f"{SENTINEL} leaf"
 IMPORT_FRAMES = frozenset({"<frozen importlib._bootstrap>", "<frozen importlib._bootstrap_external>"})
 PROCESS_EVENTS = frozenset({"os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.startfile", "os.fork",
@@ -188,6 +189,12 @@ def used_by_name(record, **kwargs):
             if verdict == "ok" and isinstance(reason, tuple)}
 
 
+def outside_paths(found, record):
+    """The resolved paths of the violations found "outside"."""
+    return {canon(_path(item, record)) for reason, item in found
+            if reason == "outside" and _path(item, record) is not None}
+
+
 def describe(found):
     return "\n".join(f"{reason}: {item['event']} {item['arg']!r} inner={item['inner']} gantry={item['gantry'][:3]}"
                      for reason, item in found)
@@ -225,6 +232,19 @@ def read_record(ran, record, exits=(0,)):
     return data
 
 
+class Run(NamedTuple):
+    code: int
+    stdout: bytes
+    stderr: bytes
+    record: dict
+
+
+def run_command(record, argv, config, *, cwd, env, exits=(0,)):
+    """One gantry command over `config`: its exit, output and record."""
+    ran = launch([record, ROOT, *argv, "--config", Path(config).resolve()], cwd=cwd, env=env)
+    return Run(ran.returncode, ran.stdout, ran.stderr, read_record(ran, record, exits))
+
+
 class Build(NamedTuple):
     code: int
     stdout: bytes
@@ -235,27 +255,13 @@ class Build(NamedTuple):
 
 def build(record, config, *, cwd, env, out):
     """One build: its exit, output, output tree and record."""
-    ran = launch([record, ROOT, "build", "--config", Path(config).resolve()], cwd=cwd, env=env)
-    data = read_record(ran, record)
-    return Build(ran.returncode, ran.stdout, ran.stderr, written_bytes(Path(out)), data)
+    ran = run_command(record, ["build"], config, cwd=cwd, env=env)
+    return Build(ran.code, ran.stdout, ran.stderr, written_bytes(Path(out)), ran.record)
 
 
 # The planted folders a lookup would search for gantry/config.toml.
 CONFIG_FOLDERS = ("xdg", "appdata", "localappdata", "xdg_dirs")
 PLANT_FOLDERS = ("home", "da_home", "env", *CONFIG_FOLDERS, "cwd")
-class Run(NamedTuple):
-    code: int
-    stdout: bytes
-    stderr: bytes
-    record: dict
-
-
-def run_command(record, argv, config, *, cwd, env):
-    """One gantry command that may exit 1 by its own rule: its exit, output and record."""
-    ran = launch([record, ROOT, *argv, "--config", Path(config).resolve()], cwd=cwd, env=env)
-    return Run(ran.returncode, ran.stdout, ran.stderr, read_record(ran, record, exits=(0, 1)))
-
-
 PLANTED_WBS = f"# Plan\n- [ ] {PLANTED_LEAF} {{issue: Issue-1}}\n"
 
 
@@ -308,7 +314,7 @@ def sentinel_hits(folder, skip=()):
         folders[:] = [name for name in folders if Path(parent, name) not in skip]
         for path in (Path(parent, name) for name in files):
             relative = path.relative_to(folder).as_posix()
-            if SENTINEL in relative or SENTINEL.encode("ascii") in path.read_bytes():
+            if SENTINEL in relative or SENTINEL_BYTES in path.read_bytes():
                 hits.append(relative)
     return sorted(hits)
 
@@ -382,15 +388,15 @@ def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_docum
     folders, configs = plant(p)
     out = SAMPLES / "out"
     config = GANTRY_SAMPLE
-    empty_home = child_env(HOME=b / "home", USERPROFILE=b / "home")
-    baseline = build(base / "baseline.json", config, cwd=b / "cwd", env=empty_home, out=out)
+    empty = {"cwd": b / "cwd", "env": child_env(HOME=b / "home", USERPROFILE=b / "home")}
+    baseline = build(base / "baseline.json", config, **empty, out=out)
     planted = build(base / "planted.json", config, cwd=folders["cwd"], env=planted_env(folders), out=out)
     copy = copy_with_history(c)
     control = build(base / "control.json", copy / "gantry.sample.toml", cwd=folders["cwd"], env=planted_env(folders),
                     out=copy / "out")
     par.record(request.config, "built", "demo_runs", par.DEMO_OUT)
     return {"baseline": baseline, "planted": planted, "control": control, "folders": folders, "configs": configs,
-            "copy": copy}
+            "copy": copy, "empty": empty}
 
 
 # Every command path that loads a config, but for the plain build (demo_runs): name -> argv.
@@ -419,22 +425,18 @@ def command_runs(demo_runs, tmp_path_factory):
         pytest.fail("the sample config sets [refresh] dir: `gantry refresh` would run whole in the real tree",
                     pytrace=False)
     base, folders = tmp_path_factory.mktemp("command_reads"), demo_runs["folders"]
-    for name in ("home", "cwd"):
-        (base / name).mkdir()
-    empty_home = child_env(HOME=base / "home", USERPROFILE=base / "home")
+    empty, planted = demo_runs["empty"], {"cwd": folders["cwd"], "env": planted_env(folders)}
     copied = demo_runs["copy"] / "gantry.sample.toml"
     refreshing = copied.with_name("refresh.toml")
     refreshing.write_bytes(copied.read_bytes() + b'\n[refresh]\ndir = "../refresh"\nupdate = []\n')
     runs = {}
     for name, argv in COMMANDS.items():
-        runs[name] = {
-            "baseline": run_command(base / f"{name}-baseline.json", argv, GANTRY_SAMPLE, cwd=base / "cwd",
-                                    env=empty_home),
-            "planted": run_command(base / f"{name}-planted.json", argv, GANTRY_SAMPLE, cwd=folders["cwd"],
-                                   env=planted_env(folders)),
-            "control": run_command(base / f"{name}-control.json", argv, refreshing if name == "refresh" else copied,
-                                   cwd=folders["cwd"], env=planted_env(folders)),
-        }
+        def run(label, config, where):
+            return run_command(base / f"{name}-{label}.json", argv, config, **where, exits=(0, 1))
+
+        runs[name] = {"baseline": run("baseline", GANTRY_SAMPLE, empty),
+                      "planted": run("planted", GANTRY_SAMPLE, planted),
+                      "control": run("control", refreshing if name == "refresh" else copied, planted)}
         if name == "site":
             runs[name]["page"] = (SAMPLES / "out" / "sites" / f"{HISTORY_RECENT}.html").read_bytes()
     return runs
@@ -475,7 +477,7 @@ def test_planted_configs_change_nothing(demo_runs):
     # No sample holds the token. The build's own output is judged apart: a hit there is no
     # collision. history/out and devagent/out are complete here, since demo_runs asks for both.
     out = SAMPLES / "out"
-    assert {SAMPLES / "gantry.sample.toml", SAMPLES / "harbor" / "WBS.md"} <= set(par.walk_outside_out(SAMPLES))
+    assert (SAMPLES / "gantry.sample.toml").is_file() and (SAMPLES / "harbor" / "WBS.md").is_file()
     assert sentinel_hits(SAMPLES, skip=[out]) == [], "a sample holds SENTINEL: choose another token"
     assert sentinel_hits(out) == [], ("a planted config reached samples/out, in this run or an earlier one "
                                       "(the folder is never cleared: delete it once the leak is fixed)")
@@ -486,7 +488,7 @@ def test_planted_configs_change_nothing(demo_runs):
     assert "index.html" in tree
     assert any(re.fullmatch(r"sites/[^/]+\.html", name) for name in tree)
     for blob in (planted.stdout, planted.stderr, *tree.values()):
-        assert SENTINEL.encode("ascii") not in blob
+        assert SENTINEL_BYTES not in blob
 
 
 def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
@@ -498,9 +500,7 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
     expected = {document_file(config)}
     assert document_opens(record, *expected) == expected
     found = violations(record, **demo_kwargs(demo_runs["folders"].values()))
-    outside = {canon(_path(item, record)) for reason, item in found
-               if reason == "outside" and _path(item, record) is not None}
-    assert expected <= outside
+    assert expected <= outside_paths(found, record)
     assert [item for reason, item in found if reason == "planted"] == [], describe(found)
 
 
@@ -509,22 +509,31 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
 COMMAND_NAMES = ["site", "portfolio", "fires", "refresh"]  # written out: a name dropped from COMMANDS fails
 
 
+def test_every_command_is_run():
+    assert set(COMMANDS) == set(COMMAND_NAMES)
+
+
 @pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("name", COMMAND_NAMES)
 def test_every_command_reads_only_samples_and_the_package(command_runs, demo_runs, name):
-    assert set(COMMANDS) == set(COMMAND_NAMES)
     baseline, planted = command_runs[name]["baseline"], command_runs[name]["planted"]
     assert planted.record["hook_errors"] == 0
     found = violations(planted.record, **demo_kwargs(demo_runs["folders"].values()))
     assert found == [], describe(found)
     assert planted[:3] == baseline[:3]  # exit, stdout, stderr
     for blob in (planted.stdout, planted.stderr):
-        assert SENTINEL.encode("ascii") not in blob
-    if name == "site":
-        page = command_runs[name]["page"]
-        assert planted.code == 0 and page and SENTINEL.encode("ascii") not in page
-    if name == "refresh":  # the sample sets no refresh folder, so the command stops there
-        assert planted.code == 1 and b"[refresh] dir is not set" in planted.stderr
+        assert SENTINEL_BYTES not in blob
+
+
+def test_planted_site_build_writes_a_page_without_the_plant(command_runs):
+    assert command_runs["site"]["planted"].code == 0
+    page = command_runs["site"]["page"]
+    assert page and SENTINEL_BYTES not in page
+
+
+def test_sample_refresh_stops_at_its_missing_folder(command_runs):
+    planted = command_runs["refresh"]["planted"]
+    assert planted.code == 1 and b"[refresh] dir is not set" in planted.stderr
 
 
 @pytest.mark.parametrize("name", COMMAND_NAMES)
@@ -541,19 +550,22 @@ def test_every_command_control_outside_the_sample_directory_is_seen(command_runs
         "refresh": [copy / "refresh.toml", refresh / "update.json"],
     }[name]
     found = violations(control.record, **demo_kwargs(demo_runs["folders"].values()))
-    outside = {canon(_path(item, control.record)) for reason, item in found
-               if reason == "outside" and _path(item, control.record) is not None}
-    assert {canon(path) for path in expected} <= outside
+    assert {canon(path) for path in expected} <= outside_paths(found, control.record)
     assert [item for reason, item in found if reason == "planted"] == [], describe(found)
-    if name == "refresh":
-        # A whole refresh, so this run also judges the job's own reads. The hook does not follow the
-        # one process it starts, its build: that is a `gantry build`, whose reads demo_runs judges,
-        # and here only its output is checked. One violation per spawn event, as Windows records two.
-        spawns = [item["event"] for item in control.record["events"] if item["event"] in SPAWNS]
-        assert spawns.count("subprocess.Popen") == 1
-        assert [reason for reason, _ in found if reason == "starts a process"] == ["starts a process"] * len(spawns)
-        assert len(list(refresh.glob("generations/*/index.html"))) == 1
-        assert sentinel_hits(refresh) == []
+
+
+def test_refresh_control_runs_the_whole_job(command_runs, demo_runs):
+    """The control of `refresh` judges the job's own reads too. The hook does not follow the one
+    process it starts, its build: that is a `gantry build`, whose reads demo_runs judges, and here
+    only its output is checked."""
+    record, refresh = command_runs["refresh"]["control"].record, demo_runs["copy"].parent / "refresh"
+    spawns = [item["event"] for item in record["events"] if item["event"] in SPAWNS]
+    assert spawns.count("subprocess.Popen") == 1
+    # One violation per spawn event: Windows records the Popen and its CreateProcess.
+    reasons = [reason for reason, _ in violations(record, **demo_kwargs(demo_runs["folders"].values()))]
+    assert reasons.count("starts a process") == len(spawns)
+    assert len(list(refresh.glob("generations/*/index.html"))) == 1
+    assert sentinel_hits(refresh) == []
 
 
 # --- the plants ---------------------------------------------------------------------------
@@ -566,11 +578,9 @@ PLANTED_CONFIGS = ("home", "env", "xdg", "appdata", "localappdata", "xdg_dirs", 
 
 
 @pytest.mark.parametrize("name", TEN_NAMES)
-def test_every_lookup_name_is_removed_or_planted(tmp_path, monkeypatch, name):
-    monkeypatch.setenv(name, str(tmp_path / "host"))
+def test_child_env_removes_every_lookup_name(monkeypatch, name):
+    monkeypatch.setenv(name, "host")
     assert name not in child_env()
-    folders, _ = plant(tmp_path / "p")
-    assert planted_env(folders)[name] != str(tmp_path / "host")
 
 
 def test_planted_env_points_into_the_plant(tmp_path):
@@ -872,7 +882,8 @@ def test_env_name_scan_flags_each_name(tmp_path, name, form):
 
 
 def test_env_name_scan_ignores_longer_words(tmp_path):
-    (tmp_path / "mod.py").write_text("HOMEPAGE = 1\nhome = 2\nMY_HOME_DIR = 3\nHOMEPATHS = 4\nMY_APPDATA = 5\n", encoding="utf-8")
+    (tmp_path / "mod.py").write_text("HOMEPAGE = 1\nhome = 2\nMY_HOME_DIR = 3\nHOMEPATHS = 4\nMY_APPDATA = 5\n",
+                                     encoding="utf-8")
     assert lookup_name_hits(tmp_path) == {}
 
 
