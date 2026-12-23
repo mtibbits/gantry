@@ -1,0 +1,291 @@
+"""The live snapshot: one machine described at one moment (#278).
+
+    read_snapshot(data, machine, reference, sites=..., max_age_seconds=...) -> MachineSnapshot
+
+turns the bytes of one snapshot into a result with a status. It takes bytes,
+not a path, so a snapshot fetched from a machine (#282) reads like a file. It
+never raises on any bytes, opens nothing and reads no clock: the reference
+time is passed. docs/live-snapshot.md is the format's contract.
+
+Every string comes back exactly as the snapshot holds it, markup, control
+characters and lone surrogates included: a page that shows one escapes it.
+"""
+
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from gantry.config import describe
+from gantry.roots import UNREAD_REASONS
+from gantry.strict_json import NotJson, RepeatedKey, loads
+
+SNAPSHOT_VERSION = 1
+MAX_BYTES = 8 * 1024 * 1024
+
+# What a session is doing. A closed list: a new state needs a new snapshot_version.
+STATES = ("working", "needs_operator", "waiting_on_job", "idle", "unknown")
+# What a machine may say it could not read -> the keys that say whose. An open
+# list: a part this reader does not know is kept, since it still means "not read".
+PARTS = {
+    "sessions": (),
+    "state": ("site",),
+    "dependencies": ("site",),
+    "checklist": ("site", "issue"),
+    "stuck": ("site", "issue"),
+}
+# The parts that are an issue's own record: an issue cannot be listed and lack one.
+RECORD_PARTS = ("checklist", "stuck")
+
+READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
+STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
+
+LABEL = "the snapshot"
+NOT_JSON = "the snapshot is not valid JSON: {reason}"
+REPEATED = "the snapshot uses a key twice in one object"
+SHAPE = "the snapshot does not have the format's shape: {where}: {problem}"
+VERSION = "the snapshot has snapshot_version {found}; this Gantry reads {version}"
+
+# Used with fullmatch. The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
+TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
+
+
+@dataclass(frozen=True)
+class StoppedBefore:
+    """The step before which a session's devagent chain stopped at a phase break."""
+
+    step: int
+    name: str
+
+
+@dataclass(frozen=True)
+class Session:
+    """One Claude session. None means "not known", in every field."""
+
+    state: str  # one of STATES
+    id: str | None = None
+    name: str | None = None
+    waiting_for: str | None = None
+    since: datetime | None = None
+    job_started: datetime | None = None
+    site: str | None = None
+    issue: str | None = None  # never without a site
+    last_activity: datetime | None = None
+    last_said: str | None = None
+    stopped_before: StoppedBefore | None = None
+
+
+@dataclass(frozen=True)
+class IssueRecord:
+    """An issue's checklist and STUCK file, exactly as on disk and read together; None: no such file."""
+
+    site: str
+    issue: str
+    checklist: str | None
+    stuck: str | None
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """What an issue waits for: `<issue>` of its own site, or `<project>:<issue>`, as written."""
+
+    site: str
+    issue: str
+    depends_on: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NotRead:
+    """A part the machine could not read: one of PARTS, or a name this reader does not know."""
+
+    part: str
+    reason: str
+    site: str | None = None
+    issue: str | None = None
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A snapshot's content, each list in document order. Times are aware, in UTC."""
+
+    machine: str
+    taken_at: datetime
+    utc_offset_minutes: int
+    projects: tuple[str, ...]  # the projects the snapshot covers
+    text_left_out: bool  # whether what sessions said was left out
+    sessions: tuple[Session, ...]
+    issues: tuple[IssueRecord, ...]
+    dependencies: tuple[Dependency, ...]
+    not_read: tuple[NotRead, ...]
+    # Counts, not in the JSON: the sessions reduced to their state and the issues
+    # dropped, because this installation does not have their site.
+    foreign_sessions: int = 0
+    foreign_issues: int = 0
+
+
+@dataclass(frozen=True)
+class MachineSnapshot:
+    machine: str  # the configured name
+    status: str  # one of STATUSES
+    snapshot: Snapshot | None  # set for READ and OLD only
+    reason: str | None  # None for READ only; it never quotes the snapshot
+
+
+# --- the shape --------------------------------------------------------------------------------
+
+
+class _Shape(Exception):
+    """A value the format does not allow; `where` holds the format's own names and indexes only."""
+
+    def __init__(self, where, problem):
+        super().__init__(where, problem)
+        self.where, self.problem = where, problem
+
+
+def _check(test, problem):
+    def convert(value, where):
+        if not test(value):
+            raise _Shape(where, problem)
+        return value
+    return convert
+
+
+def _integer(low, high):
+    return _check(lambda value: type(value) is int and low <= value <= high, f"must be an integer from {low} to {high}")
+
+
+def _time(value, where):
+    try:
+        if isinstance(value, str) and TIME_RE.fullmatch(value):
+            return datetime.fromisoformat(value[:-1]).replace(tzinfo=timezone.utc)
+    except ValueError:  # no such date
+        pass
+    raise _Shape(where, "must be a UTC time as YYYY-MM-DDTHH:MM:SSZ")
+
+
+def _optional(convert):
+    return lambda value, where: None if value is None else convert(value, where)
+
+
+def _list(convert):
+    def convert_all(value, where):
+        if not isinstance(value, list):
+            raise _Shape(where, "must be a list")
+        return tuple(convert(item, f"{where}[{i}]") for i, item in enumerate(value))
+    return convert_all
+
+
+def _record(build, required, optional=None):
+    """A converter of an object: {key: converter}, a missing optional key left to `build`'s default."""
+    def convert(value, where):
+        if not isinstance(value, dict):
+            raise _Shape(where, "must be an object")
+        found = {}
+        for key, convert_one in required.items():
+            if key not in value:
+                raise _Shape(f"{where}.{key}", "is missing")
+            found[key] = convert_one(value[key], f"{where}.{key}")
+        for key, convert_one in (optional or {}).items():
+            if value.get(key) is not None:
+                found[key] = convert_one(value[key], f"{where}.{key}")
+        record = build(**found)
+        if optional and "issue" in optional and record.issue is not None and record.site is None:
+            raise _Shape(f"{where}.site", "is missing, and an issue needs it")
+        return record
+    return convert
+
+
+_NAME = _check(lambda value: isinstance(value, str) and value != "", "must be a non-empty string")
+_TEXT = _check(lambda value: isinstance(value, str), "must be a string")
+_FLAG = _check(lambda value: isinstance(value, bool), "must be true or false")
+_STATE = _check(lambda value: isinstance(value, str) and value in STATES, f"must be one of {', '.join(STATES)}")
+
+_SESSION = _record(Session, {"state": _STATE}, {
+    "id": _TEXT,
+    "name": _TEXT,
+    "waiting_for": _TEXT,
+    "since": _time,
+    "job_started": _time,
+    "site": _NAME,
+    "issue": _NAME,
+    "last_activity": _time,
+    "last_said": _TEXT,
+    "stopped_before": _record(StoppedBefore, {"step": _integer(1, 99), "name": _TEXT}),
+})
+_ISSUE = _record(IssueRecord, {
+    "site": _NAME, "issue": _NAME, "checklist": _optional(_TEXT), "stuck": _optional(_TEXT)})
+_DEPENDENCY = _record(Dependency, {"site": _NAME, "issue": _NAME, "depends_on": _list(_NAME)})
+_NOT_READ = _record(NotRead, {"part": _NAME, "reason": _TEXT}, {"site": _NAME, "issue": _NAME})
+_SNAPSHOT = _record(Snapshot, {
+    "machine": _NAME,
+    "taken_at": _time,
+    "utc_offset_minutes": _integer(-1439, 1439),
+    "projects": _list(_NAME),
+    "text_left_out": _FLAG,
+    "sessions": _list(_SESSION),
+    "issues": _list(_ISSUE),
+    "dependencies": _list(_DEPENDENCY),
+    "not_read": _list(_NOT_READ),
+})
+
+
+def _once(values, where, what):
+    """The values as a set; the first one that comes twice is refused."""
+    seen = set()
+    for i, value in enumerate(values):
+        if value in seen:
+            raise _Shape(f"{where}[{i}]", f"repeats an earlier {what}")
+        seen.add(value)
+    return seen
+
+
+def _parse(doc) -> Snapshot:
+    """The document as a Snapshot, or _Shape for the first thing the format does not allow."""
+    snapshot = _SNAPSHOT(doc, "$")
+    _once(snapshot.projects, "$.projects", "project")
+    listed = _once([(i.site, i.issue) for i in snapshot.issues], "$.issues", "issue")
+    _once([(d.site, d.issue) for d in snapshot.dependencies], "$.dependencies", "issue")
+    for i, entry in enumerate(snapshot.not_read):
+        for key in PARTS.get(entry.part, ()):
+            if getattr(entry, key) is None:
+                raise _Shape(f"$.not_read[{i}].{key}", "is missing for this part")
+        if entry.part in RECORD_PARTS and (entry.site, entry.issue) in listed:
+            raise _Shape(f"$.not_read[{i}]", "names an issue that $.issues lists")
+    return snapshot
+
+
+# --- the reader -------------------------------------------------------------------------------
+
+
+def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_age_seconds) -> MachineSnapshot:
+    """One machine's snapshot from its bytes; the first check that fails decides the status.
+
+    `machine` is the configured name, `reference` the aware time that ages are
+    measured from, and `sites` the names of the installation's sites."""
+
+    def result(status, reason, snapshot=None):
+        return MachineSnapshot(machine, status, snapshot, reason)
+
+    if len(data) > MAX_BYTES:
+        return result(UNREADABLE, UNREAD_REASONS["too_large"].format(label=LABEL, detail=MAX_BYTES))
+    try:
+        data.decode("utf-8")  # first, so a fetched snapshot and a file have one sentence for it
+        doc = loads(data)
+        if not isinstance(doc, dict):
+            raise _Shape("$", "must be an object")
+        if "snapshot_version" not in doc:
+            raise _Shape("$.snapshot_version", "is missing")
+        version = doc["snapshot_version"]
+        if type(version) is not int:
+            raise _Shape("$.snapshot_version", "must be an integer")
+        if version != SNAPSHOT_VERSION:
+            return result(UNKNOWN_VERSION, VERSION.format(found=describe(version), version=SNAPSHOT_VERSION))
+        snapshot = _parse(doc)
+    except UnicodeDecodeError as e:
+        return result(UNREADABLE, UNREAD_REASONS["not_utf8"].format(label=LABEL, detail=e.start))
+    except NotJson as e:
+        return result(UNREADABLE, NOT_JSON.format(reason=e.reason))
+    except RepeatedKey:
+        return result(UNREADABLE, REPEATED)
+    except _Shape as e:
+        return result(UNREADABLE, SHAPE.format(where=e.where, problem=e.problem))
+    return result(READ, None, snapshot)

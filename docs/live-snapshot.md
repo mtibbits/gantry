@@ -2,7 +2,154 @@
 
 A **live snapshot** is one machine described at one moment: its Claude
 sessions, what each is working on, and devagent's records of the issues in
-work there.
+work there. It is one JSON object in the format on this page, version 1.
+Gantry defines the format, and `gantry/live_snapshot.py` reads it.
+
+This page is the contract for whatever writes a snapshot. Every name below is
+made up.
+
+```json
+{
+  "snapshot_version": 1,
+  "machine": "gannet",
+  "taken_at": "2026-01-19T23:59:20Z",
+  "utc_offset_minutes": -300,
+  "projects": ["harbor", "quarry"],
+  "text_left_out": false,
+  "sessions": [
+    {
+      "state": "needs_operator",
+      "id": "s-1",
+      "name": "harbor crane",
+      "waiting_for": "permission prompt",
+      "since": "2026-01-19T23:41:00Z",
+      "job_started": null,
+      "site": "harbor",
+      "issue": "Issue-6",
+      "last_activity": "2026-01-19T23:41:00Z",
+      "last_said": "Shall I set up the second crane first?",
+      "stopped_before": {"step": 9, "name": "implement"}
+    },
+    {"state": "idle"}
+  ],
+  "issues": [
+    {"site": "harbor", "issue": "Issue-6", "checklist": "- [x]  0. pull\n", "stuck": null}
+  ],
+  "dependencies": [
+    {"site": "harbor", "issue": "Issue-7", "depends_on": ["Issue-6", "quarry:Issue-3"]}
+  ],
+  "not_read": [
+    {"part": "checklist", "site": "quarry", "issue": "Issue-5", "reason": "changed while it was read"}
+  ]
+}
+```
+
+## The document
+
+Every key is required. An empty list is how a machine says "none", so a part
+that is missing can never read as empty.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `snapshot_version` | integer | the format's version, `1` |
+| `machine` | name | the machine, as its `[machine.<name>]` table in the installation config names it |
+| `taken_at` | time | when the snapshot was taken |
+| `utc_offset_minutes` | integer from -1439 to 1439 | the machine's offset from UTC when it was taken, `-300` for UTC-5; devagent's checklist times carry no offset, and an age needs one |
+| `projects` | list of names | the projects the snapshot covers, each once |
+| `text_left_out` | boolean | whether what sessions said was left out on purpose |
+| `sessions` | list of [sessions](#sessions) | every Claude session on the machine |
+| `issues` | list of [issues](#issues) | each devagent issue that is active, parked, stuck or tied to a listed session, once |
+| `dependencies` | list of [dependencies](#dependencies) | every dependency recorded with `/devagent:depends` in a covered project, whatever the state of the issue |
+| `not_read` | list of [parts](#not_read) | each part the machine could not read |
+
+- A **name** is a non-empty string. A project's name is its site's name in
+  Gantry.
+- A **time** is UTC, written `YYYY-MM-DDTHH:MM:SSZ` and in no other form.
+- A key this page does not name is ignored, in every object.
+
+## `sessions`
+
+Only `state` is required. Any other key may be absent or `null`, and both mean
+"not known". A session of a project that is not covered has a state and
+nothing else.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `state` | one of the [states](#states) | what the session is doing |
+| `id` | string | the session's id |
+| `name` | string | the session's name |
+| `waiting_for` | string | what it waits for, when `claude` says so |
+| `since` | time | when it entered this state |
+| `job_started` | time | when its background job started |
+| `site` | name | the project it works in |
+| `issue` | name | the issue it works on; it needs a `site`, since an id is unique only within one |
+| `last_activity` | time | when it last did something |
+| `last_said` | string | the last thing it said |
+| `stopped_before` | [object](#stopped_before) | the step before which its devagent chain stopped at a phase break |
+
+### `stopped_before`
+
+Both keys are required.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `step` | integer from 1 to 99 | the step's number in the checklist |
+| `name` | string | the step's name |
+
+### States
+
+| State | Meaning |
+|---|---|
+| `working` | it is busy |
+| `needs_operator` | it waits for the operator |
+| `waiting_on_job` | it waits for its own background job |
+| `idle` | it does nothing and waits for nothing |
+| `unknown` | the machine cannot tell |
+
+## `issues`
+
+Every key is required. The two texts are exactly as on disk, read together, so
+one never belongs to another moment than the other.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `site` | name | the project |
+| `issue` | name | the issue's id, such as `Issue-6` |
+| `checklist` | string, or `null` when there is no such file | the text of `checklist.md` |
+| `stuck` | string, or `null` when there is no such file | the text of the `STUCK` file |
+
+## `dependencies`
+
+Every key is required. An issue comes at most once.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `site` | name | the project of the issue that waits |
+| `issue` | name | the issue that waits |
+| `depends_on` | list of names | what it waits for: `<issue>` in the same project, or `<project>:<issue>`, whose project need not be covered |
+
+## `not_read`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `part` | name | one of the parts below |
+| `site` | name | the project, where the part has one |
+| `issue` | name | the issue, where the part has one |
+| `reason` | string | why it could not be read |
+
+### Parts
+
+| Part | Also needs | What was not read |
+|---|---|---|
+| `sessions` | nothing | the list of sessions |
+| `state` | `site` | the project's devagent state |
+| `dependencies` | `site` | the project's recorded dependencies |
+| `checklist` | `site` and `issue` | the issue's `checklist.md` |
+| `stuck` | `site` and `issue` | the issue's `STUCK` file |
+
+An issue whose `checklist` or `stuck` part was not read is not in `issues`: it
+is **unknown**, not free of STUCK. A part with another name is kept as it is.
+It still says that something was not read.
 
 ## The configured machines
 
@@ -10,3 +157,25 @@ The installation config names each machine in a `[machine.<name>]` table, whose
 `file` is the path of that machine's snapshot
 ([the keys](config.md#keys)). `[live] max_age_seconds` says how old a snapshot
 may be, two minutes by default.
+
+## The status
+
+Each machine has one status. Every status but `read` has a reason, which never
+quotes the snapshot.
+
+| Status | When | Has content |
+|---|---|---|
+| `read` | the snapshot is whole and recent | yes |
+| `old` | it was taken longer before the reference time than the limit | yes |
+| `unreadable` | it breaks a rule of this page | no |
+| `unknown_version` | its `snapshot_version` is an integer other than `1` | no |
+| `missing` | there is no snapshot | no |
+
+JSON is read strictly. A snapshot is unreadable when it is larger than 8 MB
+(8,388,608 bytes), is not UTF-8, starts with a byte-order mark, nests deeper
+than 100, uses a key twice in one object, holds `NaN` or `Infinity`, or has a
+value of another type than this page gives.
+
+So is one that says two things about one issue: an issue twice in `issues` or
+in `dependencies`, a project twice in `projects`, or an issue in `issues` whose
+`checklist` or `stuck` is named in `not_read`.

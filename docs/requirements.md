@@ -331,7 +331,7 @@ case's own: UC-3 needs QA-1.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
   step and the plan's next task, read through one named adapter. Each is
   read as the build machine can read it; how per-machine state reaches that
-  machine is not specified here.
+  machine is EI-12.
 - EI-5: devagent's per-issue actuals: agent time, operator time and tokens,
   and how busy time and tokens divide.
   Each is read as the build machine can read it; how per-machine state
@@ -348,6 +348,10 @@ case's own: UC-3 needs QA-1.
   none.
 - EI-11: A project's test results files: JUnit XML that the project's own
   test runs write. Gantry reads them and runs no test.
+- EI-12: The live snapshot: one machine at one moment, its Claude sessions
+  and its devagent records, as versioned JSON in a format Gantry defines
+  ([the format](live-snapshot.md)). An unknown version is reported, never
+  guessed at.
 
 ## Constraints
 

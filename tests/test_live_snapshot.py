@@ -1,0 +1,349 @@
+"""The live snapshot reader (#278): gantry/live_snapshot.py, from constructed documents.
+
+In order: the format, then what is refused, then docs/live-snapshot.md against the code.
+docs/live-snapshot.md states the rules.
+"""
+
+import copy
+import dataclasses
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from gantry import live_snapshot as ls
+from gantry.live_snapshot import read_snapshot
+from gantry.strict_json import JSON_DEPTH
+from helpers_docs import markdown_text
+from test_samples import md_tables
+
+ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "live-snapshot.md"
+TAKEN = datetime(2026, 1, 19, 23, 59, 20, tzinfo=timezone.utc)
+REFERENCE = TAKEN + timedelta(seconds=40)
+SITES = ("harbor", "quarry")
+MARKER = "PLANTED-7f3a"
+
+pytestmark = pytest.mark.verifies("gantry:EI-12")
+
+
+def document(**changes):
+    """A full, valid document as a dict; `changes` replaces top-level keys."""
+    doc = {
+        "snapshot_version": 1,
+        "machine": "gannet",
+        "taken_at": "2026-01-19T23:59:20Z",
+        "utc_offset_minutes": -300,
+        "projects": ["harbor", "quarry"],
+        "text_left_out": False,
+        "sessions": [
+            {"state": "needs_operator", "id": "s-1", "name": "harbor crane", "waiting_for": "permission prompt",
+             "since": "2026-01-19T23:41:00Z", "job_started": "2026-01-19T23:30:00Z", "site": "harbor",
+             "issue": "Issue-6", "last_activity": "2026-01-19T23:42:00Z", "last_said": "Shall I go on?",
+             "stopped_before": {"step": 9, "name": "implement"}},
+            {"state": "idle"},
+        ],
+        "issues": [{"site": "harbor", "issue": "Issue-6", "checklist": "- [x]  1. pull\r\n", "stuck": None}],
+        "dependencies": [{"site": "harbor", "issue": "Issue-7", "depends_on": ["Issue-6", "quarry:Issue-3"]}],
+        "not_read": [{"part": "checklist", "site": "quarry", "issue": "Issue-5",
+                      "reason": "changed while it was read"}],
+    }
+    return {**doc, **changes}
+
+
+def encoded(doc):
+    return json.dumps(doc).encode("utf-8")
+
+
+def read(doc, *, machine="gannet", reference=REFERENCE, sites=SITES, max_age_seconds=120):
+    data = doc if isinstance(doc, bytes) else encoded(doc)
+    return read_snapshot(data, machine, reference, sites=sites, max_age_seconds=max_age_seconds)
+
+
+def snapshot_of(doc, **options):
+    result = read(doc, **options)
+    assert (result.status, result.reason) == (ls.READ, None), result.reason
+    return result.snapshot
+
+
+def refused(doc, **options):
+    """The reason of a document that must be unreadable."""
+    result = read(doc, **options)
+    assert (result.status, result.snapshot) == (ls.UNREADABLE, None)
+    return result.reason
+
+
+# --- the format -------------------------------------------------------------------------------
+
+
+def test_full_document_reads():
+    result = read(document())
+    assert result == ls.MachineSnapshot("gannet", ls.READ, ls.Snapshot(
+        machine="gannet",
+        taken_at=TAKEN,
+        utc_offset_minutes=-300,
+        projects=("harbor", "quarry"),
+        text_left_out=False,
+        sessions=(
+            ls.Session("needs_operator", id="s-1", name="harbor crane", waiting_for="permission prompt",
+                       since=datetime(2026, 1, 19, 23, 41, tzinfo=timezone.utc),
+                       job_started=datetime(2026, 1, 19, 23, 30, tzinfo=timezone.utc), site="harbor",
+                       issue="Issue-6", last_activity=datetime(2026, 1, 19, 23, 42, tzinfo=timezone.utc),
+                       last_said="Shall I go on?", stopped_before=ls.StoppedBefore(9, "implement")),
+            ls.Session("idle"),
+        ),
+        issues=(ls.IssueRecord("harbor", "Issue-6", "- [x]  1. pull\r\n", None),),
+        dependencies=(ls.Dependency("harbor", "Issue-7", ("Issue-6", "quarry:Issue-3")),),
+        not_read=(ls.NotRead("checklist", "changed while it was read", "quarry", "Issue-5"),),
+        foreign_sessions=0,
+        foreign_issues=0,
+    ), None)
+    assert result.snapshot.taken_at.utcoffset() == timedelta(0)
+
+
+def test_minimal_session_and_empty_lists_read():
+    empty = dict.fromkeys(("projects", "sessions", "issues", "dependencies", "not_read"), [])
+    got = snapshot_of(document(**empty))
+    assert (got.projects, got.sessions, got.issues, got.dependencies, got.not_read) == ((),) * 5
+    keys = [f.name for f in dataclasses.fields(ls.Session) if f.name != "state"]
+    absent, null = {"state": "idle"}, {"state": "idle", **dict.fromkeys(keys)}
+    assert snapshot_of(document(sessions=[absent, null])).sessions == (ls.Session("idle"),) * 2
+
+
+def test_dependency_of_an_unlisted_issue_is_kept():
+    got = snapshot_of(document(issues=[]))
+    assert got.issues == () and got.dependencies[0].issue == "Issue-7"
+
+
+def test_covered_project_with_no_issue_is_kept():
+    got = snapshot_of(document(not_read=[]))
+    assert "quarry" in got.projects and "quarry" not in {i.site for i in got.issues}
+
+
+def test_unknown_fields_are_ignored():
+    doc = document()
+    for record in (doc, doc["sessions"][0], doc["sessions"][0]["stopped_before"], doc["issues"][0],
+                   doc["dependencies"][0], doc["not_read"][0]):
+        record["later"] = [{"deep": None}]
+    text = encoded(doc).replace(b'"later": [{"deep": null}]}', b'"later": 1e999}', 1)
+    assert b"1e999" in text
+    assert snapshot_of(text) == snapshot_of(document())
+
+
+def test_unknown_part_is_kept():
+    # Beside the record of the issue it names (#280 names a text it dropped this way).
+    entry = {"part": "stopped_before", "site": "harbor", "issue": "Issue-6", "reason": "does not fit"}
+    got = snapshot_of(document(not_read=[entry, {"part": "later", "reason": "r"}]))
+    assert got.not_read == (ls.NotRead("stopped_before", "does not fit", "harbor", "Issue-6"),
+                            ls.NotRead("later", "r", None, None))
+
+
+# --- refusals ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("data", "reason"), [
+    (encoded(document()).replace(b'"machine"', b'"machine": "x", "machine"', 1),
+     "the snapshot uses a key twice in one object"),
+    (encoded(document()).replace(b'"id"', b'"id": "x", "id"', 1), "the snapshot uses a key twice in one object"),
+    (encoded(document()).replace(b"-300", b"NaN"), "the snapshot is not valid JSON: NaN or Infinity is not JSON"),
+    (b"[" * (JSON_DEPTH + 1), "the snapshot is not valid JSON: nesting is too deep"),
+    (b"{", "the snapshot is not valid JSON: syntax error at line 1 column 2"),
+    (b'{"\xff"}', "the snapshot is not valid UTF-8 at byte 2"),
+    (b"[]", "the snapshot does not have the format's shape: $: must be an object"),
+    (b"null", "the snapshot does not have the format's shape: $: must be an object"),
+], ids=["repeat-top", "repeat-session", "nan", "deep", "cut-off", "not-utf8", "list", "null"])
+def test_not_json_is_unreadable(data, reason):
+    assert refused(data) == reason
+
+
+def test_size_limit():
+    data = encoded(document())
+    assert read(data.ljust(ls.MAX_BYTES)).status == ls.READ
+    # Refused before it is decoded: the bytes past the limit are not UTF-8.
+    assert refused(b"\xff" * (ls.MAX_BYTES + 1)) == f"the snapshot is larger than {8 * 1024 * 1024} bytes"
+
+
+STATE_LIST = "must be one of working, needs_operator, waiting_on_job, idle, unknown"
+NAME, TEXT = "must be a non-empty string", "must be a string"
+TIME = "must be a UTC time as YYYY-MM-DDTHH:MM:SSZ"
+BAD_TIMES = ("2026-01-19T24:00:00Z", "2026-01-19T23:00:60Z", "2026-02-30T00:00:00Z", "2026-01-19T23:00:00+00:00",
+             "2026-01-19T23:00:00.5Z", "2026-01-19T23:00:00Z\n", "2026-01-19 23:00:00Z", "0000-01-01T00:00:00Z",
+             "\u0662\u0660\u0662\u0666-01-19T23:00:00Z", 1768867200)
+
+
+def _at(path, value):
+    """A change that sets the value at `path`, a tuple of keys and indexes."""
+    def change(doc):
+        for step in path[:-1]:
+            doc = doc[step]
+        doc[path[-1]] = value
+    return change
+
+
+def _without(path):
+    def change(doc):
+        for step in path[:-1]:
+            doc = doc[step]
+        del doc[path[-1]]
+    return change
+
+
+def _where(path):
+    return "$" + "".join(f"[{step}]" if isinstance(step, int) else f".{step}" for step in path)
+
+
+def _shape_rows():
+    """(change, where, problem): one break each."""
+    for key in document():
+        yield _without((key,)), f"$.{key}", "is missing"
+    for path in (("sessions", 1, "state"), *(("issues", 0, k) for k in ("site", "issue", "checklist", "stuck")),
+                 *(("dependencies", 0, k) for k in ("site", "issue", "depends_on")),
+                 *(("not_read", 0, k) for k in ("part", "reason")),
+                 *(("sessions", 0, "stopped_before", k) for k in ("step", "name"))):
+        yield _without(path), _where(path), "is missing"
+    wrong = {
+        NAME: ([("machine",), ("projects", 0), ("sessions", 0, "site"), ("sessions", 0, "issue"),
+                ("issues", 0, "site"), ("issues", 0, "issue"), ("dependencies", 0, "site"),
+                ("dependencies", 0, "issue"), ("dependencies", 0, "depends_on", 1), ("not_read", 0, "part"),
+                ("not_read", 0, "site"), ("not_read", 0, "issue")], ("", 3, ["x"])),
+        TEXT: ([("sessions", 0, k) for k in ("id", "name", "waiting_for", "last_said")]
+               + [("sessions", 0, "stopped_before", "name"), ("issues", 0, "checklist"), ("issues", 0, "stuck"),
+                  ("not_read", 0, "reason")], (3, True, ["x"])),
+        "must be an integer from -1439 to 1439": ([("utc_offset_minutes",)], (1440, -1440, True, 1.0, "60", None)),
+        "must be an integer from 1 to 99": ([("sessions", 0, "stopped_before", "step")], (0, 100, True, 9.0, "9")),
+        "must be true or false": ([("text_left_out",)], (0, "false", None)),
+        STATE_LIST: ([("sessions", 0, "state")], ("Working", "", 1, None, ["idle"])),
+        TIME: ([("taken_at",), *(("sessions", 0, k) for k in ("since", "job_started", "last_activity"))], BAD_TIMES),
+        "must be a list": ([("projects",), ("sessions",), ("issues",), ("dependencies",), ("not_read",),
+                            ("dependencies", 0, "depends_on")], ({}, "x", None)),
+        "must be an object": ([("sessions", 0), ("sessions", 0, "stopped_before"), ("issues", 0),
+                               ("dependencies", 0), ("not_read", 0)], ([], "x", 3)),
+    }
+    for problem, (paths, values) in wrong.items():
+        for path in paths:
+            for value in values:
+                yield _at(path, value), _where(path), problem
+    for path in (("machine",), ("taken_at",), ("projects", 0), ("dependencies", 0, "site"), ("not_read", 0, "part"),
+                 ("not_read", 0, "reason"), ("sessions", 0, "stopped_before", "name")):
+        yield _at(path, None), _where(path), {("taken_at",): TIME, ("not_read", 0, "reason"): TEXT,
+                                              ("sessions", 0, "stopped_before", "name"): TEXT}.get(path, NAME)
+    yield _without(("sessions", 0, "site")), "$.sessions[0].site", "is missing, and an issue needs it"
+    yield _at(("not_read",), [{"part": "later", "issue": "Issue-1", "reason": ""}]), "$.not_read[0].site", (
+        "is missing, and an issue needs it")
+    for part, needs in (("state", "site"), ("dependencies", "site"), ("checklist", "site"), ("stuck", "site")):
+        yield _at(("not_read",), [{"part": part, "reason": ""}]), f"$.not_read[0].{needs}", "is missing for this part"
+    for part in ("checklist", "stuck"):
+        yield _at(("not_read",), [{"part": part, "site": "harbor", "reason": ""}]), "$.not_read[0].issue", (
+            "is missing for this part")
+
+
+SHAPE_ROWS = list(_shape_rows())
+
+
+def test_wrong_shape_is_unreadable():
+    assert len(SHAPE_ROWS) > 150
+    for change, where, problem in SHAPE_ROWS:
+        doc = document()
+        change(doc)
+        if where == "$.snapshot_version":
+            assert problem == "is missing"
+        assert refused(doc) == f"the snapshot does not have the format's shape: {where}: {problem}", doc
+
+
+def test_known_parts_need_only_their_keys():
+    entries = [{"part": "sessions", "reason": ""}, {"part": "state", "site": "harbor", "reason": ""},
+               {"part": "dependencies", "site": "harbor", "reason": ""}]
+    assert [e.part for e in snapshot_of(document(not_read=entries)).not_read] == ["sessions", "state", "dependencies"]
+
+
+ISSUE = {"site": "harbor", "issue": "Issue-6", "checklist": None, "stuck": None}
+DEPENDS = {"site": "harbor", "issue": "Issue-6", "depends_on": []}
+TWICE = [
+    ({"projects": ["harbor", "quarry", "harbor"]}, "$.projects[2]: repeats an earlier project"),
+    ({"issues": [ISSUE, {**ISSUE, "issue": "Issue-7"}, ISSUE]}, "$.issues[2]: repeats an earlier issue"),
+    ({"dependencies": [DEPENDS, DEPENDS]}, "$.dependencies[1]: repeats an earlier issue"),
+    *(({"not_read": [{"part": part, "site": "harbor", "issue": "Issue-6", "reason": ""}]},
+       "$.not_read[0]: names an issue that $.issues lists") for part in ("checklist", "stuck")),
+]
+
+
+def test_two_things_about_one_issue():
+    for changes, problem in TWICE:
+        assert refused(document(**changes)) == f"the snapshot does not have the format's shape: {problem}"
+    # The same id in two sites is two issues.
+    snapshot_of(document(issues=[ISSUE, {**ISSUE, "site": "quarry"}], not_read=[]))
+
+
+def test_unknown_version():
+    for version, named in ((0, "0"), (2, "2"), (-1, "-1"), (10**24, "a very large integer")):
+        result = read({"snapshot_version": version, "machine": 7})
+        assert (result.status, result.snapshot) == (ls.UNKNOWN_VERSION, None)
+        assert result.reason == f"the snapshot has snapshot_version {named}; this Gantry reads 1"
+    for version in ("1", 1.0, True, None):
+        assert refused(document(snapshot_version=version)) == (
+            "the snapshot does not have the format's shape: $.snapshot_version: must be an integer")
+
+
+def _planted(value):
+    """The document with MARKER in every string, and an unknown key that holds it."""
+    if isinstance(value, dict):
+        return {**{key: _planted(item) for key, item in value.items()}, MARKER: MARKER}
+    if isinstance(value, list):
+        return [_planted(item) for item in value]
+    return value + MARKER if isinstance(value, str) else value
+
+
+def test_reasons_quote_no_snapshot_text():
+    reasons = set()
+    for change, *_ in SHAPE_ROWS:
+        doc = document()
+        change(doc)
+        reasons.add(refused(_planted(doc)))
+        # And with every string but the broken one in order, so later checks are reached.
+        marked = {**copy.deepcopy(doc), MARKER: MARKER}
+        reasons.add(refused(marked))
+    repeated = encoded(document()).replace(b'"id"', f'"{MARKER}": 1, "{MARKER}": 2, "id"'.encode(), 1)
+    reasons.add(refused(repeated))
+    assert len(reasons) > 60
+    assert [r for r in reasons if MARKER in r] == []
+
+
+# --- docs/live-snapshot.md --------------------------------------------------------------------
+
+RECORDS = {"The document": ls.Snapshot, "`sessions`": ls.Session, "`stopped_before`": ls.StoppedBefore,
+           "`issues`": ls.IssueRecord, "`dependencies`": ls.Dependency, "`not_read`": ls.NotRead}
+# Results the reader adds, which are not in the JSON; and the one JSON key that is no field.
+RESULTS, NOT_A_FIELD = {"foreign_sessions", "foreign_issues"}, {"snapshot_version"}
+
+
+def _keys(record):
+    names = {f.name for f in dataclasses.fields(record)}
+    return (names - RESULTS) | NOT_A_FIELD if record is ls.Snapshot else names
+
+
+def _doc_example():
+    (example,) = re.findall(r"^```json\n(.*?)^```$", markdown_text(DOC), re.MULTILINE | re.DOTALL)
+    return example.encode("utf-8")
+
+
+def test_doc_example_reads():
+    doc = json.loads(_doc_example())
+    result = read(_doc_example(), machine=doc["machine"])
+    assert result.status == ls.READ, result.reason
+    assert set(doc) == _keys(ls.Snapshot)
+    session = {key for item in doc["sessions"] for key in item}
+    assert session == _keys(ls.Session)
+    assert set(doc["sessions"][0]["stopped_before"]) == _keys(ls.StoppedBefore)
+    for name, record in (("issues", ls.IssueRecord), ("dependencies", ls.Dependency), ("not_read", ls.NotRead)):
+        assert set(doc[name][0]) == _keys(record)
+
+
+def test_doc_lists_every_field_state_part_and_status():
+    tables = {table.heading: [row[0].strip("`") for row in table.rows] for table in md_tables(markdown_text(DOC))}
+    for heading, record in RECORDS.items():
+        assert sorted(tables[heading]) == sorted(_keys(record)), heading
+    assert tables["States"] == list(ls.STATES)
+    assert tables["Parts"] == list(ls.PARTS)
+    assert tables["The status"] == list(ls.STATUSES)
