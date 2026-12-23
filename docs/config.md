@@ -203,8 +203,8 @@ Every file access in Gantry goes through one module, `gantry/roots.py`.
   from the key, never from the disk: `devagent_config`, `portfolio_file`,
   `fires_list`, `requirements`, `estimates` and `verification` are **file**
   roots, which admit only that one file (a file key
-  that names a folder makes nothing under it readable, though the folder
-  itself can still be listed); `output_dir`, a site's `history` and
+  that names a folder makes nothing under it readable, and the folder
+  cannot be listed through it); `output_dir`, a site's `history` and
   `[refresh] dir` are **directory** roots, which admit everything under them;
 - every site's planning directory (`devdoc_dir`), read from the devagent
   config; a `devdoc_dir` that cannot be resolved adds no root, and that site
@@ -220,13 +220,16 @@ the working directory, the home folder or the environment.
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
 writes only under its `[refresh] dir`, and a later `gantry serve` writes
-nothing. Every other root is read-only. A writable root may not equal or
-contain an input root (either config file, a planning directory, a site's
-`history` directory or the package directory): that is a config error, exit 1, naming the key
+nothing. Every other root is read-only. A write, rename or removal must act
+below some writable root: at a root's own path it would change the folder
+above. Creating the root folder is the one exception. A root inside a writable
+root is an ordinary path of the outer one. A writable
+root may not equal or contain an input root (either config file, a planning
+directory, a site's `history` directory or the package directory): that is a config error, exit 1, naming the key
 (`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
 `fires_list`, `requirements`, `estimates`, `verification`) are not input
 roots for this rule: one may sit inside `output_dir`, and a build can then overwrite it.
-This is the one change for a config that worked before: an `output_dir` of
+This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
 with `key 'output_dir' contains the config file itself`. Point `output_dir` at a
 folder of its own, such as `out`. A missing `output_dir` and its missing
@@ -251,6 +254,9 @@ checked, and git never receives the path
 moment of use, with symlinks and Windows junctions followed and `..`
 collapsed, and compared with each root (case-insensitively on Windows,
 exactly elsewhere).
+On Windows a path written with the `\\?\` long-path prefix, on a drive or on a
+network share, compares as the same path without it; the path opened keeps
+the prefix.
 A path that lands outside every root is refused, and the refusal names the
 config key or file kind and the site, never a path: `WBS.md for site harbor
 is outside the configured roots`. The refusal is reported where that file's
@@ -449,11 +455,13 @@ A later issue that needs a key adds it, in its own change, to:
 5. for a path key (its kind a path, a path or `false`, or
    a path or a list of paths: `PATH_KINDS` in `gantry/config.py`), its root
    kind (`root="file"` or `root="directory"` on its registry entry; a test
-   checks every path key has one). `config_roots` in
+   checks every path key has one; a `[site.<name>]` key with a directory root
+   is also an input root, which no writable root may hold). `config_roots` in
    `gantry/sites.py` makes roots only from `KEYS`, `SITE_KEYS` and
    `REFRESH_KEYS`, so a path key in another table also needs that table
    walked there, or its value gets no root and every access to it is
-   refused.
+   refused. A test sets every path key and fails, naming the key, when one gets
+   no root.
 
 A new optional key needs no version bump; anything else follows the version
 rule above.

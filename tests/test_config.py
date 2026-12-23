@@ -393,6 +393,16 @@ def test_config_doc_verification_row():
     assert "a path or a list of paths" in adding
 
 
+@pytest.mark.parametrize("phrase", [
+    "compares as the same path without it",
+    "cannot be listed through it",
+    "must act below some writable root",
+])
+def test_config_doc_states_the_roots_rules(phrase):
+    text = section(markdown_text(ROOT / "docs" / "config.md"), "## Where a build may read and write")
+    assert phrase in " ".join(text.split())
+
+
 # --- the sample installation config (#7) ---------------------------------------
 
 

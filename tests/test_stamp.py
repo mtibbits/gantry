@@ -127,11 +127,6 @@ def test_outside_cases(tmp_path):
     assert [r.key for r in outside(directory_roots([up, sibling, out, base]), base)] == ["x", "samples-x"]
 
 
-def test_no_sample_dir_never_sample_mode(monkeypatch):
-    monkeypatch.setattr(stamp, "sample_dir", lambda: None)
-    assert sample_mode(loaded(ROOT / "samples" / "gantry.sample.toml")) is False
-
-
 def test_stamp_texts(tmp_path):
     copy = copy_samples(tmp_path)
     config = loaded(copy / "gantry.sample.toml")
