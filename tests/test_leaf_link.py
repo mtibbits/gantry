@@ -9,11 +9,9 @@ import re
 
 import pytest
 
-import helpers_portfolio as hp
 from gantry.links import leaf_anchor
 from gantry.model import SiteData
 from gantry.views.worksite import PANE_REST, PINNED, UNPINNED
-from helpers_docs import section
 from page_script.harness import open_url
 from test_leaf_pane import (
     BREAKPOINT,
@@ -22,6 +20,7 @@ from test_leaf_pane import (
     blocks,
     box,
     css_text,
+    finished_only_page,
     media,
     pane_text,
     pinned_key,
@@ -31,8 +30,9 @@ from test_leaf_pane import (
 from test_page_harness_time import served  # noqa: F401  (a fixture)
 from test_samples import ROOT
 from sample_roles import READABLE
-from test_worksite_page import _leaf, inputs_page, page_for, write
+from test_worksite_page import _doc_section, _leaf, inputs_page, page_for, write
 from test_worksite_page import sample_page as site_page
+from test_worksite_print import collapsed
 
 # What the script asks of the browser: the middle of the window, and sideways only as far as needed.
 HOW = {"block": "center", "inline": "nearest"}
@@ -51,12 +51,6 @@ def opened(served, fragment="", page=None, go=(), record_scrolls=True):  # noqa:
     return open_url(served.url("page.html") + fragment, record_scrolls=record_scrolls)
 
 
-def focused(served, page):  # noqa: F811
-    """What has focus on the page opened with no fragment."""
-    with opened(served, page=page) as plain:
-        return plain.active()
-
-
 # --- a network leaf ----------------------------------------------------------------------
 
 
@@ -68,15 +62,19 @@ def focused(served, page):  # noqa: F811
     (lambda: page_for(unit=24), "Issue-13", True),
 ], ids=["sample_box", "box", "circle"])
 def test_network_link_pins_and_scrolls_only_its_shape(node, served, build, key, compact):  # noqa: F811
-    text = build()
-    with opened(served, f"#leaf-{key}", text) as page:
+    with opened(served, f"#leaf-{key}", build()) as page:
         assert ("compact" in page.query(box(key))[0].classes) == compact
         assert pane_text(page).startswith(f"{PINNED} {key}")
         (shape,) = page.query(box(key) + (" .dot-form .dot" if compact else " .full-form .box"))
         (scroll,) = page.scrolls()
         assert (scroll.element, scroll.connected, scroll.options) == (shape, True, HOW)
-        now = page.active()
-    assert now == focused(served, text)
+        assert page.active() is None
+
+
+def test_css_hides_the_shape_the_script_does_not_scroll():
+    top = blocks(css_text())
+    for hidden in (".net.mode-wave .node.compact .full-form", ".net:not(.mode-wave) .dot-form"):
+        assert rule(top, hidden) == {"display": "none"}
 
 
 def test_network_link_scrolls_the_box_when_every_leaf_is_a_box(node, served):  # noqa: F811
@@ -136,19 +134,16 @@ def assert_scrolled_to_own_row(page, key):
 @pytest.mark.verifies("gantry:FR-28")
 @pytest.mark.parametrize("key, dot", [("Issue-8", False), ("Issue-13", True)], ids=["plain", "priority_dot"])
 def test_schedule_link_opens_the_epic_and_scrolls_its_own_bar(node, served, key, dot):  # noqa: F811
-    text = site_page("harbor")
-    with opened(served, page=text) as page:
-        closed, before = epics(page), page.active()
-        assert len(closed) > 1 and not any(closed.values())
+    with opened(served, f"#leaf-{key}", site_page("harbor")) as page:
         assert page.query(box(key)) == []
         # A priority dot carries the leaf's key too, and is drawn after its bar.
         assert bool(page.query(f'.pmark[data-item="{key}"]')) == dot
         (lane,) = {e.attrs["data-lane"] for e in bars_of(page, key)}
-    with opened(served, f"#leaf-{key}", text) as page:
-        assert epics(page) == {**closed, lane: True}
+        assert len(epics(page)) > 1
+        assert [li for li, is_open in epics(page).items() if is_open] == [lane]
         assert pinned_key(page) == key
         assert_scrolled_to_own_row(page, key)
-        assert page.active() == before
+        assert page.active() is None
 
 
 def test_schedule_link_on_hashchange_keeps_an_open_epic_open(node, served):  # noqa: F811
@@ -218,10 +213,6 @@ def test_links_are_page_safe_on_every_sample(node, served, real_sample_document)
 # --- a fragment that names no open leaf --------------------------------------------------
 
 
-def finished_only():
-    return page_for(data=hp.site(hp.node("Done", glyph="x", issue="Issue-1")))
-
-
 @pytest.mark.verifies("gantry:QA-5")
 @pytest.mark.parametrize("build, fragment, good", [
     (page_for, "#leaf-Issue-6", "Issue-2"),
@@ -233,7 +224,7 @@ def finished_only():
     (page_for, "#leaf-%E0%A4%A", "Issue-2"),
     (page_for, "#leaf-", "Issue-2"),
     (page_for, "#other", "Issue-2"),
-    (finished_only, "#leaf-Issue-1", None),
+    (finished_only_page, "#leaf-Issue-1", None),
 ], ids=["finished", "held_out", "unknown", "markup", "proto", "bare_percent", "cut_utf8", "no_key", "other", "no_work"])
 def test_fragment_naming_no_open_leaf_changes_nothing(node, served, build, fragment, good):  # noqa: F811
     text = build()
@@ -287,9 +278,8 @@ def test_scroll_padding_clears_the_bottom_bar():
 
 def test_doc_states_what_a_fragment_does():
     text = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
-    # section() runs to the next ## heading, so each is cut at the next ###.
-    links, pane = (" ".join(section(text, title).split("\n### ")[0].split())
-                   for title in ("### Anchors and links", "### The leaf details pane"))
+    links, pane = (collapsed(_doc_section(text, title))
+                   for title in ("\n### Anchors and links\n", "\n### The leaf details pane\n"))
     for words in ("`hashchange`", "(#the-leaf-details-pane)", "grouped by lane", "its box or its circle"):
         assert words in links, words
     pins = re.search(r"- \*\*What pins\.\*\*(.*?)- \*\*Unpinning", pane)

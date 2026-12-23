@@ -970,7 +970,8 @@
     if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
   }
 
-  // The shape a network box shows now. Firefox does not scroll to the g itself, which has no box there.
+  // The shape a network box shows now: worksite.html's rule that hides the other one, held equal by a test.
+  // Firefox does not scroll to the g itself, which has no box there.
   function nodeShape(item) {
     const dot = item.classList.contains("compact") && svg.classList.contains("mode-wave");
     return item.querySelector(dot ? ".dot-form .dot" : ".full-form .box");
@@ -987,10 +988,11 @@
   function followLink() {
     const key = linkedKey();
     if (key === null) return;
-    const item = inNet(key) ? drawnItem(key, null) : ownBar(key);
+    const net = inNet(key);
+    const item = net ? drawnItem(key, null) : ownBar(key);
     // Pinned first: below 900 px that shows the bottom bar the scroll must clear.
     pin(item);
-    reveal(inNet(key) ? nodeShape(item) : item);
+    reveal(net ? nodeShape(item) : item);
   }
 
   // At load, not before: a scroll made while the page parses loses to the browser's own scroll to the anchor.
