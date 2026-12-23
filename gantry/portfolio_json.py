@@ -23,7 +23,8 @@ The result's `issue_facts` (#202) holds each issue entry's `stuck`, `checklist`,
 `next_step` and `next_step_number`, in every document. A value problem in one
 entry never refuses the document: that entry is not carried, and is named in
 `issue_facts_skipped`. gantry.fires takes a STUCK marker's step, reason and time
-from it (through gantry.devagent_records.document_stuck).
+from it (through gantry.devagent_records.document_stuck), except a question's,
+which gantry.build has read from its file (#284).
 
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and

@@ -18,6 +18,7 @@ from test_fires import (
     UNREAD,
     by_source,
     collect,
+    daily_screen_text,
     document_facts,
     fake_result,
     folder,
@@ -197,3 +198,17 @@ def test_watchdog_fire_reads_as_before():
     fire = only_fire(report_of(read(kind_text())))
     assert fire.why == ("step 3 implement: No progress for 40 minutes.",)
     assert (fire.since, fire.command, fire.unreadable) == (NOON, None, False)
+
+
+# --- the doc ----------------------------------------------------------------------------------------------
+
+
+def test_daily_screen_doc_states_the_question_texts():
+    text = daily_screen_text()
+    command = fires.FINISH_COMMAND.format(site="<site>", issue="<issue>", number="<number>")
+    for said in (f"{fires.NOT_FINISHED_WHY}; {fires.FINISH_WHY.format(command=command)}",
+                 f"{fires.NOT_FINISHED_WHY}; {fires.NO_COMMAND_WHY.format(part='<part>')}",
+                 fires.OPTIONS_UNKNOWN_WHY, fires.KIND_UNKNOWN_WHY, "documented STUCK files not read: 1",
+                 f"`{fires.ANSWER_ISSUE_RE.pattern}`", f"`{fires.ANSWER_NUMBER_RE.pattern}`",
+                 f"`{fires.ID_TOKEN_RE.pattern}`", "`answer block`"):
+        assert said in text, said

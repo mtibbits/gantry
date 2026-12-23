@@ -69,10 +69,14 @@ Each marker has exactly one outcome, tested in this order:
    counted in `stuck_no_open_leaf`, not a fire. A parent row is not a leaf,
    so a marker in an epic's folder is counted here even while its children
    are open.
-3. Unless an earlier one applies: when that leaf is `parked`, or the
+3. Unless an earlier one applies: when the marker is a question for the
+   operator (#284), it is a fire. devagent parks an issue it holds on a
+   question, and only the operator's answer releases it, so a parked leaf or
+   checklist does not hide it.
+4. Unless an earlier one applies: when that leaf is `parked`, or the
    folder's `checklist.md` shows a parked step, the marker is counted in
    `stuck_parked`, not a fire.
-4. Unless an earlier one applies, the marker is a fire. When the folder's
+5. Unless an earlier one applies, the marker is a fire. When the folder's
    `checklist.md` could not be read it fails closed as `parked_unknown`:
    Gantry cannot tell whether the issue is parked, so it keeps the fire. A
    folder with no `checklist.md` is not parked.
@@ -89,7 +93,8 @@ Where a marker's step, reason and time come from (#202):
 | Field | Source when the portfolio JSON documents the marker | Source otherwise |
 |---|---|---|
 | whether the folder holds a STUCK | the folder's listing | the folder's listing |
-| step, reason and time | the portfolio JSON's `projects[].issues[].stuck` | the `STUCK` file, read from disk |
+| step, reason and time | the portfolio JSON's `projects[].issues[].stuck`; for a question, the `STUCK` file | the `STUCK` file, read from disk |
+| a question's number, and whether it is answered | the `STUCK` file | the same |
 | the leaf, and whether it is parked | `WBS.md` and the folder's `checklist.md` | the same |
 
 The portfolio JSON documents a marker when its read project carries the
@@ -107,11 +112,40 @@ states the site read's rules, and
 [What comes from the portfolio JSON](devagent-formats.md#what-comes-from-the-portfolio-json)
 the source of every per-issue field.
 
+The build also opens a documented marker when the JSON calls it a question,
+or does not give its kind (before schema 1.4 it never does): a question's
+parts are in its file alone. When the file turns out to be no question, the
+JSON's step, reason and time are still used.
+
 A STUCK fire's reason reads `step N name: reason`, with `step unknown` or
 `reason unknown` for what the marker does not say, after
 `leaf unknown: WBS.md was not read into the build` (it could not be read,
 or its site failed after the read) or
 `parked unknown: checklist.md could not be read` when it failed closed.
+
+A question's fire says that it is one, with its number when the marker gives
+it: `question 01: step 2 draft: Two berths fit the plan.` One that has an
+answer and is still in place is an answer that stopped part way
+([devagent-formats.md](devagent-formats.md#operator-questions-and-other-kinds)).
+Its fire says so after the number, and names the command that finishes it:
+
+- `answered, but the answer was not finished; finish it with /devagent:answer <site> <issue> <number> --finish`
+- `answered, but the answer was not finished; no command, because the <part> is not in the form the command takes`
+
+Gantry builds the command, and never copies one from the file. The site name
+must match `[A-Za-z0-9][A-Za-z0-9_.-]*`, the issue
+`[A-Za-z0-9][A-Za-z0-9_-]{0,63}` and the number `[0-9]{2,4}`. `<part>` is the
+first that does not (`site name`, `issue name` or `question number`), or
+`answer block` when the answer itself is damaged and devagent would refuse to
+finish it.
+
+A documented marker whose file had to be opened and could not be read keeps
+the JSON's step, reason and time, and its fire says what is not known: `its
+options are unknown: STUCK could not be read` for a question, and `not known
+whether it is a question: STUCK could not be read` when the JSON gives no
+kind. One of no known kind on a parked issue is counted in `stuck_parked`,
+as an unreadable marker is, although it may be a held question. The site's
+status counts it either way.
 
 Every STUCK fire has `this_machine` set: STUCK markers are read from this
 build machine's planning directories, and the portfolio JSON is written from
@@ -213,7 +247,9 @@ it, and so does a report with no status at all. For each source:
 - A site's STUCK status is `not_read` when it has no planning directory, or
   its planning directory or its records could not be read. It is `read_with_problems`
   when a STUCK fire's marker could not be read, failed closed as
-  `parked_unknown` or has no readable time, or when the planning directory
+  `parked_unknown` or has no readable time, when a documented marker's file
+  had to be opened and could not be read (`documented STUCK files not read:
+  1`), or when the planning directory
   holds a linked issue folder: Gantry never follows a link, so a linked
   folder is never read. It is also `read_with_problems` when a marker is
   counted in `stuck_no_open_leaf` while the site's P0 status is
@@ -225,8 +261,9 @@ it, and so does a report with no status at all. For each source:
 
 The build reads the checklist of every issue folder, opens no plan (#171)
 and opens only the STUCK markers the portfolio JSON does not document
-(#202). The pages need every folder's checklist for their phase rows
-(#173), so reading only the folders that hold a STUCK file would not do.
+(#202), calls a question or gives no kind for (#284). The pages need every
+folder's checklist for their phase rows (#173), so reading only the folders
+that hold a STUCK file would not do.
 On an installation with hundreds of issue folders that read is still most
 of a warm build. To time a build there, run
 `python3 tools/time_build.py --config <config> --profile`: it prints a cold
@@ -239,7 +276,7 @@ machine started.
 A full build prints one line last on stdout:
 
 ```
-fires: 8; sources not fully read: 1
+fires: 9; sources not fully read: 1
 ```
 
 `fires:` is the number of fires and `sources not fully read:` the number of
@@ -253,8 +290,8 @@ fires: 0; sources not fully read: 0
 Its form is `fires: N; sources not fully read: M`. It prints whenever the
 build got as far as collecting, even when nothing could be written; the
 exit status does not change. The first example is the sample installation's
-build: quarry's open P0 leaf, the fires list's four open entries and
-harbor's three STUCK markers, with marsh's unreadable `WBS.md` as the one
+build: quarry's open P0 leaf, the fires list's four open entries,
+harbor's three STUCK markers and quarry's held question, with marsh's unreadable `WBS.md` as the one
 source not fully read.
 
 To find which source is behind a non-zero M, read the report's statuses
@@ -273,7 +310,9 @@ above, `sources` (every status), `stuck_parked` and `stuck_no_open_leaf`
 `p0_leaf`, `stuck`), one reason per kind, its site (or the `@name` as
 written when that names no site), its issue, leaf and title, whether it is
 `unreadable`, its fail-closed value (`leaf_unknown` or `parked_unknown`),
-when it began and its age, and `this_machine`. Text is kept as written:
+when it began and its age, `this_machine`, and its `command`: the one that
+finishes a stopped answer, else `None` (provisional until the Do list, #296,
+reads it). Text is kept as written:
 escaping happens where a page shows it.
 
 ### Adding a source

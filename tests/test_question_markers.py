@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import pytest
 
 from gantry import devagent_records as dr
+from test_samples import ROOT
 
 NOON = datetime(2026, 1, 12, 9, 30, tzinfo=timezone.utc)
 
@@ -295,3 +296,12 @@ def test_option_pattern_is_linear(line):
     got = dr.read_stuck(question_text(Options=SECTIONS["Options"] + "\n" + line))
     assert time.process_time() - start < 2
     assert got.options == (NORTH, SOUTH) and got.problems == ("question_option_malformed",)
+
+
+# --- the doc ----------------------------------------------------------------------------------------------
+
+
+def test_doc_names_every_question_problem():
+    assert len(dr.QUESTION_PROBLEM_KINDS) == len(set(dr.QUESTION_PROBLEM_KINDS)) == 11
+    text = (ROOT / "docs" / "devagent-formats.md").read_bytes().decode("utf-8")
+    assert [kind for kind in dr.QUESTION_PROBLEM_KINDS if f"`{kind}`" not in text] == []
