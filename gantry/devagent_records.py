@@ -45,6 +45,9 @@ STUCK_NO_REASON = "stuck_no_reason"
 STUCK_NO_CREATED = "stuck_no_created"
 STUCK_CREATED_UNPARSEABLE = "stuck_created_unparseable"
 
+KIND_PREFIX = "Kind:"
+QUESTION = "question"  # the `Kind:` of a marker that holds a question for the operator
+
 
 def text_lines(text: str) -> list[str]:
     """The lines of a record's text: one leading U+FEFF dropped, split on
@@ -76,6 +79,20 @@ class StuckMarker:
     problems: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class KindMarker(StuckMarker):
+    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the lane board or
+    the Do list (#285, #286, #296), its first callers, land."""
+
+    kind: str
+    body: str | None  # the text after the header; None when the marker came from the portfolio JSON
+
+
+def stuck_kind(marker: StuckMarker) -> str | None:
+    """The marker's `Kind:`, or None for one that names no kind."""
+    return marker.kind if isinstance(marker, KindMarker) else None
+
+
 def _key(line: str, name: str) -> str | None:
     match = KEY_RE.fullmatch(line)
     return match.group(2) if match and match.group(1) == name else None
@@ -93,8 +110,55 @@ def parse_created(value: str) -> tuple[datetime | None, str]:
     return None, UNPARSEABLE
 
 
+def _joined(lines) -> str:
+    """The lines as one text, the blank ones at both ends dropped."""
+    start, end = 0, len(lines)
+    while start < end and _blank(lines[start]):
+        start += 1
+    while end > start and _blank(lines[end - 1]):
+        end -= 1
+    return "\n".join(lines[start:end])
+
+
+def _header_value(header, name: str) -> str | None:
+    """The first non-empty `name:` value of a `Kind:` marker's header, stripped of spaces and tabs."""
+    prefix = name + ":"
+    values = (line[len(prefix):].strip(" \t") for line in header if line.startswith(prefix))
+    return next((value for value in values if value), None)
+
+
+def _read_kind(kind: str, lines) -> KindMarker:
+    """A marker with a `Kind:` first line. The header ends at the first blank line or `## ` heading, and
+    each key is one line of it, as devagent itself reads a header; the rest is the body."""
+    end = next((i for i, line in enumerate(lines) if _blank(line) or line.startswith("## ")), len(lines))
+    header = lines[:end]
+    problems = []
+    step = step_name = None
+    match = STUCK_STEP_RE.fullmatch(_header_value(header, "Step") or "")
+    if match:
+        step, step_name = int(match.group(1)), match.group(2)
+    else:
+        problems.append(STUCK_NO_STEP)
+    reason = _header_value(header, "Reason")
+    if reason is None:
+        problems.append(STUCK_NO_REASON)
+    last_good = _header_value(header, "Last good")
+    if last_good == NO_LAST_GOOD:
+        last_good = None
+    since = _header_value(header, "Created")
+    created, created_format = parse_created(since or "")
+    if since is None:
+        problems.append(STUCK_NO_CREATED)
+    elif created is None:
+        problems.append(STUCK_CREATED_UNPARSEABLE)
+    return KindMarker(step, step_name, reason, last_good, created, created_format, tuple(problems), kind,
+                      _joined(lines[end:]))
+
+
 def read_stuck(text: str) -> StuckMarker:
-    """A STUCK marker's fields. Both devagent writers put `Created:` last and
+    """A STUCK marker's fields. A marker whose first line is `Kind:` with a
+    value is read by its header (_read_kind, #284); every other one as
+    follows. Both devagent writers put `Created:` last and
     `Last good:` (when written) just before it, so the trailer is read from
     the end: the last line, when a `Created:` line, is the key; then the line
     now last, when a `Last good:` line, is the key. `Step:` is the first
@@ -102,6 +166,8 @@ def read_stuck(text: str) -> StuckMarker:
     it, kept as written, so a `Created:` line inside a reason is reason
     text."""
     lines = text_lines(text)
+    if lines and lines[0].startswith(KIND_PREFIX) and (kind := lines[0][len(KIND_PREFIX):].strip(" \t")):
+        return _read_kind(kind, lines)
     while lines and _blank(lines[-1]):
         lines.pop()
     problems = []

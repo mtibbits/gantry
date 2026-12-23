@@ -129,7 +129,7 @@ NOON = datetime(2026, 1, 12, 9, 30)
 # STUCK file is opened and read_stuck's values stand (Task 4 never lists it).
 DECIDED = {
     "two_line_reason": ("document", 2, "draft", "First line.", NOON),  # changelogged: first Reason: line only
-    "kind_first": ("document", 2, "draft", "Which berth?", NOON),  # changelogged: step and reason now read
+    "kind_first": ("document", 2, "draft", "Which berth?", NOON),  # both readers agree (#284)
     "bom": ("disk", 2, "draft", "r", NOON),  # devagent gives no step: read from disk, no regression
     "inner_created": ("document", 2, "draft", "r", datetime(2025, 1, 1)),  # accepted residual, changelogged
     "trailing_spaces": ("document", 2, "draft", "r", NOON),  # changelogged: the time now reads
@@ -141,8 +141,7 @@ DECIDED = {
 # read_stuck's own reading of the same bytes, named beside the decision.
 DISK = {
     "two_line_reason": (2, "draft", "First line.\nSecond line.", NOON),
-    "kind_first": (None, None, "Which berth?\nCreated:     2026-01-12 09:30\n\n## Question\n\nWhich berth takes the ferry?",
-                   None),
+    "kind_first": (2, "draft", "Which berth?", NOON),
     "bom": (2, "draft", "r", NOON),
     "inner_created": (2, "draft", "r\nCreated:     2025-01-01 00:00\nmore", NOON),
     "trailing_spaces": (2, "draft", "r", None),
@@ -168,8 +167,8 @@ def test_document_reading_differs_from_read_stuck(shape):
     assert [used.step, used.step_name, used.reason, used.created] == expected
     differs = [name for name in ("step", "step_name", "reason", "created")
                if getattr(used, name) != getattr(disk, name)]
-    # Only crlf, and the disk-read bom, read alike; every other shape is a changelogged difference.
-    assert (differs == []) is (shape in ("crlf", "bom")), (shape, differs)
+    # crlf, kind_first and the disk-read bom read alike; every other shape is a changelogged difference.
+    assert (differs == []) is (shape in ("crlf", "bom", "kind_first")), (shape, differs)
 
 
 DEVAGENT_READ = """
