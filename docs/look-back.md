@@ -109,3 +109,18 @@ up.
 
 Phase and parked hours are those inside the stretch of time looked at. They
 are time that passed, not time worked: waits and nights are in them.
+
+## Hours
+
+An issue's busy and waiting hours are those of its spans inside the stretch
+of time looked at and before the issue's end. Later spans count only for the
+machine's lane. On one machine, spans that overlap count once, and an issue's
+hours are the sum over its machines. Busy and waiting are apart: a time that
+is in both counts in both.
+
+An issue with no span that can be used has no hours: they are not measured,
+never 0. It is still a finished issue, with the same finish. A machine that
+only its sessions name is listed with no hours.
+
+A week with a clock change is an hour shorter or longer than 168 hours, and
+its hours are counted as they passed.

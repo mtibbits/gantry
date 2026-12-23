@@ -39,6 +39,18 @@ class Stretch:
 
 
 @dataclass(frozen=True)
+class OnMachine:
+    """An issue's time on one machine, inside the stretch and up to the issue's end. A machine that only
+    its sessions name has no span: its hours are None, not measured."""
+
+    name: str
+    busy: tuple[tuple[datetime, datetime], ...]  # (start, end) pairs in order, joined where they overlap
+    waiting: tuple[tuple[datetime, datetime], ...]
+    busy_h: float | None
+    waiting_h: float | None
+
+
+@dataclass(frozen=True)
 class Issue:
     """One issue that finished in the stretch."""
 
@@ -57,6 +69,9 @@ class Issue:
     # Hours inside the time looked at, parked time apart. None, not measured: no start, or for the phases no step name.
     phase_h: tuple[float, ...] | None  # one per phase of phases.PHASE_NAMES
     parked_h: float | None
+    machines: tuple[OnMachine, ...]  # every machine that a span or a session names, by name
+    busy_h: float | None  # over its machines; None, not measured, when it has no span, as `waiting_h`
+    waiting_h: float | None
 
 
 @dataclass(frozen=True)
@@ -74,6 +89,8 @@ class Week:
     issues: tuple[Issue, ...]  # by finish, then the order of the sites, then line order
     skipped: tuple[Issue, ...]  # the same of skipped leaves, in no count
     sites: tuple[SiteWeek, ...]  # every site passed, in order
+    unmeasured: int  # the finished issues with no span, whose hours are not measured
+    dropped_spans: int  # the damaged spans the reader dropped, over every issue of the document
 
 
 @dataclass(frozen=True)
@@ -166,8 +183,31 @@ def _cut(start, end, low, high):
     return [(start, end)] if start < end else []
 
 
+def _clip(intervals, low, high) -> list:
+    return [pair for start, end in intervals for pair in _cut(start, end, low, high)]
+
+
 def _hours(intervals) -> float:
     return sum((end - start for start, end in intervals), timedelta()) / HOUR
+
+
+def _by_host(slot, reference) -> dict:
+    """{machine: (busy, waiting)} of a slot, each its joined (start, end) pairs up to the reference time.
+    Empty when no span of it had begun by then: not measured."""
+    out = {}
+    for kind, spans in enumerate((slot.spans.busy, slot.spans.waiting) if slot.spans is not None else ()):
+        for span in spans:
+            if span.start <= reference:
+                out.setdefault(span.host, ([], []))[kind].append((span.start, min(span.end, reference)))
+    return {host: (_union(busy), _union(waiting)) for host, (busy, waiting) in out.items()}
+
+
+def _on_machine(name, held, stretch, end) -> OnMachine:
+    """A machine's part of an issue that ended at `end`; `held` is its (busy, waiting), or None."""
+    if held is None:
+        return OnMachine(name, (), (), None, None)
+    busy, waiting = (tuple(_clip(kind, stretch.start, min(stretch.end, end))) for kind in held)
+    return OnMachine(name, busy, waiting, _hours(busy), _hours(waiting))
 
 
 def _parks(rows, end) -> list:
@@ -229,9 +269,14 @@ def _issue(site, leaf, slot, rows, finish, day_only, stretch) -> Issue:
         if any(row.event == "step_done" and row.step is not None for row, _ in timed):
             phase_h = tuple(_hours((part.start, part.end) for part in parts if part.phase == phase)
                             for phase in range(len(PHASE_NAMES)))
+    hosts = _by_host(slot, stretch.reference)
+    machines = tuple(_on_machine(name, hosts.get(name), stretch, end) for name in sorted({*hosts, *slot.hosts}))
+    busy_h, waiting_h = (_hours(pair for machine in machines for pair in getattr(machine, kind)) if hosts else None
+                         for kind in ("busy", "waiting"))
     return Issue(site, leaf.issue, leaf.key, leaf.title, start, finish, day_only, end,
                  start is not None and start < stretch.start, end > stretch.end,
-                 sum(row.event == "revision_started" for row, _ in rows), parts, phase_h, parked_h)
+                 sum(row.event == "revision_started" for row, _ in rows), parts, phase_h, parked_h,
+                 machines, busy_h, waiting_h)
 
 
 def _site_week(name, data, slots, stretch):
@@ -277,4 +322,7 @@ def look_back(sites, actuals, start, end, reference) -> LookBack:
         counts.append(site)
         issues += done
         skipped += dropped
-    return LookBack(*known, None, Week(_by_finish(issues), _by_finish(skipped), tuple(counts)))
+    dropped_spans = sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)
+    return LookBack(*known, None, Week(
+        _by_finish(issues), _by_finish(skipped), tuple(counts), sum(issue.busy_h is None for issue in issues),
+        dropped_spans))

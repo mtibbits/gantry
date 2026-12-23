@@ -1,13 +1,13 @@
 """One week worked out from the records (#298): gantry/look_back.py, from constructed documents.
 
-In order: the week and the finish time, the counts and the reasons for no figures, and an issue's start,
-end and phases. Every input goes
+In order: the week and the finish time, the counts and the reasons for no figures, an issue's start,
+end and phases, and its hours. Every input goes
 through the portfolio reader (account), and the default week is Monday to Monday in a -05:00 zone.
 docs/look-back.md states the rules.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
 import pytest
 
@@ -421,3 +421,105 @@ def test_no_step_names():
     assert [issue.phase_h for issue in bare] == [None, None] and bare[0].parked_h == 1.0
     assert flat(bare[0]) == [(on(11, 8), on(11, 10), None), (on(11, 10), on(11, 12), None), (on(11, 12), on(11, 13), PARKED),
                              (on(11, 13), on(11, 14), None)]
+
+
+# --- an issue's hours --------------------------------------------------------------------------
+
+DONE_AT_14 = (OPENED, step(11, 12, "ship"), *MERGE_ROWS)  # from 08:00 to 14:00 on the 11th
+
+
+def hours(issue):
+    return issue.busy_h, issue.waiting_h
+
+
+@pytest.mark.parametrize("spans, want", [
+    (busy((on(11, 8), on(11, 10), "h1"), (on(11, 9), on(11, 11), "h1"), (on(11, 11), on(11, 12), "h1")), (4.0, 0.0)),
+    (busy((on(11, 8), on(11, 10), "h1"), (on(11, 9), on(11, 11), "h2")), (4.0, 0.0)),  # on two machines both count
+    (busy((on(11, 8), on(11, 10), "h1"), waiting=[(on(11, 9), on(11, 12), "h1")]), (2.0, 3.0)),
+    (busy((on(8), on(9, 6), "h1")), (1.0, 0.0)),  # from the week's start, 05:00 UTC on the 9th
+    (busy((on(11, 13), on(11, 20), "h1"), waiting=[(on(11, 13, 30), on(12), "h1")]), (1.0, 0.5)),  # to its end
+    (busy((on(11, 9), on(11, 10), "h1"), (on(12), on(12, 5), "h1"), waiting=[(on(11, 14), on(13), "h1")]), (1.0, 0.0)),
+    (busy(waiting=[(on(11, 9), on(11, 10), "h1")]), (0.0, 1.0)),
+])
+def test_issue_hours(spans, want):
+    got = one(*DONE_AT_14, spans=spans)
+    assert hours(got) == want
+    assert want == tuple(sum(getattr(machine, name) for machine in got.machines) for name in ("busy_h", "waiting_h"))
+
+
+def test_hours_stop_at_the_week_end():
+    got = one(OPENED, *MERGE_ROWS, step(17, 0, "cleanup"), spans=busy((on(16), on(16, 12), "h1")))
+    assert got.end == on(17) and hours(got) == (5.0, 0.0)
+
+
+def test_the_machines_of_an_issue():
+    got = one(*DONE_AT_14, hosts=("h3", "h1"), spans=busy(
+        (on(11, 9), on(11, 10), "h2"), (on(11, 8), on(11, 9, 30), "h2"), (on(2), on(3), "h1"),
+        waiting=[(on(11, 13), on(11, 15), "h2")]))
+    # Every machine it has a span or a session on, by name, its times joined and cut; with no span, no hours.
+    assert [(m.name, m.busy, m.waiting, m.busy_h, m.waiting_h) for m in got.machines] == [
+        ("h1", (), (), 0.0, 0.0),
+        ("h2", ((on(11, 8), on(11, 10)),), ((on(11, 13), on(11, 14)),), 2.0, 1.0),
+        ("h3", (), (), None, None)]
+
+
+def test_no_spans_is_not_measured():
+    def week(spans):
+        return account([("x", "Issue-1", work(*DONE_AT_14, spans=spans)), ("x", "Issue-2", work(closed("2026-11-12")))]).week
+
+    def same(got):
+        return [(issue.issue, issue.finish, issue.day_only) for issue in got.issues]
+
+    measured, bare = week(busy((on(11, 6), on(11, 10), "h1"))), week(hp.ABSENT)
+    assert same(measured) == same(bare) and [hours(issue) for issue in measured.issues] == [(4.0, 0.0), (None, None)]
+    assert [hours(issue) for issue in bare.issues] == [(None, None)] * 2
+    assert (measured.unmeasured, bare.unmeasured, measured.dropped_spans, bare.dropped_spans) == (1, 2, 0, 0)
+    # Spans that are all damaged, or empty lists, are no spans; so are ones after the reference time.
+    damaged = week({"busy": [7, "x"], "waiting": 3})
+    assert (hours(damaged.issues[0]), damaged.unmeasured, damaged.dropped_spans) == ((None, None), 2, 3)
+    assert week(busy()).unmeasured == 2
+    early = account([("x", "Issue-1", work(*DONE_AT_14, spans=busy((on(12), on(13), "h1"))))], reference=on(11, 20))
+    assert hours(early.week.issues[0]) == (None, None)
+
+
+def test_dropped_spans_are_counted_over_the_document():
+    bad = {"busy": [7], "waiting": []}
+    doc = written({"alpha": [("x", "Issue-1", work(*DONE_AT_14)), (" ", "Issue-2", work(spans=bad))]})
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=bad)})
+    assert of_document(doc).week.dropped_spans == 2
+
+
+class Eastern(tzinfo):
+    """New York's zone around the clock changes of 2026: Windows may have no zone database."""
+
+    def utcoffset(self, when):
+        return timedelta(hours=-5) + self.dst(when)
+
+    def dst(self, when):
+        summer = datetime(2026, 3, 8, 2) <= when.replace(tzinfo=None) < datetime(2026, 11, 1, 2)
+        return timedelta(hours=1 if summer else 0)
+
+
+EDT = timezone(timedelta(hours=-4))
+
+
+@pytest.mark.parametrize("first, last, want", [((2026, 10, 26), (2026, 11, 2), 169.0), ((2026, 3, 2), (2026, 3, 9), 167.0)])
+def test_clock_change(first, last, want):
+    zone = Eastern()
+    fixed = (EDT, EST) if want == 169 else (EST, EDT)
+    for one_zone, other in ((zone, zone), fixed):
+        start, end = datetime(*first, tzinfo=one_zone), datetime(*last, tzinfo=other)
+        spans = busy((start - timedelta(days=1), end + timedelta(days=1), "h1"))
+        got = one(merged(end - timedelta(hours=1)), ev(stamp(end), "step_done", "cleanup"), start=start, end=end, spans=spans)
+        assert hours(got) == (want, 0.0) and got.phase_h[WRAP_UP] == want
+    # The shared zone is the one that would hide it: its two ends are seven days apart by the wall clock.
+    assert datetime(*last, tzinfo=zone) - datetime(*first, tzinfo=zone) == timedelta(days=7)
+
+
+def test_input_order_does_not_matter():
+    rows = [OPENED, row(11, 9, "parked"), row(11, 10, "resumed"), step(11, 11, "draft"), step(11, 12, "ship"),
+            *MERGE_ROWS, step(11, 16, "cleanup")]
+    spans = busy((on(11, 8), on(11, 10), "h1"), (on(11, 9), on(11, 11), "h2"), (on(11, 10), on(11, 12), "h1"),
+                 waiting=[(on(11, 12), on(11, 13), "h2"), (on(11, 15), on(11, 17), "h1")])
+    turned = {kind: values[::-1] for kind, values in spans.items()}
+    assert one(*rows, spans=spans) == one(*rows[::-1], spans=turned)
