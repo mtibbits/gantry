@@ -34,7 +34,8 @@ from gantry.roots import OutsideRoots, list_confined, read_bytes_confined
 # non-ASCII digits.
 KEY_RE = re.compile(r"(Step|Reason|Last good|Created):[ \t]*(.*)")  # fullmatch
 STUCK_STEP_RE = re.compile(r"([0-9]{1,9})[ \t]+(.+)")  # fullmatch
-LOCAL_MINUTES_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")  # fullmatch
+# The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
+LOCAL_MINUTES_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} (?:[01][0-9]|2[0-3]):[0-5][0-9]")  # fullmatch
 ISO_OFFSET_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}")  # fullmatch
 
 LOCAL_MINUTES = "local_minutes"
@@ -162,10 +163,10 @@ def _key(line: str, name: str) -> str | None:
 
 
 def parse_created(value: str) -> tuple[datetime | None, str]:
-    """(created, created_format) for a STUCK `Created:` value."""
+    """(created, created_format) for a STUCK `Created:` value. A log entry's time has the local form too."""
     try:
         if LOCAL_MINUTES_RE.fullmatch(value):
-            return datetime.strptime(value, "%Y-%m-%d %H:%M"), LOCAL_MINUTES
+            return datetime.fromisoformat(value), LOCAL_MINUTES
         if ISO_OFFSET_RE.fullmatch(value):
             return datetime.fromisoformat(value), ISO_OFFSET
     except ValueError:
@@ -481,7 +482,6 @@ LOG_PREFIX = "## Log"
 # No two neighbouring repeats match the same character, so one long line takes linear time.
 LOG_ENTRY_RE = re.compile(
     r"- ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})[ \t]+([^: \t][^:]*):[ \t]*(.*)")  # fullmatch
-LOG_NO_HOUR = " 24:"  # newer Pythons read 24:00 and older ones refuse it
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,11 +499,7 @@ def _log_entry(line: str) -> LogEntry:
     if match is None:
         return LogEntry(line, None, None, None)
     time, step, message = match.groups()
-    try:
-        at = None if LOG_NO_HOUR in time else datetime.fromisoformat(time)
-    except ValueError:  # no such time
-        at = None
-    return LogEntry(line, at, step, message)
+    return LogEntry(line, parse_created(time)[0], step, message)
 
 
 def read_log(text: str) -> tuple[LogEntry, ...]:

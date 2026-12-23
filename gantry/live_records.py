@@ -6,9 +6,8 @@ An issue's two files exist on the machine where the work runs, and in the planni
 push. For each issue this picks one copy, uses it whole, and names every other one. The checklist's log says
 which copy is newer, since devagent only adds to it: never a file time, and never a snapshot's time.
 
-It is pure: it opens no file, reads no clock and changes nothing it is given. Only the live pages use it, and
-nothing calls it yet (#286). docs/live-snapshot.md states the rules. Text comes back as it was written: a page
-that shows it escapes it.
+It is pure: it opens no file, reads no clock and changes nothing it is given. Only the live pages use it.
+docs/live-snapshot.md states the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
 from dataclasses import dataclass
@@ -155,11 +154,9 @@ def _sources(planning, machines, last_read):
 def _projects_read_in_full(machines) -> frozenset[str]:
     """The projects that every configured machine covers, when each was read now and lacks nothing. With no
     machine there is none: nobody has said that a STUCK file is gone."""
-    snapshots = [result.snapshot for result in machines.values()
-                 if result.status == READ and not result.snapshot.not_read]
-    if not snapshots or len(snapshots) < len(machines):
+    if not machines or any(result.status != READ or result.snapshot.not_read for result in machines.values()):
         return frozenset()
-    return frozenset.intersection(*(frozenset(snapshot.projects) for snapshot in snapshots))
+    return frozenset.intersection(*(frozenset(result.snapshot.projects) for result in machines.values()))
 
 
 def _result(copies, unread, in_full) -> LiveRecords:

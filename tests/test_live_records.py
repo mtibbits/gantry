@@ -23,6 +23,7 @@ from helpers_config import copy_samples
 from helpers_docs import markdown_text, section
 from test_live_samples import read_samples
 from test_samples import md_tables
+from test_source_scan import package_modules
 
 ROOT = Path(__file__).resolve().parent.parent
 DOC = ROOT / "docs" / "live-snapshot.md"
@@ -469,28 +470,27 @@ def test_the_function_is_pure(monkeypatch):
 LIVE_USERS = frozenset()
 
 
-def importers(root):
-    """The modules under <root>/gantry that import live_records, as posix paths."""
+def importers(package):
+    """The modules of the package folder that import live_records, as posix paths."""
     found = set()
-    for path in sorted((root / "gantry").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_bytes())):
+    for path, tree in package_modules(package):
+        for node in ast.walk(tree):
             names = [alias.name for alias in node.names] if isinstance(node, (ast.Import, ast.ImportFrom)) else []
             if isinstance(node, ast.ImportFrom) and node.module:
                 names.append(node.module)
             if any(name.split(".")[-1] == "live_records" for name in names):
-                found.add(path.relative_to(root).as_posix())
+                found.add(path)
     return found
 
 
 def test_only_live_pages_import_it(tmp_path):
     assert (ROOT / "gantry" / "live_records.py").is_file()
-    assert importers(ROOT) == LIVE_USERS
+    assert importers(ROOT / "gantry") == LIVE_USERS
     lines = ("from gantry import live_records", "from gantry.live_records import prefer_records",
              "import gantry.live_records as lr")
-    (tmp_path / "gantry").mkdir()
     for i, line in enumerate(lines):
-        (tmp_path / "gantry" / f"m{i}.py").write_text(line + "\n", encoding="utf-8")
-    assert importers(tmp_path) == {"gantry/m0.py", "gantry/m1.py", "gantry/m2.py"}
+        (tmp_path / f"m{i}.py").write_text(line + "\n", encoding="utf-8")
+    assert importers(tmp_path) == {"m0.py", "m1.py", "m2.py"}
 
 
 def test_a_naive_time_is_refused():
