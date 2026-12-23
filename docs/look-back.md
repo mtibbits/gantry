@@ -3,7 +3,8 @@
 A look-back is an account of one past week, or of any other stretch of
 time: which issues finished in it, on which machine, in which phases, and
 when each was worked on or waited for the operator. `gantry/look_back.py`
-works it out (#298). The page that will show it is #299.
+works it out (#298), and `gantry/views/look_back.py` draws it as
+[a page](#the-page) (#299). No build writes that page yet: #300 does.
 
 `look_back(sites, actuals, start, end, reference)` reads no file and no
 clock. The caller passes the sites' leaves, the actuals part of devagent's
@@ -159,7 +160,7 @@ site that has a finished issue or busy time in the stretch.
 - A lane's hours cover the issues measured there. So they can be 0 beside a
   finished issue whose own hours are not measured.
 - Waiting alone makes no lane. In a week in which a machine only waited, it
-  has no lane, and its waiting is not in the week's.
+  has no lane, and its waiting is still in the [week's total](#totals).
 - The machines that the actuals name and that have no lane are listed.
 
 A session's machine is `local` when it ran on the build machine, while a
@@ -174,9 +175,13 @@ machine's `host_id`, until the old name is gone from the actuals.
 ## Totals
 
 - Finished issues are counted per site.
-- The week's busy and waiting hours are the sum of its lanes'. Its waiting
-  can be larger than the sum over its issues, because time after an issue's
-  end is still in the lane.
+- The week's busy and waiting hours are the sum of its lanes'. To the waiting
+  is added that on a machine and site with no lane: an issue can be worked on
+  on one machine and wait on another, and one that did not finish can wait all
+  week.
+- So the week's waiting can be larger than the sum over its finished issues:
+  it has the waits of the other issues, and time after an issue's end. It can
+  be smaller, because spans that overlap in one lane count once.
 - For each machine that has a lane, "no issue worked on" is the part of the
   stretch in which no issue of any site was busy or waiting there. It counts
   spans on issues that no leaf holds too, which are in no lane. Work that
@@ -192,9 +197,13 @@ A figure that was not measured is absent and never 0:
 - an issue's phase hours, when no finished step has a name, and both its
   phase and its parked hours, when its start is not known;
 - the week's hours, when no lane has a figure, or when there is no lane and
-  they were measured for no leaf's issue;
+  they were measured for no leaf's issue. Waiting with no lane is a figure too;
 - a machine's "no issue worked on", when a finished or skipped issue of the
   week belongs there and its hours are not measured.
+
+A finished issue can be measured on one of its machines and not on another.
+Its hours are then those that were measured, and the totals can be too low. The
+result counts such issues apart from those that are measured nowhere.
 
 With no lane, a week whose hours are 0 is one in which no measured issue was
 worked on. An issue with no spans may still have been.
@@ -215,3 +224,159 @@ with no mark:
 - a damaged span. Spans are counted as dropped over the whole document, and
   while that count is above 0 any hours can be too low as well;
 - a reference time after the time the actuals were made.
+
+## The page
+
+`render_look_back(look, *, zone, stamp, sample_mode)` in
+`gantry/views/look_back.py` gives the page as one HTML text, for the output
+folder's top level. It works no figure out again. The page's title is
+`Look-back`, and its first line is the [build stamp](worksite-page.md).
+
+`zone` is the zone that the page writes days and times in: a `tzinfo`, or
+None for the zone of the machine that runs it. The caller always names it, as
+the result's own times are in UTC. The page has:
+
+- **The time shown**, as `{start} to {end}`, or
+  `{start} to {end}, not over yet` for an open stretch.
+- **Its zone**, as `24-hour times, at offset {offset}`. When the clock
+  changes in it, `24-hour times, at offset {offset}, then {after} after the clock change`.
+  A time that this does not settle carries its own offset, such as
+  `Sat 2026-10-31 12:00 -04:00`: one outside the time shown whose offset is
+  not that of the nearer end, one inside it whose offset is that of neither
+  end, and one in an hour that the clock shows twice.
+- **What the actuals cover**, in the strategic page's words
+  ([strategic-page.md](strategic-page.md)): the machines, and the time the
+  actuals were made, which is left out in sample mode. It ends with
+  `; only issues that are leaves of a built site are shown`. The machine that
+  Gantry knows to be the build machine is `{name} (the build machine)` there.
+  A machine still called `local` is `the build machine` everywhere.
+- **A strip of figures**: `issues finished` (`1 issue finished`), hours
+  `busy`, hours `waiting for the operator`, and for each machine hours with
+  `no issue worked on, {machine}`.
+- **A timeline**, with a row for each lane. A screen reader says
+  `Timeline of when issues were worked on, with a row for each machine and site`,
+  and where there is a table,
+  `Timeline of when issues were worked on, with a row for each machine and site; the table of finished issues says the same in words`.
+- **The finished issues** as a table, and **what the figures leave out**.
+
+### Figures that are missing
+
+A figure that was not measured is `not measured` in the table. In the strip
+it is `busy hours: not measured`,
+`hours waiting for the operator: not measured` or
+`no issue worked on, {machine}: not measured`. When some sites could not be
+counted, the number of finished issues goes on with
+`, leaving out {n} sites`; when none could, it is
+`issues finished: not known`.
+
+A machine's figure with the mark ` (perhaps too high)` is one that
+[What was not measured](#what-was-not-measured) calls perhaps too high. Then a line under the strip says
+`"Perhaps too high" means that some hours on that machine are not measured.`
+
+Under the strip there is always:
+`Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes are left out. Hours in which an issue waited do not count as "no issue worked on". Work with no issue is not seen here, so "no issue worked on" does not mean that the machine was idle.`
+
+When the actuals were made before the end of the time shown, a line says so:
+`The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can be too low, and "no issue worked on" too high.`
+That is usual for a week that is not over, by the time between the actuals and
+the build. It puts no `(perhaps too high)` on a machine's figure, which is
+about that machine's own records.
+
+### The timeline
+
+A row is a lane: a machine and a site. The days are marked at each midnight of
+the page's zone, so a day with a clock change is narrower or wider. A week has
+6 units to the hour, and the drawing is 1200 wide at any length of time.
+
+Each finished issue is one bar in its machine's row, and links to its leaf on
+the worksite page. Bars that would touch are on separate lines of the row. The
+legend under the timeline names what a bar is made of:
+
+- a fill and a number for each phase: `1 plan`, `2 implement`, `3 check`,
+  `4 merge` and `5 wrap up`. White is `phase not known`. A line stands between
+  two pieces. A piece narrower than 12 units, two hours of a week, has no
+  number: the bar's title names all its pieces in order, and the table has
+  their hours;
+- hatching over the bar, for `waiting for the operator`;
+- dots, for `parked`;
+- a diamond, for `finished`. A hollow one is `finished, day only`: it stands at
+  the end of the UTC day that the records gave, so east of UTC it can be in the
+  next day's column;
+- an open arrowhead at the edge, for `goes on outside the time shown`;
+- the thin line at the foot of a row, for `any issue worked on`: whether that
+  issue finished or not, and wherever it is drawn.
+
+An issue whose start is not known has only its waits and its finish mark. An
+issue that ran on several machines is drawn once, in its main machine's row. So
+a row can have the thin line and no bar, and says why:
+
+- `worked on issues that did not finish in this time`;
+- `worked on issues not known to have finished in this time`, when the site could not be
+  counted or has a finished issue whose day is not known;
+- `worked on issues drawn on another machine`;
+- `{worked}, and on issues drawn on another machine`, for both.
+
+A row with no thin line says `work times not measured` in its place, when that
+is so of the lane or of a finished issue in it. Names are cut to their column; the whole ones show on
+pointing at them.
+
+Under the legend a script says
+`Point at a bar, or reach it with the Tab key, to see its row of the table at the top or bottom of the window. Escape closes it.`
+It then shows a copy of the bar's row in a box over the half of the window
+that the bar is not in, and outlines the row in the table. The box closes on
+pointing at or reaching anything outside the timeline, and on Escape. With
+scripts off the page is whole, without the box.
+
+### The table
+
+`Finished issues, in order of finishing` has a row for each issue, with the
+columns `Issue`, `Machine`, `Started`, `Finished`, `Ended`, `Busy, h`,
+`Waiting, h`, `Parked, h`, `1 plan, h`, `2 implement, h`, `3 check, h`,
+`4 merge, h`, `5 wrap up, h` and `Revisions`. The issue's id links to its leaf
+on the worksite page. Under the heading:
+`Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum of this column, because it has the waits of issues not in this table and waits after an issue's end. It can be smaller, because waits at the same time on one machine and site count once there. "Day only" means that the records give a date and no time.`
+
+- An issue that is cut has `before the time shown` under its start or
+  `after the time shown` under its end.
+- An issue that ran on several machines has a line for each:
+  `{machine}: busy {busy}, waiting {waiting}`. One whose machine is not known
+  has `machine not known`.
+- A finish with no time is `{day}, day only`. The day is the UTC date that the
+  records gave, in every zone. So is a start or an end that is that finish.
+
+### What the figures leave out
+
+`Left out of these figures` lists what no figure holds, and is absent when
+there is nothing:
+
+- `{site}: finished issues not counted: {reason}`
+- `{site}: {n} finished, day not known`
+- `{n} finished issues without busy or waiting hours, so the totals miss them`
+- `{n} finished issues with a machine whose hours are not measured, so the totals can be too low`
+- `{n} skipped issues, not counted as finished`
+- `machines the actuals name that have no row here: {names}`
+- `{n} damaged time records dropped, so busy and waiting hours can be too low and "no issue worked on" too high`
+
+### With little or nothing to show
+
+- With no actuals the page has its heading, the time shown, its zone and the
+  one reason, and nothing else.
+- A stretch that has only just begun has no length, and in place of its
+  timeline `This time has only just begun, so there is no timeline yet.`
+- With no lane:
+  `No issue finished in this time, and no work on an issue was measured in it.`
+  It is true too of a week whose hours were not measured. When a site could not
+  be counted, or has a finished issue whose day is not known, it is
+  `No issue is known to have finished in this time, and no work on an issue was measured in it.`
+- With lanes and no finished issue: `No issue finished in this time.` When a
+  site could not be counted, or has a finished issue whose day is not known,
+  it is `No issue is known to have finished in this time.`
+
+### Printing
+
+Print the page in landscape, on letter or A4 paper: no page of Gantry's sets
+the paper itself, so the browser's Layout choice stays. The time shown, the
+figures and the timeline are on the first page, and the table starts on the
+next. The timeline is made smaller to fit, so a very busy week prints with
+small text, about 5 points at thirty issues that all overlap. The printed page
+is always light.

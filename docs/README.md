@@ -43,7 +43,8 @@ and how to try the demo.
   what the week view page shows.
 - [look-back.md](look-back.md): how Gantry works out one week from devagent's
   records: which issues finished, on which machine and in which phases, when
-  each was worked on or waited, and what was not measured.
+  each was worked on or waited, and what was not measured; and the page that
+  draws it, which no build writes yet.
 - [live-snapshot.md](live-snapshot.md): the live snapshot, one machine
   described at one moment: its format, and what the reader accepts, refuses
   and reports.

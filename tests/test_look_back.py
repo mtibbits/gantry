@@ -54,13 +54,14 @@ def work(*events, hosts=("h1",), spans=hp.ABSENT, **more):
                    spans=spans, **more)
 
 
-def written(sites):
-    """The document of `sites`, {site: (glyph, issue or None, slot or None) rows}, one leaf per row."""
+def written(sites, made=hp.ACTUALS_AT):
+    """The document of `sites`, {site: (glyph, issue or None, slot or None) rows}, one leaf per row, with
+    its actuals `made` at that time."""
     doc = hp.document(*(
         hp.project(name, *(hp.node(f"Title of {issue}", glyph=glyph, **({} if issue is None else {"issue": issue}))
                            for glyph, issue, _ in rows)) for name, rows in sites.items()))
     slots = {(name, issue): slot for name, rows in sites.items() for _, issue, slot in rows if slot is not None}
-    return hp.with_actuals(doc, slots)
+    return hp.with_actuals(doc, slots, generated_at=made)
 
 
 def with_stray(doc, slot):
@@ -645,6 +646,36 @@ def test_waiting_alone_is_measured_in_a_lane_that_is_there():
     # Another issue's time there in another week does not make the lane measured.
     far = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"))))
     assert lanes(account([("x", "Issue-1", done()), far])) == [("h1", "alpha", ("Issue-1",), (), None, None)]
+
+
+def test_waiting_with_no_lane_is_in_the_weeks_total():
+    # Worked on h1 and waited on h2, which has no lane: the week's waiting is still the issue's.
+    apart = busy((on(11, 8), on(11, 10), "h1"), waiting=[(on(11, 10), on(11, 13), "h2")])
+    got = account([("x", "Issue-1", done(spans=apart))]).week
+    assert ([lane.machine for lane in got.lanes], got.without_lane) == (["h1"], ("h2",))
+    assert (got.busy_h, got.waiting_h, got.issues[0].waiting_h) == (2.0, 3.0, 3.0)
+    # An open issue that only waited in the week: no lane at all.
+    open_leaf = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"), waiting=[(on(3), on(12), "h1")])))
+    got = account([open_leaf]).week
+    assert (got.lanes, got.busy_h, got.waiting_h) == ((), 0.0, 67.0)
+    # Waits of one site at the same time on one machine count once there too.
+    got = account([open_leaf, (" ", "Issue-3", open_leaf[2])]).week
+    assert got.waiting_h == 67.0
+    # A lane with nothing measured does not hide the wait, and busy hours stay not measured.
+    got = account([open_leaf, ("x", "Issue-1", done(hosts=("h2",)))]).week
+    assert (len(got.lanes), got.busy_h, got.waiting_h) == (1, None, 67.0)
+
+
+def test_an_issue_measured_on_some_of_its_machines_is_counted():
+    def counts(*rows):
+        got = account([("x", f"Issue-{n}", slot) for n, slot in enumerate(rows, 1)]).week
+        return got.unmeasured, got.partly
+
+    work_h1 = busy((on(11, 8), on(11, 9), "h1"))
+    assert counts(done(hosts=("h1",), spans=work_h1)) == (0, 0)
+    assert counts(done(hosts=("h1", "h2"), spans=work_h1)) == (0, 1)
+    assert counts(done(hosts=("h1", "h2"))) == (1, 0)  # measured nowhere: counted once, as that
+    assert counts(done(hosts=("h1", "h2"), spans=work_h1), done(hosts=("h2",)), done(hosts=("h1", "h2"), spans=work_h1)) == (1, 2)
 
 
 def test_a_skipped_issue_makes_no_lane():

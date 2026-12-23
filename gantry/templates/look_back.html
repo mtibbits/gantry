@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{TITLE}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  --bg: #f3f4f6; --sheet: #ffffff; --ink: #18202c; --muted: #5d6878; --rule: #d6dbe3; --link: #3a55c9;
+  /* The phases, plan to wrap up. A piece's number says the phase too. */
+  --p1: #cfe0f7; --p2: #f6dfa8; --p3: #c9e8c6; --p4: #e2ccf0; --p5: #d5d9df;
+  --f-display: "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --f-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root { --bg: #0f131a; --sheet: #161c25; --ink: #e5e9ef; --muted: #98a3b3; --rule: #2b3442; --link: #8fa3ff;
+          --p1: #274a75; --p2: #6b5115; --p3: #2b5c33; --p4: #5a3a72; --p5: #4a5361; }
+}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
+.wrap { max-width: 92rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; background: var(--sheet); min-height: 100vh; }
+h1 { font: 600 2rem/1.2 var(--f-display); margin: .25rem 0; }
+h2 { font: 600 1.15rem/1.3 var(--f-display); margin: 1rem 0 .25rem; }
+p { margin: .2rem 0; }
+a { color: var(--link); }
+.label { color: var(--muted); font-size: .85rem; }
+#range { font-size: 1.15rem; font-weight: 600; }
+#strip { list-style: none; display: flex; flex-wrap: wrap; gap: .3rem 1.5rem; padding: 0; margin: .5rem 0; }
+#strip b { font: 600 1.15rem var(--f-mono); }
+.plate { overflow-x: auto; }
+#timeline { display: block; }
+/* gantry/views/look_back.py places labels by the width of this size in these fonts. */
+#timeline text { font: 11px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }
+#timeline .machine { font-weight: 700; }
+#timeline .site, #timeline .note, #timeline .date { fill: var(--muted); }
+#timeline .num { fill: var(--link); text-decoration: underline; }
+#timeline .on { stroke-width: 4px; }
+#timeline .ph { font: 700 9px var(--f-mono); stroke-width: 2.5px; }
+.sep, .day { stroke: var(--rule); }
+.edge { stroke: var(--muted); }
+.hit { fill: var(--sheet); fill-opacity: 0; }
+.p0 { fill: var(--sheet); }
+.p1 { fill: var(--p1); }
+.p2 { fill: var(--p2); }
+.p3 { fill: var(--p3); }
+.p4 { fill: var(--p4); }
+.p5 { fill: var(--p5); }
+.frame { fill: none; stroke: var(--ink); }
+.part { fill: none; stroke: var(--ink); }
+.bar rect, .sw rect { shape-rendering: crispEdges; }
+.wait { fill: url(#hatch); }
+.parked { fill: url(#dots); }
+.hatch { fill: none; stroke: var(--ink); stroke-width: 1.1; }
+.dot { fill: var(--ink); }
+.cut { fill: none; stroke: var(--ink); stroke-width: 2; }
+.fin { fill: var(--ink); stroke: var(--sheet); }
+.finday { fill: var(--sheet); stroke: var(--ink); stroke-width: 1.5; }
+.work { fill: none; stroke: var(--ink); stroke-width: 3; }
+.bar:focus { outline: 2px solid var(--link); outline-offset: 2px; }
+#legend { list-style: none; display: flex; flex-wrap: wrap; gap: .1rem 1rem; padding: 0; margin: .4rem 0; font-size: .85rem; }
+.sw { vertical-align: middle; margin-right: .3rem; }
+#left-out ul { margin: .25rem 0; padding-left: 1.25rem; }
+#left-out li { color: var(--muted); font-size: .9rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--rule); padding: .2rem .4rem; text-align: left; vertical-align: top; font-size: .8rem; }
+td:first-child { min-width: 13rem; }
+.n { text-align: right; font-variant-numeric: tabular-nums; }
+.t { white-space: nowrap; }
+.more { color: var(--muted); }
+.marked { outline: 2px solid var(--link); }
+/* A bar's row, over the half of the window that the bar is not in. */
+#detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto; background: var(--sheet); border: solid var(--link); border-width: 2px 0; padding: 0 1.25rem; z-index: 1; }
+#detail.top { top: 0; bottom: auto; }
+.gone { display: none; }
+/* On a landscape page the time and the timeline fill the first page, and the table starts the next. */
+@media print {
+  body { background: var(--sheet); }
+  .wrap { max-width: none; min-height: 0; padding: 0; }
+  h1 { font-size: 1.4rem; }
+  .label { font-size: .72rem; }
+  #strip { margin: .2rem 0; font-size: .85rem; }
+  #strip b { font-size: 1rem; }
+  .plate { overflow: visible; }
+  #timeline { max-width: 100%; height: auto; max-height: 4.0in; }
+  #legend { font-size: .75rem; }
+  #hint, #detail { display: none; }
+  #finished { break-before: page; }
+  tr { break-inside: avoid; }
+  th, td { font-size: 7.5pt; padding: .15rem .25rem; }
+  td:first-child { min-width: 6.75rem; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  {{STAMP}}
+  <h1>{{TITLE}}</h1>
+  {{BODY}}
+</main>
+<script type="application/json" id="gantry-data">{{DATA}}</script>
+<script id="gantry-page">{{PAGE_JS}}</script>
+</body>
+</html>

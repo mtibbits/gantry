@@ -421,7 +421,7 @@ def test_stuck_unknown_issue_key_fails_closed():
 
 
 # The operator's narrowing (intent.md, round 1): an unknown key counts only when it case-folds to a key
-# the fires read. blazeahead's live `ext_depends` entries must not flip its status.
+# the fires read. Another project's live `ext_depends` entries must not flip its status.
 @pytest.mark.parametrize("key", ["Priority", "PRIORITY", "Issue"])
 def test_unknown_meta_key_counts_fire_keys(key):
     report = p0(fake_result(with_shown(fires_harbor(1), unknown_key(key))))

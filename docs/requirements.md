@@ -149,6 +149,9 @@ acknowledging a security report within seven days (BRule-6).
   plugin, builds an installation's pages with `/gantry:build`, and later
   takes a new release through the plugin's update path.
   {needs: [SR-8, QA-7, EI-10, BRule-1]}
+- UC-10: An operator reviews a past week to see where its time went: on
+  which machines issues were worked on, and which issues waited for an
+  answer. {needs: [FR-32]}
 
 ## System requirements
 
@@ -284,6 +287,10 @@ acknowledging a security report within seven days (BRule-6).
   time spent on tests, CI and the model, and the Fable share of the tokens,
   for each site and across sites, week by week, from devagent's per-issue
   actuals. {refines: SR-4}
+- FR-32: The look-back page shows one stretch of past time from devagent's
+  per-issue actuals: on each machine and site, when issues were worked on,
+  and for each issue that finished, its phases, its waits for the operator
+  and its parked time. What was not measured is said. {refines: SR-4}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
