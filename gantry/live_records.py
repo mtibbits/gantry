@@ -15,12 +15,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from gantry.devagent_records import ChecklistState, LogEntry, StuckMarker, read_checklist, read_log, read_stuck
-from gantry.live_snapshot import READ, IssueRecord, NotRead
+from gantry.live_snapshot import READ, RECORD_PARTS, IssueRecord, NotRead
 
 # Why a copy is not the one used, against the one that is: its log holds less, or the same, or each log has
 # an entry the other lacks, or one of its files could not be read.
 OLDER, SAME_LOG, PARTED, NOT_READ = "older", "same_log", "parted", "not_read"
 WHYS = (OLDER, SAME_LOG, PARTED, NOT_READ)
+
+# The reason for an issue that a session works on and its snapshot neither lists nor names as not read.
+NOT_LISTED = "a session works on the issue, and the snapshot does not list it"
 
 # Logs give local times with no zone, so two that are closer than this cannot be put in order by them.
 ZONES_APART = timedelta(days=1)
@@ -138,32 +141,66 @@ def _why(copy, used) -> str:
 
 
 def _sources(planning, machines, last_read):
-    """(Source, its issues) for the planning copy, then for each machine that has a snapshot, by name."""
-    yield Source(None, planning.taken_at, None, False), planning.issues
+    """(Source, its issues, its unread parts, its sessions) for the planning copy, then for each machine that has
+    a snapshot, by name."""
+    yield Source(None, planning.taken_at, None, False), planning.issues, planning.not_read, ()
     for name in sorted(machines):
         result = machines[name]
         snapshot = result.snapshot or last_read.get(name)
         if snapshot is not None:
-            past = result.status != READ
-            yield Source(name, snapshot.taken_at, snapshot.utc_offset_minutes, past), snapshot.issues
+            source = Source(name, snapshot.taken_at, snapshot.utc_offset_minutes, result.status != READ)
+            yield source, snapshot.issues, snapshot.not_read, snapshot.sessions
+
+
+def _projects_read_in_full(machines) -> frozenset[str]:
+    """The projects that every configured machine covers, when each was read now and lacks nothing. With no
+    machine there is none: nobody has said that a STUCK file is gone."""
+    snapshots = [result.snapshot for result in machines.values()
+                 if result.status == READ and not result.snapshot.not_read]
+    if not snapshots or len(snapshots) < len(machines):
+        return frozenset()
+    return frozenset.intersection(*(frozenset(snapshot.projects) for snapshot in snapshots))
+
+
+def _result(copies, unread, in_full) -> LiveRecords:
+    """One issue's result from its copies and its unread parts. `in_full`: every machine was read in full and
+    covers its project."""
+    lacking = {part.source for part in unread}
+    whole = [copy for copy in copies if copy.source not in lacking]
+    used = _choose(whole) if whole else None
+    unused = tuple(UnusedCopy(copy.source, NOT_READ if copy.source in lacking else _why(copy, used), copy.stuck)
+                   for copy in copies if copy is not used)
+    if used is None:
+        return LiveRecords(None, None, (), None, None, unused, tuple(unread))
+    on_a_machine = any(item.source.machine is not None for item in (*copies, *unread))
+    stuck, left_over = (None, used.stuck) if in_full and not on_a_machine else (used.stuck, None)
+    return LiveRecords(used.source, used.checklist, used.log, stuck, left_over, unused, tuple(unread))
 
 
 def prefer_records(planning, machines, *, last_read, sites) -> dict[tuple[str, str], LiveRecords]:
-    """{(site, issue): LiveRecords}, sorted, for every issue of `sites` that the planning copy or a machine has.
+    """{(site, issue): LiveRecords}, sorted, for every issue of `sites` that the planning copy or a machine names.
 
     `machines` is what live_snapshot.read_machines gives. `last_read` is {machine: Snapshot}, the last one that
     was read from each; it counts only for a configured machine that has no snapshot now."""
     if planning.taken_at.utcoffset() is None:
         raise ValueError("planning.taken_at must be an aware time")
-    sites, copies = frozenset(sites), {}
-    for source, issues in _sources(planning, machines, last_read):
+    sites, copies, unread = frozenset(sites), {}, {}
+    for source, issues, not_read, sessions in _sources(planning, machines, last_read):
+        named = set()
         for record in issues:
             if record.site in sites:
+                named.add((record.site, record.issue))
                 copies.setdefault((record.site, record.issue), []).append(_copy(source, record))
-    results = {}
-    for key in sorted(copies):
-        used = _choose(copies[key])
-        unused = tuple(UnusedCopy(copy.source, _why(copy, used), copy.stuck)
-                       for copy in copies[key] if copy is not used)
-        results[key] = LiveRecords(used.source, used.checklist, used.log, used.stuck, None, unused, ())
-    return results
+        for entry in not_read:
+            if entry.site in sites and entry.part in RECORD_PARTS:
+                named.add((entry.site, entry.issue))
+                part = PartNotRead(source, entry.part, entry.reason)
+                unread.setdefault((entry.site, entry.issue), []).append(part)
+        for session in sessions:
+            key = (session.site, session.issue)
+            if session.site in sites and session.issue is not None and key not in named:
+                named.add(key)
+                unread.setdefault(key, []).append(PartNotRead(source, None, NOT_LISTED))
+    in_full = _projects_read_in_full(machines)
+    return {key: _result(copies.get(key, ()), unread.get(key, ()), key[0] in in_full)
+            for key in sorted(copies.keys() | unread.keys())}

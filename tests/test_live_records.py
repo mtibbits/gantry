@@ -19,6 +19,8 @@ from gantry import live_snapshot as ls
 from gantry.devagent_records import QuestionMarker, stuck_kind
 from gantry.live_records import PlanningRecords, prefer_records
 from gantry.live_snapshot import IssueRecord, MachineSnapshot, NotRead, Session, Snapshot
+from helpers_config import copy_samples
+from test_live_samples import read_samples
 
 ROOT = Path(__file__).resolve().parent.parent
 PUSHED = datetime(2026, 1, 19, 22, 0, tzinfo=timezone.utc)
@@ -249,6 +251,177 @@ def test_a_machine_with_no_snapshot_replaces_nothing(status):
     got = one(planning(record(PLANNING, [A], stuck=True)), machine("gannet", status=status))
     assert name_of(got.source) == PLANNING and held_by(got.stuck) == PLANNING
     assert got.unused == got.not_read == ()
+
+
+# --- what could not be read -------------------------------------------------------------------
+
+
+def missed(part="checklist", key=KEY, reason="changed while it was read"):
+    return NotRead(part, reason, *key)
+
+
+@pytest.mark.parametrize("part", ["checklist", "stuck"])
+def test_a_part_that_was_not_read(part):
+    gannet = machine("gannet", not_read=[missed(part)])
+    parts = (lr.PartNotRead(lr.Source("gannet", TAKEN, 0, False), part, "changed while it was read"),)
+    got = one(planning(record(PLANNING, [A], stuck=True)), gannet)
+    assert name_of(got.source) == got.checklist.next_step.name == held_by(got.stuck) == PLANNING
+    assert got.unknown and got.unconfirmed and got.not_read == parts
+    # With no copy left, the issue is still in the result: unknown is not absent.
+    got = one(planning(), gannet)
+    assert got == lr.LiveRecords(None, None, (), None, None, (), parts)
+    assert got.unknown and not got.unconfirmed
+
+
+def test_another_machine_read_it():
+    plan, gannet = planning(record(PLANNING, [A, B])), machine("gannet", not_read=[missed("stuck")])
+    for log, used in (([A, B, C], "tern"), ([A], PLANNING)):
+        got = both_orders(plan, gannet, machine("tern", record("tern", log)))
+        assert name_of(got.source) == used
+        assert got.unknown and got.unconfirmed == (used == PLANNING)
+
+
+def test_a_planning_part_that_was_not_read():
+    plan = planning(record(PLANNING, None, stuck=True), not_read=[missed()])
+    source = lr.Source(None, PUSHED, None, False)
+    got = one(plan, machine("gannet", record("gannet", [A])))
+    assert name_of(got.source) == "gannet" and got.stuck is None
+    assert unused(got) == [(PLANNING, lr.NOT_READ, PLANNING)]
+    assert got.not_read == (lr.PartNotRead(source, "checklist", "changed while it was read"),)
+    assert not got.unknown and not got.unconfirmed and not got.conflict
+    got = one(plan, machine("gannet"))
+    assert got.source is None and got.stuck is None and got.left_over is None
+    assert unused(got) == [(PLANNING, lr.NOT_READ, PLANNING)]
+    assert got.unknown and not got.unconfirmed
+
+
+def test_a_part_an_old_snapshot_could_not_read():
+    plan = planning(record(PLANNING, [A]))
+    last = {"gannet": snapshot("gannet", not_read=[missed()])}
+    for got in (one(plan, machine("gannet", status=ls.OLD, not_read=[missed()])),
+                one(plan, machine("gannet", status=ls.MISSING), last_read=last)):
+        assert got.unknown and got.unconfirmed and got.not_read[0].source.past
+
+
+def test_a_session_on_an_unlisted_issue():
+    plan, session = planning(record(PLANNING, [A], stuck=True)), Session("working", site=KEY[0], issue=KEY[1])
+    source = lr.Source("gannet", TAKEN, 0, False)
+    got = one(plan, machine("gannet", sessions=[session, session]))
+    assert got.not_read == (lr.PartNotRead(source, None, lr.NOT_LISTED),)
+    assert got.unknown and got.unconfirmed and held_by(got.stuck) == PLANNING
+    # Not named twice, and not named at all when the snapshot lists the issue.
+    got = one(plan, machine("gannet", sessions=[session], not_read=[missed()]))
+    assert [part.part for part in got.not_read] == ["checklist"]
+    assert not one(plan, machine("gannet", record("gannet", [A]), sessions=[session])).not_read
+    # A session with no issue names none.
+    assert not one(plan, machine("gannet", sessions=[Session("idle", site=KEY[0]), Session("idle")])).not_read
+
+
+def test_a_left_over_marker():
+    got = one(planning(record(PLANNING, [A], stuck=True)), machine("gannet"), machine("tern"))
+    assert got.stuck is None and held_by(got.left_over) == PLANNING
+    assert name_of(got.source) == got.checklist.next_step.name == PLANNING
+    assert not (got.unused or got.not_read or got.unknown)
+    assert one(planning(record(PLANNING, [A])), machine("gannet")).left_over is None
+
+
+TERN = machine("tern")
+
+
+@pytest.mark.parametrize("machines, last_read", [
+    pytest.param([], {}, id="no machine"),
+    pytest.param([machine("gannet", status=ls.OLD), TERN], {}, id="old"),
+    pytest.param([machine("gannet", status=ls.MISSING), TERN], {}, id="missing"),
+    pytest.param([machine("gannet", status=ls.MISSING), TERN], {"gannet": snapshot("gannet")}, id="last read"),
+    pytest.param([machine("gannet", not_read=[NotRead("sessions", "x")]), TERN], {}, id="sessions not read"),
+    pytest.param([machine("gannet", not_read=[NotRead("a new part", "x")]), TERN], {}, id="unknown part"),
+    pytest.param([machine("gannet", not_read=[NotRead("state", "x", "ferry")]), TERN], {}, id="another site's part"),
+    pytest.param([machine("gannet", projects=["quarry"]), TERN], {}, id="project not covered"),
+    pytest.param([machine("gannet", sessions=[Session("idle", site=KEY[0], issue=KEY[1])]), TERN], {}, id="session"),
+    pytest.param([machine("gannet", record("gannet", None)), TERN], {}, id="listed, older log"),
+])
+def test_a_marker_is_not_left_over_unless_every_machine_says_so(machines, last_read):
+    got = one(planning(record(PLANNING, [A], stuck=True)), *machines, last_read=last_read)
+    assert held_by(got.stuck) == PLANNING and got.left_over is None
+
+
+def test_an_unread_issue_of_another_site_is_left_out():
+    foreign = missed(key=("ferry", "Issue-6"))
+    session = Session("idle", site="ferry", issue="Issue-6")
+    assert prefer(planning(not_read=[foreign]), machine("gannet", not_read=[foreign], sessions=[session])) == {}
+
+
+# --- every combination ------------------------------------------------------------------------
+
+LOGS = (None, [], [A], [A, B], [A, C], [A, B, C], [entry("2026-02-01 09:00")])
+LISTED = [(log, stuck) for log in LOGS for stuck in (False, True)]
+
+
+def planning_states():
+    yield planning()
+    yield planning(not_read=[missed()])
+    yield planning(record(PLANNING, None, stuck=True), not_read=[missed()])
+    for log, stuck in LISTED:
+        yield planning(record(PLANNING, log, stuck))
+
+
+def machine_states(name):
+    for log, stuck in LISTED:
+        yield machine(name, record(name, log, stuck))
+    yield machine(name, record(name, [A, B, C], stuck=True), status=ls.OLD)
+    yield machine(name, not_read=[missed("stuck")])
+    yield machine(name)
+    yield machine(name, status=ls.MISSING)
+
+
+def test_generated_copies_are_never_mixed():
+    checked, won = 0, set()
+    gannets, terns = list(machine_states("gannet")), list(machine_states("tern"))
+    for plan in planning_states():
+        for gannet in gannets:
+            for tern in terns:
+                results = prefer(plan, gannet, tern)
+                assert results == prefer(plan, tern, gannet)
+                if not results:
+                    continue
+                checked += 1
+                (got,) = results.values()
+                files = {PLANNING: plan.issues, **{m.machine: m.snapshot.issues for m in (gannet, tern) if m.snapshot}}
+                has_stuck = {name for name, issues in files.items() if issues and issues[0].stuck is not None}
+                used = name_of(got.source)
+                # The three parts and the marker are the one source's.
+                assert used is not None or (got.checklist, got.log, got.stuck, got.left_over) == (None, (), None, None)
+                assert got.checklist is None or got.checklist.next_step.name == used
+                marker = got.stuck or got.left_over
+                assert held_by(marker) == (used if used in has_stuck else None)
+                assert got.stuck is None or got.left_over is None
+                # Nothing is taken from a source that could not read both files.
+                assert all(part.source != got.source for part in got.not_read)
+                # Every STUCK file is named once, and every result has a source and a time.
+                assert sorted([held_by(m) for m in [marker, *(u.stuck for u in got.unused)] if m]) == sorted(has_stuck)
+                assert (got.source or got.not_read[0].source).taken_at in (PUSHED, TAKEN)
+                won.add((used, used in has_stuck))
+    assert checked == 17 * 18 * 18 - 4  # in four, nobody has the issue
+    assert won == {(None, False), *((name, stuck) for name in (PLANNING, "gannet", "tern") for stuck in (False, True))}
+
+
+def test_the_sample_machines(tmp_path):
+    root = copy_samples(tmp_path)
+    issues = []
+    for folder in sorted({path.parent for name in ("checklist.md", "STUCK") for path in root.glob(f"*/*/{name}")}):
+        texts = [path.read_bytes().decode("utf-8") if path.exists() else None
+                 for path in (folder / "checklist.md", folder / "STUCK")]
+        issues.append(IssueRecord(folder.parent.name, folder.name, *texts))
+    machines = read_samples(root)
+    sites = {issue.site for issue in issues}
+    got = prefer_records(planning(*issues), machines, last_read={}, sites=sites)
+    assert {key for key, value in got.items() if name_of(value.source) == "gannet"} == {
+        ("harbor", "Issue-6"), ("harbor", "Issue-13")}
+    assert got["harbor", "Issue-13"].stuck is not None and got["harbor", "Issue-13"].unused[0].why == lr.SAME_LOG
+    assert {key for key, value in got.items() if value.unknown} == {("quarry", "Issue-4")}
+    assert got["quarry", "Issue-4"].source is None
+    assert len(got) == len(issues) + 1 and len(issues) > 10
+    assert all(value.left_over is None for value in got.values())  # tern is old, and plover is missing
 
 
 # --- what the function may use ----------------------------------------------------------------
