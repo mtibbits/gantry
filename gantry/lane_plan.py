@@ -87,14 +87,14 @@ class LanePlan:
     read: bool  # False when the file or its version could not be read: one problem says why
 
 
-def _one_line(text: str) -> bool:
+def _is_line(value) -> bool:
     # splitlines on purpose: every character it breaks at, U+2028 and U+0085 included, would
     # break the line somewhere the text is shown. This parses no line.
-    return text == "" or text.splitlines() == [text]
+    return value == "" or isinstance(value, str) and value.splitlines() == [value]
 
 
 def _is_name(value) -> bool:
-    return isinstance(value, str) and value.strip() != "" and _one_line(value)
+    return _is_line(value) and value.strip() != ""
 
 
 def _is_string(value) -> bool:
@@ -103,10 +103,6 @@ def _is_string(value) -> bool:
 
 def _is_flag(value) -> bool:
     return isinstance(value, bool)
-
-
-def _is_note(value) -> bool:
-    return isinstance(value, str) and _one_line(value)
 
 
 def _is_list(value) -> bool:
@@ -173,11 +169,12 @@ class _Reader:
             return None
         # TOML gives a key written after `issues = [...]` to the lane. The operator wrote a hold, so
         # it holds: ignoring it would offer a held issue as the next one.
-        held = table.get("held_back", False) is not False
+        held, known = table.get("held_back", False) is not False, LANE_KEYS
         if held:
+            known += ("held_back",)
             self.problem(UNKNOWN_KEY, where, "held_back belongs in an issue entry; every issue of this lane is "
                          "held back")
-        self.unknown_keys(table, LANE_KEYS + ("held_back",) * held, where)
+        self.unknown_keys(table, known, where)
         name = self.value(table, "name", where, BAD_LANE, _is_name, "a name on one line", LANE_OUT)
         machine = self.machine(table, where)
         sites = self.lane_sites(table, where)
@@ -193,7 +190,9 @@ class _Reader:
                              "the lane has no issues")
         if entries is None:
             return Lane(name, machine, sites, (), complete=False)
-        issues, complete = self.issues(entries, sites, _is_shared(table["sites"]), held, where)
+        # Every site the lane writes counts, an unknown one too: an issue with no prefix may have meant it.
+        shared = any(site != sites[0] for site in table["sites"])
+        issues, complete = self.issues(entries, sites, shared, held, where)
         return Lane(name, machine, sites, issues, complete)
 
     def machine(self, table, where) -> str | None:
@@ -224,7 +223,6 @@ class _Reader:
         if not kept:
             self.problem(NO_SITE, f"{where}.sites", f"the lane has no site of this installation; {LANE_OUT}")
         return tuple(kept)
-
 
     def issues(self, entries, sites, shared, held, where) -> tuple[tuple[LaneIssue, ...], bool]:
         """The lane's issues, and whether no entry was left out for a reason but a repeat."""
@@ -265,13 +263,13 @@ class _Reader:
         if "held_back" in entry:
             held_back = self.value(entry, "held_back", place, BAD_ISSUE, _is_flag, "true or false", ENTRY_OUT)
         if "note" in entry:
-            note = self.value(entry, "note", place, BAD_ISSUE, _is_note, "text on one line", ENTRY_OUT)
+            note = self.value(entry, "note", place, BAD_ISSUE, _is_line, "text on one line", ENTRY_OUT)
         return None if key is None else (key, bool(held_back), note or None)
 
     def issue_key(self, text, sites, shared, place, id_place) -> tuple[str, str] | None:
         """(site, issue) for `<issue>` or `<site>:<issue>`, or None after naming what is wrong."""
         if ":" in text:
-            ref = classify(text, "")  # the one home of the <site>:<id> form; no site is named ""
+            ref = classify(text, sites[0])  # the one home of the <site>:<id> form
             if ref.kind == "malformed":
                 self.problem(BAD_ISSUE, id_place, f"{quoted(text)} is not <site>:<issue>; {ENTRY_OUT}")
             elif ref.site not in sites:
@@ -301,13 +299,6 @@ class _Reader:
             unmatched = NO_LEAF
             self.problem(unmatched, place, f"no leaf on {quoted(site)} has issue {quoted(issue)}; the issue is kept")
         return LaneIssue(site, issue, held_back, note, leaf, unmatched)
-
-
-def _is_shared(written) -> bool:
-    """Whether the lane writes more than one site, unknown and unusable ones included: an issue
-    with no prefix may have meant any of them."""
-    names = {site for site in written if isinstance(site, str)}
-    return len(names) + sum(not isinstance(site, str) for site in written) > 1
 
 
 def _version_problem(data) -> LaneProblem | None:

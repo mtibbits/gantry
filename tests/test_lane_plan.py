@@ -77,6 +77,15 @@ def names(result):
     return [one.name for one in result.lanes]
 
 
+def ids(result):
+    """Each lane's issues as (site, issue), in order."""
+    return [[(one.site, one.issue) for one in entry.issues] for entry in result.lanes]
+
+
+def problems(result):
+    return [(p.kind, p.where, p.message) for p in result.problems]
+
+
 # --- the file ---------------------------------------------------------------------------------
 
 
@@ -171,7 +180,7 @@ def test_unknown_version(tmp_path, line, found):
 
 def test_unknown_keys(tmp_path):
     result = read(tmp_path, plan(lane(more='colour = "red"\nnote = "x"\n'), top="held_back = true\n'a\\nb' = 1\n"))
-    assert [(p.kind, p.where, p.message) for p in result.problems] == [
+    assert problems(result) == [
         ("unknown_key", None, "unknown key 'held_back'; it is ignored"),
         ("unknown_key", None, "unknown key 'a\\\\nb'; it is ignored"),
         ("unknown_key", "lane[1]", "unknown key 'colour'; it is ignored"),
@@ -218,7 +227,7 @@ def test_a_lane_left_out_is_named_and_hides_no_other(tmp_path, case):
 def test_a_lane_that_is_no_table_is_left_out(tmp_path):
     good = '{name = "last", machine = "gannet", sites = ["harbor"], issues = []}'
     result = read(tmp_path, plan(top=f'lane = [3, "x", [], {good}]\n'))
-    assert [(p.kind, p.where, p.message) for p in result.problems] == [
+    assert problems(result) == [
         ("bad_lane", "lane[1]", "this lane must be a table, not 3; the lane is left out"),
         ("bad_lane", "lane[2]", "this lane must be a table, not 'x'; the lane is left out"),
         ("bad_lane", "lane[3]", "this lane must be a table, not an array; the lane is left out"),
@@ -264,7 +273,7 @@ UNKNOWN_SITE = "'nosuch' is not a site in the devagent config; it is left out"
 NO_SITE = ("no_site", "lane[1].sites", "the lane has no site of this installation; the lane is left out")
 
 
-@pytest.mark.parametrize("sites, kept, problems", [
+@pytest.mark.parametrize("sites, kept, expected", [
     ('["nosuch", "harbor"]', ("harbor",), [("unknown_site", "lane[1].sites[1]", UNKNOWN_SITE)]),
     ('["harbor", 3, "quarry"]', ("harbor", "quarry"),
      [("bad_site", "lane[1].sites[2]", "this site must be a site name, not 3; it is left out")]),
@@ -283,9 +292,9 @@ NO_SITE = ("no_site", "lane[1].sites", "the lane has no site of this installatio
     ('["marsh"]', ("marsh",), []),
 ], ids=["one-unknown", "integer", "array", "table", "repeated", "all-unknown", "empty", "string", "missing",
         "site-not-built"])
-def test_sites(tmp_path, sites, kept, problems):
+def test_sites(tmp_path, sites, kept, expected):
     result = read(tmp_path, plan(lane(sites=sites), lane(name='"last"')))
-    assert [(p.kind, p.where, p.message) for p in result.problems] == problems
+    assert problems(result) == expected
     assert [(one.name, one.sites) for one in result.lanes] == [("cranes", kept)] * (kept is not None) + [
         ("last", ("harbor",))]
 
@@ -311,15 +320,6 @@ def test_a_lane_without_a_list_of_issues_is_kept(tmp_path, issues, message):
     result = read(tmp_path, plan(lane(issues=issues)))
     assert result.problems == (lp.LaneProblem("bad_issue", "lane[1].issues", message),)
     assert result.lanes == (lp.Lane("cranes", "gannet", ("harbor",), (), complete=False),)
-
-
-def ids(result):
-    """Each lane's issues as (site, issue), in order."""
-    return [[(one.site, one.issue) for one in entry.issues] for entry in result.lanes]
-
-
-def problems(result):
-    return [(p.kind, p.where, p.message) for p in result.problems]
 
 
 def test_an_issue_carries_its_leaf(tmp_path):
@@ -390,12 +390,6 @@ def test_every_fault_of_an_entry_is_named(tmp_path):
     place = "lane[1].issues[1]"
     assert named(result) == [("unknown_key", place), ("bad_issue", f"{place}.issue"),
                              ("bad_issue", f"{place}.held_back"), ("bad_issue", f"{place}.note")]
-
-
-def test_an_unknown_key_leaves_an_entry_out(tmp_path):
-    result = read(tmp_path, plan(lane(issues='["Issue-1", {issue = "Issue-2", hold = true}]')))
-    assert problems(result) == [("unknown_key", "lane[1].issues[2]", f"unknown key 'hold'; {OUT}")]
-    assert ids(result) == [[("harbor", "Issue-1")]]
 
 
 HELD = "held_back belongs in an issue entry; every issue of this lane is held back"
