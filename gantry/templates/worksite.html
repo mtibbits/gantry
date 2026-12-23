@@ -238,6 +238,8 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
   .pane { position: fixed; left: 0; right: 0; bottom: 0; top: auto; max-height: 45vh; border-radius: 0; z-index: 2; }
   .sheet:not(.pinned) .pane { display: none; }
   .sheet.pinned { padding-bottom: 45vh; }
+  /* An item scrolled to stays above the bar (#110): its max-height, then .detail's 28px of padding and 2px of border. */
+  :root:has(.sheet.pinned) { scroll-padding-bottom: calc(45vh + 30px); }
 }
 
 /* the trace (#20): chips under a box, the requirements panel and the trace report */

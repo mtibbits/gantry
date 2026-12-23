@@ -8,9 +8,9 @@ details pane rests on; the tests named for them are their probes.
 
 import pytest
 
-from page_script.harness import PageScriptError, open_page
+from page_script.harness import HarnessError, PageScriptError, open_page, open_url
 from test_page_checkers import ext_page, write_page
-from test_page_harness_time import assert_unsent
+from test_page_harness_time import T0, assert_unsent
 
 BODY = "\n".join([
     "<style>@media (max-width: 899.98px) { #pane { display: none; } }</style>",
@@ -141,3 +141,79 @@ def test_key_at_moves_no_focus(node, tmp_path):
 def test_bad_arguments_send_nothing(node, tmp_path, monkeypatch, call, error, pattern):
     with open_page(events_page(tmp_path)) as page:
         assert_unsent(monkeypatch, page, lambda: call(page), error, pattern)
+
+
+# --- the scroll recorder (#110) --------------------------------------------------------
+
+
+def scrolls_page(tmp_path, script):
+    head = '<meta charset="utf-8">\n<title>scrolls</title>'
+    body = '<p id="a">one</p>\n<p id="b" class="x">two</p>\n<button id="go" type="button">go</button>'
+    return write_page(tmp_path, ext_page(head, body + "\n<script>\n" + script + "\n</script>"))
+
+
+BY_ID = "const $ = (id) => document.getElementById(id);\n"
+
+
+def test_scrolls_records_element_and_options(node, tmp_path):
+    # Encoded when the call is made: the page's later change to its own object is not seen.
+    script = BY_ID + '\n'.join([
+        'const how = { block: "center" };',
+        '$("b").scrollIntoView(how);',
+        'how.block = "end";',
+        '$("go").addEventListener("click", () => $("a").scrollIntoView());',
+    ])
+    with open_page(scrolls_page(tmp_path, script), record_scrolls=True) as page:
+        page.click("#go")
+        first, second = page.scrolls()
+        assert (first.element, first.connected, first.options) == (page.query("#b")[0], True, {"block": "center"})
+        assert (second.element, second.connected, second.options) == (page.query("#a")[0], True, None)
+
+
+def test_scrolls_marks_a_detached_element(node, tmp_path):
+    script = BY_ID + '$("a").scrollIntoView(); $("a").remove(); $("b").scrollIntoView();'
+    with open_page(scrolls_page(tmp_path, script), record_scrolls=True) as page:
+        assert [(s.element.attrs["id"], s.connected) for s in page.scrolls()] == [("a", False), ("b", True)]
+
+
+def test_scrolls_refuses_options_json_cannot_carry(node, tmp_path):
+    script = BY_ID + '$("go").addEventListener("click", () => $("a").scrollIntoView({ block: () => 1 }));'
+    with open_page(scrolls_page(tmp_path, script), record_scrolls=True) as page:
+        with pytest.raises(PageScriptError, match="scrollIntoView: options.block: function"):
+            page.click("#go")
+        assert page.scrolls() == []
+
+
+def test_scroll_api_absent_unless_recorded(node, tmp_path):
+    path = scrolls_page(tmp_path, BY_ID + '$("a").textContent = typeof Element.prototype.scrollIntoView;')
+    with open_page(path) as page:
+        assert page.query("#a")[0].text == "undefined"
+        with pytest.raises(HarnessError, match="^scrolls: the page was opened without record_scrolls$"):
+            page.scrolls()
+    with open_page(path, record_scrolls=True) as page:
+        assert page.query("#a")[0].text == "function"
+        assert page.scrolls() == []
+
+
+def test_scrolls_kept_across_a_reload(node, tmp_path):
+    script = BY_ID + '\n'.join([
+        '$("go").addEventListener("click", () => {',
+        '  $("b").scrollIntoView({ block: "center" });',
+        '  location.reload();',
+        '});',
+    ])
+    with open_page(scrolls_page(tmp_path, script), clock=T0, record_scrolls=True) as page:
+        page.click("#go")
+        assert page.reloads() == 1
+        (scroll,) = page.scrolls()
+        # Its document is gone, so it is no longer connected.
+        assert (scroll.element.attrs["id"], scroll.connected, scroll.options) == ("b", False, {"block": "center"})
+
+
+@pytest.mark.parametrize("opener, source", [(open_page, "page.html"), (open_url, "http://127.0.0.1:1/page.html")],
+                         ids=["open_page", "open_url"])
+def test_record_scrolls_must_be_a_bool(opener, source):
+    # Refused before a driver starts, so this needs no Node.
+    with pytest.raises(TypeError, match="record_scrolls must be True or False"):
+        with opener(source, record_scrolls=1):
+            pass

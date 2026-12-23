@@ -184,16 +184,18 @@ page with `open_page` (or a served one with `open_url`), works it with
 `drive`, reads it with `query`, and checks what its script built with
 `planted_nodes`.
 
-- `open_page(path, clock=None)` is a context manager: it loads the page,
+- `open_page(path, clock=None, record_scrolls=False)` is a context manager: it loads the page,
   waits for its load event and one settle step, and yields a page. The
   page's scripts run; nothing else it names is loaded. With `clock=`, a
   timezone-aware `datetime`, the page runs on a controlled clock (see
   [Clock, visibility and reload](#clock-visibility-and-reload)); a naive one,
-  or anything else, is a `TypeError`. jsdom is no sandbox: a page's script
+  or anything else, is a `TypeError`. With `record_scrolls=True`, elements
+  have a `scrollIntoView` that `page.scrolls()` reports on; a value that is
+  not a bool is a `TypeError`. jsdom is no sandbox: a page's script
   runs with the test process's rights, so the harness is only for pages
   Gantry's own templates built, never for a page from outside the
   repository.
-- `open_url(url, clock=None)` opens a served page the same way, from an
+- `open_url(url, clock=None, record_scrolls=False)` opens a served page the same way, from an
   `http://` URL whose host is written as `127.0.0.1` or `[::1]`: never
   `localhost`, and with a port of at most 65535. Any other URL is a
   `HarnessError` before any request is made. The driver fetches the URL with
@@ -241,6 +243,13 @@ page with `open_page` (or a served one with `open_url`), works it with
   the target, wherever the focus is, and moves no focus.
 - `page.active()` returns the focused element, in `query`'s shape, or
   `None` when nothing or the body has focus.
+- `page.scrolls()` returns each `scrollIntoView` call the page made, in
+  order, on a page opened with `record_scrolls=True`: its `element`, in
+  `query`'s shape and as it is now; `connected`, whether that element is
+  still in the document; and `options`, the argument as it was at the call,
+  or `None` when there was none. An argument JSON cannot carry is an error
+  thrown into the page, which fails the step unless the page catches it. The
+  list is kept across a reload, whose old elements are no longer connected.
 - `page.query(selector)` returns the matching elements, in document order,
   each with its `tag`, `attrs`, `classes` and `text`. The `tag` is lower
   case; attribute names are as the live DOM holds them, so an SVG name keeps
@@ -298,7 +307,8 @@ Two errors keep the page's failures apart from the harness's own:
   `REPLY_TIMEOUT` seconds, the reply broke the protocol or had the wrong
   shape, a selector is invalid, a `same`
   name nothing was remembered under, a time control on a page opened
-  without a clock, a URL `open_url` refuses, or a served page that answers
+  without a clock, `scrolls` on a page opened without `record_scrolls`, a
+  URL `open_url` refuses, or a served page that answers
   outside 2xx or not at all (on a reload this also closes the page). A new
   driver waits `max(START_TIMEOUT, REPLY_TIMEOUT)` seconds for jsdom to
   load, so a short `REPLY_TIMEOUT` still times the page, not the load, and
@@ -560,7 +570,10 @@ harness reports the `img` and its handler it built.
   so a page that touches them is a `PageScriptError`. `ResizeObserver`,
   `IntersectionObserver` and a canvas `getContext` are missing or not
   implemented in jsdom, and fail the same way.
-- jsdom does no layout: sizes and positions are zero.
+- jsdom does no layout: sizes and positions are zero. It has no
+  `scrollIntoView` either, so an unguarded call fails the step; under
+  `record_scrolls` the call is recorded and nothing moves. Where a page ends
+  up is a check for a browser.
 - A page's console output is discarded.
 - jsdom does not enforce the CSP.
 - `drive` fires only `change`, `click` and `focusin`; `leave` fires only
