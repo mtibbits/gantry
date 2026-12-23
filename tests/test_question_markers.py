@@ -266,11 +266,21 @@ def test_answered_question_keeps_its_number():
 
 @pytest.mark.parametrize("changes", [
     {"Option": None}, {"Text": None}, {"Answered": None}, {"By": None}, {"By": ""},
-    {"Done": "2026-01-12T10:00:01+00:00"},
-], ids=["no_option", "no_text", "no_answered", "no_by", "empty_by", "done"])
+    {"Done": "2026-01-12T10:00:01+00:00"}, {"Option": "gone"}, {"Option": "(none)", "Text": "(none)"},
+], ids=["no_option", "no_text", "no_answered", "no_by", "empty_by", "done", "unknown_option", "no_reply"])
 def test_damaged_answer_block_is_named(changes):
     got = dr.read_stuck(question_text(answer_block(**changes)))
     assert parts(got) == {**WHOLE_QUESTION, "answered": True, "problems": ("question_answer_damaged",)}
+
+
+def test_answer_by_text_alone_is_whole():
+    got = dr.read_stuck(question_text(answer_block(Option="(none)", Text="Use the west berth.")))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True}
+
+
+def test_first_value_of_an_answer_counts():
+    got = dr.read_stuck(question_text(answer_block() + "\nOption:      gone"))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True}
 
 
 def test_second_answer_heading_is_a_repeated_section():

@@ -66,6 +66,7 @@ def shown(marker):
 @pytest.mark.parametrize(("version", "kind"), [("1.5", {"kind": "question"}), ("1.3", {}), ("1.5", {"kind": None})],
                          ids=["question", "older_schema", "null_kind"])
 def test_documented_question_is_opened(tmp_path, version, kind):
+    """devagent writes a null kind only with a null step and time; beside usable ones it is opened to be safe."""
     record = stuck_record(install(tmp_path, question_text(), version=version, **kind))
     assert record.status == dr.PRESENT and type(record.value) is dr.QuestionMarker
     assert [option.id for option in record.value.options] == ["north", "south"]

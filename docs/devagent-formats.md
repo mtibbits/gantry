@@ -115,8 +115,10 @@ One group of named folders has its `STUCK` opened all the same (#284). The
 document gives a marker's kind from schema 1.4 on, and never a question's
 options. So the build opens the file of a marker the document calls a
 `question`, and of one it gives no kind for. At a lower schema that is every
-documented marker; at 1.4 or later it is one whose `kind` is null, which
-devagent writes when it could not read the file. What the record then holds:
+documented marker. At 1.4 or later devagent gives a null `kind` only for a
+file it could not read, with no step or time either, so that marker is not a
+named one and is read from disk as before; a null or missing kind beside a
+usable step and time is opened to be safe. What the record then holds:
 
 | The document's kind | The file | The record |
 |---|---|---|
@@ -316,7 +318,7 @@ the header's, and costs only itself; its text is still in `body`:
 | `question_option_malformed` | a line under `## Options` that is not an option, or an id used twice; the other options are kept |
 | `question_no_recommended`, `question_many_recommended` | there are options, and none or more than one is recommended |
 | `question_no_number` | no line under `## How to answer` gives the number |
-| `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`: `--finish` refuses such an answer |
+| `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`; or its option is not one of the question's; or it has neither an option nor a text. `--finish` refuses such an answer |
 
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
@@ -331,9 +333,10 @@ its `next_step`; the park is only in the machine's own state, which Gantry
 does not read.
 
 No fixture recipe runs `hold.sh`: the question markers in the unit tests and
-in the sample are written by hand to the cited layout. `tests/test_question_contract.py`
-runs the real `hold.sh` of both pinned releases, and the `answer.sh` of the
-later one, and reads back what they write.
+in the sample are written by hand to the cited layout.
+`tests/test_question_contract.py` runs the real `hold.sh` of both pinned
+releases, and the `answer.sh` of the later one, and reads back what they
+write.
 
 ## Checklists
 

@@ -71,8 +71,8 @@ Each marker has exactly one outcome, tested in this order:
    are open.
 3. Unless an earlier one applies: when the marker is a question for the
    operator (#284), it is a fire. devagent parks an issue it holds on a
-   question, and only the operator's answer releases it, so a parked leaf or
-   checklist does not hide it.
+   question, and the question stays open while its `STUCK` file is there, so
+   a parked leaf or checklist does not hide it.
 4. Unless an earlier one applies: when that leaf is `parked`, or the
    folder's `checklist.md` shows a parked step, the marker is counted in
    `stuck_parked`, not a fire.
@@ -290,9 +290,9 @@ fires: 0; sources not fully read: 0
 Its form is `fires: N; sources not fully read: M`. It prints whenever the
 build got as far as collecting, even when nothing could be written; the
 exit status does not change. The first example is the sample installation's
-build: quarry's open P0 leaf, the fires list's four open entries,
-harbor's three STUCK markers and quarry's held question, with marsh's unreadable `WBS.md` as the one
-source not fully read.
+build: quarry's open P0 leaf, the fires list's four open entries, harbor's
+three STUCK markers and quarry's held question, with marsh's unreadable
+`WBS.md` as the one source not fully read.
 
 To find which source is behind a non-zero M, read the report's statuses
 (`BuildResult.fires.sources`; a reason never names a path), or run

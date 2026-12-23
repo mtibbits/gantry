@@ -56,7 +56,7 @@ OPTION_RE = re.compile(r"- `([a-z0-9][a-z0-9-]{0,31})`( \(recommended\))?"
                        r"(?: \[([a-z][a-z0-9-]{0,31}): ([^\]]+)\])? ([^ \t\v\f].*)")  # fullmatch
 OPTION_NOT_TEXT = ("(recommended)", "[")
 HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) [a-z0-9][a-z0-9-]{0,31}")  # fullmatch
-ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+[^ ].*")  # fullmatch
+ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+([^ ].*)")  # fullmatch
 
 QUESTION_SECTION = "## Question"
 IMPEDIMENT_SECTION = "## Impediment"
@@ -67,6 +67,7 @@ ANSWER_HEADING = "## Answer"
 QUESTION_SECTIONS = (QUESTION_SECTION, IMPEDIMENT_SECTION, OPTIONS_SECTION, EVIDENCE_SECTION, HOW_SECTION,
                      ANSWER_HEADING)
 ANSWER_KEYS = frozenset({"Option", "Text", "Answered", "By"})  # what answer.sh --finish needs, and no `Done:`
+ANSWER_NONE = "(none)"  # the `Option:` or `Text:` of an answer without one
 
 QUESTION_NO_QUESTION = "question_no_question"
 QUESTION_NO_IMPEDIMENT = "question_no_impediment"
@@ -219,6 +220,20 @@ def _read_options(lines) -> tuple[tuple[Option, ...], bool]:
     return tuple(options.values()), malformed
 
 
+def _answer_whole(lines, options) -> bool:
+    """Whether the lines after `## Answer` are an answer that `answer.sh --finish` takes: each key's first
+    value, no `Done:`, and an option of the question's or, with none, a text."""
+    values = {}
+    for match in map(ANSWER_VALUE_RE.fullmatch, lines):
+        if match:
+            values.setdefault(*match.groups())
+    if values.keys() != ANSWER_KEYS:
+        return False
+    if values["Option"] == ANSWER_NONE:
+        return values["Text"] != ANSWER_NONE
+    return any(option.id == values["Option"] for option in options)
+
+
 def _read_question(lines) -> tuple[list[str], tuple]:
     """(problems, QuestionMarker's own fields) of a question's body. Every section is read on its own, so a
     damaged one costs only itself."""
@@ -256,10 +271,8 @@ def _read_question(lines) -> tuple[list[str], tuple]:
         problems.add(QUESTION_NO_NUMBER)
 
     answered = ANSWER_HEADING in lines
-    if answered:
-        block = lines[lines.index(ANSWER_HEADING) + 1:]
-        if {match.group(1) for match in map(ANSWER_VALUE_RE.fullmatch, block) if match} != ANSWER_KEYS:
-            problems.add(QUESTION_ANSWER_DAMAGED)
+    if answered and not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], options):
+        problems.add(QUESTION_ANSWER_DAMAGED)
     return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],
             (number, texts[QUESTION_SECTION], texts[IMPEDIMENT_SECTION], options, texts[EVIDENCE_SECTION], answered))
 

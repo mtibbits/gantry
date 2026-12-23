@@ -20,10 +20,12 @@ from gantry.devagent_records import (
     LOCAL_MINUTES,
     PRESENT,
     STUCK_NO_REASON,
+    KindMarker,
     StuckMarker,
     document_stuck,
     document_stuck_usable,
     read_stuck,
+    stuck_kind,
 )
 from gantry.portfolio_json import IssueStuck, map_document
 
@@ -67,6 +69,15 @@ def test_document_stuck_matches_read_stuck():
 def test_document_stuck_fields(stuck, fields):
     got = marker(document_stuck(stuck))
     assert {name: getattr(got, name) for name in fields} == fields
+
+
+@pytest.mark.parametrize(("kind", "expected"), [(None, StuckMarker), ("stuck", StuckMarker),
+                                                ("watchdog", KindMarker)])
+def test_document_stuck_keeps_only_a_kind_of_its_own(kind, expected):
+    """"stuck" is devagent's word for a marker with no `Kind:` line, so it reads as the file does."""
+    got = marker(document_stuck(IssueStuck("2 draft", "r", "2026-01-12 09:30", kind=kind)))
+    assert type(got) is expected
+    assert stuck_kind(got) == (kind if expected is KindMarker else None) and getattr(got, "body", None) is None
 
 
 def test_document_stuck_empty_reason_reads_unknown():

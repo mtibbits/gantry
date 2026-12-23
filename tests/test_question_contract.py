@@ -110,6 +110,19 @@ def test_finish_command_finishes_a_stopped_answer(tmp_path):
     assert not held.stuck.exists()
 
 
+@pytest.mark.parametrize(("option", "text"), [("gone", "(none)"), ("(none)", "(none)")],
+                         ids=["unknown_option", "no_reply"])
+def test_answer_devagent_refuses_to_finish_is_damaged(option, text, tmp_path):
+    held = hh.held_issue(hd.require_devagent(pin="latest"), tmp_path)
+    assert held.done.returncode == 0, held.done.stderr
+    with held.stuck.open("a", encoding="utf-8", newline="") as stuck:
+        stuck.write(f"\n## Answer\n\nOption:      {option}\nText:        {text}\n"
+                    "Answered:    2026-01-12T10:00:00+00:00\nBy:          operator\n")
+    refused = held.run("answer.sh", "orchard", "Issue-5", "01", "--finish")
+    assert refused.returncode == 2 and "refused" in refused.stderr
+    assert dr.QUESTION_ANSWER_DAMAGED in read(held).problems
+
+
 def test_floor_has_no_answer_script():
     """So a stopped answer, and the command that finishes it, come only from a later release."""
     tree = hd.require_devagent()

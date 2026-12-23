@@ -420,10 +420,10 @@ class StuckSource(PerSiteSource):
     outcome, tested in this order: a fire when the site's WBS.md was not read
     (leaf_unknown); the no-open-leaf count when no leaf names the folder or
     the first leaf that does is done or skipped (or the site has no WBS.md);
-    a fire when it is a question, parked or not (#284: devagent parks a held
-    issue, and only the operator can release it); the parked count when that
-    leaf or its checklist is parked; else a fire (parked_unknown when the
-    checklist could not be read). A `listed` STUCK
+    a fire when it is a question, parked or not (#284: devagent parks an issue
+    it holds, and the question stays open while its file is there); the parked
+    count when that leaf or its checklist is parked; else a fire
+    (parked_unknown when the checklist could not be read). A `listed` STUCK
     takes its step, reason and time from the portfolio JSON before any
     outcome is decided (#202; documented_marker)."""
 
