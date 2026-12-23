@@ -14,7 +14,8 @@ each plan in it is LISTED, and a caller that needs one, as the warm-up list
 (#33) will (provisional), reads its issue folder with read_issue_records.
 Nor does it open a STUCK marker the portfolio JSON documents (#202): that
 record is LISTED with no value, and a reader takes the document's marker
-through document_stuck, as the fire collector does.
+through document_stuck, as the fire collector does. It does open a documented
+question, and a documented marker of unknown kind (#284).
 Record text comes back verbatim: escaping happens once, where a page renders it.
 """
 
@@ -44,6 +45,46 @@ STUCK_NO_STEP = "stuck_no_step"
 STUCK_NO_REASON = "stuck_no_reason"
 STUCK_NO_CREATED = "stuck_no_created"
 STUCK_CREATED_UNPARSEABLE = "stuck_created_unparseable"
+
+KIND_PREFIX = "Kind:"
+NO_KIND = "stuck"  # the portfolio JSON's `kind` for a marker with no `Kind:` line
+QUESTION = "question"  # the `Kind:` of a marker that holds a question for the operator
+
+# One line of a question's `## Options`: `- `id` [(recommended)] [[tag: value]] text`. A text that starts
+# with OPTION_NOT_TEXT is a mark the pattern could not read, so the line is malformed.
+OPTION_RE = re.compile(r"- `([a-z0-9][a-z0-9-]{0,31})`( \(recommended\))?"
+                       r"(?: \[([a-z][a-z0-9-]{0,31}): ([^\]]+)\])? ([^ \t\v\f].*)")  # fullmatch
+OPTION_NOT_TEXT = ("(recommended)", "[")
+HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) [a-z0-9][a-z0-9-]{0,31}")  # fullmatch
+ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+([^ ].*)")  # fullmatch
+
+QUESTION_SECTION = "## Question"
+IMPEDIMENT_SECTION = "## Impediment"
+OPTIONS_SECTION = "## Options"
+EVIDENCE_SECTION = "## Evidence"
+HOW_SECTION = "## How to answer"
+ANSWER_HEADING = "## Answer"
+QUESTION_SECTIONS = (QUESTION_SECTION, IMPEDIMENT_SECTION, OPTIONS_SECTION, EVIDENCE_SECTION, HOW_SECTION,
+                     ANSWER_HEADING)
+ANSWER_KEYS = frozenset({"Option", "Text", "Answered", "By"})  # what answer.sh --finish needs, and no `Done:`
+ANSWER_NONE = "(none)"  # the `Option:` or `Text:` of an answer without one
+
+QUESTION_NO_QUESTION = "question_no_question"
+QUESTION_NO_IMPEDIMENT = "question_no_impediment"
+QUESTION_NO_OPTIONS = "question_no_options"
+QUESTION_NO_EVIDENCE = "question_no_evidence"
+QUESTION_SECTION_REPEATED = "question_section_repeated"
+QUESTION_UNKNOWN_SECTION = "question_unknown_section"
+QUESTION_OPTION_MALFORMED = "question_option_malformed"
+QUESTION_NO_RECOMMENDED = "question_no_recommended"
+QUESTION_MANY_RECOMMENDED = "question_many_recommended"
+QUESTION_NO_NUMBER = "question_no_number"
+QUESTION_ANSWER_DAMAGED = "question_answer_damaged"
+# In the order a marker names them.
+QUESTION_PROBLEM_KINDS = (QUESTION_NO_QUESTION, QUESTION_NO_IMPEDIMENT, QUESTION_NO_OPTIONS, QUESTION_NO_EVIDENCE,
+                          QUESTION_SECTION_REPEATED, QUESTION_UNKNOWN_SECTION, QUESTION_OPTION_MALFORMED,
+                          QUESTION_NO_RECOMMENDED, QUESTION_MANY_RECOMMENDED, QUESTION_NO_NUMBER,
+                          QUESTION_ANSWER_DAMAGED)
 
 
 def text_lines(text: str) -> list[str]:
@@ -76,6 +117,44 @@ class StuckMarker:
     problems: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class KindMarker(StuckMarker):
+    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the lane board or
+    the Do list (#285, #286, #296), its first callers, land."""
+
+    kind: str
+    body: str | None  # the text after the header; None when the marker came from the portfolio JSON
+
+
+@dataclass(frozen=True)
+class Option:
+    """One option of a held question. Provisional, as QuestionMarker's parts are."""
+
+    id: str
+    text: str
+    tags: tuple[tuple[str, str], ...]  # (name, value); devagent's grammar holds at most one
+    recommended: bool
+
+
+@dataclass(frozen=True)
+class QuestionMarker(KindMarker):
+    """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
+    the options, and `problems` names it; `body` still holds its text. The fires read `number` and
+    `answered`; the other parts' shape is provisional until #285, #286 and #296, their first callers, land."""
+
+    number: str | None  # as written: "01"
+    question: str | None
+    impediment: str | None
+    options: tuple[Option, ...]
+    evidence: str | None
+    answered: bool  # it has an answer, so one that stopped part way: devagent moves the file at the end
+
+
+def stuck_kind(marker: StuckMarker) -> str | None:
+    """The marker's `Kind:`, or None for one that names no kind."""
+    return marker.kind if isinstance(marker, KindMarker) else None
+
+
 def _key(line: str, name: str) -> str | None:
     match = KEY_RE.fullmatch(line)
     return match.group(2) if match and match.group(1) == name else None
@@ -93,8 +172,132 @@ def parse_created(value: str) -> tuple[datetime | None, str]:
     return None, UNPARSEABLE
 
 
+def _joined(lines) -> str:
+    """The lines as one text, the blank ones at both ends dropped."""
+    start, end = 0, len(lines)
+    while start < end and _blank(lines[start]):
+        start += 1
+    while end > start and _blank(lines[end - 1]):
+        end -= 1
+    return "\n".join(lines[start:end])
+
+
+def _header_value(header, name: str) -> str | None:
+    """The first non-empty `name:` value of a `Kind:` marker's header, stripped of spaces and tabs."""
+    values = ((_key(line, name) or "").strip(" \t") for line in header)
+    return next((value for value in values if value), None)
+
+
+def _header_fields(step, reason, last_good, since) -> tuple[tuple, tuple[str, ...]]:
+    """(StuckMarker's fields up to created_format, the problems) of one header's values, each stripped, or
+    None when there is none."""
+    match = STUCK_STEP_RE.fullmatch(step or "")
+    created, created_format = parse_created(since or "")
+    problems = [] if match else [STUCK_NO_STEP]
+    if reason is None:
+        problems.append(STUCK_NO_REASON)
+    if since is None:
+        problems.append(STUCK_NO_CREATED)
+    elif created is None:
+        problems.append(STUCK_CREATED_UNPARSEABLE)
+    number, name = (int(match.group(1)), match.group(2)) if match else (None, None)
+    last_good = None if last_good == NO_LAST_GOOD else last_good
+    return (number, name, reason, last_good, created, created_format), tuple(problems)
+
+
+def _read_options(lines) -> tuple[tuple[Option, ...], bool]:
+    """(the options that could be read, whether another line was not one)."""
+    options, malformed = {}, False
+    for line in lines:
+        if _blank(line):
+            continue
+        match = OPTION_RE.fullmatch(line)
+        if match is None or match.group(5).startswith(OPTION_NOT_TEXT) or match.group(1) in options:
+            malformed = True
+            continue
+        name, recommended, tag, value, text = match.groups()
+        options[name] = Option(name, text, () if tag is None else ((tag, value),), recommended is not None)
+    return tuple(options.values()), malformed
+
+
+def _answer_whole(lines, ids) -> bool:
+    """Whether the lines after `## Answer` hold a whole answer: a value for each key (the first counts), no
+    `Done:`, and an option in `ids` or, with none, a text. `ids` is None when an option may have gone unread:
+    then any option will do, since devagent reads option lines more leniently."""
+    values = {}
+    for match in map(ANSWER_VALUE_RE.fullmatch, lines):
+        if match:
+            values.setdefault(*match.groups())
+    if values.keys() != ANSWER_KEYS:
+        return False
+    if values["Option"] == ANSWER_NONE:
+        return values["Text"] != ANSWER_NONE
+    return ids is None or values["Option"] in ids
+
+
+def _read_question(lines) -> tuple[list[str], tuple]:
+    """(problems, QuestionMarker's own fields) of a question's body. Every section is read on its own, so a
+    damaged one costs only itself."""
+    sections, problems = {}, set()
+    current = []  # the lines before the first heading belong to no section
+    for line in lines:
+        if not line.startswith("## "):
+            current.append(line)
+            continue
+        current = []
+        if line not in QUESTION_SECTIONS:
+            problems.add(QUESTION_UNKNOWN_SECTION)
+        elif line in sections:
+            problems.add(QUESTION_SECTION_REPEATED)
+        else:
+            sections[line] = current
+
+    texts = {}
+    for heading, problem in ((QUESTION_SECTION, QUESTION_NO_QUESTION), (IMPEDIMENT_SECTION, QUESTION_NO_IMPEDIMENT),
+                             (OPTIONS_SECTION, QUESTION_NO_OPTIONS), (EVIDENCE_SECTION, QUESTION_NO_EVIDENCE)):
+        texts[heading] = _joined(sections.get(heading, ())) or None
+        if texts[heading] is None:
+            problems.add(problem)
+
+    options, malformed = _read_options(sections.get(OPTIONS_SECTION, ()))
+    if malformed:
+        problems.add(QUESTION_OPTION_MALFORMED)
+    recommended = sum(option.recommended for option in options)
+    if options and recommended != 1:
+        problems.add(QUESTION_MANY_RECOMMENDED if recommended else QUESTION_NO_RECOMMENDED)
+
+    how = (HOW_LINE_RE.fullmatch(line) for line in sections.get(HOW_SECTION, ()))
+    number = next((match.group(1) for match in how if match), None)
+    if number is None:
+        problems.add(QUESTION_NO_NUMBER)
+
+    answered = ANSWER_HEADING in lines
+    if answered:
+        unread = malformed or QUESTION_SECTION_REPEATED in problems
+        ids = None if unread else {option.id for option in options}
+        if not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], ids):
+            problems.add(QUESTION_ANSWER_DAMAGED)
+    return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],
+            (number, texts[QUESTION_SECTION], texts[IMPEDIMENT_SECTION], options, texts[EVIDENCE_SECTION], answered))
+
+
+def _read_kind(kind: str, lines) -> KindMarker:
+    """A marker with a `Kind:` first line. The header ends at the first blank line or `## ` heading, and
+    each key is one line of it, as devagent itself reads a header; the rest is the body."""
+    end = next((i for i, line in enumerate(lines) if _blank(line) or line.startswith("## ")), len(lines))
+    fields, problems = _header_fields(*(_header_value(lines[:end], name)
+                                        for name in ("Step", "Reason", "Last good", "Created")))
+    rest = lines[end:]
+    if kind == QUESTION:
+        found, parts = _read_question(rest)
+        return QuestionMarker(*fields, (*problems, *found), kind, _joined(rest), *parts)
+    return KindMarker(*fields, problems, kind, _joined(rest))
+
+
 def read_stuck(text: str) -> StuckMarker:
-    """A STUCK marker's fields. Both devagent writers put `Created:` last and
+    """A STUCK marker's fields. A marker whose first line is `Kind:` with a
+    value is read by its header (_read_kind, #284); every other one as
+    follows. Both devagent writers put `Created:` last and
     `Last good:` (when written) just before it, so the trailer is read from
     the end: the last line, when a `Created:` line, is the key; then the line
     now last, when a `Last good:` line, is the key. `Step:` is the first
@@ -102,6 +305,8 @@ def read_stuck(text: str) -> StuckMarker:
     it, kept as written, so a `Created:` line inside a reason is reason
     text."""
     lines = text_lines(text)
+    if lines and lines[0].startswith(KIND_PREFIX) and (kind := lines[0][len(KIND_PREFIX):].strip(" \t")):
+        return _read_kind(kind, lines)
     while lines and _blank(lines[-1]):
         lines.pop()
     problems = []
@@ -157,17 +362,23 @@ def document_stuck_usable(stuck) -> bool:
             and isinstance(since, str) and parse_created(since)[0] is not None)
 
 
+def needs_its_file(stuck) -> bool:
+    """Whether a documented marker's file is opened all the same (#284). A question's parts are in the file
+    alone, and a marker whose kind the document does not give may be a question."""
+    return stuck.kind in (None, QUESTION)
+
+
 def document_stuck(stuck) -> "Record":
     """The STUCK Record of a usable document `stuck` (document_stuck_usable): PRESENT, with the
     StuckMarker read_stuck would build from devagent's values. The reason is devagent's (the first
-    `Reason:` line, stripped), and `last_good` is None: the document does not carry it. An unusable
-    `stuck` raises ValueError: a caller's bug, never a data outcome."""
+    `Reason:` line, stripped), and `last_good` is None: the document does not carry it. A `stuck` that
+    gives a kind of its own ("stuck" is devagent's word for none) is a KindMarker with no body. An
+    unusable `stuck` raises ValueError: a caller's bug, never a data outcome."""
     if not document_stuck_usable(stuck):
         raise ValueError(DOCUMENT_STUCK_UNUSABLE)
-    match = STUCK_STEP_RE.fullmatch(stuck.step)
-    created, created_format = parse_created(stuck.since)
-    problems = () if stuck.reason is not None else (STUCK_NO_REASON,)
-    value = StuckMarker(int(match.group(1)), match.group(2), stuck.reason, None, created, created_format, problems)
+    fields, problems = _header_fields(stuck.step, stuck.reason, None, stuck.since)
+    plain = stuck.kind in (None, NO_KIND)
+    value = StuckMarker(*fields, problems) if plain else KindMarker(*fields, problems, stuck.kind, None)
     return Record(PRESENT, value, None)
 
 
@@ -339,9 +550,11 @@ PRESENT = "present"
 ABSENT = "absent"
 UNREADABLE = "unreadable"
 # A plain file the site read's listing shows and does not open: every imPlan.md (#171), and a
-# STUCK marker the portfolio JSON documents (#202). Never ABSENT, so a caller cannot read "no
-# plan" or "no marker" from it, and it carries no value: a listed STUCK's marker is the
-# document's, taken through document_stuck. read_issue_records opens all three files.
+# STUCK marker the portfolio JSON documents (#202). A documented STUCK that had to be opened (#284)
+# and could not be read is LISTED too, with the reason: the document still describes it. Never
+# ABSENT, so a caller cannot read "no plan" or "no marker" from it, and it carries no value: a
+# listed STUCK's marker is the document's, taken through document_stuck. read_issue_records opens
+# all three files.
 LISTED = "listed"
 READ = "read"
 NOT_READ = "not_read"
@@ -462,12 +675,27 @@ def _stuck_listed(entries, newer_than) -> bool:
     return not newer_than_document(entry.mtime_ns, newer_than)
 
 
+def _described(record: Record, stuck) -> Record:
+    """A documented STUCK's record once its file was opened for its kind (#284). `stuck` is the
+    document's. A question is the file's, and so is a marker the document wrongly calls one. Any other
+    keeps the document's step, reason and time (#202) and gains the file's kind and body."""
+    if record.status == UNREADABLE:
+        return Record(LISTED, None, record.reason)
+    if record.status != PRESENT or stuck_kind(record.value) == QUESTION or stuck.kind == QUESTION:
+        return record
+    ours = document_stuck(stuck).value
+    if isinstance(record.value, KindMarker):
+        ours = KindMarker(**vars(ours), kind=record.value.kind, body=record.value.body)
+    return Record(PRESENT, ours, None)
+
+
 def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented=False,
-                 newer_than=None) -> IssueRecords:
+                 newer_than=None, described=None) -> IssueRecords:
     """The three records of a folder already known not to be a link. With plans=False the plan
     is never opened: a plain imPlan.md the listing shows is LISTED (#171). With documented=True
     (the portfolio JSON holds this issue's marker, #202) a STUCK that _stuck_listed admits is
-    LISTED too; every other STUCK is opened as before."""
+    LISTED too, unless `described` (the document's `stuck`, #284) says to open it: then _described
+    decides. Every other STUCK is opened as before."""
     try:
         listed = _list(roots, folder, site)
     except FileNotFoundError:
@@ -479,6 +707,8 @@ def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented
     entries = {entry.name: entry for entry in listed}
     if documented and _stuck_listed(entries, newer_than):
         stuck = Record(LISTED, None, None)
+        if described is not None:
+            stuck = _described(_record(roots, folder, entries, STUCK_FILE, read_stuck, site), described)
     else:
         stuck = _record(roots, folder, entries, STUCK_FILE, read_stuck, site)
     checklist = _record(roots, folder, entries, CHECKLIST_FILE, read_checklist, site)
@@ -530,7 +760,7 @@ def read_issue_records(roots, issue_dir, *, site=None) -> IssueRecords:
 
 
 def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),
-                      stuck_newer_than=None) -> SiteRecords:
+                      stuck_newer_than=None, stuck_open=None) -> SiteRecords:
     """The records of every direct subfolder of a planning directory that
     holds at least one of the three files, keyed by its name on disk. A
     linked subfolder is not read and is listed in `skipped`; nothing deeper
@@ -545,7 +775,12 @@ def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(
     documents (#202). Such a folder's STUCK, when its listing shows a plain
     file not modified after `stuck_newer_than` (the document's generated_at;
     None checks no time), is LISTED and not opened; every other STUCK is
-    read as before, so the default opens every one."""
+    read as before, so the default opens every one.
+
+    `stuck_open` ({folder name: the document's `stuck`}, #284) names those of
+    `stuck_listed` whose file is opened all the same, for its kind. A question
+    is read from its file; any other marker keeps the document's step, reason
+    and time; one that cannot be read is LISTED, with the reason."""
     try:
         listed = _list(roots, planning_dir, site)
     except FileNotFoundError:
@@ -563,7 +798,8 @@ def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(
         if not entry.is_dir:
             continue
         records = _read_folder(roots, os.path.join(os.fspath(planning_dir), entry.name), entry.name, site,
-                               plans=False, documented=entry.name in stuck_listed, newer_than=stuck_newer_than)
+                               plans=False, documented=entry.name in stuck_listed, newer_than=stuck_newer_than,
+                               described=(stuck_open or {}).get(entry.name))
         if any(record.status != ABSENT for record in (records.stuck, records.checklist, records.plan)):
             issues[entry.name] = records
     return SiteRecords(READ, None, issues, skipped)

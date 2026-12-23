@@ -231,3 +231,21 @@ def test_document_is_not_changed():
     before = copy.deepcopy(doc)
     map_document(doc)
     assert doc == before
+
+
+@pytest.mark.parametrize(("version", "stuck", "kind"), [
+    ("1.3", {"kind": "question"}, None),
+    ("1.4", {"kind": "question"}, "question"),
+    ("1.4", {"kind": "stuck"}, "stuck"),
+    ("1.5", {"kind": "watchdog"}, "watchdog"),
+    ("1.5", {"kind": None}, None),
+    ("1.5", {"kind": 7}, None),
+    ("1.5", {}, None),
+])
+def test_stuck_kind_from_minor_4(version, stuck, kind):
+    """`kind` is read from the minor that added it; a value that is not text leaves it unknown, so the build
+    opens the file, and never costs the entry."""
+    doc = two_issues(hp.facts({"issue": "Issue-1"}, {**STUCK, **stuck}))
+    got = map_document(hp.with_version(doc, version))
+    assert got.issue_facts[("alpha", "Issue-1")].stuck == IssueStuck(**STUCK, kind=kind)
+    assert got.issue_facts_skipped == ()

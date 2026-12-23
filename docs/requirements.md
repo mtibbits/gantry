@@ -203,8 +203,9 @@ acknowledging a security report within seven days (BRule-6).
   any devagent, whatever devagent's `wbs order` does. The match changes
   only with this requirement. {refines: SR-7}
 - FR-10: The daily screen lists fires first: open P0 leaves, stuck markers
-  on open issues that are not parked, and fires-list entries. It says
-  "nothing on fire" only when every source was read and the page is fresh.
+  on open issues that are not parked, questions held for the operator on
+  open issues, parked or not, and fires-list entries. It says "nothing on
+  fire" only when every source was read and the page is fresh.
   {refines: SR-6}
 - FR-11: The warm-up list shows today's planned tasks in order, each with
   its site, its estimate and context from the issue's records: the

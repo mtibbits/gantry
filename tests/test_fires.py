@@ -867,18 +867,21 @@ HARBOR_FIRES = [
 
 def test_sample_build_takes_documented_markers(tmp_path):
     """The samples' document holds harbor's three markers and quarry's Issue-9: their STUCK files
-    are listed, not opened, and the fires keep their reasons. quarry/Issue-20, which no node names
-    (so the document has no entry for it), stays on the folder walk (stuck_no_open_leaf)."""
+    are opened, since that document gives no kind (#284), and the fires keep the document's reasons.
+    quarry/Issue-20, which no node names (so the document has no entry for it), stays on
+    the folder walk (stuck_no_open_leaf)."""
     from helpers_config import copy_samples
 
     result = sample_build_of(copy_samples(tmp_path))
     statuses = {(site_name, issue): records.stuck.status for site_name, site_records in result.records.items()
                 for issue, records in site_records.issues.items() if records.stuck.status != dr.ABSENT}
-    assert statuses == {("harbor", "Issue-13"): dr.LISTED, ("harbor", "Issue-14"): dr.LISTED,
-                        ("harbor", "Issue-16"): dr.LISTED, ("quarry", "Issue-9"): dr.LISTED,
+    assert statuses == {("harbor", "Issue-13"): dr.PRESENT, ("harbor", "Issue-14"): dr.PRESENT,
+                        ("harbor", "Issue-16"): dr.PRESENT, ("quarry", "Issue-9"): dr.PRESENT,
                         ("quarry", "Issue-20"): dr.PRESENT}
     assert stuck_fires(result, "harbor") == HARBOR_FIRES
-    assert result.fires.stuck_parked == {"quarry": ("Issue-9",)}
+    assert stuck_fires(result, "quarry") == [
+        ("Issue-9", None, ("question 01: step 4 scope: The calibration weights are on loan to another site.",))]
+    assert result.fires.stuck_parked == {}
     assert result.fires.stuck_no_open_leaf == {"quarry": ("Issue-20",)}
 
 
@@ -898,7 +901,7 @@ def test_refused_issue_reads_disk(tmp_path):
     result = sample_build_of(copy)
     harbor_records = result.records["harbor"].issues
     assert harbor_records["Issue-13"].stuck.status == dr.PRESENT
-    assert harbor_records["Issue-14"].stuck.status == dr.LISTED
+    assert harbor_records["Issue-14"].stuck.status == dr.PRESENT  # opened for its kind (#284)
     assert stuck_fires(result, "harbor")[0] == ("Issue-13", None, ("step 2 draft: from disk",))
 
 
