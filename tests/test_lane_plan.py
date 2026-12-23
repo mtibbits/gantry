@@ -5,7 +5,9 @@ docs/lane-plan.md against the code. docs/lane-plan.md states the rules.
 """
 
 import json
+import re
 import shutil
+import tomllib
 from dataclasses import replace
 from pathlib import Path
 
@@ -19,9 +21,12 @@ from gantry.milestone import site_leaves
 from gantry.model import Leaf
 from gantry.sites import config_roots
 from helpers_config import copy_samples, demo_build, sample_build, write_config, written_bytes
+from helpers_docs import markdown_text, section
 from helpers_links import symlink
+from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "lane-plan.md"
 MACHINES = '[machine.gannet]\nfile = "gannet.json"\n[machine.tern]\nfile = "tern.json"\n'
 
 pytestmark = pytest.mark.verifies("gantry:EI-13")
@@ -591,3 +596,49 @@ def test_the_sample_plan_changes_no_output(tmp_path, monkeypatch):
     code, out, *printed_without = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0 and written_bytes(out) == pages
     assert printed_without == printed
+
+
+# --- docs/lane-plan.md ------------------------------------------------------------------------
+
+
+def test_doc_example_reads(tmp_path):
+    fences = re.findall(r"^```toml\n(.*?)^```$", markdown_text(DOC), re.M | re.S)
+    assert len(fences) == 1
+    result = read(tmp_path, fences[0], {**LEAVES, "orchard": (leaf("Issue-5"),)})
+    assert (result.read, result.problems) == (True, ())
+    assert [(one.name, len(one.issues)) for one in result.lanes] == [("cranes", 3), ("stone", 2)]
+    raw = tomllib.loads(fences[0])
+    assert set(raw) == set(lp.PLAN_KEYS)
+    assert {key for one in raw["lane"] for key in one} == set(lp.LANE_KEYS)
+    entries = [entry for one in raw["lane"] for entry in one["issues"] if isinstance(entry, dict)]
+    assert {key for entry in entries for key in entry} == set(lp.ENTRY_KEYS)
+
+
+def _first_cells(heading):
+    tables = [table for table in md_tables(markdown_text(DOC)) if table.heading == heading]
+    assert len(tables) == 1, heading
+    return tuple(row[0].strip("`") for row in tables[0].rows)
+
+
+def test_doc_lists_every_key_and_problem():
+    assert _first_cells("The file") == lp.PLAN_KEYS
+    assert _first_cells("A lane") == lp.LANE_KEYS
+    assert _first_cells("An issue") == lp.ENTRY_KEYS
+    assert _first_cells("The problems") == lp.KINDS
+
+
+def test_doc_states_the_operators_part():
+    text = " ".join(markdown_text(DOC).split())
+    assert "No command reads a lane plan yet" in text and "**A lane plan is private.**" in text
+    assert "`tools/commit_check.py` does not look for one" in text
+    assert "Only a complete lane may be called empty." in text
+    how = " ".join(section(markdown_text(DOC), "## How it is read").split())
+    assert "A page that shows one escapes it ([page-safety.md](page-safety.md))." in how
+    for duty in ("the order is a good one", "the machine can work on the lane's sites",
+                 "a `held_back` is taken off", "stays out of public places"):
+        assert duty in how, duty
+
+
+def test_readme_lists_the_format():
+    versioning = section(markdown_text(ROOT / "README.md"), "## Versioning & releases")
+    assert "(docs/lane-plan.md)" in versioning
