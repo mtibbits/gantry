@@ -1859,7 +1859,8 @@ def test_strategic_reads_history_once_per_built_site(tmp_path, monkeypatch):
     assert OWN_UNIT in built and len(built) == 4
     result, _, error = build.write_all(result)
     assert error is None and result.strategic_error is None
-    assert [c[0] for c in calls] == [name for name in built if name != OWN_UNIT]
+    # Read once each, before a page can fail to write; the second strategic render reuses them (#292).
+    assert [c[0] for c in calls] == built
     assert all(c[1] == config.as_of and c[2] == 2 for c in calls)
     assert len({id(c[3]) for c in calls}) == 1  # one cache for the build
 

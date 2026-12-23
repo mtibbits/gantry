@@ -113,6 +113,9 @@ NO_STEP = object()
 RTM_RENDER_ERROR = "cannot render rtm.html: {type}: {message}"
 RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
 RTM_WRITE_ERROR = "cannot write {file}: {why}"
+INDEX_FILE = "index.html"
+# The index's: the command line puts "cannot write <the index's path>: " before it.
+INDEX_WRITE_ERROR = "{why}"
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
 # page and a build warning, outside sample mode; the exit code is unchanged.
 WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
@@ -267,20 +270,15 @@ def render_reason(e: Exception, roots, forms=(RENDER_ERROR, RENDER_ERROR_BARE)) 
     return with_message.format(type=type(e).__name__, message=message)
 
 
-def _write_week(result, out):
-    """(result, the week page's path or None): the week view rendered and written,
-    or the result's week_error set. Any render exception is caught (#38)."""
-    roots = result.roots
+def _render_week(result):
+    """(the week view's text, None), or (None, the result's week_error) (#38). Any exception is
+    caught. (None, None) without a plan: there is no week view then."""
+    if result.plan is None:
+        return None, None
     try:
-        text = week.render_week(result.plan, result, result.stamp)
+        return week.render_week(result.plan, result, result.stamp), None
     except Exception as e:
-        why = render_reason(e, roots, (WEEK_RENDER_ERROR, WEEK_RENDER_ERROR_BARE))
-        return replace(result, week_error=why), None
-    try:
-        write_page(roots, out, week.PAGE.removesuffix(".html"), text)
-    except (OSError, OutsideRoots) as e:
-        return replace(result, week_error=WEEK_WRITE_ERROR.format(why=why_not_written(e, roots))), None
-    return result, out / week.PAGE
+        return None, render_reason(e, result.roots, (WEEK_RENDER_ERROR, WEEK_RENDER_ERROR_BARE))
 
 
 def own_status(site) -> str | None:
@@ -767,19 +765,23 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Write each page, then the week view, then strategic.html (#23), then
-    rtm.csv and rtm.html (#73, _write_rtm), then the index; delete nothing.
+    """Render every view once, then write each page, then the week view, strategic.html (#23),
+    rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
 
     Returns (result, written paths, index error). A page that cannot be
-    written turns its site into a not-built one in the returned result,
-    which the week view, the strategic page and the index are rendered from.
+    written turns its site into a not-built one in the returned result.
+    From the first file that cannot be written, each view still to be
+    written is rendered again, so it reports the failure. A view whose
+    first render failed is not rendered again: its error stands. A view
+    whose second render fails is not written.
+
     A strategic page that cannot be made or written sets the returned
     result's `strategic_error`, and the index gets no headline, shares or
     strategic link. When the output
-    folder itself cannot be made, nothing is written, the index error says
+    folder itself cannot be made, nothing is rendered or written, the index error says
     why and the returned result's `wrote_nothing` is set; when only
     sites/ cannot be, each page fails on its own and the index is written.
-    The week view (#38) is written when the result holds a plan; when it
+    There is a week view (#38) when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
     the index is written without its "Week view" link. When the matrix
     cannot be made or written, the result's `rtm_error` says why, only a
@@ -793,6 +795,16 @@ def write_all(result):
         mkdir_confined(roots, out, key="output_dir")
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
+
+    history = {}
+    week_text, error = _render_week(result)
+    result = replace(result, week_error=error)
+    strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
+    result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
+    matrix, error = _render_rtm(result)
+    result = replace(result, rtm_error=error)
+    index_text, index_error = _render_index(result, slots)
+
     written, pages, failed = [], {}, {}
     for name, text in result.pages.items():
         try:
@@ -804,55 +816,103 @@ def write_all(result):
         written.append(folder / f"{name}.html")
     summaries = tuple(not_built(s.name, failed[s.name]) if s.name in failed else s for s in result.summaries)
     result = replace(result, pages=pages, summaries=summaries)
-    view_links = []
-    if result.plan is not None:
-        result, path = _write_week(result, out)
-        if path is not None:
-            written.append(path)
-            view_links.append(week.LINK)
-    week_link = week.LINK if week.LINK in view_links else None
-    slots, thieves_failed, strategic_error = _write_strategic(result, roots, out, week_link=week_link)
-    if strategic_error is None:
-        written.append(out / views_strategic.STRATEGIC_FILE)
-    result = replace(result, strategic_error=strategic_error, thieves_failed=thieves_failed)
-    view_links += slots.pop("view_links", [])
-    paths, rtm_error = _write_rtm(result, roots, out)
-    written += paths
-    result = replace(result, rtm_error=rtm_error)
-    view_links.append(rtm.LINK if rtm_error is None else (rtm.NOT_BUILT.format(reason=rtm_error), None))
+
+    stale = bool(failed)  # a view rendered so far may not report the latest failure
+    if week_text is not None:
+        if stale:
+            week_text, error = _render_week(result)
+        if week_text is not None:
+            error = _write_view(result, out, week.PAGE, week_text, WEEK_WRITE_ERROR)
+        if error is None:
+            written.append(out / week.PAGE)
+        else:
+            result, stale = replace(result, week_error=error), True
+    if strategic_text is not None:
+        if stale:
+            strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
+        if strategic_text is not None:
+            error = _write_view(result, out, views_strategic.STRATEGIC_FILE, strategic_text, STRATEGIC_WRITE_ERROR)
+        if error is None:
+            written.append(out / views_strategic.STRATEGIC_FILE)
+        else:
+            slots, thieves_failed, stale = {}, {}, True
+        result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
+    if matrix is not None:
+        if stale:
+            matrix, error = _render_rtm(result)
+        if matrix is not None:
+            paths, error = _write_rtm(result, out, *matrix)
+            written += paths
+        if error is not None:
+            result, stale = replace(result, rtm_error=error), True
+    if index_text is not None:
+        if stale:
+            index_text, index_error = _render_index(result, slots)
+        if index_text is not None:
+            index_error = _write_view(result, out, INDEX_FILE, index_text, INDEX_WRITE_ERROR)
+        if index_error is None:
+            written.append(out / INDEX_FILE)
+    return result, written, index_error
+
+
+def _write_view(result, out, file, text, form):
+    """Write one top-level page; None, or `form` with why it could not be written, naming no path."""
     try:
-        write_page(roots, out, "index", render_index(result, view_links=view_links, **slots))
+        write_page(result.roots, out, file.removesuffix(".html"), text)
     except (OSError, OutsideRoots) as e:
-        return result, written, why_not_written(e, roots)
-    return result, written + [out / "index.html"], None
+        return form.format(file=file, why=why_not_written(e, result.roots))
+    return None
 
 
-def _write_rtm(result, roots, out):
+def _render_index(result, slots):
+    """(the index's text, None), or (None, why it cannot be written).
+
+    `slots` is index_slots' value, {} without a strategic page; it is not changed, because the
+    index can be rendered twice from it. The list of views holds each one the result has no
+    error for, and the reason in place of the matrix's link. Only a file error is caught."""
+    slots = dict(slots)
+    view_links = [link for link in (_week_link(result),) if link is not None]
+    view_links += slots.pop("view_links", [])
+    view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
+    try:
+        return render_index(result, view_links=view_links, **slots), None
+    except (OSError, OutsideRoots) as e:
+        return None, why_not_written(e, result.roots)
+
+
+def _week_link(result):
+    """The week view's (label, href), or None when there is no week view or it failed."""
+    return week.LINK if result.plan is not None and result.week_error is None else None
+
+
+def _render_rtm(result):
+    """((the matrix page's text, rtm.csv's bytes), None), or (None, the clause after "RTM not
+    built: ") (#73). The model and both texts are made in one `try`."""
+    try:
+        model = rtm.rtm_model(result)
+        return (rtm.render_rtm(model, result.stamp), rtm.rtm_csv(model)), None
+    except Exception as e:
+        return None, render_reason(e, result.roots, (RTM_RENDER_ERROR, RTM_RENDER_ERROR_BARE))
+
+
+def _write_rtm(result, out, text, data):
     """(the paths written, None) when both were written, else (the paths written, the clause
-    after "RTM not built: ") (#73). The model and both texts are made in one `try`; the CSV
+    after "RTM not built: ") (#73). The CSV
     is written first, so a fresh page never links a stale CSV: when only the page fails,
     the new rtm.csv is returned, and an rtm.html an earlier build left is kept. The clause
     names no path; the exit code never reads it."""
     try:
-        model = rtm.rtm_model(result)
-        text = rtm.render_rtm(model, result.stamp)
-        data = rtm.rtm_csv(model)
-    except Exception as e:
-        return [], render_reason(e, roots, (RTM_RENDER_ERROR, RTM_RENDER_ERROR_BARE))
-    try:
-        write_confined(roots, out / rtm.CSV_FILE, data, key="output_dir")
+        write_confined(result.roots, out / rtm.CSV_FILE, data, key="output_dir")
     except (OSError, OutsideRoots) as e:
-        return [], RTM_WRITE_ERROR.format(file=rtm.CSV_FILE, why=why_not_written(e, roots))
-    try:
-        write_page(roots, out, rtm.PAGE.removesuffix(".html"), text)
-    except (OSError, OutsideRoots) as e:
-        return [out / rtm.CSV_FILE], RTM_WRITE_ERROR.format(file=rtm.PAGE, why=why_not_written(e, roots))
+        return [], RTM_WRITE_ERROR.format(file=rtm.CSV_FILE, why=why_not_written(e, result.roots))
+    error = _write_view(result, out, rtm.PAGE, text, RTM_WRITE_ERROR)
+    if error is not None:
+        return [out / rtm.CSV_FILE], error
     return [out / rtm.PAGE, out / rtm.CSV_FILE], None
 
 
-def _write_strategic(result, roots, out, *, week_link):
-    """Write strategic.html from one StrategicModel, made after the site
-    pages are written so "built" means what the index says (#23).
+def _render_strategic(result, history):
+    """Render strategic.html from one StrategicModel, so "built" means what the index says (#23).
 
     The model carries the build's effort figures (#25): the effort summary
     and the attention per finished issue, as of the model's as-of date over
@@ -861,18 +921,19 @@ def _write_strategic(result, roots, out, *, week_link):
     fault.
 
     The band (#24) is attached inside the same `try`: the milestone's state
-    and the binding resource of this build's plan, in memory, the week view's
-    link when `week_link` is given. A fault there fails the page like any
+    and the binding resource of this build's plan, in memory, and the week view's
+    link when the result has a week view with no error. A fault there fails the page like any
     render fault, on purpose: the band reads only what the build validated.
 
-    Returns (the index's slots, {site: exception type name} for each site
-    whose thieves were not derived, None), or ({}, {}, the error clause) when
-    the model, the render or the write failed: the index then gets no headline,
-    shares or strategic link, so it never links a page that was not written.
-    The clause is "cannot render strategic.html: ..." for a model or render
-    fault and "cannot write strategic.html: ..." for a write fault, as the
-    week view's are (#38).
+    `history` is a dict of the caller's, filled from site_history on the first render and read on
+    a second one, so git history is read once per built site (#29). The second render may hold a
+    site whose page failed; derive_thieves looks sites up by name.
+
+    Returns (the page's text, the index's slots, {site: exception type name} for each site
+    whose thieves were not derived, None), or (None, {}, {}, the error clause) when
+    the model or the render failed: "cannot render strategic.html: ...".
     """
+    roots = result.roots
     try:
         model = strategic.strategic_model(result)
         # The effort figures (#25) go on the model before the thieves are derived from it.
@@ -885,19 +946,16 @@ def _write_strategic(result, roots, out, *, week_link):
         model = replace(model, binding=binding.binding_from_plan(result.plan),
                         milestone=milestone.milestone_status(result.portfolio, result.portfolio_entries, result))
         limits = thieves.thresholds(result.portfolio)
-        history = site_history(result, limits["neglect"])
+        if not history:
+            history.update(site_history(result, limits["neglect"]))
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)
         model = thieves.attach(model, by_site, thieves.fires_without_site(result.fires))
-        text = views_strategic.render_strategic(result, model, week_link=week_link)
+        text = views_strategic.render_strategic(result, model, week_link=_week_link(result))
         slots = views_strategic.index_slots(model)
         failed = {name: got.failed for name, got in by_site.items() if got.failed is not None}
     except Exception as e:
-        return {}, {}, render_reason(e, roots, (STRATEGIC_RENDER_ERROR, STRATEGIC_RENDER_ERROR_BARE))
-    try:
-        write_page(roots, out, views_strategic.STRATEGIC_PAGE, text)
-    except (OSError, OutsideRoots) as e:
-        return {}, {}, STRATEGIC_WRITE_ERROR.format(why=why_not_written(e, roots))
-    return slots, failed, None
+        return None, {}, {}, render_reason(e, roots, (STRATEGIC_RENDER_ERROR, STRATEGIC_RENDER_ERROR_BARE))
+    return text, slots, failed, None
 
 
 def site_history(result, weeks) -> dict:
