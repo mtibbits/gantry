@@ -3,6 +3,9 @@
 The JavaScript side runs from a built page, through #53's run_function, so the
 copy under test is the one a page carries. Each Node test takes the `node`
 fixture: it skips without Node and jsdom, and fails instead under CI.
+
+The constructed sets live here, so the main checks of work_order (against
+plan on one lane) and heaviest (against every chain) do too; they need no Node.
 """
 
 import importlib.util
