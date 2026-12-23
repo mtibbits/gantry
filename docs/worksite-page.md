@@ -1050,13 +1050,13 @@ Resting on a bar, tapping it or tabbing to it pins its leaf in the
 [leaf details pane](#the-leaf-details-pane), which adds the leaf's lane and
 days in the current plan and its role in the schedule.
 
-The scheduler is `gantry/schedule.py`, a plain function over leaf data with
-no page or site code in it. Its line-for-line twin `gantry/static/schedule.js`
-is inlined into the page, and `tests/test_schedule_agreement.py` holds the
-two to the same start, end and lane for every leaf, calling the page's copy
-through the page-script harness. `tools/check_schedulers.py --config FILE
---out DIR` runs the same comparison on real sites; it refuses a `DIR` inside
-the repository and prints only counts.
+The scheduler is `gantry/schedule.py`, a plain function over leaf data with no
+page or site code in it. The page's copy, `gantry/static/schedule.js`, matches
+its `plan` line for line and is inlined into the page, and
+`tests/test_schedule_agreement.py` holds the two to the same start, end and
+lane for every leaf, calling the page's copy through the page-script harness.
+`tools/check_schedulers.py --config FILE --out DIR` runs the same comparison on
+real sites; it refuses a `DIR` inside the repository and prints only counts.
 
 ### The leaf details pane
 
