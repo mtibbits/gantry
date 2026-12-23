@@ -1,5 +1,6 @@
 """The navigation bar and the order a full build renders and writes its views in (#292)."""
 
+import re
 import shutil
 
 import pytest
@@ -8,8 +9,11 @@ import helpers_portfolio as hp
 from gantry import build
 from gantry.build import build_all, write_all
 from gantry.config import load_config
-from gantry.views import rtm, strategic, week
+from gantry.render import embed_json, esc
+from gantry.views import nav, rtm, strategic, week
 from helpers_config import page_links, run_main, write_site_tree
+from page_safety import RULES
+from test_leaf_pane import blocks, media, rule
 from test_worksite_page import find, text_of, tree
 
 # The views write_all renders: {file: (the module it calls the renderer through, the renderer)}.
@@ -174,3 +178,58 @@ def test_index_render_fault_writes_no_page(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="fault"):
         run_main("--config", str(config))
     assert list((tmp_path / "out").rglob("*.html")) == []
+
+
+# --- the bar and its sheet --------------------------------------------------------------
+
+ALL_VIEWS = tuple(file for file, _ in nav.VIEWS)
+
+
+def test_bar_markup():
+    assert nav.bar(ALL_VIEWS, "week.html") == (
+        '<nav aria-label="Views"><a href="index.html">Index</a><a href="week.html" aria-current="page">Week plan</a>'
+        '<a href="strategic.html">Strategic</a><a href="rtm.html">Traceability</a></nav>')
+    assert nav.bar(ALL_VIEWS, None) == (
+        '<nav aria-label="Views"><a href="../index.html" aria-current="true">Index</a><a href="../week.html">Week plan</a>'
+        '<a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
+
+
+def test_bar_leaves_out_a_view_not_given():
+    assert page_links(nav.bar(("rtm.html", "index.html"), "rtm.html")) == ["index.html", "rtm.html"]
+    assert nav.bar((), None) == "" == nav.bar((), "week.html")
+
+
+def test_views_are_the_files_the_views_write():
+    assert ALL_VIEWS == (nav.INDEX, week.PAGE, strategic.STRATEGIC_FILE, rtm.PAGE)
+
+
+def test_place_needs_exactly_one_slot():
+    assert nav.place(f"a{nav.SLOT}b", (), None) == "ab"
+    for page in ("ab", f"a{nav.SLOT}{nav.SLOT}b"):
+        with pytest.raises(ValueError, match="one <nav></nav>"):
+            nav.place(page, ALL_VIEWS, None)
+
+
+def test_a_value_cannot_hold_the_slot():
+    assert nav.SLOT not in esc(nav.SLOT)
+    assert nav.SLOT not in embed_json([nav.SLOT])
+
+
+def test_nav_css_sizes():
+    css = nav.css()
+    top = blocks(re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    bar, link = rule(top, "nav"), rule(top, "nav a")
+    assert (bar["position"], bar["top"], bar["overflow-x"]) == ("sticky", "0", "auto")
+    assert link["min-height"] == "44px"
+    assert (link["flex"], link["white-space"]) == ("none", "nowrap")
+    border = int(re.match(r"(\d+)px solid", bar["border-bottom"])[1])
+    root = rule(top, ":root:has(nav)")
+    assert root["--nav"] == f"{44 + border}px"
+    assert "var(--nav)" in root["scroll-padding-top"]
+    assert rule(media(css, "@media print"), "nav")["display"] == "none"
+
+
+def test_page_rules_allow_the_bar():
+    assert "nav" in RULES["allowed_tags"] and "aria-current" in RULES["allowed_attrs"]
+    for key in ("allowed_tags", "allowed_attrs"):
+        assert list(RULES[key]) == sorted(RULES[key])
