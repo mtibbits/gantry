@@ -913,11 +913,17 @@ def stub(cls, reply):
 
 ELEMENT = {"tag": "p", "attrs": [], "classes": [], "text": ""}
 REQUEST = {"method": "GET", "url": "/x", "cache": None, "api": "fetch"}
+SCROLL = {"element": ELEMENT, "connected": True, "options": None}
 
 
 def _requests(page):
     page._clock = True
     return page.requests()
+
+
+def _scrolls(page):
+    page._scrolls = True
+    return page.scrolls()
 
 
 def _version(page, monkeypatch):
@@ -930,6 +936,7 @@ PAGE_CALLS = {
     "planted": lambda page, _: page.planted_nodes([]),
     "active": lambda page, _: page.active(),
     "requests": lambda page, _: _requests(page),
+    "scrolls": lambda page, _: _scrolls(page),
     "version": _version,
 }
 
@@ -952,6 +959,10 @@ PAGE_CALLS = {
     pytest.param("requests", [{**REQUEST, "url": 5}], id="requests_url"),
     pytest.param("requests", [{**REQUEST, "cache": 5}], id="requests_cache"),
     pytest.param("requests", [{**REQUEST, "api": None}], id="requests_api"),
+    pytest.param("scrolls", 5, id="scrolls_int"),
+    pytest.param("scrolls", [{"element": ELEMENT, "options": None}], id="scrolls_no_connected"),
+    pytest.param("scrolls", [{"element": ELEMENT, "connected": True}], id="scrolls_no_options"),
+    pytest.param("scrolls", [{**SCROLL, "element": {"tag": "p"}}], id="scrolls_partial_element"),
     pytest.param("version", 5, id="version_int"),
     pytest.param("version", {"node": 24}, id="version_node"),
 ])

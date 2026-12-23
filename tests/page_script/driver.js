@@ -221,6 +221,7 @@ function beforeParse(page, window) {
   Object.defineProperty(window.document, "visibilityState", {
     get: () => (page.visible ? "visible" : "hidden"), configurable: true,
   });
+  if (page.scrolls !== null) installScrolls(page, window);
   if (page.time !== null) {
     // The own URL is the URL opened, without its fragment, fixed at open.
     if (page.ownURL === null) page.ownURL = resolveURL(window, page.url);
@@ -346,6 +347,21 @@ function httpGet(url) {
   });
 }
 
+// jsdom has no scrollIntoView. This one records what the page asked and moves
+// nothing (#110). The options are encoded now, with this window's own
+// Object.prototype, so neither a reload nor a later change to them is seen.
+function installScrolls(page, window) {
+  window.Element.prototype.scrollIntoView = function (options) {
+    let encoded = null;
+    try {
+      if (options !== undefined) encoded = encode(options, "options", window.Object.prototype);
+    } catch (e) {
+      throw new Error("the page-script harness cannot record scrollIntoView: " + e.message);
+    }
+    page.scrolls.push({ el: this, options: encoded });
+  };
+}
+
 // source is {path} or {url}: the file read again, or the URL fetched again.
 async function readSource(source) {
   if (source.url !== undefined) return httpGet(source.url);
@@ -392,8 +408,9 @@ async function build(page, text) {
 }
 
 // source is {path} or {url}; clock is the controlled clock's start in ms, or null;
-// errors is the step's list, which becomes the record's.
-async function load(source, clock, errors) {
+// errors is the step's list, which becomes the record's; scrolls is whether
+// scrollIntoView is there, and recorded.
+async function load(source, clock, errors, scrolls = false) {
   // remembered: name -> {selector, nodes}, the references remember keeps for
   // same. Nothing is written to a DOM node.
   const page = {
@@ -403,6 +420,8 @@ async function load(source, clock, errors) {
     document: null,
     errors,
     remembered: new Map(),
+    // The scrollIntoView calls as {el, options}, kept across reloads; null when not recorded.
+    scrolls: scrolls ? [] : null,
     visible: true,
     time: clock === null ? null : makeTime(clock),
     // Clock pages only: the own URL, the HEAD answer and the request log.
@@ -446,13 +465,18 @@ function matchAll(page, selector) {
   }
 }
 
-function query(page, selector) {
-  return matchAll(page, selector).map((el) => ({
+// An element as a reply carries it.
+function shown(el) {
+  return {
     tag: tagOf(el),
     attrs: Array.from(el.attributes, (a) => [a.name, a.value]),
     classes: Array.from(el.classList),
     text: el.textContent,
-  }));
+  };
+}
+
+function query(page, selector) {
+  return matchAll(page, selector).map(shown);
 }
 
 // An empty set would leave same() true while the match stayed empty, which
@@ -743,12 +767,14 @@ async function keyAt(page, target, name) {
 function active(page) {
   const el = page.document.activeElement;
   if (el === null || el === page.document.body) return null;
-  return {
-    tag: tagOf(el),
-    attrs: Array.from(el.attributes, (a) => [a.name, a.value]),
-    classes: Array.from(el.classList),
-    text: el.textContent,
-  };
+  return shown(el);
+}
+
+// The recorded scrollIntoView calls, in order; each element is read now.
+function scrolls(page) {
+  if (page.scrolls === null) throw new Error("scrolls: the page was opened without record_scrolls");
+  // The document now open: after a reload, an old element is still connected to its own, closed one.
+  return page.scrolls.map(({ el, options }) => ({ element: shown(el), connected: page.document.contains(el), options }));
 }
 
 // A change of visibility fires visibilitychange on the document; the same
@@ -881,6 +907,7 @@ async function handle(request, state) {
         request.url !== undefined ? { url: request.url } : { path: request.path },
         request.clock === undefined ? null : request.clock,
         activeErrors,
+        request.scrolls === true,
       );
       return null;
     case "query":
@@ -923,6 +950,8 @@ async function handle(request, state) {
       return null;
     case "active":
       return active(needPage(state));
+    case "scrolls":
+      return scrolls(needPage(state));
     case "advance":
       await advance(needClock(state, "advance"), request.ms);
       return null;
