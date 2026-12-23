@@ -449,9 +449,11 @@ LEAD_STALE = ACTUALS_STALE.format(path=ACTUALS_LEAD)
 ACTUALS_KIND = sp.ACTUALS_KIND
 # The empty form of a slot: no milestones source and no transcript call charged to the issue.
 EMPTY_SLOT = {"milestones": None, "sessions": [], "time": None, "tokens": None}
-# The five fields of an IssueActuals the reader takes from neither an empty slot nor an actuals 1.0 one
-# (#235), for a test that builds one by hand; such a slot's time holds `agent_busy_s`, so it overrides that.
-NO_SPLIT = {"agent_busy_s": None, "tests_s": None, "ci_s": None, "model_s": None, "fable_tokens": None}
+# The six fields of an IssueActuals the reader takes from neither an empty slot nor an actuals 1.0 one (five
+# from #235, `spans` from #298), for a test that builds one by hand; such a slot's time holds `agent_busy_s`,
+# so it overrides that.
+NO_SPLIT = {"agent_busy_s": None, "tests_s": None, "ci_s": None, "model_s": None, "fable_tokens": None,
+            "spans": None}
 ACTUALS_AT = "2026-01-12T09:00:00Z"
 SLOT_SESSIONS = (("h1", "-work-alpha", "0b7c2f1e-5d1a-4c55-9a43-3f1d2e8b9c10"),)
 SLOT_EVENTS = (("2026-11-01T14:02:11Z", "opened", "https://tracker.example/alpha/issues/4"),
@@ -460,18 +462,19 @@ SLOT_EVENTS = (("2026-11-01T14:02:11Z", "opened", "https://tracker.example/alpha
 
 
 def slot(*, sessions=SLOT_SESSIONS, time=(610.0, 4980.5), tokens=2029120.0, events=SLOT_EVENTS, busy=5400.0,
-         kinds=ABSENT, by_model=ABSENT) -> dict:
+         kinds=ABSENT, by_model=ABSENT, spans=ABSENT) -> dict:
     """One issue's actuals slot in devagent's whole shape, the fields Gantry's reader drops included.
 
     `sessions` is (host, cwd_slug, session) rows; `time` is (operator_s, agent_wall_s), or None for
     null; `tokens` is the total, or None for null; `events` is (at, event, source) rows, or None for
-    `milestones: null` (the events were not read, which is not `[]`). `busy`, `kinds` and `by_model`
-    are `time.agent_busy_s`, `time.kinds` and `tokens.by_model` (#235), each written as given, None
-    as null, and no key for ABSENT: the default is an actuals 1.0 slot, which has neither of the
-    last two. They need a `time` and a `tokens` that are not null."""
+    `milestones: null` (the events were not read, which is not `[]`); a row may go on with a `step` and
+    a `revision` (devagent#1343), and has no key for one it does not give. `busy`, `kinds`, `spans` and
+    `by_model` are `time.agent_busy_s`, `time.kinds` (#235), `time.spans` (#298) and `tokens.by_model`,
+    each written as given, None as null, and no key for ABSENT: the default is an actuals 1.0 slot,
+    which has none of the last three. They need a `time` and a `tokens` that are not null."""
     out = {
-        "milestones": None if events is None else [{"at": at, "event": event, "source": source}
-                                                   for at, event, source in events],
+        "milestones": None if events is None else [dict(zip(("at", "event", "source", "step", "revision"), row))
+                                                   for row in events],
         "sessions": [{"cwd_slug": cwd_slug, "host": host, "session": session}
                      for host, cwd_slug, session in sessions],
         "time": None if time is None else {
@@ -483,7 +486,7 @@ def slot(*, sessions=SLOT_SESSIONS, time=(610.0, 4980.5), tokens=2029120.0, even
                      "model": "(unknown)", "output": 41200}]},
     }
     for part, key, value in (("time", "agent_busy_s", busy), ("time", "kinds", kinds),
-                             ("tokens", "by_model", by_model)):
+                             ("time", "spans", spans), ("tokens", "by_model", by_model)):
         if out[part] is not None:
             if value is ABSENT:
                 out[part].pop(key, None)

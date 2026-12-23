@@ -1,0 +1,217 @@
+# The look-back
+
+A look-back is an account of one past week, or of any other stretch of
+time: which issues finished in it, on which machine, in which phases, and
+when each was worked on or waited for the operator. `gantry/look_back.py`
+works it out (#298). The page that will show it is #299.
+
+`look_back(sites, actuals, start, end, reference)` reads no file and no
+clock. The caller passes the sites' leaves, the actuals part of devagent's
+portfolio JSON, the start and the end, and the reference time, which is the
+time the account is as of.
+
+## What it reads
+
+Everything comes from the portfolio JSON
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)):
+each issue's dated event rows, its sessions' machines and, when they are
+there, its `time.spans` and the `step` and `revision` of a row. The last
+three are devagent's to add (mtibbits/devagent#1343), which is not released.
+
+`time.spans` says when an issue was worked on (`busy`) and when it waited
+for the operator (`waiting`). devagent#1343 names the two lists and says
+that each span names its machine. The key names below are Gantry's
+assumption until a release fixes them:
+
+```json
+{"busy": [{"start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:30:00Z", "host": "laptop"}],
+ "waiting": [{"start": "2026-11-10T15:30:00Z", "end": "2026-11-10T16:10:00Z", "host": "laptop"}]}
+```
+
+A span with no machine, with no readable start or end, or that ends before
+it starts is dropped and counted. A missing list, or a value that is not a
+list, counts as one. None of them refuses the document. A list that is
+missing, is not a list, or holds nothing that can be read was not read. Its
+time is not known, while an empty list says that there was no such time.
+
+Times are devagent's, with the zone it gives them. A time with no zone is
+read as UTC. Every time in the result is in UTC.
+
+Nothing is known after the time the actuals were made, which the result
+gives in `coverage`. A caller whose reference time is later sees too few
+hours, and too many with no issue worked on. The time the actuals were made
+is itself a reference time that has neither.
+
+## The week
+
+The stretch runs from its start to just before its end, of any length. One
+that ends after the reference time is open: it ends at the reference time,
+and an issue that finished at that very time is in it. Rows and spans after
+the reference time are ignored; a row that has only a date is ignored when
+its UTC date is later.
+
+## Finished issues
+
+An issue is finished when its leaf is done. Its finish day is the strategic
+page's ([strategic-page.md](strategic-page.md#attention-per-finished-issue)):
+the latest `closed` row, else the latest `mr_merged` row. devagent gives
+`closed` as a date alone, which is read as a UTC date. The finish time is
+then the first of these:
+
+1. the latest `mr_merged` row on that UTC date;
+2. the latest other row on it that has a time;
+3. the end of that date, 23:59:59 UTC, marked "day only". It is never later
+   than the reference time.
+
+devagent writes merge times in UTC. With no `closed` row, a merge time in
+another zone gives the finish day of its own zone.
+
+The finish time alone decides the week, so two weeks in a row hold every
+finished issue once.
+
+- An issue on two leaves of a site counts once, at the first.
+- One whose leaf is skipped (`[-]`) is returned apart and is in no count.
+- A done leaf with no finish day is counted for its site as "finished, day
+  not known": one with no `issue:` value, with no actuals, or with neither a
+  `closed` nor an `mr_merged` row.
+- When none of a site's issues is in the actuals, or the event history of
+  any of them was not read, the site gives no issues and no counts, and says
+  why, as on the strategic page.
+- An issue with no session is kept, unlike on the strategic page.
+
+An issue's start is the earlier of its first row with a time and its first
+busy span, and never later than its finish. With neither, its start is not
+known: it has a finish and no start, no phases and no parked hours. One that
+started before the stretch, or whose end is after it, is marked as cut on
+that side; its start and end times are given whole.
+
+An issue's revisions are its `revision_started` rows. devagent writes them
+from the second revision on, so an issue that was never revised has 0.
+
+When the document has no actuals to show, the result holds the strategic
+page's reason in place of the week, beside its times and `coverage`
+([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
+
+## Phases
+
+Each finished issue has a list of stretches, each in one of the five phases
+of the phase row ([worksite-page.md](worksite-page.md#the-phase-row)): plan, implement,
+check, merge and wrap up. `gantry/phases.py` holds the table of step names.
+
+- The first stretch begins at the issue's start. A finished step (a
+  `step_done` row, and no other) ends the stretch that began at the step
+  before it, and gives it its phase. Rows of the same time are taken in
+  devagent's order.
+- Wrap-up follows the merge, so an issue's end is the later of its finish
+  and its last finished step. The stretches run to the end, and the last one
+  keeps the last phase.
+- A step whose name is not in the table keeps the phase of the stretch
+  before it. A first step with such a name is plan.
+- From a `parked` row to the next `resumed` one, or to the end, the issue is
+  parked and in no phase. The time on each side of a park takes the phase of
+  the step that ends it. A step that finishes inside a park does not end the
+  park. So when devagent parked an issue, worked on it again and wrote no
+  `resumed` row, all that later time is shown as parked.
+- When no finished step has a name, the phases are not measured, and the
+  parked time still is.
+
+devagent writes `step_done` at a step's first log line in a revision, not at
+its last. So when a merge waited after that line, the wait counts as wrap
+up.
+
+Phase and parked hours are those inside the stretch of time looked at. They
+are time that passed, not time worked: waits and nights are in them.
+
+## Hours
+
+An issue's busy and waiting hours are those of its spans inside the stretch
+of time looked at and before the issue's end. Later spans add nothing to
+them. On one machine, spans that overlap count once, and an issue's hours
+are the sum over its machines. Busy and waiting are apart: a time that is in
+both counts in both.
+
+Only a span says on which machine there was time. So an issue is measured on
+the machines that its spans name, for busy time when its busy list was read
+and for waiting when its waiting list was. A machine that only its sessions
+name is listed with no hours. An issue with no span that can be used, two
+empty lists included, is still a finished issue, with the same finish, and
+its hours are not measured.
+
+A week with a clock change is an hour shorter or longer than 168 hours, and
+its hours are counted as they passed.
+
+## Lanes
+
+A lane is one site's work on one machine. There is one for each machine and
+site that has a finished issue or busy time in the stretch.
+
+- An issue belongs to the machine with most of its busy time, counted over
+  its whole life up to the reference time and not only the stretch. Of
+  machines with equal time, the first by name. The result names every
+  machine the issue ran on, with its hours.
+- An issue whose busy time is not measured belongs to the machine its
+  sessions name, when they all name one. Otherwise it is in its site's lane
+  named "machine not known".
+- A lane's times are those of all the site's issues on that machine,
+  finished or not, joined where they overlap. So a lane can hold time of an
+  issue that finished in another week, or that is drawn on another machine.
+  The lane lists the issues that were worked on in it.
+- A lane's hours cover the issues measured there. So they can be 0 beside a
+  finished issue whose own hours are not measured.
+- Waiting alone makes no lane. In a week in which a machine only waited, it
+  has no lane, and its waiting is not in the week's.
+- The machines that the actuals name and that have no lane are listed.
+
+A session's machine is `local` when it ran on the build machine, while a
+span carries that machine's own name (devagent#1343), and the document does
+not say that they are the same. Gantry works it out: when the spans of all
+the issues whose sessions are all `local` name one machine, that machine is
+the build machine, and `local` is read as its name everywhere in the result.
+The strategic page still says `local`. When those spans name no machine, or
+two, `local` stays a machine of its own. That happens after a change of the
+machine's `host_id`, until the old name is gone from the actuals.
+
+## Totals
+
+- Finished issues are counted per site.
+- The week's busy and waiting hours are the sum of its lanes'. Its waiting
+  can be larger than the sum over its issues, because time after an issue's
+  end is still in the lane.
+- For each machine that has a lane, "no issue worked on" is the part of the
+  stretch in which no issue of any site was busy or waiting there. It counts
+  spans on issues that no leaf holds too, which are in no lane. Work that
+  devagent charges to no issue has no times, so the figure does not say that
+  the machine was idle.
+
+## What was not measured
+
+A figure that was not measured is absent and never 0:
+
+- the busy or waiting hours of an issue whose spans give none, and those of a
+  lane when no issue in it has them;
+- an issue's phase hours, when no finished step has a name, and both its
+  phase and its parked hours, when its start is not known;
+- the week's hours, when no lane has a figure, or when there is no lane and
+  they were measured for no leaf's issue;
+- a machine's "no issue worked on", when a finished or skipped issue of the
+  week belongs there and its hours are not measured.
+
+With no lane, a week whose hours are 0 is one in which no measured issue was
+worked on. An issue with no spans may still have been.
+
+A machine's "no issue worked on" is marked as perhaps too high when an issue
+of the week that belongs to another machine ran there too, for hours that
+are not measured. Every machine's is marked while an issue of the week whose
+hours are not measured is in "machine not known", or ran on `local` and
+Gantry could not work out which machine that is.
+
+The mark covers the issues of the week only. These leave a figure too high
+with no mark:
+
+- an issue with no spans that did not finish, or that is in no week because
+  its history was not read or its finish day is not known;
+- an issue measured on another machine that also has a session on `local`,
+  while Gantry cannot work out which machine that is;
+- a damaged span. Spans are counted as dropped over the whole document, and
+  while that count is above 0 any hours can be too low as well;
+- a reference time after the time the actuals were made.
