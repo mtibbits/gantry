@@ -811,9 +811,18 @@ def test_directory_roots_writable_is_a_union(tmp_path):
 
 
 def test_every_path_key_has_a_root_kind():
-    from gantry.config import KEYS, REFRESH_KEYS, REQUIREMENTS_KEYS, SITE_KEYS, Key, missing_root_kinds
+    from gantry.config import (
+        KEYS,
+        LIVE_KEYS,
+        MACHINE_KEYS,
+        REFRESH_KEYS,
+        REQUIREMENTS_KEYS,
+        SITE_KEYS,
+        Key,
+        missing_root_kinds,
+    )
 
-    assert missing_root_kinds(KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS) == []
+    assert missing_root_kinds(KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS, MACHINE_KEYS, LIVE_KEYS) == []
     planted = Key("x", "path", False, None, "#0", "`x`")
     assert missing_root_kinds(KEYS, (planted,)) == ["x"]
     planted = Key("y", "path_or_false", False, None, "#0", "`y`")
@@ -823,14 +832,14 @@ def test_every_path_key_has_a_root_kind():
     from gantry.config import PATH_KINDS
 
     assert PATH_KINDS == ("path", "path_or_false", "path_or_paths")
-    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS):
+    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS, *MACHINE_KEYS, *LIVE_KEYS):
         if key.kind in PATH_KINDS:
             assert key.root in ("file", "directory"), key.name
 
 
 # Each key registry in gantry.config, and how a root made from one of its keys is named.
 PATH_KEY_TABLES = {"KEYS": "", "SITE_KEYS": "site.s.", "REQUIREMENTS_KEYS": "requirements.",
-                   "REFRESH_KEYS": "refresh."}
+                   "REFRESH_KEYS": "refresh.", "MACHINE_KEYS": "machine.s.", "LIVE_KEYS": "live."}
 
 
 def _every_path_key(folder):
@@ -855,6 +864,7 @@ def _every_path_key(folder):
     config.devagent_config.write_bytes(b'[project.s]\ndevdoc_dir = "planning"\n')
     config.sites = {"s": tables["SITE_KEYS"]}
     config.requirements, config.refresh = tables["REQUIREMENTS_KEYS"], tables["REFRESH_KEYS"]
+    config.machines, config.live = {"s": tables["MACHINE_KEYS"]}, tables["LIVE_KEYS"]
     return wanted, config_roots(config)
 
 
@@ -921,6 +931,23 @@ def test_verification_paths_are_file_roots(tmp_path):
     assert read_bytes_confined(roots, results / "a.xml", key="x") == b"<testsuites/>\n"
     with pytest.raises(OutsideRoots):
         read_bytes_confined(roots, results / "sibling.xml", key="x")
+
+
+def test_machine_file_is_a_read_only_file_root(tmp_path):
+    """A machine's `file` admits that one file and nothing beside it (#278)."""
+    from helpers_config import write_config
+
+    (tmp_path / "live").mkdir()
+    for name in ("gannet.json", "sibling.json"):
+        (tmp_path / "live" / name).write_bytes(b"{}\n")
+    config = write_config(tmp_path, tail='\n[machine.gannet]\nfile = "live/gannet.json"\n')
+    (tmp_path / "devagent.toml").write_bytes(b"[project.s]\n")
+    roots = roots_of(config)
+    assert [(r.kind, r.writable, r.is_input) for r in roots.roots if r.key == "machine.gannet.file"] == [
+        ("file", False, False)]
+    assert read_bytes_confined(roots, tmp_path / "live" / "gannet.json", key="x") == b"{}\n"
+    with pytest.raises(OutsideRoots):
+        read_bytes_confined(roots, tmp_path / "live" / "sibling.json", key="x")
 
 
 def test_output_dir_may_hold_a_results_file(tmp_path):
