@@ -593,3 +593,15 @@ def test_doc_says_a_page_escapes_it():
     text = " ".join(section(markdown_text(DOC), "## Text in a snapshot").split())
     assert "Every page that shows one must escape it" in text and "(page-safety.md)" in text
     assert "lone surrogate" in text
+
+
+def test_doc_states_the_warnings():
+    text = " ".join(markdown_text(DOC).split())
+    for phrase in ("No command reads a snapshot yet", "never commit one", "not free of STUCK", "pins `as_of`",
+                   f"{ls.MAX_BYTES:,} bytes", f"deeper than {JSON_DEPTH}"):
+        assert phrase in text, phrase
+
+
+def test_readme_lists_the_format():
+    versioning = section(markdown_text(ROOT / "README.md"), "## Versioning & releases")
+    assert "[live snapshot](docs/live-snapshot.md)" in versioning

@@ -5,8 +5,13 @@ sessions, what each is working on, and devagent's records of the issues in
 work there. It is one JSON object in the format on this page, version 1.
 Gantry defines the format, and `gantry/live_snapshot.py` reads it.
 
-This page is the contract for whatever writes a snapshot. Every name below is
-made up.
+This page is the contract for whatever writes a snapshot. #279 adds the
+command that writes one. No command reads a snapshot yet, and no page shows
+one: the reader is here first, so that both sides are built to one format.
+
+**A snapshot holds private text**, what sessions said included. Keep it out of
+public places, and never commit one. The two in
+[`samples/live/`](../samples/README.md) are made up, as is every name below.
 
 ```json
 {
@@ -216,3 +221,11 @@ The reader returns every string exactly as the snapshot holds it: markup,
 control characters and all. Every page that shows one must escape it
 ([page-safety.md](page-safety.md)). A JSON string can also hold a lone
 surrogate, which cannot be written as UTF-8, so a page must replace it first.
+
+## The version rule
+
+- **Compatible (the version stays):** a new key, or a new part in `not_read`.
+  An older reader ignores the key and keeps the part.
+- **Incompatible (bumps `snapshot_version` by one):** removing a key, changing
+  a key's type or meaning, or adding a session state. An older reader then
+  reports `unknown_version` and never guesses.
