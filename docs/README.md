@@ -43,7 +43,8 @@ and how to try the demo.
   what the week view page shows.
 - [look-back.md](look-back.md): how Gantry works out one week from devagent's
   records: which issues finished, on which machine and in which phases, when
-  each was worked on or waited, and what was not measured.
+  each was worked on or waited, and what was not measured; and the page that
+  draws it, which no build writes yet.
 - [wbs-history.md](wbs-history.md): how Gantry reads a site's `WBS.md` history
   from its planning repository, and the sample history it is tested on.
 - [devagent-formats.md](devagent-formats.md): devagent's per-issue records

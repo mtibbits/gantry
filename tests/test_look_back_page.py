@@ -4,6 +4,7 @@ The page is only the view's output: no build writes it yet. Every page here is d
 that went through the portfolio reader (helpers_look_back). docs/look-back.md states the page.
 """
 
+import copy
 import time as time_module
 from datetime import datetime, timedelta, timezone, tzinfo
 
@@ -17,9 +18,9 @@ from gantry.views import look_back as view
 from gantry.views.worksite import render_page
 from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of, many, merge, page_of, row, spans,
                                typical_week, worst_week)
-from page_safety import assert_page_safe, page_findings
-from page_script.harness import open_page
-from test_look_back import EDT, END, EST, START, Eastern, closed, of_document, stamp, work, written
+from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe, page_findings
+from page_script.harness import Planted, open_page
+from test_look_back import EDT, END, EST, START, Eastern, closed, full_document, of_document, reads, stamp, work, written
 from test_worksite_page import by_id, find, text_of, tree
 
 NM = "not measured"
@@ -67,6 +68,7 @@ COVERING = ("covering sessions from hosts: {}; only sessions whose archives reac
             "only issues that are leaves of a built site count")
 
 
+@pytest.mark.verifies("gantry:FR-32")
 def test_heading():
     t = tree(page_of())
     assert text_of(t, find(t, "title")[0]) == text_of(t, find(t, "h1")[0]) == "Look-back"
@@ -107,6 +109,7 @@ def test_the_build_machine_is_named():
 HIGH = '"Perhaps too high" means that some hours on that machine are not measured.'
 
 
+@pytest.mark.verifies("gantry:FR-32")
 def test_strip():
     t = tree(page_of())
     assert items(t, "strip") == ["5 issues finished", "32 h busy", "20 h waiting for the operator",
@@ -123,6 +126,7 @@ def strip_of(*slots, **how):
     return items(tree(page_of([("x", f"Issue-{n}", slot) for n, slot in enumerate(slots, 1)], **how)), "strip")
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_strip_when_a_figure_is_not_measured():
     both = work(*merge(10), hosts=(G,), spans=spans((2, 6, G)))
     page = page_of([("x", "Issue-1", both)])
@@ -146,6 +150,7 @@ def test_strip_when_a_figure_is_not_measured():
 NOT_READ = ("x", "Issue-9", hp.slot(events=None, sessions=((G, "-work", "id-0"),)))
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_strip_when_a_site_is_not_counted():
     good = ("x", "Issue-1", work(*merge(10), hosts=(G,), spans=spans((2, 6, G))))
     assert items(tree(page_of({"harbor": [good], "orchard": [NOT_READ]})), "strip")[0] == (
@@ -158,6 +163,7 @@ def test_strip_when_a_site_is_not_counted():
 # --- the table ------------------------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-32")
 def test_table():
     t = tree(page_of())
     heads = [text_of(t, i) for i in find(t, "th", within=by_id(t, "issues"))]
@@ -218,6 +224,7 @@ def test_time_across_a_clock_change():
     assert rows(t)[0][3:5] == [["Fri 2026-10-30 12:00"], ["Sun 2026-11-01 11:00 -05:00", "after the time shown"]]
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_not_measured_cells():
     no_name = work(row(4, "revision_started"), row(6, "parked"), row(8, "resumed"), *merge(10), hosts=(G,))
     cells = rows(tree(page_of([("x", "Issue-1", no_name)])))[0]
@@ -235,6 +242,7 @@ def left_out(sites):
     return items(t, "left-out") if has_id(t, "left-out") else None
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_left_out_list():
     good = ("x", "Issue-1", work(*merge(10), hosts=(G,), spans=spans((2, 6, G))))
     assert left_out([good]) is None
@@ -264,6 +272,7 @@ def test_left_out_list():
 # --- pages with little or nothing -----------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-32", "gantry:SR-6")
 def test_no_actuals():
     stale = hp.unavailable(hp.with_actuals(written({"harbor": [("x", "Issue-1", None)]}), {}, generated_at=None),
                            hp.ACTUALS_STALE.format(path="actuals.json"))
@@ -343,6 +352,7 @@ def mark_x(t, i):
 FILLS = ("p0", "p1", "p2", "p3", "p4", "p5", "parked")
 
 
+@pytest.mark.verifies("gantry:FR-32")
 def test_bar_positions():
     t = tree(page_of())
     got = {}
@@ -385,6 +395,7 @@ def test_lanes_in_order():
     assert [len(find(t, "a", ["bar"], within=g)) for g in lanes] == [2, 1, 0, 0, 1, 1]
 
 
+@pytest.mark.verifies("gantry:FR-32")
 def test_row_without_a_bar():
     def note(more, extra=()):
         """The words of tern's lane, where Issue-2 of `more` was worked on, beside a bar on gannet."""
@@ -656,6 +667,7 @@ def test_links_land():
         assert anchor in built[path], href
 
 
+@pytest.mark.verifies("gantry:FR-32")
 @pytest.mark.parametrize("name", [*CROWDS, "made up"])
 def test_table_matches_bars(name):
     look = look_of() if name == "made up" else many(CROWDS[name][0]())
@@ -800,3 +812,60 @@ def test_doc_states_the_words():
     assert len(view.WORDS) >= 30
     for text in view.WORDS:
         assert f"`{text}`" in doc, text
+
+
+# --- safety and purity ----------------------------------------------------------------------------
+
+
+def hostile_week():
+    """A week in which each HOSTILE string is a site, a title, an issue's id and a machine. Each site has a
+    finished issue, a lane that finished nothing, a finish with no day and a machine with no row here."""
+    nodes, slots = {}, {}
+    for h in HOSTILE:
+        nodes[h] = [hp.node(h, glyph="x", issue=h), hp.node(h, issue="Issue-2"), hp.node(h, issue="Issue-3"),
+                    hp.node(h, glyph="x")]
+        slots[h, h] = work(row(10, "revision_started"), *merge(40), hosts=(h,), spans=spans((12, 20, h)))
+        slots[h, "Issue-2"] = work(hosts=(f"{h} idle",), spans=spans((60, 70, f"{h} idle")))
+        slots[h, "Issue-3"] = work(hosts=(f"{h} off",))
+    return of_document(hp.with_actuals(hp.document(*(hp.project(h, *own) for h, own in nodes.items())), slots))
+
+
+def patterns(t):
+    return [(t.elements[i]["tag"], t.elements[i]["attrs"]) for i in find(t, "pattern")]
+
+
+@pytest.mark.verifies("gantry:FR-32", "gantry:QA-5")
+def test_hostile_text(node, tmp_path):
+    look = hostile_week()
+    # The reader passes every one of them on, so each reaches the page in each place.
+    assert sorted(i.issue for i in look.week.issues) == sorted(HOSTILE)
+    assert sorted(i.title for i in look.week.issues) == sorted(HOSTILE)
+    assert {f"{h} idle" for h in HOSTILE} <= {lane.machine for lane in look.week.lanes}
+    assert set(look.week.without_lane) == {f"{h} off" for h in HOSTILE}
+    page = draw(look)
+    assert_page_safe(page, HOSTILE)
+    assert_no_external_resources(page)
+    t = tree(page)
+    cells = rows(t)
+    flat = [" ".join(line.split()) for line in items(t, "left-out")]
+    for h in HOSTILE:
+        shown_h = " ".join(h.split())
+        assert any(shown_h in " ".join(" ".join(row_[0]).split()) for row_ in cells), h
+        assert f"{shown_h}: 1 finished, day not known" in flat, h
+        assert f"{shown_h} off" in flat[-1], h
+    assert patterns(t) == patterns(tree(page_of())) and len(patterns(t)) == 2
+    with open_page(write(tmp_path, page)) as live:
+        assert live.planted_nodes(HOSTILE) == Planted([], [], [])
+        for item in range(len(HOSTILE)):
+            live.pointer("pointerover", bar_at(item))
+            assert shown(live) == in_table(live, item)
+            assert live.planted_nodes(HOSTILE) == Planted([], [], []), item
+
+
+@pytest.mark.verifies("gantry:FR-32")
+def test_same_input_same_bytes():
+    assert reads((hp.sp.ROOT / "gantry" / "views" / "look_back.py").read_text(encoding="utf-8")) == []
+    for look in (look_of(), of_document(full_document()), many(typical_week()), look_of(reference=START)):
+        before = copy.deepcopy(look)
+        assert draw(look) == draw(look) == draw(before)
+        assert look == before
