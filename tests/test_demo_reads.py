@@ -401,8 +401,12 @@ COMMANDS = {
 
 @pytest.fixture(scope="module")
 def command_runs(demo_runs, tmp_path_factory):
-    """{name: {"baseline", "planted"}} for each of COMMANDS over the sample config, in the
-    environments of demo_runs; and the page the planted `site` run wrote, as ["site"]["page"].
+    """{name: {"baseline", "planted", "control"}} for each of COMMANDS, in the environments of
+    demo_runs: the first two over the sample config, the control over demo_runs' copy of the samples.
+    And the page the planted `site` run wrote, as ["site"]["page"].
+
+    The control of `refresh` has its own config, the copy's plus a refresh folder: the sample sets
+    none, so only there does the command go past its config and run the job.
 
     Asks for demo_runs, whose trees are captured by then: `site` writes the real samples/out, so it
     runs only in the worker that holds demo_runs' claim to it."""
@@ -415,6 +419,9 @@ def command_runs(demo_runs, tmp_path_factory):
     for name in ("home", "cwd"):
         (base / name).mkdir()
     empty_home = child_env(HOME=base / "home", USERPROFILE=base / "home")
+    copied = demo_runs["copy"] / "gantry.sample.toml"
+    refreshing = copied.with_name("refresh.toml")
+    refreshing.write_bytes(copied.read_bytes() + b'\n[refresh]\ndir = "../refresh"\nupdate = []\n')
     runs = {}
     for name, argv in COMMANDS.items():
         runs[name] = {
@@ -422,6 +429,8 @@ def command_runs(demo_runs, tmp_path_factory):
                                     env=empty_home),
             "planted": run_command(base / f"{name}-planted.json", argv, GANTRY_SAMPLE, cwd=folders["cwd"],
                                    env=planted_env(folders)),
+            "control": run_command(base / f"{name}-control.json", argv, refreshing if name == "refresh" else copied,
+                                   cwd=folders["cwd"], env=planted_env(folders)),
         }
         if name == "site":
             runs[name]["page"] = (SAMPLES / "out" / "sites" / f"{HISTORY_RECENT}.html").read_bytes()
@@ -513,6 +522,35 @@ def test_every_command_reads_only_samples_and_the_package(command_runs, demo_run
         assert planted.code == 0 and page and SENTINEL.encode("ascii") not in page
     if name == "refresh":  # the sample sets no refresh folder, so the command stops there
         assert planted.code == 1 and b"[refresh] dir is not set" in planted.stderr
+
+
+@pytest.mark.parametrize("name", COMMAND_NAMES)
+def test_every_command_control_outside_the_sample_directory_is_seen(command_runs, demo_runs, name):
+    """The same commands over the samples copy: what each one reads there is reported."""
+    control, copy = command_runs[name]["control"], demo_runs["copy"]
+    assert control.code == 0
+    assert control.record["hook_errors"] == 0
+    refresh = copy.parent / "refresh"
+    expected = {
+        "site": [copy / "gantry.sample.toml", document_file(copy / "gantry.sample.toml")],
+        "portfolio": [copy / "gantry.sample.toml", copy / "portfolio.md"],
+        "fires": [copy / "gantry.sample.toml", copy / "fires.md"],
+        "refresh": [copy / "refresh.toml", refresh / "update.json"],
+    }[name]
+    found = violations(control.record, **demo_kwargs(demo_runs["folders"].values()))
+    outside = {canon(_path(item, control.record)) for reason, item in found
+               if reason == "outside" and _path(item, control.record) is not None}
+    assert {canon(path) for path in expected} <= outside
+    assert [item for reason, item in found if reason == "planted"] == [], describe(found)
+    if name == "refresh":
+        # A whole refresh, so this run also judges the job's own reads. The hook does not follow the
+        # one process it starts, its build: that is a `gantry build`, whose reads demo_runs judges,
+        # and here only its output is checked. One violation per spawn event, as Windows records two.
+        spawns = [item["event"] for item in control.record["events"] if item["event"] in SPAWNS]
+        assert spawns.count("subprocess.Popen") == 1
+        assert [reason for reason, _ in found if reason == "starts a process"] == ["starts a process"] * len(spawns)
+        assert len(list(refresh.glob("generations/*/index.html"))) == 1
+        assert sentinel_hits(refresh) == []
 
 
 # --- the plants ---------------------------------------------------------------------------
