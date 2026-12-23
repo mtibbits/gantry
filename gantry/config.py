@@ -29,6 +29,8 @@ ID_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 class ConfigError(Exception):
     """A config Gantry refuses. The message starts with the file it is about."""
 
+    reason: str | None = None  # read_toml's message without that file, for a report that holds no path
+
 
 class PathError(ValueError):
     """A path value Gantry refuses; the message is the reason, not the key."""
@@ -379,15 +381,20 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
 
     `name` is what "cannot read ..." calls the file; `subject` prefixes the
     other messages ("" or "the devagent config "); `key` names it in a refusal.
+    The error's `reason` is the message without the file.
     """
-    file = str(path)
+    def refused(reason):
+        error = ConfigError(f"{path}: {reason}")
+        error.reason = reason
+        return error
+
     text, unread = read_utf8_confined(roots, path, key=key)
     if unread is not None:
         if unread.kind == "not_utf8":
-            raise ConfigError(f"{file}: {subject}is not valid UTF-8 at byte {unread.detail}")
-        raise ConfigError(f"{file}: cannot read {name}: {unread.detail}")
+            raise refused(f"{subject}is not valid UTF-8 at byte {unread.detail}")
+        raise refused(f"cannot read {name}: {unread.detail}")
     if text.startswith(BOM):
-        raise ConfigError(f"{file}: {subject}starts with a UTF-8 byte-order mark; save it without one")
+        raise refused(f"{subject}starts with a UTF-8 byte-order mark; save it without one")
     try:
         return tomllib.loads(text)
     except (ValueError, RecursionError) as e:
@@ -395,7 +402,7 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         # RecursionError: valid TOML nested deeply enough to exhaust the
         # recursion limit while parsing (a few hundred levels, not the limit's
         # number), which portfolio_file._load_settings also catches.
-        raise ConfigError(f"{file}: {subject}is not valid TOML: {e}") from None
+        raise refused(f"{subject}is not valid TOML: {e}") from None
 
 
 def load_config(path) -> Config:
