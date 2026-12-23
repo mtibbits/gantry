@@ -280,6 +280,8 @@ SAID = {"state": "idle", "site": "harbor", "last_said": "x"}
 CONTRADICTIONS = [
     ({"text_left_out": True, "sessions": [{"state": "idle"}, SAID]},
      "$.sessions[1].last_said: is given, and $.text_left_out is true"),
+    ({"text_left_out": True, "sessions": [{**SAID, "last_said": ""}]},
+     "$.sessions[0].last_said: is given, and $.text_left_out is true"),
     ({"sessions": [{"state": "idle"}, {"state": "idle", "site": "ferry"}]},
      "$.sessions[1].site: is not in $.projects"),
     ({"issues": [ISSUE, {**ISSUE, "site": "ferry"}]}, "$.issues[1].site: is not in $.projects"),

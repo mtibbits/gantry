@@ -194,15 +194,17 @@ in `dependencies`, a project twice in `projects`, or an issue in `issues` whose
 
 So is one that holds what it says it leaves out: a session, an issue or a
 dependency whose `site` is not in `projects`, or a session with a `last_said`
-when `text_left_out` is `true`.
+when `text_left_out` is `true`. A `not_read` entry may name a project that is
+not in `projects`, since a project that could not be read may not be covered.
 
 These rules are the writer's to keep, and the reader does not check them:
 
 - A session of a project that is not covered has no key but `state`. The reader
   refuses its `site`, but cannot tell that a name or a text came from there.
-- `issues` holds every issue that is active, parked, stuck or tied to a listed
-  session. A session's issue that is in neither `issues` nor `not_read` is
+- `sessions`, `issues` and `dependencies` are complete, or `not_read` names what
+  is missing. A session's issue that is in neither `issues` nor `not_read` is
   **unknown**, not free of STUCK.
+- A `reason` in `not_read` holds nothing that the snapshot says it leaves out.
 - The two texts of an issue were read together, and are exactly as on disk.
 
 The age is the time from `taken_at` to a **reference time**: the build's, or,
