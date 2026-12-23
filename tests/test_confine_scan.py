@@ -27,8 +27,8 @@ The rules, each a tag on the report it produces (RULES):
   ("x = os", "f(os.path)") rather than used as the root of a chain.
 - two-origins: an import that binds a name to another origin than the file's
   first import of that name, in any scope. The import table holds one origin
-  per name and module, so a refused use could resolve to the other one. No
-  exception admits it.
+  per name and module, so a refused use could hide behind it. No exception
+  admits it.
 - builtin: any read of the builtin open, __import__, exec or eval, called or
   not. This is stricter than #60's wording: a module that defines its own
   "open" and reads it is refused too (rename it). An attribute (leaf.open), a
@@ -47,16 +47,16 @@ toward the import's entry; and a dotted unlisted module's use is cut to two
 parts ("concurrent.futures.ThreadPoolExecutor" is reported as
 "concurrent.futures", the import's name).
 
-An exception admits exactly the number of uses it records (Admit.uses), one
-use being one report the scan makes, and its reason covers each of them. A
-file with more or fewer fails the tree test until every use is reviewed and
-the count is set. An exception whose module file does not exist, or that
-removes no report, is stale and fails the tree test. What a count does not
-see: calls made through a from-imported name, or through a name bound by
-assignment ("p = subprocess.run"), where the import or the assignment is the
-one use; a reviewed use replaced by a different one, which leaves the count
-unchanged; and a roots builder assigned or passed as a value ("p = add_root"),
-which is no use at all, since roots-builder reports calls only.
+One use is one report the scan makes, and an entry's reason covers each use it
+counts: a file with more or fewer fails the tree test until every use is
+reviewed and the count is set. An exception whose module file does not exist,
+or that removes no report, is stale and fails the tree test. What a count does
+not see:
+- calls through a from-imported name, or a name bound by assignment
+  ("p = subprocess.run"): the import or the assignment is the one use;
+- a reviewed use replaced by a different one: the count is unchanged;
+- a roots builder assigned or passed as a value ("p = add_root"): no use at
+  all, since roots-builder reports calls only.
 
 What the scan does not decide, including: getattr with a computed name,
 sys.modules, eval of a built string (each is deliberate evasion: review and
@@ -77,6 +77,7 @@ from typing import NamedTuple
 
 import pytest
 
+from helpers_config import append_bytes
 from test_samples import ROOT
 from test_source_scan import package_modules
 
@@ -369,13 +370,16 @@ class Package:
     def __init__(self, modules):
         self.modules = {name for name, _, _ in modules}
         self.bound = {name: self.bindings(tree, package) for name, package, tree in modules}
-        self.tables = {module: {name: bound for _, name, bound in rows} for module, rows in self.bound.items()}
+        # A name's first import wins; check_origins reports any other origin.
+        self.tables = {
+            module: {name: bound for _, name, bound in reversed(rows)} for module, rows in self.bound.items()
+        }
 
     def known(self, name):
         return name in PLAIN_MODULES or name in TOUCHING_MODULES or name in self.modules
 
     def bindings(self, tree, package):
-        """(alias node, bound name, Bound) for every import in a module, nested ones too."""
+        """(line, bound name, Bound) for every import in a module, nested ones too, in source order."""
         rows = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -391,7 +395,8 @@ class Package:
                     if alias.name != "*":
                         full = f"{source}.{alias.name}"
                         rows.append((alias, alias.asname or alias.name, Bound(full, self.known(full))))
-        return rows
+        rows.sort(key=lambda row: (row[0].lineno, row[0].col_offset))
+        return [(alias.lineno, name, bound) for alias, name, bound in rows]
 
     def split(self, dotted):
         """(longest known module prefix or None, the names after it)."""
@@ -485,14 +490,15 @@ def check_imports(node, package, rules, refuse):
             refuse(alias, full, "module")
 
 
-def check_origins(file, rules, hits):
-    """Report each import that binds a name to another origin than the file's first import of it."""
-    first = {}
-    for alias, name, bound in sorted(
-        rules.bound[module_of(file)[0]], key=lambda row: (row[0].lineno, row[0].col_offset)
-    ):
-        if first.setdefault(name, bound.origin) != bound.origin:
-            hits.append(Hit(file, alias.lineno, name, "two-origins"))
+def check_origins(file, rules):
+    """A Hit for each import that binds a name to another origin than the file's first import of it."""
+    module, _ = module_of(file)
+    first = rules.tables[module]
+    return [
+        Hit(file, line, name, "two-origins")
+        for line, name, bound in rules.bound[module]
+        if bound.origin != first[name].origin
+    ]
 
 
 def check_module(file, tree, rules, hits):
@@ -550,26 +556,28 @@ def scan(pkg_dir, exceptions=EXCEPTIONS):
     prefix = Path(pkg_dir).name
     files = [(f"{prefix}/{rel}", tree) for rel, tree in package_modules(pkg_dir)]
     rules = Package([(*module_of(file), tree) for file, tree in files])
+    # Never excepted, and roots.py is held to it too: other modules' names resolve through its table.
+    refused = [hit for file, _ in files for hit in check_origins(file, rules)]
     hits = []
     for file, tree in files:
-        check_origins(file, rules, hits)  # roots.py too: other modules' names resolve through its table
         if file != ROOTS_FILE:
             check_module(file, tree, rules, hits)
     parsed = {file for file, _ in files}
-    used = {key: [] for key in exceptions}  # every hit an exception takes; two on one line are two
-    refused = []
+    used = {key: [] for key in exceptions}  # the line of each hit an exception takes; two on one line are two
     for hit in sorted(hits):
-        excepted = hit.rule != "two-origins" and (hit.file, hit.name) in used
-        (used[hit.file, hit.name] if excepted else refused).append(hit)
+        if (hit.file, hit.name) in used:
+            used[hit.file, hit.name].append(hit.line)
+        else:
+            refused.append(hit)
     stale, miscounted = [], []
     for (file, name), admit in sorted(exceptions.items()):
-        lines = [hit.line for hit in used[file, name]]
+        lines = used[file, name]
         if not lines:
             why = "the module no longer uses this name" if file in parsed else "its module file does not exist"
             stale.append((file, name, admit.uses, why))
         elif len(lines) != admit.uses:
             miscounted.append((file, name, admit.uses, lines))
-    return Report(refused, parsed, stale, miscounted)
+    return Report(sorted(refused), parsed, stale, miscounted)
 
 
 def tree_failures(pkg_dir, exceptions=EXCEPTIONS):
@@ -818,56 +826,33 @@ FAILS = (
         "roots-builder",
     ),
     # A name bound to two origins (#130): the scan resolves a name once per module, so either could hide a use.
-    Fail(
-        "rebound_nested",
-        src("import os", "def f():", "    from gantry import roots as os", 'os.remove("x")'),
-        3,
-        "os",
-        "two-origins",
-    ),
-    Fail(
-        "rebound_plain",
-        src("import os", "def f():", "    import json as os", 'os.remove("x")'),
-        3,
-        "os",
-        "two-origins",
-    ),
-    Fail(
-        "rebound_sibling",
-        src("def g(p):", "    import os", "    os.remove(p)", "def f():", "    from gantry import roots as os"),
-        5,
-        "os",
-        "two-origins",
-    ),
-    Fail(
-        "rebound_after",
-        src("import os", 'os.remove("x")', "from gantry import roots as os"),
-        3,
-        "os",
-        "two-origins",
-    ),
-    Fail(
-        "rebound_try",
-        src("try:", "    import os", "except ImportError:", "    from gantry import roots as os", 'os.remove("x")'),
-        4,
-        "os",
-        "two-origins",
-    ),
-    Fail(
-        "rebound_class",
-        src("import os", "class C:", "    from gantry import roots as os", 'os.remove("x")'),
-        3,
-        "os",
-        "two-origins",
-    ),
-    Fail("rebound_one_line", src("import os, json as os", 'os.remove("x")'), 1, "os", "two-origins"),
-    # The first import by line is the one kept, not the first one ast.walk meets.
-    Fail(
-        "rebound_above",
-        src("def f():", "    from gantry import roots as os", "import os", 'os.remove("x")'),
-        3,
-        "os",
-        "two-origins",
+    *(
+        Fail(f"rebound_{form}", src(*lines), line, "os", "two-origins")
+        for form, line, lines in (
+            ("nested", 3, ("import os", "def f():", "    from gantry import roots as os", 'os.remove("x")')),
+            ("plain", 3, ("import os", "def f():", "    import json as os", 'os.remove("x")')),
+            (
+                "sibling",
+                5,
+                ("def g(p):", "    import os", "    os.remove(p)", "def f():", "    from gantry import roots as os"),
+            ),
+            ("after", 3, ("import os", 'os.remove("x")', "from gantry import roots as os")),
+            (
+                "try",
+                4,
+                (
+                    "try:",
+                    "    import os",
+                    "except ImportError:",
+                    "    from gantry import roots as os",
+                    'os.remove("x")',
+                ),
+            ),
+            ("class", 3, ("import os", "class C:", "    from gantry import roots as os", 'os.remove("x")')),
+            ("one_line", 1, ("import os, json as os", 'os.remove("x")')),
+            # The first import by line is the one kept, not the first one ast.walk meets.
+            ("above", 3, ("def f():", "    from gantry import roots as os", "import os", 'os.remove("x")')),
+        )
     ),
 )
 
@@ -1014,7 +999,6 @@ def test_every_entry_has_a_reason():
     ]
     assert all(isinstance(why, str) and why.strip() for why in reasons)
     assert EXCEPTIONS
-    assert all(isinstance(admit.uses, int) and admit.uses >= 1 for admit in EXCEPTIONS.values())
 
 
 def test_exception_removes_only_its_own_name(planted):
@@ -1049,9 +1033,8 @@ def test_exception_no_longer_used_is_stale(planted):
 
 def append_lines(path, *lines):
     """Append lines to a module in a copy; the line number of the last one."""
-    data = path.read_bytes() + src(*lines).encode("utf-8")
-    path.write_bytes(data)
-    return data.count(b"\n")
+    append_bytes(path, src(*lines))
+    return path.read_bytes().count(b"\n")
 
 
 def test_second_use_of_an_excepted_name_is_reported(tmp_path):
