@@ -4,6 +4,7 @@ In order: the file, its version and keys, lanes, issues, text, the sample plan, 
 docs/lane-plan.md against the code. docs/lane-plan.md states the rules.
 """
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -303,3 +304,239 @@ def test_a_lane_without_a_list_of_issues_is_kept(tmp_path, issues, message):
     result = read(tmp_path, plan(lane(issues=issues)))
     assert result.problems == (lp.LaneProblem("bad_issue", "lane[1].issues", message),)
     assert result.lanes == (lp.Lane("cranes", "gannet", ("harbor",), (), complete=False),)
+
+
+def ids(result):
+    """Each lane's issues as (site, issue), in order."""
+    return [[(one.site, one.issue) for one in entry.issues] for entry in result.lanes]
+
+
+def problems(result):
+    return [(p.kind, p.where, p.message) for p in result.problems]
+
+
+def test_an_issue_carries_its_leaf(tmp_path):
+    done, twice = leaf("Issue-1", "Pour the base", "done", 1), leaf("Issue-2", "Second", line=3)
+    first = leaf("Issue-2", "First", line=2)
+    result = read(tmp_path, plan(lane(issues='["Issue-1", "Issue-2"]')), {"harbor": (done, first, twice)})
+    assert result.problems == ()
+    got = result.lanes[0].issues
+    assert got[0].leaf is done and (got[0].leaf.title, got[0].leaf.state) == ("Pour the base", "done")
+    assert got[1].leaf is first
+    assert [one.unmatched for one in got] == [None, None]
+
+
+def test_order_is_the_files(tmp_path):
+    result = read(tmp_path, plan(lane(name='"z"', issues='["Issue-9", "Issue-1", "Issue-5"]'),
+                                 lane(name='"a"', sites='["quarry", "harbor"]',
+                                      issues='["quarry:Issue-3", "harbor:Issue-2", "quarry:Issue-1"]')))
+    assert (names(result), result.problems) == (["z", "a"], ())
+    assert result.lanes[1].sites == ("quarry", "harbor")
+    assert ids(result) == [[("harbor", "Issue-9"), ("harbor", "Issue-1"), ("harbor", "Issue-5")],
+                           [("quarry", "Issue-3"), ("harbor", "Issue-2"), ("quarry", "Issue-1")]]
+
+
+def test_held_back_and_note(tmp_path):
+    entries = ('["Issue-1", {issue = "Issue-2"}, {issue = "Issue-3", held_back = true, note = "Wait."}, '
+               '{issue = "Issue-4", held_back = false, note = ""}]')
+    result = read(tmp_path, plan(lane(issues=entries)))
+    assert result.problems == ()
+    assert [(one.held_back, one.note) for one in result.lanes[0].issues] == [
+        (False, None), (False, None), (True, "Wait."), (False, None)]
+
+
+OUT = "the entry is left out"
+NOT_AN_ID = "{} is not an issue id (it must match [A-Za-z0-9][A-Za-z0-9_.-]*); " + OUT
+BAD_ENTRIES = {
+    "integer": ("3", "", f"this entry must be an issue id or a table, not 3; {OUT}"),
+    "array": ('["Issue-2"]', "", f"this entry must be an issue id or a table, not an array; {OUT}"),
+    "empty": ('""', "", NOT_AN_ID.format("''")),
+    "space": ('"a b"', "", NOT_AN_ID.format("'a b'")),
+    "no-issue": ("{note = \"x\"}", ".issue", f"issue is missing; it must be an issue id; {OUT}"),
+    "integer-issue": ("{issue = 3}", ".issue", f"issue must be an issue id, not 3; {OUT}"),
+    "array-issue": ('{issue = ["Issue-2"]}', ".issue", f"issue must be an issue id, not an array; {OUT}"),
+    "bad-issue": ('{issue = "a b"}', ".issue", NOT_AN_ID.format("'a b'")),
+    "string-hold": ('{issue = "Issue-2", held_back = "yes"}', ".held_back",
+                    f"held_back must be true or false, not 'yes'; {OUT}"),
+    "integer-hold": ('{issue = "Issue-2", held_back = 1}', ".held_back",
+                     f"held_back must be true or false, not 1; {OUT}"),
+    "array-hold": ('{issue = "Issue-2", held_back = [true]}', ".held_back",
+                   f"held_back must be true or false, not an array; {OUT}"),
+    "integer-note": ('{issue = "Issue-2", note = 3}', ".note", f"note must be text on one line, not 3; {OUT}"),
+    "array-note": ('{issue = "Issue-2", note = ["x"]}', ".note",
+                   f"note must be text on one line, not an array; {OUT}"),
+    "note-with-lf": ('{issue = "Issue-2", note = "a\\nb"}', ".note",
+                     f"note must be text on one line, not 'a\\nb'; {OUT}"),
+}
+
+
+@pytest.mark.parametrize("case", BAD_ENTRIES)
+def test_bad_issue_entries(tmp_path, case):
+    bad, key, message = BAD_ENTRIES[case]
+    result = read(tmp_path, plan(lane(issues=f'["Issue-1", {bad}, "Issue-3"]')))
+    assert problems(result) == [("bad_issue", f"lane[1].issues[2]{key}", message)]
+    assert ids(result) == [[("harbor", "Issue-1"), ("harbor", "Issue-3")]]
+
+
+def test_every_fault_of_an_entry_is_named(tmp_path):
+    result = read(tmp_path, plan(lane(issues='[{note = 3, held_back = 1, hold = true}]')))
+    place = "lane[1].issues[1]"
+    assert named(result) == [("unknown_key", place), ("bad_issue", f"{place}.issue"),
+                             ("bad_issue", f"{place}.held_back"), ("bad_issue", f"{place}.note")]
+
+
+def test_an_unknown_key_leaves_an_entry_out(tmp_path):
+    result = read(tmp_path, plan(lane(issues='["Issue-1", {issue = "Issue-2", hold = true}]')))
+    assert problems(result) == [("unknown_key", "lane[1].issues[2]", f"unknown key 'hold'; {OUT}")]
+    assert ids(result) == [[("harbor", "Issue-1")]]
+
+
+HELD = "held_back belongs in an issue entry; every issue of this lane is held back"
+
+
+@pytest.mark.parametrize("value, held, message", [
+    ("true", True, HELD), ('"yes"', True, HELD), ("[]", True, HELD),
+    ("false", False, "unknown key 'held_back'; it is ignored"),
+])
+def test_a_hold_written_on_the_lane_holds_all_of_it(tmp_path, value, held, message):
+    result = read(tmp_path, plan(lane(issues='["Issue-1", {issue = "Issue-2", held_back = false}]',
+                                      more=f"held_back = {value}\n"),
+                                 lane(name='"next"', issues='["Issue-3"]')))
+    assert problems(result) == [("unknown_key", "lane[1]", message)]
+    assert [[one.held_back for one in entry.issues] for entry in result.lanes] == [[held, held], [False]]
+
+
+NO_PREFIX = ("{} names no site, and the lane lists more than one: write <site>:Issue-1; " + OUT)
+
+
+@pytest.mark.parametrize("sites, entry, kept, problem", [
+    ('["harbor", "quarry"]', "quarry:Issue-1", ("quarry", "Issue-1"), None),
+    ('["harbor", "quarry"]', "Issue-1", None, ("no_prefix", NO_PREFIX.format("'Issue-1'"))),
+    ('["harbor", "nosuch"]', "Issue-1", None, ("no_prefix", NO_PREFIX.format("'Issue-1'"))),
+    ('["harbor", 3]', "Issue-1", None, ("no_prefix", NO_PREFIX.format("'Issue-1'"))),
+    ('["harbor", "nosuch"]', "harbor:Issue-1", ("harbor", "Issue-1"), None),
+    ('["harbor", "nosuch"]', "nosuch:Issue-1", None,
+     ("bad_issue", f"'nosuch' is not one of the lane's sites; {OUT}")),
+    ('["harbor"]', "harbor:Issue-1", ("harbor", "Issue-1"), None),
+    ('["harbor"]', "quarry:Issue-1", None, ("bad_issue", f"'quarry' is not one of the lane's sites; {OUT}")),
+    ('["harbor", "harbor"]', "Issue-1", ("harbor", "Issue-1"), None),
+    ('["harbor"]', "x:y:z", None, ("bad_issue", f"'x:y:z' is not <site>:<issue>; {OUT}")),
+    ('["harbor"]', ":Issue-1", None, ("bad_issue", f"':Issue-1' is not <site>:<issue>; {OUT}")),
+])
+def test_prefixes(tmp_path, sites, entry, kept, problem):
+    result = read(tmp_path, plan(lane(sites=sites, issues=f'["{entry}"]')))
+    found = [(p.kind, p.message) for p in result.problems if p.where.startswith("lane[1].issues")]
+    assert found == ([] if problem is None else [problem])
+    assert ids(result) == [[] if kept is None else [kept]]
+
+
+def repeated(site, first):
+    return f"'Issue-7' of '{site}' is already listed at {first}; {OUT}"
+
+
+def test_an_issue_listed_twice(tmp_path):
+    result = read(tmp_path, plan(
+        lane(issues='["Issue-7", "Issue-1", {issue = "harbor:Issue-7", held_back = true}]'),
+        lane(name='"stone"', sites='["quarry", "harbor"]', issues='["quarry:Issue-7", "harbor:Issue-7"]')))
+    assert problems(result) == [
+        ("repeated_issue", "lane[1].issues[3]", repeated("harbor", "lane[1].issues[1]")),
+        ("repeated_issue", "lane[2].issues[2]", repeated("harbor", "lane[1].issues[1]"))]
+    assert ids(result) == [[("harbor", "Issue-7"), ("harbor", "Issue-1")], [("quarry", "Issue-7")]]
+    assert result.lanes[0].issues[0].held_back is False
+
+
+@pytest.mark.parametrize("first", [
+    lane(machine='"heron"', issues='["Issue-7"]'),
+    lane(name='"stone"', sites='["harbor", "quarry"]', issues='["Issue-7"]'),
+], ids=["lane-left-out", "no-usable-id"])
+def test_an_entry_that_names_no_issue_claims_none(tmp_path, first):
+    result = read(tmp_path, plan(first, lane(issues='["Issue-7"]')))
+    assert ids(result)[-1] == [("harbor", "Issue-7")]
+
+
+def test_a_misspelt_hold_is_not_dropped_by_a_second_entry(tmp_path):
+    result = read(tmp_path, plan(lane(issues='[{issue = "Issue-7", hold = true}]'),
+                                 lane(name='"next"', issues='["Issue-7"]')))
+    assert problems(result) == [
+        ("unknown_key", "lane[1].issues[1]", f"unknown key 'hold'; {OUT}"),
+        ("repeated_issue", "lane[2].issues[1]", repeated("harbor", "lane[1].issues[1]"))]
+    assert ids(result) == [[], []]
+
+
+def test_an_issue_with_no_leaf_is_kept(tmp_path):
+    # Only leaves are passed in, so an id that a heading row alone holds is a "no leaf" too.
+    result = read(tmp_path, plan(lane(issues='["Issue-1", "Issue-99", "Issue-2"]'),
+                                 lane(name='"mud"', sites='["marsh"]', issues='["Issue-1"]')))
+    assert problems(result) == [
+        ("no_leaf", "lane[1].issues[2]", "no leaf on 'harbor' has issue 'Issue-99'; the issue is kept"),
+        ("leaves_unknown", "lane[2].issues[1]",
+         "the leaves of site 'marsh' are not known, so 'Issue-1' cannot be looked up; the issue is kept")]
+    assert ids(result)[0] == [("harbor", "Issue-1"), ("harbor", "Issue-99"), ("harbor", "Issue-2")]
+    assert result.lanes[0].issues[1] == lp.LaneIssue("harbor", "Issue-99", False, None, None, "no_leaf")
+    assert result.lanes[1].issues[0] == lp.LaneIssue("marsh", "Issue-1", False, None, None, "leaves_unknown")
+
+
+@pytest.mark.parametrize("issues, complete", [
+    ("[]", True),
+    ('["Issue-1", "Issue-99"]', True),
+    ('["Issue-1", "Issue-1"]', True),
+    ('["Issue-1", 3]', False),
+    ('["a b"]', False),
+    ('[{issue = "Issue-1", hold = true}]', False),
+    ('["Issue-1", {issue = "Issue-1", hold = true}]', False),
+    ('["quarry:Issue-1"]', False),
+])
+def test_complete(tmp_path, issues, complete):
+    assert read(tmp_path, plan(lane(issues=issues))).lanes[0].complete is complete
+
+
+def test_the_reader_takes_a_leaf_iterator(tmp_path):
+    text = plan(lane(issues='["Issue-1"]'), lane(name='"next"', issues='["Issue-2"]'))
+    once = {site: None if leaves is None else iter(leaves) for site, leaves in LEAVES.items()}
+    assert read(tmp_path / "a", text, once) == read(tmp_path / "b", text)
+
+
+def test_an_edited_plan_is_read_again(tmp_path):
+    config, roots = installation(tmp_path, plan(lane(issues='["Issue-1", "Issue-2"]')))
+    assert ids(read_lane_plan(config, roots, LEAVES)) == [[("harbor", "Issue-1"), ("harbor", "Issue-2")]]
+    (tmp_path / "lanes.toml").write_text(plan(lane(issues='["Issue-2", "Issue-1"]')), encoding="utf-8")
+    assert ids(read_lane_plan(config, roots, LEAVES)) == [[("harbor", "Issue-2"), ("harbor", "Issue-1")]]
+
+
+# --- text -------------------------------------------------------------------------------------
+
+HOSTILE = "<b>&\"'{{P0}}" + chr(0x1B) + chr(0x202E)  # ESC and a bidi override
+RAW = json.dumps(HOSTILE)  # its escapes are TOML's too
+
+
+def test_hostile_text_comes_back_unchanged(tmp_path):
+    entry = f'{{issue = "Issue-1", note = {RAW}}}'
+    result = read(tmp_path, plan(lane(name=RAW, issues=f"[{entry}]")))
+    assert result.problems == ()
+    assert (result.lanes[0].name, result.lanes[0].issues[0].note) == (HOSTILE, HOSTILE)
+
+
+def test_every_message_is_one_printable_line(tmp_path):
+    site = "bad\x1b\nname"  # the devagent config accepts it, so the reader does too
+    bad = json.dumps("x\x1b\n\u202e")
+    text = plan(
+        lane(name=RAW, sites=json.dumps([site]),
+             issues=f'["Issue-1", "Issue-1", {bad}, {{issue = {bad}, {bad} = 1, note = {bad}}}]'),
+        lane(name=RAW), lane(name=RAW), lane(name=bad, machine=bad, sites=f"[{bad}]", more=f"{bad} = 1\n"),
+        top=f"{bad} = 1\n")
+    result = read(tmp_path, text, {**LEAVES, site: None})
+    kinds = {p.kind for p in result.problems}
+    assert {"leaves_unknown", "repeated_issue", "repeated_lane", "bad_lane", "unknown_machine",
+            "unknown_site", "bad_issue", "unknown_key"} <= kinds
+    assert [p.message for p in result.problems if not p.message.isprintable()] == []
+
+
+def test_every_kind_is_reached(tmp_path):
+    text = plan(
+        lane(sites='["harbor", "nosuch", 3]', issues='["Issue-1", "harbor:Issue-1", "harbor:Issue-1", '
+             '"harbor:Issue-99", 3]', more="colour = 1\n"),
+        lane(name="3"), lane(machine='"heron"'), lane(), lane(name='"none"', sites="[]"),
+        lane(name='"mud"', sites='["marsh"]', issues='["Issue-1"]'))
+    found = [read(tmp_path / "a", text), read(tmp_path / "b", None), read(tmp_path / "c", "x = 1\n")]
+    assert {p.kind for result in found for p in result.problems} == set(lp.KINDS)
+    assert len(lp.KINDS) == len(set(lp.KINDS)) == 14

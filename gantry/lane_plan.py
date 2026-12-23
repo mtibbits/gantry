@@ -15,7 +15,9 @@ message is one printable line and holds no path.
 
 from dataclasses import dataclass
 
-from gantry.config import ConfigError, describe, quoted, read_toml
+from gantry.config import ID_TOKEN_RE, ConfigError, describe, quoted, read_toml
+from gantry.deps import classify
+from gantry.model import Leaf
 
 LANE_PLAN_VERSION = 1
 LABEL = "the lane plan"
@@ -31,14 +33,21 @@ BAD_SITE = "bad_site"
 UNKNOWN_SITE = "unknown_site"
 NO_SITE = "no_site"
 BAD_ISSUE = "bad_issue"
+NO_PREFIX = "no_prefix"
+REPEATED_ISSUE = "repeated_issue"
+NO_LEAF = "no_leaf"
+LEAVES_UNKNOWN = "leaves_unknown"
 KINDS = (PLAN_UNREADABLE, BAD_VERSION, UNKNOWN_KEY, BAD_LANE, UNKNOWN_MACHINE, REPEATED_LANE, BAD_SITE,
-         UNKNOWN_SITE, NO_SITE, BAD_ISSUE)
+         UNKNOWN_SITE, NO_SITE, BAD_ISSUE, NO_PREFIX, REPEATED_ISSUE, NO_LEAF, LEAVES_UNKNOWN)
 
 # The keys the format has. Any other is an unknown key.
 PLAN_KEYS = ("lane_plan_version", "lane")
 LANE_KEYS = ("name", "machine", "sites", "issues")
+ENTRY_KEYS = ("issue", "held_back", "note")
 
+IGNORED = "it is ignored"
 LANE_OUT = "the lane is left out"
+ENTRY_OUT = "the entry is left out"
 
 
 @dataclass(frozen=True)
@@ -49,14 +58,25 @@ class LaneProblem:
 
 
 @dataclass(frozen=True)
+class LaneIssue:
+    site: str
+    issue: str
+    held_back: bool
+    note: str | None
+    leaf: Leaf | None  # its title, state and dependencies; the first leaf in WBS.md order with this id
+    unmatched: str | None  # why there is no leaf: NO_LEAF, or LEAVES_UNKNOWN when the site was not built
+
+
+@dataclass(frozen=True)
 class Lane:
     """One lane; every tuple is in the file's order."""
 
     name: str
     machine: str
     sites: tuple[str, ...]
-    issues: tuple
-    # False when some of the issues could not be read. Only a complete lane may be called empty.
+    issues: tuple[LaneIssue, ...]
+    # False when `issues` is no list, or an entry was left out for any reason but a repeat.
+    # Only a complete lane may be called empty.
     complete: bool
 
 
@@ -81,8 +101,26 @@ def _is_string(value) -> bool:
     return isinstance(value, str)
 
 
+def _is_flag(value) -> bool:
+    return isinstance(value, bool)
+
+
+def _is_note(value) -> bool:
+    return isinstance(value, str) and _one_line(value)
+
+
 def _is_list(value) -> bool:
     return isinstance(value, list)
+
+
+def _first_leaves(leaves) -> dict | None:
+    """{issue id: the first leaf that has it}, or None when the site's leaves are not known."""
+    if leaves is None:
+        return None
+    first = {}
+    for leaf in leaves:
+        first.setdefault(leaf.issue, leaf)
+    return first
 
 
 def _wrong(subject: str, rule: str, value, result: str) -> str:
@@ -91,13 +129,14 @@ def _wrong(subject: str, rule: str, value, result: str) -> str:
 
 
 class _Reader:
-    """One read of one plan: the problems so far, and the names already taken."""
+    """One read of one plan: the problems so far, and the names and issues already taken."""
 
     def __init__(self, machines, leaves):
         self.machines = machines
-        self.sites = leaves
+        self.sites = {site: _first_leaves(found) for site, found in leaves.items()}
         self.problems = []
         self.lane_names = {}  # (machine, name) -> the place of the lane that has it
+        self.issue_places = {}  # (site, issue) -> the place of the entry that has it
 
     def problem(self, kind, where, message):
         self.problems.append(LaneProblem(kind, where, message))
@@ -114,10 +153,10 @@ class _Reader:
             return table[key]
         return None
 
-    def unknown_keys(self, table, known, where):
+    def unknown_keys(self, table, known, where, result=IGNORED):
         for key in table:
             if key not in known:
-                self.problem(UNKNOWN_KEY, where, f"unknown key {quoted(key)}; it is ignored")
+                self.problem(UNKNOWN_KEY, where, f"unknown key {quoted(key)}; {result}")
 
     def plan(self, data) -> tuple[Lane, ...]:
         self.unknown_keys(data, PLAN_KEYS, None)
@@ -132,7 +171,13 @@ class _Reader:
         if not isinstance(table, dict):
             self.problem(BAD_LANE, where, _wrong("this lane", "a table", table, LANE_OUT))
             return None
-        self.unknown_keys(table, LANE_KEYS, where)
+        # TOML gives a key written after `issues = [...]` to the lane. The operator wrote a hold, so
+        # it holds: ignoring it would offer a held issue as the next one.
+        held = table.get("held_back", False) is not False
+        if held:
+            self.problem(UNKNOWN_KEY, where, "held_back belongs in an issue entry; every issue of this lane is "
+                         "held back")
+        self.unknown_keys(table, LANE_KEYS + ("held_back",) * held, where)
         name = self.value(table, "name", where, BAD_LANE, _is_name, "a name on one line", LANE_OUT)
         machine = self.machine(table, where)
         sites = self.lane_sites(table, where)
@@ -146,7 +191,10 @@ class _Reader:
             return None
         entries = self.value(table, "issues", where, BAD_ISSUE, _is_list, "a list of issues",
                              "the lane has no issues")
-        return Lane(name, machine, sites, (), complete=entries is not None)
+        if entries is None:
+            return Lane(name, machine, sites, (), complete=False)
+        issues, complete = self.issues(entries, sites, _is_shared(table["sites"]), held, where)
+        return Lane(name, machine, sites, issues, complete)
 
     def machine(self, table, where) -> str | None:
         machine = self.value(table, "machine", where, BAD_LANE, _is_string, "a machine's name", LANE_OUT)
@@ -176,6 +224,90 @@ class _Reader:
         if not kept:
             self.problem(NO_SITE, f"{where}.sites", f"the lane has no site of this installation; {LANE_OUT}")
         return tuple(kept)
+
+
+    def issues(self, entries, sites, shared, held, where) -> tuple[tuple[LaneIssue, ...], bool]:
+        """The lane's issues, and whether no entry was left out for a reason but a repeat."""
+        kept, complete = [], True
+        for n, entry in enumerate(entries, 1):
+            place = f"{where}.issues[{n}]"
+            before = len(self.problems)
+            found = self.entry(entry, sites, shared, place)
+            sound = len(self.problems) == before
+            complete = complete and sound
+            if found is None:
+                continue
+            key, held_back, note = found
+            # An entry takes its issue even when its other keys leave it out, so a second, plain
+            # entry cannot drop a hold that was written with a mistake in it.
+            first = self.issue_places.setdefault(key, place)
+            if first != place:
+                site, issue = key
+                self.problem(REPEATED_ISSUE, place, f"{quoted(issue)} of {quoted(site)} is already listed at "
+                             f"{first}; {ENTRY_OUT}")
+            elif sound:
+                kept.append(self.matched(key, held or held_back, note, place))
+        return tuple(kept), complete
+
+    def entry(self, entry, sites, shared, place):
+        """((site, issue), held back, note), or None when the entry names no usable issue.
+        Every fault of the entry is named; any one leaves it out."""
+        if isinstance(entry, str):
+            key = self.issue_key(entry, sites, shared, place, place)
+            return None if key is None else (key, False, None)
+        if not isinstance(entry, dict):
+            self.problem(BAD_ISSUE, place, _wrong("this entry", "an issue id or a table", entry, ENTRY_OUT))
+            return None
+        self.unknown_keys(entry, ENTRY_KEYS, place, ENTRY_OUT)
+        text = self.value(entry, "issue", place, BAD_ISSUE, _is_string, "an issue id", ENTRY_OUT)
+        key = None if text is None else self.issue_key(text, sites, shared, place, f"{place}.issue")
+        held_back = note = None
+        if "held_back" in entry:
+            held_back = self.value(entry, "held_back", place, BAD_ISSUE, _is_flag, "true or false", ENTRY_OUT)
+        if "note" in entry:
+            note = self.value(entry, "note", place, BAD_ISSUE, _is_note, "text on one line", ENTRY_OUT)
+        return None if key is None else (key, bool(held_back), note or None)
+
+    def issue_key(self, text, sites, shared, place, id_place) -> tuple[str, str] | None:
+        """(site, issue) for `<issue>` or `<site>:<issue>`, or None after naming what is wrong."""
+        if ":" in text:
+            ref = classify(text, "")  # the one home of the <site>:<id> form; no site is named ""
+            if ref.kind == "malformed":
+                self.problem(BAD_ISSUE, id_place, f"{quoted(text)} is not <site>:<issue>; {ENTRY_OUT}")
+            elif ref.site not in sites:
+                self.problem(BAD_ISSUE, id_place, f"{quoted(ref.site)} is not one of the lane's sites; {ENTRY_OUT}")
+            else:
+                return ref.site, ref.issue
+        elif not ID_TOKEN_RE.fullmatch(text):
+            self.problem(BAD_ISSUE, id_place, f"{quoted(text)} is not an issue id (it must match "
+                         f"{ID_TOKEN_RE.pattern}); {ENTRY_OUT}")
+        elif shared:
+            self.problem(NO_PREFIX, place, f"{quoted(text)} names no site, and the lane lists more than one: "
+                         f"write <site>:{text}; {ENTRY_OUT}")
+        else:
+            return sites[0], text
+        return None
+
+    def matched(self, key, held_back, note, place) -> LaneIssue:
+        """The issue with its leaf, or flagged when it has none."""
+        site, issue = key
+        leaves, unmatched = self.sites[site], None
+        leaf = None if leaves is None else leaves.get(issue)
+        if leaves is None:
+            unmatched = LEAVES_UNKNOWN
+            self.problem(unmatched, place, f"the leaves of site {quoted(site)} are not known, so {quoted(issue)} "
+                         "cannot be looked up; the issue is kept")
+        elif leaf is None:
+            unmatched = NO_LEAF
+            self.problem(unmatched, place, f"no leaf on {quoted(site)} has issue {quoted(issue)}; the issue is kept")
+        return LaneIssue(site, issue, held_back, note, leaf, unmatched)
+
+
+def _is_shared(written) -> bool:
+    """Whether the lane writes more than one site, unknown and unusable ones included: an issue
+    with no prefix may have meant any of them."""
+    names = {site for site in written if isinstance(site, str)}
+    return len(names) + sum(not isinstance(site, str) for site in written) > 1
 
 
 def _version_problem(data) -> LaneProblem | None:
