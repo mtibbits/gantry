@@ -278,6 +278,16 @@ def test_answer_by_text_alone_is_whole():
     assert parts(got) == {**WHOLE_QUESTION, "answered": True}
 
 
+@pytest.mark.parametrize(("options", "problem"), [
+    ("- `north` (recommended) Berth it north.\n- `west` [slow] Berth it west.", "question_option_malformed"),
+    ("- `north` (recommended) Berth it north.\n\n## Options\n\n- `west` Berth it west.", "question_section_repeated"),
+], ids=["malformed_line", "repeated_section"])
+def test_damaged_options_do_not_damage_the_answer(options, problem):
+    """The answer names an option Gantry could not read; devagent, which reads options more leniently, finishes it."""
+    got = dr.read_stuck(question_text(answer_block(Option="west"), Options=options))
+    assert got.answered and got.problems == (problem,)
+
+
 def test_first_value_of_an_answer_counts():
     got = dr.read_stuck(question_text(answer_block() + "\nOption:      gone"))
     assert parts(got) == {**WHOLE_QUESTION, "answered": True}

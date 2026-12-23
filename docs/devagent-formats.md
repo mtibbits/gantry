@@ -318,7 +318,7 @@ the header's, and costs only itself; its text is still in `body`:
 | `question_option_malformed` | a line under `## Options` that is not an option, or an id used twice; the other options are kept |
 | `question_no_recommended`, `question_many_recommended` | there are options, and none or more than one is recommended |
 | `question_no_number` | no line under `## How to answer` gives the number |
-| `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`; or its option is not one of the question's; or it has neither an option nor a text. `--finish` refuses such an answer |
+| `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`; or its option is not one of the question's, when every option could be read; or it has neither an option nor a text. `--finish` refuses such an answer |
 
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other

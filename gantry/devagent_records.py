@@ -220,9 +220,10 @@ def _read_options(lines) -> tuple[tuple[Option, ...], bool]:
     return tuple(options.values()), malformed
 
 
-def _answer_whole(lines, options) -> bool:
-    """Whether the lines after `## Answer` are an answer that `answer.sh --finish` takes: each key's first
-    value, no `Done:`, and an option of the question's or, with none, a text."""
+def _answer_whole(lines, ids) -> bool:
+    """Whether the lines after `## Answer` hold a whole answer: a value for each key (the first counts), no
+    `Done:`, and an option in `ids` or, with none, a text. `ids` is None when an option may have gone unread:
+    then any option will do, since devagent reads option lines more leniently."""
     values = {}
     for match in map(ANSWER_VALUE_RE.fullmatch, lines):
         if match:
@@ -231,7 +232,7 @@ def _answer_whole(lines, options) -> bool:
         return False
     if values["Option"] == ANSWER_NONE:
         return values["Text"] != ANSWER_NONE
-    return any(option.id == values["Option"] for option in options)
+    return ids is None or values["Option"] in ids
 
 
 def _read_question(lines) -> tuple[list[str], tuple]:
@@ -271,8 +272,11 @@ def _read_question(lines) -> tuple[list[str], tuple]:
         problems.add(QUESTION_NO_NUMBER)
 
     answered = ANSWER_HEADING in lines
-    if answered and not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], options):
-        problems.add(QUESTION_ANSWER_DAMAGED)
+    if answered:
+        unread = malformed or QUESTION_SECTION_REPEATED in problems
+        ids = None if unread else {option.id for option in options}
+        if not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], ids):
+            problems.add(QUESTION_ANSWER_DAMAGED)
     return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],
             (number, texts[QUESTION_SECTION], texts[IMPEDIMENT_SECTION], options, texts[EVIDENCE_SECTION], answered))
 
