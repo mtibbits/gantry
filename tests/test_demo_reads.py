@@ -26,6 +26,7 @@ from gantry.roots import gantry_root
 import helpers_parallel as par
 import helpers_portfolio as hp
 from helpers_config import install_sample_document, settle_wbs, written_bytes
+from sample_roles import HISTORY_RECENT
 from test_samples import GANTRY_SAMPLE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,11 +211,15 @@ def launch(args, *, cwd, env):
                     "recurses", pytrace=False)
 
 
-def read_record(ran, record):
-    if ran.returncode != 0 or not Path(record).is_file():
-        pytest.fail(f"the runner exited {ran.returncode}; stderr:\n" + ran.stderr.decode("utf-8", "replace"),
-                    pytrace=False)
-    return json.loads(Path(record).read_text(encoding="utf-8"))
+def read_record(ran, record, exits=(0,)):
+    """The child's record. Fails the test unless the child exited with one of `exits` and the record
+    holds that same exit: a child that raised exits 1 too, with "raised: ..." in its record."""
+    data = json.loads(Path(record).read_text(encoding="utf-8")) if Path(record).is_file() else None
+    if data is None or ran.returncode not in exits or data["exit"] != ran.returncode:
+        pytest.fail(f"the runner exited {ran.returncode}, its record "
+                    f"{'missing' if data is None else data['exit']!r}; stderr:\n"
+                    + ran.stderr.decode("utf-8", "replace"), pytrace=False)
+    return data
 
 
 class Build(NamedTuple):
@@ -235,6 +240,19 @@ def build(record, config, *, cwd, env, out):
 # The planted folders a lookup would search for gantry/config.toml.
 CONFIG_FOLDERS = ("xdg", "appdata", "localappdata", "xdg_dirs")
 PLANT_FOLDERS = ("home", "da_home", "env", *CONFIG_FOLDERS, "cwd")
+class Run(NamedTuple):
+    code: int
+    stdout: bytes
+    stderr: bytes
+    record: dict
+
+
+def run_command(record, argv, config, *, cwd, env):
+    """One gantry command that may exit 1 by its own rule: its exit, output and record."""
+    ran = launch([record, ROOT, *argv, "--config", Path(config).resolve()], cwd=cwd, env=env)
+    return Run(ran.returncode, ran.stdout, ran.stderr, read_record(ran, record, exits=(0, 1)))
+
+
 PLANTED_WBS = f"# Plan\n- [ ] {PLANTED_LEAF} {{issue: Issue-1}}\n"
 
 
@@ -372,6 +390,44 @@ def demo_runs(request, tmp_path_factory, built_sample_history, real_sample_docum
             "copy": copy}
 
 
+# Every command path that loads a config, but for the plain build (demo_runs): name -> argv.
+COMMANDS = {
+    "site": ("build", "--site", HISTORY_RECENT),
+    "portfolio": ("portfolio",),
+    "fires": ("fires",),
+    "refresh": ("refresh",),
+}
+
+
+@pytest.fixture(scope="module")
+def command_runs(demo_runs, tmp_path_factory):
+    """{name: {"baseline", "planted"}} for each of COMMANDS over the sample config, in the
+    environments of demo_runs; and the page the planted `site` run wrote, as ["site"]["page"].
+
+    Asks for demo_runs, whose trees are captured by then: `site` writes the real samples/out, so it
+    runs only in the worker that holds demo_runs' claim to it."""
+    from gantry.config import load_config
+
+    if load_config(GANTRY_SAMPLE).refresh.dir is not None:
+        pytest.fail("the sample config sets [refresh] dir: `gantry refresh` would run whole in the real tree",
+                    pytrace=False)
+    base, folders = tmp_path_factory.mktemp("command_reads"), demo_runs["folders"]
+    for name in ("home", "cwd"):
+        (base / name).mkdir()
+    empty_home = child_env(HOME=base / "home", USERPROFILE=base / "home")
+    runs = {}
+    for name, argv in COMMANDS.items():
+        runs[name] = {
+            "baseline": run_command(base / f"{name}-baseline.json", argv, GANTRY_SAMPLE, cwd=base / "cwd",
+                                    env=empty_home),
+            "planted": run_command(base / f"{name}-planted.json", argv, GANTRY_SAMPLE, cwd=folders["cwd"],
+                                   env=planted_env(folders)),
+        }
+        if name == "site":
+            runs[name]["page"] = (SAMPLES / "out" / "sites" / f"{HISTORY_RECENT}.html").read_bytes()
+    return runs
+
+
 def demo_kwargs(planted=()):
     """The classifier's arguments for a demo-shaped run, the git-helper entries
     in: the demo build starts git since #29 bound the history reader."""
@@ -436,6 +492,32 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
     assert [item for reason, item in found if reason == "planted"] == [], describe(found)
 
 
+# --- the other commands that load a config ------------------------------------------------
+
+COMMAND_NAMES = ["site", "portfolio", "fires", "refresh"]  # written out: a name dropped from COMMANDS fails
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("name", COMMAND_NAMES)
+def test_every_command_reads_only_samples_and_the_package(command_runs, demo_runs, name):
+    assert set(COMMANDS) == set(COMMAND_NAMES)
+    baseline, planted = command_runs[name]["baseline"], command_runs[name]["planted"]
+    assert planted.record["hook_errors"] == 0
+    found = violations(planted.record, **demo_kwargs(demo_runs["folders"].values()))
+    assert found == [], describe(found)
+    assert planted[:3] == baseline[:3]  # exit, stdout, stderr
+    for blob in (planted.stdout, planted.stderr):
+        assert SENTINEL.encode("ascii") not in blob
+    if name == "site":
+        page = command_runs[name]["page"]
+        assert planted.code == 0 and page and SENTINEL.encode("ascii") not in page
+    if name == "refresh":  # the sample sets no refresh folder, so the command stops there
+        assert planted.code == 1 and b"[refresh] dir is not set" in planted.stderr
+
+
+# --- the plants ---------------------------------------------------------------------------
+
+
 # Written out, not taken from LOOKUP_NAMES or plant(): a name dropped there fails here.
 TEN_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
              "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
@@ -482,6 +564,18 @@ def test_sentinel_scan_finds_a_planted_file(tmp_path):
     assert sentinel_hits(tmp_path / "empty") == []
 
 
+def test_a_child_that_raised_never_passes_as_exit_1(tmp_path):
+    record = tmp_path / "rec.json"
+    ran = subprocess.CompletedProcess([], 1, b"", b"Traceback")
+    record.write_text('{"exit": 1}', encoding="utf-8")
+    assert read_record(ran, record, exits=(0, 1)) == {"exit": 1}
+    with pytest.raises(pytest.fail.Exception):
+        read_record(ran, record)
+    record.write_text('{"exit": "raised: ValueError"}', encoding="utf-8")
+    with pytest.raises(pytest.fail.Exception):
+        read_record(ran, record, exits=(0, 1))
+
+
 def test_runner_refuses_a_foreign_gantry(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
@@ -493,8 +587,6 @@ def test_runner_refuses_a_foreign_gantry(tmp_path):
 
 
 def test_real_git_call_record_is_classified(tmp_path, built_sample_history):
-    from sample_roles import HISTORY_RECENT
-
     record_file = tmp_path / "rec.json"
     repo = SAMPLES / "history" / "out" / HISTORY_RECENT
     ran = launch(["--git-probe", record_file, ROOT, repo, gantry_root()], cwd=tmp_path, env=child_env())
