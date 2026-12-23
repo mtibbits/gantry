@@ -29,6 +29,8 @@ ID_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 class ConfigError(Exception):
     """A config Gantry refuses. The message starts with the file it is about."""
 
+    reason: str | None = None  # read_toml's message without that file, for a report that holds no path
+
 
 class PathError(ValueError):
     """A path value Gantry refuses; the message is the reason, not the key."""
@@ -60,6 +62,7 @@ KEYS = (
     Key("refresh", "table", False, None, "#35", "`[refresh]`"),
     Key("machine", "table", False, None, "#278", "`[machine.<name>]`"),
     Key("live", "table", False, None, "#278", "`[live]`"),
+    Key("lane_plan", "path", False, None, "#283", "`lane_plan`", "file"),
 )
 
 SITE_KEYS = (
@@ -181,6 +184,7 @@ class Config:
     refresh: RefreshSettings
     machines: dict[str, MachineSettings]  # in file order
     live: LiveSettings
+    lane_plan: PurePath | None  # the operator's lanes (#283), read by gantry.lane_plan
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
     as_of_pinned: bool
@@ -377,15 +381,20 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
 
     `name` is what "cannot read ..." calls the file; `subject` prefixes the
     other messages ("" or "the devagent config "); `key` names it in a refusal.
+    The error's `reason` is the message without the file.
     """
-    file = str(path)
+    def refused(reason):
+        error = ConfigError(f"{path}: {reason}")
+        error.reason = reason
+        return error
+
     text, unread = read_utf8_confined(roots, path, key=key)
     if unread is not None:
         if unread.kind == "not_utf8":
-            raise ConfigError(f"{file}: {subject}is not valid UTF-8 at byte {unread.detail}")
-        raise ConfigError(f"{file}: cannot read {name}: {unread.detail}")
+            raise refused(f"{subject}is not valid UTF-8 at byte {unread.detail}")
+        raise refused(f"cannot read {name}: {unread.detail}")
     if text.startswith(BOM):
-        raise ConfigError(f"{file}: {subject}starts with a UTF-8 byte-order mark; save it without one")
+        raise refused(f"{subject}starts with a UTF-8 byte-order mark; save it without one")
     try:
         return tomllib.loads(text)
     except (ValueError, RecursionError) as e:
@@ -393,7 +402,7 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         # RecursionError: valid TOML nested deeply enough to exhaust the
         # recursion limit while parsing (a few hundred levels, not the limit's
         # number), which portfolio_file._load_settings also catches.
-        raise ConfigError(f"{file}: {subject}is not valid TOML: {e}") from None
+        raise refused(f"{subject}is not valid TOML: {e}") from None
 
 
 def load_config(path) -> Config:
@@ -513,6 +522,7 @@ def load_config(path) -> Config:
     refresh_dir = resolved("refresh.dir", refresh_table.get("dir"))
     machines = {name: MachineSettings(file=resolved(f"machine.{name}.file", table["file"]))
                 for name, table in machine_tables.items()}
+    lane_plan = resolved("lane_plan", raw.get("lane_plan"))
     as_of = raw.get("as_of")
     as_of_pinned = as_of is not None
     if as_of is None:
@@ -545,5 +555,6 @@ def load_config(path) -> Config:
         live=LiveSettings(
             max_age_seconds=live_table.get("max_age_seconds", _LIVE_KEYS_BY_NAME["max_age_seconds"].default),
         ),
+        lane_plan=lane_plan,
         as_of_pinned=as_of_pinned,
     )

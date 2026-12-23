@@ -360,6 +360,10 @@ case's own: UC-3 needs QA-1.
   and its devagent records, as versioned JSON in a format Gantry defines
   ([the format](live-snapshot.md)). An unknown version is reported, never
   guessed at.
+- EI-13: The installation's private lane plan: which lanes the operator runs,
+  on which machines, and which issues each takes in which order, in a format
+  Gantry defines ([the format](lane-plan.md)). A bad entry is named, and never
+  hides the lanes that can be read.
 
 ## Constraints
 

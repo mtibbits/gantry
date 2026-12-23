@@ -120,6 +120,8 @@ ERROR_CASES = {
     "fires-days-float": (_raw(fires_check_days="3.0"), ["'fires_check_days'", "an integer, 1 or more"]),
     "fires-days-bool": (_raw(fires_check_days="true"), ["'fires_check_days'", "an integer, 1 or more"]),
     "fires-days-string": (_raw(fires_check_days='"3"'), ["'fires_check_days'", "an integer, 1 or more"]),
+    "lane-plan-int": (_raw(lane_plan="3"), ["'lane_plan'", "must be a path string"]),
+    "lane-plan-empty": (_raw(lane_plan='""'), ["'lane_plan'", "must be a path string"]),
     "refresh-not-table": (_raw(refresh="1"), ["'refresh'", "must be a table"]),
     "refresh-unknown-key": (_raw(tail=RF + "foo = 1\n"), ["'refresh.foo'"]),
     "refresh-dir-int": (_raw(tail=RF + "dir = 3\n"), ["'refresh.dir'", "must be a path string"]),
@@ -330,12 +332,14 @@ def test_path_keys_load_and_resolve(tmp_path):
         folder,
         portfolio_file='"none/portfolio.toml"',
         fires_list='"none/fires.md"',
+        lane_plan='"none/lanes.toml"',
         tail=HARBOR + 'requirements = "none/req.md"\nestimates = "none/est.md"\n',
     )
     c = cfg.load_config(p)
     got = {
         "portfolio_file": c.portfolio_file,
         "fires_list": c.fires_list,
+        "lane_plan": c.lane_plan,
         "requirements": c.sites["harbor"].requirements,
         "estimates": c.sites["harbor"].estimates,
     }
@@ -429,7 +433,7 @@ def test_sample_config_loads_inside_samples():
     assert GANTRY_SAMPLE.is_file()
     c = cfg.load_config(GANTRY_SAMPLE)
     samples = os.path.normcase(str(SAMPLES.resolve()))
-    paths = [c.devagent_config, c.output_dir, c.portfolio_file, c.fires_list]
+    paths = [c.devagent_config, c.output_dir, c.portfolio_file, c.fires_list, c.lane_plan]
     for site in c.sites.values():
         paths += [site.requirements, site.estimates, site.history]
     histories = [s.history for s in c.sites.values() if isinstance(s.history, PurePath)]
@@ -811,6 +815,23 @@ def test_config_doc_machine_rows():
         cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
         assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#278", cells
     assert "no command reads" in _doc_row("file") and "#282" in _doc_row("file")
+
+
+# --- lane_plan (#283) ----------------------------------------------------------------
+
+
+def test_lane_plan_is_optional(tmp_path):
+    assert cfg.load_config(write_config(tmp_path / "absent")).lane_plan is None
+    c = cfg.load_config(write_config(tmp_path / "set", lane_plan='"lanes.toml"'))
+    assert norm(c.lane_plan) == norm(tmp_path / "set" / "lanes.toml")
+    assert cfg.CONFIG_VERSION == c.config_version == 2
+
+
+def test_config_doc_lane_plan_row():
+    # docs/config.md's editor note names this test: the row changes when a command reads the plan.
+    cells = [cell.strip() for cell in _doc_row("lane_plan").split("|")[1:-1]]
+    assert (cells[1], cells[2], cells[3], cells[5]) == ("path", "no", "none", "#283")
+    assert "(lane-plan.md)" in cells[4] and "no command reads it yet" in cells[4]
 
 
 # --- config_version 2 and portfolio_json (#12) ----------------------------------------

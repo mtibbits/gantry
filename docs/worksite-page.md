@@ -1894,9 +1894,10 @@ Sample mode holds when every root the config names resolves inside the
 sample directory: the Gantry config itself, the devagent config, the
 portfolio JSON (`portfolio_json`), every
 planning directory (`devdoc_dir`) it names, `output_dir`, and each other
-configured path (`portfolio_file`, `fires_list`, and each
+configured path (`portfolio_file`, `fires_list`, `lane_plan`, and each
 `site.<name>.requirements`, `site.<name>.estimates`,
-`site.<name>.history` and each `site.<name>.verification` path). The sample
+`site.<name>.history`, `site.<name>.verification` and
+`machine.<name>.file` path). The sample
 directory is `samples/` in the Gantry source tree the running package was
 loaded from; an installation with no source tree is never in sample mode,
 and a copy of the samples anywhere else is not either. It is the same test
