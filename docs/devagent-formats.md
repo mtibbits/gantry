@@ -178,8 +178,9 @@ the machine that wrote it; the cleanup of another issue leaves it out. A
 STUCK marker written on another machine is invisible here until then, and
 devagent never commits one that is deleted before that cleanup. How such
 records reach the build machine is outside Gantry. For the live pages alone,
-a machine's snapshot brings them ([which copy counts](live-snapshot.md)); a
-build still sees only its own copy. `/devagent:status`
+a machine's snapshot brings them ([which copy
+counts](live-snapshot.md#which-copy-of-an-issue-counts)); a build still sees
+only its own copy. `/devagent:status`
 reads a STUCK marker only for each project's active issue, from its own
 machine's state (`scripts/status.sh:28-51`); Gantry reads every issue
 folder.
@@ -393,8 +394,8 @@ devagent adds one line to the `## Log` section for each thing it does:
 section's end and changes no line that is there
 (`scripts/lib/log.sh:35-58`), so of two copies of one checklist, the one whose
 log holds the other's lines and more is the newer ([which copy
-counts](live-snapshot.md)). The time is the writer's local time to the minute,
-with no zone.
+counts](live-snapshot.md#which-copy-of-an-issue-counts)). The time is the
+writer's local time to the minute, with no zone.
 
 `read_log(text)` never raises. It returns one `LogEntry` for each line that is
 not blank in a section whose heading starts `## Log`, up to the next line that

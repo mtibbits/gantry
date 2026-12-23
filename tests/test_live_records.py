@@ -20,9 +20,12 @@ from gantry.devagent_records import QuestionMarker, stuck_kind
 from gantry.live_records import PlanningRecords, prefer_records
 from gantry.live_snapshot import IssueRecord, MachineSnapshot, NotRead, Session, Snapshot
 from helpers_config import copy_samples
+from helpers_docs import markdown_text, section
 from test_live_samples import read_samples
+from test_samples import md_tables
 
 ROOT = Path(__file__).resolve().parent.parent
+DOC = ROOT / "docs" / "live-snapshot.md"
 PUSHED = datetime(2026, 1, 19, 22, 0, tzinfo=timezone.utc)
 TAKEN = datetime(2026, 1, 19, 23, 59, tzinfo=timezone.utc)
 SITES = ("harbor", "quarry")
@@ -502,3 +505,21 @@ def test_an_issue_of_another_site_is_left_out():
     last = {"gannet": snapshot("gannet", record("gannet", [A, B], key=foreign))}
     got = prefer(plan, machine("gannet", status=ls.MISSING), last_read=last, sites=(site for site in SITES))
     assert list(got) == [KEY, ("quarry", "Issue-3")]
+
+
+# --- docs/live-snapshot.md --------------------------------------------------------------------
+
+
+def test_doc_lists_every_why():
+    tables = {table.heading: [row[0].strip("`") for row in table.rows] for table in md_tables(markdown_text(DOC))}
+    assert tables["Why a copy is not used"] == list(lr.WHYS)
+
+
+@pytest.mark.parametrize("phrase", [
+    "never mixed from two sources", "every entry of the other, in order, and more", "With equal logs",
+    "more than a day", "not read", "is **past**", "**left over**", "At least one machine must be configured",
+    "File times are never compared", "(page-safety.md)", "`unconfirmed`",
+])
+def test_doc_states_the_rules(phrase):
+    text = section(markdown_text(DOC), "## Which copy of an issue counts")
+    assert phrase in " ".join(text.split())

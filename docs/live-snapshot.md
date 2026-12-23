@@ -5,6 +5,9 @@ sessions, what each is working on, and devagent's records of the issues in
 work there. It is one JSON object in the format on this page, version 1.
 Gantry defines the format, and `gantry/live_snapshot.py` reads it.
 
+It also says [which copy of an issue counts](#which-copy-of-an-issue-counts): a
+machine's, or the planning repository's.
+
 This page is the contract for whatever writes a snapshot. #279 adds the
 command that writes one. No command reads a snapshot yet, and no page shows
 one: the reader is here first, so that both sides are built to one format.
@@ -229,6 +232,89 @@ A machine may report a project that is not a site of this installation:
   names, ids and reasons, and whoever uses them looks up its own sites.
 
 A session with no `site` is kept whole.
+
+## Which copy of an issue counts
+
+An issue's checklist and STUCK file exist twice: on the machine where the work
+runs, and in the planning repository as of the last push. The planning copy can
+show an old step and miss a question that was just held. An old snapshot can
+show less than the planning copy already has. `prefer_records` in
+`gantry/live_records.py` picks one copy for each issue, and says where it came
+from. Only the live pages use it: a build reads the planning copy alone, as
+before. Nothing calls it yet (#286 is the first).
+
+### The rules
+
+- The two files are one unit. They come from one copy, and are never mixed from
+  two sources.
+- The [log](devagent-formats.md#the-log) says which copy is newer. devagent only
+  adds to it, so a log that holds every entry of the other, in order, and more,
+  is the newer one. File times are never compared, since copying and pulling
+  change them.
+- With equal logs, a machine's copy wins over the planning copy. If that machine
+  has no STUCK file, the issue is not stuck, whatever the planning copy holds.
+- When neither log holds the other, the copies have **parted**, and the result
+  names the conflict. If their last entries are more than a day apart, the later
+  one wins, compared as written. Closer than that, two time zones could decide
+  it, so the copy with a STUCK file wins; if both or neither have one, the one
+  with the later last entry does. An entry with no time is passed over, and a
+  log with no time at all is never the one that is a day older.
+- The same rules choose between two machines. With equal logs, the copy with a
+  STUCK file wins, and it is no conflict.
+- With three copies or more, one that another is newer than is left out first,
+  and the rest are compared by the same rules. The order of the machines in the
+  config changes nothing.
+- A copy whose checklist or STUCK file was not read is not used. If only the
+  planning copy is left, it is used for both files.
+- An old snapshot is compared like any other. So is the last one read from a
+  machine that gives none now. What comes from either is **past**, with its time.
+- An issue that no machine lists keeps its planning copy. A STUCK file there is
+  **left over**, and the issue is not stuck, when every configured machine was
+  read in full and covers the issue's project.
+
+**Read in full** means: the machine's status is `read`, and its `not_read` is
+empty, down to a part of a project that this installation does not have. At
+least one machine must be configured, since with none nobody has said that the
+STUCK file is gone.
+
+An issue that a session works on, and that is in neither `issues` nor
+`not_read`, counts as not read by that machine.
+
+### What the result says
+
+| Field | Meaning |
+|---|---|
+| `source` | the copy used: its machine, or none for the planning copy; its time; the machine's UTC offset; and whether it is past. `None` when no copy could be read |
+| `checklist`, `log`, `stuck` | the records of that copy |
+| `left_over` | a STUCK file that is left over; `stuck` is then `None` |
+| `unused` | every other copy: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word |
+| `conflict` | the unused copies that have parted from the one used |
+| `not_read` | each part that was not read: its source, the part and the reason |
+| `unknown` | whether a STUCK file may have gone unseen: no copy could be read, or a machine could not read its own |
+| `unconfirmed` | whether the planning copy is used where a machine could not read its own |
+
+`unknown` can be true beside a copy that another machine read well. To ask
+whether there is a record to go by, look at `source` and `unconfirmed`.
+
+### Why a copy is not used
+
+| Why | Meaning |
+|---|---|
+| `older` | the log of the copy used holds all of its entries, and more |
+| `same_log` | the logs are equal |
+| `parted` | each log has an entry that the other lacks, or has them in another order |
+| `not_read` | its checklist or its STUCK file could not be read |
+
+### Known limits
+
+- An issue that is started afresh on a second machine and finished there within
+  a day of a question on the first still shows the old question, with the
+  conflict named.
+- The planning copy does not say in which zone its log was written, so its
+  source has no UTC offset, and the age of an entry in it is not known.
+
+Text in the result is as it was written, like the snapshot's own: a page that
+shows any escapes it ([page-safety.md](page-safety.md)).
 
 ## Text in a snapshot
 
