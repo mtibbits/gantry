@@ -976,14 +976,21 @@
     return item.querySelector(dot ? ".dot-form .dot" : ".full-form .box");
   }
 
+  // The bar of a leaf only the schedule shows. An open epic draws it twice, in the band and then in the
+  // leaf's own row; grouped by lane it is drawn once. Only a .seg: a priority dot has the leaf's key too.
+  function ownBar(key) {
+    const li = leaves.get(key).lane;
+    if (group === "epic" && !open.has(li)) toggle(li);
+    return Array.from(host.querySelectorAll(".seg")).filter((s) => s.getAttribute("data-item") === key).pop();
+  }
+
   function followLink() {
     const key = linkedKey();
     if (key === null) return;
-    if (!inNet(key)) return;
-    const item = drawnItem(key, null);
-    // Pinned first: below 900 px that shows the bar the scroll must clear.
+    const item = inNet(key) ? drawnItem(key, null) : ownBar(key);
+    // Pinned first: below 900 px that shows the bottom bar the scroll must clear.
     pin(item);
-    reveal(nodeShape(item));
+    reveal(inNet(key) ? nodeShape(item) : item);
   }
 
   // At load, not before: a scroll made while the page parses loses to the browser's own scroll to the anchor.

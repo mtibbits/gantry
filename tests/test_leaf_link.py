@@ -10,11 +10,14 @@ import re
 import pytest
 
 import helpers_portfolio as hp
+from gantry.links import leaf_anchor
+from gantry.model import SiteData
 from gantry.views.worksite import PANE_REST, PINNED, UNPINNED
 from page_script.harness import open_url
 from test_leaf_pane import (
     BREAKPOINT,
     UNPIN,
+    bars_of,
     blocks,
     box,
     css_text,
@@ -25,7 +28,8 @@ from test_leaf_pane import (
     status,
 )
 from test_page_harness_time import served  # noqa: F401  (a fixture)
-from test_worksite_page import page_for, write
+from sample_roles import READABLE
+from test_worksite_page import _leaf, inputs_page, page_for, write
 from test_worksite_page import sample_page as site_page
 
 # What the script asks of the browser: the middle of the window, and sideways only as far as needed.
@@ -109,6 +113,104 @@ def test_unpin_after_a_link(node, served):  # noqa: F811
         assert pinned_key(page) == "Issue-11"
         page.key("Escape")
         assert (pinned_key(page), status(page)) == (None, UNPINNED)
+
+
+# --- a leaf only the schedule shows ------------------------------------------------------
+
+
+def epics(page):
+    """Each epic row's lane and whether it is open."""
+    return {e.attrs["data-lane"]: e.attrs["aria-expanded"] == "true" for e in page.query(".g-toggle")}
+
+
+def assert_scrolled_to_own_row(page, key):
+    """One scroll, to the leaf's bar in its own row: the second, below the one in the epic's band."""
+    band, own = bars_of(page, key)
+    assert float(own.attrs["y"]) > float(band.attrs["y"])
+    (scroll,) = page.scrolls()
+    assert (scroll.element, scroll.connected, scroll.options) == (own, True, HOW)
+
+
+@pytest.mark.verifies("gantry:FR-28")
+@pytest.mark.parametrize("key, dot", [("Issue-8", False), ("Issue-13", True)], ids=["plain", "priority_dot"])
+def test_schedule_link_opens_the_epic_and_scrolls_its_own_bar(node, served, key, dot):  # noqa: F811
+    text = site_page("harbor")
+    with opened(served, page=text) as page:
+        closed, before = epics(page), page.active()
+        assert len(closed) > 1 and not any(closed.values())
+        assert page.query(box(key)) == []
+        # A priority dot carries the leaf's key too, and is drawn after its bar.
+        assert bool(page.query(f'.pmark[data-item="{key}"]')) == dot
+        (lane,) = {e.attrs["data-lane"] for e in bars_of(page, key)}
+    with opened(served, f"#leaf-{key}", text) as page:
+        assert epics(page) == {**closed, lane: True}
+        assert pinned_key(page) == key
+        assert_scrolled_to_own_row(page, key)
+        assert page.active() == before
+
+
+def test_schedule_link_on_hashchange_keeps_an_open_epic_open(node, served):  # noqa: F811
+    with opened(served, go=["#leaf-Issue-20"]) as page:
+        page.drive("expand", "all")
+        page.drive("go", "#leaf-Issue-20")
+        assert epics(page) and all(epics(page).values())
+        assert pinned_key(page) == "Issue-20"
+        assert_scrolled_to_own_row(page, "Issue-20")
+
+
+@pytest.mark.parametrize("key", ["Issue-8", "Issue-13"])
+def test_schedule_link_grouped_by_lane(node, served, key):  # noqa: F811
+    with opened(served, page=site_page("harbor"), go=[f"#leaf-{key}"]) as page:
+        page.drive("group", "lane")
+        page.drive("go", f"#leaf-{key}")
+        assert page.query(".g-toggle") == []
+        assert pinned_key(page) == key
+        assert [s.element for s in page.scrolls()] == bars_of(page, key)
+        page.drive("group", "epic")
+        assert epics(page) and not any(epics(page).values())
+
+
+def test_schedule_link_without_the_scroll_api(node, served):  # noqa: F811
+    with opened(served, "#leaf-Issue-20", record_scrolls=False) as page:
+        assert pinned_key(page) == "Issue-20"
+        assert any(epics(page).values())
+
+
+# --- the encoding, and page safety -------------------------------------------------------
+
+# Keys gantry/links.py percent-encodes, or that a careless lookup or decode would misread.
+KEYS = ["a b<c>&\u00e9", "50%", "a%20b", "__proto__", "x!'()*~", "n 1", "n%2"]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("key", KEYS)
+def test_link_decodes_what_links_py_encodes(node, served, key):  # noqa: F811
+    leaves = tuple(_leaf(k, k, str(n), "Plain", None, n) for n, k in enumerate(KEYS, start=1))
+    text = page_for(data=SiteData(leaves, (), (("n 1", "n%2"),), (), (), schema_models=True))
+    with opened(served, "#" + leaf_anchor(key), text) as page:
+        assert {e.attrs["data-item"] for e in page.query("g.node")} == {"n 1", "n%2"}
+        assert pinned_key(page) == key
+        assert len(page.scrolls()) == 1
+        assert page.planted_nodes([]).violations == []
+
+
+@pytest.mark.verifies("gantry:QA-5")
+def test_links_are_page_safe_on_every_sample(node, served, real_sample_document):  # noqa: F811
+    seen = set()
+    for site in sorted(READABLE):
+        _, text = inputs_page(site)
+        with opened(served, page=text) as page:
+            net = [e.attrs["data-item"] for e in page.query("g.node")]
+            only = [e.attrs["data-item"] for e in page.query("rect.seg") if e.attrs["data-item"] not in net]
+        for kind, keys in (("network", net), ("schedule", only)):
+            if not keys:
+                continue
+            with opened(served, "#" + leaf_anchor(keys[0]), text) as page:
+                assert pinned_key(page) == keys[0], site
+                assert page.planted_nodes([]).violations == [], site
+            seen.add((site, kind))
+    assert {site for site, _ in seen} == READABLE
+    assert {kind for _, kind in seen} == {"network", "schedule"}
 
 
 # --- a fragment that names no open leaf --------------------------------------------------
