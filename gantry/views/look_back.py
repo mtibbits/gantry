@@ -21,7 +21,7 @@ from gantry.render import Markup, embed_json, esc, fill, hours_text, hundredths,
 from gantry.views.leafbox import ELLIPSIS
 from gantry.views.strategic import DATA_TIME, STATE_REASONS, coverage_line
 from gantry.views.week import WEEKDAY_NAMES
-from gantry.views.worksite import _count_line
+from gantry.views.worksite import _count_line, _script
 
 TITLE = "Look-back"
 RANGE = "{start} to {end}"
@@ -66,6 +66,7 @@ KEY_FINISHED = "finished"
 KEY_DAY_ONLY = "finished, day only"
 KEY_CUT = "goes on outside the time shown"
 KEY_WORK = "any issue worked on"
+HINT = "Point at a bar, or reach it with the Tab key, to see its row of the table here."
 
 # In place of the timeline, the table or both.
 NO_LENGTH = "This time has only just begun, so there is no timeline yet."
@@ -100,7 +101,7 @@ OUT_DAMAGED_ONE = "1 damaged time record dropped, so hours can be too low"
 WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, BUILD_MACHINE,
          BUILD_MACHINE_NAMED, FINISHED, FINISHED_NONE, LEFT_OUT, BUSY, BUSY_NONE, WAITING, WAITING_NONE, NO_ISSUE,
          NO_ISSUE_NONE, HIGH, WAITING_NOTE, HIGH_NOTE, UNFINISHED, UNKNOWN, ELSEWHERE, AND_ELSEWHERE,
-         NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT, KEY_WORK, NO_LENGTH, NO_LANE, NO_FINISHED, NO_FINISHED_KNOWN,
+         NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT, KEY_WORK, HINT, NO_LENGTH, NO_LANE, NO_FINISHED, NO_FINISHED_KNOWN,
          TABLE_HEADING, TABLE_NOTE, *HEADS, *HOUR_HEADS, REVISIONS, CUT_START, CUT_END, ON_MACHINE, OUT_HEADING,
          OUT_SITE, OUT_DAY, OUT_HOURS, OUT_SKIPPED, OUT_MACHINES, OUT_DAMAGED)
 
@@ -428,7 +429,12 @@ def _timeline(page) -> str:
     return (f'<section id="time"><div class="plate"><svg id="timeline" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" '
             f'height="{height}" role="group" aria-label="{esc(TIMELINE_TABLE if week.issues else TIMELINE)}" '
             f'data-control="bar" data-control-items="">{PATTERNS}{_axis(page, bottom)}{"".join(lanes)}</svg></div>'
-            f'{_legend()}</section>')
+            f'{_legend()}{_DETAIL if week.issues else ""}</section>')
+
+
+# Where the script shows a bar's row. Both are hidden until it runs.
+_DETAIL = (f'<p class="label gone" id="hint">{esc(HINT)}</p><div class="gone" id="detail" aria-live="polite">'
+           '<table><thead></thead><tbody></tbody></table></div>')
 
 
 def _legend() -> str:
@@ -552,4 +558,5 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
     were made is left out."""
     return fill(render.asset("templates/look_back.html"), TITLE=TITLE, STAMP=render.stamp_html(stamp),
                 BODY=Markup(_body(_Page(look, zone), sample_mode)),
-                DATA=embed_json({"stamp": stamp, "look": _data(look, sample_mode)}))
+                DATA=embed_json({"stamp": stamp, "look": _data(look, sample_mode)}),
+                PAGE_JS=_script("static/look_back.js"))

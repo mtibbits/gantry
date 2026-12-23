@@ -298,6 +298,13 @@ A row whose lane has no measured busy time says `work times not measured` in
 place of the thin line. Names are cut to their column; the whole ones show on
 pointing at them.
 
+Under the legend a script says
+`Point at a bar, or reach it with the Tab key, to see its row of the table here.`
+It then shows a copy of the bar's row in a box over the half of the window
+that the bar is not in, and outlines the row in the table. The box closes on
+pointing at or reaching anything outside the timeline, and on Escape. With
+scripts off the page is whole, without the box.
+
 ### The table
 
 `Finished issues, in order of finishing` has a row for each issue, with the
@@ -337,3 +344,12 @@ there is nothing:
 - With lanes and no finished issue: `No issue finished in this time.` When a
   site could not be counted, or has a finished issue whose day is not known,
   it is `No issue is known to have finished in this time.`
+
+### Printing
+
+Print the page in landscape, on letter or A4 paper: no page of Gantry's sets
+the paper itself, so the browser's Layout choice stays. The time shown, the
+figures and the timeline are on the first page, and the table starts on the
+next. The timeline is made smaller to fit, so a very busy week prints with
+small text, about 5 points at thirty issues that all overlap. The printed page
+is always light.

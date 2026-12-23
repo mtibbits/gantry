@@ -18,6 +18,7 @@ from gantry.views.worksite import render_page
 from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of, many, merge, page_of, row, spans,
                                typical_week, worst_week)
 from page_safety import assert_page_safe, page_findings
+from page_script.harness import open_page
 from test_look_back import EDT, END, EST, START, Eastern, closed, of_document, stamp, work, written
 from test_worksite_page import by_id, find, text_of, tree
 
@@ -671,6 +672,114 @@ def test_table_matches_bars(name):
             hours[5 if parked else phase] += (right - left) / unit
         want = [*(issue.phase_h or [0.0] * 5), issue.parked_h or 0.0]
         assert hours == pytest.approx(want, abs=1e-6), issue.issue
+
+
+# --- the script, and print ------------------------------------------------------------------------
+
+HINT = "Point at a bar, or reach it with the Tab key, to see its row of the table here."
+
+
+def write(tmp_path, page):
+    path = tmp_path / "look-back.html"
+    path.write_text(page, encoding="utf-8", newline="\n")
+    return path
+
+
+def shown(page):
+    """The cells' texts of the row in the box, or None when the box is hidden."""
+    (box_,) = page.query("#detail")
+    return None if "gone" in box_.classes else [cell.text for cell in page.query("#detail tbody td")]
+
+
+def in_table(page, item):
+    return [cell.text for cell in page.query(f'#issues tr[data-item="{item}"] td')]
+
+
+def bar_at(item):
+    return f'#timeline a[data-item="{item}"] .hit'
+
+
+def test_bar_shows_its_row(node, tmp_path):
+    with open_page(write(tmp_path, page_of())) as page:
+        (hint,) = page.query("#hint")
+        assert hint.text == HINT and "gone" not in hint.classes and shown(page) is None
+        page.pointer("pointerover", bar_at(2))
+        assert shown(page) == in_table(page, 2) and shown(page)[0].startswith("Issue-4")
+        heads = [head.text for head in page.query("#issues th")]
+        assert [head.text for head in page.query("#detail th")] == heads and len(heads) == 14
+        page.focus('#timeline a[data-item="3"]')
+        assert shown(page) == in_table(page, 3) and shown(page)[0].startswith("Issue-11")
+        assert [row_.attrs["data-item"] for row_ in page.query("#issues tr.marked")] == ["3"]
+        page.drive("bar", "0")
+        assert shown(page)[0].startswith("Issue-7") and len(page.query("#detail tbody tr")) == 1
+
+
+def test_other_targets_change_nothing(node, tmp_path):
+    with open_page(write(tmp_path, page_of())) as page:
+        page.pointer("pointerover", "#timeline .machine")
+        assert shown(page) is None
+        page.pointer("pointerover", bar_at(2))
+        want = shown(page)
+        for target in ("#timeline .machine", "#timeline .date", "#legend li", "#detail td"):
+            page.pointer("pointerover", target)
+            assert shown(page) == want, target
+
+
+# The box goes to the half of the window that its bar is not in. jsdom does no layout, so the page is told.
+def placed(page, middle, height=800):
+    stub = (f"<script>Object.defineProperty(window, 'innerHeight', {{value: {height}}});"
+            f"Element.prototype.getBoundingClientRect = () => ({{top: {middle - 7}, height: 14}});</script>")
+    return page.replace('<script id="gantry-page">', stub + '<script id="gantry-page">')
+
+
+@pytest.mark.parametrize("middle, top", [(100, False), (399, False), (401, True), (700, True)])
+def test_box_side(node, tmp_path, middle, top):
+    with open_page(write(tmp_path, placed(page_of(), middle))) as page:
+        page.pointer("pointerover", bar_at(2))
+        assert ("top" in page.query("#detail")[0].classes) == top
+    css = sheet(page_of())
+    assert "#detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto;" in css
+    assert "#detail.top { top: 0; bottom: auto; }" in css
+
+
+def test_box_closes(node, tmp_path):
+    with open_page(write(tmp_path, page_of())) as page:
+        for leave in (lambda: page.pointer("pointerover", "#issues td"), lambda: page.pointer("pointerover", "h1"),
+                      lambda: page.focus("#issues a"), lambda: page.key("Escape")):
+            page.pointer("pointerover", bar_at(2))
+            assert shown(page) is not None
+            leave()
+            assert shown(page) is None and page.query("#issues tr.marked") == []
+        page.pointer("pointerover", bar_at(2))
+        page.key("a")
+        assert shown(page) is not None
+
+
+def test_a_page_with_no_bars_runs_no_script(node, tmp_path):
+    empty = page_of([(" ", "Issue-1", work(hosts=(G,), spans=spans((20, 30, G))))])
+    with open_page(write(tmp_path, empty)) as page:
+        assert page.query("#hint") == [] and page.query("#detail") == [] and len(page.query("#timeline")) == 1
+
+
+def test_without_script():
+    t = tree(page_of())
+    for ident in ("hint", "detail"):
+        assert "gone" in t.elements[by_id(t, ident)]["classes"]
+    assert find(t, "tr", within=by_id(t, "detail")) == [] and "#detail.gone, .gone { display: none; }" in sheet(page_of())
+
+
+def test_print_rules():
+    css = sheet(page_of())
+    printed = css.split("@media print {")[1]
+    assert css.count("@media print {") == 1 and "@page" not in css
+    for rule in ("#timeline { max-width: 100%; height: auto; max-height: 4.0in; }", "#finished { break-before: page; }",
+                 "#hint, #detail { display: none; }", "thead { display: table-header-group; }",
+                 "tr { break-inside: avoid; }", ".plate { overflow: visible; }"):
+        assert rule in printed, rule
+    assert "@media screen and (prefers-color-scheme: dark) {" in css and css.count("prefers-color-scheme") == 1
+    # Only a section that has a table starts a page.
+    empty = tree(page_of([(" ", "Issue-1", work(hosts=(G,), spans=spans((20, 30, G))))]))
+    assert not has_id(empty, "finished") and has_id(empty, "none-finished")
 
 
 # --- the data block and the docs ------------------------------------------------------------------
