@@ -8,6 +8,7 @@ import sys
 import pytest
 
 from gantry import schedule
+from gantry.path import heaviest, work_order
 from gantry.schedule import chain_hours, limit, plan
 from test_samples import ROOT
 
@@ -65,6 +66,28 @@ def test_chain_hours_counts_unlinked_items():
     assert chain_hours(items) == 5.0
 
 
+def test_heaviest_tie_takes_lower_wbs_index():
+    # Two equal-hours ends, and two equal-hours predecessors.
+    items = [it("r", 90, ix=1), it("late", 6, ["r"], ix=4), it("early", 6, ["r"], ix=2)]
+    assert heaviest(items) == (("r", "early"), 96.0)
+    items = [it("p2", 5, ix=3), it("p1", 5, ix=1), it("T", 1, ["p2", "p1"], ix=5)]
+    assert heaviest(items) == (("p1", "T"), 6.0)
+
+
+def test_heaviest_full_tie_takes_the_earlier_item():
+    # Equal hours and equal WBS index: input order decides among chain ends, then among
+    # predecessors, where `preds` names the later item first.
+    assert heaviest([it("first", 6, ix=1), it("second", 6, ix=1)]) == (("first",), 6.0)
+    items = [it("p1", 5, ix=1), it("p2", 5, ix=1), it("T", 1, ["p2", "p1"], ix=5)]
+    assert heaviest(items) == (("p1", "T"), 6.0)
+
+
+def test_order_and_chain_of_no_items():
+    assert work_order([]) == []
+    assert heaviest([]) == ((), 0.0)
+    assert chain_hours([]) == 0.0
+
+
 REFUSALS = [
     ([it("a", 1)], 0, "plan: lanes must be a whole number from 1"),
     ([it("a", 1)], True, "plan: lanes must be a whole number from 1"),
@@ -86,6 +109,14 @@ REFUSALS = [
 def test_plan_refusals(items, lanes, message):
     with pytest.raises(ValueError) as exc:
         plan(items, lanes)
+    assert str(exc.value) == message
+
+
+@pytest.mark.parametrize("fn", [work_order, chain_hours], ids=lambda fn: fn.__name__)
+@pytest.mark.parametrize(("items", "message"), [(i, m) for i, _, m in REFUSALS if "lanes" not in m])
+def test_order_and_chain_refuse_what_plan_refuses(fn, items, message):
+    with pytest.raises(ValueError) as exc:
+        fn(items)
     assert str(exc.value) == message
 
 

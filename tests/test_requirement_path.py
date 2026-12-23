@@ -21,7 +21,7 @@ from gantry.config import load_config
 from gantry.deps import ForeignWait
 from gantry.inputs import scheduled
 from gantry.path import build_paths, heaviest, path_set, work_order
-from gantry.schedule import chain_hours, plan
+from gantry.schedule import plan
 from gantry.sites import config_roots, load_sites
 from gantry.trace import RowPath, build_site_trace, load_catalog, page_trace
 from gantry.views import worksite
@@ -128,19 +128,6 @@ def test_target_upstream_of_target_stays_target():
     assert dict(p.order) == {"A": "indirect", "T": "direct"}
 
 
-def test_chain_hours_agree_with_schedule():
-    for name, items, _ in constructed():
-        keys, total = heaviest(items)
-        assert total == chain_hours(items), name
-        by_key = {item["key"]: item for item in items}
-        added = 0.0
-        for i, k in enumerate(keys):
-            if i:
-                assert keys[i - 1] in by_key[k]["preds"], name
-            added += by_key[k]["hours"]
-        assert added == total, name
-
-
 def test_sub_plan_is_closed():
     for items, _ in random_dags():
         links = [(p, item["key"]) for item in items for p in item["preds"]]
@@ -187,14 +174,6 @@ def test_walk_terminates_on_cycle():
     # H1 and H2 are held out in a cycle; H1 also waits on scheduled S.
     links = [("H2", "H1"), ("H1", "H2"), ("S", "H1")]
     assert path_set([], ["H1"], links, {"S"}) == {"S"}
-
-
-def test_heaviest_tie_takes_lower_wbs_index():
-    # Two equal-hours ends, and two equal-hours predecessors.
-    items = [it("r", 90, ix=1), it("late", 6, ["r"], ix=4), it("early", 6, ["r"], ix=2)]
-    assert heaviest(items) == (("r", "early"), 96.0)
-    items = [it("p2", 5, ix=3), it("p1", 5, ix=1), it("T", 1, ["p2", "p1"], ix=5)]
-    assert heaviest(items) == (("p1", "T"), 6.0)
 
 
 def test_heaviest_tie_on_hostile_site(tmp_path):
@@ -630,17 +609,6 @@ def test_build_paths_scales(monkeypatch):
     members = path_set([k for k, _ in serving["R3"][0]], serving["R3"][1], links, {item["key"] for item in items})
     planned = plan([item for item in items if item["key"] in members], 1)
     assert [k for k, _ in paths["R3"].order] == sorted(planned, key=lambda k: planned[k][0])
-
-
-def test_work_order_is_the_one_lane_plan():
-    # work_order is a heap form of schedule.plan(items, 1), held to it here.
-    cases = [items for _, items, _ in constructed()] + [items for items, _ in random_dags(count=64, seed=77)]
-    for items in cases:
-        planned = plan(items, 1)
-        assert work_order(items) == sorted(planned, key=lambda k: planned[k][0])
-    for bad in ([it("a", 1, ["b"])], [it("a", 1, ["b"]), it("b", 1, ["a"])], [it("a", 0)]):
-        with pytest.raises(ValueError):
-            work_order(bad)
 
 
 # --- Task 5: the selection function and endDay (Node) ---------------------------------

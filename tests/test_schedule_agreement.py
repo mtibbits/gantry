@@ -15,6 +15,7 @@ import pytest
 
 import helpers_portfolio as hp
 from gantry.config import load_config
+from gantry.path import heaviest, work_order
 from gantry.schedule import chain_hours, limit, plan
 from gantry.views.worksite import render_page
 from helpers_config import copy_samples, write_site_tree
@@ -106,6 +107,12 @@ def test_limit_and_chain_agree(node, page_path):
             assert run_function(page_path, "gantrySchedule.limit", [items, lanes]) == limit(items, lanes), (name, lanes)
 
 
+def test_chain_hours_agree_on_constructed_sets(node, page_path):
+    # tools/check_schedulers.py compares plan alone; the hours are held to the page's here.
+    for name, items in {name: items for name, items, _ in constructed()}.items():
+        assert run_function(page_path, "gantrySchedule.chainHours", [items]) == chain_hours(items), name
+
+
 # JSON carries no inf or nan, and a whole float lane count reaches JavaScript
 # as an integer, so those three refusals stay Python-only.
 JSON_REFUSALS = [case for case in REFUSALS
@@ -131,6 +138,36 @@ def test_constructed_sets_plan_in_python():
             start = p[item["key"]][0]
             assert all(p[pred][1] <= start for pred in item["preds"]), (name, item["key"])
             assert 0 <= p[item["key"]][2] < lanes
+
+
+def test_work_order_is_the_one_lane_plan():
+    # work_order is a heap form of plan(items, 1), held to it here.
+    cases = [items for _, items, _ in constructed()] + [items for items, _ in random_dags(count=64, seed=77)]
+    for items in cases:
+        planned = plan(items, 1)
+        assert work_order(items) == sorted(planned, key=lambda k: planned[k][0])
+
+
+def every_chain(items):
+    """{keys: hours} for every chain of waits, from any item, whether or not it waits on
+    something; hours added first to last from 0.0."""
+    hours = {item["key"]: item["hours"] for item in items}
+    after = {key: [item["key"] for item in items if key in item["preds"]] for key in hours}
+    chains = {}
+    stack = [((key,), 0.0 + hours[key]) for key in hours]
+    while stack:
+        keys, total = stack.pop()
+        chains[keys] = total
+        stack.extend((keys + (key,), total + hours[key]) for key in after[keys[-1]])
+    return chains
+
+
+def test_heaviest_is_the_heaviest_of_every_chain():
+    # Exact equality: rounded addition never reverses an order, so the walk's best is the best sum.
+    for name, items, _ in constructed():
+        chains = every_chain(items)
+        keys, total = heaviest(items)
+        assert chains[keys] == total == max(chains.values()) == chain_hours(items), name
 
 
 @pytest.mark.parametrize("ci", [None, "true"], ids=["unset", "true"])
