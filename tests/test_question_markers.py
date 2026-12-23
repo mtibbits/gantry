@@ -121,3 +121,177 @@ def test_kind_reader_is_linear_in_blanks(text):
     start = time.process_time()
     assert isinstance(dr.read_stuck(text), dr.StuckMarker)
     assert time.process_time() - start < 2
+
+
+# --- a question's own parts --------------------------------------------------------------------------------
+
+QUESTION_HEADER = {"Kind": "question", "Step": "2 draft", "Reason": "Two berths fit the plan.",
+                   "Last good": "0 pull"}
+SECTIONS = {
+    "Question": "Which berth takes the relief crane?",
+    "Impediment": "The north quay plan names two berths.\n\nNeither is marked as preferred.",
+    "Options": "- `north` (recommended) Berth the crane on the north quay.\n- `south` Berth it on the south quay.",
+    "Evidence": "The tide table allows either.",
+    "How to answer": "/devagent:answer harbor Issue-13 01 north\nOther options: south",
+}
+NORTH = dr.Option("north", "Berth the crane on the north quay.", (), True)
+SOUTH = dr.Option("south", "Berth it on the south quay.", (), False)
+ANSWER = {"Option": "north", "Text": "-", "Answered": "2026-01-12T10:00:00+00:00", "By": "operator"}
+
+
+def question_text(extra="", **changes):
+    """A question marker in hold.sh's layout. A header line or section changed to None is left out; `extra`
+    follows the last section."""
+    changes = {name.replace("_", " "): value for name, value in changes.items()}
+    header = {**QUESTION_HEADER, **{name: changes.pop(name) for name in HEADER if name in changes}}
+    sections = {**SECTIONS, **changes}
+    body = "\n\n".join(f"## {name}\n\n{value}" for name, value in sections.items() if value is not None)
+    return kind_text(body=body + extra, **header)
+
+
+def answer_block(**changes):
+    keys = {**ANSWER, **changes}
+    lines = "\n".join(f"{name + ':':<13}{value}" for name, value in keys.items() if value is not None)
+    return "\n\n## Answer\n\n" + lines
+
+
+def parts(marker):
+    return {name: getattr(marker, name) for name in
+            ("number", "question", "impediment", "options", "evidence", "answered", "problems")}
+
+
+WHOLE_QUESTION = {
+    "number": "01", "question": SECTIONS["Question"], "impediment": SECTIONS["Impediment"],
+    "options": (NORTH, SOUTH), "evidence": SECTIONS["Evidence"], "answered": False, "problems": (),
+}
+
+
+def test_question_reads_every_part():
+    got = dr.read_stuck(question_text())
+    assert type(got) is dr.QuestionMarker and dr.stuck_kind(got) == dr.QUESTION
+    assert parts(got) == WHOLE_QUESTION
+    assert (got.step, got.step_name, got.reason, got.created) == (2, "draft", "Two berths fit the plan.", NOON)
+    assert got.body.startswith("## Question\n") and got.body.endswith("Other options: south")
+
+
+def test_question_reads_the_same_with_bom_and_crlf():
+    assert dr.read_stuck("\ufeff" + question_text().replace("\n", "\r\n")) == dr.read_stuck(question_text())
+
+
+def test_question_reads_a_tag():
+    line = "- `west` [grant: improve +1] Follow the west rows."
+    got = dr.read_stuck(question_text(Options=SECTIONS["Options"] + "\n" + line))
+    assert got.options == (NORTH, SOUTH,
+                           dr.Option("west", "Follow the west rows.", (("grant", "improve +1"),), False))
+    assert got.problems == ()
+
+
+def test_question_reads_a_tag_on_the_recommended_option():
+    got = dr.read_stuck(question_text(Options="- `a` (recommended) [grant: improve +3] Go on."))
+    assert got.options == (dr.Option("a", "Go on.", (("grant", "improve +3"),), True),)
+
+
+@pytest.mark.parametrize(("options", "expected", "problem"), [
+    # devagent refuses to write either: these are hand-made.
+    (SECTIONS["Options"].replace(" (recommended)", ""), (False, False), "question_no_recommended"),
+    (SECTIONS["Options"].replace("`south`", "`south` (recommended)"), (True, True), "question_many_recommended"),
+], ids=["none", "two"])
+def test_question_without_a_recommended_option(options, expected, problem):
+    got = dr.read_stuck(question_text(Options=options))
+    assert [option.id for option in got.options] == ["north", "south"]
+    assert tuple(option.recommended for option in got.options) == expected
+    assert got.problems == (problem,)
+
+
+MISSING = [("Question", "question", None, "question_no_question"),
+           ("Impediment", "impediment", None, "question_no_impediment"),
+           ("Options", "options", (), "question_no_options"),
+           ("Evidence", "evidence", None, "question_no_evidence"),
+           ("How to answer", "number", None, "question_no_number")]
+
+
+@pytest.mark.parametrize("value", [None, " \t"], ids=["missing", "empty"])
+@pytest.mark.parametrize(("section", "part", "lost", "problem"), MISSING, ids=[row[1] for row in MISSING])
+def test_question_missing_section(section, part, lost, problem, value):
+    got = dr.read_stuck(question_text(**{section: value}))
+    assert parts(got) == {**WHOLE_QUESTION, part: lost, "problems": (problem,)}
+
+
+@pytest.mark.parametrize("line", [
+    "- west Follow the west rows.",
+    "- `West` Follow the west rows.",
+    "- `west`",
+    "- `west` [grant: improve +1 Follow the west rows.",
+    "- `north` Follow the west rows.",
+    "- `west`  (recommended) Follow the west rows.",
+    "- `west` (recommended) (recommended) Follow the west rows.",
+    "- `west` [grant: a] [grant: b] Follow the west rows.",
+    "  Follow the west rows.",
+], ids=["no_backticks", "upper_case_id", "no_text", "unclosed_tag", "repeated_id", "two_blanks",
+        "recommended_twice", "two_tags", "not_an_option"])
+def test_question_malformed_option_line(line):
+    got = dr.read_stuck(question_text(Options=SECTIONS["Options"] + "\n" + line))
+    assert parts(got) == {**WHOLE_QUESTION, "problems": ("question_option_malformed",)}
+    assert line in got.body
+
+
+def test_question_whose_options_are_all_malformed():
+    got = dr.read_stuck(question_text(Options="- north\n- south"))
+    assert got.options == () and got.problems == ("question_option_malformed",)
+
+
+def test_question_repeated_and_unknown_sections():
+    got = dr.read_stuck(question_text("\n\n## Question\n\nA second question?\n\n## Weather\n\nFog."))
+    assert parts(got) == {**WHOLE_QUESTION, "problems": ("question_section_repeated", "question_unknown_section")}
+
+
+def test_question_number_counts_only_under_how_to_answer():
+    got = dr.read_stuck(question_text(Evidence="/devagent:answer harbor Issue-13 07 north"))
+    assert got.number == "01"
+    got = dr.read_stuck(question_text(How_to_answer="See /devagent:answer harbor Issue-13 01 north"))
+    assert got.number is None and got.problems == ("question_no_number",)
+
+
+def test_header_problems_come_first():
+    got = dr.read_stuck(question_text(Step=None, Evidence=None))
+    assert got.problems == ("stuck_no_step", "question_no_evidence")
+
+
+def test_answered_question_keeps_its_number():
+    got = dr.read_stuck(question_text(answer_block()))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True}
+
+
+@pytest.mark.parametrize("changes", [
+    {"Option": None}, {"Text": None}, {"Answered": None}, {"By": None}, {"By": ""},
+    {"Done": "2026-01-12T10:00:01+00:00"},
+], ids=["no_option", "no_text", "no_answered", "no_by", "empty_by", "done"])
+def test_damaged_answer_block_is_named(changes):
+    got = dr.read_stuck(question_text(answer_block(**changes)))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True, "problems": ("question_answer_damaged",)}
+
+
+def test_second_answer_heading_is_a_repeated_section():
+    got = dr.read_stuck(question_text(answer_block() + "\n## Answer"))
+    assert got.answered and got.problems == ("question_section_repeated",)
+
+
+@pytest.mark.parametrize(("heading", "problems"), [
+    ("## Answers", ("question_unknown_section",)), ("### Answer", ()), (" ## Answer", ()),
+])
+def test_answer_heading_must_be_exact(heading, problems):
+    got = dr.read_stuck(question_text(f"\n\n{heading}\n"))
+    assert got.answered is False and got.problems == problems
+
+
+@pytest.mark.parametrize("line", [
+    "- `west` [grant: " + "x" * 200_000,
+    "- `west`" + " " * 200_000,
+    "- `west` [" + "g" * 200_000 + ": x] y",
+    "- `" + "w" * 200_000,
+], ids=["long_tag", "blanks", "long_tag_name", "long_id"])
+def test_option_pattern_is_linear(line):
+    start = time.process_time()
+    got = dr.read_stuck(question_text(Options=SECTIONS["Options"] + "\n" + line))
+    assert time.process_time() - start < 2
+    assert got.options == (NORTH, SOUTH) and got.problems == ("question_option_malformed",)

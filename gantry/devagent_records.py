@@ -48,6 +48,41 @@ STUCK_CREATED_UNPARSEABLE = "stuck_created_unparseable"
 KIND_PREFIX = "Kind:"
 QUESTION = "question"  # the `Kind:` of a marker that holds a question for the operator
 
+# One line of a question's `## Options`: `- `id` [(recommended)] [[tag: value]] text`. A text that starts
+# with OPTION_NOT_TEXT is a mark the pattern could not read, so the line is malformed.
+OPTION_RE = re.compile(r"- `([a-z0-9][a-z0-9-]{0,31})`( \(recommended\))?"
+                       r"(?: \[([a-z][a-z0-9-]{0,31}): ([^\]]+)\])? ([^ \t\v\f].*)")  # fullmatch
+OPTION_NOT_TEXT = ("(recommended)", "[")
+HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) ([a-z0-9][a-z0-9-]{0,31})")  # fullmatch
+ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+[^ ].*")  # fullmatch
+
+QUESTION_SECTION = "## Question"
+IMPEDIMENT_SECTION = "## Impediment"
+OPTIONS_SECTION = "## Options"
+EVIDENCE_SECTION = "## Evidence"
+HOW_SECTION = "## How to answer"
+ANSWER_HEADING = "## Answer"
+QUESTION_SECTIONS = (QUESTION_SECTION, IMPEDIMENT_SECTION, OPTIONS_SECTION, EVIDENCE_SECTION, HOW_SECTION,
+                     ANSWER_HEADING)
+ANSWER_KEYS = frozenset({"Option", "Text", "Answered", "By"})  # what answer.sh --finish needs, and no `Done:`
+
+QUESTION_NO_QUESTION = "question_no_question"
+QUESTION_NO_IMPEDIMENT = "question_no_impediment"
+QUESTION_NO_OPTIONS = "question_no_options"
+QUESTION_NO_EVIDENCE = "question_no_evidence"
+QUESTION_SECTION_REPEATED = "question_section_repeated"
+QUESTION_UNKNOWN_SECTION = "question_unknown_section"
+QUESTION_OPTION_MALFORMED = "question_option_malformed"
+QUESTION_NO_RECOMMENDED = "question_no_recommended"
+QUESTION_MANY_RECOMMENDED = "question_many_recommended"
+QUESTION_NO_NUMBER = "question_no_number"
+QUESTION_ANSWER_DAMAGED = "question_answer_damaged"
+# In the order a marker names them.
+QUESTION_PROBLEM_KINDS = (QUESTION_NO_QUESTION, QUESTION_NO_IMPEDIMENT, QUESTION_NO_OPTIONS, QUESTION_NO_EVIDENCE,
+                          QUESTION_SECTION_REPEATED, QUESTION_UNKNOWN_SECTION, QUESTION_OPTION_MALFORMED,
+                          QUESTION_NO_RECOMMENDED, QUESTION_MANY_RECOMMENDED, QUESTION_NO_NUMBER,
+                          QUESTION_ANSWER_DAMAGED)
+
 
 def text_lines(text: str) -> list[str]:
     """The lines of a record's text: one leading U+FEFF dropped, split on
@@ -86,6 +121,30 @@ class KindMarker(StuckMarker):
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
+
+
+@dataclass(frozen=True)
+class Option:
+    """One option of a held question. Provisional, as QuestionMarker's parts are."""
+
+    id: str
+    text: str
+    tags: tuple[tuple[str, str], ...]  # (name, value); devagent's grammar holds at most one
+    recommended: bool
+
+
+@dataclass(frozen=True)
+class QuestionMarker(KindMarker):
+    """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
+    the options, and `problems` names it; `body` still holds its text. The fires read `number` and
+    `answered`; the other parts' shape is provisional until #285, #286 and #296, their first callers, land."""
+
+    number: str | None  # as written: "01"
+    question: str | None
+    impediment: str | None
+    options: tuple[Option, ...]
+    evidence: str | None
+    answered: bool  # it has an answer, so one that stopped part way: devagent moves the file at the end
 
 
 def stuck_kind(marker: StuckMarker) -> str | None:
@@ -127,6 +186,65 @@ def _header_value(header, name: str) -> str | None:
     return next((value for value in values if value), None)
 
 
+def _read_options(lines) -> tuple[tuple[Option, ...], bool]:
+    """(the options that could be read, whether another line was not one)."""
+    options, malformed = {}, False
+    for line in lines:
+        if _blank(line):
+            continue
+        match = OPTION_RE.fullmatch(line)
+        if match is None or match.group(5).startswith(OPTION_NOT_TEXT) or match.group(1) in options:
+            malformed = True
+            continue
+        name, recommended, tag, value, text = match.groups()
+        options[name] = Option(name, text, () if tag is None else ((tag, value),), recommended is not None)
+    return tuple(options.values()), malformed
+
+
+def _read_question(lines) -> tuple[list[str], tuple]:
+    """(problems, QuestionMarker's own fields) of a question's body. Every section is read on its own, so a
+    damaged one costs only itself."""
+    sections, problems = {}, set()
+    current = []  # the lines before the first heading belong to no section
+    for line in lines:
+        if not line.startswith("## "):
+            current.append(line)
+            continue
+        current = []
+        if line not in QUESTION_SECTIONS:
+            problems.add(QUESTION_UNKNOWN_SECTION)
+        elif line in sections:
+            problems.add(QUESTION_SECTION_REPEATED)
+        else:
+            sections[line] = current
+
+    texts = {heading: _joined(sections.get(heading, ())) or None for heading in QUESTION_SECTIONS}
+    for heading, problem in ((QUESTION_SECTION, QUESTION_NO_QUESTION), (IMPEDIMENT_SECTION, QUESTION_NO_IMPEDIMENT),
+                             (OPTIONS_SECTION, QUESTION_NO_OPTIONS), (EVIDENCE_SECTION, QUESTION_NO_EVIDENCE)):
+        if texts[heading] is None:
+            problems.add(problem)
+
+    options, malformed = _read_options(sections.get(OPTIONS_SECTION, ()))
+    if malformed:
+        problems.add(QUESTION_OPTION_MALFORMED)
+    recommended = sum(option.recommended for option in options)
+    if options and recommended != 1:
+        problems.add(QUESTION_MANY_RECOMMENDED if recommended else QUESTION_NO_RECOMMENDED)
+
+    how = (HOW_LINE_RE.fullmatch(line) for line in sections.get(HOW_SECTION, ()))
+    number = next((match.group(1) for match in how if match), None)
+    if number is None:
+        problems.add(QUESTION_NO_NUMBER)
+
+    answered = ANSWER_HEADING in lines
+    if answered:
+        block = lines[lines.index(ANSWER_HEADING) + 1:]
+        if {match.group(1) for match in map(ANSWER_VALUE_RE.fullmatch, block) if match} != ANSWER_KEYS:
+            problems.add(QUESTION_ANSWER_DAMAGED)
+    return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],
+            (number, texts[QUESTION_SECTION], texts[IMPEDIMENT_SECTION], options, texts[EVIDENCE_SECTION], answered))
+
+
 def _read_kind(kind: str, lines) -> KindMarker:
     """A marker with a `Kind:` first line. The header ends at the first blank line or `## ` heading, and
     each key is one line of it, as devagent itself reads a header; the rest is the body."""
@@ -151,8 +269,11 @@ def _read_kind(kind: str, lines) -> KindMarker:
         problems.append(STUCK_NO_CREATED)
     elif created is None:
         problems.append(STUCK_CREATED_UNPARSEABLE)
-    return KindMarker(step, step_name, reason, last_good, created, created_format, tuple(problems), kind,
-                      _joined(lines[end:]))
+    shared = (step, step_name, reason, last_good, created, created_format)
+    if kind == QUESTION:
+        found, parts = _read_question(lines[end:])
+        return QuestionMarker(*shared, (*problems, *found), kind, _joined(lines[end:]), *parts)
+    return KindMarker(*shared, tuple(problems), kind, _joined(lines[end:]))
 
 
 def read_stuck(text: str) -> StuckMarker:
