@@ -3,11 +3,20 @@
 An item is {key, hours, preds, eff_priority, wbs_index}. plan() is a
 non-preemptive list schedule: the first lane to come free takes the ready
 item with the most urgent effective priority, then the lowest wbs_index,
-then the earliest in the input. gantry/static/schedule.js is its line-for-line
-twin, and tests/test_schedule_agreement.py holds the two to the same result.
-pick_ready() is that ordering rule on its own. It imports nothing from gantry,
-and the week planner (gantry/planner.py, #61) picks its leaves through
-pick_ready(), so it extends the rule rather than forking it.
+then the earliest in the input. pick_ready() is that ordering rule on its own.
+This module imports nothing from gantry, and the week planner
+(gantry/planner.py, #61) picks its leaves through pick_ready(), so it extends
+the rule rather than forking it.
+
+gantry/static/schedule.js is the page's copy. Its plan, pickReady and limit
+are line-for-line twins of plan(), pick_ready() and limit(); its chainHours
+gives chain_hours()'s hours without the chain's keys. work_order() and
+heaviest() have no copy there, because only the build uses them (#77's paths,
+gantry/path.py). tests/test_schedule_agreement.py holds the two files to the
+same results.
+
+Plain loops and no recursion: Python's float sum is compensated and the page
+script's is not, and a WBS can hold chains deeper than the recursion limit.
 """
 
 import heapq
@@ -42,14 +51,13 @@ def pick_ready(ready) -> dict:
 
 
 def work_order(items) -> list[str]:
-    """The keys of `items` in one-lane work order: schedule.plan(items, 1), by start.
+    """The keys of `items` in one-lane work order: plan(items, 1), by start.
 
     With one lane every placed item has ended when the lane comes free, so
     plan's ready set is the items whose preds are all placed, and its pick is
-    schedule.pick_ready's (eff_priority, wbs_index, input position). A heap
-    keyed so gives the same order without plan's scan of every pending item
-    per pick (a test holds the two equal). schedule's own check refuses bad
-    input, so a breach of the path set's closure still raises."""
+    pick_ready's (eff_priority, wbs_index, input position). A heap keyed so
+    gives the same order without plan's scan of every pending item per pick (a
+    test holds the two equal). Refuses the items plan refuses."""
     _check(items)
     waiting = {item["key"]: len(item["preds"]) for item in items}
     succ = {item["key"]: [] for item in items}
@@ -108,9 +116,9 @@ def _earlier(a, b, rank):
 
 def heaviest(items) -> tuple[tuple[str, ...], float]:
     """(keys first to last, hours) of the heaviest chain of waits over every
-    item, unlinked ones included: schedule.chain_hours's walk, step for step,
-    so the hours are equal. A tie, among a leaf's predecessors or among chain
-    ends, goes to the lower wbs_index, then to the earlier item."""
+    item, unlinked ones included. A tie, among a leaf's predecessors or among
+    chain ends, goes to the lower wbs_index, then to the earlier item. Refuses
+    the items plan refuses."""
     _check(items)
     if not items:
         return (), 0.0
