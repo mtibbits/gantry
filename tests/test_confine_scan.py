@@ -32,19 +32,26 @@ The rules, each a tag on the report it produces (RULES):
 - roots-builder: a call that builds roots (ROOT_BUILDERS): roots come from
   config, so a module cannot make a path readable by naming it a root.
 
-Exceptions (EXCEPTIONS) are keyed by module file and exact name, each with a
-reason. An unlisted module (fcntl, say) is reported at its import under its
-own name, and each use under the name down to its first attribute
-(fcntl.flock): an exception for the import admits only the import, and each
-name used needs its own entry. Two gaps: a bare read of the module
-("x = fcntl") is reported under the module's own name, so the import's
-exception admits it too; and a dotted unlisted module's use is cut to two
+Exceptions (EXCEPTIONS) are keyed by module file and exact name, each with the
+number of uses it admits and a reason. An unlisted module (fcntl, say) is
+reported at its import under its own name, and each use under the name down to
+its first attribute (fcntl.flock): an exception for the import admits only the
+import, and each name used needs its own entry. Two gaps: a bare read of the
+module ("x = fcntl") is reported under the module's own name, so it counts
+toward the import's entry; and a dotted unlisted module's use is cut to two
 parts ("concurrent.futures.ThreadPoolExecutor" is reported as
-"concurrent.futures", the import's name). An exception admits every use of
-its name in its file, however many: its reason records the reviewed use, and
-a new use of that name in that file needs the same review. An exception whose
-module file does not exist, or that removes no report, is stale and fails the
-tree test.
+"concurrent.futures", the import's name).
+
+An exception admits exactly the number of uses it records (Admit.uses), one
+use being one report the scan makes, and its reason covers each of them. A
+file with more or fewer fails the tree test until every use is reviewed and
+the count is set. An exception whose module file does not exist, or that
+removes no report, is stale and fails the tree test. What a count does not
+see: calls made through a from-imported name, or through a name bound by
+assignment ("p = subprocess.run"), where the import or the assignment is the
+one use; a reviewed use replaced by a different one, which leaves the count
+unchanged; and a roots builder assigned or passed as a value ("p = add_root"),
+which is no use at all, since roots-builder reports calls only.
 
 What the scan does not decide, including: getattr with a computed name,
 sys.modules, eval of a built string (each is deliberate evasion: review and
@@ -160,7 +167,7 @@ ROOT_BUILDERS = (
 
 RULES = ("module", "name", "through-gantry", "star", "rebind", "builtin", "keyword", "roots-builder")
 
-# Exceptions: (module file, exact dotted name) -> reason. #35's are here;
+# Exceptions: (module file, exact dotted name) -> Admit(uses, why). #35's are here;
 # #64's entries are added with its module: an entry for a module that does
 # not exist yet is stale.
 WBS_GIT = (
@@ -175,33 +182,41 @@ REFRESH = (
     "limit, the tree stopped through the live Popen), and locks [refresh] dir's lock file through "
     "the descriptor open_confined gave it; every file it reads or writes goes through gantry/roots.py"
 )
+class Admit(NamedTuple):
+    uses: int  # the hits this exception admits: exactly this many
+    why: str
+
+
 EXCEPTIONS = {
-    ("gantry/wbs_history.py", "subprocess.run"): f"starts git: {WBS_GIT}",
-    ("gantry/wbs_history.py", "subprocess.DEVNULL"): f"git's stdin: {WBS_GIT}",
-    ("gantry/wbs_history.py", "subprocess.TimeoutExpired"): f"git's timeout: {WBS_GIT}",
-    ("gantry/wbs_history.py", "os.environ"): (
+    ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "subprocess.DEVNULL"): Admit(1, f"git's stdin: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "subprocess.TimeoutExpired"): Admit(1, f"git's timeout: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "os.environ"): Admit(
+        1,
         "read once, in git_env, to build git's environment with every GIT_* name removed "
-        f"and the ceiling set; {WBS_GIT}"
+        f"and the ceiling set; {WBS_GIT}",
     ),
-    ("gantry/config.py", "gantry.roots.bootstrap_roots"): f"the --config file's own root; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.bootstrap_roots"): f"the --config file's own root; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.with_file"): f"the devagent_config file the config names; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.add_root"): f"each root key and site planning folder; {FROM_CONFIG}",
-    ("gantry/refresh.py", "subprocess.Popen"): REFRESH,
-    ("gantry/refresh.py", "subprocess.DEVNULL"): REFRESH,
-    ("gantry/refresh.py", "subprocess.STDOUT"): REFRESH,
-    ("gantry/refresh.py", "subprocess.TimeoutExpired"): REFRESH,
-    ("gantry/refresh.py", "os.killpg"): REFRESH,
-    ("gantry/refresh.py", "os.environ"): REFRESH,
-    ("gantry/refresh.py", "signal"): REFRESH,
-    ("gantry/refresh.py", "signal.SIGKILL"): REFRESH,
-    ("gantry/refresh.py", "fcntl"): REFRESH,
-    ("gantry/refresh.py", "fcntl.flock"): REFRESH,
-    ("gantry/refresh.py", "fcntl.LOCK_EX"): REFRESH,
-    ("gantry/refresh.py", "fcntl.LOCK_NB"): REFRESH,
-    ("gantry/refresh.py", "msvcrt"): REFRESH,
-    ("gantry/refresh.py", "msvcrt.locking"): REFRESH,
-    ("gantry/refresh.py", "msvcrt.LK_NBLCK"): REFRESH,
+    ("gantry/config.py", "gantry.roots.bootstrap_roots"): Admit(1, f"the --config file's own root; {FROM_CONFIG}"),
+    ("gantry/sites.py", "gantry.roots.bootstrap_roots"): Admit(1, f"the --config file's own root; {FROM_CONFIG}"),
+    ("gantry/sites.py", "gantry.roots.with_file"): Admit(
+        1, f"the devagent_config file the config names; {FROM_CONFIG}"
+    ),
+    ("gantry/sites.py", "gantry.roots.add_root"): Admit(2, f"each root key and site planning folder; {FROM_CONFIG}"),
+    ("gantry/refresh.py", "subprocess.Popen"): Admit(2, REFRESH),
+    ("gantry/refresh.py", "subprocess.DEVNULL"): Admit(4, REFRESH),
+    ("gantry/refresh.py", "subprocess.STDOUT"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "subprocess.TimeoutExpired"): Admit(3, REFRESH),
+    ("gantry/refresh.py", "os.killpg"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "os.environ"): Admit(3, REFRESH),
+    ("gantry/refresh.py", "signal"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "signal.SIGKILL"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.flock"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.LOCK_EX"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.LOCK_NB"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt.locking"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt.LK_NBLCK"): Admit(1, REFRESH),
 }
 
 # Every module the scan must parse: the 27 under gantry/ at 39f4afa, less
@@ -275,7 +290,8 @@ class Hit(NamedTuple):
 class Report(NamedTuple):
     refused: list  # Hit, exceptions already removed
     parsed: set  # every module file the scan parsed
-    stale: list  # exceptions that removed nothing: (file, name, why)
+    stale: list  # exceptions that removed nothing: (file, name, uses admitted, why)
+    miscounted: list  # exceptions with another number of hits: (file, name, uses admitted, hit lines)
 
 
 def message(hit):
@@ -289,8 +305,19 @@ def not_parsed_message(file):
     )
 
 
-def stale_message(file, name, why):
-    return f"{file}: exception for {name} is stale ({why}): remove it from EXCEPTIONS in tests/test_confine_scan.py"
+def stale_message(file, name, admitted, why):
+    return (
+        f"{file}: exception for {name} is stale ({why}; {admitted} admitted, 0 found): remove it from "
+        "EXCEPTIONS in tests/test_confine_scan.py"
+    )
+
+
+def miscounted_message(file, name, admitted, lines):
+    return (
+        f"{file}: exception for {name}: {admitted} admitted, {len(lines)} found "
+        f"(lines {', '.join(map(str, lines))}): take any added use through gantry/roots.py, or review "
+        "every use and set the count in EXCEPTIONS in tests/test_confine_scan.py"
+    )
 
 
 class Bound(NamedTuple):
@@ -509,14 +536,19 @@ def scan(pkg_dir, exceptions=EXCEPTIONS):
         if file != ROOTS_FILE:
             check_module(file, tree, rules, hits)
     parsed = {file for file, _ in files}
-    used = {(hit.file, hit.name) for hit in hits}
-    stale = [
-        (file, name, "its module file does not exist" if file not in parsed else "the module no longer uses this name")
-        for file, name in sorted(exceptions)
-        if file not in parsed or (file, name) not in used
-    ]
-    refused = sorted(hit for hit in hits if (hit.file, hit.name) not in exceptions)
-    return Report(refused, parsed, stale)
+    used = {key: [] for key in exceptions}  # every hit an exception takes; two on one line are two
+    refused = []
+    for hit in sorted(hits):
+        used.get((hit.file, hit.name), refused).append(hit)
+    stale, miscounted = [], []
+    for (file, name), admit in sorted(exceptions.items()):
+        lines = [hit.line for hit in used[file, name]]
+        if not lines:
+            why = "the module no longer uses this name" if file in parsed else "its module file does not exist"
+            stale.append((file, name, admit.uses, why))
+        elif len(lines) != admit.uses:
+            miscounted.append((file, name, admit.uses, lines))
+    return Report(refused, parsed, stale, miscounted)
 
 
 def tree_failures(pkg_dir, exceptions=EXCEPTIONS):
@@ -524,11 +556,12 @@ def tree_failures(pkg_dir, exceptions=EXCEPTIONS):
 
 
 def failures_of(report):
-    """The tree verdict: every refused name, unparsed kept module and stale exception."""
+    """The tree verdict: every refused name, unparsed kept module, and stale or miscounted exception."""
     return (
         [message(hit) for hit in report.refused]
         + [not_parsed_message(file) for file in sorted(KEPT - report.parsed)]
         + [stale_message(*entry) for entry in report.stale]
+        + [miscounted_message(*entry) for entry in report.miscounted]
     )
 
 
@@ -889,36 +922,72 @@ def test_every_entry_has_a_reason():
         *TOUCHING_MODULES.values(),
         *ALLOWED_NAMES.values(),
         *(why for inner in OPEN_MODULES.values() for why in inner.values()),
-        *EXCEPTIONS.values(),
+        *(admit.why for admit in EXCEPTIONS.values()),
     ]
     assert all(isinstance(why, str) and why.strip() for why in reasons)
     assert EXCEPTIONS
+    assert all(isinstance(admit.uses, int) and admit.uses >= 1 for admit in EXCEPTIONS.values())
 
 
 def test_exception_removes_only_its_own_name(planted):
     two = "gantry/planted_subprocess_two.py"
-    report = scan(planted.copy, {(two, "subprocess.run"): "x"})
+    report = scan(planted.copy, {(two, "subprocess.run"): Admit(1, "x")})
     assert Hit(two, 2, "subprocess.run", "name") not in report.refused
     assert Hit(two, 3, "subprocess.Popen", "name") in report.refused  # same file, same module
     assert Hit("gantry/planted_subprocess_run.py", 2, "subprocess.run", "name") in report.refused
     assert report.stale == []
+    assert report.miscounted == []  # hits count per file: another plant uses the name too
 
 
 def test_exception_for_missing_module_is_stale(planted):
-    failures = tree_failures(planted.copy, {("gantry/absent.py", "os.remove"): "x"})
+    failures = tree_failures(planted.copy, {("gantry/absent.py", "os.remove"): Admit(1, "x")})
     stale = [text for text in failures if "is stale" in text]
     assert len(stale) == 1
     assert stale[0].startswith("gantry/absent.py: exception for os.remove is stale")
     assert "does not exist" in stale[0]
+    assert "1 admitted, 0 found" in stale[0]
 
 
 def test_exception_no_longer_used_is_stale(planted):
     one = "gantry/planted_subprocess_run.py"  # uses subprocess.run only
-    failures = tree_failures(planted.copy, {(one, "subprocess.run"): "x", (one, "subprocess.Popen"): "x"})
+    exceptions = {(one, "subprocess.run"): Admit(1, "x"), (one, "subprocess.Popen"): Admit(1, "x")}
+    failures = tree_failures(planted.copy, exceptions)
     stale = [text for text in failures if "is stale" in text]
     assert len(stale) == 1
     assert stale[0].startswith(f"{one}: exception for subprocess.Popen is stale")
     assert "no longer uses" in stale[0]
+    assert "1 admitted, 0 found" in stale[0]
+
+
+def append_lines(path, *lines):
+    """Append lines to a module in a copy; the line number of the last one."""
+    data = path.read_bytes() + src(*lines).encode("utf-8")
+    path.write_bytes(data)
+    return data.count(b"\n")
+
+
+def test_second_use_of_an_excepted_name_is_reported(tmp_path):
+    copy = copy_package(tmp_path)
+    assert tree_failures(copy) == []
+    history = copy / "wbs_history.py"
+    text = history.read_bytes().decode("utf-8")
+    reviewed = [n for n, line in enumerate(text.split("\n"), 1) if "subprocess.run(" in line]
+    assert len(reviewed) == 1
+    added = append_lines(history, "", "", "def planted():", '    subprocess.run(["x"])')
+    failures = tree_failures(copy)
+    assert len(failures) == 1, failures
+    assert failures[0].startswith(
+        "gantry/wbs_history.py: exception for subprocess.run: "
+        f"1 admitted, 2 found (lines {reviewed[0]}, {added})"
+    )
+
+
+def test_fewer_uses_than_admitted_is_reported(planted):
+    one = "gantry/planted_subprocess_run.py"  # uses subprocess.run once, on line 2
+    failures = tree_failures(planted.copy, {(one, "subprocess.run"): Admit(2, "x")})
+    counted = [text for text in failures if "admitted" in text]
+    assert len(counted) == 1, counted
+    assert counted[0].startswith(f"{one}: exception for subprocess.run: 2 admitted, 1 found (lines 2)")
 
 
 # --- the kept list ---------------------------------------------------------------
