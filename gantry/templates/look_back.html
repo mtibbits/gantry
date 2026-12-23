@@ -31,12 +31,12 @@ a { color: var(--link); }
 .plate { overflow-x: auto; }
 #timeline { display: block; }
 /* gantry/views/look_back.py places labels by the width of this size in these fonts. */
-#timeline text { font: 11px var(--f-mono); fill: var(--ink); }
+#timeline text { font: 11px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }
 #timeline .machine { font-weight: 700; }
 #timeline .site, #timeline .note, #timeline .date { fill: var(--muted); }
 #timeline .num { fill: var(--link); text-decoration: underline; }
-#timeline .on { paint-order: stroke; stroke: var(--sheet); stroke-width: 4px; }
-#timeline .ph { font: 700 9px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 2.5px; }
+#timeline .on { stroke-width: 4px; }
+#timeline .ph { font: 700 9px var(--f-mono); stroke-width: 2.5px; }
 .sep, .day { stroke: var(--rule); }
 .edge { stroke: var(--muted); }
 .hit { fill: var(--sheet); fill-opacity: 0; }
@@ -63,6 +63,7 @@ a { color: var(--link); }
 #left-out li { color: var(--muted); font-size: .9rem; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border-bottom: 1px solid var(--rule); padding: .2rem .4rem; text-align: left; vertical-align: top; font-size: .8rem; }
+td:first-child { min-width: 13rem; }
 .n { text-align: right; font-variant-numeric: tabular-nums; }
 .t { white-space: nowrap; }
 .more { color: var(--muted); }
@@ -86,7 +87,8 @@ th, td { border-bottom: 1px solid var(--rule); padding: .2rem .4rem; text-align:
   #finished { break-before: page; }
   thead { display: table-header-group; }
   tr { break-inside: avoid; }
-  th, td { font-size: 7.5pt; }
+  th, td { font-size: 7.5pt; padding: .15rem .25rem; }
+  td:first-child { min-width: 6.75rem; }
 }
 </style>
 </head>

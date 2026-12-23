@@ -780,13 +780,20 @@ def test_without_script():
     assert find(t, "tr", within=by_id(t, "detail")) == [] and "#detail.gone, .gone { display: none; }" in sheet(page_of())
 
 
+def test_text_stays_readable():
+    css = sheet(page_of()).split("@media print {")[0]
+    # An issue's id and title have room beside thirteen columns, and no day's line runs through a text.
+    assert "td:first-child { min-width: 13rem; }" in css
+    assert "#timeline text { font: 11px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }" in css
+
+
 def test_print_rules():
     css = sheet(page_of())
     printed = css.split("@media print {")[1]
     assert css.count("@media print {") == 1 and "@page" not in css
     for rule in ("#timeline { max-width: 100%; height: auto; max-height: 4.0in; }", "#finished { break-before: page; }",
                  "#hint, #detail { display: none; }", "thead { display: table-header-group; }",
-                 "tr { break-inside: avoid; }", ".plate { overflow: visible; }"):
+                 "tr { break-inside: avoid; }", ".plate { overflow: visible; }", "td:first-child { min-width: 6.75rem; }"):
         assert rule in printed, rule
     assert "@media screen and (prefers-color-scheme: dark) {" in css and css.count("prefers-color-scheme") == 1
     # Only a section that has a table starts a page.
