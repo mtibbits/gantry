@@ -1,0 +1,178 @@
+"""A `#leaf-<key>` link to a worksite page (#110): it pins the open leaf it names, and shows it.
+
+Each page is served, so its URL can carry a fragment. jsdom does no layout
+and has no scrollIntoView: the tests read which element the script asked to
+scroll. Where that leaves a page is checked in browsers, not here.
+"""
+
+import re
+
+import pytest
+
+import helpers_portfolio as hp
+from gantry.views.worksite import PANE_REST, PINNED, UNPINNED
+from page_script.harness import open_url
+from test_leaf_pane import (
+    BREAKPOINT,
+    UNPIN,
+    blocks,
+    box,
+    css_text,
+    media,
+    pane_text,
+    pinned_key,
+    rule,
+    status,
+)
+from test_page_harness_time import served  # noqa: F401  (a fixture)
+from test_worksite_page import page_for, write
+from test_worksite_page import sample_page as site_page
+
+# What the script asks of the browser: the middle of the window, and sideways only as far as needed.
+HOW = {"block": "center", "inline": "nearest"}
+
+
+def opened(served, fragment="", page=None, go=(), record_scrolls=True):  # noqa: F811  (the fixture's value)
+    """The page, served and opened at `fragment`; `go` names fragments its added buttons change to."""
+    text = page_for() if page is None else page
+    if go:
+        buttons = "".join(f'<button type="button" data-control="go" data-value="{f}">go</button>' for f in go)
+        script = ('document.addEventListener("click", (e) => { if (e.target.getAttribute("data-control") === "go")'
+                  ' location.hash = e.target.getAttribute("data-value"); });')
+        assert text.count("</body>") == 1
+        text = text.replace("</body>", f"{buttons}<script>{script}</script></body>")
+    write(served.folder, text)
+    return open_url(served.url("page.html") + fragment, record_scrolls=record_scrolls)
+
+
+def focused(served, page):  # noqa: F811
+    """What has focus on the page opened with no fragment."""
+    with opened(served, page=page) as plain:
+        return plain.active()
+
+
+# --- a network leaf ----------------------------------------------------------------------
+
+
+@pytest.mark.verifies("gantry:FR-28")
+@pytest.mark.parametrize("build, key, compact", [
+    (lambda: site_page("harbor"), "Issue-7", False),
+    (page_for, "Issue-2", False),
+    # At this unit the rolling wave shrinks the leaf to a circle.
+    (lambda: page_for(unit=24), "Issue-13", True),
+], ids=["sample_box", "box", "circle"])
+def test_network_link_pins_and_scrolls_only_its_shape(node, served, build, key, compact):  # noqa: F811
+    text = build()
+    with opened(served, f"#leaf-{key}", text) as page:
+        assert ("compact" in page.query(box(key))[0].classes) == compact
+        assert pane_text(page).startswith(f"{PINNED} {key}")
+        (shape,) = page.query(box(key) + (" .dot-form .dot" if compact else " .full-form .box"))
+        (scroll,) = page.scrolls()
+        assert (scroll.element, scroll.connected, scroll.options) == (shape, True, HOW)
+        now = page.active()
+    assert now == focused(served, text)
+
+
+def test_network_link_scrolls_the_box_when_every_leaf_is_a_box(node, served):  # noqa: F811
+    with opened(served, page=page_for(unit=24), go=["#leaf-Issue-13"]) as page:
+        page.drive("zoom", "all")
+        page.drive("go", "#leaf-Issue-13")
+        assert "compact" in page.query(box("Issue-13"))[0].classes
+        assert [s.element for s in page.scrolls()] == page.query(box("Issue-13") + " .full-form .box")
+
+
+def test_network_link_without_the_scroll_api(node, served):  # noqa: F811
+    with opened(served, "#leaf-Issue-2", record_scrolls=False) as page:
+        assert pinned_key(page) == "Issue-2"
+
+
+def test_hashchange_moves_the_pin(node, served):  # noqa: F811
+    # The focus here is what the script leaves; a browser moves it itself on a fragment change.
+    with opened(served, "#leaf-Issue-2", go=["#leaf-Issue-11"]) as page:
+        assert pinned_key(page) == "Issue-2"
+        page.focus("#g-lanes")
+        page.drive("go", "#leaf-Issue-11")
+        assert pinned_key(page) == "Issue-11"
+        assert status(page).startswith("Issue-11: ")
+        assert page.scrolls()[-1].element == page.query(box("Issue-11") + " .full-form .box")[0]
+        assert page.active().attrs["id"] == "g-lanes"
+
+
+def test_unpin_after_a_link(node, served):  # noqa: F811
+    with opened(served, "#leaf-Issue-2", go=["#leaf-Issue-2", "#leaf-Issue-11"]) as page:
+        page.click(UNPIN)
+        assert (pinned_key(page), status(page)) == (None, UNPINNED)
+        # The fragment the URL already has: no hashchange, so no pin.
+        page.drive("go", "#leaf-Issue-2")
+        assert pinned_key(page) is None
+        page.drive("go", "#leaf-Issue-11")
+        assert pinned_key(page) == "Issue-11"
+        page.key("Escape")
+        assert (pinned_key(page), status(page)) == (None, UNPINNED)
+
+
+# --- a fragment that names no open leaf --------------------------------------------------
+
+
+def finished_only():
+    return page_for(data=hp.site(hp.node("Done", glyph="x", issue="Issue-1")))
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("build, fragment, good", [
+    (page_for, "#leaf-Issue-6", "Issue-2"),
+    (lambda: page_for("cycle"), "#leaf-Issue-1", "Issue-4"),
+    (page_for, "#leaf-nope", "Issue-2"),
+    (page_for, "#leaf-%3Cb%3E", "Issue-2"),
+    (page_for, "#leaf-__proto__", "Issue-2"),
+    (page_for, "#leaf-%", "Issue-2"),
+    (page_for, "#leaf-%E0%A4%A", "Issue-2"),
+    (page_for, "#leaf-", "Issue-2"),
+    (page_for, "#other", "Issue-2"),
+    (finished_only, "#leaf-Issue-1", None),
+], ids=["finished", "held_out", "unknown", "markup", "proto", "bare_percent", "cut_utf8", "no_key", "other", "no_work"])
+def test_fragment_naming_no_open_leaf_changes_nothing(node, served, build, fragment, good):  # noqa: F811
+    text = build()
+    go = [f"#leaf-{good}"] if good else ()
+    with opened(served, page=text, go=go) as page:
+        plain = page.query("*")
+    with opened(served, fragment, text, go) as page:
+        assert page.query("*") == plain
+        assert page.scrolls() == []
+        if good is None:
+            assert page.query("#pane") == []
+            return
+        assert pane_text(page) == PANE_REST
+        # The page does follow a link, so the lines above are not a missing handler.
+        page.drive("go", go[0])
+        assert pinned_key(page) == good
+
+
+def test_malformed_hashchange_keeps_the_pin(node, served):  # noqa: F811
+    with opened(served, "#leaf-Issue-2", go=["#leaf-%"]) as page:
+        before = page.scrolls()
+        page.drive("go", "#leaf-%")
+        assert pinned_key(page) == "Issue-2"
+        assert page.scrolls() == before and len(before) == 1
+
+
+# --- clear of the bottom bar -------------------------------------------------------------
+
+
+def px(value):
+    found = re.fullmatch(r"(\d+)px", value)
+    assert found, value
+    return int(found[1])
+
+
+def test_scroll_padding_clears_the_bottom_bar():
+    # The bar's box is its max-height plus .detail's vertical padding and borders: no
+    # border-box is set. A scrolled item is centred above all of it while a leaf is pinned.
+    css = css_text()
+    top, narrow = blocks(css), media(css, BREAKPOINT)
+    assert "border-box" not in css
+    detail = rule(top, ".detail")
+    extra = 2 * px(detail["padding"].split()[0]) + 2 * px(detail["border"].split()[0])
+    height = rule(narrow, ".pane")["max-height"]
+    assert rule(narrow, ":root:has(.sheet.pinned)") == {"scroll-padding-bottom": f"calc({height} + {extra}px)"}
+    assert css.count("scroll-padding") == 1
