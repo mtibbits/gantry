@@ -13,6 +13,7 @@ import helpers_portfolio as hp
 from gantry.links import leaf_anchor
 from gantry.model import SiteData
 from gantry.views.worksite import PANE_REST, PINNED, UNPINNED
+from helpers_docs import section
 from page_script.harness import open_url
 from test_leaf_pane import (
     BREAKPOINT,
@@ -28,6 +29,7 @@ from test_leaf_pane import (
     status,
 )
 from test_page_harness_time import served  # noqa: F401  (a fixture)
+from test_samples import ROOT
 from sample_roles import READABLE
 from test_worksite_page import _leaf, inputs_page, page_for, write
 from test_worksite_page import sample_page as site_page
@@ -278,3 +280,17 @@ def test_scroll_padding_clears_the_bottom_bar():
     height = rule(narrow, ".pane")["max-height"]
     assert rule(narrow, ":root:has(.sheet.pinned)") == {"scroll-padding-bottom": f"calc({height} + {extra}px)"}
     assert css.count("scroll-padding") == 1
+
+
+# --- the doc -----------------------------------------------------------------------------
+
+
+def test_doc_states_what_a_fragment_does():
+    text = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8")
+    # section() runs to the next ## heading, so each is cut at the next ###.
+    links, pane = (" ".join(section(text, title).split("\n### ")[0].split())
+                   for title in ("### Anchors and links", "### The leaf details pane"))
+    for words in ("`hashchange`", "(#the-leaf-details-pane)", "grouped by lane", "its box or its circle"):
+        assert words in links, words
+    pins = re.search(r"- \*\*What pins\.\*\*(.*?)- \*\*Unpinning", pane)
+    assert "(#anchors-and-links)" in pins[1]
