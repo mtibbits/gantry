@@ -1065,16 +1065,16 @@ from either the network or the schedule (#80). Until a leaf is pinned it
 reads `Hover over a leaf, tap it or tab to it to see its details here.`
 
 - **What pins.** A mouse or pen resting 300 ms on a box or a bar, a click or
-  tap on one, focus moving to one, or a link to the leaf ([Anchors and
-  links](#anchors-and-links)). A touch never rests; moving within one item, or
-  from a bar onto its priority dot, keeps the rest, and leaving the item,
-  pinning another way, `Escape`, or a redraw that replaces the item cancels
-  it. A chip is not its leaf: focusing or clicking a chip pins nothing, and
-  moving onto a chip leaves the box. Two focus moves pin nothing: focus
-  returning to the element that last had it (as when the window comes back),
-  and the page's own focus when it pins or unpins. Pinning a new leaf while
-  focus is inside the pane moves focus to the new `Unpin`. Leaving a pinned
-  leaf changes nothing.
+  tap on one, focus moving to one, or a link to the leaf
+  ([Anchors and links](#anchors-and-links)). A touch never rests; moving within one
+  item, or from a bar onto its priority dot, keeps the rest, and leaving the
+  item, pinning another way, `Escape`, or a redraw that replaces the item
+  cancels it. A chip is not its leaf:
+  focusing or clicking a chip pins nothing, and moving onto a chip leaves
+  the box. Two focus moves pin nothing: focus returning to the element that
+  last had it (as when the window comes back), and the page's own focus
+  when it pins or unpins. Pinning a new leaf while focus is inside the pane
+  moves focus to the new `Unpin`. Leaving a pinned leaf changes nothing.
 - **Unpinning.** The pane's `Unpin` button, or `Escape` when no requirement
   is selected. If focus was inside the pane, it goes to the item that last
   pinned the leaf, else to the leaf's first drawn item in that item's view,
@@ -1794,12 +1794,13 @@ each `hashchange`, and the page's script then scrolls the leaf into view:
   stays and the leaf's one bar is used.
 
 The item lands in the middle of the window, or below 900 px in the middle of
-the part the pane's bar leaves clear. The script moves no focus. The browser
-itself focuses a network node that a fragment names, and drops the focus for
-a leaf only the schedule shows, whose anchor cannot take it. A finished leaf
-and a leaf held out by a cycle keep the browser's scroll to their anchor, and
-are not pinned. Any other fragment changes nothing, one that is not valid
-percent encoding included.
+the part the pane's bar leaves clear at its full height; near an end of the
+page, as close to that as the page scrolls. The script moves no focus. The
+browser itself focuses a network node that a fragment names, and drops the
+focus for a leaf only the schedule shows, whose anchor cannot take it. A
+finished leaf and a leaf held out by a cycle keep the browser's scroll to
+their anchor, and leave the pin as it is. Any other fragment changes nothing,
+one that is not valid percent encoding included.
 
 ### Printing
 

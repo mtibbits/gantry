@@ -173,6 +173,36 @@ def test_schedule_link_without_the_scroll_api(node, served):  # noqa: F811
         assert any(epics(page).values())
 
 
+# --- when it pins and scrolls ------------------------------------------------------------
+
+
+def with_script(script):
+    text = page_for()
+    assert text.count("</body>") == 1
+    return text.replace("</body>", f"<script>{script}</script></body>")
+
+
+@pytest.mark.parametrize("key", ["Issue-2", "Issue-20"], ids=["network", "schedule"])
+def test_link_waits_for_the_load_event(node, served, key):  # noqa: F811
+    # A scroll made before it loses to the browser's own scroll to the anchor, which jsdom does not make.
+    probe = ('document.addEventListener("DOMContentLoaded", () => document.body.setAttribute('
+             '"data-early", String(document.querySelector("#pane .pin") !== null)));')
+    with opened(served, f"#leaf-{key}", with_script(probe)) as page:
+        assert page.query("body")[0].attrs["data-early"] == "false"
+        assert pinned_key(page) == key
+
+
+@pytest.mark.parametrize("key", ["Issue-2", "Issue-20"], ids=["network", "schedule"])
+def test_link_pins_before_it_scrolls(node, served, key):  # noqa: F811
+    # Below 900 px the pin shows the bottom bar, and only then does the scroll padding keep clear of it.
+    probe = ('const real = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (how) {'
+             ' document.body.setAttribute("data-pinned", String(document.querySelector(".sheet.pinned") !== null));'
+             ' return real.call(this, how); };')
+    with opened(served, f"#leaf-{key}", with_script(probe)) as page:
+        assert page.query("body")[0].attrs["data-pinned"] == "true"
+        assert len(page.scrolls()) == 1
+
+
 # --- the encoding, and page safety -------------------------------------------------------
 
 # Keys gantry/links.py percent-encodes, or that a careless lookup or decode would misread.
@@ -243,10 +273,11 @@ def test_fragment_naming_no_open_leaf_changes_nothing(node, served, build, fragm
         assert pinned_key(page) == good
 
 
-def test_malformed_hashchange_keeps_the_pin(node, served):  # noqa: F811
-    with opened(served, "#leaf-Issue-2", go=["#leaf-%"]) as page:
+@pytest.mark.parametrize("fragment", ["#leaf-%", "#leaf-Issue-6"], ids=["malformed", "finished"])
+def test_hashchange_naming_no_open_leaf_keeps_the_pin(node, served, fragment):  # noqa: F811
+    with opened(served, "#leaf-Issue-2", go=[fragment]) as page:
         before = page.scrolls()
-        page.drive("go", "#leaf-%")
+        page.drive("go", fragment)
         assert pinned_key(page) == "Issue-2"
         assert page.scrolls() == before and len(before) == 1
 

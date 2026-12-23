@@ -184,25 +184,26 @@ page with `open_page` (or a served one with `open_url`), works it with
 `drive`, reads it with `query`, and checks what its script built with
 `planted_nodes`.
 
-- `open_page(path, clock=None, record_scrolls=False)` is a context manager: it
-  loads the page, waits for its load event and one settle step, and yields a
-  page. The page's scripts run; nothing else it names is loaded. With
-  `clock=`, a timezone-aware `datetime`, the page runs on a controlled clock
-  (see [Clock, visibility and reload](#clock-visibility-and-reload)); a naive
-  one, or anything else, is a `TypeError`. With `record_scrolls=True`,
-  elements have a `scrollIntoView` that `page.scrolls()` reports on; a value
-  that is not a bool is a `TypeError`. jsdom is no sandbox: a page's script
+- `open_page(path, clock=None, record_scrolls=False)` is a context manager: it loads the page,
+  waits for its load event and one settle step, and yields a page. The
+  page's scripts run; nothing else it names is loaded. With `clock=`, a
+  timezone-aware `datetime`, the page runs on a controlled clock (see
+  [Clock, visibility and reload](#clock-visibility-and-reload)); a naive one,
+  or anything else, is a `TypeError`. With `record_scrolls=True`, elements
+  have a `scrollIntoView` that `page.scrolls()` reports on; a value that is
+  not a bool is a `TypeError`. jsdom is no sandbox: a page's script
   runs with the test process's rights, so the harness is only for pages
-  Gantry's own templates built, never for a page from outside the repository.
-- `open_url(url, clock=None, record_scrolls=False)` opens a served page the
-  same way, from an `http://` URL whose host is written as `127.0.0.1` or
-  `[::1]`: never `localhost`, and with a port of at most 65535. Any other URL
-  is a `HarnessError` before any request is made. The driver fetches the URL
-  with one `GET`, through no proxy, within 10 seconds; a status outside 2xx (a
-  3xx is not followed) or no answer is a `HarnessError`, on open and on reload
+  Gantry's own templates built, never for a page from outside the
+  repository.
+- `open_url(url, clock=None, record_scrolls=False)` opens a served page the same way, from an
+  `http://` URL whose host is written as `127.0.0.1` or `[::1]`: never
+  `localhost`, and with a port of at most 65535. Any other URL is a
+  `HarnessError` before any request is made. The driver fetches the URL with
+  one `GET`, through no proxy, within 10 seconds; a status outside 2xx (a 3xx
+  is not followed) or no answer is a `HarnessError`, on open and on reload
   alike. The URL is the page's own URL. `open_url` runs whatever answers on
-  the loopback port, with the test process's rights, so it is only for pages a
-  test serves itself.
+  the loopback port, with the test process's rights, so it is only for pages
+  a test serves itself.
 - `page.drive(control, value)` sets a control the way a user would (see
   [Control convention](#control-convention)), then settles.
 - `page.leave(control, value)` moves focus off an item of a
@@ -246,9 +247,9 @@ page with `open_page` (or a served one with `open_url`), works it with
   order, on a page opened with `record_scrolls=True`: its `element`, in
   `query`'s shape and as it is now; `connected`, whether that element is
   still in the document; and `options`, the argument as it was at the call,
-  or `None` when there was none. An argument JSON cannot carry fails the
-  step. The list is kept across a reload, whose old elements are no longer
-  connected.
+  or `None` when there was none. An argument JSON cannot carry is an error
+  thrown into the page, which fails the step unless the page catches it. The
+  list is kept across a reload, whose old elements are no longer connected.
 - `page.query(selector)` returns the matching elements, in document order,
   each with its `tag`, `attrs`, `classes` and `text`. The `tag` is lower
   case; attribute names are as the live DOM holds them, so an SVG name keeps
