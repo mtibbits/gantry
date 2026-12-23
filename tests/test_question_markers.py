@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import pytest
 
 from gantry import devagent_records as dr
+from test_devagent_records import bom_crlf
 from test_samples import ROOT
 
 NOON = datetime(2026, 1, 12, 9, 30, tzinfo=timezone.utc)
@@ -176,7 +177,7 @@ def test_question_reads_every_part():
 
 
 def test_question_reads_the_same_with_bom_and_crlf():
-    assert dr.read_stuck("\ufeff" + question_text().replace("\n", "\r\n")) == dr.read_stuck(question_text())
+    assert dr.read_stuck(bom_crlf(question_text())) == dr.read_stuck(question_text())
 
 
 def test_question_reads_a_tag():

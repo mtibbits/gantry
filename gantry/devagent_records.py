@@ -55,7 +55,7 @@ QUESTION = "question"  # the `Kind:` of a marker that holds a question for the o
 OPTION_RE = re.compile(r"- `([a-z0-9][a-z0-9-]{0,31})`( \(recommended\))?"
                        r"(?: \[([a-z][a-z0-9-]{0,31}): ([^\]]+)\])? ([^ \t\v\f].*)")  # fullmatch
 OPTION_NOT_TEXT = ("(recommended)", "[")
-HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) ([a-z0-9][a-z0-9-]{0,31})")  # fullmatch
+HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) [a-z0-9][a-z0-9-]{0,31}")  # fullmatch
 ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+[^ ].*")  # fullmatch
 
 QUESTION_SECTION = "## Question"
@@ -183,9 +183,25 @@ def _joined(lines) -> str:
 
 def _header_value(header, name: str) -> str | None:
     """The first non-empty `name:` value of a `Kind:` marker's header, stripped of spaces and tabs."""
-    prefix = name + ":"
-    values = (line[len(prefix):].strip(" \t") for line in header if line.startswith(prefix))
+    values = ((_key(line, name) or "").strip(" \t") for line in header)
     return next((value for value in values if value), None)
+
+
+def _header_fields(step, reason, last_good, since) -> tuple[tuple, tuple[str, ...]]:
+    """(StuckMarker's fields up to created_format, the problems) of one header's values, each stripped, or
+    None when there is none."""
+    match = STUCK_STEP_RE.fullmatch(step or "")
+    created, created_format = parse_created(since or "")
+    problems = [] if match else [STUCK_NO_STEP]
+    if reason is None:
+        problems.append(STUCK_NO_REASON)
+    if since is None:
+        problems.append(STUCK_NO_CREATED)
+    elif created is None:
+        problems.append(STUCK_CREATED_UNPARSEABLE)
+    number, name = (int(match.group(1)), match.group(2)) if match else (None, None)
+    last_good = None if last_good == NO_LAST_GOOD else last_good
+    return (number, name, reason, last_good, created, created_format), tuple(problems)
 
 
 def _read_options(lines) -> tuple[tuple[Option, ...], bool]:
@@ -220,9 +236,10 @@ def _read_question(lines) -> tuple[list[str], tuple]:
         else:
             sections[line] = current
 
-    texts = {heading: _joined(sections.get(heading, ())) or None for heading in QUESTION_SECTIONS}
+    texts = {}
     for heading, problem in ((QUESTION_SECTION, QUESTION_NO_QUESTION), (IMPEDIMENT_SECTION, QUESTION_NO_IMPEDIMENT),
                              (OPTIONS_SECTION, QUESTION_NO_OPTIONS), (EVIDENCE_SECTION, QUESTION_NO_EVIDENCE)):
+        texts[heading] = _joined(sections.get(heading, ())) or None
         if texts[heading] is None:
             problems.add(problem)
 
@@ -251,31 +268,13 @@ def _read_kind(kind: str, lines) -> KindMarker:
     """A marker with a `Kind:` first line. The header ends at the first blank line or `## ` heading, and
     each key is one line of it, as devagent itself reads a header; the rest is the body."""
     end = next((i for i, line in enumerate(lines) if _blank(line) or line.startswith("## ")), len(lines))
-    header = lines[:end]
-    problems = []
-    step = step_name = None
-    match = STUCK_STEP_RE.fullmatch(_header_value(header, "Step") or "")
-    if match:
-        step, step_name = int(match.group(1)), match.group(2)
-    else:
-        problems.append(STUCK_NO_STEP)
-    reason = _header_value(header, "Reason")
-    if reason is None:
-        problems.append(STUCK_NO_REASON)
-    last_good = _header_value(header, "Last good")
-    if last_good == NO_LAST_GOOD:
-        last_good = None
-    since = _header_value(header, "Created")
-    created, created_format = parse_created(since or "")
-    if since is None:
-        problems.append(STUCK_NO_CREATED)
-    elif created is None:
-        problems.append(STUCK_CREATED_UNPARSEABLE)
-    shared = (step, step_name, reason, last_good, created, created_format)
+    fields, problems = _header_fields(*(_header_value(lines[:end], name)
+                                        for name in ("Step", "Reason", "Last good", "Created")))
+    rest = lines[end:]
     if kind == QUESTION:
-        found, parts = _read_question(lines[end:])
-        return QuestionMarker(*shared, (*problems, *found), kind, _joined(lines[end:]), *parts)
-    return KindMarker(*shared, tuple(problems), kind, _joined(lines[end:]))
+        found, parts = _read_question(rest)
+        return QuestionMarker(*fields, (*problems, *found), kind, _joined(rest), *parts)
+    return KindMarker(*fields, problems, kind, _joined(rest))
 
 
 def read_stuck(text: str) -> StuckMarker:
@@ -346,6 +345,12 @@ def document_stuck_usable(stuck) -> bool:
             and isinstance(since, str) and parse_created(since)[0] is not None)
 
 
+def needs_its_file(stuck) -> bool:
+    """Whether a documented marker's file is opened all the same (#284). A question's parts are in the file
+    alone, and a marker whose kind the document does not give may be a question."""
+    return stuck.kind in (None, QUESTION)
+
+
 def document_stuck(stuck) -> "Record":
     """The STUCK Record of a usable document `stuck` (document_stuck_usable): PRESENT, with the
     StuckMarker read_stuck would build from devagent's values. The reason is devagent's (the first
@@ -354,11 +359,9 @@ def document_stuck(stuck) -> "Record":
     unusable `stuck` raises ValueError: a caller's bug, never a data outcome."""
     if not document_stuck_usable(stuck):
         raise ValueError(DOCUMENT_STUCK_UNUSABLE)
-    match = STUCK_STEP_RE.fullmatch(stuck.step)
-    created, created_format = parse_created(stuck.since)
-    problems = () if stuck.reason is not None else (STUCK_NO_REASON,)
-    shared = (int(match.group(1)), match.group(2), stuck.reason, None, created, created_format, problems)
-    value = StuckMarker(*shared) if stuck.kind in (None, NO_KIND) else KindMarker(*shared, stuck.kind, None)
+    fields, problems = _header_fields(stuck.step, stuck.reason, None, stuck.since)
+    plain = stuck.kind in (None, NO_KIND)
+    value = StuckMarker(*fields, problems) if plain else KindMarker(*fields, problems, stuck.kind, None)
     return Record(PRESENT, value, None)
 
 

@@ -13,7 +13,9 @@ import helpers_portfolio as hp
 from gantry import devagent_records as dr
 from gantry.build import build_all
 from gantry.config import load_config
-from helpers_config import DOCUMENT_TIME_NS, copy_samples, write_site_tree
+from helpers_config import DOCUMENT_TIME_NS, sample_build, write_site_tree
+from test_build import spy_on
+from test_devagent_records import stuck_opens
 from test_question_markers import SECTIONS, kind_text, question_text
 
 DOCUMENT = {"step": "5 improve", "reason": "from the document", "since": "2026-01-11 08:00"}
@@ -44,19 +46,13 @@ def install(tmp_path, text, *, version="1.5", offset=-60, checklist="- [ ]  2. d
     return config
 
 
-def stuck_reads(monkeypatch, before=None):
-    """The STUCK paths the records reader opens from here on; `before(path)` runs ahead of each read."""
-    opened, real = [], dr.read_bytes_confined
-
-    def spy(roots, path, **kwargs):
+def before_stuck_read(monkeypatch, act):
+    """`act(path)` runs just before the records reader opens a STUCK file."""
+    def before(roots, path, **kwargs):
         if os.path.basename(path) == dr.STUCK_FILE:
-            opened.append(os.path.basename(os.path.dirname(path)))
-            if before is not None:
-                before(path)
-        return real(roots, path, **kwargs)
+            act(path)
 
-    monkeypatch.setattr(dr, "read_bytes_confined", spy)
-    return opened
+    spy_on(monkeypatch, dr, "read_bytes_confined", before=before)
 
 
 def stuck_record(config):
@@ -80,7 +76,7 @@ def test_documented_question_is_opened(tmp_path, version, kind):
 @pytest.mark.parametrize("kind", ["stuck", "watchdog"])
 def test_documented_other_kinds_are_not_opened(tmp_path, monkeypatch, kind):
     config = install(tmp_path, question_text(), kind=kind)
-    opened = stuck_reads(monkeypatch)
+    opened = stuck_opens(monkeypatch)
     assert stuck_record(config) == dr.Record(dr.LISTED, None, None)
     assert opened == []
 
@@ -91,7 +87,7 @@ def test_documented_other_kinds_are_not_opened(tmp_path, monkeypatch, kind):
 ], ids=["plain", "watchdog"])
 def test_opened_for_its_kind_keeps_the_document(tmp_path, monkeypatch, text, kind, body):
     config = install(tmp_path, text, version="1.3")
-    opened = stuck_reads(monkeypatch)
+    opened = stuck_opens(monkeypatch)
     record = stuck_record(config)
     assert opened == ["Issue-2"]
     assert record.status == dr.PRESENT and shown(record.value) == FROM_DOCUMENT
@@ -112,7 +108,7 @@ def test_question_file_cannot_be_read(tmp_path, monkeypatch, kind):
     def refuse(path):
         raise PermissionError(13, "Permission denied", path)
 
-    stuck_reads(monkeypatch, before=refuse)
+    before_stuck_read(monkeypatch, refuse)
     record = stuck_record(config)
     assert (record.status, record.value) == (dr.LISTED, None)
     assert record.reason.startswith("STUCK cannot be read: ") and str(tmp_path) not in record.reason
@@ -128,13 +124,12 @@ def test_question_changed_after_the_document(tmp_path):
 def test_documented_question_file_gone(tmp_path, monkeypatch, gone):
     config = install(tmp_path, None if gone == "before_the_listing" else question_text(), kind="question")
     if gone == "after_the_listing":
-        stuck_reads(monkeypatch, before=os.unlink)
+        before_stuck_read(monkeypatch, os.unlink)
     assert stuck_record(config) == dr.Record(dr.ABSENT, None, None)
 
 
 def test_sample_site_has_a_held_question(tmp_path):
-    copy = copy_samples(tmp_path)
-    result = build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+    result = sample_build(tmp_path)
     questions = {(name, issue): records.stuck.value for name, site in result.records.items()
                  for issue, records in site.issues.items() if isinstance(records.stuck.value, dr.QuestionMarker)}
     assert list(questions) == [("quarry", "Issue-9")]

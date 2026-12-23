@@ -46,9 +46,9 @@ from gantry.config import Config, error_reason
 from gantry.crosssite import resolve_foreign
 from gantry.devagent_records import (
     NOT_READ,
-    QUESTION,
     SiteRecords,
     document_stuck_usable,
+    needs_its_file,
     newer_than_document,
     read_site_records,
 )
@@ -678,10 +678,9 @@ def documented_stuck(projects, document) -> dict[str, frozenset[str]]:
 
 def stuck_to_open(listed, document) -> dict:
     """{site: {issue: the document's `stuck`}}, of documented_stuck's map `listed`: the markers whose
-    file is opened all the same (#284). A question's parts are in the file alone, and a marker whose
-    kind the document does not give may be a question."""
+    file is opened all the same (needs_its_file, #284)."""
     return {site: {issue: stuck for issue in issues
-                   if (stuck := document.issue_facts[(site, issue)].stuck).kind in (None, QUESTION)}
+                   if needs_its_file(stuck := document.issue_facts[(site, issue)].stuck)}
             for site, issues in listed.items()}
 
 

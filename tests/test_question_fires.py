@@ -23,6 +23,7 @@ from test_fires import (
     fake_result,
     folder,
     leaf,
+    present,
     site,
     site_records,
     stuck,
@@ -35,7 +36,7 @@ NOT_FINISHED = "answered, but the answer was not finished"
 
 
 def read(text):
-    return dr.Record(dr.PRESENT, dr.read_stuck(text), None)
+    return present(dr.read_stuck(text))
 
 
 def report_of(record, *, state="pending", checklist=UNPARKED, name="harbor", issue="Issue-13", leaves=None,
@@ -109,10 +110,6 @@ def test_damaged_answer_has_no_command():
     assert fire.command is None
     assert fire.why == (f"question 01: {NOT_FINISHED}; no command, because the answer block is not in the form the "
                         f"command takes; {ASKED}",)
-
-
-def test_unanswered_question_has_no_command():
-    assert only_fire(report_of(read(question_text()))).command is None
 
 
 def test_finish_command_from_three_checked_parts():

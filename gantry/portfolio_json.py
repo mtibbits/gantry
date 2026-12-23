@@ -1010,15 +1010,14 @@ def _entry_facts(entry, at, kinds):
     if stuck is not None:
         for key in STUCK_KEYS:
             _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
+        kind = stuck.get("kind") if kinds else None
+        stuck = IssueStuck(*(stuck[key] for key in STUCK_KEYS), kind=kind if isinstance(kind, str) else None)
     checklist = entry["checklist"]
     _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
           "not one of " + ", ".join(CHECKLIST_VALUES))
     _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
     _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
           f"not an integer from 0 to {MAX_LINE} or null")
-    if stuck is not None:
-        kind = stuck.get("kind") if kinds else None
-        stuck = IssueStuck(*(stuck[key] for key in STUCK_KEYS), kind=kind if isinstance(kind, str) else None)
     return IssueFacts(stuck, checklist, entry["next_step"], entry["next_step_number"])
 
 
