@@ -34,7 +34,11 @@ PACKAGE = ROOT / "gantry"
 # The allowed folder, named here rather than taken from gantry.roots, which the spy checks.
 SAMPLES = ROOT / "samples"
 CHILD_TIMEOUT = 120  # seconds; a measured run takes about 5
-LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME")
+# The variables a default lookup could go through. planted_env plants every one, so a lookup guarded
+# by an existence check still opens a file, whatever the host has; child_env removes them all, so no
+# child inherits the host's. HOMEDRIVE and HOMEPATH name the planted home as a pair (planted_env).
+LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
+                "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
 # What a planted config puts in the output if it is ever read: the planted site's name, its planning
 # folder and, in PLANTED_LEAF, its leaf's title. Random, so no sample says it by chance; it matches
 # gantry's ID_TOKEN_RE, as a site name must.
@@ -189,7 +193,7 @@ def describe(found):
 
 
 def child_env(**extra):
-    """os.environ minus PYTHON* and the five lookup names; PYTHONPATH the gantry root."""
+    """os.environ minus PYTHON* and LOOKUP_NAMES; PYTHONPATH the gantry root."""
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith("PYTHON") and k.upper() not in LOOKUP_NAMES}
     env["PYTHONPATH"] = str(ROOT)
@@ -228,7 +232,9 @@ def build(record, config, *, cwd, env, out):
     return Build(ran.returncode, ran.stdout, ran.stderr, written_bytes(Path(out)), data)
 
 
-PLANT_FOLDERS = ("home", "da_home", "env", "xdg", "cwd")
+# The planted folders a lookup would search for gantry/config.toml.
+CONFIG_FOLDERS = ("xdg", "appdata", "localappdata", "xdg_dirs")
+PLANT_FOLDERS = ("home", "da_home", "env", *CONFIG_FOLDERS, "cwd")
 PLANTED_WBS = f"# Plan\n- [ ] {PLANTED_LEAF} {{issue: Issue-1}}\n"
 
 
@@ -253,7 +259,7 @@ def _installation(config_file, devagent_rel):
 
 
 def plant(p):
-    """The five planted folders under `p`; returns (folders, installation configs)."""
+    """PLANT_FOLDERS under `p`, planted; returns (folders, installation configs)."""
     folders = {name: p / name for name in PLANT_FOLDERS}
     for folder in folders.values():
         folder.mkdir(parents=True)
@@ -261,12 +267,14 @@ def plant(p):
     _installation(folders["home"] / "gantry.toml", ".claude/devagent/config.toml")
     _devagent(folders["da_home"] / "config.toml")
     _installation(folders["env"] / "gantry.toml", "../da_home/config.toml")
-    _devagent(folders["xdg"] / "gantry" / "devagent.toml")
-    _installation(folders["xdg"] / "gantry" / "config.toml", "devagent.toml")
+    for name in CONFIG_FOLDERS:
+        _devagent(folders[name] / "gantry" / "devagent.toml")
+        _installation(folders[name] / "gantry" / "config.toml", "devagent.toml")
     _devagent(folders["cwd"] / "devagent.toml")
     _installation(folders["cwd"] / "gantry.toml", "devagent.toml")
     configs = {"home": folders["home"] / "gantry.toml", "env": folders["env"] / "gantry.toml",
-               "xdg": folders["xdg"] / "gantry" / "config.toml", "cwd": folders["cwd"] / "gantry.toml"}
+               "cwd": folders["cwd"] / "gantry.toml",
+               **{name: folders[name] / "gantry" / "config.toml" for name in CONFIG_FOLDERS}}
     return folders, configs
 
 
@@ -285,8 +293,14 @@ def sentinel_hits(folder, skip=()):
 
 
 def planted_env(folders):
-    return child_env(HOME=folders["home"], USERPROFILE=folders["home"], DA_HOME=folders["da_home"],
-                     GANTRY_CONFIG=folders["env"] / "gantry.toml", XDG_CONFIG_HOME=folders["xdg"])
+    """child_env with every name in LOOKUP_NAMES planted. HOMEDRIVE is the folder above the planted
+    home, its separator kept, and HOMEPATH the rest: neither is empty on any platform, and the two
+    make the home whether a lookup concatenates or joins them."""
+    home = folders["home"]
+    return child_env(HOME=home, USERPROFILE=home, HOMEDRIVE=os.path.join(home.parent, ""), HOMEPATH=home.name,
+                     DA_HOME=folders["da_home"], GANTRY_CONFIG=folders["env"] / "gantry.toml",
+                     XDG_CONFIG_HOME=folders["xdg"], XDG_CONFIG_DIRS=folders["xdg_dirs"],
+                     APPDATA=folders["appdata"], LOCALAPPDATA=folders["localappdata"])
 
 
 def copy_with_history(folder, actuals=True):
@@ -422,9 +436,34 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
     assert [item for reason, item in found if reason == "planted"] == [], describe(found)
 
 
-@pytest.mark.parametrize("name", ["home", "env", "xdg", "cwd"])
+# Written out, not taken from LOOKUP_NAMES or plant(): a name dropped there fails here.
+TEN_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
+             "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
+PLANTED_CONFIGS = ("home", "env", "xdg", "appdata", "localappdata", "xdg_dirs", "cwd")
+
+
+@pytest.mark.parametrize("name", TEN_NAMES)
+def test_every_lookup_name_is_removed_or_planted(tmp_path, monkeypatch, name):
+    monkeypatch.setenv(name, str(tmp_path / "host"))
+    assert name not in child_env()
+    folders, _ = plant(tmp_path / "p")
+    assert planted_env(folders)[name] != str(tmp_path / "host")
+
+
+def test_planted_env_points_into_the_plant(tmp_path):
+    root = tmp_path / "p"
+    folders, _ = plant(root)
+    env = planted_env(folders)
+    assert set(LOOKUP_NAMES) == set(TEN_NAMES)
+    assert [name for name in TEN_NAMES if name != "HOMEPATH" and not inside(env[name], root)] == []
+    drive, path, home = env["HOMEDRIVE"], env["HOMEPATH"], str(folders["home"])
+    assert drive and path and drive + path == home == os.path.join(drive, path)
+
+
+@pytest.mark.parametrize("name", PLANTED_CONFIGS)
 def test_each_plant_is_a_working_config(tmp_path, name):
     folders, configs = plant(tmp_path / "p")
+    assert set(configs) == set(PLANTED_CONFIGS)
     ran = launch([tmp_path / "rec.json", ROOT, "build", "--config", configs[name]], cwd=tmp_path,
                  env=child_env(HOME=tmp_path, USERPROFILE=tmp_path))
     read_record(ran, tmp_path / "rec.json")
@@ -700,7 +739,7 @@ def test_env_name_scan_flags_each_name(tmp_path, name, form):
 
 
 def test_env_name_scan_ignores_longer_words(tmp_path):
-    (tmp_path / "mod.py").write_text("HOMEPAGE = 1\nhome = 2\nMY_HOME_DIR = 3\n", encoding="utf-8")
+    (tmp_path / "mod.py").write_text("HOMEPAGE = 1\nhome = 2\nMY_HOME_DIR = 3\nHOMEPATHS = 4\nMY_APPDATA = 5\n", encoding="utf-8")
     assert lookup_name_hits(tmp_path) == {}
 
 
