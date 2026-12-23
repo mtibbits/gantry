@@ -386,8 +386,9 @@ VOLUME = "Volume{0A1b}" + BS
 def _flavour(monkeypatch, path):
     """gantry.roots under `path`'s rules (ntpath or posixpath) on any operating system.
 
-    Only the module's name `os` changes: its functions run as they are, on no disk
-    and no network, with `realpath` standing in as the lexical `normpath`.
+    Only the module's name `os` changes, and in it `path` and `sep`, with `realpath`
+    standing in as the lexical `normpath`. Call only the comparison and check
+    functions under it: they touch no disk, but another `os` call would.
     """
     rules = SimpleNamespace(**{**vars(path), "realpath": path.normpath})
     monkeypatch.setattr(gantry.roots, "os", SimpleNamespace(**{**vars(os), "path": rules, "sep": path.sep}))
@@ -1410,9 +1411,15 @@ def test_a_file_root_is_never_listed(tmp_path, what):
 
 
 def test_a_file_root_cannot_be_writable(tmp_path):
-    """No helper could write it: a write is admitted only below a root."""
+    """No write is admitted at a root's own path, and mkdir would make a folder of the file's."""
     with pytest.raises(ValueError, match="a file root cannot be writable"):
         add_root(Roots(()), tmp_path / "f", key="k", kind="file", writable=True, is_input=False)
+
+
+def test_add_root_must_be_told_whether_the_root_is_an_input(tmp_path):
+    """A default would let a new caller make an input that a writable root may hold (#123)."""
+    with pytest.raises(TypeError, match="is_input"):
+        add_root(Roots(()), tmp_path, key="k", kind="directory")
 
 
 @pytest.mark.parametrize("file_root_first", [True, False])

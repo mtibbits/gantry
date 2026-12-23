@@ -255,7 +255,8 @@ def _resolved_root(given, *, key, kind, writable=False, site=None, is_input=Fals
     if kind not in KINDS:
         raise ValueError(f"unknown root kind {kind!r}")
     if writable and kind == "file":
-        # Its only path is its own, where no write is admitted (`_admits_entry`).
+        # Its only path is its own: no write is admitted there (`_admits_entry`), and
+        # `mkdir_confined` would make a folder of it.
         raise ValueError("a file root cannot be writable")
     text = _text(given)
     return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site, is_input)
