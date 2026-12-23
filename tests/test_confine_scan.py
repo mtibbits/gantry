@@ -3,7 +3,8 @@
 Every .py file under gantry/ is parsed with ast (the walk shared with
 tests/test_source_scan.py) and its imports and names are checked against the
 closed lists below. gantry/roots.py, by that exact path, is parsed for its
-imports only: other modules may not take a file-touching name through it.
+imports only: other modules may not take a file-touching name through it, and
+it is held to the two-origins rule alone.
 The walk is the file system, not git's tracked set, so an untracked .py under
 gantry/ is scanned too, on purpose.
 
@@ -24,6 +25,10 @@ The rules, each a tag on the report it produces (RULES):
 - star: "from M import *" from a file-touching or gantry module.
 - rebind: a file-touching module bound, passed or returned as a value
   ("x = os", "f(os.path)") rather than used as the root of a chain.
+- two-origins: an import that binds a name to another origin than the file's
+  first import of that name, in any scope. The import table holds one origin
+  per name and module, so a refused use could resolve to the other one. No
+  exception admits it.
 - builtin: any read of the builtin open, __import__, exec or eval, called or
   not. This is stricter than #60's wording: a module that defines its own
   "open" and reads it is refused too (rename it). An attribute (leaf.open), a
@@ -60,11 +65,9 @@ reference that is not a call, such as dataclasses.replace on a Root;
 fromfile_prefix_chars set by attribute assignment, given positionally or
 through **kwargs; a gantry module that re-binds a file-touching name by
 assignment rather than import; a gantry module bound to another name
-("r = roots", then "r.os" or "r.Roots(...)"); reaches through a plain module's
-or an OPEN_MODULES module's attributes ("argparse._os"), or through
-__builtins__; and a name imported twice in one module with different origins,
-since the import table is per module, not per scope, and the later binding
-wins.
+("r = roots", then "r.os" or "r.Roots(...)"); and reaches through a plain
+module's or an OPEN_MODULES module's attributes ("argparse._os"), or through
+__builtins__.
 """
 
 import ast
@@ -165,7 +168,7 @@ ROOT_BUILDERS = (
     "gantry.roots.bootstrap_roots",
 )
 
-RULES = ("module", "name", "through-gantry", "star", "rebind", "builtin", "keyword", "roots-builder")
+RULES = ("module", "name", "through-gantry", "star", "rebind", "two-origins", "builtin", "keyword", "roots-builder")
 
 # Exceptions: (module file, exact dotted name) -> Admit(uses, why). #35's are here;
 # #64's entries are added with its module: an entry for a module that does
@@ -269,6 +272,10 @@ REMEDY = {
     "rebind": "a file-touching module used as a value escapes the name check: reach only its "
     "names on the allow-list in tests/test_confine_scan.py; file access goes through "
     "gantry/roots.py",
+    "two-origins": "this module binds the name to two origins, and the scan resolves a name once per "
+    "module, so a refused use can hide behind the other: give each import its own name; file access "
+    "goes through gantry/roots.py (allow-list: tests/test_confine_scan.py). Fix this first: it can "
+    "cause stale and count reports for the same file",
     "builtin": "this builtin reaches files or loads code: file access goes through "
     "gantry/roots.py; a reviewed use goes in EXCEPTIONS on the allow-list in "
     "tests/test_confine_scan.py with a reason",
@@ -361,28 +368,30 @@ class Package:
 
     def __init__(self, modules):
         self.modules = {name for name, _, _ in modules}
-        self.tables = {name: self.table(tree, package) for name, package, tree in modules}
+        self.bound = {name: self.bindings(tree, package) for name, package, tree in modules}
+        self.tables = {module: {name: bound for _, name, bound in rows} for module, rows in self.bound.items()}
 
     def known(self, name):
         return name in PLAIN_MODULES or name in TOUCHING_MODULES or name in self.modules
 
-    def table(self, tree, package):
-        table = {}
+    def bindings(self, tree, package):
+        """(alias node, bound name, Bound) for every import in a module, nested ones too."""
+        rows = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.asname:
-                        table[alias.asname] = Bound(alias.name, True)
+                        rows.append((alias, alias.asname, Bound(alias.name, True)))
                     else:
                         top = alias.name.split(".")[0]
-                        table[top] = Bound(top, True)
+                        rows.append((alias, top, Bound(top, True)))
             elif isinstance(node, ast.ImportFrom):
                 source = import_from_module(node, package)
                 for alias in node.names:
                     if alias.name != "*":
                         full = f"{source}.{alias.name}"
-                        table[alias.asname or alias.name] = Bound(full, self.known(full))
-        return table
+                        rows.append((alias, alias.asname or alias.name, Bound(full, self.known(full))))
+        return rows
 
     def split(self, dotted):
         """(longest known module prefix or None, the names after it)."""
@@ -476,6 +485,16 @@ def check_imports(node, package, rules, refuse):
             refuse(alias, full, "module")
 
 
+def check_origins(file, rules, hits):
+    """Report each import that binds a name to another origin than the file's first import of it."""
+    first = {}
+    for alias, name, bound in sorted(
+        rules.bound[module_of(file)[0]], key=lambda row: (row[0].lineno, row[0].col_offset)
+    ):
+        if first.setdefault(name, bound.origin) != bound.origin:
+            hits.append(Hit(file, alias.lineno, name, "two-origins"))
+
+
 def check_module(file, tree, rules, hits):
     module, package = module_of(file)
     table = rules.tables[module]
@@ -533,13 +552,15 @@ def scan(pkg_dir, exceptions=EXCEPTIONS):
     rules = Package([(*module_of(file), tree) for file, tree in files])
     hits = []
     for file, tree in files:
+        check_origins(file, rules, hits)  # roots.py too: other modules' names resolve through its table
         if file != ROOTS_FILE:
             check_module(file, tree, rules, hits)
     parsed = {file for file, _ in files}
     used = {key: [] for key in exceptions}  # every hit an exception takes; two on one line are two
     refused = []
     for hit in sorted(hits):
-        used.get((hit.file, hit.name), refused).append(hit)
+        excepted = hit.rule != "two-origins" and (hit.file, hit.name) in used
+        (used[hit.file, hit.name] if excepted else refused).append(hit)
     stale, miscounted = [], []
     for (file, name), admit in sorted(exceptions.items()):
         lines = [hit.line for hit in used[file, name]]
@@ -795,6 +816,58 @@ FAILS = (
         "gantry.roots.add_root",
         "roots-builder",
     ),
+    # A name bound to two origins (#130): the scan resolves a name once per module, so either could hide a use.
+    Fail(
+        "rebound_nested",
+        src("import os", "def f():", "    from gantry import roots as os", 'os.remove("x")'),
+        3,
+        "os",
+        "two-origins",
+    ),
+    Fail(
+        "rebound_plain",
+        src("import os", "def f():", "    import json as os", 'os.remove("x")'),
+        3,
+        "os",
+        "two-origins",
+    ),
+    Fail(
+        "rebound_sibling",
+        src("def g(p):", "    import os", "    os.remove(p)", "def f():", "    from gantry import roots as os"),
+        5,
+        "os",
+        "two-origins",
+    ),
+    Fail(
+        "rebound_after",
+        src("import os", 'os.remove("x")', "from gantry import roots as os"),
+        3,
+        "os",
+        "two-origins",
+    ),
+    Fail(
+        "rebound_try",
+        src("try:", "    import os", "except ImportError:", "    from gantry import roots as os", 'os.remove("x")'),
+        4,
+        "os",
+        "two-origins",
+    ),
+    Fail(
+        "rebound_class",
+        src("import os", "class C:", "    from gantry import roots as os", 'os.remove("x")'),
+        3,
+        "os",
+        "two-origins",
+    ),
+    Fail("rebound_one_line", src("import os, json as os", 'os.remove("x")'), 1, "os", "two-origins"),
+    # The first import by line is the one kept, not the first one ast.walk meets.
+    Fail(
+        "rebound_above",
+        src("def f():", "    from gantry import roots as os", "import os", 'os.remove("x")'),
+        3,
+        "os",
+        "two-origins",
+    ),
 )
 
 PASSES = (
@@ -830,6 +903,20 @@ PASSES = (
     # Each re-exports the other's name: the re-export walk must stop, not recurse.
     Pass("cycle_a", src("from gantry.planted_cycle_b import x")),
     Pass("cycle_b", src("from gantry.planted_cycle_a import x")),
+    # The same origin bound again is not a second origin.
+    Pass(
+        "one_origin_twice",
+        src(
+            "import os",
+            "import os.path",
+            "from gantry import roots",
+            "from . import roots",
+            "def f():",
+            "    import os",
+            "    import gantry.roots as roots",
+            'os.path.join("a", "b")',
+        ),
+    ),
 )
 
 
@@ -988,6 +1075,27 @@ def test_fewer_uses_than_admitted_is_reported(planted):
     counted = [text for text in failures if "admitted" in text]
     assert len(counted) == 1, counted
     assert counted[0].startswith(f"{one}: exception for subprocess.run: 2 admitted, 1 found (lines 2)")
+
+
+# --- one origin per name ---------------------------------------------------------
+
+
+def test_roots_py_is_held_to_one_origin_per_name(tmp_path):
+    copy = copy_package(tmp_path)
+    line = append_lines(copy / "roots.py", "", "", "def planted():", "    import json as shutil")
+    failures = tree_failures(copy)
+    assert len(failures) == 1, failures
+    assert failures[0].startswith(f"gantry/roots.py:{line}: shutil is refused: this module binds the name to two")
+
+
+def test_no_exception_admits_a_second_origin(tmp_path):
+    copy = copy_package(tmp_path)
+    line = append_lines(copy / "refresh.py", "", "", "def planted():", "    from gantry import roots as signal")
+    key = ("gantry/refresh.py", "signal")  # an excepted name; the count is raised as a miscount report would say
+    failures = tree_failures(copy, {**EXCEPTIONS, key: Admit(2, "x")})
+    found = [text for text in failures if text.startswith(f"gantry/refresh.py:{line}: signal is refused: ")]
+    assert len(found) == 1, failures
+    assert "two origins" in found[0]
 
 
 # --- the kept list ---------------------------------------------------------------
