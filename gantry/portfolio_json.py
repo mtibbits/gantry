@@ -34,7 +34,7 @@ docs/worksite-page.md states the rules.
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from types import MappingProxyType
 
 from gantry.config import error_reason
@@ -83,6 +83,12 @@ VERSION_RE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)")
 # The actuals file's own time, as devagent writes it: YYYY-MM-DDTHH:MM:SSZ (used with fullmatch).
 ACTUALS_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
+# An event row's or a span's time (used with fullmatch, instant). The hour is bounded because newer
+# Pythons read 24:00 and older ones refuse it.
+INSTANT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+                        r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?")
+# The lists of `time.spans` the reader keeps, in the order of IssueSpans' fields.
+SPAN_KINDS = ("busy", "waiting")
 # The largest number the reader keeps from a slot (seconds, tokens), so no sum of them overflows.
 MAX_AMOUNT = 1e18
 # The kinds of busy time the reader keeps from a slot's `time.kinds` (#235), in the order the strategic
@@ -204,9 +210,29 @@ class ProjectInput:
 
 @dataclass(frozen=True)
 class EventRow:
-    """One dated event of an issue, as devagent wrote it; its `source` is not kept."""
-    at: str  # the event's time as its source wrote it: no one format
+    """One dated event of an issue, as devagent wrote it; its `source` is not kept. `step` and
+    `revision` (devagent#1343) are None when the row has none, or one of another shape."""
+    at: str  # the event's time as its source wrote it: no one format (instant reads it)
     event: str  # devagent's milestones word (opened, step_done, mr_merged ...); the vocabulary is open
+    step: str | None = field(default=None, kw_only=True)  # the checklist step's name, any text
+    revision: int | None = field(default=None, kw_only=True)
+
+
+@dataclass(frozen=True)
+class HostSpan:
+    """One stretch of time on one machine, as devagent recorded it."""
+    host: str  # the machine's name as written
+    start: datetime  # aware, UTC, as `end`; never after it
+    end: datetime
+
+
+@dataclass(frozen=True)
+class IssueSpans:
+    """When an issue was worked on and when it waited for the operator (`time.spans`, devagent#1343),
+    each in the document's order."""
+    busy: tuple[HostSpan, ...]
+    waiting: tuple[HostSpan, ...]
+    dropped: int  # the damaged parts that were not read: spans, or a whole list of them
 
 
 @dataclass(frozen=True)
@@ -215,10 +241,10 @@ class IssueActuals:
     and id, an event's source, the raw token counts and a model's id are never
     kept.
 
-    The last five (#235) are read by their own keys, whatever the document's
-    minor; each is None when its key is absent or null, or when `time` or
-    `tokens` is: not known, never 0. `tests_s`, `ci_s` and `model_s` are all
-    None or all numbers: one kind missing from `time.kinds` makes each None."""
+    The last six (#235, and `spans` of #298) are read by their own keys, whatever
+    the document's minor; each is None when its key is absent or null, or when
+    `time` or `tokens` is: not known, never 0. `tests_s`, `ci_s` and `model_s` are
+    all None or all numbers: one kind missing from `time.kinds` makes each None."""
     hosts: tuple[str, ...]  # the distinct sessions[].host, first seen first
     operator_s: int | float | None  # time.operator_s; None when `time` is null
     agent_wall_s: int | float | None  # time.agent_wall_s; None when `time` is null
@@ -229,6 +255,7 @@ class IssueActuals:
     ci_s: int | float | None = field(kw_only=True)  # time.kinds.ci, likewise
     model_s: int | float | None = field(kw_only=True)  # time.kinds.model, likewise
     fable_tokens: int | float | None = field(kw_only=True)  # the sum of tokens.by_model over Fable models (is_fable)
+    spans: IssueSpans | None = field(kw_only=True)  # time.spans; a damaged one never refuses the document (_spans)
 
 
 @dataclass(frozen=True)
@@ -880,6 +907,56 @@ def _kind_seconds(kinds):
     return tuple(kinds[kind]["main"] + kinds[kind]["subagents"] for kind in SPLIT_KINDS)
 
 
+def instant(text) -> datetime | None:
+    """The moment an event row's `at` or a span's end names, aware and in UTC: a date and a time to the
+    minute or finer (INSTANT_RE), read as UTC when it has no zone. None for any other text, a date
+    alone included."""
+    if not INSTANT_RE.fullmatch(text):
+        return None
+    try:
+        when = datetime.fromisoformat(text)
+        return when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # no real day or offset, or a moment before year 1 or after 9999
+        return None
+
+
+def _span(value):
+    """One span as a HostSpan, or None when it is damaged: it lacks a machine, a readable start or a
+    readable end, or it ends before it starts."""
+    if not isinstance(value, dict) or not _is_filled(value.get("host")):
+        return None
+    start, end = (instant(text) if isinstance(text, str) else None for text in (value.get("start"), value.get("end")))
+    return HostSpan(value["host"], start, end) if start is not None and end is not None and start <= end else None
+
+
+def _spans(time):
+    """A slot's `time.spans` as IssueSpans, or None when it has none: not measured.
+
+    The one place that knows the shape of devagent#1343, which is not released: it names the two lists
+    and says that each span names its machine, and the key names of a span are assumed here
+    (docs/look-back.md shows them). So nothing in it refuses the document: what does not fit is dropped
+    and counted, one for each span and one for each list, or for the whole value, that is not one."""
+    spans = None if time is None else time.get("spans")
+    if spans is None:
+        return None
+    if not isinstance(spans, dict):
+        return IssueSpans((), (), 1)
+    kept, dropped = [], 0
+    for kind in SPAN_KINDS:
+        values = spans.get(kind)
+        read = [_span(value) for value in values] if isinstance(values, list) else [None]
+        kept.append(tuple(span for span in read if span is not None))
+        dropped += read.count(None)
+    return IssueSpans(*kept, dropped)
+
+
+def _event_row(row):
+    """A checked milestones row; a step or a revision of another shape reads as none."""
+    step, revision = row.get("step"), row.get("revision")
+    return EventRow(row["at"], row["event"], step=step if _is_filled(step) else None,
+                    revision=revision if _is_line(revision, low=0) else None)
+
+
 def _issue_actuals(slot):
     """A checked slot as an IssueActuals."""
     time, tokens, milestones = slot["time"], slot["tokens"], slot["milestones"]
@@ -890,10 +967,11 @@ def _issue_actuals(slot):
         None if time is None else time["operator_s"],
         None if time is None else time["agent_wall_s"],
         None if tokens is None else tokens["total"],
-        None if milestones is None else tuple(EventRow(row["at"], row["event"]) for row in milestones),
+        None if milestones is None else tuple(_event_row(row) for row in milestones),
         agent_busy_s=None if time is None else time.get("agent_busy_s"),
         tests_s=tests_s, ci_s=ci_s, model_s=model_s,
-        fable_tokens=None if by_model is None else _fable_sum(by_model))
+        fable_tokens=None if by_model is None else _fable_sum(by_model),
+        spans=_spans(time))
 
 
 def _slots(doc):
