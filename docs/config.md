@@ -41,7 +41,9 @@ error (exit 2) naming the flag.
 below; an issue that reads more of the settings rewords it and that test
 together.
 tests/test_config.py::test_config_doc_fires_rows reads the fires_list and
-fires_check_days rows; reword them and that test together. -->
+fires_check_days rows; reword them and that test together.
+tests/test_config.py::test_config_doc_lane_plan_row reads the lane_plan row;
+reword it and that test together when a command reads the plan. -->
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
@@ -59,6 +61,7 @@ fires_check_days rows; reword them and that test together. -->
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
+| `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); no command reads it yet, so it changes no page | #283 |
 
 Keys of a `[site.<name>]` table:
 
@@ -99,7 +102,10 @@ Keys of the `[requirements]` table:
 A path is a TOML string. The **Owner** column names the issue that reads the
 key. Every key is type-checked, accepted and resolved now. `fires_list`
 changes no page and no file the build writes: the build reads it only for
-its fires, which change the last line it prints (#32).
+its fires, which change the last line it prints (#32). No command reads
+`lane_plan` yet, but it is a root like every other path key: a copy of the
+sample config that names a lane plan outside the samples is not in
+[sample mode](worksite-page.md#the-build-stamp-and-sample-mode).
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results and names
@@ -224,7 +230,7 @@ Every file access in Gantry goes through one module, `gantry/roots.py`.
   top level and in each `[site.<name>]` and `[machine.<name>]` table; a list gives one root per path,
   keyed by its label (`site.<name>.verification[2]`). A key's root kind comes
   from the key, never from the disk: `devagent_config`, `portfolio_file`,
-  `fires_list`, `requirements`, `estimates`, `verification` and a machine's `file` are **file**
+  `fires_list`, `lane_plan`, `requirements`, `estimates`, `verification` and a machine's `file` are **file**
   roots, which admit only that one file (a file key
   that names a folder makes nothing under it readable, and the folder
   cannot be listed through it); `output_dir`, a site's `history` and
@@ -250,7 +256,7 @@ root is an ordinary path of the outer one. A writable
 root may not equal or contain an input root (either config file, a planning
 directory, a site's `history` directory or the package directory): that is a config error, exit 1, naming the key
 (`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
-`fires_list`, `requirements`, `estimates`, `verification`, a machine's `file`) are not input
+`fires_list`, `lane_plan`, `requirements`, `estimates`, `verification`, a machine's `file`) are not input
 roots for this rule: one may sit inside `output_dir`, and a build can then overwrite it.
 This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`

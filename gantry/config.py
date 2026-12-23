@@ -60,6 +60,7 @@ KEYS = (
     Key("refresh", "table", False, None, "#35", "`[refresh]`"),
     Key("machine", "table", False, None, "#278", "`[machine.<name>]`"),
     Key("live", "table", False, None, "#278", "`[live]`"),
+    Key("lane_plan", "path", False, None, "#283", "`lane_plan`", "file"),
 )
 
 SITE_KEYS = (
@@ -181,6 +182,7 @@ class Config:
     refresh: RefreshSettings
     machines: dict[str, MachineSettings]  # in file order
     live: LiveSettings
+    lane_plan: PurePath | None  # the operator's lanes (#283), read by gantry.lane_plan
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
     as_of_pinned: bool
@@ -513,6 +515,7 @@ def load_config(path) -> Config:
     refresh_dir = resolved("refresh.dir", refresh_table.get("dir"))
     machines = {name: MachineSettings(file=resolved(f"machine.{name}.file", table["file"]))
                 for name, table in machine_tables.items()}
+    lane_plan = resolved("lane_plan", raw.get("lane_plan"))
     as_of = raw.get("as_of")
     as_of_pinned = as_of is not None
     if as_of is None:
@@ -545,5 +548,6 @@ def load_config(path) -> Config:
         live=LiveSettings(
             max_age_seconds=live_table.get("max_age_seconds", _LIVE_KEYS_BY_NAME["max_age_seconds"].default),
         ),
+        lane_plan=lane_plan,
         as_of_pinned=as_of_pinned,
     )
