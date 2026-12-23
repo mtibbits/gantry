@@ -4,14 +4,21 @@ The page is only the view's output: no build writes it yet. Every page here is d
 that went through the portfolio reader (helpers_look_back). docs/look-back.md states the page.
 """
 
-from datetime import datetime, timedelta, timezone
+import time as time_module
+from datetime import datetime, timedelta, timezone, tzinfo
+
+import pytest
 
 import helpers_portfolio as hp
+from gantry import phases
 from gantry.actuals import NO_DATA_NONE
+from gantry.portfolio_json import map_document
 from gantry.views import look_back as view
-from helpers_look_back import G, STAMP, T, WEEK, at, draw, merge, page_of, row, spans
+from gantry.views.worksite import render_page
+from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of, many, merge, page_of, row, spans,
+                               typical_week, worst_week)
 from page_safety import assert_page_safe, page_findings
-from test_look_back import EDT, END, Eastern, closed, of_document, work, written
+from test_look_back import EDT, END, EST, START, Eastern, closed, of_document, stamp, work, written
 from test_worksite_page import by_id, find, text_of, tree
 
 NM = "not measured"
@@ -302,6 +309,368 @@ def test_empty_week():
     # A site that could not be counted may have finished one.
     for more in (NOT_READ, ("x", None, None)):
         assert said(tree(page_of([worked, more])), "none-finished") == "No issue is known to have finished in this time."
+
+
+# --- the timeline ---------------------------------------------------------------------------------
+
+
+def attr(t, i, name):
+    return t.elements[i]["attrs"][name]
+
+
+def number(t, i, name):
+    return float(attr(t, i, name))
+
+
+def bars(t):
+    """{issue id: its a.bar}, in page order."""
+    issues = [cells[0][0] for cells in rows(t)]
+    return {issues[int(attr(t, i, "data-item"))]: i for i in find(t, "a", ["bar"])}
+
+
+def rects(t, a, *classes):
+    """(class, x, width) of each rect of these classes in a bar."""
+    return [(el["classes"][0], float(el["attrs"]["x"]), float(el["attrs"]["width"]))
+            for el in (t.elements[i] for i in find(t, "rect", within=a)) if el["classes"][0] in classes]
+
+
+def mark_x(t, i):
+    """The x that a diamond's path starts from, which is its middle."""
+    return float(attr(t, i, "d")[1:].split(",")[0])
+
+
+FILLS = ("p0", "p1", "p2", "p3", "p4", "p5", "parked")
+
+
+def test_bar_positions():
+    t = tree(page_of())
+    got = {}
+    for issue, a in bars(t).items():
+        (fin,) = [i for i in find(t, "path", within=a) if set(t.elements[i]["classes"]) & {"fin", "finday"}]
+        label = find(t, "text", ["num"], within=a)[0]
+        got[issue] = (rects(t, a, *FILLS), rects(t, a, "wait"), (t.elements[fin]["classes"][0], mark_x(t, fin)),
+                      len(find(t, "path", ["cut"], within=a)), (attr(t, label, "text-anchor"), number(t, label, "x")))
+    assert got == {
+        "Issue-4": ([("p1", 252, 72), ("p2", 324, 72), ("parked", 396, 144), ("p2", 540, 144)], [], ("fin", 684), 0,
+                    ("start", 693)),
+        "Issue-10": ([("p2", 720, 36), ("p3", 756, 180)], [("wait", 768, 120)], ("fin", 936), 0, ("start", 945)),
+        "Issue-3": ([("p2", 360, 120), ("p5", 480, 60)], [], ("fin", 504), 0, ("start", 544)),
+        "Issue-11": ([], [], ("finday", 870), 0, ("start", 879)),
+        "Issue-7": ([("p1", 180, 120)], [], ("fin", 300), 1, ("start", 309))}
+    # One frame goes round all of a bar's pieces, and an issue with no start has none.
+    assert {issue: rects(t, a, "frame") for issue, a in bars(t).items()} == {
+        "Issue-4": [("frame", 252, 432)], "Issue-10": [("frame", 720, 216)], "Issue-3": [("frame", 360, 180)],
+        "Issue-11": [], "Issue-7": [("frame", 180, 120)]}
+
+
+def lane_texts(t):
+    """[machine, site, any note] of each lane, in order."""
+    return [[text_of(t, i) for cls in ("machine", "site", "note") for i in find(t, "text", [cls], within=g)]
+            for g in find(t, "g", ["lane"])]
+
+
+def test_lanes_in_order():
+    t = tree(page_of())
+    lanes = find(t, "g", ["lane"])
+    assert lane_texts(t) == [
+        ["gannet", "harbor"], ["gannet", "orchard"], ["gannet", "quarry", "worked on issues that did not finish"],
+        ["tern", "orchard", "worked on issues drawn on another machine"], ["tern", "quarry"],
+        ["machine not known", "harbor", "work times not measured"]]
+    paths = [[attr(t, i, "d") for i in find(t, "path", ["work"], within=g)] for g in lanes]
+    # Issue-4's two hours, then Issue-10's: 12 to 14 and 90 to 92 hours in.
+    ys = [d[0].split(",")[1].split("h")[0] for d in paths if d]
+    assert paths == [[f"M252,{ys[0]}h12M720,{ys[0]}h12"], [f"M360,{ys[1]}h60"], [f"M780,{ys[2]}h60"],
+                     [f"M432,{ys[3]}h24"], [f"M192,{ys[4]}h24"], []]
+    assert [len(find(t, "a", ["bar"], within=g)) for g in lanes] == [2, 1, 0, 0, 1, 1]
+
+
+def test_row_without_a_bar():
+    def note(more, extra=()):
+        """The words of tern's lane, where Issue-2 of `more` was worked on, beside a bar on gannet."""
+        drawn = ("x", "Issue-1", work(*merge(10), hosts=(G, T), spans=spans((2, 6, G), *extra)))
+        (lane,) = [texts for texts in lane_texts(tree(page_of([drawn, *more]))) if texts[0] == T]
+        return lane[2]
+
+    on_tern = spans((20, 30, T))
+    open_leaf = (" ", "Issue-2", work(hosts=(T,), spans=on_tern))
+    assert note([open_leaf]) == "worked on issues that did not finish"
+    assert note([], extra=[(7, 8, T)]) == "worked on issues drawn on another machine"
+    assert note([open_leaf], extra=[(7, 8, T)]) == (
+        "worked on issues that did not finish, and on issues drawn on another machine")
+    # One that finished after the time shown did not finish in it.
+    assert note([("x", "Issue-2", work(*merge(200), hosts=(T,), spans=on_tern))]) == "worked on issues that did not finish"
+    # A finished leaf with no known day may be the one that was worked on, so the row does not say it is not.
+    undated = ("x", "Issue-2", work(row(30, "step_note"), hosts=(T,), spans=on_tern))
+    assert note([undated]) == "worked on issues not known to have finished"
+    assert note([undated], extra=[(7, 8, T)]) == (
+        "worked on issues not known to have finished, and on issues drawn on another machine")
+    # The same for a site whose history was not read.
+    unread = [("x", "Issue-2", work(*merge(40), hosts=(T,), spans=on_tern)), NOT_READ]
+    (lane,) = [texts for texts in lane_texts(tree(page_of({"harbor": unread, "quarry": WEEK["quarry"]})))
+               if texts[:2] == [T, "harbor"]]
+    assert lane[2] == "worked on issues not known to have finished"
+
+
+def box(t, a):
+    """(line y, left, right) of a bar with its label."""
+    (hit,) = find(t, "rect", ["hit"], within=a)
+    return number(t, hit, "y"), number(t, hit, "x"), number(t, hit, "x") + number(t, hit, "width")
+
+
+def test_overlap_takes_a_new_line():
+    assert view._pack([(0, 10), (5, 20)]) == [0, 1]
+    assert view._pack([(0, 10), (18, 20)]) == [0, 0] and view._pack([(0, 10), (17, 20)]) == [0, 1]
+    # The first line with room is taken, and equal left edges keep the order they came in.
+    assert view._pack([(0, 50), (0, 10), (18, 20), (58, 60)]) == [0, 1, 1, 0]
+    assert view._pack([(30, 40), (0, 10)]) == [0, 0] and view._pack([]) == []
+    t = tree(page_of([("x", f"Issue-{n}", work(row(10, "revision_started"), *merge(20 + n), hosts=(G,))) for n in (1, 2)]))
+    first, second = (box(t, a) for a in bars(t).values())
+    assert (first[0], second[0]) == (first[0], first[0] + 17)
+
+
+def test_label_sides():
+    def label(*slot_rows, issue="Issue-1"):
+        t = tree(page_of([("x", issue, work(*slot_rows, hosts=(G,)))]))
+        (a,) = find(t, "a", ["bar"])
+        (i,) = find(t, "text", ["num"], within=a)
+        return attr(t, i, "text-anchor"), number(t, i, "x"), "on" in t.elements[i]["classes"], text_of(t, i)
+
+    assert label(row(10, "revision_started"), *merge(20)) == ("start", 309, False, "Issue-1")
+    # 160 hours in, the mark ends at x 1145 and the label at 1195.9: it goes left of the bar's start.
+    assert label(row(150, "revision_started"), *merge(160)) == ("end", 1076, False, "Issue-1")
+    cut = (row(-5, "revision_started"), row(170, "step_done", "cleanup"))
+    assert label(*cut, *merge(160)) == ("start", 192, True, "Issue-1")
+    # Its finish mark, 6 hours in, would touch the label, which moves past it.
+    assert label(*cut, *merge(6)) == ("start", 225, True, "Issue-1")
+    assert label(row(10, "revision_started"), *merge(20), issue="Issue-1234567890123")[3] == "Issue-12345678\u2026"
+
+
+def test_wide_names():
+    wide = "\u6e2f" * 30
+    t = tree(page_of({wide: [("x", wide, work(row(1, "revision_started"), *merge(2), hosts=(wide,),
+                                             spans=spans((1, 2, wide))))]}))
+    (lane,) = lane_texts(t)
+    assert lane == ["\u6e2f" * 11 + "\u2026"] * 2  # 11 of 2 cells and the ellipsis's 2: 24
+    (a,) = find(t, "a", ["bar"])
+    (label,) = find(t, "text", ["num"], within=a)
+    assert text_of(t, label) == "\u6e2f" * 7 + "\u2026"
+    assert box(t, a)[2] == pytest.approx(number(t, label, "x") + 16 * 6.7, abs=.11)
+    # What was cut is whole in the title.
+    assert [text_of(t, i) for i in find(t, "title", within=find(t, "g", ["lane"])[0])][0] == f"{wide}, {wide}"
+    assert (view._cells("ab"), view._cells("a\u6e2f"), view._cut("abcd", 4), view._cut("abcde", 4)) == (
+        2, 3, "abcd", "ab\u2026")
+
+
+def sheet(page):
+    return page.split("<style>")[1].split("</style>")[0]
+
+
+def test_text_width_is_the_sheets():
+    # Labels are placed by a width per character that holds for this size and these fonts.
+    css = sheet(page_of())
+    assert "#timeline text { font: 11px var(--f-mono);" in css
+    assert '--f-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;' in css
+
+
+def test_phase_numbers_and_legend():
+    t = tree(page_of())
+    four = bars(t)["Issue-4"]
+    numbers = [(text_of(t, i), number(t, i, "x")) for i in find(t, "text", ["ph"], within=four)]
+    assert numbers == [("1", 288), ("2", 360), ("2", 612)]
+    want = [f"{n} {name}" for n, name in enumerate(phases.PHASE_NAMES, 1)]
+    legend = find(t, "li", within=by_id(t, "legend"))
+    assert items(t, "legend") == [*want, "phase not known", "waiting for the operator", "parked", "finished",
+                                  "finished, day only", "goes on outside the time shown", "any issue worked on"]
+    for n, i in enumerate(legend[:5], 1):
+        assert len(find(t, "rect", [f"p{n}"], within=i)) == 1
+    heads = [text_of(t, i) for i in find(t, "th", within=by_id(t, "issues"))]
+    assert heads[8:13] == [f"{text}, h" for text in want]
+    css = sheet(page_of())
+    light, dark = css.split("@media screen and (prefers-color-scheme: dark)")
+    for n, (day, night) in enumerate((("#cfe0f7", "#274a75"), ("#f6dfa8", "#6b5115"), ("#c9e8c6", "#2b5c33"),
+                                      ("#e2ccf0", "#5a3a72"), ("#d5d9df", "#4a5361")), 1):
+        assert f"--p{n}: {day};" in light and f"--p{n}: {night};" in dark and f".p{n} {{ fill: var(--p{n}); }}" in css
+
+
+def test_unknown_phase():
+    t = tree(page_of([("x", "Issue-1", work(row(10, "revision_started"), *merge(20), hosts=(G,)))]))
+    (a,) = bars(t).values()
+    assert rects(t, a, *FILLS) == [("p0", 240, 60)] and find(t, "text", ["ph"], within=a) == []
+
+
+def test_a_short_piece_is_still_seen():
+    t = tree(page_of([("x", "Issue-1", work(row(10, "revision_started"), row(10.05, "step_done", "draft"),
+                                           row(20, "step_done", "implement"), *merge(20), hosts=(G,)))]))
+    (a,) = bars(t).values()
+    assert rects(t, a, *FILLS) == [("p1", 240, 1), ("p2", 240.3, 59.7)]
+
+
+def days(t):
+    """(the x of each midnight's line, {label: its x})."""
+    return ([number(t, i, "x1") for i in find(t, "line", ["day"])],
+            {text_of(t, i): number(t, i, "x") for i in find(t, "text", ["date"])})
+
+
+def slots_page(start, end, zone):
+    return tree(page_of([("x", "Issue-1", work((stamp(start), "mr_merged", "source"), hosts=(G,)))], start=start,
+                        end=end, reference=end + timedelta(days=90), zone=zone))
+
+
+def test_days():
+    week = timedelta(days=7)
+    lines, labels = days(slots_page(START, END, EST))
+    assert lines == [324, 468, 612, 756, 900, 1044]
+    assert labels == {f"{day} 2026-11-{n:02}": 184 + 144 * k for k, (day, n) in enumerate(
+        zip(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), range(9, 16)))}
+    friday = datetime(2026, 11, 13, 9, tzinfo=EST)
+    lines, labels = days(slots_page(friday, friday + week, EST))
+    # The first day has 15 hours, 90 units, and its label does not fit in them.
+    assert lines == [270 + 144 * k for k in range(7)] and list(labels)[0] == "Sat 2026-11-14"
+    assert "Fri 2026-11-20" not in labels  # 9 hours: it would run past the edge
+    lines, labels = days(slots_page(friday, friday + timedelta(hours=3), EST))
+    assert (lines, labels) == ([], {"Fri 2026-11-13": 184})
+
+
+@pytest.mark.parametrize("hour, count", [(0, 30), (9, 31)])
+def test_days_of_a_month(hour, count):
+    start = datetime(2026, 11, 9, hour, tzinfo=EST)
+    lines, labels = days(slots_page(start, start + timedelta(days=31), EST))
+    assert len(lines) == count
+    xs = list(labels.values())
+    assert len(xs) >= 7 and min(b - a for a, b in zip(xs, xs[1:])) >= 14 * 6.7
+    assert max(xs) + 14 * 6.7 <= 1188
+
+
+@pytest.mark.parametrize("first, last, midnights", [
+    # 169 hours, then 167: the changed day is the last one, an hour longer or shorter.
+    ((2026, 10, 26), (2026, 11, 2), [24, 48, 72, 96, 120, 144]), ((2026, 3, 2), (2026, 3, 9), [24, 48, 72, 96, 120, 144]),
+    # The change is on the second day here, so every later midnight moves.
+    ((2026, 10, 31), (2026, 11, 7), [24, 49, 73, 97, 121, 145]), ((2026, 3, 7), (2026, 3, 14), [24, 47, 71, 95, 119, 143])])
+def test_days_across_a_clock_change(first, last, midnights):
+    zone = Eastern()
+    lines, _ = days(slots_page(datetime(*first, tzinfo=zone), datetime(*last, tzinfo=zone), zone))
+    total = 169 if first[1] == 10 else 167
+    assert lines == [round(180 + 1008 * hours / total, 1) for hours in midnights]
+
+
+class SkipsMidnight(tzinfo):
+    """-03:00, and -02:00 from 2026-11-11 00:00, when the clock goes to 01:00."""
+
+    def utcoffset(self, when):
+        return timedelta(hours=-3) + self.dst(when)
+
+    def dst(self, when):
+        return timedelta(hours=when.replace(tzinfo=None) >= datetime(2026, 11, 11, 1))
+
+
+def test_a_midnight_the_clock_skips():
+    zone = SkipsMidnight()
+    lines, _ = days(slots_page(datetime(2026, 11, 10, tzinfo=zone), datetime(2026, 11, 13, tzinfo=zone), zone))
+    assert lines == [round(180 + 1008 * hours / 71, 1) for hours in (24, 47)]
+
+
+@pytest.mark.skipif(not hasattr(time_module, "tzset"), reason="time.tzset is missing")
+def test_machine_zone(monkeypatch):
+    monkeypatch.setenv("TZ", "EST5EDT,M3.2.0,M11.1.0")
+    time_module.tzset()
+    try:
+        zone = Eastern()
+        how = dict(start=datetime(2026, 10, 26, tzinfo=zone), end=datetime(2026, 11, 2, tzinfo=zone))
+        assert page_of(**how, zone=None) == page_of(**how, zone=zone)
+    finally:
+        monkeypatch.undo()
+        time_module.tzset()
+
+
+CROWDS = {"typical": (typical_week, 30, 6), "worst": (worst_week, 30, 6), "month": (long_month, 100, 6)}
+
+
+@pytest.mark.parametrize("name", CROWDS)
+def test_many_issues_keep_apart(name):
+    made, count, lane_count = CROWDS[name]
+    t = tree(draw(many(made())))
+    lanes = find(t, "g", ["lane"])
+    assert (len(find(t, "a", ["bar"])), len(lanes)) == (count, lane_count)
+    bottom = 22
+    for g in lanes:
+        by_line = {}
+        for a in find(t, "a", ["bar"], within=g):
+            y, left, right = box(t, a)
+            by_line.setdefault(y, []).append((left, right))
+            assert 175 <= left and right <= 1193
+        (sep,) = find(t, "line", ["sep"], within=g)
+        for line in map(sorted, by_line.values()):
+            assert all(b[0] - a[1] >= 7.9 for a, b in zip(line, line[1:]))
+        ys = sorted(by_line)
+        assert ys == [bottom + 5 - 1 + 17 * k for k in range(len(ys))]
+        assert number(t, sep, "y1") == bottom + 5 + 17 * len(ys) + 13
+        bottom = number(t, sep, "y1")
+    assert max(len({box(t, a)[0] for a in find(t, "a", ["bar"], within=g)}) for g in lanes) >= (5 if name == "worst" else 1)
+
+
+@pytest.mark.parametrize("name", [*CROWDS, "made up"])
+def test_numbers_stay_clear(name):
+    t = tree(page_of() if name == "made up" else draw(many(CROWDS[name][0]())))
+    seen = 0
+    for a in bars(t).values():
+        (fin,) = [i for i in find(t, "path", within=a) if set(t.elements[i]["classes"]) & {"fin", "finday"}]
+        on = find(t, "text", ["num", "on"], within=a)
+        for i in find(t, "text", ["ph"], within=a):
+            x = number(t, i, "x")
+            assert abs(x - mark_x(t, fin)) >= 9.9
+            for label in on:
+                left = number(t, label, "x")
+                assert x + 3 <= left or left + view._cells(text_of(t, label)) * 6.7 <= x - 3
+            seen += 1
+    assert seen >= 5
+
+
+def test_a_number_is_not_under_a_label_or_a_cut_mark():
+    slot = work(row(-5, "revision_started"), row(4, "step_done", "draft"), row(10, "step_done", "implement"),
+                *merge(160), row(170, "step_done", "cleanup"), hosts=(G,))
+    t = tree(page_of([("x", "Issue-1", slot)]))
+    (a,) = bars(t).values()
+    # The label runs from 192 to 238.9: over plan's middle and implement's.
+    assert rects(t, a, *FILLS) == [("p1", 180, 24), ("p2", 204, 36), ("p5", 240, 948)]
+    assert [text_of(t, i) for i in find(t, "text", ["ph"], within=a)] == ["5"]
+    short = work(row(-5, "revision_started"), row(2.5, "step_done", "draft"), row(20, "step_done", "implement"),
+                 *merge(20), hosts=(G,))
+    t = tree(page_of([("x", "Issue-1", short)]))
+    (a,) = bars(t).values()
+    # 15 wide, with its middle at 187.5: the cut mark's arms end at 185.
+    assert rects(t, a, *FILLS)[0] == ("p1", 180, 15)
+    assert [text_of(t, i) for i in find(t, "text", ["ph"], within=a)] == ["2"]
+
+
+def test_links_land():
+    sites = {**WEEK, "quarry": [*WEEK["quarry"], ("x", "Issue 5/a", work(*merge(30), hosts=(G,)))]}
+    doc = written(sites)
+    t = tree(draw(of_document(doc)))
+    built = {f"sites/{p.name}.html": {el["attrs"].get("id") for el in tree(render_page(
+        p.name, p.data, default_unit_hours=6)).elements} for p in map_document(doc).projects}
+    hrefs = [attr(t, i, "href") for i in find(t, "a")]
+    assert len(hrefs) == 12 and any("%" in href for href in hrefs)
+    for href in hrefs:
+        path, _, anchor = href.partition("#")
+        assert anchor in built[path], href
+
+
+@pytest.mark.parametrize("name", [*CROWDS, "made up"])
+def test_table_matches_bars(name):
+    look = look_of() if name == "made up" else many(CROWDS[name][0]())
+    t = tree(draw(look))
+    drawn = [attr(t, i, "data-item") for i in find(t, "a", ["bar"])]
+    listed = [attr(t, i, "data-item") for i in find(t, "tr") if "data-item" in t.elements[i]["attrs"]]
+    assert sorted(drawn, key=int) == listed == [str(n) for n in range(len(look.week.issues))]
+    page = view._Page(look, EST)
+    unit = 1008 / ((look.end - look.start) / timedelta(hours=1))
+    for issue in look.week.issues:
+        pieces = view._drawing(page, issue).pieces
+        hours = [0.0] * 6
+        for left, right, phase, parked in pieces:
+            hours[5 if parked else phase] += (right - left) / unit
+        want = [*(issue.phase_h or [0.0] * 5), issue.parked_h or 0.0]
+        assert hours == pytest.approx(want, abs=1e-6), issue.issue
 
 
 # --- the data block and the docs ------------------------------------------------------------------

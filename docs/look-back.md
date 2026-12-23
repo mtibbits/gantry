@@ -242,6 +242,7 @@ the result's own times are in UTC. The page has:
 - **A strip of figures**: `issues finished` (`1 issue finished`), hours
   `busy`, hours `waiting for the operator`, and for each machine hours with
   `no issue worked on, {machine}`.
+- **A timeline**, with a row for each lane.
 - **The finished issues** as a table, and **what the figures leave out**.
 
 ### Figures that are missing
@@ -260,6 +261,42 @@ A machine's figure with the mark ` (perhaps too high)` is one that
 
 Under the strip there is always:
 `Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes are left out. Work with no issue is not seen here, so "no issue worked on" does not mean that the machine was idle.`
+
+### The timeline
+
+A row is a lane: a machine and a site. The days are marked at each midnight of
+the page's zone, so a day with a clock change is narrower or wider. A week has
+6 units to the hour, and the drawing is 1200 wide at any length of time.
+
+Each finished issue is one bar in its machine's row, and links to its leaf on
+the worksite page. Bars that would touch are on separate lines of the row. The
+legend under the timeline names what a bar is made of:
+
+- a fill and a number for each phase: `1 plan`, `2 implement`, `3 check`,
+  `4 merge` and `5 wrap up`. A piece too narrow for its number has none, and
+  its hours are in the table. White is `phase not known`;
+- hatching over the bar, for `waiting for the operator`;
+- dots, for `parked`;
+- a diamond, for `finished`. A hollow one is `finished, day only`: it stands at
+  the end of the UTC day that the records gave, so east of UTC it can be in the
+  next day's column;
+- an open arrowhead at the edge, for `goes on outside the time shown`;
+- the thin line at the foot of a row, for `any issue worked on`: whether that
+  issue finished or not, and wherever it is drawn.
+
+An issue whose start is not known has only its waits and its finish mark. An
+issue that ran on several machines is drawn once, in its main machine's row. So
+a row can have the thin line and no bar, and says why:
+
+- `worked on issues that did not finish`, which means not in the time shown;
+- `worked on issues not known to have finished`, when the site could not be
+  counted or has a finished issue whose day is not known;
+- `worked on issues drawn on another machine`;
+- `{worked}, and on issues drawn on another machine`, for both.
+
+A row whose lane has no measured busy time says `work times not measured` in
+place of the thin line. Names are cut to their column; the whole ones show on
+pointing at them.
 
 ### The table
 
