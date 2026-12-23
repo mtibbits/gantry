@@ -3,10 +3,10 @@
 // copy of its row of the table in a box. It reads no data, builds no markup and sets no class from a
 // record, and the page is whole without it. Every listener is on document.
 (function () {
+  const box = document.getElementById("detail");
+  if (box === null) return;  // no bars: the box comes with the timeline and the table, or not at all
   const time = document.getElementById("time");
   const table = document.getElementById("issues");
-  const box = document.getElementById("detail");
-  if (time === null || table === null || box === null) return;
   const [head, body] = ["thead", "tbody"].map((part) => box.querySelector(part));
   let marked = null;
 
@@ -16,9 +16,7 @@
     marked = null;
   };
   const show = (bar) => {
-    const item = bar.getAttribute("data-item");
-    const row = Array.from(table.querySelectorAll("tbody tr")).find((one) => one.getAttribute("data-item") === item);
-    if (row === undefined) return;
+    const row = table.tBodies[0].rows[Number(bar.getAttribute("data-item"))];
     if (row !== marked) {
       hide();
       body.replaceChildren(row.cloneNode(true));

@@ -1734,10 +1734,12 @@ def headline_of(index):
 def test_coverage_line():
     # The look-back page (#299) names its own hosts with it.
     when = datetime(2026, 1, 12, 4, tzinfo=timezone(timedelta(hours=-5)))
-    assert coverage_line(("h1", "h2"), when) == COVERAGE.format(hosts="h1, h2")
-    assert coverage_line(["h1"], None) == COVERAGE.format(hosts="h1").replace(" as of 2026-01-12 09:00 UTC,", "")
+    count = "; only issues that are leaves of a built site count"
+    assert coverage_line(("h1", "h2"), when, count) == COVERAGE.format(hosts="h1, h2")
+    assert coverage_line(["h1"], None, count) == COVERAGE.format(hosts="h1").replace(" as of 2026-01-12 09:00 UTC,", "")
+    assert coverage_line(["h1"], None, "; so").endswith(" are counted; so")
     with pytest.raises(ValueError, match="timezone-aware"):
-        coverage_line(["h1"], datetime(2026, 1, 12))
+        coverage_line(["h1"], datetime(2026, 1, 12), count)
 
 
 DEMO_COVERAGE = ("actuals covering sessions from hosts: gannet, tern; only sessions whose archives reached this "

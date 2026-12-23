@@ -21,7 +21,8 @@ from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of,
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe, page_findings
 from page_script.harness import Planted, open_page
 from test_look_back import EDT, END, EST, START, Eastern, closed, full_document, of_document, reads, stamp, work, written
-from test_worksite_page import by_id, find, text_of, tree
+from test_leafbox import page_style
+from test_worksite_page import by_id, find, text_of, tree, write
 
 NM = "not measured"
 
@@ -65,7 +66,7 @@ def test_rules_allow_a_pattern():
 # --- the heading ----------------------------------------------------------------------------------
 
 COVERING = ("covering sessions from hosts: {}; only sessions whose archives reached this build machine are counted; "
-            "only issues that are leaves of a built site count")
+            "only issues that are leaves of a built site are shown")
 
 
 @pytest.mark.verifies("gantry:FR-32")
@@ -473,13 +474,9 @@ def test_wide_names():
         2, 3, "abcd", "ab\u2026")
 
 
-def sheet(page):
-    return page.split("<style>")[1].split("</style>")[0]
-
-
 def test_text_width_is_the_sheets():
     # Labels are placed by a width per character that holds for this size and these fonts.
-    css = sheet(page_of())
+    css = page_style(page_of())
     assert "#timeline text { font: 11px var(--f-mono);" in css
     assert '--f-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;' in css
 
@@ -497,7 +494,7 @@ def test_phase_numbers_and_legend():
         assert len(find(t, "rect", [f"p{n}"], within=i)) == 1
     heads = [text_of(t, i) for i in find(t, "th", within=by_id(t, "issues"))]
     assert heads[8:13] == [f"{text}, h" for text in want]
-    css = sheet(page_of())
+    css = page_style(page_of())
     light, dark = css.split("@media screen and (prefers-color-scheme: dark)")
     for n, (day, night) in enumerate((("#cfe0f7", "#274a75"), ("#f6dfa8", "#6b5115"), ("#c9e8c6", "#2b5c33"),
                                       ("#e2ccf0", "#5a3a72"), ("#d5d9df", "#4a5361")), 1):
@@ -594,15 +591,15 @@ def test_machine_zone(monkeypatch):
         time_module.tzset()
 
 
-CROWDS = {"typical": (typical_week, 30, 6), "worst": (worst_week, 30, 6), "month": (long_month, 100, 6)}
+CROWDS = {"typical": (typical_week, 30), "worst": (worst_week, 30), "month": (long_month, 100)}
 
 
 @pytest.mark.parametrize("name", CROWDS)
 def test_many_issues_keep_apart(name):
-    made, count, lane_count = CROWDS[name]
+    made, count = CROWDS[name]
     t = tree(draw(many(made())))
     lanes = find(t, "g", ["lane"])
-    assert (len(find(t, "a", ["bar"])), len(lanes)) == (count, lane_count)
+    assert (len(find(t, "a", ["bar"])), len(lanes)) == (count, 6)
     bottom = 22
     for g in lanes:
         by_line = {}
@@ -624,7 +621,7 @@ def test_many_issues_keep_apart(name):
 def test_numbers_stay_clear(name):
     t = tree(page_of() if name == "made up" else draw(many(CROWDS[name][0]())))
     seen = 0
-    for a in bars(t).values():
+    for a in find(t, "a", ["bar"]):
         (fin,) = [i for i in find(t, "path", within=a) if set(t.elements[i]["classes"]) & {"fin", "finday"}]
         on = find(t, "text", ["num", "on"], within=a)
         for i in find(t, "text", ["ph"], within=a):
@@ -691,12 +688,6 @@ def test_table_matches_bars(name):
 HINT = "Point at a bar, or reach it with the Tab key, to see its row of the table here."
 
 
-def write(tmp_path, page):
-    path = tmp_path / "look-back.html"
-    path.write_text(page, encoding="utf-8", newline="\n")
-    return path
-
-
 def shown(page):
     """The cells' texts of the row in the box, or None when the box is hidden."""
     (box_,) = page.query("#detail")
@@ -749,7 +740,7 @@ def test_box_side(node, tmp_path, middle, top):
     with open_page(write(tmp_path, placed(page_of(), middle))) as page:
         page.pointer("pointerover", bar_at(2))
         assert ("top" in page.query("#detail")[0].classes) == top
-    css = sheet(page_of())
+    css = page_style(page_of())
     assert "#detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto;" in css
     assert "#detail.top { top: 0; bottom: auto; }" in css
 
@@ -777,23 +768,23 @@ def test_without_script():
     t = tree(page_of())
     for ident in ("hint", "detail"):
         assert "gone" in t.elements[by_id(t, ident)]["classes"]
-    assert find(t, "tr", within=by_id(t, "detail")) == [] and "#detail.gone, .gone { display: none; }" in sheet(page_of())
+    assert find(t, "tr", within=by_id(t, "detail")) == [] and "\n.gone { display: none; }" in page_style(page_of())
 
 
 def test_text_stays_readable():
-    css = sheet(page_of()).split("@media print {")[0]
+    css = page_style(page_of()).split("@media print {")[0]
     # An issue's id and title have room beside thirteen columns, and no day's line runs through a text.
     assert "td:first-child { min-width: 13rem; }" in css
     assert "#timeline text { font: 11px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }" in css
 
 
 def test_print_rules():
-    css = sheet(page_of())
+    css = page_style(page_of())
     printed = css.split("@media print {")[1]
     assert css.count("@media print {") == 1 and "@page" not in css
     for rule in ("#timeline { max-width: 100%; height: auto; max-height: 4.0in; }", "#finished { break-before: page; }",
-                 "#hint, #detail { display: none; }", "thead { display: table-header-group; }",
-                 "tr { break-inside: avoid; }", ".plate { overflow: visible; }", "td:first-child { min-width: 6.75rem; }"):
+                 "#hint, #detail { display: none; }", "tr { break-inside: avoid; }", ".plate { overflow: visible; }",
+                 "td:first-child { min-width: 6.75rem; }"):
         assert rule in printed, rule
     assert "@media screen and (prefers-color-scheme: dark) {" in css and css.count("prefers-color-scheme") == 1
     # Only a section that has a table starts a page.

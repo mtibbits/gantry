@@ -71,7 +71,7 @@ td:first-child { min-width: 13rem; }
 /* A bar's row, over the half of the window that the bar is not in. */
 #detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto; background: var(--sheet); border: solid var(--link); border-width: 2px 0; padding: 0 1.25rem; z-index: 1; }
 #detail.top { top: 0; bottom: auto; }
-#detail.gone, .gone { display: none; }
+.gone { display: none; }
 /* On a landscape page the time and the timeline fill the first page, and the table starts the next. */
 @media print {
   body { background: var(--sheet); }
@@ -85,7 +85,6 @@ td:first-child { min-width: 13rem; }
   #legend { font-size: .75rem; }
   #hint, #detail { display: none; }
   #finished { break-before: page; }
-  thead { display: table-header-group; }
   tr { break-inside: avoid; }
   th, td { font-size: 7.5pt; padding: .15rem .25rem; }
   td:first-child { min-width: 6.75rem; }

@@ -71,7 +71,7 @@ LANES = (("gannet", "harbor"), ("gannet", "orchard"), ("tern", "harbor"), ("tern
          ("heron", "orchard"))
 
 
-def _busy_week(n, finish, length, days):
+def _busy_week(n, finish, length):
     """`n` finished issues over the six LANES in turn: issue k finishes at finish(k) hours and took
     length(k). Each has all its steps, and every seventh was parked."""
     sites = {"harbor": [], "orchard": [], "quarry": []}
@@ -87,21 +87,21 @@ def _busy_week(n, finish, length, days):
         own = [(start + took * i / 6, start + took * (i / 6 + .1), machine) for i in range(6)]
         sites[site].append(("x", f"Issue-{100 + k}", work(
             *rows, hosts=(machine,), spans=spans(*own, waiting=[(start + took * .6, start + took * .8, machine)]))))
-    return sites, days
+    return sites
 
 
-# Finishes and lengths spread by fixed steps that share no factor, so nothing lines up.
+# Each gives its sites and its days. Finishes and lengths spread by fixed steps that share no factor, so nothing lines up.
 def typical_week():
-    return _busy_week(30, lambda k: 4 + (k * 37 % 160) + k / 7, lambda k: (2, 4, 6, 10, 20, 40, 70)[k * 5 % 7], 7)
+    return _busy_week(30, lambda k: 4 + (k * 37 % 160) + k / 7, lambda k: (2, 4, 6, 10, 20, 40, 70)[k * 5 % 7]), 7
 
 
 def worst_week():
     """All thirty overlap, so five lines in every lane."""
-    return _busy_week(30, lambda k: 100 + k / 5, lambda k: 60, 7)
+    return _busy_week(30, lambda k: 100 + k / 5, lambda k: 60), 7
 
 
 def long_month():
-    return _busy_week(100, lambda k: 4 + (k * 173 % 735) + k / 9, lambda k: (2, 4, 6, 10, 20, 40, 70)[k * 5 % 7], 31)
+    return _busy_week(100, lambda k: 4 + (k * 173 % 735) + k / 9, lambda k: (2, 4, 6, 10, 20, 40, 70)[k * 5 % 7]), 31
 
 
 def many(made, **more):

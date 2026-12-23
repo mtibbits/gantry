@@ -81,10 +81,12 @@ STRATEGIC_FILE = f"{STRATEGIC_PAGE}.html"
 VIEW_LINK = ("Strategic page", STRATEGIC_FILE)
 
 # The effort figures (#25). `{weeks}` is the effort window's number; `{count}` is ISSUE_ONE or ISSUES.
-COVERAGE_REST = ("covering sessions from hosts: {hosts}; only sessions whose archives reached this build machine "
-                 "are counted; only issues that are leaves of a built site count")
-COVERAGE = "actuals as of {time}, " + COVERAGE_REST
-COVERAGE_NO_TIME = "actuals " + COVERAGE_REST  # in sample mode, and when the document names no time
+COVERED_AS_OF, COVERED_NO_TIME = "actuals as of {time}, ", "actuals "
+COVERED = ("covering sessions from hosts: {hosts}; only sessions whose archives reached this build machine "
+           "are counted")
+LEAVES_COUNT = "; only issues that are leaves of a built site count"
+COVERAGE = COVERED_AS_OF + COVERED + LEAVES_COUNT
+COVERAGE_NO_TIME = COVERED_NO_TIME + COVERED + LEAVES_COUNT  # in sample mode, and when the document names no time
 NOTE_WHOLE_TIME = "each issue's whole time counts in the window holding its last work event"
 NOTE_TOKENS = "token share counts only tokens attributed to issues"
 SHARES_INCOMPLETE = "shares incomplete: {n} sites have time not seen here, so every share's total misses it"
@@ -783,16 +785,15 @@ def coverage_text(result, model) -> str:
     summary = model.effort
     if summary.no_data is not None:
         return summary.no_data
-    return coverage_line(summary.coverage.hosts, _actuals_time(result, summary))
+    return coverage_line(summary.coverage.hosts, _actuals_time(result, summary), LEAVES_COUNT)
 
 
-def coverage_line(hosts, when) -> str:
+def coverage_line(hosts, when, scope) -> str:
     """What actuals that name these hosts cover, for this page and the look-back page (#299). `when` is
-    their generation time, written as the stamp writes a time, or None to leave it out."""
-    names = ", ".join(hosts)
-    if when is None:
-        return COVERAGE_NO_TIME.format(hosts=names)
-    return COVERAGE.format(time=_aware(when, "actuals' generation time"), hosts=names)
+    their generation time, written as the stamp writes a time, or None to leave it out. `scope` is the
+    page's own clause on which issues it tells of."""
+    start = COVERED_NO_TIME if when is None else COVERED_AS_OF.format(time=_aware(when, "actuals' generation time"))
+    return start + COVERED.format(hosts=", ".join(hosts)) + scope
 
 
 def _coverage(result, model) -> Markup:

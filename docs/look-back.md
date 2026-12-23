@@ -236,7 +236,8 @@ the result's own times are in UTC. The page has:
   such as `Sat 2026-10-31 12:00 -04:00`.
 - **What the actuals cover**, in the strategic page's words
   ([strategic-page.md](strategic-page.md)): the machines, and the time the
-  actuals were made, which is left out in sample mode. The machine that
+  actuals were made, which is left out in sample mode. It ends with
+  `; only issues that are leaves of a built site are shown`. The machine that
   Gantry knows to be the build machine is `{name} (the build machine)` there.
   A machine still called `local` is `the build machine` everywhere.
 - **A strip of figures**: `issues finished` (`1 issue finished`), hours

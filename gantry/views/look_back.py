@@ -10,7 +10,7 @@ through esc, fill and embed_json, and no class, id or number comes from it.
 docs/look-back.md states the page and its words, which WORDS lists.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime, time, timedelta, timezone
 
 from gantry import render
@@ -21,7 +21,7 @@ from gantry.render import Markup, embed_json, esc, fill, hours_text, hundredths,
 from gantry.views.leafbox import ELLIPSIS
 from gantry.views.strategic import DATA_TIME, STATE_REASONS, coverage_line
 from gantry.views.week import WEEKDAY_NAMES
-from gantry.views.worksite import _count_line, _script
+from gantry.views.worksite import _count_line, _script, _text
 
 TITLE = "Look-back"
 RANGE = "{start} to {end}"
@@ -31,6 +31,7 @@ ZONE_CHANGE = "24-hour times, at offset {offset}, then {after} after the clock c
 DAY_ONLY = "{day}, day only"
 NOT_MEASURED = "not measured"
 NO_MACHINE = "machine not known"
+SCOPE = "; only issues that are leaves of a built site are shown"
 BUILD_MACHINE = "the build machine"
 BUILD_MACHINE_NAMED = "{name} (the build machine)"
 
@@ -98,7 +99,7 @@ OUT_DAMAGED = "{n} damaged time records dropped, so hours can be too low"
 OUT_DAMAGED_ONE = "1 damaged time record dropped, so hours can be too low"
 
 # Every text of the page's own, as docs/look-back.md gives it.
-WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, BUILD_MACHINE,
+WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
          BUILD_MACHINE_NAMED, FINISHED, FINISHED_NONE, LEFT_OUT, BUSY, BUSY_NONE, WAITING, WAITING_NONE, NO_ISSUE,
          NO_ISSUE_NONE, HIGH, WAITING_NOTE, HIGH_NOTE, UNFINISHED, UNKNOWN, ELSEWHERE, AND_ELSEWHERE,
          NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT, KEY_WORK, HINT, NO_LENGTH, NO_LANE, NO_FINISHED, NO_FINISHED_KNOWN,
@@ -212,28 +213,29 @@ def _coverage(look, sample_mode) -> str:
         known = look.build_machine is not None and host == look.build_machine
         return BUILD_MACHINE_NAMED.format(name=host) if known else _machine(host)
     return coverage_line([named(host) for host in look.coverage.hosts],
-                         None if sample_mode else look.coverage.generated_at)
+                         None if sample_mode else look.coverage.generated_at, SCOPE)
 
 
 def _strip(week) -> str:
     """The figures of the whole stretch, and what waiting and the figures' marks mean."""
     uncounted = sum(site.finished is None for site in week.sites)
-    figures = []  # (the figure or None, its words, the text when it is None)
-    if week.sites and uncounted == len(week.sites):
-        figures.append((None, "", FINISHED_NONE))
-    else:
-        words = FINISHED_ONE if len(week.issues) == 1 else FINISHED
-        figures.append((str(len(week.issues)),
-                        words + (_count_line(uncounted, LEFT_OUT, LEFT_OUT_ONE) if uncounted else ""), ""))
-    parts = [(week.busy_h, BUSY, BUSY_NONE, False), (week.waiting_h, WAITING, WAITING_NONE, False)]
-    parts += [(m.no_issue_h, NO_ISSUE.format(machine=_machine(m.name)),
-               NO_ISSUE_NONE.format(machine=_machine(m.name)), m.may_be_high) for m in week.machines]
-    figures += [(None if hours is None else hours_text(hours), words + (HIGH if high else ""), none)
-                for hours, words, none, high in parts]
-    lines = "".join(f"<li>{esc(none)}</li>" if figure is None else f"<li><b>{esc(figure)}</b> {esc(words)}</li>"
-                    for figure, words, none in figures)
+    n = None if week.sites and uncounted == len(week.sites) else len(week.issues)
+
+    def item(figure, words, none):
+        return f"<li>{esc(none)}</li>" if figure is None else f"<li><b>{esc(figure)}</b> {esc(words)}</li>"
+
+    def hours(figure, words, none):
+        return item(None if figure is None else hours_text(figure), words, none)
+
+    lines = [item(n, (FINISHED_ONE if n == 1 else FINISHED)
+                  + (_count_line(uncounted, LEFT_OUT, LEFT_OUT_ONE) if uncounted else ""), FINISHED_NONE),
+             hours(week.busy_h, BUSY, BUSY_NONE), hours(week.waiting_h, WAITING, WAITING_NONE)]
+    for m in week.machines:
+        name = _machine(m.name)
+        lines.append(hours(m.no_issue_h, NO_ISSUE.format(machine=name) + (HIGH if m.may_be_high else ""),
+                           NO_ISSUE_NONE.format(machine=name)))
     marked = any(m.may_be_high and m.no_issue_h is not None for m in week.machines)
-    return (f'<ul id="strip">{lines}</ul>' + _p("waiting-note", WAITING_NOTE)
+    return (f'<ul id="strip">{"".join(lines)}</ul>' + _p("waiting-note", WAITING_NOTE)
             + (_p("high-note", HIGH_NOTE) if marked else ""))
 
 
@@ -328,7 +330,7 @@ def _phase_class(phase, parked) -> str:
 
 
 def _number(x, y, phase) -> str:
-    return f'<text class="ph" x="{num(x)}" y="{num(y + 9.5)}" text-anchor="middle">{phase + 1}</text>'
+    return _text("ph", x, y + 9.5, phase + 1, "middle")
 
 
 def _bar(n, issue, drawing, y) -> str:
@@ -343,8 +345,7 @@ def _bar(n, issue, drawing, y) -> str:
     out.append(_diamond("finday" if issue.day_only else "fin", drawing.finish, y))
     # A label left of its bar ends there however wide its font turns out to be.
     x, anchor = (drawing.label_right, "end") if drawing.side == "left" else (drawing.label_left, "start")
-    out.append(f'<text class="num{" on" if drawing.side == "on" else ""}" x="{num(x)}" y="{num(y + 10)}" '
-               f'text-anchor="{anchor}">{esc(drawing.label)}</text>')
+    out.append(_text("num on" if drawing.side == "on" else "num", x, y + 10, drawing.label, anchor))
     title = f"{issue.issue}, {issue.site}: {issue.title}"
     return f'<a class="bar" href="{_href(issue)}" data-item="{n}"><title>{esc(title)}</title>{"".join(out)}</a>'
 
@@ -365,8 +366,9 @@ def _no_bar(week, lane) -> str:
 
 
 def _lane(page, lane, places, top) -> tuple:
-    """A lane's markup from `top` down, and its bottom. `places` is {(site, issue): its place in the week}."""
-    issues = [(n, page.week.issues[n]) for n in (places[lane.site, issue] for issue in lane.issues)]
+    """A lane's markup from `top` down, and its bottom. `places` is {(site, issue id): (its place in the
+    week, the issue)}."""
+    issues = [places[lane.site, issue] for issue in lane.issues]
     drawings = [_drawing(page, issue) for _, issue in issues]
     lines = _pack([(drawing.left, drawing.right) for drawing in drawings])
     first = top + LANE_PAD
@@ -374,11 +376,11 @@ def _lane(page, lane, places, top) -> tuple:
            for (n, issue), drawing, line in zip(issues, drawings, lines, strict=True)]
 
     def note(text, y):
-        out.append(f'<text class="note" x="{LEFT + LABEL_GAP}" y="{y}">{esc(text)}</text>')
+        out.append(_text("note", LEFT + LABEL_GAP, y, text))
 
     if not issues:
         note(_no_bar(page.week, lane), first + 10)
-    work = first + LINE_HEIGHT * max([1, *(line + 1 for line in lines)])
+    work = first + LINE_HEIGHT * (max(lines, default=0) + 1)
     if lane.busy:
         path = "".join(f"M{num(page.x(start))},{work + 4}h{num(max(page.x(end) - page.x(start), 1))}"
                        for start, end in lane.busy)
@@ -389,8 +391,8 @@ def _lane(page, lane, places, top) -> tuple:
     machine = _machine(lane.machine)
     return (f'<g class="lane"><title>{esc(f"{machine}, {lane.site}")}</title>'
             f'<line class="sep" x1="0" y1="{bottom}" x2="{WIDTH}" y2="{bottom}"/>'
-            f'<text class="machine" x="4" y="{top + 16}">{esc(_cut(machine, NAME_CELLS))}</text>'
-            f'<text class="site" x="4" y="{top + 30}">{esc(_cut(lane.site, NAME_CELLS))}</text>{"".join(out)}</g>', bottom)
+            + _text("machine", 4, top + 16, _cut(machine, NAME_CELLS))
+            + _text("site", 4, top + 30, _cut(lane.site, NAME_CELLS)) + "".join(out) + "</g>", bottom)
 
 
 def _axis(page, bottom) -> str:
@@ -405,7 +407,7 @@ def _axis(page, bottom) -> str:
         text = _day_text(day)
         end = x + LABEL_GAP + _cells(text) * CELL
         if x >= taken and end <= room:
-            out.append(f'<text class="date" x="{num(x + LABEL_GAP)}" y="14">{text}</text>')
+            out.append(_text("date", x + LABEL_GAP, 14, text))
             taken = end
         room = RIGHT
     return "".join(out)
@@ -420,7 +422,7 @@ PATTERNS = ('<defs><pattern id="hatch" width="6" height="6" patternUnits="userSp
 
 def _timeline(page) -> str:
     week = page.week
-    places = {(issue.site, issue.issue): n for n, issue in enumerate(week.issues)}
+    places = {(issue.site, issue.issue): (n, issue) for n, issue in enumerate(week.issues)}
     lanes, bottom = [], DAYS_HEIGHT
     for lane in week.lanes:
         markup, bottom = _lane(page, lane, places, bottom)
@@ -502,9 +504,10 @@ def _left_out(week) -> str:
             lines.append(OUT_SITE.format(site=site.site, reason=STATE_REASONS[site.reason]))
         elif site.day_not_known:
             lines.append(OUT_DAY.format(site=site.site, n=site.day_not_known))
-    for n, many, one in ((week.unmeasured, OUT_HOURS, OUT_HOURS_ONE), (len(week.skipped), OUT_SKIPPED, OUT_SKIPPED_ONE)):
-        if n:
-            lines.append(_count_line(n, many, one))
+    if week.unmeasured:
+        lines.append(_count_line(week.unmeasured, OUT_HOURS, OUT_HOURS_ONE))
+    if week.skipped:
+        lines.append(_count_line(len(week.skipped), OUT_SKIPPED, OUT_SKIPPED_ONE))
     if week.without_lane:
         lines.append(OUT_MACHINES.format(names=", ".join(map(_machine, week.without_lane))))
     if week.dropped_spans:
@@ -531,9 +534,11 @@ def _body(page, sample_mode) -> str:
 
 
 def _plain(value):
-    """`value` with each time as JSON writes it here: UTC, whole seconds."""
+    """`value` as dicts and lists, with each time as JSON writes it here: UTC, whole seconds."""
     if isinstance(value, datetime):
         return value.astimezone(timezone.utc).strftime(DATA_TIME)
+    if is_dataclass(value):
+        return {field.name: _plain(getattr(value, field.name)) for field in fields(value)}
     if isinstance(value, dict):
         return {key: _plain(one) for key, one in value.items()}
     return [_plain(one) for one in value] if isinstance(value, (list, tuple)) else value
@@ -542,7 +547,7 @@ def _plain(value):
 def _data(look, sample_mode) -> dict:
     """The LookBack as data. It names no host and no time beside a reason, as the page names none, and
     leaves the actuals' time out in sample mode."""
-    out = _plain(asdict(look))
+    out = _plain(look)
     if look.reason is not None:
         out["coverage"] = {"hosts": [], "generated_at": None}
     elif sample_mode:
