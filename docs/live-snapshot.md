@@ -61,7 +61,7 @@ that is missing can never read as empty.
 | `taken_at` | time | when the snapshot was taken |
 | `utc_offset_minutes` | integer from -1439 to 1439 | the machine's offset from UTC when it was taken, `-300` for UTC-5; devagent's checklist times carry no offset, and an age needs one |
 | `projects` | list of names | the projects the snapshot covers, each once |
-| `text_left_out` | boolean | whether what sessions said was left out on purpose |
+| `text_left_out` | boolean | whether what sessions said was left out on purpose; when `true`, no session has a `last_said` |
 | `sessions` | list of [sessions](#sessions) | every Claude session on the machine |
 | `issues` | list of [issues](#issues) | each devagent issue that is active, parked, stuck or tied to a listed session, once |
 | `dependencies` | list of [dependencies](#dependencies) | every dependency recorded with `/devagent:depends` in a covered project, whatever the state of the issue |
@@ -173,13 +173,13 @@ but cannot be opened, is a folder, or is a link that leads out of the roots is
 ## The status
 
 Each machine has one status. Every status but `read` has a reason, which never
-quotes the snapshot.
+quotes the snapshot's text.
 
 | Status | When | Has content |
 |---|---|---|
 | `read` | the snapshot is whole and recent | yes |
 | `old` | it was taken longer before the reference time than the limit | yes |
-| `unreadable` | it breaks a rule of this page | no |
+| `unreadable` | it breaks a rule the reader checks (below) | no |
 | `unknown_version` | its `snapshot_version` is an integer other than `1` | no |
 | `missing` | there is no snapshot | no |
 
@@ -191,6 +191,19 @@ value of another type than this page gives.
 So is one that says two things about one issue: an issue twice in `issues` or
 in `dependencies`, a project twice in `projects`, or an issue in `issues` whose
 `checklist` or `stuck` is named in `not_read`.
+
+So is one that holds what it says it leaves out: a session, an issue or a
+dependency whose `site` is not in `projects`, or a session with a `last_said`
+when `text_left_out` is `true`.
+
+These rules are the writer's to keep, and the reader does not check them:
+
+- A session of a project that is not covered has no key but `state`. The reader
+  refuses its `site`, but cannot tell that a name or a text came from there.
+- `issues` holds every issue that is active, parked, stuck or tied to a listed
+  session. A session's issue that is in neither `issues` nor `not_read` is
+  **unknown**, not free of STUCK.
+- The two texts of an issue were read together, and are exactly as on disk.
 
 The age is the time from `taken_at` to a **reference time**: the build's, or,
 for a page the server draws, the time of the request. A snapshot exactly as

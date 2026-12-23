@@ -134,7 +134,7 @@ class MachineSnapshot:
     machine: str  # the configured name
     status: str  # one of STATUSES
     snapshot: Snapshot | None  # set for READ and OLD only
-    reason: str | None  # None for READ only; it never quotes the snapshot
+    reason: str | None  # None for READ only; it never quotes the snapshot's text
 
 
 # --- the shape --------------------------------------------------------------------------------
@@ -245,13 +245,21 @@ def _once(values, where, what):
 def _parse(doc) -> Snapshot:
     """The document as a Snapshot, or _Shape for the first thing the format does not allow."""
     snapshot = _SNAPSHOT(doc, "$")
-    _once(snapshot.projects, "$.projects", "project")
+    covered = _once(snapshot.projects, "$.projects", "project")
     listed = _once([(i.site, i.issue) for i in snapshot.issues], "$.issues", "issue")
     _once([(d.site, d.issue) for d in snapshot.dependencies], "$.dependencies", "issue")
     for name in ("sessions", "not_read"):
         for i, record in enumerate(getattr(snapshot, name)):
             if record.issue is not None and record.site is None:
                 raise _Shape(f"$.{name}[{i}].site", "is missing, and an issue needs it")
+    # The machine left these out on purpose: a snapshot that holds one says more than it was meant to.
+    for name in ("sessions", "issues", "dependencies"):
+        for i, record in enumerate(getattr(snapshot, name)):
+            if record.site is not None and record.site not in covered:
+                raise _Shape(f"$.{name}[{i}].site", "is not in $.projects")
+    for i, session in enumerate(snapshot.sessions):
+        if snapshot.text_left_out and session.last_said is not None:
+            raise _Shape(f"$.sessions[{i}].last_said", "is given, and $.text_left_out is true")
     for i, entry in enumerate(snapshot.not_read):
         for key in PARTS.get(entry.part, ()):
             if getattr(entry, key) is None:
@@ -342,7 +350,7 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
 
 def read_machines(config, roots, sites, reference) -> dict[str, MachineSnapshot]:
     """Every configured machine's result, in config order; one machine's fault never hides another."""
-    results = {}
+    sites, results = frozenset(sites), {}
     for name, machine in config.machines.items():
         data, unread = read_utf8_bytes_confined(roots, machine.file, key=f"machine.{name}.file", limit=MAX_BYTES)
         if unread is None:

@@ -88,7 +88,7 @@ Keys of the `[live]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-configured-machines)) | #278 |
+| `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-status)) | #278 |
 
 Keys of the `[requirements]` table:
 

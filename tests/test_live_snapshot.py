@@ -276,6 +276,27 @@ def test_two_things_about_one_issue():
     snapshot_of(document(issues=[ISSUE, {**ISSUE, "site": "quarry"}], not_read=[]))
 
 
+SAID = {"state": "idle", "site": "harbor", "last_said": "x"}
+CONTRADICTIONS = [
+    ({"text_left_out": True, "sessions": [{"state": "idle"}, SAID]},
+     "$.sessions[1].last_said: is given, and $.text_left_out is true"),
+    ({"sessions": [{"state": "idle"}, {"state": "idle", "site": "ferry"}]},
+     "$.sessions[1].site: is not in $.projects"),
+    ({"issues": [ISSUE, {**ISSUE, "site": "ferry"}]}, "$.issues[1].site: is not in $.projects"),
+    ({"dependencies": [{**DEPENDS, "site": "ferry"}]}, "$.dependencies[0].site: is not in $.projects"),
+]
+
+
+def test_a_snapshot_that_contradicts_itself_is_unreadable():
+    for changes, problem in CONTRADICTIONS:
+        assert refused(document(**changes)) == f"the snapshot does not have the format's shape: {problem}"
+    unsaid = {**SAID, "last_said": None}
+    assert snapshot_of(document(text_left_out=True, sessions=[unsaid])).sessions[0].last_said is None
+    # A dependency may name an issue of a project that is not covered, and a part not read may too.
+    snapshot_of(document(dependencies=[{**DEPENDS, "depends_on": ["ferry:Issue-1"]}],
+                         not_read=[{"part": "state", "site": "ferry", "reason": ""}]))
+
+
 def test_unknown_version():
     for version, named in ((0, "0"), (2, "2"), (-1, "-1"), (10**24, "a very large integer")):
         result = read({"snapshot_version": version, "machine": 7})
@@ -389,24 +410,27 @@ def test_reader_reads_no_clock(monkeypatch):
 def test_foreign_session_keeps_only_its_state():
     doc = document()
     foreign = {**doc["sessions"][0], "site": "ferry"}
-    got = snapshot_of(document(sessions=[doc["sessions"][1], foreign, doc["sessions"][0]]))
+    projects = [*doc["projects"], "ferry", "Harbor"]
+    got = snapshot_of(document(projects=projects, sessions=[doc["sessions"][1], foreign, doc["sessions"][0]]))
     assert got.sessions[:2] == (ls.Session("idle"), ls.Session("needs_operator"))
     assert got.sessions[2].issue == "Issue-6"
     assert (got.foreign_sessions, got.foreign_issues) == (1, 0)
     # A site is matched exactly, and a session with no site is nobody's: it stays whole.
-    got = snapshot_of(document(sessions=[{"state": "idle", "site": "Harbor"}, {"state": "idle", "name": "x"}]))
+    got = snapshot_of(document(projects=projects, sessions=[{"state": "idle", "site": "Harbor"},
+                                                            {"state": "idle", "name": "x"}]))
     assert got.sessions == (ls.Session("idle"), ls.Session("idle", name="x")) and got.foreign_sessions == 1
 
 
 def test_foreign_issue_is_dropped_and_counted():
     foreign = {"site": "ferry", "issue": "Issue-6", "checklist": "x", "stuck": "y"}
-    got = snapshot_of(document(issues=[foreign, *document()["issues"]]))
+    got = snapshot_of(document(projects=["harbor", "ferry"], issues=[foreign, *document()["issues"]]))
     assert [(i.site, i.issue) for i in got.issues] == [("harbor", "Issue-6")]
     assert (got.foreign_sessions, got.foreign_issues) == (0, 1)
 
 
 def test_foreign_projects_dependencies_and_not_read_stay():
-    changes = {"projects": ["ferry"], "dependencies": [{"site": "ferry", "issue": "Issue-1", "depends_on": ["x"]}],
+    changes = {"projects": ["ferry"], "sessions": [], "issues": [],
+               "dependencies": [{"site": "ferry", "issue": "Issue-1", "depends_on": ["x"]}],
                "not_read": [{"part": "state", "site": "ferry", "reason": "r"}]}
     got = snapshot_of(document(**changes))
     assert (got.projects, got.dependencies, got.not_read) == (
@@ -456,6 +480,7 @@ def test_hostile_text_comes_back_unchanged():
         doc, texts = document(), {path: f"{path} {HOSTILE_TEXT}" for path in chosen}
         for path, text in texts.items():
             _at(path, text)(doc)
+        doc["projects"] += [site for site in ("harbor", *texts.values()) if site not in doc["projects"]]
         got = snapshot_of(doc, machine=doc["machine"], sites=(*SITES, *texts.values()))
         assert {path: _found(got, path) for path in chosen} == texts
 
@@ -481,7 +506,7 @@ def named(machine, **changes):
 def test_good_old_and_missing_give_three_results(tmp_path):
     config = machines(tmp_path, {"tern": named("tern", taken_at="2026-01-19T23:00:00Z"), "gannet": named("gannet"),
                                  "plover": None})
-    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    got = ls.read_machines(config, config_roots(config), iter(SITES), REFERENCE)  # every machine sees every site
     assert [(name, m.machine, m.status) for name, m in got.items()] == [
         ("tern", "tern", ls.OLD), ("gannet", "gannet", ls.READ), ("plover", "plover", ls.MISSING)]
     assert got["gannet"] == read(document())
