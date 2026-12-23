@@ -4,8 +4,8 @@
 
 gives the issues that finished in the stretch, the machines they ran on, each machine's time per site,
 the totals and what was not measured, from the sites' leaves and the actuals part of devagent's
-portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing and decides no words of a page.
-docs/look-back.md states the rules.
+portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing; of a page's words it holds
+only those for a missing figure and for time with no issue. docs/look-back.md states the rules.
 
 Nothing here reads a file or the clock: every time is passed. Times are compared and subtracted in UTC
 only: Python subtracts two times that share a zone by their wall clocks, which loses the hour of a
@@ -14,13 +14,12 @@ clock change.
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
-from itertools import chain, pairwise
 from typing import NamedTuple
 
 from gantry.actuals import (DONE, NO_EVENTS, Coverage, coverage, event_date, finish_date, leaf_issues,
                             no_data_reason)
 from gantry.phases import PHASE_NAMES, STEP_PHASES
-from gantry.portfolio_json import instant
+from gantry.portfolio_json import SPAN_KINDS, instant
 
 # The state of a leaf that was dropped (Leaf.state): its issue is returned apart.
 SKIPPED = "skipped"
@@ -216,14 +215,10 @@ def _union(intervals) -> list:
     return out
 
 
-def _cut(start, end, low, high):
-    """The part of [start, end] inside [low, high] as a list of one pair, or [] when it has no length."""
-    start, end = max(start, low), min(end, high)
-    return [(start, end)] if start < end else []
-
-
 def _clip(intervals, low, high) -> list:
-    return [pair for start, end in intervals for pair in _cut(start, end, low, high)]
+    """The part of each (start, end) pair inside [low, high]; one of no length is dropped."""
+    parts = ((max(start, low), min(end, high)) for start, end in intervals)
+    return [part for part in parts if part[0] < part[1]]
 
 
 def _length(intervals) -> timedelta:
@@ -232,6 +227,11 @@ def _length(intervals) -> timedelta:
 
 def _hours(intervals) -> float:
     return _length(intervals) / HOUR
+
+
+def _both_hours(parts) -> tuple:
+    """The (busy, waiting) hours of OnMachines or Lanes together."""
+    return tuple(_hours(pair for part in parts for pair in getattr(part, kind)) for kind in SPAN_KINDS)
 
 
 def _build_machine(actuals) -> str | None:
@@ -251,8 +251,10 @@ def _mapped(hosts, build_machine) -> set:
 def _by_host(slot, reference) -> dict:
     """{machine: (busy, waiting)} of a slot, each its joined (start, end) pairs up to the reference time.
     Empty when no span of it had begun by then: not measured."""
+    if slot.spans is None:
+        return {}
     out = {}
-    for kind, spans in enumerate((slot.spans.busy, slot.spans.waiting) if slot.spans is not None else ()):
+    for kind, spans in enumerate((slot.spans.busy, slot.spans.waiting)):
         for span in spans:
             if span.start <= reference:
                 out.setdefault(span.host, ([], []))[kind].append((span.start, min(span.end, reference)))
@@ -299,15 +301,13 @@ def _phases(rows, start, end) -> list:
 
 def _stretches(rows, start, end, stretch) -> tuple:
     """An issue's Stretches inside `stretch`: its phases with its parks laid over them."""
-    parks = _union(pair for park in _parks(rows, end) for pair in _cut(*park, start, end))
+    parks = _union(_clip(_parks(rows, end), start, end))
     # What is left between the parks, each free part cut at the steps inside it.
-    edges = [start, *(when for park in parks for when in park), end]
-    free = list(pairwise(edges))[::2]
-    made = [Stretch(*pair, None, True) for park in parks for pair in _cut(*park, stretch.start, stretch.end)]
+    free = list(zip([start, *(last for _, last in parks)], [*(first for first, _ in parks), end], strict=True))
+    made = [Stretch(*pair, None, True) for pair in _clip(parks, stretch.start, stretch.end)]
     for first, last, phase in _phases(rows, start, end):
-        for low, high in free:
-            for pair in _cut(first, last, max(low, stretch.start), min(high, stretch.end)):
-                made.append(Stretch(*pair, phase, False))
+        made += [Stretch(*pair, phase, False)
+                 for pair in _clip(free, max(first, stretch.start), min(last, stretch.end))]
     return tuple(sorted(made, key=lambda part: part.start))
 
 
@@ -325,7 +325,7 @@ def _issue(site, leaf, slot, held, hosts, rows, finish, day_only, stretch) -> Is
     # By time alone: checklist times have whole minutes, and rows of one minute keep the document's order.
     timed = sorted(((row, when) for row, when in rows if when is not None), key=lambda pair: pair[1])
     spans = slot.spans.busy if slot.spans is not None else ()
-    starts = [when for _, when in timed[:1]] + [span.start for span in spans if span.start <= stretch.reference]
+    starts = [when for _, when in timed] + [span.start for span in spans if span.start <= stretch.reference]
     start = min(*starts, finish) if starts else None
     end = max([finish] + [when for row, when in timed if row.event == "step_done"])
     parts = _stretches(timed, start, end, stretch) if start is not None else ()
@@ -336,8 +336,7 @@ def _issue(site, leaf, slot, held, hosts, rows, finish, day_only, stretch) -> Is
             phase_h = tuple(_hours((part.start, part.end) for part in parts if part.phase == phase)
                             for phase in range(len(PHASE_NAMES)))
     machines = tuple(_on_machine(name, held.get(name), stretch, end) for name in sorted({*held, *hosts}))
-    busy_h, waiting_h = (_hours(pair for machine in machines for pair in getattr(machine, kind)) if held else None
-                         for kind in ("busy", "waiting"))
+    busy_h, waiting_h = _both_hours(machines) if held else (None, None)
     return Issue(site, leaf.issue, leaf.key, leaf.title, start, finish, day_only, end,
                  start is not None and start < stretch.start, end > stretch.end,
                  sum(row.event == "revision_started" for row, _ in rows), parts, phase_h, parked_h,
@@ -372,16 +371,17 @@ def _lanes(sites, held, issues, stretch) -> tuple:
     for site, data in sites.items():
         for issue in leaf_issues(data):
             for machine, (busy, waiting) in held.get((site, issue), {}).items():
-                lane = spans.setdefault((machine, site), ([], [], []))
+                all_busy, all_waiting, worked = spans.setdefault((machine, site), ([], [], []))
                 inside = _clip(busy, stretch.start, stretch.end)
-                lane[0].extend(inside)
-                lane[1].extend(_clip(waiting, stretch.start, stretch.end))
-                lane[2].extend([issue] if inside else [])
+                all_busy.extend(inside)
+                all_waiting.extend(_clip(waiting, stretch.start, stretch.end))
+                if inside:
+                    worked.append(issue)
     for issue in issues:
         finished.setdefault((issue.machine, issue.site), []).append(issue)
     order = {site: n for n, site in enumerate(sites)}
     out = []
-    for key in sorted(finished.keys() | {key for key, lane in spans.items() if lane[2]},
+    for key in sorted(finished.keys() | {key for key, (_, _, worked) in spans.items() if worked},
                       key=lambda key: (key[0] is None, key[0] or "", order[key[1]])):
         busy, waiting, worked = spans.get(key, ([], [], []))
         busy, waiting, own = tuple(_union(busy)), tuple(_union(waiting)), finished.get(key, [])
@@ -391,12 +391,13 @@ def _lanes(sites, held, issues, stretch) -> tuple:
     return tuple(out)
 
 
-def _machines(lanes, held, unmeasured, build_machine, stretch) -> tuple:
+def _machines(lanes, held, unmeasured, stretch) -> tuple:
     """The Machine of each machine that has a lane. `unmeasured` is the issues of the week, finished or
     skipped, that have no span."""
-    # Such an issue on `local`, with no name for it, ran on one of the machines and nothing says which.
-    high = any(issue.machine is None or (issue.machine == LOCAL and build_machine is None) for issue in unmeasured)
     without = {issue.machine for issue in unmeasured}
+    # `local` is still here only when no name for it is known (_mapped): such an issue, like one with no
+    # machine, ran on one of the machines and nothing says which.
+    high = not without.isdisjoint({None, LOCAL})
     out = []
     for name in sorted({lane.machine for lane in lanes if lane.machine is not None}):
         used = _union(pair for slot in held.values() for kind in slot.get(name, ())
@@ -410,10 +411,9 @@ def _totals(sites, held, lanes):
     """The week's busy and waiting hours, the sum of the lanes that have a figure. With no lane at all
     they are 0 when some leaf has a span, and else not measured, as when no lane has a figure."""
     measured = [lane for lane in lanes if lane.busy_h is not None]
-    if not measured and (lanes or not any(held.get((site, issue)) for site, data in sites.items()
-                                          for issue in leaf_issues(data))):
-        return None, None
-    return tuple(_hours(chain.from_iterable(getattr(lane, kind) for lane in measured)) for kind in ("busy", "waiting"))
+    known = measured if lanes else any(held.get((site, issue)) for site, data in sites.items()
+                                       for issue in leaf_issues(data))
+    return _both_hours(measured) if known else (None, None)
 
 
 def _by_finish(issues) -> tuple:
@@ -446,7 +446,7 @@ def look_back(sites, actuals, start, end, reference) -> LookBack:
     unmeasured = [issue for issue in issues + skipped if issue.busy_h is None]
     named = set(covers.hosts).union(*held.values())
     return LookBack(*known, None, Week(
-        issues, skipped, tuple(counts), lanes, _machines(lanes, held, unmeasured, build_machine, stretch),
+        issues, skipped, tuple(counts), lanes, _machines(lanes, held, unmeasured, stretch),
         tuple(sorted(named - {lane.machine for lane in lanes})), *_totals(sites, held, lanes),
         sum(issue.busy_h is None for issue in issues),
         sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)))

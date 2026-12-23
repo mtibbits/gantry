@@ -50,9 +50,10 @@ its UTC date is later.
 ## Finished issues
 
 An issue is finished when its leaf is done. Its finish day is the strategic
-page's: the latest `closed` row, else the latest `mr_merged` row. devagent
-gives `closed` as a date alone, which is read as a UTC date. The finish time
-is then the first of these:
+page's ([strategic-page.md](strategic-page.md#attention-per-finished-issue)):
+the latest `closed` row, else the latest `mr_merged` row. devagent gives
+`closed` as a date alone, which is read as a UTC date. The finish time is
+then the first of these:
 
 1. the latest `mr_merged` row on that UTC date;
 2. the latest other row on it that has a time;
@@ -79,7 +80,7 @@ stretch, or whose end is after it, is marked as cut on that side; its start
 and end times are given whole.
 
 When the document has no actuals to show, the result holds the strategic
-page's reason and nothing else
+page's reason in place of the week, beside its times and `coverage`
 ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
 
 ## Phases
@@ -113,14 +114,14 @@ are time that passed, not time worked: waits and nights are in them.
 ## Hours
 
 An issue's busy and waiting hours are those of its spans inside the stretch
-of time looked at and before the issue's end. Later spans count only for the
-machine's lane. On one machine, spans that overlap count once, and an issue's
-hours are the sum over its machines. Busy and waiting are apart: a time that
-is in both counts in both.
+of time looked at and before the issue's end. Later spans add nothing to
+them. On one machine, spans that overlap count once, and an issue's hours
+are the sum over its machines. Busy and waiting are apart: a time that is in
+both counts in both.
 
-An issue with no span that can be used has no hours: they are not measured,
-never 0. It is still a finished issue, with the same finish. A machine that
-only its sessions name is listed with no hours.
+An issue with no span that can be used is still a finished issue, with the
+same finish, and its hours are not measured. A machine that only its
+sessions name is listed with no hours.
 
 A week with a clock change is an hour shorter or longer than 168 hours, and
 its hours are counted as they passed.
@@ -157,10 +158,9 @@ machine's `host_id`, until the old name is gone from the actuals.
 ## Totals
 
 - Finished issues are counted per site.
-- The week's busy and waiting hours are the sum of its lanes'. In one lane,
-  overlapping spans count once. The week's waiting can be larger than the
-  sum over its issues, because time after an issue's end counts for the lane
-  only.
+- The week's busy and waiting hours are the sum of its lanes'. Its waiting
+  can be larger than the sum over its issues, because time after an issue's
+  end is still in the lane.
 - For each machine that has a lane, "no issue worked on" is the part of the
   stretch in which no issue of any site was busy or waiting there. It counts
   spans on issues that no leaf holds too, which are in no lane. Work that
@@ -172,6 +172,8 @@ machine's `host_id`, until the old name is gone from the actuals.
 A figure that was not measured is absent and never 0:
 
 - the hours of an issue with no spans, and of a lane whose issues have none;
+- an issue's phase hours, when no finished step has a name, and both its
+  phase and its parked hours, when its start is not known;
 - the week's hours, when no lane has a figure, or when there is no lane and
   no leaf's issue has a span;
 - a machine's "no issue worked on", when a finished or skipped issue of the

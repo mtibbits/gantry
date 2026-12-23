@@ -63,6 +63,11 @@ def written(sites):
     return hp.with_actuals(doc, slots)
 
 
+def with_stray(doc, slot):
+    """Adds to the first site's actuals an issue that no leaf holds."""
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": slot})
+
+
 def of_document(doc, start=START, end=END, reference=AFTER):
     read = map_document(doc)
     return look_back({p.name: p.data for p in read.projects}, read.actuals, start, end, reference)
@@ -491,7 +496,7 @@ def test_no_spans_is_not_measured():
 def test_dropped_spans_are_counted_over_the_document():
     bad = {"busy": [7], "waiting": []}
     doc = written({"alpha": [("x", "Issue-1", work(*DONE_AT_14)), (" ", "Issue-2", work(spans=bad))]})
-    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=bad)})
+    with_stray(doc, work(spans=bad))
     assert of_document(doc).week.dropped_spans == 2
 
 
@@ -624,7 +629,7 @@ def test_no_issue_worked_on():
     assert free(got) == {"h1": (163.0, False)}
     # Work on an issue that is no leaf is still work on an issue; it makes no lane.
     doc = written({"alpha": [("x", "Issue-1", done(spans=busy((on(11, 8), on(11, 9), "h1"))))]})
-    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=H1_WORK)})
+    with_stray(doc, work(spans=H1_WORK))
     stray = of_document(doc)
     assert free(stray) == {"h1": (163.0, False)} and lanes(stray)[0][3:5] == (("Issue-1",), 1.0)
     # An open week is as long as it is so far.
@@ -664,7 +669,7 @@ def test_totals_not_measured():
     assert totals(("x", "Issue-1", done(hosts=("h2",))), ("x", "Issue-3", done(spans=H1_WORK))) == (2.0, 3.0)
     # Spans on an issue that is no leaf do not make the week measured.
     doc = written({"alpha": [SEEN]})
-    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=H1_WORK)})
+    with_stray(doc, work(spans=H1_WORK))
     assert of_document(doc).week.busy_h is None
 
 
@@ -689,7 +694,7 @@ def test_local_and_the_build_machine():
     far = (" ", "Issue-3", work(hosts=("local",), spans=busy(waiting=[(on(2), on(3), "laptop")])))
     assert names(account([far, ("x", "Issue-2", done(hosts=("local",)))])) == ("laptop", ["laptop"], ("laptop",), ())
     doc = written({"alpha": [("x", "Issue-2", done(hosts=("local",)))]})
-    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": far[2]})
+    with_stray(doc, far[2])
     assert names(of_document(doc)) == ("laptop", ["laptop"], ("laptop",), ())
 
 
@@ -757,7 +762,7 @@ def full_document():
         "alpha": [LOCAL, ("x", "Issue-2", done(12, hosts=("h1", "h2"))), ("-", "Issue-3", done(spans=H1_WORK)),
                   ("x", "Issue-4", None), (" ", "Issue-5", work(spans=H1_WORK))],
         "beta": [("x", "Issue-1", work(OPENED, step(11, 10, "draft"), row(11, 11, "parked"), *MERGE_ROWS, spans=H1_WORK))]})
-    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=busy((on(12), on(13), "tower")))})
+    with_stray(doc, work(spans=busy((on(12), on(13), "tower"))))
     return doc
 
 
