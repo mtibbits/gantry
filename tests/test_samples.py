@@ -46,7 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SAMPLES = ROOT / "samples"
 CONFIG = SAMPLES / "devagent" / "config.toml"
 
-RESERVED_FOLDERS = {"devagent", "out", "history", "actuals", "forecast"}
+RESERVED_FOLDERS = {"devagent", "out", "history", "actuals", "forecast", "live"}
 PUBLIC_TOOLS = {"devagent", "gantry"}
 
 

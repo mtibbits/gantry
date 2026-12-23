@@ -1,0 +1,115 @@
+{
+  "snapshot_version": 1,
+  "machine": "gannet",
+  "taken_at": "2026-01-19T23:59:20Z",
+  "utc_offset_minutes": 0,
+  "projects": [
+    "harbor",
+    "lighthouse",
+    "orchard",
+    "quarry",
+    "ferry"
+  ],
+  "text_left_out": false,
+  "sessions": [
+    {
+      "state": "working",
+      "id": "gannet-1",
+      "name": "crane one",
+      "since": "2026-01-19T23:12:05Z",
+      "site": "harbor",
+      "issue": "Issue-6",
+      "last_activity": "2026-01-19T23:59:11Z",
+      "last_said": "The base frame is bolted down. Next, the tower sections."
+    },
+    {
+      "state": "needs_operator",
+      "id": "gannet-2",
+      "name": "quarry road",
+      "waiting_for": "permission prompt",
+      "since": "2026-01-19T23:41:00Z",
+      "site": "quarry",
+      "issue": "Issue-4",
+      "last_activity": "2026-01-19T23:41:00Z",
+      "last_said": "Shall I close the east road while the new surface dries?"
+    },
+    {
+      "state": "waiting_on_job",
+      "id": "gannet-3",
+      "name": "orchard count",
+      "since": "2026-01-19T23:50:30Z",
+      "job_started": "2026-01-19T23:50:28Z",
+      "site": "orchard",
+      "last_activity": "2026-01-19T23:50:30Z",
+      "last_said": "Counting the trees. This takes about ten minutes."
+    },
+    {
+      "state": "idle",
+      "id": "gannet-4",
+      "name": "lighthouse lamp",
+      "since": "2026-01-19T21:05:00Z",
+      "site": "lighthouse",
+      "last_activity": "2026-01-19T21:05:00Z",
+      "last_said": "The plan is ready.",
+      "stopped_before": {
+        "step": 9,
+        "name": "implement"
+      }
+    },
+    {
+      "state": "working",
+      "id": "gannet-5",
+      "name": "ferry timetable",
+      "site": "ferry",
+      "issue": "Issue-2",
+      "last_activity": "2026-01-19T23:58:40Z"
+    },
+    {
+      "state": "unknown"
+    }
+  ],
+  "issues": [
+    {
+      "site": "harbor",
+      "issue": "Issue-13",
+      "checklist": "# Issue-13 — Workflow checklist\n\nState key: [ ] pending  [x] done  [-] skipped  [!] stuck  [~] in-progress  [?] blocked-external  [P] parked\n\nTemplate: standard\nCreated: 2026-01-12T09:30:00+00:00\nActive revision: 1\n\n## Revision 1\n\n- [x]  0. pull\n- [-]  1. research\n- [!]  2. draft\n- [-]  3. spike\n- [ ]  4. scope\n- [ ]  5. improve\n- [ ]  6. prune\n- [ ]  7. tighten\n- [ ]  8. branch\n- [ ]  9. implement\n- [ ] 10. quality\n- [ ] 11. document\n- [ ] 12. commit\n- [ ] 13. analyze\n- [ ] 14. draftmr\n- [ ] 15. review\n- [ ] 16. redmr\n- [ ] 17. preship\n- [ ] 18. ship\n- [-] 19. mergetoall\n- [ ] 20. mergemr\n- [ ] 21. updatewbs\n- [ ] 22. impact\n- [ ] 23. lessonslearned\n- [ ] 24. cleanup\n\n## Log\n- 2026-01-12 09:30  draft: stuck — The harbour crane is waiting for a spare part.\n",
+      "stuck": "Step:        2 draft\nReason:      The harbour crane is waiting for a spare part.\nLast good:   step 0 pull\nCreated:     2026-01-12 09:30\n"
+    },
+    {
+      "site": "harbor",
+      "issue": "Issue-6",
+      "checklist": "# Issue-6 — Workflow checklist\n\nState key: [ ] pending  [x] done  [-] skipped  [!] stuck  [~] in-progress  [?] blocked-external  [P] parked\n\nTemplate: standard\nCreated: 2026-01-12T09:30:00+00:00\nActive revision: 1\n\n## Revision 1\n\n- [x]  0. pull\n- [-]  1. research\n- [~]  2. draft\n- [-]  3. spike\n- [ ]  4. scope\n- [ ]  5. improve\n- [ ]  6. prune\n- [ ]  7. tighten\n- [ ]  8. branch\n- [ ]  9. implement\n- [ ] 10. quality\n- [ ] 11. document\n- [ ] 12. commit\n- [ ] 13. analyze\n- [ ] 14. draftmr\n- [ ] 15. review\n- [ ] 16. redmr\n- [ ] 17. preship\n- [ ] 18. ship\n- [-] 19. mergetoall\n- [ ] 20. mergemr\n- [ ] 21. updatewbs\n- [ ] 22. impact\n- [ ] 23. lessonslearned\n- [ ] 24. cleanup\n\n## Log\n",
+      "stuck": null
+    },
+    {
+      "site": "ferry",
+      "issue": "Issue-2",
+      "checklist": null,
+      "stuck": null
+    }
+  ],
+  "dependencies": [
+    {
+      "site": "harbor",
+      "issue": "Issue-7",
+      "depends_on": [
+        "Issue-6"
+      ]
+    },
+    {
+      "site": "orchard",
+      "issue": "Issue-4",
+      "depends_on": [
+        "harbor:Issue-6"
+      ]
+    }
+  ],
+  "not_read": [
+    {
+      "part": "checklist",
+      "site": "quarry",
+      "issue": "Issue-4",
+      "reason": "it changed each time it was read"
+    }
+  ]
+}

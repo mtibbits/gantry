@@ -437,6 +437,8 @@ def test_sample_config_loads_inside_samples():
     results = [path for name, site in c.sites.items() for _, path in cfg.labelled_paths(name, site.verification)]
     assert len(results) == 3
     paths += results
+    assert list(c.machines) == ["gannet", "tern", "plover"]
+    paths += [machine.file for machine in c.machines.values()]
     paths = [p for p in paths if isinstance(p, PurePath)]
     assert len(paths) >= 5
     for p in paths:

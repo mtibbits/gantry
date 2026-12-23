@@ -102,8 +102,8 @@ changes no page and no file the build writes: the build reads it only for
 its fires, which change the last line it prints (#32).
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
-puts lighthouse and orchard in the trace and names their test results, plus
-an optional site table and the `[requirements]` table at its default.
+puts lighthouse and orchard in the trace, names their test results and names
+three machines, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -130,6 +130,15 @@ estimates = false
 history = "history/out/orchard"
 requirements = "orchard/requirements.md"
 verification = "orchard/results-pytest.xml"
+
+[machine.gannet]
+file = "live/gannet.json"
+
+[machine.tern]
+file = "live/tern.json"
+
+[machine.plover]
+file = "live/plover.json"
 ```
 
 ## The version rule
