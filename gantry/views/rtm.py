@@ -20,6 +20,7 @@ from gantry.requirements import LAYERS
 from gantry.sites import shown
 from gantry.stamp import public_text
 from gantry.trace import INSTALLATION_SCOPE
+from gantry.views import nav
 from gantry.views.worksite import NO_ISSUE_ID, STATE_MARKS, _script, scope_qualifier
 
 PAGE, CSV_FILE = "rtm.html", "rtm.csv"
@@ -402,8 +403,8 @@ def _body(model) -> str:
 
 def render_rtm(model, stamp) -> str:
     """rtm.html from the model alone (D2): every row present with scripts off."""
-    return fill(render.asset("templates/rtm.html"), TITLE=TITLE, STAMP=stamp_html(stamp), BODY=Markup(_body(model)),
-                DATA=embed_json(model), PAGE_JS=_script("static/rtm.js"))
+    return fill(render.asset("templates/rtm.html"), NAV_CSS=nav.css(), TITLE=TITLE, STAMP=stamp_html(stamp),
+                BODY=Markup(_body(model)), DATA=embed_json(model), PAGE_JS=_script("static/rtm.js"))
 
 
 # --- the CSV (D14) ------------------------------------------------------------------

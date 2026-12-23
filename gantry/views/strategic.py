@@ -30,7 +30,7 @@ from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.stamp import _aware
 from gantry.strategic import BASIS_EFFORT
-from gantry.views import week
+from gantry.views import nav, week
 from gantry.views.index import NOT_BUILT, OPEN_LEAVES, OPEN_LEAVES_ONE, REPORT_NONE, _part
 from gantry.views.worksite import DOT, _count_line, _includes, _num1, _round
 
@@ -898,6 +898,7 @@ def render_strategic(result, model, *, week_link) -> str:
     `week_link` is the week view's (label, href) when this build wrote it, else None."""
     return fill(
         render.asset("templates/strategic.html"),
+        NAV_CSS=nav.css(),
         TITLE=TITLE,
         STAMP=render.stamp_html(result.stamp),
         # The top line: the coverage of the actuals, or that the page is made from plans alone.

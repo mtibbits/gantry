@@ -223,7 +223,7 @@ class _Ids(HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.ids, self.links, self.foreign = [], [], 0
+        self.ids, self.links, self.content_links, self.foreign, self.nav = [], [], [], 0, 0
 
     def set_cdata_mode(self, elem, *args, **kwargs):
         # Inside svg nothing is raw text, as in a browser.
@@ -232,16 +232,20 @@ class _Ids(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.foreign += tag == "svg"
+        self.nav += tag == "nav"
         attrs = dict(attrs)
         if attrs.get("id") is not None:
             self.ids.append(attrs["id"])
         if tag == "a" and attrs.get("href") is not None:
             self.links.append(attrs["href"])
+            if not self.nav:
+                self.content_links.append(attrs["href"])
 
     handle_startendtag = handle_starttag
 
     def handle_endtag(self, tag):
         self.foreign -= tag == "svg" and self.foreign > 0
+        self.nav -= tag == "nav" and self.nav > 0
 
 
 def _scan_ids(html):
@@ -259,6 +263,12 @@ def page_ids(html):
 def page_links(html):
     """Every a[href] on the page, in document order."""
     return _scan_ids(html).links
+
+
+def content_links(html):
+    """page_links without the navigation bar's (#292), which would satisfy a test that a page's
+    own content links a view."""
+    return _scan_ids(html).content_links
 
 
 def snapshot(root):

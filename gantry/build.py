@@ -89,7 +89,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
-from gantry.views import rtm
+from gantry.views import nav, rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -113,7 +113,6 @@ NO_STEP = object()
 RTM_RENDER_ERROR = "cannot render rtm.html: {type}: {message}"
 RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
 RTM_WRITE_ERROR = "cannot write {file}: {why}"
-INDEX_FILE = "index.html"
 # The index's: the command line puts "cannot write <the index's path>: " before it.
 INDEX_WRITE_ERROR = "{why}"
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
@@ -238,6 +237,9 @@ class BuildResult:
     # Set by write_all when rtm.html and rtm.csv were not both written (#73): the clause after
     # "RTM not built: ", naming no path. A warning: the exit code never reads it.
     rtm_error: str | None = None
+    # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
+    # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
+    views: tuple[str, ...] = ()
 
 
 def site_list(config, roots=None):
@@ -804,9 +806,14 @@ def write_all(result):
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
     index_text, index_error = _render_index(result, slots)
+    rendered = {nav.INDEX: index_text, week.PAGE: week_text, views_strategic.STRATEGIC_FILE: strategic_text,
+                rtm.PAGE: matrix}
+    # The bar of every page, set once: a page already written cannot follow a later failure.
+    result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None))
 
     written, pages, failed = [], {}, {}
     for name, text in result.pages.items():
+        text = nav.place(text, result.views, None)
         try:
             write_page(roots, folder, name, text)
         except (OSError, OutsideRoots) as e:
@@ -849,14 +856,16 @@ def write_all(result):
         if stale:
             index_text, index_error = _render_index(result, slots)
         if index_text is not None:
-            index_error = _write_view(result, out, INDEX_FILE, index_text, INDEX_WRITE_ERROR)
+            index_error = _write_view(result, out, nav.INDEX, index_text, INDEX_WRITE_ERROR)
         if index_error is None:
-            written.append(out / INDEX_FILE)
+            written.append(out / nav.INDEX)
     return result, written, index_error
 
 
 def _write_view(result, out, file, text, form):
-    """Write one top-level page; None, or `form` with why it could not be written, naming no path."""
+    """Write one top-level page with its bar; None, or `form` with why it could not be written,
+    naming no path."""
+    text = nav.place(text, result.views, file)
     try:
         write_page(result.roots, out, file.removesuffix(".html"), text)
     except (OSError, OutsideRoots) as e:

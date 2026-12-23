@@ -190,6 +190,10 @@ PENDING = "pending on the expected list (#{}) but present; mark its entry requir
 EDITS = {
     "unlinked-page": (lambda f: swap(f, "index.html", f'<a href="sites/{BUSY}.html">{BUSY}</a>', f"<span>{BUSY}</span>"),
                       f"sites/{BUSY}.html: not linked from index.html"),
+    # The navigation bar still links each of these: it does not count (#292).
+    **{f"only-the-bar-links-{view}": (
+        lambda f, view=view: sub(f, "index.html", f'(<ul id="view-links">.*?)<li><a href="{view}[.]html">.*?</li>', r"\1"),
+        f"{view}.html: not linked from index.html") for view in ("week", "strategic", "rtm")},
     "missing-file": (lambda f: swap(f, OWN, f'href="{cross_href(f)}"', 'href="nowhere.html#x"'),
                      f"{OWN}: link 'nowhere.html#x' names no file in the folder"),
     "missing-anchor": (lambda f: swap(f, OWN, f'href="{cross_href(f)}"', f'href="{BUSY}.html#leaf-nowhere"'),
@@ -250,6 +254,12 @@ EDITS = {
     "not-utf8": (lambda f: write(f, QUARRY, b"<p>\xff</p>"), f"{QUARRY}: is not UTF-8"),
     "empty-folder": (empty, ".: the folder holds no page"),
 }
+
+
+def test_a_bar_link_is_checked_but_does_not_count_as_the_index_linking_a_page():
+    page = check_demo.Page('<nav><a href="week.html">a</a></nav><ul><li><a href="rtm.html">b</a></li></ul>')
+    assert page.links == ["week.html", "rtm.html"]
+    assert page.content_links == ["rtm.html"]
 
 
 def findings_hold(findings, expected):

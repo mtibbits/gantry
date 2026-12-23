@@ -17,12 +17,13 @@ from gantry import build
 from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
 from gantry.links import leaf_anchor, leaf_href, page_href
-from gantry.views import rtm, worksite
+from gantry.views import nav, rtm, worksite
 from gantry.views.index import FINISH_NO_DATE
 from gantry.build import write_all
 from helpers_config import write_site_tree
 from helpers_config import (
     append_bytes,
+    content_links,
     copy_samples,
     demo_build,
     lands,
@@ -265,7 +266,7 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
 
 def test_index_links_every_written_page(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
-    links = set(page_links((out / "index.html").read_bytes().decode("utf-8")))
+    links = set(content_links((out / "index.html").read_bytes().decode("utf-8")))
     # Each site page, the week view (#38), the strategic page (#23) and the traceability matrix (#73).
     assert links == ({f"sites/{p.name}" for p in (out / "sites").iterdir()}
                      | {"week.html", "strategic.html", "rtm.html"})
@@ -463,15 +464,17 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # two in each of its two panels, orchard's one and lighthouse's one), the
     # worksite pages link their boxes on another site (#68), and the trace
     # links across sites (#21): lighthouse its panel's quarry leaf, quarry
-    # its lighthouse:FR-2 row.
-    assert counts.pop("index.html") == 7
+    # its lighthouse:FR-2 row. The navigation bar (#292) adds one link to each view on every page.
+    bar = len(nav.VIEWS)
+    assert bar == 4
+    assert counts.pop("index.html") == 7 + bar
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 7 + 6
+    assert counts.pop("strategic.html") == 7 + 6 + bar
     # The traceability matrix (#73): its CSV, the 24 serving leaves of its requirement rows and the
     # 17 rows of its leaf table on a built site, each linking that site's leaf.
-    assert counts.pop("rtm.html") == 1 + 24 + 17
-    assert counts == {f"sites/{UNESTIMATED}.html": 2, f"sites/{OWN_UNIT}.html": 4, f"sites/{BUSY}.html": 1,
-                      f"sites/{SMALL}.html": 1}
+    assert counts.pop("rtm.html") == 1 + 24 + 17 + bar
+    assert counts == {f"sites/{UNESTIMATED}.html": 2 + bar, f"sites/{OWN_UNIT}.html": 4 + bar,
+                      f"sites/{BUSY}.html": 1 + bar, f"sites/{SMALL}.html": 1 + bar}
 
 
 def test_encoded_key_anchor_and_href_land(tmp_path):
@@ -1330,7 +1333,7 @@ def test_week_page_links_land(tmp_path, monkeypatch):
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     text = (out / "week.html").read_bytes().decode("utf-8")
-    links = page_links(text)
+    links = content_links(text)
     n = week_link_count(json.loads((out / "week-plan.json").read_bytes()))
     assert n > 0 and len(links) == n
     assert all(lands(out, "week.html", href) for href in links)
@@ -1343,7 +1346,7 @@ def test_week_page_links_land_with_cycles(tmp_path):
     code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
     assert code == 0, stderr
     out = copy / "out"
-    links = page_links((out / "week.html").read_bytes().decode("utf-8"))
+    links = content_links((out / "week.html").read_bytes().decode("utf-8"))
     plan = json.loads((out / "week-plan.json").read_bytes())
     # Five leaves in the fixture's two cycles, each linked there and in its site's list.
     assert len(links) == week_link_count(plan) == week_link_count({**plan, "report": []}) + 5

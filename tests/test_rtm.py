@@ -572,6 +572,7 @@ SINKS = {
     "LEAVES_NOT_READ.sites": "site name",
     "REPORTED.count": "gantry",  # "1 report entry" or "N report entries"
     "REPORTED_PAGE.count": "gantry",
+    "{{NAV_CSS}}": "gantry",
     "{{STAMP}}": "gantry",
     "{{TITLE}}": "gantry",
     "{{BODY}}": "every sink",

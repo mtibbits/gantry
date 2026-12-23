@@ -92,6 +92,7 @@ from gantry.roots import OutsideRoots
 from gantry.sites import config_roots, one_line, shown
 from gantry.stamp import stamp_text
 from gantry.trace import counts_line, load_catalog
+from gantry.views import nav
 from gantry.views.index import devagent_unplaced
 
 # The full build's last stdout line (#32): how many fires, and how many sources
@@ -222,8 +223,9 @@ def _build_site(config, roots, sites, name, flag, projects, document):
         return fail(render_reason(e, roots))
     folder = config.output_dir / "sites"
     page = folder / f"{site.name}.html"
+    page_text = nav.place(text, (), None)  # no bar: this build writes no view to link (#292)
     try:
-        write_page(roots, folder, site.name, text)
+        write_page(roots, folder, site.name, page_text)
     except (OSError, OutsideRoots) as e:
         # A refusal's own text names output_dir.
         return fail(f"cannot write {page}: {error_reason(e)}")

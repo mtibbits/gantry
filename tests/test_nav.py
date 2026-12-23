@@ -11,8 +11,8 @@ from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.render import embed_json, esc
 from gantry.views import nav, rtm, strategic, week
-from helpers_config import page_links, run_main, write_site_tree
-from page_safety import RULES
+from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
+from page_safety import RULES, assert_page_safe
 from test_leaf_pane import blocks, media, rule
 from test_worksite_page import find, text_of, tree
 
@@ -23,6 +23,9 @@ RENDERERS = {
     "rtm.html": (rtm, "render_rtm"),
     "index.html": (build, "render_index"),
 }
+
+
+ALL_VIEWS = tuple(file for file, _ in nav.VIEWS)
 
 
 def two_sites(tmp_path):
@@ -72,6 +75,27 @@ def counts(events):
 
 def read(out, file):
     return (out / file).read_bytes().decode("utf-8")
+
+
+def written_pages(out):
+    return {p.relative_to(out).as_posix(): p.read_bytes().decode("utf-8") for p in sorted(out.rglob("*.html")) if p.is_file()}
+
+
+def bars(t):
+    """The bars on a page: its nav elements."""
+    return find(t, "nav")
+
+
+def bar_links(page):
+    """[(href, aria-current or None)] of the page's one bar."""
+    t = tree(page)
+    (bar,) = bars(t)
+    return [(t.elements[i]["attrs"]["href"], t.elements[i]["attrs"].get("aria-current")) for i in find(t, "a", within=bar)]
+
+
+def bar_files(page):
+    """The views the page's bar links, whichever folder the page is in."""
+    return [href.removeprefix("../") for href, _ in bar_links(page)]
 
 
 def index_list(out):
@@ -133,6 +157,9 @@ def test_second_render_failure_is_reported(tmp_path, monkeypatch, file, code):
     others = [name for name in RENDERERS if name not in (file, "index.html")]
     assert sorted(listed) == sorted(others)
     assert all((out / name).is_file() for name in others)
+    # The pages written before it failed already link it, so every bar keeps the link.
+    assert {rel: bar_files(text) for rel, text in written_pages(out).items()} == dict.fromkeys(
+        ["sites/alpha.html", "index.html", *others], list(ALL_VIEWS))
 
 
 def test_first_render_failure_is_not_retried(tmp_path, monkeypatch):
@@ -182,9 +209,6 @@ def test_index_render_fault_writes_no_page(tmp_path, monkeypatch):
 
 # --- the bar and its sheet --------------------------------------------------------------
 
-ALL_VIEWS = tuple(file for file, _ in nav.VIEWS)
-
-
 def test_bar_markup():
     assert nav.bar(ALL_VIEWS, "week.html") == (
         '<nav aria-label="Views"><a href="index.html">Index</a><a href="week.html" aria-current="page">Week plan</a>'
@@ -233,3 +257,91 @@ def test_page_rules_allow_the_bar():
     assert "nav" in RULES["allowed_tags"] and "aria-current" in RULES["allowed_attrs"]
     for key in ("allowed_tags", "allowed_attrs"):
         assert list(RULES[key]) == sorted(RULES[key])
+
+
+# --- the bar on the pages a build writes ----------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def sample_pages(tmp_path_factory):
+    """(the output folder, {page: text}) of a full build of the sample installation."""
+    copy = copy_samples(tmp_path_factory.mktemp("nav"))
+    code, _, stderr = run_main("--config", str(copy / "gantry.sample.toml"))
+    assert code == 0, stderr
+    return copy / "out", written_pages(copy / "out")
+
+
+def test_every_page_of_the_sample_build_has_the_bar(sample_pages):
+    out, pages = sample_pages
+    sites = [rel for rel in pages if rel.startswith("sites/")]
+    assert len(sites) == 4 and sorted(pages) == sorted([*sites, *ALL_VIEWS])
+    for rel, text in pages.items():
+        t = tree(text)
+        (bar,) = bars(t)
+        (body,) = find(t, "body")
+        assert [i for i, el in enumerate(t.elements) if el["parent"] == body][0] == bar, rel
+        # Links and nothing else, so it needs no script.
+        assert {t.elements[i]["tag"] for i in find(t, None, within=bar)} == {"a"}, rel
+        up, own, mark = ("../", "index.html", "true") if rel in sites else ("", rel, "page")
+        links = bar_links(text)
+        assert links == [(up + file, mark if file == own else None) for file in ALL_VIEWS], rel
+        assert all(lands(out, rel, href) for href, _ in links), rel
+
+
+@pytest.mark.parametrize("file", ["week.html", "strategic.html", "rtm.html"])
+def test_a_view_that_did_not_render_has_no_link(tmp_path, monkeypatch, file):
+    config = two_sites(tmp_path)
+    spy(monkeypatch, {file: lambda n: ValueError("x")})
+    result, _, _ = write_all(build_all(load_config(config)))
+    pages = written_pages(tmp_path / "out")
+    others = tuple(view for view in ALL_VIEWS if view != file)
+    assert result.views == others
+    assert {rel: bar_files(text) for rel, text in pages.items()} == dict.fromkeys(
+        ["sites/alpha.html", "sites/beta.html", *others], list(others))
+
+
+@pytest.mark.parametrize("file", ALL_VIEWS)
+def test_a_view_that_was_not_written_keeps_its_link(tmp_path, file):
+    config = two_sites(tmp_path)
+    block(tmp_path / "out", file)
+    result, _, _ = write_all(build_all(load_config(config)))
+    assert result.views == ALL_VIEWS
+    pages = written_pages(tmp_path / "out")
+    assert {rel: bar_files(text) for rel, text in pages.items()} == dict.fromkeys(
+        ["sites/alpha.html", "sites/beta.html", *(view for view in ALL_VIEWS if view != file)], list(ALL_VIEWS))
+
+
+def test_a_failed_site_page_does_not_change_the_bar(tmp_path):
+    clean, failed = two_sites(tmp_path / "clean"), two_sites(tmp_path / "failed")
+    block(tmp_path / "failed" / "out", "sites/beta.html")
+    assert run_main("--config", str(clean))[0] == run_main("--config", str(failed))[0] == 0
+    before = {rel: bar_links(text) for rel, text in written_pages(tmp_path / "clean" / "out").items()}
+    after = {rel: bar_links(text) for rel, text in written_pages(tmp_path / "failed" / "out").items()}
+    assert before.pop("sites/beta.html") and after == before
+
+
+def test_site_build_has_no_bar(tmp_path):
+    config = two_sites(tmp_path)
+    page = tmp_path / "out" / "sites" / "alpha.html"
+    assert run_main("--config", str(config), "--site", "alpha")[0] == 0
+    assert "<nav" not in page.read_bytes().decode("utf-8")
+    assert run_main("--config", str(config))[0] == 0
+    assert bar_files(page.read_bytes().decode("utf-8")) == list(ALL_VIEWS)
+
+
+def test_a_hostile_title_cannot_move_the_bar(tmp_path):
+    from test_planner import Leaf, install, wbs_md
+
+    title = nav.SLOT
+    # An installation with a week plan, so that the week page draws the leaf too.
+    source = wbs_md(Leaf(f"  - [ ] {title} {{issue: Issue-1, est: 2h}}\n", hp.node(title, issue="Issue-1", est="2h")))
+    copy = install(tmp_path, "binds_lanes", wbs={"alpha": source})
+    code, _, stderr = run_main("--config", str(copy / "gantry.toml"))
+    assert code == 0, stderr
+    pages = written_pages(copy / "out")
+    for rel in ("sites/alpha.html", "week.html"):
+        t = tree(pages[rel])
+        (bar,) = bars(t)
+        (body,) = find(t, "body")
+        assert [i for i, el in enumerate(t.elements) if el["parent"] == body][0] == bar, rel
+        assert_page_safe(pages[rel], [title])
