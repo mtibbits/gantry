@@ -229,8 +229,8 @@ class HostSpan:
 @dataclass(frozen=True)
 class IssueSpans:
     """When an issue was worked on and when it waited for the operator (`time.spans`, devagent#1343),
-    each in the document's order. A list that was not read is None, not measured: it is not there, it is
-    no list, or nothing in it could be read. An empty one says that there was no such time."""
+    each in the document's order. A list that was not read is None, its time not known: it is not there,
+    it is no list, or nothing in it could be read. An empty one says that there was no such time."""
     busy: tuple[HostSpan, ...] | None
     waiting: tuple[HostSpan, ...] | None
     dropped: int  # the damaged parts that were not read: spans, or a whole list of them

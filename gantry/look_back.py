@@ -100,7 +100,8 @@ class Lane:
     worked: tuple[str, ...]  # the issues, finished or not, worked on here in the stretch, in line order
     busy: tuple[tuple[datetime, datetime], ...]  # over every issue of the site, joined, inside the stretch
     waiting: tuple[tuple[datetime, datetime], ...]
-    busy_h: float | None  # None, not measured, when no issue of the lane has busy hours, as `waiting_h`
+    # Over the issues measured here: None when none is, and it can be 0 beside a finished one that is not.
+    busy_h: float | None
     waiting_h: float | None
 
 
@@ -112,7 +113,9 @@ class Machine:
     # The hours in which no issue of any site was busy or waiting there. None, not measured, when the
     # hours of an issue of the week that belongs there are not.
     no_issue_h: float | None
-    may_be_high: bool  # an issue of the week ran here, or may have, for hours that are not measured
+    # An issue of the week ran here for hours that are not measured, or its machine is not known. An issue
+    # that belongs to another machine and also ran on an unnamed `local` does not set it.
+    may_be_high: bool
 
 
 @dataclass(frozen=True)

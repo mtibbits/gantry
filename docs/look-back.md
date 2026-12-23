@@ -31,8 +31,8 @@ assumption until a release fixes them:
 A span with no machine, with no readable start or end, or that ends before
 it starts is dropped and counted. A missing list, or a value that is not a
 list, counts as one. None of them refuses the document. A list that is
-missing, is not a list, or holds nothing that can be read is not measured,
-and only an empty one says that there was no such time.
+missing, is not a list, or holds nothing that can be read was not read. Its
+time is not known, while an empty list says that there was no such time.
 
 Times are devagent's, with the zone it gives them. A time with no zone is
 read as UTC. Every time in the result is in UTC.
@@ -130,10 +130,12 @@ them. On one machine, spans that overlap count once, and an issue's hours
 are the sum over its machines. Busy and waiting are apart: a time that is in
 both counts in both.
 
-An issue with no span that can be used is still a finished issue, with the
-same finish, and its hours are not measured. When only one of its two lists
-could be read, only that one's hours are measured. A machine that only its
-sessions name is listed with no hours.
+Only a span says on which machine there was time. So an issue is measured on
+the machines that its spans name, for busy time when its busy list was read
+and for waiting when its waiting list was. A machine that only its sessions
+name is listed with no hours. An issue with no span that can be used, two
+empty lists included, is still a finished issue, with the same finish, and
+its hours are not measured.
 
 A week with a clock change is an hour shorter or longer than 168 hours, and
 its hours are counted as they passed.
@@ -148,12 +150,14 @@ site that has a finished issue or busy time in the stretch.
   machines with equal time, the first by name. The result names every
   machine the issue ran on, with its hours.
 - An issue whose busy time is not measured belongs to the machine its
-  sessions name, when they all name one. Otherwise it is in its site's lane named "machine not
-  known".
+  sessions name, when they all name one. Otherwise it is in its site's lane
+  named "machine not known".
 - A lane's times are those of all the site's issues on that machine,
   finished or not, joined where they overlap. So a lane can hold time of an
   issue that finished in another week, or that is drawn on another machine.
   The lane lists the issues that were worked on in it.
+- A lane's hours cover the issues measured there. So they can be 0 beside a
+  finished issue whose own hours are not measured.
 - Waiting alone makes no lane. In a week in which a machine only waited, it
   has no lane, and its waiting is not in the week's.
 - The machines that the actuals name and that have no lane are listed.
@@ -206,6 +210,8 @@ with no mark:
 
 - an issue with no spans that did not finish, or that is in no week because
   its history was not read or its finish day is not known;
+- an issue measured on another machine that also has a session on `local`,
+  while Gantry cannot work out which machine that is;
 - a damaged span. Spans are counted as dropped over the whole document, and
   while that count is above 0 any hours can be too low as well;
 - a reference time after the time the actuals were made.

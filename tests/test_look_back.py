@@ -499,6 +499,8 @@ def test_no_spans_is_not_measured():
     damaged = week({"busy": [7, "x"], "waiting": 3})
     assert (hours(damaged.issues[0]), damaged.unmeasured, damaged.dropped_spans) == ((None, None), 2, 3)
     assert week(busy()).unmeasured == 2
+    # An empty list beside one that was not read names no machine, so it measures nothing.
+    assert hours(week({"busy": [7], "waiting": []}).issues[0]) == (None, None)
     early = account([("x", "Issue-1", work(*DONE_AT_14, spans=busy((on(12), on(13), "h1"))))], reference=on(11, 20))
     assert hours(early.week.issues[0]) == (None, None)
 
@@ -698,6 +700,9 @@ def test_an_issue_with_no_spans_leaves_no_figure(glyph):
     # One measured on h1 whose sessions name h2 too ran there with no span: h2's figure is perhaps too high.
     got = account([*measured, (glyph, "Issue-3", done(hosts=("h1", "h2"), spans=busy((on(11, 10), on(11, 11), "h1"))))])
     assert free(got) == {"h1": (163.0, False), "h2": (167.0, True)}
+    # On an unnamed `local` there is no figure to mark, and the others stay as they are.
+    got = account([*measured, (glyph, "Issue-3", done(hosts=("h1", "local"), spans=busy((on(11, 10), on(11, 11), "h1"))))])
+    assert got.build_machine is None and free(got) == {"h1": (163.0, False), "h2": (167.0, False)}
     # One that finished in another week says nothing of this one.
     got = account([*measured, (glyph, "Issue-3", done(3, hosts=("h1", "h2")))])
     assert free(got) == {"h1": (164.0, False), "h2": (167.0, False)}

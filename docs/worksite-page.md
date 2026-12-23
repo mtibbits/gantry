@@ -256,10 +256,10 @@ Gantry never runs it.
   either is `None` when it is not. Five more values say how busy time and
   tokens divide (#235), each read by its own key, whatever the document's
   minor, and `None` (not known, never 0) when that key is absent or null, as
-  it is in a slot from an older actuals file: `time.agent_busy_s`; the seconds of the `tests`,
-  `ci` and `model` kinds of `time.kinds`, main and subagents added, all
-  three `None` when one of them is missing from it; and the sum of
-  `tokens.by_model` over the Fable models
+  it is in a slot from an older actuals file: `time.agent_busy_s`; the
+  seconds of the `tests`, `ci` and `model` kinds of `time.kinds`, main and
+  subagents added, all three `None` when one of them is missing from it; and
+  the sum of `tokens.by_model` over the Fable models
   ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
   `spans` (#298) holds the busy and the waiting stretches of
   `time.spans`, or `None` when that key is absent or null: not measured. A
