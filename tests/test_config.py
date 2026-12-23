@@ -60,6 +60,9 @@ REQ = "\n[requirements]\n"
 RF = "\n[refresh]\n"
 FROM_1_TO_1440 = "an integer from 1 to 1440"
 COMMANDS = "a list of commands, each a non-empty list of strings"
+GANNET = "\n[machine.gannet]\n"
+LIVE = "\n[live]\n"
+FROM_1_TO_86400 = "an integer from 1 to 86400"
 PATHS = "must be a path string or a non-empty list of path strings"
 
 ERROR_CASES = {
@@ -131,6 +134,22 @@ ERROR_CASES = {
     "refresh-update-flat": (_raw(tail=RF + 'update = ["git", "pull"]\n'), ["'refresh.update'", COMMANDS]),
     "refresh-update-empty-command": (_raw(tail=RF + "update = [[]]\n"), ["'refresh.update'", COMMANDS]),
     "refresh-update-int-word": (_raw(tail=RF + 'update = [["git", 1]]\n'), ["'refresh.update'", COMMANDS]),
+    "machine-not-table": (_raw(machine="1"), ["key 'machine' must be a table, not 1"]),
+    "machine-name-not-table": (_raw(tail="\n[machine]\ngannet = 1\n"), ["key 'machine.gannet' must be a table, not 1"]),
+    "machine-no-file": (_raw(tail=GANNET), ["missing required key 'machine.gannet.file'"]),
+    "machine-file-int": (_raw(tail=GANNET + "file = 3\n"), ["'machine.gannet.file'", "must be a path string, not 3"]),
+    "machine-file-empty": (_raw(tail=GANNET + 'file = ""\n'), ["'machine.gannet.file'", "not an empty string"]),
+    "machine-unknown-key": (_raw(tail=GANNET + 'file = "g.json"\nurl = "x"\n'), ["unknown key 'machine.gannet.url'"]),
+    "machine-name-space": (_raw(tail='\n[machine."gan net"]\nfile = "g.json"\n'),
+                           ["machine name 'gan net' must be a name matching [A-Za-z0-9][A-Za-z0-9_.-]*"]),
+    "machine-name-empty": (_raw(tail='\n[machine.""]\nfile = "g.json"\n'), ["machine name '' must be a name matching"]),
+    "live-not-table": (_raw(live="1"), ["key 'live' must be a table, not 1"]),
+    "live-unknown-key": (_raw(tail=LIVE + "foo = 1\n"), ["unknown key 'live.foo'"]),
+    "live-age-zero": (_raw(tail=LIVE + "max_age_seconds = 0\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    "live-age-86401": (_raw(tail=LIVE + "max_age_seconds = 86401\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    "live-age-bool": (_raw(tail=LIVE + "max_age_seconds = true\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    "live-age-float": (_raw(tail=LIVE + "max_age_seconds = 2.0\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    "live-age-string": (_raw(tail=LIVE + 'max_age_seconds = "120"\n'), ["'live.max_age_seconds'", FROM_1_TO_86400]),
 }
 
 
@@ -418,6 +437,8 @@ def test_sample_config_loads_inside_samples():
     results = [path for name, site in c.sites.items() for _, path in cfg.labelled_paths(name, site.verification)]
     assert len(results) == 3
     paths += results
+    assert list(c.machines) == ["gannet", "tern", "plover"]
+    paths += [machine.file for machine in c.machines.values()]
     paths = [p for p in paths if isinstance(p, PurePath)]
     assert len(paths) >= 5
     for p in paths:
@@ -594,7 +615,8 @@ def test_docs_list_every_key():
     rows = [row for table in md_tables(text) for row in table.rows]
     missing = [
         key.name
-        for key in cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS
+        for key in (cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS + cfg.MACHINE_KEYS
+                    + cfg.LIVE_KEYS)
         if not any(row[0] == key.doc_name and key.owner in row for row in rows)
     ]
     assert missing == []
@@ -606,12 +628,15 @@ def test_docs_list_every_key():
 def test_every_key_has_a_field():
     fields = {f.name for f in dataclasses.fields(cfg.Config)}
     site_fields = {f.name for f in dataclasses.fields(cfg.SiteOverride)}
-    missing = [key.name for key in cfg.KEYS if {"site": "sites"}.get(key.name, key.name) not in fields]
+    missing = [key.name for key in cfg.KEYS if {"site": "sites", "machine": "machines"}.get(key.name, key.name) not in fields]
     missing += [key.name for key in cfg.SITE_KEYS if key.name not in site_fields]
     requirements_fields = {f.name for f in dataclasses.fields(cfg.RequirementsSettings)}
     missing += [key.name for key in cfg.REQUIREMENTS_KEYS if key.name not in requirements_fields]
     refresh_fields = {f.name for f in dataclasses.fields(cfg.RefreshSettings)}
     missing += [key.name for key in cfg.REFRESH_KEYS if key.name not in refresh_fields]
+    for registry, record in ((cfg.MACHINE_KEYS, cfg.MachineSettings), (cfg.LIVE_KEYS, cfg.LiveSettings)):
+        named = {f.name for f in dataclasses.fields(record)}
+        missing += [key.name for key in registry if key.name not in named]
     assert missing == []
 
 
@@ -748,6 +773,44 @@ def test_config_doc_refresh_rows():
 def test_sample_config_has_no_refresh_table():
     # The sample installation has no refresh job; the refresh tests write their own tables.
     assert "refresh" not in tomllib.loads(Path(GANTRY_SAMPLE).read_text(encoding="utf-8"))
+
+
+# --- the [machine.<name>] and [live] tables (#278) ------------------------------------
+
+
+def test_machine_tables_load_in_file_order(tmp_path):
+    p = write_config(tmp_path, tail='\n[machine.tern]\nfile = "live/tern.json"\n' + GANNET + 'file = "g.json"\n')
+    c = cfg.load_config(p)
+    assert list(c.machines) == ["tern", "gannet"]
+    assert [type(m) for m in c.machines.values()] == [cfg.MachineSettings] * 2
+    assert norm(c.machines["tern"].file) == norm(tmp_path / "live" / "tern.json")
+    assert norm(c.machines["gannet"].file) == norm(tmp_path / "g.json")
+    assert cfg.load_config(write_config(tmp_path / "none")).machines == {}
+
+
+def test_live_defaults_and_bounds(tmp_path):
+    assert cfg.load_config(write_config(tmp_path / "absent")).live == cfg.LiveSettings(120)
+    for value in (1, 86400):
+        c = cfg.load_config(write_config(tmp_path / str(value), tail=LIVE + f"max_age_seconds = {value}\n"))
+        assert c.live.max_age_seconds == value
+
+
+def test_config_version_did_not_move(tmp_path):
+    p = write_config(tmp_path, tail=GANNET + 'file = "g.json"\n' + LIVE + "max_age_seconds = 60\n")
+    assert cfg.CONFIG_VERSION == cfg.load_config(p).config_version == 2
+
+
+def test_config_doc_machine_rows():
+    expected = {
+        "[machine.<name>]": ("table", "none"),
+        "file": ("path", "none"),
+        "[live]": ("table", "none"),
+        "max_age_seconds": (FROM_1_TO_86400, "`120`"),
+    }
+    for name, (kind, default) in expected.items():
+        cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
+        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#278", cells
+    assert "no command reads" in _doc_row("file") and "#282" in _doc_row("file")
 
 
 # --- config_version 2 and portfolio_json (#12) ----------------------------------------

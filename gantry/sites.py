@@ -19,6 +19,7 @@ from pathlib import PurePath
 from gantry.config import (
     ID_TOKEN_RE,
     KEYS,
+    MACHINE_KEYS,
     REFRESH_KEYS,
     SITE_KEYS,
     ConfigError,
@@ -215,6 +216,11 @@ def config_roots(config, *, purpose="build"):
         value = getattr(config.refresh, key.name)
         if key.root is not None and value is not None:
             roots = add(roots, value, f"refresh.{key.name}", key, is_input=False)
+    for name, machine in config.machines.items():
+        for key in MACHINE_KEYS:
+            value = getattr(machine, key.name)
+            if key.root is not None and value is not None:
+                roots = add(roots, value, f"machine.{name}.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue

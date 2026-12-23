@@ -236,7 +236,7 @@ Uninstalling removes only the program. What stays:
 
 - The installation config and the private files it names or finds
   (requirements files, the portfolio file, the fires list, estimates
-  files, test results files), and the data clones the refresh job's update
+  files, test results files, live snapshots), and the data clones the refresh job's update
   commands keep current. Gantry creates none of them.
 - devagent's own files: its config, its `WBS.md` files, its portfolio JSON
   and the records it writes.
@@ -469,7 +469,8 @@ on fail. An installation depends on:
   today the [requirements file](docs/requirements-format.md), the
   [portfolio file](docs/portfolio-file.md), the
   [fires list](docs/fires-list.md), the
-  [estimates file](docs/worksite-page.md#the-estimates-file) and the
+  [estimates file](docs/worksite-page.md#the-estimates-file), a machine's
+  [live snapshot](docs/live-snapshot.md) and the
   [`verifies` links](docs/verification.md) a project's tests write into
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,

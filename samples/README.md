@@ -73,6 +73,18 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   (devagent takes no actuals file more than seven days older than its
   document), and the build reads what devagent copied into the portfolio
   JSON. The file's own `generated_at` is a placeholder.
+- `live/`: the live snapshots of two made-up machines (#278), in
+  [Gantry's format](../docs/live-snapshot.md), named by the
+  `[machine.<name>]` tables of `gantry.sample.toml`. Ages count from the
+  sample's `as_of`, 2026-01-20 00:00 UTC. `gannet.json` was taken 40 seconds
+  before it, so it is current. It holds a session in each state, one session
+  and one issue of a site this installation does not have (`ferry`), a
+  dependency of an issue it does not list, and one checklist it could not
+  read. Its two harbor records are the text of `harbor/Issue-13` and
+  `harbor/Issue-6`; change those files and the snapshot together.
+  `tern.json` was taken almost two hours before, so it is old. The third
+  machine, `plover`, names a file that does not exist on purpose. No command
+  reads this folder yet.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
@@ -273,7 +285,7 @@ outside pytest adds `<repo>/tests` to `sys.path` first.
   history is null. A sample `WBS.md` change that finishes or starts an
   issue reviews the file in the same change.
 - Reserved folder names: no site may be named `devagent`, `out`,
-  `history`, `actuals` or `forecast`.
+  `history`, `actuals`, `forecast` or `live`.
 - The history rule: the newest version of each site's sample history is
   its current `WBS.md`, so a change to a sample `WBS.md` reviews
   `samples/history/` in the same change. A glyph edit is a state change at

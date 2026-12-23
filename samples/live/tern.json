@@ -1,0 +1,23 @@
+{
+  "snapshot_version": 1,
+  "machine": "tern",
+  "taken_at": "2026-01-19T22:10:00Z",
+  "utc_offset_minutes": 60,
+  "projects": [
+    "quarry"
+  ],
+  "text_left_out": true,
+  "sessions": [
+    {
+      "state": "idle",
+      "id": "tern-1",
+      "name": "quarry survey",
+      "since": "2026-01-19T21:48:00Z",
+      "site": "quarry",
+      "last_activity": "2026-01-19T21:48:00Z"
+    }
+  ],
+  "issues": [],
+  "dependencies": [],
+  "not_read": []
+}
