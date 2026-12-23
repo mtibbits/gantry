@@ -1,7 +1,6 @@
 """The navigation bar and the order a full build renders and writes its views in (#292)."""
 
 import re
-import shutil
 
 import pytest
 
@@ -13,9 +12,11 @@ from gantry.render import embed_json, esc
 from gantry.views import nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
+from test_build import view_links, written_pages
 from test_leaf_pane import blocks, media, rule
+from test_rtm import index_items
 from test_samples import ROOT
-from test_worksite_page import find, text_of, tree
+from test_worksite_page import by_id, find, tree
 
 # The views write_all renders: {file: (the module it calls the renderer through, the renderer)}.
 RENDERERS = {
@@ -78,10 +79,6 @@ def read(out, file):
     return (out / file).read_bytes().decode("utf-8")
 
 
-def written_pages(out):
-    return {p.relative_to(out).as_posix(): p.read_bytes().decode("utf-8") for p in sorted(out.rglob("*.html")) if p.is_file()}
-
-
 def bars(t):
     """The bars on a page: its nav elements."""
     return find(t, "nav")
@@ -97,13 +94,6 @@ def bar_links(page):
 def bar_files(page):
     """The views the page's bar links, whichever folder the page is in."""
     return [href.removeprefix("../") for href, _ in bar_links(page)]
-
-
-def index_list(out):
-    """The text of each item of the index's own list of views."""
-    t = tree(read(out, "index.html"))
-    (box,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "view-links"]
-    return [text_of(t, i) for i in find(t, "li", within=box)]
 
 
 # --- every view is rendered before a page is written ----------------------------------
@@ -124,15 +114,13 @@ def test_clean_build_renders_each_view_once(tmp_path, monkeypatch):
     events = spy(monkeypatch)
     assert run_main("--config", str(config))[0] == 0
     assert counts(events) == dict.fromkeys(RENDERERS, 1)
+    # The control for the test below: a clean build's index links beta's page.
+    assert any(href.startswith("sites/beta.html") for href in page_links(read(tmp_path / "out", "index.html")))
 
 
 def test_site_write_failure_renders_the_views_again(tmp_path, monkeypatch):
     config = two_sites(tmp_path)
     out = tmp_path / "out"
-    assert run_main("--config", str(config))[0] == 0
-    # The control: a clean build's index links beta's page.
-    assert any(href.startswith("sites/beta.html") for href in page_links(read(out, "index.html")))
-    shutil.rmtree(out)
     block(out, "sites/beta.html")
     events = spy(monkeypatch)
     assert run_main("--config", str(config))[0] == 0
@@ -152,9 +140,7 @@ def test_second_render_failure_is_reported(tmp_path, monkeypatch, file, code):
     assert counts(events)[file] == 2
     assert f"cannot render {file}: ValueError: again" in stderr
     assert not (out / file).exists()
-    t = tree(read(out, "index.html"))
-    (box,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "view-links"]
-    listed = [t.elements[i]["attrs"]["href"] for i in find(t, "a", within=box)]
+    listed = [href for _, href in view_links(out)]
     others = [name for name in RENDERERS if name not in (file, "index.html")]
     assert sorted(listed) == sorted(others)
     assert all((out / name).is_file() for name in others)
@@ -180,12 +166,11 @@ def test_index_keeps_its_list_when_the_matrix_is_not_written(tmp_path, file):
     out = tmp_path / "out"
     block(out, file)
     assert run_main("--config", str(config))[0] == 0
-    first, second, third = index_list(out)
+    first, second, third = [text for text, _ in index_items(out)]
     assert (first, second) == (week.LINK[0], strategic.VIEW_LINK[0])
     assert third.startswith(f"RTM not built: cannot write {file}: ")
     t = tree(read(out, "index.html"))
-    (headline,) = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "headline"]
-    assert find(t, None, within=headline)
+    assert find(t, None, within=by_id(t, "headline"))
 
 
 def test_index_first_render_error_stands(tmp_path, monkeypatch):

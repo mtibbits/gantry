@@ -444,7 +444,8 @@ def test_skipped_entries_print_one_line(tmp_path, monkeypatch):
 
 
 def written_pages(out):
-    return {p.relative_to(out).as_posix(): p.read_bytes().decode("utf-8") for p in sorted(out.rglob("*.html"))}
+    return {p.relative_to(out).as_posix(): p.read_bytes().decode("utf-8") for p in sorted(out.rglob("*.html"))
+            if p.is_file()}
 
 
 @pytest.mark.verifies("gantry:SR-2")

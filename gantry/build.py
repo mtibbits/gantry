@@ -791,10 +791,6 @@ def write_all(result):
     cannot be made or written, the result's `rtm_error` says why, only a
     file written is returned (rtm.csv, when only the page failed), and the
     index names the reason in place of its link; the exit code never reads it.
-
-    `views` is set after the first render and never changes, so the navigation
-    bar is the same on every page: a view that could not be written keeps its
-    link there.
     """
     roots = result.roots
     out = result.config.output_dir
@@ -882,15 +878,14 @@ def _write_view(result, out, file, text, form):
 def _render_index(result, slots):
     """(the index's text, None), or (None, why it cannot be written).
 
-    `slots` is index_slots' value, {} without a strategic page; it is not changed, because the
-    index can be rendered twice from it. The list of views holds each one the result has no
-    error for, and the reason in place of the matrix's link. Only a file error is caught."""
-    slots = dict(slots)
-    view_links = [link for link in (_week_link(result),) if link is not None]
-    view_links += slots.pop("view_links", [])
+    `slots` is index_slots' value, {} without a strategic page. The list of views holds each
+    one the result has no error for, and the reason in place of the matrix's link. Only a file
+    error is caught."""
+    link = _week_link(result)
+    view_links = ([] if link is None else [link]) + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     try:
-        return render_index(result, view_links=view_links, **slots), None
+        return render_index(result, **{**slots, "view_links": view_links}), None
     except (OSError, OutsideRoots) as e:
         return None, why_not_written(e, result.roots)
 

@@ -7,8 +7,7 @@ slot on a page: every value is escaped. A --site build fills it with nothing.
 docs/worksite-page.md, "The navigation bar", states what the bar shows.
 """
 
-from gantry.render import esc
-from gantry.views import leafbox
+from gantry.render import esc, sheet
 
 SLOT = "<nav></nav>"
 LABEL = "Views"
@@ -20,7 +19,7 @@ SHEET = "templates/nav.css"
 
 def css():
     """The bar's sheet, which each page's template inserts into its own <style>."""
-    return leafbox._sheet(SHEET)
+    return sheet(SHEET)
 
 
 def bar(views, current) -> str:
