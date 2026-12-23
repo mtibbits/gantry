@@ -242,6 +242,13 @@ def test_one_lane_table_is_named(tmp_path):
         "bad_lane", "lane", "lane must be an array of tables ([[lane]]), not a table; no lane is read"),)
 
 
+def test_a_misspelt_lane_table_is_named(tmp_path):
+    # read is true, so docs/lane-plan.md tells a caller to look at the problems before it says "empty".
+    result = read(tmp_path, 'lane_plan_version = 1\n[[lanes]]\nname = "cranes"\n')
+    assert (result.read, result.lanes) == (True, ())
+    assert problems(result) == [("unknown_key", None, "unknown key 'lanes'; it is ignored")]
+
+
 def test_every_fault_of_a_lane_is_named(tmp_path):
     result = read(tmp_path, plan('nmae = "cranes"', lane()))
     assert named(result) == [("unknown_key", "lane[1]"), ("bad_lane", "lane[1].name"),
@@ -431,8 +438,11 @@ def test_prefixes(tmp_path, sites, entry, kept, problem):
     assert ids(result) == [[] if kept is None else [kept]]
 
 
-def repeated(site, first):
-    return f"'Issue-7' of '{site}' is already listed at {first}; {OUT}"
+def repeated(site, first, lost=""):
+    return f"'Issue-7' of '{site}' is already listed at {first}{lost}; {OUT}"
+
+
+LOST = " and is not held back there"
 
 
 def test_an_issue_listed_twice(tmp_path):
@@ -440,19 +450,33 @@ def test_an_issue_listed_twice(tmp_path):
         lane(issues='["Issue-7", "Issue-1", {issue = "harbor:Issue-7", held_back = true}]'),
         lane(name='"stone"', sites='["quarry", "harbor"]', issues='["quarry:Issue-7", "harbor:Issue-7"]')))
     assert problems(result) == [
-        ("repeated_issue", "lane[1].issues[3]", repeated("harbor", "lane[1].issues[1]")),
+        ("repeated_issue", "lane[1].issues[3]", repeated("harbor", "lane[1].issues[1]", LOST)),
         ("repeated_issue", "lane[2].issues[2]", repeated("harbor", "lane[1].issues[1]"))]
     assert ids(result) == [[("harbor", "Issue-7"), ("harbor", "Issue-1")], [("quarry", "Issue-7")]]
     assert result.lanes[0].issues[0].held_back is False
+    assert [one.complete for one in result.lanes] == [True, True]
+
+
+@pytest.mark.parametrize("first, second, more, lost", [
+    ('"Issue-7"', '{issue = "Issue-7", held_back = true}', "", LOST),
+    ('"Issue-7"', '"Issue-7"', "held_back = true\n", LOST),
+    ('{issue = "Issue-7", held_back = true}', '{issue = "Issue-7", held_back = true}', "", ""),
+    ('{issue = "Issue-7", hold = true}', '{issue = "Issue-7", held_back = true}', "", ""),
+], ids=["entry", "lane", "held-there-too", "in-no-lane"])
+def test_a_hold_lost_to_an_earlier_entry_is_named(tmp_path, first, second, more, lost):
+    result = read(tmp_path, plan(lane(issues=f"[{first}]"), lane(name='"next"', issues=f"[{second}]", more=more)))
+    assert problems(result)[-1] == (
+        "repeated_issue", "lane[2].issues[1]", repeated("harbor", "lane[1].issues[1]", lost))
 
 
 @pytest.mark.parametrize("first", [
-    lane(machine='"heron"', issues='["Issue-7"]'),
-    lane(name='"stone"', sites='["harbor", "quarry"]', issues='["Issue-7"]'),
+    lane(machine='"heron"', issues='[{issue = "Issue-7", held_back = true}]'),
+    lane(name='"stone"', sites='["harbor", "quarry"]', issues='[{issue = "Issue-7", held_back = true}]'),
 ], ids=["lane-left-out", "no-usable-id"])
 def test_an_entry_that_names_no_issue_claims_none(tmp_path, first):
     result = read(tmp_path, plan(first, lane(issues='["Issue-7"]')))
     assert ids(result)[-1] == [("harbor", "Issue-7")]
+    assert result.lanes[-1].issues[0].held_back is False  # so its hold holds nothing either
 
 
 def test_a_misspelt_hold_is_not_dropped_by_a_second_entry(tmp_path):
@@ -462,6 +486,8 @@ def test_a_misspelt_hold_is_not_dropped_by_a_second_entry(tmp_path):
         ("unknown_key", "lane[1].issues[1]", f"unknown key 'hold'; {OUT}"),
         ("repeated_issue", "lane[2].issues[1]", repeated("harbor", "lane[1].issues[1]"))]
     assert ids(result) == [[], []]
+    # The second lane lists an issue that is in no lane, so it may not be called empty.
+    assert [one.complete for one in result.lanes] == [False, False]
 
 
 def test_an_issue_with_no_leaf_is_kept(tmp_path):
@@ -626,6 +652,8 @@ def test_doc_states_the_operators_part():
     assert "No command reads a lane plan yet" in text and "**A lane plan is private.**" in text
     assert "`tools/commit_check.py` does not look for one" in text
     assert "Only a complete lane may be called empty." in text
+    assert "A plan with no lanes may be called empty only when it has no problems." in text
+    assert "A hold protects an issue only when the reader can tell which issue it is." in text
     how = " ".join(section(markdown_text(DOC), "## How it is read").split())
     assert "A page that shows one escapes it ([page-safety.md](page-safety.md))." in how
     for duty in ("the order is a good one", "the machine can work on the lane's sites",

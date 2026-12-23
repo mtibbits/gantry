@@ -87,7 +87,12 @@ An issue is a string, its id, or a table with these keys:
 Nothing in the file stops a build. Each fault is a [problem](#the-problems) with
 a name, a place and a sentence, and it costs as little as it can:
 
-- **The file or its version cannot be read:** no lane is read.
+- **The file or its version cannot be read:** no lane is read, and the plan says
+  so (`read` is false).
+- **`lane` is not an array of tables,** as with `[lane]` for `[[lane]]`, or its
+  name is misspelt, as with `[[lanes]]`: no lane is read, and the problem is the
+  only sign of it. A plan with no lanes may be called empty only when it has no
+  problems.
 - **A lane** with no usable name or machine, with no site left, or with a name
   its machine already has, is left out. It takes neither its name nor its
   issues, so it never hides another lane.
@@ -99,16 +104,22 @@ a name, a place and a sentence, and it costs as little as it can:
 - **An issue with no leaf** is kept and flagged. So is one of a site that was not
   built, whose leaves are not known.
 - **An issue listed twice** stays where it is first listed. The later entry is
-  left out, with its `held_back` and `note`. A first entry that is left out for
-  another fault still counts, so that a second, plain entry cannot drop a hold.
+  left out, with its `held_back` and `note`; when a hold is lost that way, the
+  problem says so. A first entry that names a usable id but is left out for
+  another fault still counts, so that a second, plain entry cannot drop its hold.
+- **A hold protects an issue only when the reader can tell which issue it is.** An
+  entry with no usable id, and any entry of a lane that is left out, holds
+  nothing: another lane that lists the same issue can offer it.
 - **An unknown key** of the file or of a lane is ignored, with one exception.
   `held_back` in a lane, unless it is `false`, holds back every issue of that
   lane. TOML gives a key written on the line after `issues = [...]` to the lane.
 - **`issues` that is missing or not a list** leaves the lane with no issues.
 
 A lane whose issues were not all read says so (`complete` is false): `issues`
-was missing or not a list, or an entry was left out for any reason but a repeat.
-Only a complete lane may be called empty.
+was missing or not a list, or an entry was left out for any reason but that a
+lane already has its issue. A repeat of an entry that was itself left out makes
+the lane incomplete, since the issue is then in no lane. Only a complete lane may
+be called empty.
 
 ## The problems
 
@@ -117,22 +128,23 @@ issue of the second `[[lane]]`. A problem of the whole file has none.
 
 | Problem | When |
 |---|---|
-| `plan_unreadable` | the file is missing, outside the configured roots, not UTF-8 or not valid TOML, or starts with a byte-order mark |
+| `plan_unreadable` | the file is missing, is a folder, cannot be opened, is outside the configured roots, is not UTF-8 or is not valid TOML, or starts with a byte-order mark |
 | `bad_version` | `lane_plan_version` is missing or is not the integer `1` |
-| `unknown_key` | a key this page does not name, or `held_back` in a lane |
-| `bad_lane` | `lane` is not an array of tables, or a lane's name or machine is missing or of the wrong type |
+| `unknown_key` | a key that does not belong where it is written, `held_back` in a lane included |
+| `bad_lane` | `lane` is not an array of tables, a lane is not a table, a lane's name or machine is missing or of the wrong type, or a name is blank or not on one line |
 | `unknown_machine` | the installation config has no `[machine.<name>]` table with that name |
 | `repeated_lane` | an earlier lane on the same machine has that name |
 | `bad_site` | `sites` is missing or not a list, or one of them is not a string or is listed twice |
 | `unknown_site` | the devagent config has no such site |
 | `no_site` | no site of the lane is left |
-| `bad_issue` | `issues` is missing or not a list, an entry has no usable id, the id's site is not one of the lane's, or `held_back` or `note` is of the wrong type |
+| `bad_issue` | `issues` is missing or not a list, an entry has no usable id, the id's site is not one of the lane's, `held_back` or `note` is of the wrong type, or a note is not on one line |
 | `no_prefix` | an issue names no site in a lane that lists more than one |
 | `repeated_issue` | an earlier entry lists that issue |
 | `no_leaf` | no leaf of the site has that issue; the issue is kept |
 | `leaves_unknown` | the site was not built, so the issue could not be looked up; the issue is kept |
 
-A problem's sentence is one printable line and never holds a path.
+A problem's sentence is one printable line. It never holds the lane plan file's
+path, but it can quote what the file says.
 
 ## How it is read
 

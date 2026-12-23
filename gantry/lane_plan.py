@@ -10,7 +10,8 @@ format's contract. No command calls this yet.
 
 A lane's name and an issue's note come back exactly as written, markup and
 control characters included: a page that shows one escapes it. A problem's
-message is one printable line and holds no path.
+message is one printable line. It never holds the lane plan file's path, but it can
+quote what the file says.
 """
 
 from dataclasses import dataclass
@@ -54,7 +55,7 @@ ENTRY_OUT = "the entry is left out"
 class LaneProblem:
     kind: str  # one of KINDS
     where: str | None  # the key path, counted from 1, as in lane[2].issues[3]; None is the whole file
-    message: str  # one printable line, a whole sentence without `where`; never a path
+    message: str  # one printable line, a whole sentence without `where`; never the file's path
 
 
 @dataclass(frozen=True)
@@ -75,8 +76,8 @@ class Lane:
     machine: str
     sites: tuple[str, ...]
     issues: tuple[LaneIssue, ...]
-    # False when `issues` is no list, or an entry was left out for any reason but a repeat.
-    # Only a complete lane may be called empty.
+    # False when `issues` is no list, or an entry was left out for any reason but that a lane
+    # already has its issue. Only a complete lane may be called empty.
     complete: bool
 
 
@@ -132,7 +133,7 @@ class _Reader:
         self.sites = {site: _first_leaves(found) for site, found in leaves.items()}
         self.problems = []
         self.lane_names = {}  # (machine, name) -> the place of the lane that has it
-        self.issue_places = {}  # (site, issue) -> the place of the entry that has it
+        self.issue_places = {}  # (site, issue) -> the first entry's place, whether it was kept, and held back
 
     def problem(self, kind, where, message):
         self.problems.append(LaneProblem(kind, where, message))
@@ -225,7 +226,7 @@ class _Reader:
         return tuple(kept)
 
     def issues(self, entries, sites, shared, held, where) -> tuple[tuple[LaneIssue, ...], bool]:
-        """The lane's issues, and whether no entry was left out for a reason but a repeat."""
+        """The lane's issues, and its `complete`."""
         kept, complete = [], True
         for n, entry in enumerate(entries, 1):
             place = f"{where}.issues[{n}]"
@@ -236,15 +237,18 @@ class _Reader:
             if found is None:
                 continue
             key, held_back, note = found
+            held_back = held or held_back
             # An entry takes its issue even when its other keys leave it out, so a second, plain
             # entry cannot drop a hold that was written with a mistake in it.
-            first = self.issue_places.setdefault(key, place)
+            first, first_kept, first_held = self.issue_places.setdefault(key, (place, sound, held_back))
             if first != place:
+                complete = complete and first_kept
+                lost = " and is not held back there" if held_back and first_kept and not first_held else ""
                 site, issue = key
                 self.problem(REPEATED_ISSUE, place, f"{quoted(issue)} of {quoted(site)} is already listed at "
-                             f"{first}; {ENTRY_OUT}")
+                             f"{first}{lost}; {ENTRY_OUT}")
             elif sound:
-                kept.append(self.matched(key, held or held_back, note, place))
+                kept.append(self.matched(key, held_back, note, place))
         return tuple(kept), complete
 
     def entry(self, entry, sites, shared, place):
