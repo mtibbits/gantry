@@ -71,6 +71,41 @@ finished issue once.
   no issues and no counts, and says why.
 - An issue with no session is kept, unlike on the strategic page.
 
+An issue's start is the earlier of its first row with a time and its first
+busy span, and never later than its finish. With neither, its start is not
+known: it has a finish and no start, no phases and no parked hours. Its
+revisions are its `revision_started` rows. One that started before the
+stretch, or whose end is after it, is marked as cut on that side; its start
+and end times are given whole.
+
 When the document has no actuals to show, the result holds the strategic
 page's reason and nothing else
 ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
+
+## Phases
+
+Each finished issue has a list of stretches, each in one of the five phases
+of the phase row ([worksite-page.md](worksite-page.md#the-phase-row)): plan, implement,
+check, merge and wrap up. `gantry/phases.py` holds the table of step names.
+
+- The first stretch begins at the issue's start. A finished step (a
+  `step_done` row, and no other) ends the stretch that began at the step
+  before it, and gives it its phase. Rows of the same time are taken in
+  devagent's order.
+- Wrap-up follows the merge, so an issue's end is the later of its finish
+  and its last finished step. The stretches run to the end, and the last one
+  keeps the last phase.
+- A step whose name is not in the table keeps the phase of the stretch
+  before it. A first step with such a name is plan.
+- From a `parked` row to the next `resumed` one, or to the end, the issue is
+  parked and in no phase. The time on each side of a park takes the phase of
+  the step that ends it.
+- When no finished step has a name, the phases are not measured, and the
+  parked time still is.
+
+devagent writes `step_done` at a step's first log line in a revision, not at
+its last. So when a merge waited after that line, the wait counts as wrap
+up.
+
+Phase and parked hours are those inside the stretch of time looked at. They
+are time that passed, not time worked: waits and nights are in them.

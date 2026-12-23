@@ -12,17 +12,30 @@ clock change.
 """
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from itertools import pairwise
 from typing import NamedTuple
 
 from gantry.actuals import (DONE, NO_EVENTS, Coverage, coverage, event_date, finish_date, leaf_issues,
                             no_data_reason)
+from gantry.phases import PHASE_NAMES, STEP_PHASES
 from gantry.portfolio_json import instant
 
 # The state of a leaf that was dropped (Leaf.state): its issue is returned apart.
 SKIPPED = "skipped"
 # A date with no time stands for the last second of its UTC day.
 DAY_END = time(23, 59, 59, tzinfo=timezone.utc)
+HOUR = timedelta(hours=1)
+
+
+@dataclass(frozen=True)
+class Stretch:
+    """A part of an issue's life in one phase, or parked, cut to the stretch of time looked at."""
+
+    start: datetime
+    end: datetime
+    phase: int | None  # an index into phases.PHASE_NAMES; None when parked, or when no step name is known
+    parked: bool
 
 
 @dataclass(frozen=True)
@@ -33,8 +46,17 @@ class Issue:
     issue: str
     key: str  # its first leaf's key, in line order: the anchor of that leaf on the site's page
     title: str
+    start: datetime | None  # its first timed row or busy span; None with neither
     finish: datetime
     day_only: bool  # its finish day has no time: `finish` is the end of that UTC date, or the reference time
+    end: datetime  # the later of its finish and its last finished step
+    cut_start: bool  # it started before the time looked at
+    cut_end: bool  # its end is after it
+    revisions: int
+    stretches: tuple[Stretch, ...]  # in order, with no gap; () with no start
+    # Hours inside the time looked at, parked time apart. None, not measured: no start, or for the phases no step name.
+    phase_h: tuple[float, ...] | None  # one per phase of phases.PHASE_NAMES
+    parked_h: float | None
 
 
 @dataclass(frozen=True)
@@ -127,6 +149,91 @@ def _finish(rows, reference):
     return min(datetime.combine(day, DAY_END), reference), True
 
 
+def _union(intervals) -> list:
+    """(start, end) pairs sorted and joined where they touch or overlap; one of no length is dropped."""
+    out = []
+    for start, end in sorted(pair for pair in intervals if pair[0] < pair[1]):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
+
+
+def _cut(start, end, low, high):
+    """The part of [start, end] inside [low, high] as a list of one pair, or [] when it has no length."""
+    start, end = max(start, low), min(end, high)
+    return [(start, end)] if start < end else []
+
+
+def _hours(intervals) -> float:
+    return sum((end - start for start, end in intervals), timedelta()) / HOUR
+
+
+def _parks(rows, end) -> list:
+    """The parked (start, end) pairs of an issue's timed rows, in time order: from a `parked` row to the
+    next `resumed` one, or to `end`. A second `parked` and a `resumed` with none change nothing."""
+    out, since = [], None
+    for row, when in rows:
+        if row.event == "parked" and since is None:
+            since = when
+        elif row.event == "resumed" and since is not None:
+            out.append((since, when))
+            since = None
+    if since is not None:
+        out.append((since, end))
+    return out
+
+
+def _phases(rows, start, end) -> list:
+    """(start, end, phase) for each part of [start, end] that a finished step ends, and the rest, which
+    keeps the last phase. A step whose name is not in the table keeps the phase before it, plan for the
+    first. Every phase is None when no step has a name."""
+    steps = [(row.step, when) for row, when in rows if row.event == "step_done"]
+    phase = None if all(name is None for name, _ in steps) else 0
+    out = []
+    for name, when in steps:
+        phase = STEP_PHASES.get(name, phase)
+        out.append((start, when, phase))
+        start = when
+    out.append((start, end, phase))
+    return out
+
+
+def _stretches(rows, start, end, stretch) -> tuple:
+    """An issue's Stretches inside `stretch`: its phases with its parks laid over them."""
+    parks = _union(pair for park in _parks(rows, end) for pair in _cut(*park, start, end))
+    # What is left between the parks, each free part cut at the steps inside it.
+    edges = [start, *(when for park in parks for when in park), end]
+    free = list(pairwise(edges))[::2]
+    made = [Stretch(*pair, None, True) for park in parks for pair in _cut(*park, stretch.start, stretch.end)]
+    for first, last, phase in _phases(rows, start, end):
+        for low, high in free:
+            for pair in _cut(first, last, max(low, stretch.start), min(high, stretch.end)):
+                made.append(Stretch(*pair, phase, False))
+    return tuple(sorted(made, key=lambda part: part.start))
+
+
+def _issue(site, leaf, slot, rows, finish, day_only, stretch) -> Issue:
+    """The Issue of a leaf that finished in `stretch`, from its slot and its _rows."""
+    # By time alone: checklist times have whole minutes, and rows of one minute keep the document's order.
+    timed = sorted(((row, when) for row, when in rows if when is not None), key=lambda pair: pair[1])
+    spans = slot.spans.busy if slot.spans is not None else ()
+    starts = [when for _, when in timed[:1]] + [span.start for span in spans if span.start <= stretch.reference]
+    start = min(*starts, finish) if starts else None
+    end = max([finish] + [when for row, when in timed if row.event == "step_done"])
+    parts = _stretches(timed, start, end, stretch) if start is not None else ()
+    phase_h = parked_h = None
+    if start is not None:
+        parked_h = _hours((part.start, part.end) for part in parts if part.parked)
+        if any(row.event == "step_done" and row.step is not None for row, _ in timed):
+            phase_h = tuple(_hours((part.start, part.end) for part in parts if part.phase == phase)
+                            for phase in range(len(PHASE_NAMES)))
+    return Issue(site, leaf.issue, leaf.key, leaf.title, start, finish, day_only, end,
+                 start is not None and start < stretch.start, end > stretch.end,
+                 sum(row.event == "revision_started" for row, _ in rows), parts, phase_h, parked_h)
+
+
 def _site_week(name, data, slots, stretch):
     """A site's SiteWeek, and its finished and its skipped issues, in line order. `slots` is the
     document's {(site, issue): IssueActuals}."""
@@ -144,7 +251,7 @@ def _site_week(name, data, slots, stretch):
         if finished is None:
             unknown += leaf.state == DONE
         elif stretch.holds(finished[0]):
-            found[leaf.state].append(Issue(name, issue, leaf.key, leaf.title, *finished))
+            found[leaf.state].append(_issue(name, leaf, held[issue], rows, *finished, stretch))
     return SiteWeek(name, len(found[DONE]), unknown, None), found[DONE], found[SKIPPED]
 
 

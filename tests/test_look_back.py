@@ -1,6 +1,7 @@
 """One week worked out from the records (#298): gantry/look_back.py, from constructed documents.
 
-In order: the week and the finish time, the counts and the reasons for no figures. Every input goes
+In order: the week and the finish time, the counts and the reasons for no figures, and an issue's start,
+end and phases. Every input goes
 through the portfolio reader (account), and the default week is Monday to Monday in a -05:00 zone.
 docs/look-back.md states the rules.
 """
@@ -11,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import helpers_portfolio as hp
-from gantry import actuals
+from gantry import actuals, phases
 from gantry.look_back import look_back
 from gantry.portfolio_json import map_document
 
@@ -266,3 +267,157 @@ def test_doc_example_reads():
     kept = map_document(written({"alpha": [("x", "Issue-1", work(spans=json.loads(block)))]})).actuals
     spans = kept.issues["alpha", "Issue-1"].spans
     assert (len(spans.busy), len(spans.waiting), spans.dropped) == (1, 1, 0)
+
+
+# --- an issue's start, end and phases -----------------------------------------------------------
+
+
+def on(day, hour=0, minute=0):
+    """A UTC time in November 2026."""
+    return utc(2026, 11, day, hour, minute)
+
+
+def step(day, hour, name, minute=0, revision=1):
+    more = (name, revision) if name is not None else ()
+    return ev(stamp(on(day, hour, minute)), "step_done", *more)
+
+
+def row(day, hour, event, minute=0):
+    return ev(stamp(on(day, hour, minute)), event)
+
+
+def busy(*spans, waiting=()):
+    """time.spans of (start, end, host) rows."""
+    kinds = {"busy": spans, "waiting": waiting}
+    return {kind: [{"start": stamp(a), "end": stamp(b), "host": host} for a, b, host in rows]
+            for kind, rows in kinds.items()}
+
+
+PLAN, IMPLEMENT, CHECK, MERGE, WRAP_UP = range(5)
+PARKED = "parked"
+# Merged on Wednesday the 11th at 14:00 and closed that day; first seen at 08:00.
+MERGE_ROWS = (closed(DAY), merged(on(11, 14)))
+OPENED = row(11, 8, "revision_started")
+
+
+def flat(issue):
+    """An issue's stretches as (start, end, its phase or PARKED)."""
+    return [(s.start, s.end, PARKED if s.parked else s.phase) for s in issue.stretches]
+
+
+@pytest.mark.parametrize("events, want", [
+    # A finished step ends the stretch since the step before it, and the last one's phase goes on to the end.
+    ([step(11, 10, "draft"), step(11, 12, "implement")],
+     [(on(11, 8), on(11, 10), PLAN), (on(11, 10), on(11, 12), IMPLEMENT), (on(11, 12), on(11, 14), IMPLEMENT)]),
+    ([row(11, 9, "step_note"), step(11, 12, "implement")],
+     [(on(11, 8), on(11, 12), IMPLEMENT), (on(11, 12), on(11, 14), IMPLEMENT)]),
+    # A name outside the table keeps the phase before it; a first one is plan, and so are steps with no other.
+    ([step(11, 10, "implement"), step(11, 12, "polish"), step(11, 13, None)],
+     [(on(11, 8), on(11, 10), IMPLEMENT), (on(11, 10), on(11, 12), IMPLEMENT), (on(11, 12), on(11, 13), IMPLEMENT),
+      (on(11, 13), on(11, 14), IMPLEMENT)]),
+    ([step(11, 10, "polish"), step(11, 12, "ship")],
+     [(on(11, 8), on(11, 10), PLAN), (on(11, 10), on(11, 12), CHECK), (on(11, 12), on(11, 14), CHECK)]),
+    ([step(11, 10, "polish")], [(on(11, 8), on(11, 10), PLAN), (on(11, 10), on(11, 14), PLAN)]),
+    # A park inside a phase, and one that a step ended in: the time around it is that of the step that ends it.
+    ([row(11, 9, "parked"), row(11, 10, "resumed"), step(11, 12, "implement")],
+     [(on(11, 8), on(11, 9), IMPLEMENT), (on(11, 9), on(11, 10), PARKED), (on(11, 10), on(11, 12), IMPLEMENT),
+      (on(11, 12), on(11, 14), IMPLEMENT)]),
+    ([row(11, 9, "parked"), step(11, 10, "draft"), row(11, 11, "resumed"), step(11, 12, "implement")],
+     [(on(11, 8), on(11, 9), PLAN), (on(11, 9), on(11, 11), PARKED), (on(11, 11), on(11, 12), IMPLEMENT),
+      (on(11, 12), on(11, 14), IMPLEMENT)]),
+    # No `resumed`: parked to the end. A second `parked` and a stray `resumed` change nothing.
+    ([step(11, 10, "draft"), row(11, 12, "parked")],
+     [(on(11, 8), on(11, 10), PLAN), (on(11, 10), on(11, 12), PLAN), (on(11, 12), on(11, 14), PARKED)]),
+    ([row(11, 9, "resumed"), row(11, 10, "parked"), row(11, 11, "parked"), row(11, 12, "resumed"),
+      step(11, 13, "draft")],
+     [(on(11, 8), on(11, 10), PLAN), (on(11, 10), on(11, 12), PARKED), (on(11, 12), on(11, 13), PLAN),
+      (on(11, 13), on(11, 14), PLAN)]),
+    # Wrap-up after the merge moves the end.
+    ([step(11, 13, "ship"), step(11, 15, "mergemr"), step(11, 17, "cleanup")],
+     [(on(11, 8), on(11, 13), CHECK), (on(11, 13), on(11, 15), MERGE), (on(11, 15), on(11, 17), WRAP_UP)]),
+    # Rows of one minute keep the document's order.
+    ([step(11, 12, "ship"), step(11, 12, "mergemr")], [(on(11, 8), on(11, 12), CHECK), (on(11, 12), on(11, 14), MERGE)]),
+    ([row(11, 9, "parked"), row(11, 9, "resumed"), step(11, 14, "draft")], [(on(11, 8), on(11, 14), PLAN)]),
+])
+def test_stretches(events, want):
+    got = one(OPENED, *events, *MERGE_ROWS)
+    assert flat(got) == want
+    assert (got.start, got.end, got.finish) == (want[0][0], want[-1][1], on(11, 14))
+
+
+@pytest.mark.parametrize("name, phase", phases.STEP_PHASES.items())
+def test_every_step_name_gets_its_phase(name, phase):
+    got = one(OPENED, step(11, 12, name), *MERGE_ROWS)
+    assert [s.phase for s in got.stretches] == [phase, phase]
+    assert got.phase_h == tuple(6.0 if n == phase else 0.0 for n in range(5))
+
+
+def test_the_step_table_is_whole():
+    assert len(phases.STEP_PHASES) == 25
+
+
+def test_start():
+    # The first row with a time, whatever its word; a date alone gives none.
+    assert one(ev("2026-11-10", "opened"), ev("2026-11-10", "log"), OPENED, *MERGE_ROWS).start == on(11, 8)
+    # An earlier busy span; a waiting one, a later one and one that is damaged do not count.
+    spans = busy((on(11, 6), on(11, 7), "h1"), (on(11, 9), on(11, 10), "h1"), waiting=[(on(11, 1), on(11, 2), "h1")])
+    assert one(OPENED, *MERGE_ROWS, spans=spans).start == on(11, 6)
+    spans["busy"][0]["host"] = ""
+    assert one(OPENED, *MERGE_ROWS, spans=spans).start == on(11, 8)
+    # With a busy span alone, that; with neither, no start is known and nothing is measured from it.
+    assert one(closed(DAY), spans=busy((on(11, 6), on(11, 7), "h1"))).start == on(11, 6)
+    bare = one(closed(DAY))
+    assert (bare.start, bare.stretches, bare.phase_h, bare.parked_h, bare.cut_start) == (None, (), None, None, False)
+    assert bare.end == END_OF_DAY
+    # Never after the finish, though the steps go on.
+    late = one(closed(DAY), step(12, 9, "cleanup"))
+    assert (late.start, late.finish, late.end) == (END_OF_DAY, END_OF_DAY, on(12, 9))
+
+
+def test_cut_marks():
+    def marks(first, last):
+        got = one(ev(stamp(first), "step_note"), *MERGE_ROWS, ev(stamp(last), "step_done", "cleanup", 1))
+        return got.cut_start, got.cut_end
+
+    assert marks(START, END) == (False, False)
+    assert marks(START - SECOND, END) == (True, False)
+    assert marks(START, END + SECOND) == (False, True)
+    # The times stay whole, the stretches stop at the week's edges.
+    got = one(step(8, 0, "draft"), *MERGE_ROWS, step(17, 0, "cleanup"))
+    assert (got.start, got.end, got.cut_start, got.cut_end) == (on(8), on(17), True, True)
+    assert flat(got) == [(START, END, WRAP_UP)]
+
+
+def test_revisions_are_counted():
+    rows = (OPENED, row(11, 9, "revision_started"), row(11, 10, "step_done"), *MERGE_ROWS)
+    assert one(*rows).revisions == 2 and one(*MERGE_ROWS).revisions == 0
+    assert one(*rows, row(12, 9, "revision_started"), reference=on(12, 8)).revisions == 2
+
+
+def test_phase_hours_are_the_stretches():
+    got = one(step(8, 0, "draft"), row(9, 6, "parked"), row(10, 5, "resumed"), step(11, 5, "implement"),
+              step(11, 12, "ship"), *MERGE_ROWS, step(17, 0, "cleanup"))
+    # From the week's start, 05:00 UTC on the 9th: 1 h, parked 23 h, 24 h, 7 h, and wrap-up to the week's end.
+    assert flat(got) == [(START, on(9, 6), IMPLEMENT), (on(9, 6), on(10, 5), PARKED), (on(10, 5), on(11, 5), IMPLEMENT),
+                         (on(11, 5), on(11, 12), CHECK), (on(11, 12), END, WRAP_UP)]
+    assert (got.phase_h, got.parked_h) == ((0.0, 25.0, 7.0, 0.0, 113.0), 23.0)
+    assert sum(got.phase_h) + got.parked_h == 168
+
+
+def test_no_step_names():
+    rows = [("x", "Issue-1", (OPENED, step(11, 10, "draft"), row(11, 12, "parked"), row(11, 13, "resumed"), *MERGE_ROWS)),
+            ("x", "Issue-2", (step(12, 10, "ship"), closed("2026-11-12")))]
+
+    def week(bare):
+        return account([(glyph, issue, work(*(event[:3] if bare else event for event in events)))
+                        for glyph, issue, events in rows]).week.issues
+
+    def dated(issues):
+        return [(issue.issue, issue.finish, issue.day_only, issue.end) for issue in issues]
+
+    named, bare = week(False), week(True)
+    assert dated(bare) == dated(named) and [issue.phase_h is None for issue in named] == [False, False]
+    # Phases are not measured, never zero; the park still is.
+    assert [issue.phase_h for issue in bare] == [None, None] and bare[0].parked_h == 1.0
+    assert flat(bare[0]) == [(on(11, 8), on(11, 10), None), (on(11, 10), on(11, 12), None), (on(11, 12), on(11, 13), PARKED),
+                             (on(11, 13), on(11, 14), None)]
