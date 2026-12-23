@@ -9,7 +9,6 @@ removed; it records only inside `recording()` and never raises.
 import ntpath
 import os
 import posixpath
-import re
 import sys
 from contextlib import contextmanager
 from datetime import date
@@ -1313,24 +1312,6 @@ def test_view_refuses_before_reading_a_template(tmp_path, monkeypatch):
     finally:
         monkeypatch.undo()
         render.asset.cache_clear()
-
-
-def test_no_module_but_roots_imports_path_tempfile_or_resources():
-    """A tripwire only; #60's scan is the gate."""
-    package = Path(__file__).resolve().parents[1] / "gantry"
-    found = []
-    for path in sorted(package.rglob("*.py")):
-        if path.name == "roots.py" and path.parent == package:
-            continue
-        text = path.read_bytes().decode("utf-8")
-        for bad in ("from pathlib import Path\r", "from pathlib import Path\n", "from pathlib import Path,",
-                    "import tempfile", "importlib", "import shutil"):
-            if bad in text:
-                found.append((path.name, bad.strip()))
-        # open( as a word: subprocess.Popen( is not a read (#35's gantry/refresh.py).
-        if re.search(r"(?<![A-Za-z0-9_])open\(", text):
-            found.append((path.name, "open("))
-    assert found == []
 
 
 def test_mkdir_confined_fails_as_path_mkdir_does(tmp_path):

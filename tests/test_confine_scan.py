@@ -647,6 +647,7 @@ FAILS = (
     Fail("isfile_from", src("from os import path as p", 'p.isfile("x")'), 2, "os.path.isfile", "name"),
     Fail("realpath", src("import os.path as p", 'p.realpath("x")'), 2, "os.path.realpath", "name"),
     Fail("which", src("import shutil", 'shutil.which("x")'), 2, "shutil.which", "name"),
+    Fail("tempfile_use", src("import tempfile", "tempfile.mkstemp()"), 2, "tempfile.mkstemp", "name"),
     Fail("map_open", src("names = []", "list(map(open, names))"), 2, "open", "builtin"),
     Fail("dunder_import", src('__import__("os")'), 1, "__import__", "builtin"),
     Fail("exec_call", src('exec("x = 1")'), 1, "exec", "builtin"),
