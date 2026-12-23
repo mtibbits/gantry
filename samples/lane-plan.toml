@@ -1,0 +1,38 @@
+# The sample lane plan (#283): made-up lanes on the sample machines. Every
+# issue is a leaf of a sample site. docs/lane-plan.md is the format.
+lane_plan_version = 1
+
+[[lane]]
+name = "cranes"
+machine = "gannet"
+sites = ["harbor"]
+issues = [
+  "Issue-6",
+  "Issue-7",
+  {issue = "Issue-8", held_back = true, note = "Wait for a calm week."},
+]
+
+# Two sites, so each issue says which one it is of. The first is finished.
+[[lane]]
+name = "stone"
+machine = "gannet"
+sites = ["quarry", "orchard"]
+issues = [
+  "quarry:Issue-4",
+  "quarry:Issue-3",
+  "orchard:Issue-4",
+  {issue = "quarry:Issue-5", note = "Ask for the long truck."},
+]
+
+# The same name on another machine is another lane.
+[[lane]]
+name = "stone"
+machine = "tern"
+sites = ["quarry"]
+issues = ["Issue-9", "Issue-8"]
+
+[[lane]]
+name = "lamp"
+machine = "plover"
+sites = ["lighthouse"]
+issues = ["Issue-7", "Issue-12", "Issue-10"]

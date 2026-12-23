@@ -108,8 +108,8 @@ sample config that names a lane plan outside the samples is not in
 [sample mode](worksite-page.md#the-build-stamp-and-sample-mode).
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
-puts lighthouse and orchard in the trace, names their test results and names
-three machines, plus an optional site table and the `[requirements]` table at its default.
+puts lighthouse and orchard in the trace, names their test results, a lane
+plan and three machines, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -119,6 +119,7 @@ output_dir = "out"
 as_of = 2026-01-20
 portfolio_file = "portfolio.md"
 fires_list = "fires.md"
+lane_plan = "lane-plan.toml"
 
 [requirements]
 br_namespace = "life"

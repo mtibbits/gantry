@@ -5,6 +5,7 @@ docs/lane-plan.md against the code. docs/lane-plan.md states the rules.
 """
 
 import json
+import shutil
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,9 +15,10 @@ from gantry import lane_plan as lp
 from gantry import roots as roots_module
 from gantry.config import load_config
 from gantry.lane_plan import read_lane_plan
+from gantry.milestone import site_leaves
 from gantry.model import Leaf
 from gantry.sites import config_roots
-from helpers_config import write_config
+from helpers_config import copy_samples, demo_build, sample_build, write_config, written_bytes
 from helpers_links import symlink
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -540,3 +542,52 @@ def test_every_kind_is_reached(tmp_path):
     found = [read(tmp_path / "a", text), read(tmp_path / "b", None), read(tmp_path / "c", "x = 1\n")]
     assert {p.kind for result in found for p in result.problems} == set(lp.KINDS)
     assert len(lp.KINDS) == len(set(lp.KINDS)) == 14
+
+
+# --- the sample plan --------------------------------------------------------------------------
+
+SAMPLE_LANES = [
+    ("cranes", "gannet", ("harbor",), [
+        ("harbor", "Issue-6", False, None, "Erect crane one", "in_progress"),
+        ("harbor", "Issue-7", False, None, "Erect crane two", "pending"),
+        ("harbor", "Issue-8", True, "Wait for a calm week.", "Load-test both cranes", "pending")]),
+    ("stone", "gannet", ("quarry", "orchard"), [
+        ("quarry", "Issue-4", False, None, "Blast the first bench", "done"),
+        ("quarry", "Issue-3", False, None, "Grade the road", "pending"),
+        ("orchard", "Issue-4", False, None, "Plant the south rows", "in_progress"),
+        ("quarry", "Issue-5", False, "Ask for the long truck.", "Haul the first loads", "in_progress")]),
+    ("stone", "tern", ("quarry",), [
+        ("quarry", "Issue-9", False, None, "Calibrate the weighbridge", "pending"),
+        ("quarry", "Issue-8", False, None, "Reopen the weighbridge", "pending")]),
+    ("lamp", "plover", ("lighthouse",), [
+        ("lighthouse", "Issue-7", False, None, "Record a nightly check", "pending"),
+        ("lighthouse", "Issue-12", False, None, "Order the blank pages", "pending"),
+        ("lighthouse", "Issue-10", False, None, "Print the log pages", "pending")]),
+]
+
+
+def test_the_sample_plan_loads(tmp_path):
+    leaves = site_leaves(sample_build(tmp_path))
+    config = load_config(tmp_path / "samples" / "gantry.sample.toml")
+    result = read_lane_plan(config, config_roots(config), leaves)
+    assert (result.read, result.problems) == (True, ())
+    assert [(one.name, one.machine, one.sites, [
+        (i.site, i.issue, i.held_back, i.note, i.leaf.title, i.leaf.state) for i in one.issues])
+        for one in result.lanes] == SAMPLE_LANES
+    assert all(one.complete for one in result.lanes)
+
+
+def test_the_sample_plan_changes_no_output(tmp_path, monkeypatch):
+    copy = copy_samples(tmp_path)
+    config = copy / "gantry.sample.toml"
+    code, out, *printed = demo_build(tmp_path, monkeypatch, copy=copy)
+    pages = written_bytes(out)
+    assert code == 0 and len(pages) >= 8
+    text = config.read_bytes().decode("utf-8")
+    line = 'lane_plan = "lane-plan.toml"\n'
+    assert text.count(line) == 1
+    config.write_bytes(text.replace(line, "").encode("utf-8"))
+    shutil.rmtree(out)
+    code, out, *printed_without = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0 and written_bytes(out) == pages
+    assert printed_without == printed

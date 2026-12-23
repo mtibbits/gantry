@@ -433,7 +433,7 @@ def test_sample_config_loads_inside_samples():
     assert GANTRY_SAMPLE.is_file()
     c = cfg.load_config(GANTRY_SAMPLE)
     samples = os.path.normcase(str(SAMPLES.resolve()))
-    paths = [c.devagent_config, c.output_dir, c.portfolio_file, c.fires_list]
+    paths = [c.devagent_config, c.output_dir, c.portfolio_file, c.fires_list, c.lane_plan]
     for site in c.sites.values():
         paths += [site.requirements, site.estimates, site.history]
     histories = [s.history for s in c.sites.values() if isinstance(s.history, PurePath)]
