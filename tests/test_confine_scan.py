@@ -252,6 +252,7 @@ KEPT = frozenset({
     "gantry/schedule.py",
     "gantry/sites.py",
     "gantry/stamp.py",
+    "gantry/strict_json.py",
     "gantry/trace.py",
     "gantry/verification.py",
     "gantry/wbs_history.py",
