@@ -185,7 +185,8 @@ def with_script(script):
 @pytest.mark.parametrize("key", ["Issue-2", "Issue-20"], ids=["network", "schedule"])
 def test_link_waits_for_the_load_event(node, served, key):  # noqa: F811
     # A scroll made before it loses to the browser's own scroll to the anchor, which jsdom does not make.
-    probe = ('document.addEventListener("DOMContentLoaded", () => document.body.setAttribute('
+    # The probe comes after the page's script, and on window, where the event arrives last.
+    probe = ('window.addEventListener("DOMContentLoaded", () => document.body.setAttribute('
              '"data-early", String(document.querySelector("#pane .pin") !== null)));')
     with opened(served, f"#leaf-{key}", with_script(probe)) as page:
         assert page.query("body")[0].attrs["data-early"] == "false"
