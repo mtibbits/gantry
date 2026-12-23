@@ -2,7 +2,8 @@
 
     look_back(sites, actuals, start, end, reference) -> LookBack
 
-gives the issues that finished in the stretch and what was not known, from the sites' leaves and the
+gives the issues that finished in the stretch, the machines they ran on, each machine's time per site,
+the totals and what was not measured, from the sites' leaves and the
 actuals part of devagent's portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing and
 decides no words of a page. docs/look-back.md states the rules.
 
@@ -11,9 +12,9 @@ only: Python subtracts two times that share a zone by their wall clocks, which l
 clock change.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta, timezone
-from itertools import pairwise
+from itertools import chain, pairwise
 from typing import NamedTuple
 
 from gantry.actuals import (DONE, NO_EVENTS, Coverage, coverage, event_date, finish_date, leaf_issues,
@@ -26,6 +27,12 @@ SKIPPED = "skipped"
 # A date with no time stands for the last second of its UTC day.
 DAY_END = time(23, 59, 59, tzinfo=timezone.utc)
 HOUR = timedelta(hours=1)
+# devagent's name for the build machine in a session's host. Its spans never use it (devagent#1343).
+LOCAL = "local"
+# The words for what a figure or a lane of a LookBack is when it is None, and for Machine.no_issue_h.
+NOT_MEASURED = "not measured"
+MACHINE_NOT_KNOWN = "machine not known"
+NO_ISSUE = "no issue worked on"
 
 
 @dataclass(frozen=True)
@@ -69,6 +76,7 @@ class Issue:
     # Hours inside the time looked at, parked time apart. None, not measured: no start, or for the phases no step name.
     phase_h: tuple[float, ...] | None  # one per phase of phases.PHASE_NAMES
     parked_h: float | None
+    machine: str | None  # where it was worked on most, over its whole life; None: machine not known
     machines: tuple[OnMachine, ...]  # every machine that a span or a session names, by name
     busy_h: float | None  # over its machines; None, not measured, when it has no span, as `waiting_h`
     waiting_h: float | None
@@ -85,10 +93,40 @@ class SiteWeek:
 
 
 @dataclass(frozen=True)
+class Lane:
+    """One site's work on one machine: a finished issue belongs to it, or there was busy time in the stretch."""
+
+    machine: str | None  # None: the machine is not known
+    site: str
+    issues: tuple[str, ...]  # the finished issues whose machine this is, by finish
+    worked: tuple[str, ...]  # the issues, finished or not, worked on here in the stretch, in line order
+    busy: tuple[tuple[datetime, datetime], ...]  # over every issue of the site, joined, inside the stretch
+    waiting: tuple[tuple[datetime, datetime], ...]
+    busy_h: float | None  # None, not measured, when no issue of the lane has a span, as `waiting_h`
+    waiting_h: float | None
+
+
+@dataclass(frozen=True)
+class Machine:
+    """A machine that has a lane."""
+
+    name: str
+    # The hours in which no issue of any site was busy or waiting there. None, not measured, when an issue
+    # of the week that ran there has no span.
+    no_issue_h: float | None
+    may_be_high: bool  # an issue of the week has no span and may have run here
+
+
+@dataclass(frozen=True)
 class Week:
     issues: tuple[Issue, ...]  # by finish, then the order of the sites, then line order
     skipped: tuple[Issue, ...]  # the same of skipped leaves, in no count
     sites: tuple[SiteWeek, ...]  # every site passed, in order
+    lanes: tuple[Lane, ...]  # by machine, then the order of the sites; machine not known last
+    machines: tuple[Machine, ...]  # by name
+    without_lane: tuple[str, ...]  # the other machines the actuals name, by name
+    busy_h: float | None  # the sum of the lanes'; None when nothing was measured, as `waiting_h`
+    waiting_h: float | None
     unmeasured: int  # the finished issues with no span, whose hours are not measured
     dropped_spans: int  # the damaged spans the reader dropped, over every issue of the document
 
@@ -101,7 +139,8 @@ class LookBack:
     start: datetime
     end: datetime  # the reference time when the stretch is open
     open: bool  # the stretch goes on after the reference time
-    coverage: Coverage
+    coverage: Coverage  # `local` read as the build machine's name when that is known
+    build_machine: str | None  # the machine that `local` is, when the document shows it (_build_machine)
     reason: str | None  # why there are no figures (actuals.no_data_reason)
     week: Week | None
 
@@ -187,8 +226,26 @@ def _clip(intervals, low, high) -> list:
     return [pair for start, end in intervals for pair in _cut(start, end, low, high)]
 
 
+def _length(intervals) -> timedelta:
+    return sum((end - start for start, end in intervals), timedelta())
+
+
 def _hours(intervals) -> float:
-    return sum((end - start for start, end in intervals), timedelta()) / HOUR
+    return _length(intervals) / HOUR
+
+
+def _build_machine(actuals) -> str | None:
+    """The name that the spans of the build machine carry: the one machine named by the spans of the
+    issues whose sessions are all `local`. None when they name none or several. The time looked at plays
+    no part, so every stretch of one document gets the same answer."""
+    names = {span.host for slot in actuals.issues.values() if slot.hosts == (LOCAL,) and slot.spans is not None
+             for span in slot.spans.busy + slot.spans.waiting}
+    return names.pop() if len(names) == 1 and LOCAL not in names else None
+
+
+def _mapped(hosts, build_machine) -> set:
+    """The machines that session hosts name, `local` read as the build machine's name when it is known."""
+    return {build_machine if host == LOCAL and build_machine is not None else host for host in hosts}
 
 
 def _by_host(slot, reference) -> dict:
@@ -254,8 +311,17 @@ def _stretches(rows, start, end, stretch) -> tuple:
     return tuple(sorted(made, key=lambda part: part.start))
 
 
-def _issue(site, leaf, slot, rows, finish, day_only, stretch) -> Issue:
-    """The Issue of a leaf that finished in `stretch`, from its slot and its _rows."""
+def _main_machine(held, hosts) -> str | None:
+    """Where an issue belongs: the machine with most of its busy time, the first by name of equal ones.
+    With no spans (_by_host gave none) it is the one machine its sessions name, or None."""
+    if held:
+        return max(sorted(held), key=lambda name: _length(held[name][0]))
+    return next(iter(hosts)) if len(hosts) == 1 else None
+
+
+def _issue(site, leaf, slot, held, hosts, rows, finish, day_only, stretch) -> Issue:
+    """The Issue of a leaf that finished in `stretch`, from its slot, its _by_host, the machines its
+    sessions name and its _rows."""
     # By time alone: checklist times have whole minutes, and rows of one minute keep the document's order.
     timed = sorted(((row, when) for row, when in rows if when is not None), key=lambda pair: pair[1])
     spans = slot.spans.busy if slot.spans is not None else ()
@@ -269,35 +335,85 @@ def _issue(site, leaf, slot, rows, finish, day_only, stretch) -> Issue:
         if any(row.event == "step_done" and row.step is not None for row, _ in timed):
             phase_h = tuple(_hours((part.start, part.end) for part in parts if part.phase == phase)
                             for phase in range(len(PHASE_NAMES)))
-    hosts = _by_host(slot, stretch.reference)
-    machines = tuple(_on_machine(name, hosts.get(name), stretch, end) for name in sorted({*hosts, *slot.hosts}))
-    busy_h, waiting_h = (_hours(pair for machine in machines for pair in getattr(machine, kind)) if hosts else None
+    machines = tuple(_on_machine(name, held.get(name), stretch, end) for name in sorted({*held, *hosts}))
+    busy_h, waiting_h = (_hours(pair for machine in machines for pair in getattr(machine, kind)) if held else None
                          for kind in ("busy", "waiting"))
     return Issue(site, leaf.issue, leaf.key, leaf.title, start, finish, day_only, end,
                  start is not None and start < stretch.start, end > stretch.end,
                  sum(row.event == "revision_started" for row, _ in rows), parts, phase_h, parked_h,
-                 machines, busy_h, waiting_h)
+                 _main_machine(held, hosts), machines, busy_h, waiting_h)
 
 
-def _site_week(name, data, slots, stretch):
+def _site_week(name, data, slots, held, build_machine, stretch):
     """A site's SiteWeek, and its finished and its skipped issues, in line order. `slots` is the
-    document's {(site, issue): IssueActuals}."""
+    document's {(site, issue): IssueActuals}, and `held` the same of each slot's _by_host."""
     leaves = leaf_issues(data)
-    held = {issue: slots[name, issue] for issue in leaves if (name, issue) in slots}
-    if any(slot.events is None for slot in held.values()):
+    own = {issue: slots[name, issue] for issue in leaves if (name, issue) in slots}
+    if any(slot.events is None for slot in own.values()):
         return SiteWeek(name, None, None, NO_EVENTS), [], []
     found = {DONE: [], SKIPPED: []}
     unknown = sum(leaf.issue is None and leaf.state == DONE for leaf in data.leaves)
     for issue, leaf in leaves.items():
         if leaf.state not in found:
             continue
-        rows = _rows(held[issue].events, stretch.reference) if issue in held else []
+        rows = _rows(own[issue].events, stretch.reference) if issue in own else []
         finished = _finish(rows, stretch.reference)
         if finished is None:
             unknown += leaf.state == DONE
         elif stretch.holds(finished[0]):
-            found[leaf.state].append(_issue(name, leaf, held[issue], rows, *finished, stretch))
+            found[leaf.state].append(_issue(name, leaf, own[issue], held[name, issue],
+                                            _mapped(own[issue].hosts, build_machine), rows, *finished, stretch))
     return SiteWeek(name, len(found[DONE]), unknown, None), found[DONE], found[SKIPPED]
+
+
+def _lanes(sites, held, issues, stretch) -> tuple:
+    """The Lanes of the finished `issues` and of every leaf's busy time in `stretch`."""
+    spans, finished = {}, {}
+    for site, data in sites.items():
+        for issue in leaf_issues(data):
+            for machine, (busy, waiting) in held.get((site, issue), {}).items():
+                lane = spans.setdefault((machine, site), ([], [], []))
+                inside = _clip(busy, stretch.start, stretch.end)
+                lane[0].extend(inside)
+                lane[1].extend(_clip(waiting, stretch.start, stretch.end))
+                lane[2].extend([issue] if inside else [])
+    for issue in issues:
+        finished.setdefault((issue.machine, issue.site), []).append(issue)
+    order = {site: n for n, site in enumerate(sites)}
+    out = []
+    for key in sorted(finished.keys() | {key for key, lane in spans.items() if lane[2]},
+                      key=lambda key: (key[0] is None, key[0] or "", order[key[1]])):
+        busy, waiting, worked = spans.get(key, ([], [], []))
+        busy, waiting, own = tuple(_union(busy)), tuple(_union(waiting)), finished.get(key, [])
+        measured = worked or any(issue.busy_h is not None for issue in own)
+        out.append(Lane(*key, tuple(issue.issue for issue in own), tuple(worked), busy, waiting,
+                        _hours(busy) if measured else None, _hours(waiting) if measured else None))
+    return tuple(out)
+
+
+def _machines(lanes, held, unmeasured, build_machine, stretch) -> tuple:
+    """The Machine of each machine that has a lane. `unmeasured` is the issues of the week, finished or
+    skipped, that have no span."""
+    # Such an issue on `local`, with no name for it, ran on one of the machines and nothing says which.
+    high = any(issue.machine is None or (issue.machine == LOCAL and build_machine is None) for issue in unmeasured)
+    without = {issue.machine for issue in unmeasured}
+    out = []
+    for name in sorted({lane.machine for lane in lanes if lane.machine is not None}):
+        used = _union(pair for slot in held.values() for kind in slot.get(name, ())
+                      for pair in _clip(kind, stretch.start, stretch.end))
+        free = None if name in without else (stretch.end - stretch.start - _length(used)) / HOUR
+        out.append(Machine(name, free, high))
+    return tuple(out)
+
+
+def _totals(sites, held, lanes):
+    """The week's busy and waiting hours, the sum of the lanes that have a figure. With no lane at all
+    they are 0 when some leaf has a span, and else not measured, as when no lane has a figure."""
+    measured = [lane for lane in lanes if lane.busy_h is not None]
+    if not measured and (lanes or not any(held.get((site, issue)) for site, data in sites.items()
+                                          for issue in leaf_issues(data))):
+        return None, None
+    return tuple(_hours(chain.from_iterable(getattr(lane, kind) for lane in measured)) for kind in ("busy", "waiting"))
 
 
 def _by_finish(issues) -> tuple:
@@ -312,17 +428,25 @@ def look_back(sites, actuals, start, end, reference) -> LookBack:
     ActualsInput. ValueError for a time with no zone, a stretch that does not start before it ends, and
     one that starts after the reference time."""
     stretch = _stretch(start, end, reference)
-    known = (stretch.start, stretch.end, stretch.open, coverage(actuals))
+    build_machine, covers = _build_machine(actuals), coverage(actuals)
+    covers = replace(covers, hosts=tuple(sorted(_mapped(covers.hosts, build_machine))))
+    known = (stretch.start, stretch.end, stretch.open, covers, build_machine)
     reason = no_data_reason(actuals)
     if reason is not None:
         return LookBack(*known, reason, None)
+    held = {key: _by_host(slot, stretch.reference) for key, slot in actuals.issues.items()}
     counts, issues, skipped = [], [], []
     for name, data in sites.items():
-        site, done, dropped = _site_week(name, data, actuals.issues, stretch)
+        site, done, dropped = _site_week(name, data, actuals.issues, held, build_machine, stretch)
         counts.append(site)
         issues += done
         skipped += dropped
-    dropped_spans = sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)
+    issues, skipped = _by_finish(issues), _by_finish(skipped)
+    lanes = _lanes(sites, held, issues, stretch)
+    unmeasured = [issue for issue in issues + skipped if issue.busy_h is None]
+    named = set(covers.hosts).union(*held.values())
     return LookBack(*known, None, Week(
-        _by_finish(issues), _by_finish(skipped), tuple(counts), sum(issue.busy_h is None for issue in issues),
-        dropped_spans))
+        issues, skipped, tuple(counts), lanes, _machines(lanes, held, unmeasured, build_machine, stretch),
+        tuple(sorted(named - {lane.machine for lane in lanes})), *_totals(sites, held, lanes),
+        sum(issue.busy_h is None for issue in issues),
+        sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)))

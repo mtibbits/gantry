@@ -1,11 +1,14 @@
 """One week worked out from the records (#298): gantry/look_back.py, from constructed documents.
 
 In order: the week and the finish time, the counts and the reasons for no figures, an issue's start,
-end and phases, and its hours. Every input goes
+end and phases, its hours, and the machines, lanes and totals. Every input goes
 through the portfolio reader (account), and the default week is Monday to Monday in a -05:00 zone.
 docs/look-back.md states the rules.
 """
 
+import ast
+import builtins
+import copy
 import json
 from datetime import datetime, timedelta, timezone, tzinfo
 
@@ -15,6 +18,7 @@ import helpers_portfolio as hp
 from gantry import actuals, phases
 from gantry.look_back import look_back
 from gantry.portfolio_json import map_document
+from page_safety import HOSTILE
 
 EST = timezone(timedelta(hours=-5))
 START, END = datetime(2026, 11, 9, tzinfo=EST), datetime(2026, 11, 16, tzinfo=EST)
@@ -523,3 +527,258 @@ def test_input_order_does_not_matter():
                  waiting=[(on(11, 12), on(11, 13), "h2"), (on(11, 15), on(11, 17), "h1")])
     turned = {kind: values[::-1] for kind, values in spans.items()}
     assert one(*rows, spans=spans) == one(*rows[::-1], spans=turned)
+
+
+# --- machines, lanes and totals ------------------------------------------------------------------
+
+
+def done(day=11, hour=14, first=8, **more):
+    """The slot of an issue first seen at `first` and merged at `hour` that day."""
+    return work(row(day, first, "revision_started"), closed(f"2026-11-{day:02}"), merged(on(day, hour)), **more)
+
+
+def lanes(got):
+    return [(lane.machine, lane.site, lane.issues, lane.worked, lane.busy_h, lane.waiting_h) for lane in got.week.lanes]
+
+
+def free(got):
+    return {machine.name: (machine.no_issue_h, machine.may_be_high) for machine in got.week.machines}
+
+
+def test_main_machine_is_chosen_over_the_whole_life():
+    got = one(*DONE_AT_14, hosts=("tower",), spans=busy((on(2), on(3), "tower"), (on(11, 8), on(11, 12), "laptop")))
+    assert got.machine == "tower"
+    assert [(m.name, m.busy_h) for m in got.machines] == [("laptop", 4.0), ("tower", 0.0)]
+    # Overlapping spans count once there too: 3 h on tower as two spans of 3 h, 4 h on laptop.
+    got = one(*DONE_AT_14, spans=busy((on(11, 8), on(11, 11), "tower"), (on(11, 8), on(11, 11), "tower"),
+                                      (on(11, 8), on(11, 12), "laptop")))
+    assert got.machine == "laptop"
+    # Time after the reference is not known yet.
+    got = one(*DONE_AT_14, reference=on(11, 14), spans=busy((on(11, 13), on(12), "tower"), (on(11, 8), on(11, 10), "laptop")))
+    assert got.machine == "laptop"
+
+
+@pytest.mark.parametrize("hosts, spans, machine", [
+    (("h1",), hp.ABSENT, "h1"), (("h1", "h1"), hp.ABSENT, "h1"), (("h1", "h2"), hp.ABSENT, None), ((), hp.ABSENT, None),
+    # Equal busy time: the first name. Waiting alone: the machine that waited, not one with no span.
+    ((), busy((on(11, 8), on(11, 9), "h2"), (on(11, 9), on(11, 10), "h1")), "h1"),
+    (("a",), busy(waiting=[(on(11, 8), on(11, 9), "h2")]), "h2"),
+])
+def test_main_machine_without_spans(hosts, spans, machine):
+    got = account([("x", "Issue-1", work(*DONE_AT_14, hosts=hosts, spans=spans)), SEEN])
+    assert got.week.issues[0].machine == machine
+    assert [lane.machine for lane in got.week.lanes if lane.issues] == [machine]
+
+
+def test_lanes():
+    got = account({
+        "beta": [("x", "Issue-1", done(spans=busy((on(11, 8), on(11, 10), "h2"), (on(11, 10), on(11, 11), "h1")))),
+                 (" ", "Issue-2", work(spans=busy((on(10, 8), on(10, 9), "h2"))))],
+        "alpha": [(" ", "Issue-1", work(spans=busy((on(10, 8), on(10, 9), "h2")))),
+                  (" ", "Issue-2", work(spans=busy(waiting=[(on(10, 8), on(10, 9), "h3")]))),
+                  (" ", "Issue-3", work(spans=busy((on(2), on(3), "h4")))),
+                  ("x", "Issue-4", done(hosts=("h1", "h2")))]})
+    # By machine, then the order of the sites; a waiting span alone, or time outside the week, makes no lane.
+    assert lanes(got) == [
+        ("h1", "beta", (), ("Issue-1",), 1.0, 0.0),
+        ("h2", "beta", ("Issue-1",), ("Issue-1", "Issue-2"), 3.0, 0.0),
+        ("h2", "alpha", (), ("Issue-1",), 1.0, 0.0),
+        (None, "alpha", ("Issue-4",), (), None, None)]
+    assert got.week.lanes[1].busy == ((on(10, 8), on(10, 9)), (on(11, 8), on(11, 10)))
+    assert got.week.without_lane == ("h3", "h4")
+
+
+def test_a_skipped_issue_makes_no_lane():
+    got = account([("-", "Issue-1", done()), SEEN])
+    assert (ids(got.week.skipped), got.week.lanes, got.week.machines) == (["Issue-1"], (), ())
+
+
+def test_lane_counts_overlap_once_and_the_week_sums_lanes():
+    spans = busy((on(11, 8), on(11, 10), "h1"), waiting=[(on(11, 10), on(11, 11), "h1")])
+    same = account([("x", "Issue-1", done(spans=spans)), ("x", "Issue-2", done(spans=spans))])
+    assert [issue.busy_h for issue in same.week.issues] == [2.0, 2.0]
+    assert (lanes(same)[0][4:], same.week.busy_h, same.week.waiting_h) == ((2.0, 1.0), 2.0, 1.0)
+    apart = account({"alpha": [("x", "Issue-1", done(spans=spans))], "beta": [("x", "Issue-1", done(spans=spans))]})
+    assert (len(apart.week.lanes), apart.week.busy_h, apart.week.waiting_h) == (2, 4.0, 2.0)
+
+
+def test_time_after_an_issues_end_counts_for_the_lane():
+    spans = busy((on(11, 8), on(11, 10), "h1"), waiting=[(on(11, 12), on(11, 20), "h1")])
+    got = account([("x", "Issue-1", done(spans=spans))]).week
+    assert (got.issues[0].waiting_h, got.waiting_h) == (2.0, 8.0)  # the six hours after 14:00
+
+
+H1_WORK = busy((on(10, 8), on(10, 10), "h1"), waiting=[(on(10, 9), on(10, 12), "h1")])  # 4 h of the machine's time
+
+
+def test_no_issue_worked_on():
+    # Over every site, waiting as well as busy, overlaps once: 08:00 to 12:00 and 11:00 to 13:00.
+    got = account({"alpha": [(" ", "Issue-1", work(spans=H1_WORK))],
+                   "beta": [("x", "Issue-1", done(10, spans=busy((on(10, 11), on(10, 13), "h1"))))]})
+    assert free(got) == {"h1": (163.0, False)}
+    # Work on an issue that is no leaf is still work on an issue; it makes no lane.
+    doc = written({"alpha": [("x", "Issue-1", done(spans=busy((on(11, 8), on(11, 9), "h1"))))]})
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=H1_WORK)})
+    stray = of_document(doc)
+    assert free(stray) == {"h1": (163.0, False)} and lanes(stray)[0][3:5] == (("Issue-1",), 1.0)
+    # An open week is as long as it is so far.
+    assert free(account([("x", "Issue-1", done(spans=H1_WORK))], reference=START + timedelta(days=3))) == {
+        "h1": (68.0, False)}
+
+
+@pytest.mark.parametrize("glyph", ["x", "-"])
+def test_an_issue_with_no_spans_leaves_no_figure(glyph):
+    measured = [("x", "Issue-1", done(spans=H1_WORK)),
+                ("x", "Issue-2", done(spans=busy((on(11, 8), on(11, 9), "h2"))))]
+    got = account([*measured, (glyph, "Issue-3", done(hosts=("h1",)))])
+    assert free(got) == {"h1": (None, False), "h2": (167.0, False)}
+    # On a machine nobody can name it makes every figure too high, perhaps.
+    got = account([*measured, (glyph, "Issue-3", done(hosts=("h1", "h2")))])
+    assert free(got) == {"h1": (164.0, True), "h2": (167.0, True)}
+    # One that finished in another week says nothing of this one.
+    got = account([*measured, (glyph, "Issue-3", done(3, hosts=("h1", "h2")))])
+    assert free(got) == {"h1": (164.0, False), "h2": (167.0, False)}
+
+
+def test_machines_without_a_lane_are_named():
+    got = account([("x", "Issue-1", done(spans=busy((on(11, 8), on(11, 9), "h1")))), (" ", "Issue-2", work(hosts=("h9", "h0")))])
+    assert (got.week.without_lane, got.coverage.hosts) == (("h0", "h9"), ("h0", "h1", "h9"))
+
+
+def test_totals_not_measured():
+    def totals(*rows):
+        got = account(list(rows)).week
+        return got.busy_h, got.waiting_h
+
+    assert totals(("x", "Issue-1", done())) == (None, None)  # a lane, and no lane with a figure
+    assert totals(SEEN) == (None, None)  # no lane, and nothing was measured
+    elsewhere = (" ", "Issue-2", work(spans=busy((on(2), on(3), "h1"))))
+    assert totals(elsewhere) == (0.0, 0.0)  # no lane, though spans were measured
+    assert totals(("x", "Issue-1", done(hosts=("h2",))), ("x", "Issue-3", done(spans=H1_WORK))) == (2.0, 3.0)
+    # Spans on an issue that is no leaf do not make the week measured.
+    doc = written({"alpha": [SEEN]})
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=H1_WORK)})
+    assert of_document(doc).week.busy_h is None
+
+
+ON_LAPTOP = busy((on(11, 8), on(11, 9), "laptop"))
+LOCAL = ("x", "Issue-1", done(hosts=("local",), spans=ON_LAPTOP))
+
+
+def names(got):
+    return (got.build_machine, [lane.machine for lane in got.week.lanes], got.coverage.hosts, got.week.without_lane)
+
+
+def test_local_and_the_build_machine():
+    # The spans of an issue whose sessions are all `local` name the build machine.
+    assert names(account([LOCAL])) == ("laptop", ["laptop"], ("laptop",), ())
+    # An issue with no spans is then in the same lane, also when its sessions give both names.
+    for hosts in (("local",), ("local", "laptop"), ("local", "local")):
+        got = account([LOCAL, ("x", "Issue-2", done(hosts=hosts))])
+        assert names(got) == ("laptop", ["laptop"], ("laptop",), ())
+        assert got.week.issues[1].machine == "laptop" and got.week.lanes[0].issues == ("Issue-1", "Issue-2")
+        assert [machine.name for machine in got.week.issues[1].machines] == ["laptop"]
+    # Evidence outside the week, by a waiting span, or on an issue that is no leaf, is still evidence.
+    far = (" ", "Issue-3", work(hosts=("local",), spans=busy(waiting=[(on(2), on(3), "laptop")])))
+    assert names(account([far, ("x", "Issue-2", done(hosts=("local",)))])) == ("laptop", ["laptop"], ("laptop",), ())
+    doc = written({"alpha": [("x", "Issue-2", done(hosts=("local",)))]})
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": far[2]})
+    assert names(of_document(doc)) == ("laptop", ["laptop"], ("laptop",), ())
+
+
+def test_local_is_not_named():
+    # No issue whose sessions are all `local` has a usable span: every name is as written.
+    bare = ("x", "Issue-2", done(hosts=("local",)))
+    damaged = (" ", "Issue-3", work(hosts=("local",), spans={"busy": [7], "waiting": []}))
+    assert names(account([bare, damaged])) == (None, ["local"], ("local",), ())
+    mixed = ("x", "Issue-4", done(hosts=("local", "tower"), spans=ON_LAPTOP))
+    assert names(account([mixed])) == (None, ["laptop"], ("local", "tower"), ("local", "tower"))
+    # A mixed issue is no evidence against a name either.
+    elsewhere = ("x", "Issue-4", done(hosts=("local", "tower"), spans=busy((on(11, 8), on(11, 9), "tower"))))
+    assert names(account([LOCAL, elsewhere]))[0] == "laptop"
+    # A span that itself says `local` names nothing.
+    assert account([("x", "Issue-1", done(hosts=("local",), spans=busy((on(11, 8), on(11, 9), "local"))))]).build_machine is None
+
+
+@pytest.mark.parametrize("rows", [
+    [LOCAL, ("x", "Issue-5", done(hosts=("local",), spans=busy((on(11, 9), on(11, 10), "old-name"))))],
+    [("x", "Issue-1", done(hosts=("local",), spans=busy((on(11, 8), on(11, 9), "laptop"), (on(11, 9), on(11, 10), "old-name"))))],
+])
+def test_two_names_leave_local_apart_and_mark_the_figures(rows):
+    got = account(rows)
+    assert got.build_machine is None and "local" in got.week.without_lane
+    assert {high for _, high in free(got).values()} == {False}
+    # An issue with no spans ran on `local`: one of the named machines, and nothing says which.
+    got = account([*rows, ("x", "Issue-2", done(hosts=("local",)))])
+    assert [lane.machine for lane in got.week.lanes] == ["laptop", "local", "old-name"]
+    assert free(got)["local"] == (None, True) and {high for _, high in free(got).values()} == {True}
+
+
+# --- the function itself -------------------------------------------------------------------------
+
+CLOCK = ("now", "today", "utcnow", "fromtimestamp")
+
+
+def reads(source):
+    """What `source` holds that could read the clock or open a file: a clock name in any place, the
+    `time` module, and the builtin `open` read as a name."""
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+        if name in CLOCK or (isinstance(node, ast.Name) and name == "open" and isinstance(node.ctx, ast.Load)):
+            found.append(name)
+        if isinstance(node, ast.ImportFrom):
+            found += [alias.name for alias in node.names if alias.name in CLOCK]
+            found += ["time"] if node.module == "time" else []
+        if isinstance(node, ast.Import):
+            found += [alias.name for alias in node.names if alias.name == "time"]
+    return found
+
+
+def test_the_scan_finds_each_read():
+    for source, want in (("datetime.now(utc)", "now"), ("date.today()", "today"), ("f = datetime.utcnow", "utcnow"),
+                         ("date.fromtimestamp(0)", "fromtimestamp"), ("import time", "time"),
+                         ("from time import sleep", "time"), ("open('x')", "open"), ("f = open", "open")):
+        assert reads(source) == [want], source
+    # A field called `open`, set by name and read as an attribute, and datetime's `time` are no reads.
+    assert reads("from datetime import time\nclass Kept:\n    open: bool\nKept(open=True).open") == []
+
+
+def full_document():
+    """A document with a bit of everything: two sites, skipped, spanless and undated issues, a stray slot."""
+    doc = written({
+        "alpha": [LOCAL, ("x", "Issue-2", done(12, hosts=("h1", "h2"))), ("-", "Issue-3", done(spans=H1_WORK)),
+                  ("x", "Issue-4", None), (" ", "Issue-5", work(spans=H1_WORK))],
+        "beta": [("x", "Issue-1", work(OPENED, step(11, 10, "draft"), row(11, 11, "parked"), *MERGE_ROWS, spans=H1_WORK))]})
+    doc["projects"][0]["issues"].append({"issue": "Issue-77", "actuals": work(spans=busy((on(12), on(13), "tower")))})
+    return doc
+
+
+def test_reads_no_clock_and_opens_no_file(monkeypatch):
+    for name in ("look_back.py", "actuals.py"):
+        assert reads((hp.sp.ROOT / "gantry" / name).read_text(encoding="utf-8")) == [], name
+    want = of_document(full_document())
+    assert len(want.week.issues) == 3 and len(want.week.lanes) == 4
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a file was opened")
+
+    monkeypatch.setattr(builtins, "open", refuse)
+    assert of_document(full_document()) == want
+
+
+def test_the_inputs_are_not_changed():
+    doc = full_document()
+    read, again = map_document(doc), map_document(copy.deepcopy(doc))
+    sites = {p.name: p.data for p in read.projects}
+    look_back(sites, read.actuals, START, END, AFTER)
+    assert sites == {p.name: p.data for p in again.projects} and read.actuals == again.actuals
+
+
+def test_names_are_returned_as_written():
+    text = HOSTILE[0]
+    spans = busy((on(11, 8), on(11, 9), text))
+    doc = hp.document(hp.project(text, hp.node(text, glyph="x", issue="Issue-1")))
+    got = of_document(hp.with_actuals(doc, {(text, "Issue-1"): done(spans=spans)}))
+    (issue,), (lane,) = got.week.issues, got.week.lanes
+    assert {issue.site, issue.title, issue.machine, lane.machine, lane.site, got.week.machines[0].name} == {text}

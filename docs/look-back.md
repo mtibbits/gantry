@@ -124,3 +124,63 @@ only its sessions name is listed with no hours.
 
 A week with a clock change is an hour shorter or longer than 168 hours, and
 its hours are counted as they passed.
+
+## Lanes
+
+A lane is one site's work on one machine. There is one for each machine and
+site that has a finished issue or busy time in the stretch.
+
+- An issue belongs to the machine with most of its busy time, counted over
+  its whole life up to the reference time and not only the stretch. Of
+  machines with equal time, the first by name. The result names every
+  machine the issue ran on, with its hours.
+- An issue with no spans belongs to the machine its sessions name, when they
+  all name one. Otherwise it is in its site's lane named "machine not
+  known".
+- A lane's times are those of all the site's issues on that machine,
+  finished or not, joined where they overlap. So a lane can hold time of an
+  issue that finished in another week, or that is drawn on another machine.
+  The lane lists the issues that were worked on in it.
+- Waiting alone makes no lane. In a week in which a machine only waited, it
+  has no lane, and its waiting is not in the week's.
+- The machines that the actuals name and that have no lane are listed.
+
+A session's machine is `local` when it ran on the build machine, while a
+span carries that machine's own name (devagent#1343), and the document does
+not say that they are the same. Gantry works it out: when the spans of all
+the issues whose sessions are all `local` name one machine, that machine is
+the build machine, and `local` is read as its name everywhere in the result.
+The strategic page still says `local`. When those spans name no machine, or
+two, `local` stays a machine of its own. That happens after a change of the
+machine's `host_id`, until the old name is gone from the actuals.
+
+## Totals
+
+- Finished issues are counted per site.
+- The week's busy and waiting hours are the sum of its lanes'. In one lane,
+  overlapping spans count once. The week's waiting can be larger than the
+  sum over its issues, because time after an issue's end counts for the lane
+  only.
+- For each machine that has a lane, "no issue worked on" is the part of the
+  stretch in which no issue of any site was busy or waiting there. It counts
+  spans on issues that no leaf holds too, which are in no lane. Work that
+  devagent charges to no issue has no times, so the figure does not say that
+  the machine was idle.
+
+## What was not measured
+
+A figure that was not measured is absent and never 0:
+
+- the hours of an issue with no spans, and of a lane whose issues have none;
+- the week's hours, when no lane has a figure, or when there is no lane and
+  no leaf's issue has a span;
+- a machine's "no issue worked on", when a finished or skipped issue of the
+  week that ran there has no spans.
+
+Every machine's "no issue worked on" is marked as perhaps too high while
+such an issue is in "machine not known", or ran on `local` and Gantry could
+not work out which machine that is.
+
+The mark covers the issues of the week only. An issue with no spans that did
+not finish, or that is in no week because its history was not read or its
+finish day is not known, can leave a figure too high with no mark.
