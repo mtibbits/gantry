@@ -783,10 +783,16 @@ def coverage_text(result, model) -> str:
     summary = model.effort
     if summary.no_data is not None:
         return summary.no_data
-    hosts, when = ", ".join(summary.coverage.hosts), _actuals_time(result, summary)
+    return coverage_line(summary.coverage.hosts, _actuals_time(result, summary))
+
+
+def coverage_line(hosts, when) -> str:
+    """What actuals that name these hosts cover, for this page and the look-back page (#299). `when` is
+    their generation time, written as the stamp writes a time, or None to leave it out."""
+    names = ", ".join(hosts)
     if when is None:
-        return COVERAGE_NO_TIME.format(hosts=hosts)
-    return COVERAGE.format(time=_aware(when, "actuals' generation time"), hosts=hosts)
+        return COVERAGE_NO_TIME.format(hosts=names)
+    return COVERAGE.format(time=_aware(when, "actuals' generation time"), hosts=names)
 
 
 def _coverage(result, model) -> Markup:

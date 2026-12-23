@@ -22,6 +22,7 @@ from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.portfolio_json import EventRow, IssueActuals, map_document, read_portfolio
 from gantry.roots import directory_roots
+from gantry.views.strategic import coverage_line
 from helpers_config import copy_samples, demo_build, lands, write_site_tree, written_bytes
 from helpers_strategic import effort_line, page_data
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
@@ -1728,6 +1729,15 @@ def headline_of(index):
     """(text, attributes) of the index's headline figure."""
     (fig,) = page_figures(index, "headline", by_id(index, "headline"))
     return text_of(index, fig), index.elements[fig]["attrs"]
+
+
+def test_coverage_line():
+    # The look-back page (#299) names its own hosts with it.
+    when = datetime(2026, 1, 12, 4, tzinfo=timezone(timedelta(hours=-5)))
+    assert coverage_line(("h1", "h2"), when) == COVERAGE.format(hosts="h1, h2")
+    assert coverage_line(["h1"], None) == COVERAGE.format(hosts="h1").replace(" as of 2026-01-12 09:00 UTC,", "")
+    with pytest.raises(ValueError, match="timezone-aware"):
+        coverage_line(["h1"], datetime(2026, 1, 12))
 
 
 DEMO_COVERAGE = ("actuals covering sessions from hosts: gannet, tern; only sessions whose archives reached this "

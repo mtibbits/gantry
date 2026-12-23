@@ -113,8 +113,9 @@ class Machine:
     # The hours in which no issue of any site was busy or waiting there. None, not measured, when the
     # hours of an issue of the week that belongs there are not.
     no_issue_h: float | None
-    # An issue of the week ran here for hours that are not measured, or its machine is not known. An issue
-    # that belongs to another machine and also ran on an unnamed `local` does not set it.
+    # An issue of the week that belongs to another machine ran here for hours that are not measured, or
+    # the machine of one is not known. One that belongs to another machine and also ran on an unnamed
+    # `local` does not set it.
     may_be_high: bool
 
 
@@ -134,8 +135,8 @@ class Week:
 
 @dataclass(frozen=True)
 class LookBack:
-    """The account of a stretch: `week`, or the one `reason` there is none. Every time is in UTC. Its
-    shape is provisional until the page that draws it (#299), its first caller, lands."""
+    """The account of a stretch: `week`, or the one `reason` there is none. Every time is in UTC. The page
+    that draws it is gantry/views/look_back.py."""
 
     start: datetime
     end: datetime  # the reference time when the stretch is open
