@@ -96,6 +96,9 @@ def unused(got):
     return [(name_of(u.source), u.why, held_by(u.stuck)) for u in got.unused]
 
 
+TERN = machine("tern")
+
+
 # --- a machine's copy and the planning copy ---------------------------------------------------
 
 
@@ -195,6 +198,22 @@ def test_two_machines():
     assert name_of(got.source) == "gannet" and held_by(got.stuck) == "gannet"
     assert unused(got) == [(PLANNING, lr.PARTED, None), ("tern", lr.PARTED, None)]
     assert got.conflict == got.unused
+
+
+def test_parted_logs_that_end_in_the_same_minute():
+    first, second = ([A, entry("2026-01-19 09:05", message)] for message in ("p", "q"))
+    later = TAKEN + timedelta(seconds=1)
+    for plan, first_machine, second_machine, used in (
+        (planning(record(PLANNING, first)), machine("gannet", record("gannet", second), status=ls.OLD), TERN, "gannet"),
+        (planning(), machine("gannet", record("gannet", first), status=ls.OLD, taken_at=later),
+         machine("tern", record("tern", second)), "tern"),
+        (planning(), machine("gannet", record("gannet", first)),
+         machine("tern", record("tern", second), taken_at=later), "tern"),
+        (planning(), machine("gannet", record("gannet", first)), machine("tern", record("tern", second)), "gannet"),
+        (planning(), machine("gannet", record("gannet", second)), machine("tern", record("tern", first)), "gannet"),
+    ):
+        got = both_orders(plan, first_machine, second_machine)
+        assert name_of(got.source) == used and len(got.conflict) == 1
 
 
 def test_two_snapshots_with_equal_logs():
@@ -341,9 +360,6 @@ def test_a_left_over_marker():
     assert name_of(got.source) == got.checklist.next_step.name == PLANNING
     assert not (got.unused or got.not_read or got.unknown)
     assert one(planning(record(PLANNING, [A])), machine("gannet")).left_over is None
-
-
-TERN = machine("tern")
 
 
 @pytest.mark.parametrize("machines, last_read", [

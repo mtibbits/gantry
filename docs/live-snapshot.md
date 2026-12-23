@@ -264,6 +264,10 @@ before. Nothing calls it yet (#286 is the first).
 - With three copies or more, one that another is newer than is left out first,
   and the rest are compared by the same rules. The order of the machines in the
   config changes nothing.
+- When all of that leaves a tie, such as two parted logs that end in the same
+  minute, a machine's copy wins over the planning copy, then a current one over
+  a past one, then the one from the later snapshot, then the machine whose name
+  sorts first.
 - A copy whose checklist or STUCK file was not read is not used. If only the
   planning copy is left, it is used for both files.
 - An old snapshot is compared like any other. So is the last one read from a
@@ -289,18 +293,18 @@ An issue that a session works on, and that is in neither `issues` nor
 | `left_over` | a STUCK file that is left over; `stuck` is then `None` |
 | `unused` | every other copy that was given: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word. A machine's copy with a part that was not read is in `not_read` alone, since a snapshot does not list it |
 | `conflict` | the unused copies that have parted from the one used |
-| `not_read` | each of the issue's two files that was not read: its source, the part and the reason |
+| `not_read` | each of the issue's two files that was not read: its source, the part and the reason. The part is `None` when a session works on the issue and that machine's snapshot does not list it |
 | `unknown` | whether a copy of the issue's files is known to have gone unread: no copy could be read, or a machine could not read its own |
 | `unconfirmed` | whether the planning copy is used where a machine could not read its own |
 
 `unknown` can be true beside a copy that another machine read well. To ask
 whether there is a record to go by, look at `source` and `unconfirmed`.
 
-`unknown` is about one issue's files, not about a whole machine. It stays false
-when a machine gives no snapshot or an old one, or could not read its sessions
-or a project's `state`. Any of these can hide an issue, and its STUCK file with
-it. Whoever uses the result must look at each machine's status and `not_read`
-too.
+`unknown` is about one issue's files, not about a whole machine. A machine that
+gives no snapshot or an old one, or could not read its sessions or a project's
+`state`, does not set it by that alone. Any of these can hide an issue, and its
+STUCK file with it. Whoever uses the result must look at each machine's status
+and `not_read` too.
 
 ### Why a copy is not used
 
