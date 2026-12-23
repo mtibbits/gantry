@@ -64,7 +64,7 @@ SAMPLE_ROOTS = directory_roots([SAMPLES])  # the sample sites, read where they a
 PAGE_ASSETS = ("gantry/templates/worksite.html", "gantry/templates/index.html", "gantry/templates/strategic.html",
                "gantry/static/schedule.js", "gantry/static/worksite.js", "gantry/templates/week.html",
                "gantry/static/week.js", "gantry/templates/leaf_colours.css", "gantry/templates/leaf_phases.css",
-               "gantry/templates/rtm.html", "gantry/static/rtm.js")
+               "gantry/templates/rtm.html", "gantry/static/rtm.js", "gantry/templates/look_back.html")
 
 
 def fixture(name):
@@ -663,8 +663,8 @@ def test_page_assets_are_package_data():
                     for folder in ("templates", "static") for p in (ROOT / "gantry" / folder).iterdir())
     assert assets == ["static/rtm.js", "static/schedule.js", "static/week.js", "static/worksite.js",
                       "templates/index.html", "templates/leaf_colours.css", "templates/leaf_phases.css",
-                      "templates/rtm.html", "templates/strategic.html", "templates/week.html",
-                      "templates/worksite.html"]
+                      "templates/look_back.html", "templates/rtm.html", "templates/strategic.html",
+                      "templates/week.html", "templates/worksite.html"]
     for asset in assets:
         assert any(fnmatch.fnmatch(asset, g) for g in globs), asset
 

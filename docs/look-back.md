@@ -3,7 +3,8 @@
 A look-back is an account of one past week, or of any other stretch of
 time: which issues finished in it, on which machine, in which phases, and
 when each was worked on or waited for the operator. `gantry/look_back.py`
-works it out (#298). The page that will show it is #299.
+works it out (#298), and `gantry/views/look_back.py` draws it as
+[a page](#the-page) (#299). No build writes that page yet: #300 does.
 
 `look_back(sites, actuals, start, end, reference)` reads no file and no
 clock. The caller passes the sites' leaves, the actuals part of devagent's
@@ -215,3 +216,87 @@ with no mark:
 - a damaged span. Spans are counted as dropped over the whole document, and
   while that count is above 0 any hours can be too low as well;
 - a reference time after the time the actuals were made.
+
+## The page
+
+`render_look_back(look, *, zone, stamp, sample_mode)` in
+`gantry/views/look_back.py` gives the page as one HTML text, for the output
+folder's top level. It works no figure out again. The page's title is
+`Look-back`, and its first line is the [build stamp](worksite-page.md).
+
+`zone` is the zone that the page writes days and times in: a `tzinfo`, or
+None for the zone of the machine that runs it. The caller always names it, as
+the result's own times are in UTC. The page has:
+
+- **The time shown**, as `{start} to {end}`, or
+  `{start} to {end}, not over yet` for an open stretch.
+- **Its zone**, as `24-hour times, at offset {offset}`. When the clock
+  changes in it, `24-hour times, at offset {offset}, then {after} after the clock change`.
+  A time outside the time shown whose offset is another one carries its own,
+  such as `Sat 2026-10-31 12:00 -04:00`.
+- **What the actuals cover**, in the strategic page's words
+  ([strategic-page.md](strategic-page.md)): the machines, and the time the
+  actuals were made, which is left out in sample mode. The machine that
+  Gantry knows to be the build machine is `{name} (the build machine)` there.
+  A machine still called `local` is `the build machine` everywhere.
+- **A strip of figures**: `issues finished` (`1 issue finished`), hours
+  `busy`, hours `waiting for the operator`, and for each machine hours with
+  `no issue worked on, {machine}`.
+- **The finished issues** as a table, and **what the figures leave out**.
+
+### Figures that are missing
+
+A figure that was not measured is `not measured` in the table. In the strip
+it is `busy hours: not measured`,
+`hours waiting for the operator: not measured` or
+`no issue worked on, {machine}: not measured`. When some sites could not be
+counted, the number of finished issues goes on with
+`, leaving out {n} sites`; when none could, it is
+`issues finished: not known`.
+
+A machine's figure with the mark ` (perhaps too high)` is one that
+[What was not measured](#what-was-not-measured) calls perhaps too high. Then a line under the strip says
+`"Perhaps too high" means that some hours on that machine are not measured.`
+
+Under the strip there is always:
+`Waiting counts every hour from the end of a turn to the reply, nights included; waits under three minutes are left out. Work with no issue is not seen here, so "no issue worked on" does not mean that the machine was idle.`
+
+### The table
+
+`Finished issues, in order of finishing` has a row for each issue, with the
+columns `Issue`, `Machine`, `Started`, `Finished`, `Ended`, `Busy, h`,
+`Waiting, h`, `Parked, h`, `1 plan, h`, `2 implement, h`, `3 check, h`,
+`4 merge, h`, `5 wrap up, h` and `Revisions`. The issue's id links to its leaf
+on the worksite page. Under the heading:
+`Waiting overlaps the phases, so the columns do not add up. The waiting at the top can be larger than the sum of this column. "Day only" means that the records give a date and no time.`
+
+- An issue that is cut has `before the time shown` under its start or
+  `after the time shown` under its end.
+- An issue that ran on several machines has a line for each:
+  `{machine}: busy {busy}, waiting {waiting}`. One whose machine is not known
+  has `machine not known`.
+- A finish with no time is `{day}, day only`. The day is the UTC date that the
+  records gave, in every zone. So is a start or an end that is that finish.
+
+### What the figures leave out
+
+`Left out of these figures` lists what no figure holds, and is absent when
+there is nothing:
+
+- `{site}: finished issues not counted: {reason}`
+- `{site}: {n} finished, day not known`
+- `{n} finished issues without busy or waiting hours, so the totals miss them`
+- `{n} skipped issues, not counted as finished`
+- `machines the actuals name that have no row here: {names}`
+- `{n} damaged time records dropped, so hours can be too low`
+
+### With little or nothing to show
+
+- With no actuals the page has its heading, the time shown, its zone and the
+  one reason, and nothing else.
+- A stretch that has only just begun has no length, and in place of its
+  timeline `This time has only just begun, so there is no timeline yet.`
+- With no lane: `The records show no issue worked on or finished in this time.`
+- With lanes and no finished issue: `No issue finished in this time.` When a
+  site could not be counted, or has a finished issue whose day is not known,
+  it is `No issue is known to have finished in this time.`
