@@ -145,7 +145,8 @@ first finding. Its rules:
 - **The folder holds pages.** A missing folder, or one with no `.html` file,
   is a finding.
 - **Every page is reachable.** Every page except `index.html` is linked from
-  `index.html`.
+  `index.html`. A link in its navigation bar does not count, because the bar
+  links every view on every page.
 - **Every link lands.** Each `a[href]` on each page, HTML or SVG, names a file
   in the folder (exact case, a file and not a folder) and, with a fragment, an
   element with that `id` in it; a bare `#x` names an `id` on the same page; no

@@ -14,6 +14,7 @@ from gantry.views import nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
 from test_leaf_pane import blocks, media, rule
+from test_samples import ROOT
 from test_worksite_page import find, text_of, tree
 
 # The views write_all renders: {file: (the module it calls the renderer through, the renderer)}.
@@ -345,3 +346,18 @@ def test_a_hostile_title_cannot_move_the_bar(tmp_path):
         (body,) = find(t, "body")
         assert [i for i, el in enumerate(t.elements) if el["parent"] == body][0] == bar, rel
         assert_page_safe(pages[rel], [title])
+
+
+# --- the documents --------------------------------------------------------------------
+
+
+def test_docs_describe_the_bar():
+    doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    (section,) = re.findall(r"^## The navigation bar\n(.*?)(?=^## )", doc, re.M | re.S)
+    text = " ".join(section.split())
+    for label in (label for _, label in nav.VIEWS):
+        assert f"`{label}`" in text, label
+    for said in ('aria-current="page"', 'aria-current="true"', "`--site`", "44 px", "not printed",
+                 "A view that could not be written keeps its link"):
+        assert said in text, said
+    assert "navigation bar" in (ROOT / "README.md").read_bytes().decode("utf-8")

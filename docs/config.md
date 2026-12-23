@@ -383,7 +383,9 @@ traceability matrix, `<output_dir>/rtm.csv` and `<output_dir>/rtm.html`
 ([rtm.md](rtm.md)), then `<output_dir>/index.html`, which
 lists every site with its open leaves, finish and report count, or why it
 was not built, then the week plan, `<output_dir>/week-plan.json`
-([week-plan.md](week-plan.md#the-plan-file)). It prints one absolute path
+([week-plan.md](week-plan.md#the-plan-file)). Every page starts with
+[a navigation bar](worksite-page.md#the-navigation-bar) that links the
+views. It prints one absolute path
 per file written, then one
 `trace <site>:` line per written page whose site is in the trace, whose
 trace report has an item or that has verification evidence

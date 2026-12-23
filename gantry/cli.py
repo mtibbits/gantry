@@ -345,7 +345,8 @@ def _build_all(config, *, marker=False):
     if plan_error is not None:
         print(f"gantry: error: cannot write {PLAN_FILE}: {_flagged(plan_error, marker)}", file=sys.stderr)
     if result.strategic_error is not None:
-        # "cannot render" or "cannot write", as the week view's line; the index has no headline, shares or link (#23).
+        # "cannot render" or "cannot write", as the week view's line; the index has no headline or shares, and
+        # its own list of views no link (#23).
         print(f"gantry: error: {_flagged(result.strategic_error, marker)}", file=sys.stderr)
     if index_error is not None:
         # The index, or the output folder itself, cannot be written: no marker.

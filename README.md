@@ -127,8 +127,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the
   installation's fires, `fires: N; sources not fully read: M`
-  ([docs/daily-screen.md](docs/daily-screen.md#fires)); `--site <name>`
-  builds one site's page.
+  ([docs/daily-screen.md](docs/daily-screen.md#fires)). Every page starts with a
+  navigation bar that links the index and the views
+  ([docs/worksite-page.md](docs/worksite-page.md#the-navigation-bar)); `--site <name>`
+  builds one site's page, with no bar.
 - `gantry portfolio --config <file>` checks the installation's portfolio
   file without building ([docs/portfolio-file.md](docs/portfolio-file.md)).
 - `gantry fires --config <file>` checks the installation's fires list

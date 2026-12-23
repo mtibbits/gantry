@@ -16,9 +16,10 @@ built sites and devagent's capacity declaration (#39, read once from the
 devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
-write_all writes the pages, the week view
+write_all renders the week view
 (week.html, #38), the strategic page (#23), the requirements traceability
-matrix (rtm.html and rtm.csv, #73) and the index, and the command line
+matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
+those views, each with the navigation bar (#292), and the command line
 writes the plan file. A site that cannot
 be built gets a reason that names its config key or file kind, never an
 absolute path. docs/worksite-page.md states the build.
@@ -192,10 +193,11 @@ class BuildResult:
     # Set by write_all when the output folder could not be made: nothing was written.
     wrote_nothing: bool = False
     # Set by write_all when the week view (#38) could not be rendered or written:
-    # the clause after "gantry: error: ". The index is then written without its link.
+    # the clause after "gantry: error: ". The index's own list of views then has no link to it.
     week_error: str | None = None
     # Set by write_all when strategic.html could not be made or written (#23): the clause after
-    # "gantry: error: ", naming no path. The index is then written without its headline, shares or link.
+    # "gantry: error: ", naming no path. The index then has no headline or shares, and its own list of
+    # views no link to it.
     strategic_error: str | None = None
     # The full build's fires (#32), each read once per run; a --site build makes no
     # BuildResult, and a full build whose fires step failed before reading the list fills none
@@ -778,17 +780,21 @@ def write_all(result):
     whose second render fails is not written.
 
     A strategic page that cannot be made or written sets the returned
-    result's `strategic_error`, and the index gets no headline, shares or
-    strategic link. When the output
+    result's `strategic_error`, and the index gets no headline or shares, and no
+    strategic link in its own list of views. When the output
     folder itself cannot be made, nothing is rendered or written, the index error says
     why and the returned result's `wrote_nothing` is set; when only
     sites/ cannot be, each page fails on its own and the index is written.
     There is a week view (#38) when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
-    the index is written without its "Week view" link. When the matrix
+    the index is written without "Week view" in that list. When the matrix
     cannot be made or written, the result's `rtm_error` says why, only a
     file written is returned (rtm.csv, when only the page failed), and the
     index names the reason in place of its link; the exit code never reads it.
+
+    `views` is set after the first render and never changes, so the navigation
+    bar is the same on every page: a view that could not be written keeps its
+    link there.
     """
     roots = result.roots
     out = result.config.output_dir

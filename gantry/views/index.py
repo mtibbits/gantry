@@ -6,8 +6,8 @@ and its report count; a site that was not built gives its reason. The index
 has three slots. The strategic page fills two (#23, views/strategic.py's
 index_slots): a headline and a per-site slot on each line, after a
 separator. The list of links to other views holds the week view, week.html
-(#38), and the strategic page, each when the build wrote it. Rendered with
-nothing supplied, as when neither was written, the slots stay empty. There
+(#38), and the strategic page, each when the build could write it. Rendered with
+nothing supplied, as when neither could be, the slots stay empty. There
 is no page script. docs/worksite-page.md describes the index.
 """
 

@@ -109,7 +109,7 @@ forms:
 The pool comes from the plan this build made, in memory: the line never
 reads `week-plan.json`, so a plan file an earlier build left in the output
 folder is never shown, and it never takes the pool from a schedule or from
-devagent directly. When the build wrote the week view, the line ends with a
+devagent directly. When the build could write the week view, the line ends with a
 link to it, `Week view`.
 
 ## The groups
@@ -295,8 +295,9 @@ page is written from, made once per build:
   `Week view` when the build wrote the week view.
 
 When `strategic.html` was not written, the index has no headline, no share
-on any line and no `Strategic page` link, so it never links a page that is
-not there.
+on any line and no `Strategic page` link in its list of views. The
+[navigation bar](worksite-page.md#the-navigation-bar) still links the page
+when it rendered and could not be written.
 
 ## Figures and their sources
 
