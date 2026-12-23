@@ -264,7 +264,7 @@ Gantry never runs it.
   `spans` (#298) holds the busy and the waiting stretches of
   `time.spans`, or `None` when that key is absent or null: not measured. A
   damaged span is dropped and counted there, and never refuses the
-  document.
+  document ([look-back.md](look-back.md#what-it-reads)).
   The reader never keeps a session's `cwd_slug` or `session`, an
   event's `source`, `tokens.raw`, a model's id, another kind of busy time,
   `projects[].actuals` or `actuals.unassigned`. An issue whose slot is

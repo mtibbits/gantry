@@ -239,6 +239,12 @@ class Coverage:
     generated_at: datetime | None
 
 
+def coverage(actuals) -> Coverage:
+    """What a document's actuals part (an ActualsInput) covers, its names as written."""
+    return Coverage(tuple(sorted({host for slot in actuals.issues.values() for host in slot.hosts})),
+                    actuals.generated_at)
+
+
 @dataclass(frozen=True)
 class EffortSummary:
     no_data: str | None  # why the page has no actuals to show (no_data_reason); None when it has some
@@ -341,9 +347,8 @@ def effort_summary(result, as_of, window_weeks) -> EffortSummary:
                            token_share=_share(site.tokens, tokens, token_reason is None))
              for name, site in sites.items()}
     incomplete = sum(site.state in INCOMPLETE_STATES for site in sites.values())
-    hosts = tuple(sorted({host for slot in read.issues.values() for host in slot.hosts}))
     return EffortSummary(
-        no_data=no_data, coverage=Coverage(hosts, read.generated_at), window_weeks=window_weeks, sites=sites,
+        no_data=no_data, coverage=coverage(read), window_weeks=window_weeks, sites=sites,
         effort_reason=effort_reason, token_reason=token_reason, incomplete_sites=incomplete)
 
 

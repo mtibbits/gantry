@@ -1,0 +1,76 @@
+# The look-back
+
+A look-back is an account of one past week, or of any other stretch of
+time: which issues finished in it, on which machine, in which phases, and
+when each was worked on or waited for the operator. `gantry/look_back.py`
+works it out (#298). No page shows it yet: the page is #299.
+
+`look_back(sites, actuals, start, end, reference)` reads no file and no
+clock. The caller passes the sites' leaves, the actuals part of devagent's
+portfolio JSON, the start and the end, and the reference time, which is the
+time the account is as of.
+
+## What it reads
+
+Everything comes from the portfolio JSON
+([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)):
+each issue's dated event rows, its sessions' machines and, when they are
+there, its `time.spans` and the `step` and `revision` of a row. The last
+three are devagent's to add (mtibbits/devagent#1343), which is not released.
+
+`time.spans` says when an issue was worked on (`busy`) and when it waited
+for the operator (`waiting`). devagent#1343 names the two lists and says
+that each span names its machine. The key names below are Gantry's
+assumption until a release fixes them:
+
+```json
+{"busy": [{"start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:30:00Z", "host": "laptop"}],
+ "waiting": [{"start": "2026-11-10T15:30:00Z", "end": "2026-11-10T16:10:00Z", "host": "laptop"}]}
+```
+
+A span with no machine, with no readable start or end, or that ends before
+it starts is dropped and counted. A missing list, or a value that is not a
+list, counts as one. None of them refuses the document.
+
+Times are devagent's, with the zone it gives them. A time with no zone is
+read as UTC. Every time in the result is in UTC.
+
+Nothing is known after the time the actuals were made, which the result
+gives in `coverage`. A caller whose reference time is later sees too few
+hours.
+
+## The week
+
+The stretch runs from its start to just before its end, of any length. One
+that ends after the reference time is open: it ends at the reference time,
+and an issue that finished at that very time is in it. Rows and spans after
+the reference time are ignored; a row that has only a date is ignored when
+its UTC date is later.
+
+## Finished issues
+
+An issue is finished when its leaf is done. Its finish day is the strategic
+page's: the latest `closed` row, else the latest `mr_merged` row. devagent
+gives `closed` as a date alone, which is read as a UTC date. The finish time
+is then the first of these:
+
+1. the latest `mr_merged` row on that UTC date;
+2. the latest other row on it that has a time;
+3. the end of that date, 23:59:59 UTC, marked "day only". It is never later
+   than the reference time.
+
+The finish time alone decides the week, so two weeks in a row hold every
+finished issue once.
+
+- An issue on two leaves of a site counts once, at the first.
+- One whose leaf is skipped (`[-]`) is returned apart and is in no count.
+- A done leaf with no finish day is counted for its site as "finished, day
+  not known": one with no `issue:` value, with no actuals, or with neither a
+  `closed` nor an `mr_merged` row.
+- When the event history of any issue of a site was not read, the site gives
+  no issues and no counts, and says why.
+- An issue with no session is kept, unlike on the strategic page.
+
+When the document has no actuals to show, the result holds the strategic
+page's reason and nothing else
+([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).

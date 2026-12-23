@@ -41,6 +41,8 @@ and how to try the demo.
   need, how the build plans the week from the portfolio file's capacity or
   the capacity devagent's config declares, what `week-plan.json` holds and
   what the week view page shows.
+- [look-back.md](look-back.md): how Gantry works out one week from devagent's
+  records: which issues finished and when.
 - [wbs-history.md](wbs-history.md): how Gantry reads a site's `WBS.md` history
   from its planning repository, and the sample history it is tested on.
 - [devagent-formats.md](devagent-formats.md): devagent's per-issue records
