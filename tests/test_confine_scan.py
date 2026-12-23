@@ -53,7 +53,8 @@ reviewed and the count is set. An exception whose module file does not exist,
 or that removes no report, is stale and fails the tree test. What a count does
 not see:
 - calls through a from-imported name, or a name bound by assignment
-  ("p = subprocess.run"): the import or the assignment is the one use;
+  ("p = subprocess.run"): the import or the assignment is the one use (a
+  from-import of an unlisted module counts the module once per name);
 - a reviewed use replaced by a different one: the count is unchanged;
 - a roots builder assigned or passed as a value ("p = add_root"): no use at
   all, since roots-builder reports calls only.
@@ -171,6 +172,12 @@ ROOT_BUILDERS = (
 
 RULES = ("module", "name", "through-gantry", "star", "rebind", "two-origins", "builtin", "keyword", "roots-builder")
 
+
+class Admit(NamedTuple):
+    uses: int  # the hits this exception admits: exactly this many
+    why: str
+
+
 # Exceptions: (module file, exact dotted name) -> Admit(uses, why). #35's are here;
 # #64's entries are added with its module: an entry for a module that does
 # not exist yet is stale.
@@ -186,11 +193,6 @@ REFRESH = (
     "limit, the tree stopped through the live Popen), and locks [refresh] dir's lock file through "
     "the descriptor open_confined gave it; every file it reads or writes goes through gantry/roots.py"
 )
-class Admit(NamedTuple):
-    uses: int  # the hits this exception admits: exactly this many
-    why: str
-
-
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
     ("gantry/wbs_history.py", "subprocess.DEVNULL"): Admit(1, f"git's stdin: {WBS_GIT}"),
@@ -263,8 +265,8 @@ REMEDY = {
     "module": "it is not on the allow-list in tests/test_confine_scan.py: a module that takes "
     "no file path goes in PLAIN_MODULES with a reason; file access goes through gantry/roots.py",
     "name": "file access goes through gantry/roots.py; a name that touches no file goes in "
-    "ALLOWED_NAMES, or a reviewed use in EXCEPTIONS, on the allow-list in "
-    "tests/test_confine_scan.py with a reason",
+    "ALLOWED_NAMES with a reason, or a reviewed use in EXCEPTIONS as Admit(uses, reason), on the "
+    "allow-list in tests/test_confine_scan.py",
     "through-gantry": "another gantry module took it from a file-touching module: import what "
     "you need from where it is allowed, and file access goes through gantry/roots.py "
     "(allow-list: tests/test_confine_scan.py)",
@@ -278,13 +280,13 @@ REMEDY = {
     "goes through gantry/roots.py (allow-list: tests/test_confine_scan.py). Fix this first: it can "
     "cause stale and count reports for the same file",
     "builtin": "this builtin reaches files or loads code: file access goes through "
-    "gantry/roots.py; a reviewed use goes in EXCEPTIONS on the allow-list in "
-    "tests/test_confine_scan.py with a reason",
+    "gantry/roots.py; a reviewed use goes in EXCEPTIONS as Admit(uses, reason), on the "
+    "allow-list in tests/test_confine_scan.py",
     "keyword": "it makes argparse open files named on the command line: drop it; file access "
     "goes through gantry/roots.py (allow-list: tests/test_confine_scan.py)",
     "roots-builder": "roots come from config: only gantry/roots.py builds roots, and a "
-    "reviewed caller goes in EXCEPTIONS on the allow-list in tests/test_confine_scan.py "
-    "with a reason",
+    "reviewed caller goes in EXCEPTIONS as Admit(uses, reason), on the allow-list in "
+    "tests/test_confine_scan.py",
 }
 
 
