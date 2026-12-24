@@ -372,7 +372,7 @@ show less than the planning copy already has. `prefer_records` in
 `gantry/live_records.py` picks one copy for each issue, and says where it came
 from. Only the live pages use it: a build reads the planning copy alone, as
 before. `decide_lanes` ([lane-board.md](lane-board.md)) takes its result.
-Nothing calls either yet.
+`gantry/lane_board.py` calls both, and no command calls that yet.
 
 ### The rules
 

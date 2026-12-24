@@ -50,7 +50,8 @@ def spy_on_reads(monkeypatch, before=lambda name: None):
 
 
 def test_texts_are_what_the_files_hold(folder):
-    odd = {"checklist": "\ufeff" + CHECKLIST.replace("\n", "\r\n"), "stuck": STUCK.replace("crane", "gr\u00fa \u5009") + "\r\n"}
+    odd = {"checklist": "\ufeff" + CHECKLIST.replace("\n", "\r\n"),
+           "stuck": STUCK.replace("crane", "gr\u00fa \u5009") + "\r\n"}
     for part, text in odd.items():
         write(folder, FILES[part], text)
     got = texts(folder)
