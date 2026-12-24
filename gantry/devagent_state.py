@@ -16,6 +16,7 @@ import re
 import time
 import tomllib
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import PurePath
 
 from gantry.config import ID_TOKEN_RE, PathError, classify_path, resolve_path
@@ -60,6 +61,7 @@ class ProjectState:
 
     name: str
     planning: PurePath | None  # as configured, made absolute: what is read
+    planning_resolved: PurePath | None  # for comparison only
     source: PurePath | None  # resolved, for comparison only
     active: str | None
     parked: tuple[str, ...]  # the parked and the displaced issues, each once, sorted
@@ -76,6 +78,42 @@ class DevagentState:
     other_folders: tuple[PurePath, ...]
     other_planning: tuple[PurePath, ...]  # of those, the planning folders
     roots: Roots  # read-only: the files read here, and each named project's planning folder
+
+    @cached_property
+    def _claims(self) -> dict:
+        """{folder: the (project name, issue or None) pairs it belongs to}; the
+        name is None for every project that was not named."""
+        claims = {folder: {(None, None)} for folder in self.other_folders}
+        for project in self.projects:
+            for folder, issue in ((project.source, None), (project.planning_resolved, None), *project.worktrees):
+                if folder is not None:
+                    claims.setdefault(folder, set()).add((project.name, issue))
+        return claims
+
+    def owner_of(self, folder) -> tuple[str | None, str | None]:
+        """The (project, issue) that `folder` is in, None for what is not known.
+
+        The deepest recorded folder that holds it decides. When that is one of a
+        project that was not named, or of two projects, it is in none. The issue is
+        known only in a worktree itself, recorded for that one issue."""
+        folder = resolved_for_comparison(folder) if folder is not None else None
+        if folder is None:
+            return None, None
+        holding = next((outer for outer in (folder, *folder.parents) if outer in self._claims), None)
+        claims = self._claims.get(holding, ())
+        names = {name for name, _ in claims}
+        if len(names) != 1:
+            return None, None
+        issues = {issue for _, issue in claims if issue is not None}
+        return names.pop(), issues.pop() if holding == folder and len(issues) == 1 else None
+
+    def shares_planning(self, project) -> bool:
+        """Whether the project's planning folder is also that of one that was not named."""
+        return project.planning_resolved in self.other_planning
+
+    def is_foreign(self, project, issue) -> bool:
+        """Whether the issue's planning folder is a folder of a project that was not named."""
+        return project.planning_resolved / issue in self.other_folders
 
 
 class _Unusable(Exception):
@@ -228,48 +266,9 @@ def _dependency(name, issue, table) -> Dependency:
     return Dependency(name, _issue(issue), tuple(depends_on))
 
 
-def _read_project(name, entry, reason, home, roots) -> tuple[ProjectState, Roots]:
-    """One named project. `entry` is its config table; None, with the reason, when the config was not read."""
-    reader = _Reader(name)
-    planning = source = active = None
-    parked, worktrees, dependencies = [], [], []
-    if home is None:
-        reader.fault(STATE, reason)
-        reader.fault(DEPENDENCIES, reason)
-        return ProjectState(name, None, None, None, (), (), (), reader.not_read), roots
-    if reason is not None:
-        reader.fault(STATE, reason)
-    else:
-        entry = entry if isinstance(entry, dict) else {}
-        try:
-            folder = _config_folder(entry.get("devdoc_dir"), home)
-            roots = add_root(roots, folder, key=KEY, kind="directory", is_input=True, site=name)
-            planning = folder
-        except (_Unusable, OSError, ValueError):
-            reader.fault(STATE, BAD_PROJECT)
-        try:
-            source = _comparable_folder(_config_folder(entry.get("source_dir"), home))
-        except _Unusable:
-            reader.fault(STATE, BAD_PROJECT)
-        path = home / "state" / f"{name}.toml"
-        roots = with_file(roots, path, key=KEY)
-        state = reader.file(STATE, roots, path)
-        if state.get("active_issue", "") != "":
-            active = next(iter(reader.each(STATE, [state["active_issue"]], _issue)), None)
-        for key in ("parked", "displaced"):
-            parked += reader.each(STATE, reader.table(STATE, state, key), _issue)
-        own = {source, planning and resolved_for_comparison(planning)}
-        worktrees = [pair for pair in _worktrees(reader, state, active) if pair[0] not in own]
-    path = home / "state" / f"{name}.depends.toml"
-    roots = with_file(roots, path, key=KEY)
-    recorded = reader.file(DEPENDENCIES, roots, path)
-    dependencies = reader.each(DEPENDENCIES, recorded.items(), lambda item: _dependency(name, *item))
-    return ProjectState(name, planning, source, active, tuple(sorted(set(parked))), tuple(worktrees),
-                        tuple(d for d in dependencies if d.depends_on), reader.not_read), roots
-
-
-def _other_folders(entry, home) -> dict:
-    """{key: folder} of a project that was not named, from the config alone."""
+def _folders(entry, home) -> dict:
+    """{key: (the folder as the config gives it, made absolute; the same resolved)} of
+    one project, less those devagent cannot find either."""
     if not isinstance(entry, dict):
         return {}
     source = entry.get("source_dir")
@@ -277,10 +276,49 @@ def _other_folders(entry, home) -> dict:
     found = {}
     for key, value in (("source_dir", source), ("devdoc_dir", entry.get("devdoc_dir")), ("worktree_root", trees)):
         try:
-            found[key] = _comparable_folder(_config_folder(value, home))
+            folder = _config_folder(value, home)
+            found[key] = folder, _comparable_folder(folder)
         except _Unusable:
-            pass  # devagent cannot find that folder either
+            pass
     return found
+
+
+def _read_project(name, entry, reason, home, roots) -> tuple[ProjectState, Roots]:
+    """One named project. `entry` is its config table; None, with the reason, when the config was not read."""
+    reader = _Reader(name)
+    planning = planning_resolved = source = active = None
+    parked, worktrees, dependencies = [], [], []
+    if reason is not None:
+        reader.fault(STATE, reason)
+    else:
+        folders = _folders(entry, home)
+        if not {"source_dir", "devdoc_dir"} <= folders.keys():
+            reader.fault(STATE, BAD_PROJECT)
+        _, source = folders.get("source_dir", (None, None))
+        if "devdoc_dir" in folders:
+            folder, resolved = folders["devdoc_dir"]
+            try:
+                roots = add_root(roots, folder, key=KEY, kind="directory", is_input=True, site=name)
+                planning, planning_resolved = folder, resolved
+            except (OSError, ValueError):
+                reader.fault(STATE, BAD_PROJECT)
+        path = home / "state" / f"{name}.toml"
+        roots = with_file(roots, path, key=KEY)
+        state = reader.file(STATE, roots, path)
+        if state.get("active_issue", "") != "":
+            active = next(iter(reader.each(STATE, [state["active_issue"]], _issue)), None)
+        for key in ("parked", "displaced"):
+            parked += reader.each(STATE, reader.table(STATE, state, key), _issue)
+        worktrees = [pair for pair in _worktrees(reader, state, active) if pair[0] not in (source, planning_resolved)]
+    if home is None:
+        reader.fault(DEPENDENCIES, reason)
+    else:
+        path = home / "state" / f"{name}.depends.toml"
+        roots = with_file(roots, path, key=KEY)
+        recorded = reader.file(DEPENDENCIES, roots, path)
+        dependencies = reader.each(DEPENDENCIES, recorded.items(), lambda item: _dependency(name, *item))
+    return ProjectState(name, planning, planning_resolved, source, active, tuple(sorted(set(parked))),
+                        tuple(worktrees), tuple(d for d in dependencies if d.depends_on), reader.not_read), roots
 
 
 def read_state(names, environ) -> DevagentState:
@@ -304,7 +342,8 @@ def read_state(names, environ) -> DevagentState:
     for name in names:
         project, roots = _read_project(name, entries.get(name), reason, home, roots)
         projects.append(project)
-    others = [_other_folders(entry, home) for name, entry in entries.items() if name not in names]
+    others = [{key: resolved for key, (_, resolved) in _folders(entry, home).items()}
+              for name, entry in entries.items() if name not in names]
     return DevagentState(
         tuple(projects),
         other_folders=tuple(dict.fromkeys(folder for found in others for folder in found.values())),

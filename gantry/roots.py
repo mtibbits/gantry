@@ -352,12 +352,13 @@ def is_within(inner, outer) -> bool:
 
 
 def resolved_for_comparison(path) -> PurePath | None:
-    """`path` with its links followed, or None for a relative path or one that
-    cannot be resolved. For comparison only: it opens nothing and admits nothing,
-    so a folder outside every root may be given (#279)."""
+    """`path` with its links followed, in `_comparable` form, or None for a relative
+    path or one that cannot be resolved. Two of them are one folder when they are
+    equal. For comparison only: it opens nothing and admits nothing, so a folder
+    outside every root may be given (#279)."""
     try:
         text = _text(path)
-        return PurePath(os.path.realpath(text)) if os.path.isabs(text) else None
+        return PurePath(_comparable(os.path.realpath(text))) if os.path.isabs(text) else None
     except (OSError, ValueError):
         return None
 

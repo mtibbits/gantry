@@ -1182,19 +1182,17 @@ def test_readme_and_index_list_snapshot():
 def test_snapshot_doc_commands_parse():
     import shlex
 
-    from gantry import cli, snapshot_writer
+    from gantry import cli
 
     text = section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot")
-    lines = [line for block in re.findall(r"^```(?:sh)?\n(.*?)^```$", text, flags=re.M | re.S)
-             for line in block.splitlines() if "gantry snapshot" in line]
-    assert len(lines) >= 2
-    for line in lines:
+    found = _command_lines(text, "snapshot")
+    assert len(found) >= 2
+    for _, line in found:
         words = shlex.split(line.split(" > ")[0])
         args = cli._parser().parse_args(words[words.index("gantry") + 1:])
         assert args.command == "snapshot" and args.project, line
     flat = _flat(text)
     assert f"from {cli.TIMEOUT_MIN} to {cli.TIMEOUT_MAX}, {cli.TIMEOUT_DEFAULT} by default" in flat
-    assert cli.TIMEOUT_DEFAULT == snapshot_writer.DEFAULT_SECONDS
 
 
 def test_snapshot_doc_reasons_and_states():

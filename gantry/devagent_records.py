@@ -642,14 +642,14 @@ def _why(e: Exception) -> str:
     return error_reason(e) or UNKNOWN_ERROR
 
 
-def _list(roots, path, site):
+def _list(roots, path, site, key=KEY):
     """list_confined, tried twice on FileNotFoundError: an entry devagent
     renames away while the folder is listed must not read as a missing
     folder."""
     try:
-        return list_confined(roots, path, key=KEY, site=site)
+        return list_confined(roots, path, key=key, site=site)
     except FileNotFoundError:
-        return list_confined(roots, path, key=KEY, site=site)
+        return list_confined(roots, path, key=key, site=site)
 
 
 def _all_unreadable(issue: str, reason: str) -> IssueRecords:

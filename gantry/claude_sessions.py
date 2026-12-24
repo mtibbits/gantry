@@ -106,13 +106,15 @@ class _Drain(threading.Thread):
 
     def __init__(self, pipe):
         super().__init__(daemon=True)
-        self.pipe, self.chunks, self.held, self.too_large = pipe, [], 0, False
+        self.pipe, self.data = pipe, bytearray()
+
+    @property
+    def too_large(self) -> bool:
+        return len(self.data) > MAX_OUTPUT_BYTES
 
     def run(self):
         while not self.too_large and (chunk := self.pipe.read(65536)):
-            self.chunks.append(chunk)
-            self.held += len(chunk)
-            self.too_large = self.held > MAX_OUTPUT_BYTES
+            self.data += chunk
 
 
 class _Job:
@@ -187,9 +189,7 @@ def _watch(proc, tied, drain, end) -> str | None:
     """Wait until claude ends by itself (None), or for the reason to stop it."""
     if not tied and not _leader_exited(proc):
         return NOT_TIED
-    while not _leader_exited(proc):
-        if drain.too_large:
-            break
+    while not _leader_exited(proc) and not drain.too_large:
         if time.monotonic() >= end:
             return TIMED_OUT
         time.sleep(POLL_SECONDS)
@@ -244,4 +244,4 @@ def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
             problem = NOT_ENDED
     if problem is not None:
         return SessionList((), problem)
-    return parse_sessions(b"".join(drain.chunks))
+    return parse_sessions(bytes(drain.data))

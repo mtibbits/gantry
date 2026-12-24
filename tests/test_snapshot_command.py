@@ -10,18 +10,16 @@ import socket
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
 
 import pytest
 
 from gantry import cli
-from gantry.live_snapshot import READ, Dependency, NotRead, Session, read_snapshot
+from gantry.live_snapshot import Dependency, NotRead, Session
 from helpers_config import append_bytes
 from helpers_refresh import assert_heartbeat_stopped
-from helpers_snapshot import claude_stand_in, made_up_home, path_only, with_grandchild
+from helpers_snapshot import CHECKLIST, claude_stand_in, made_up_home, path_only, read_back, with_grandchild
 from test_samples import ROOT
 
-CHECKLIST = b"# Issue\n\n- [x]  0. pull\n- [ ]  2. draft\n"
 QUESTION = b"Kind: question\r\nReason: Two berths fit.\r\n"
 
 
@@ -64,13 +62,6 @@ def snapshot(*args, env, cwd):
                           env={**kept, **env, "PYTHONPATH": str(ROOT)}, capture_output=True, timeout=120)
 
 
-def read_back(data, machine="gannet"):
-    result = read_snapshot(data, machine, datetime.now(timezone.utc), sites=["harbor", "quarry"],
-                           max_age_seconds=300)
-    assert result.status == READ, result.reason
-    return result.snapshot
-
-
 BOTH = ("--project", "harbor", "--project", "quarry", "--machine", "gannet")
 
 
@@ -109,14 +100,23 @@ def test_output_passes_the_reader(made, tmp_path):
     (["--project", "harbor", "--machine", "two words"], "argument --machine: must be a name"),
     (["--project", "harbor", "--config", "x.toml"], "unrecognized arguments: --config x.toml"),
 ])
-def test_usage_errors(made, tmp_path, args, says):
+def test_usage_errors(made, tmp_path, monkeypatch, capsys, args, says):
     env, marker = healthy(tmp_path, made)
-    ran = snapshot(*args, env=env, cwd=tmp_path)
-    assert (ran.returncode, ran.stdout) == (2, b"")
-    error = ran.stderr.decode("utf-8").replace("\r\n", "\n")
+    monkeypatch.setenv("PATH", env["PATH"])
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["snapshot", *args])
+    out, error = capsys.readouterr()
+    assert (stop.value.code, out) == (2, "")
     assert error.startswith("usage: gantry") and says in error.splitlines()[-1]
     assert "quarry" not in error  # the known names are private
     assert not marker.exists()
+
+
+def test_usage_error_of_a_run(made, tmp_path):
+    env, marker = healthy(tmp_path, made)
+    ran = snapshot("--project", "ferry", env=env, cwd=tmp_path)
+    assert (ran.returncode, ran.stdout) == (2, b"") and not marker.exists()
+    assert b"no project named ferry in devagent's config" in ran.stderr.splitlines()[-1]
 
 
 def test_no_installation_config_is_needed(made, tmp_path):

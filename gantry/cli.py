@@ -591,8 +591,7 @@ def _snapshot(args):
     if not ID_TOKEN_RE.fullmatch(machine):
         _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
     try:
-        snapshot = take_snapshot(tuple(dict.fromkeys(args.project)), machine=machine, environ=os.environ,
-                                 seconds=args.timeout)
+        snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout)
     except UnknownProject as e:
         _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
     data = to_json(snapshot)

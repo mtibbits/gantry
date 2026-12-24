@@ -15,13 +15,12 @@ import pytest
 
 from gantry import claude_sessions, devagent_records, devagent_state
 from gantry import snapshot_writer as sw
-from gantry.live_snapshot import READ, Dependency, IssueRecord, NotRead, Session, read_snapshot
+from gantry.live_snapshot import Dependency, IssueRecord, NotRead, Session
 from helpers_config import literal
 from helpers_links import link_dir, symlink
-from helpers_snapshot import WINDOWS, claude_stand_in, made_up_home
+from helpers_snapshot import CHECKLIST, WINDOWS, claude_stand_in, made_up_home, read_back
 
 PLANTED = "PLANTED-7f3a"
-CHECKLIST = b"# Issue\n\n- [x]  0. pull\n- [ ]  2. draft\n"
 QUESTION = b"Kind: question\r\nReason: Two berths fit.\r\n\r\n## Question\r\n\r\nWhich berth?\r\n"
 CHANGED = "changed while it was read"
 
@@ -38,24 +37,17 @@ def entry(cwd, **keys):
             "status": "busy", "cwd": str(cwd), **keys}
 
 
-def written(tmp_path, entries, projects=("harbor",), **kw) -> bytes:
+def written(tmp_path, entries, projects=("harbor",)) -> bytes:
     """The bytes of a snapshot taken while claude lists `entries`."""
     listing = tmp_path / "listing.json"
     listing.write_bytes(json.dumps(entries).encode("utf-8"))
     env = claude_stand_in(tmp_path / "bin", f"print(open({str(listing)!r}).read())\n")
     environ = {**os.environ, **env}
-    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, **{"seconds": 60, **kw}))
+    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, seconds=60))
 
 
-def read_back(data):
-    result = read_snapshot(data, "gannet", datetime.now(timezone.utc), sites=["harbor", "quarry"],
-                           max_age_seconds=120)
-    assert result.status == READ, result.reason
-    return result.snapshot
-
-
-def take(tmp_path, entries=(), projects=("harbor",), **kw):
-    return read_back(written(tmp_path, list(entries), projects, **kw))
+def take(tmp_path, entries=(), projects=("harbor",)):
+    return read_back(written(tmp_path, list(entries), projects))
 
 
 def issues(snapshot):
@@ -153,6 +145,23 @@ def test_texts_are_exactly_as_on_disk(made, tmp_path):
     made.write_state("harbor", active="Issue-5")
     made.write_issue("harbor", "Issue-5", *texts)
     assert issues(take(tmp_path)) == {("harbor", "Issue-5"): tuple(t.decode("utf-8") for t in texts)}
+
+
+def test_entry_renamed_away_during_the_scan_is_no_missing_folder(made, tmp_path, monkeypatch):
+    made.write_issue("harbor", "Issue-4", None, QUESTION)
+    planning, real, listed = os.path.realpath(made.planning("harbor")), os.scandir, []
+
+    def scandir(path):
+        if str(path) == planning:
+            listed.append(path)
+            if len(listed) == 1:
+                raise FileNotFoundError(2, "renamed away")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    snapshot = take(tmp_path)
+    assert snapshot.not_read == () and issues(snapshot) == {("harbor", "Issue-4"): (None, QUESTION.decode())}
+    assert len(listed) == 2
 
 
 @pytest.mark.parametrize("issue", ["Issue-4", "ABC-4"])
@@ -407,7 +416,7 @@ def test_claude_gets_its_share_of_the_time(made, monkeypatch):
         return claude_sessions.SessionList((), None)
 
     monkeypatch.setattr(sw, "list_sessions", listed)
-    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ))
+    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ), seconds=10)
     (kw,) = given
     assert kw["cwd"] == str(made.home) and kw["grace"] == 1.0
     assert kw["seconds"] == pytest.approx(6.0)  # 70% of ten seconds, less the one that has passed

@@ -18,7 +18,7 @@ the machine service (#281) build on these two, and may still change them.
 import json
 import os
 import time
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 
 from gantry.claude_sessions import list_sessions
@@ -35,21 +35,17 @@ from gantry.devagent_records import (
     PLANNING_MISSING,
     PLANNING_NOT_DIR,
     STUCK_FILE,
-    UNKNOWN_ERROR,
+    _list,
+    _why,
 )
 from gantry.devagent_state import ISSUE_RE, KEY, devagent_home, read_state
 from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot
 from gantry.roots import (
     OutsideRoots,
     entry_confined,
-    error_reason,
-    is_within,
-    list_confined,
     read_bytes_confined,
-    resolved_for_comparison,
 )
 
-DEFAULT_SECONDS = 10
 # Of the time limit: claude's share, counted from the start, and what ending it may
 # take after that, never more than a second. The rest is left for the files.
 CLAUDE_SHARE, GRACE_SHARE, GRACE_SECONDS = 0.7, 0.1, 1.0
@@ -73,41 +69,15 @@ def _now() -> datetime:
     return datetime.now().astimezone()
 
 
-def _why(e: Exception) -> str:
-    return error_reason(e) or UNKNOWN_ERROR
-
-
-def _same(a, b) -> bool:
-    return is_within(a, b) and is_within(b, a)
-
-
 # --- the sessions ---------------------------------------------------------------------------
 
 
 def _placed(found, state) -> Session:
-    """The session with its project and issue, or its state alone when it is in no named project.
-
-    The deepest folder that holds the session's own decides. When that is a folder
-    of a project that was not named, or of two projects, it is in none."""
-    alone = Session(found.state)
-    folder = resolved_for_comparison(found.cwd) if found.cwd is not None else None
-    if folder is None:
-        return alone
-    candidates = [(other, None) for other in state.other_folders]
-    for project in state.projects:
-        for own in (project.source, project.planning and resolved_for_comparison(project.planning)):
-            if own is not None:
-                candidates.append((own, project))
-        candidates += [(tree, project) for tree, _ in project.worktrees]
-    holding = [(len(outer.parts), project) for outer, project in candidates if is_within(folder, outer)]
-    deepest = max((depth for depth, _ in holding), default=None)
-    owners = {project.name if project else None: project for depth, project in holding if depth == deepest}
-    if len(owners) != 1 or None in owners:
-        return alone
-    (project,) = owners.values()
-    issues = {issue for tree, issue in project.worktrees if _same(folder, tree)}
-    return Session(found.state, id=found.id, name=found.name, waiting_for=found.waiting_for, site=project.name,
-                   issue=issues.pop() if len(issues) == 1 else None)
+    """The session with its project and issue, or its state alone when it is in no named project."""
+    site, issue = state.owner_of(found.cwd)
+    if site is None:
+        return Session(found.state)
+    return Session(found.state, id=found.id, name=found.name, waiting_for=found.waiting_for, site=site, issue=issue)
 
 
 # --- one issue's two files --------------------------------------------------------------------
@@ -185,15 +155,15 @@ def _decoded(name, value):
 # --- one project's issues -----------------------------------------------------------------------
 
 
-def _stuck_issues(roots, planning, site, foreign, late) -> tuple[set, str | None]:
+def _stuck_issues(project, state, late) -> tuple[set, str | None]:
     """(the issues with a STUCK file, None), or (those found, why the planning folder was not read in full).
 
     An issue's folder that is a link or cannot be opened counts too: it is then
-    read, and named as not read, instead of being passed over in silence. One that
-    is `foreign`, a folder of a project that was not named, is no issue."""
+    read, and named as not read, instead of being passed over in silence. A folder
+    of a project that was not named is no issue."""
     found = set()
     try:
-        entries = list_confined(roots, planning, key=KEY, site=site)
+        entries = _list(state.roots, project.planning, project.name, KEY)
     except FileNotFoundError:
         return found, PLANNING_MISSING
     except NotADirectoryError:
@@ -201,7 +171,9 @@ def _stuck_issues(roots, planning, site, foreign, late) -> tuple[set, str | None
     except (OSError, ValueError, OutsideRoots) as e:
         return found, PLANNING_CANNOT_LIST.format(error=_why(e))
     for entry in entries:
-        if not ISSUE_RE.fullmatch(entry.name) or not (entry.is_dir or entry.is_link) or foreign(entry.name):
+        if not ISSUE_RE.fullmatch(entry.name) or not (entry.is_dir or entry.is_link):
+            continue
+        if state.is_foreign(project, entry.name):
             continue
         if late():
             return found, TIME_LIMIT
@@ -210,7 +182,8 @@ def _stuck_issues(roots, planning, site, foreign, late) -> tuple[set, str | None
                 found.add(entry.name)
             continue
         try:
-            entry_confined(roots, os.path.join(planning, entry.name, STUCK_FILE), key=KEY, site=site)
+            entry_confined(state.roots, os.path.join(project.planning, entry.name, STUCK_FILE), key=KEY,
+                           site=project.name)
         except FileNotFoundError:
             continue
         except (OSError, ValueError, OutsideRoots):
@@ -227,34 +200,28 @@ def _read_issues(project, tied, state, late) -> tuple[list, list]:
     overlap: a planning folder they share is not searched for STUCK files, since
     nobody can tell whose one is, and a folder of the other's own is no issue."""
     records, not_read = [], list(project.not_read)
-    reasons = {part.part: part.reason for part in not_read}
-    issues, unread = {*project.parked, *tied, *([project.active] if project.active else [])}, None
-    planning = resolved_for_comparison(project.planning) if project.planning is not None else None
-
-    def foreign(issue):
-        return any(_same(planning / issue, other) for other in state.other_folders)
-
-    if planning is None:
-        unread = reasons["state"]  # the config did not give the folder
+    state_reason = next((part.reason for part in not_read if part.part == "state"), None)
+    issues = {*project.parked, *tied, *([project.active] if project.active else [])}
+    unread = None  # why no issue's folder can be read
+    if project.planning is None:
+        unread = state_reason  # the config did not give the folder
     else:
-        if any(_same(planning, other) for other in state.other_planning):
-            stuck, fault = set(), SHARED
-        else:
-            stuck, fault = _stuck_issues(state.roots, project.planning, project.name, foreign, late)
+        stuck, fault = (set(), SHARED) if state.shares_planning(project) else _stuck_issues(project, state, late)
         issues |= stuck
-        if fault is not None:
-            if "state" not in reasons:
-                not_read.append(NotRead("state", fault, project.name))
-            unread = fault if fault not in (TIME_LIMIT, SHARED) else None
+        if fault is not None and state_reason is None:
+            not_read.append(NotRead("state", fault, project.name))
+        if fault not in (TIME_LIMIT, SHARED):
+            unread = fault
     for issue in sorted(issues):
-        if unread is not None:
-            pair = dict.fromkeys(PARTS, _Fault(unread))
-        elif foreign(issue):
-            pair = dict.fromkeys(PARTS, _Fault(SHARED))
-        elif late():
-            pair = dict.fromkeys(PARTS, _Fault(TIME_LIMIT))
-        else:
+        reason = unread
+        if reason is None and state.is_foreign(project, issue):
+            reason = SHARED
+        if reason is None and late():
+            reason = TIME_LIMIT
+        if reason is None:
             pair = _read_pair(state.roots, os.path.join(project.planning, issue), project.name)
+        else:
+            pair = dict.fromkeys(PARTS, _Fault(reason))
         faults = [NotRead(PARTS[name], value.reason, project.name, issue)
                   for name, value in pair.items() if isinstance(value, _Fault)]
         if faults:
@@ -276,7 +243,7 @@ def _working_folder(environ) -> str | None:
     return None if devagent is None else str(devagent)
 
 
-def take_snapshot(projects, *, machine: str, environ, seconds: float = DEFAULT_SECONDS) -> Snapshot:
+def take_snapshot(projects, *, machine: str, environ, seconds: float) -> Snapshot:
     """This machine's snapshot, covering `projects`, within about `seconds`.
 
     `machine` is the name the reader's [machine.<name>] table gives it. Raises
@@ -310,17 +277,13 @@ def take_snapshot(projects, *, machine: str, environ, seconds: float = DEFAULT_S
 
 
 def _plain(value):
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if isinstance(value, datetime) else value
-
-
-def _known(record) -> dict:
-    """The record's fields that are known; an absent key and null mean the same where a key is optional."""
-    return {f.name: _plain(getattr(record, f.name)) for f in fields(record) if getattr(record, f.name) is not None}
-
-
-def _session(session) -> dict:
-    stopped = session.stopped_before
-    return _known(session) | ({} if stopped is None else {"stopped_before": _known(stopped)})
+    """The value as JSON holds it. A record gives the fields that are known: an
+    absent key and null mean the same where a key is optional."""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if is_dataclass(value):
+        return {f.name: _plain(getattr(value, f.name)) for f in fields(value) if getattr(value, f.name) is not None}
+    return value
 
 
 def to_json(snapshot: Snapshot) -> bytes:
@@ -333,10 +296,10 @@ def to_json(snapshot: Snapshot) -> bytes:
         "utc_offset_minutes": snapshot.utc_offset_minutes,
         "projects": list(snapshot.projects),
         "text_left_out": snapshot.text_left_out,
-        "sessions": [_session(session) for session in snapshot.sessions],
+        "sessions": [_plain(session) for session in snapshot.sessions],
         "issues": [{"site": i.site, "issue": i.issue, "checklist": i.checklist, "stuck": i.stuck}
                    for i in snapshot.issues],
-        "dependencies": [_known(dependency) for dependency in snapshot.dependencies],
-        "not_read": [_known(part) for part in snapshot.not_read],
+        "dependencies": [_plain(dependency) for dependency in snapshot.dependencies],
+        "not_read": [_plain(part) for part in snapshot.not_read],
     }
     return (json.dumps(document, ensure_ascii=True, allow_nan=False, indent=2) + "\n").encode("ascii")

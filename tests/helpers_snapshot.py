@@ -7,11 +7,14 @@ under tmp_path.
 
 import os
 import sys
+from datetime import datetime, timezone
 
+from gantry.live_snapshot import READ, read_snapshot
 from helpers_config import literal
 from helpers_refresh import BEAT, script
 
 WINDOWS = os.name == "nt"
+CHECKLIST = b"# Issue\n\n- [x]  0. pull\n- [ ]  2. draft\n"
 
 
 def claude_stand_in(folder, body):
@@ -45,6 +48,14 @@ def path_only(*folders):
     """An environment that finds programs in `folders` only."""
     kept = {name: os.environ[name] for name in ("SYSTEMROOT", "COMSPEC") if name in os.environ}
     return {**kept, "PATH": os.pathsep.join(map(str, folders))}
+
+
+def read_back(data):
+    """The snapshot in `data`, taken on `gannet`, as the format's own reader gives it."""
+    result = read_snapshot(data, "gannet", datetime.now(timezone.utc), sites=["harbor", "quarry"],
+                           max_age_seconds=300)
+    assert result.status == READ, result.reason
+    return result.snapshot
 
 
 # --- a made-up home folder ----------------------------------------------------------------
@@ -89,8 +100,8 @@ class MadeUpHome:
     def config(self):
         return self.devagent / "config.toml"
 
-    def write_config(self, extra=""):
-        self.config.write_bytes(("[defaults]\n\n" + "\n".join(self.text.values()) + extra).encode("utf-8"))
+    def write_config(self):
+        self.config.write_bytes(("[defaults]\n\n" + "\n".join(self.text.values())).encode("utf-8"))
 
     def state_file(self, name):
         return self.devagent / "state" / f"{name}.toml"
@@ -98,10 +109,10 @@ class MadeUpHome:
     def depends_file(self, name):
         return self.devagent / "state" / f"{name}.depends.toml"
 
-    def write_state(self, name, *, active="", worktree="", parked=(), displaced=(), context=None, extra=""):
+    def write_state(self, name, *, active="", worktree="", parked=(), displaced=(), context=None):
         """The state file as devagent writes it. `context` maps an issue to its table's keys."""
         lines = [f"active_issue = {literal(active)}", f"worktree_path = {literal(worktree)}",
-                 'spike_worktree_path = ""', extra]
+                 'spike_worktree_path = ""']
         for table, issues in (("parked", parked), ("displaced", displaced)):
             if issues:
                 lines += [f"[{table}]", *(f"{issue} = true" for issue in issues)]
