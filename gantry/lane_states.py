@@ -2,9 +2,9 @@
 
     decide_lanes(plan, records, machines, reference, last_read=..., sites=...) -> LaneBoard
 
-The lane board (#288) and the Do list (#296) both ask here whether a lane needs the operator, so that they
+The lane board (gantry/lane_board.py) and the Do list (#296) both ask here whether a lane needs the operator, so that they
 agree. It is pure: it opens no file, reads no clock and changes nothing it is given. docs/lane-board.md states
-the rules. No command calls it yet. Text comes back as it was written: a page that shows it escapes it.
+the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
 from dataclasses import dataclass
@@ -264,9 +264,14 @@ def _not_known(record, result, site, issue) -> str | None:
     return _hidden(result, site, issue)
 
 
-def _shown(lane, site, issue) -> str:
+def shown_issue(lane, site, issue) -> str:
     """An issue's name in a lane: with its site, unless that is the lane's only one."""
     return issue if lane.sites == (site,) else f"{site}:{issue}"
+
+
+def stuck_need(marker) -> str:
+    """The need that a STUCK marker is: a held question, or another stop."""
+    return QUESTION if stuck_kind(marker) == QUESTION else STUCK
 
 
 def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
@@ -283,7 +288,7 @@ def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
         status = NEW
     waits = {}
     for entry, *target in () if finished else sites.waits(site, leaf, recorded.get(key, ())):
-        shown = entry if target[1] is None else _shown(lane, *target)
+        shown = entry if target[1] is None else shown_issue(lane, *target)
         wait = Wait(shown, *target, lane_of.get(tuple(target)))
         waits.setdefault(wait.text, wait)
     stuck = None if record is None else record.stuck
@@ -300,7 +305,7 @@ def _blocked_outside(state, checklist, leaf) -> bool:
     if checklist is None:
         return leaf is not None and leaf.state == "blocked_external"
     return (checklist.next_step is not None and checklist.next_step.glyph == WAITING_GLYPH
-            and not (state.stuck is not None and stuck_kind(state.stuck) == QUESTION))
+            and not (state.stuck is not None and stuck_need(state.stuck) == QUESTION))
 
 
 class _Lane:
@@ -335,7 +340,7 @@ class _Lane:
         return session.session.site, session.session.issue
 
     def name(self, key, machine=None) -> str:
-        shown = _shown(self.lane, *key)
+        shown = shown_issue(self.lane, *key)
         return shown if machine in (None, self.lane.machine) else f"{shown} (on {machine})"
 
     def other_lanes(self, issue) -> list[Wait]:
@@ -377,7 +382,7 @@ class _Lane:
         busy = any(s.session.state in BUSY for s in self.now or self.holding)
         for key, issue in self.open.items():
             if issue.stuck is not None:
-                kind = QUESTION if stuck_kind(issue.stuck) == QUESTION else STUCK
+                kind = stuck_need(issue.stuck)
                 if kind == QUESTION or issue.status != PARKED and not issue.held_back:
                     source = self.records[key].source
                     yield Need(kind, *key, source.machine, source.aware(issue.stuck.created), source.past, None)

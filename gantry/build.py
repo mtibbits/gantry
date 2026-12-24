@@ -17,7 +17,8 @@ devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
 write_all renders the week view
-(week.html, #38), the strategic page (#23), the requirements traceability
+(week.html, #38), the lane board (lanes.html, #288, only with a lane plan), the
+strategic page (#23), the requirements traceability
 matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
 those views, each with the navigation bar (#292), and the command line
 writes the plan file. A site that cannot
@@ -40,7 +41,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import actuals, binding, milestone, strategic, thieves, wbs_history
+from gantry import actuals, binding, lane_board, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason
@@ -90,7 +91,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
-from gantry.views import nav, rtm
+from gantry.views import lanes, nav, rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -103,6 +104,10 @@ NOT_A_FOLDER = "{what} is not a folder"
 WEEK_WRITE_ERROR = "cannot write week.html: {why}"
 WEEK_RENDER_ERROR = "cannot render week.html: {type}: {message}"
 WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
+# lanes.html's, in the same forms (#288): a fault in reading, deciding or rendering, or a write fault.
+LANES_WRITE_ERROR = "cannot write lanes.html: {why}"
+LANES_RENDER_ERROR = "cannot render lanes.html: {type}: {message}"
+LANES_RENDER_ERROR_BARE = "cannot render lanes.html: {type}"
 # strategic.html's, in the week view's forms (#23): a model or render fault, or a write fault.
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
@@ -195,6 +200,10 @@ class BuildResult:
     # Set by write_all when the week view (#38) could not be rendered or written:
     # the clause after "gantry: error: ". The index's own list of views then has no link to it.
     week_error: str | None = None
+    # What the lane board (#288) is made from, read once at the end of build_all; None without a lane plan, and
+    # when the reading failed. lanes_error is then set there, or later by write_all, as week_error is.
+    lanes: lane_board.LaneInputs | None = None
+    lanes_error: str | None = None
     # Set by write_all when strategic.html could not be made or written (#23): the clause after
     # "gantry: error: ", naming no path. The index then has no headline or shares, and its own list of
     # views no link to it.
@@ -283,6 +292,39 @@ def _render_week(result):
         return week.render_week(result.plan, result, result.stamp), None
     except Exception as e:
         return None, render_reason(e, result.roots, (WEEK_RENDER_ERROR, WEEK_RENDER_ERROR_BARE))
+
+
+def read_build_lanes(result, config, sites, now):
+    """The result with the lane board's inputs (#288), or with the lanes_error that says why there are none."""
+    try:
+        return replace(result, lanes=lane_board.read_lanes(result, config, sites, now))
+    except Exception as e:
+        return replace(result, lanes_error=_lanes_reason(e, result.roots))
+
+
+def _lanes_reason(e, roots) -> str:
+    return render_reason(e, roots, (LANES_RENDER_ERROR, LANES_RENDER_ERROR_BARE))
+
+
+def _render_lanes(result):
+    """(the lane board's text, None), or (None, the result's lanes_error); (None, None) without a lane plan (#288).
+    Its links are to the pages in the result."""
+    if result.lanes is None:
+        return None, result.lanes_error
+    try:
+        value = lane_board.lane_value(result.lanes, roots=result.roots, stamp=result.stamp, sample=result.sample_mode,
+                                      limit=result.config.live.max_age_seconds, pages=result.pages)
+        return lanes.render_lanes(value), None
+    except Exception as e:
+        return None, _lanes_reason(e, result.roots)
+
+
+# The views that are one text and one error, in the order they are written: (file, renderer, the BuildResult field
+# that holds the error, the form of a write error).
+PLAIN_VIEWS = (
+    (week.PAGE, _render_week, "week_error", WEEK_WRITE_ERROR),
+    (lanes.PAGE, _render_lanes, "lanes_error", LANES_WRITE_ERROR),
+)
 
 
 def own_status(site) -> str | None:
@@ -557,8 +599,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     """Read every site and every site's devagent records (once, before any
     page; #173), resolve foreign entries across them, trace every read site
     and widen the traces to the installation (#21), render every traced
-    site, then plan the week and collect the fires from the same records;
-    write nothing.
+    site, then plan the week, collect the fires from the same records and read
+    the lanes (#288); write nothing.
 
     The week is planned from devagent's capacity declaration (#39), read
     once, after the site list, from the same devagent config; a `--site`
@@ -625,7 +667,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
     result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity, measured=measured))
-    return collect_build_fires(result, config, sites, now)
+    return read_build_lanes(collect_build_fires(result, config, sites, now), config, sites, now)
 
 
 def _verification_key(config, name):
@@ -769,7 +811,7 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Render every view once, then write each page, then the week view, strategic.html (#23),
+    """Render every view once, then write each page, then the week view, lanes.html (#288), strategic.html (#23),
     rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
 
     Returns (result, written paths, index error). A page that cannot be
@@ -787,7 +829,8 @@ def write_all(result):
     sites/ cannot be, each page fails on its own and the index is written.
     There is a week view (#38) when the result holds a plan; when it
     cannot be rendered or written, the result's `week_error` says why and
-    the index is written without "Week view" in that list. When the matrix
+    the index is written without "Week view" in that list. So it is with the lane
+    board, which needs a lane plan, and `lanes_error` (#288). When the matrix
     cannot be made or written, the result's `rtm_error` says why, only a
     file written is returned (rtm.csv, when only the page failed), and the
     index names the reason in place of its link; the exit code never reads it.
@@ -800,16 +843,16 @@ def write_all(result):
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
-    history = {}
-    week_text, error = _render_week(result)
-    result = replace(result, week_error=error)
+    history, plain = {}, {}
+    for file, render, error_field, _ in PLAIN_VIEWS:
+        plain[file], error = render(result)
+        result = replace(result, **{error_field: error})
     strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
     result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
     index_text, index_error = _render_index(result, slots)
-    rendered = {nav.INDEX: index_text, week.PAGE: week_text, views_strategic.STRATEGIC_FILE: strategic_text,
-                rtm.PAGE: matrix}
+    rendered = {nav.INDEX: index_text, **plain, views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
     result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None))
 
@@ -827,15 +870,18 @@ def write_all(result):
     result = replace(result, pages=pages, summaries=summaries)
 
     stale = bool(failed)  # a view rendered so far may not report the latest failure
-    if week_text is not None:
+    for file, render, error_field, form in PLAIN_VIEWS:
+        text = plain[file]
+        if text is None:
+            continue
         if stale:
-            week_text, error = _render_week(result)
-        if week_text is not None:
-            error = _write_view(result, out, week.PAGE, week_text, WEEK_WRITE_ERROR)
+            text, error = render(result)
+        if text is not None:
+            error = _write_view(result, out, file, text, form)
         if error is None:
-            written.append(out / week.PAGE)
+            written.append(out / file)
         else:
-            result, stale = replace(result, week_error=error), True
+            result, stale = replace(result, **{error_field: error}), True
     if strategic_text is not None:
         if stale:
             strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
@@ -881,8 +927,8 @@ def _render_index(result, slots):
     `slots` is index_slots' value, {} without a strategic page. The list of views holds each
     one the result has no error for, and the reason in place of the matrix's link. Only a file
     error is caught."""
-    link = _week_link(result)
-    view_links = ([] if link is None else [link]) + slots.get("view_links", [])
+    links = (_week_link(result), _lanes_link(result))
+    view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     try:
         return render_index(result, **{**slots, "view_links": view_links}), None
@@ -893,6 +939,11 @@ def _render_index(result, slots):
 def _week_link(result):
     """The week view's (label, href), or None when there is no week view or it failed."""
     return week.LINK if result.plan is not None and result.week_error is None else None
+
+
+def _lanes_link(result):
+    """The lane board's (label, href), or None when there is no lane plan or the board failed."""
+    return lanes.LINK if result.lanes is not None and result.lanes_error is None else None
 
 
 def _render_rtm(result):

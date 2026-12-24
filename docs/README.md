@@ -56,7 +56,8 @@ and how to try the demo.
   and the issues each takes: its format, and what the reader leaves out, keeps
   and reports.
 - [lane-board.md](lane-board.md): how each lane's state, its next issue and
-  what needs the operator are decided.
+  what needs the operator are decided, the one plain value that the lane
+  board is drawn from, and what each word on its page means.
 - [wbs-history.md](wbs-history.md): how Gantry reads a site's `WBS.md` history
   from its planning repository, and the sample history it is tested on.
 - [devagent-formats.md](devagent-formats.md): devagent's per-issue records

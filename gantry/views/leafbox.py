@@ -112,6 +112,12 @@ def phases_css():
     return render.sheet(PHASES_SHEET)
 
 
+def arrowhead(name):
+    """The marker of an arrow between two boxes: `name` is its id, and the class of its shape."""
+    return (f'<marker id="{name}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+            f'orient="auto-start-reverse"><path class="{name}" d="M0,1 L10,5 L0,9 z"/></marker>')
+
+
 def _mark(look, x, y):
     """A cell's mark, the cell's top left at (x, y)."""
     if look == "done":

@@ -42,7 +42,7 @@ from gantry.devagent_records import (
     _why,
 )
 from gantry.devagent_state import ISSUE_RE, KEY, RETRY_SECONDS, devagent_home, read_state
-from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot
+from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot, time_text
 from gantry.roots import (
     OutsideRoots,
     entry_confined,
@@ -378,7 +378,7 @@ def _plain(value):
     """The value as JSON holds it. A record gives the fields that are known: an
     absent key and null mean the same where a key is optional."""
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return time_text(value)
     if is_dataclass(value):
         return {f.name: _plain(getattr(value, f.name)) for f in fields(value) if getattr(value, f.name) is not None}
     return value

@@ -9,16 +9,18 @@ Inputs are copies: copy_samples leaves every `out` folder behind, and no
 session fixture is used, so each test runs alone as it runs in the suite.
 """
 
+import json
 import re
 
 import pytest
 
 import helpers_portfolio as hp
 from gantry.links import leaf_anchor
-from helpers_config import copy_samples, demo_build, page_links, run_main
+from helpers_config import copy_samples, demo_build, lands, page_links, replace_bytes, run_main
 from helpers_strategic import page_data
 from sample_roles import SMALL
 from test_cli import fires_run
+from test_lanes_page import box, row
 from test_own_requirements import own_set, own_text
 from test_rtm import parsed
 from test_trace_page import installation
@@ -104,3 +106,36 @@ def test_uc8_a_recorded_fire_reaches_the_pages(tmp_path, monkeypatch, capsys):
     assert "status: read" in lines
     assert "lamp room door" not in listed
     assert (after / "fires.md").read_bytes() == listed_before + FIRE
+
+
+@pytest.mark.verifies("gantry:UC-11")
+def test_uc11_the_lane_board_says_which_lane_needs_the_operator(tmp_path, monkeypatch):
+    """UC-11: the operator puts another issue first in a lane, and the session there stops to ask. The next build's
+    lane board says that this lane needs them, why, and on which issue, with a link to it."""
+    copy = copy_samples(tmp_path)
+    lamp = 3
+
+    def build():
+        code, out, _, err = demo_build(tmp_path, monkeypatch, copy=copy)
+        assert code == 0, err
+        assert "lanes.html" in page_links((out / "index.html").read_bytes().decode("utf-8"))
+        return out, page_tree((out / "lanes.html").read_bytes().decode("utf-8"))
+
+    _, before = build()
+    assert (row(before, lamp)[0], box(before, 0, lamp)["id"]) == ("idle", "Issue-7")
+
+    replace_bytes(copy / "lane-plan.toml", '["Issue-7", "Issue-12", "Issue-10"]', '["Issue-12", "Issue-7", "Issue-10"]')
+    path = copy / "live" / "gannet.json"
+    snapshot = json.loads(path.read_bytes())
+    (session,) = [one for one in snapshot["sessions"] if one.get("name") == "lighthouse lamp"]
+    session |= {"state": "needs_operator", "issue": "Issue-12", "waiting_for": "permission prompt"}
+    path.write_bytes(json.dumps(snapshot).encode("utf-8"))
+
+    out, after = build()
+    word, why, _ = row(after, lamp)
+    first = box(after, 0, lamp)
+    assert (word, why) == ("needs you", "the session on Issue-12 waits for you")
+    assert first["id"] == "Issue-12"
+    assert first["href"] == f"sites/lighthouse.html#{leaf_anchor('Issue-12')}" and lands(out, "lanes.html", first["href"])
+    # Every other lane says what it said before.
+    assert [row(after, n) for n in range(7) if n != lamp] == [row(before, n) for n in range(7) if n != lamp]

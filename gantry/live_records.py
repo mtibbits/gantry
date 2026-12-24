@@ -6,7 +6,7 @@ An issue's two files exist on the machine where the work runs, and in the planni
 push. For each issue this picks one copy, uses it whole, and names every other one. The checklist's log says
 which copy is newer, since devagent only adds to it: never a file time, and never a snapshot's time.
 
-It is pure: it opens no file, reads no clock and changes nothing it is given. Only the live pages use it.
+It is pure: it opens no file, reads no clock and changes nothing it is given. Only the lane board uses it.
 docs/live-snapshot.md states the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
