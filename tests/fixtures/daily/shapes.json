@@ -1,0 +1,48 @@
+{
+  "fires": {
+    "listed": {"kinds": ["fires_list"], "why": ["the pump failed"], "site": "harbor", "age": [3, 0], "date_only": true, "still_a_fire": true},
+    "listed-today": {"kinds": ["fires_list"], "why": ["the gate is stuck"], "site": "harbor", "age": [0, 0], "date_only": true, "still_a_fire": false},
+    "listed-timed": {"kinds": ["fires_list"], "why": ["call the yard"], "age": [0, 2400], "still_a_fire": false},
+    "undated": {"kinds": ["fires_list"], "why": ["a fire with no date"], "still_a_fire": false},
+    "not-a-site": {"kinds": ["fires_list"], "why": ["the crane is down"], "site_as_written": "habor", "age": [1, 0], "date_only": true, "still_a_fire": false},
+    "bad-entry": {"kinds": ["fires_list"], "why": ["- [?] no date here"], "unreadable": true, "still_a_fire": false},
+    "p0": {"kinds": ["p0_leaf"], "why": ["P0 leaf"], "site": "harbor", "issue": "Issue-7", "leaf_key": "Issue-7", "title": "Pump the bilge"},
+    "p0-no-title": {"kinds": ["p0_leaf"], "why": ["P0 leaf"], "site": "harbor", "issue": "Issue-9", "leaf_key": "a key/9", "title": ""},
+    "p0-no-page": {"kinds": ["p0_leaf"], "why": ["P0 leaf"], "site": "quarry", "issue": "Issue-7", "leaf_key": "Issue-7", "title": "Drain the pit"},
+    "stuck": {"kinds": ["stuck"], "why": ["step 9 implement: the tests fail"], "site": "harbor", "issue": "Issue-8", "leaf_key": "Issue-8", "title": "Mend the net", "age": [0, 18000]},
+    "stuck-no-created": {"kinds": ["stuck"], "why": ["step unknown: reason unknown"], "site": "harbor", "issue": "Issue-8", "leaf_key": "Issue-8", "title": "Mend the net"},
+    "stuck-unreadable": {"kinds": ["stuck"], "why": ["step and reason unknown: STUCK could not be read"], "site": "harbor", "issue": "Issue-8", "leaf_key": "Issue-8", "title": "Mend the net", "unreadable": true},
+    "merged": {"kinds": ["p0_leaf", "stuck"], "why": ["P0 leaf", "step 9 implement: the tests fail"], "site": "harbor", "issue": "Issue-7", "leaf_key": "Issue-7", "title": "Pump the bilge", "age": [3, 60]},
+    "leaf-unknown": {"kinds": ["stuck"], "why": ["leaf unknown: WBS.md was not read into the build; step 9 implement: the tests fail"], "site": "quarry", "issue": "Issue-3", "fail_closed": "leaf_unknown"},
+    "leaf-unknown-dated": {"kinds": ["stuck"], "why": ["leaf unknown: WBS.md was not read into the build; step 9 implement: the tests fail"], "site": "quarry", "issue": "Issue-3", "fail_closed": "leaf_unknown", "age": [2, 0]},
+    "parked-unknown": {"kinds": ["stuck"], "why": ["parked unknown: checklist.md could not be read; step 2 draft: a question"], "site": "harbor", "issue": "Issue-8", "leaf_key": "Issue-8", "title": "Mend the net", "fail_closed": "parked_unknown", "age": [0, 60]}
+  },
+  "sources": {
+    "list-read": ["fires_list", null, "read", null],
+    "list-not-configured": ["fires_list", null, "not_configured", "fires_list is not set"],
+    "list-not-read": ["fires_list", null, "not_read", "fires_list: not valid UTF-8"],
+    "list-problems": ["fires_list", null, "read_with_problems", "fires list report entries: 2"],
+    "p0-read": ["p0_leaf", "harbor", "read", null],
+    "p0-absent": ["p0_leaf", "quarry", "absent", "no WBS.md"],
+    "p0-not-read": ["p0_leaf", "quarry", "not_read", "WBS.md is not valid UTF-8"],
+    "p0-problems": ["p0_leaf", "harbor", "read_with_problems", "WBS.md lines not read as leaves: 1"],
+    "p0-no-reason": ["p0_leaf", "quarry", "not_read", null],
+    "p0-no-site": ["p0_leaf", null, "not_read", "source failed: KeyError"],
+    "stuck-read": ["stuck", "harbor", "read", null],
+    "stuck-not-read": ["stuck", "quarry", "not_read", "records not read"],
+    "stuck-no-site": ["stuck", null, "not_read", "source failed: KeyError"],
+    "fires-step": ["fires", null, "not_read", "fires step failed: ValueError"],
+    "another-source": ["tides", "harbor", "not_read", "no table"]
+  },
+  "updates": {
+    "fresh": {"last_ok_at": "2026-01-20T07:44:10+01:00"},
+    "earlier-day": {"last_ok_at": "2026-01-19T07:44:10+01:00"},
+    "failed": {"ok": false, "failed_step": {"index": 2, "program": "git", "reason": "exit 128"}, "last_ok_at": "2026-01-20T05:44:10+00:00"},
+    "failed-never": {"ok": false, "failed_step": {"index": 1, "program": "git", "reason": "timed out"}, "last_ok_at": null},
+    "old": {"last_ok_at": "2026-01-20T06:00:00+01:00"},
+    "no-last-ok": {"last_ok_at": null},
+    "after-the-build": {"last_ok_at": "2026-01-20T07:50:01+01:00"},
+    "unreadable": {"steps_run": -1},
+    "unknown-version": {"record_version": 2}
+  }
+}

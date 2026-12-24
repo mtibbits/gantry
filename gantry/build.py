@@ -248,6 +248,13 @@ class BuildResult:
     # Set by write_all when rtm.html and rtm.csv were not both written (#73): the clause after
     # "RTM not built: ", naming no path. A warning: the exit code never reads it.
     rtm_error: str | None = None
+    # For the daily page (#34). The build's one clock read, cut to the whole second.
+    built_at: datetime | None = None
+    # The refresh job's update record as the run read it; None in sample mode and without [refresh] dir.
+    update: "UpdateRead | None" = None  # noqa: F821  gantry.refresh imports this module
+    # The sites whose WBS.md is newer than the portfolio JSON (wbs_newer), one with no page too, in config
+    # order; None means not checked.
+    newer_sites: tuple[str, ...] | None = None
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
     views: tuple[str, ...] = ()
@@ -662,7 +669,9 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
                          sample_mode=sample, verification=verification, verification_error=verification_error,
-                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt))
+                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt),
+                         built_at=now.replace(microsecond=0), update=None if sample else read_update(config, roots),
+                         newer_sites=tuple(s.name for s in sites if s.name in newer))
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
@@ -674,6 +683,15 @@ def _verification_key(config, name):
     """The site's config `verification` value (#72), None when it has none: a keyed site's test."""
     override = config.sites.get(name)
     return None if override is None else override.verification
+
+
+def read_update(config, roots):
+    """The refresh job's update record (#35) as the daily page reads it (#34), or None without [refresh] dir."""
+    if config.refresh.dir is None:
+        return None
+    from gantry.refresh import RECORD_FILE, read_update_record  # it imports this module
+
+    return read_update_record(roots, config.refresh.dir / RECORD_FILE)
 
 
 def read_verification(roots, config, sites, catalog):
