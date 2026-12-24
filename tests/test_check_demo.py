@@ -18,7 +18,7 @@ import pytest
 import check_demo
 import helpers_devagent as hd
 from gantry.stamp import BUILT_STAMP
-from helpers_config import lands, written_bytes
+from helpers_config import HOME_LINK_CASES, home_links, lands, write_home_link_case, written_bytes
 from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
@@ -262,6 +262,19 @@ def test_a_bar_link_is_checked_but_does_not_count_as_the_index_linking_a_page():
     assert page.content_links == ["rtm.html"]
 
 
+def test_a_home_link_is_not_the_pages_own():
+    page = check_demo.Page('<p class="label stamp">s <a class="home-link" href="../">a</a></p>')
+    assert (page.links, page.content_links, page.home_links) == ([], [], ["../"])
+
+
+@pytest.mark.parametrize("case", list(HOME_LINK_CASES))
+def test_home_link_cases(case, tmp_path):
+    _, _, passes = write_home_link_case(tmp_path, case)
+    found = check_demo.links(tmp_path)
+    assert found, "the case holds no link"
+    assert all(problem is None for _, _, problem in found) is passes
+
+
 def findings_hold(findings, expected):
     if expected.endswith("(line "):
         return any(f.startswith(expected) for f in findings)
@@ -346,7 +359,8 @@ def test_links_agree_with_helpers(demo_out):
     for page, href, problem in links:
         if href.startswith("#"):
             continue
-        assert (problem is None) == lands(demo_out, page, href), (page, href, problem)
+        home = href in home_links(text_of(demo_out, page))
+        assert (problem is None) == lands(demo_out, page, href, home=home), (page, href, problem)
         compared += 1
     assert compared >= 9
 

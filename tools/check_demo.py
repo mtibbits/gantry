@@ -5,11 +5,11 @@
 
 The first form checks a folder `tools/demo_build.py` wrote against the
 expected list (EXPECTED) and the demo's rules: every page linked from the
-index, every link landing, one page per built sample site, the sample stamp
-and no build time, nothing loaded from outside, and the sample hostile title
-shown as text. It prints every finding as `check_demo: <file>: <problem>`
-(file relative to the folder) and exits 1, or prints one `ok:` line and
-exits 0.
+index, every link landing (the stamp's home link, #90, on the folder above),
+one page per built sample site, the sample stamp and no build time, nothing
+loaded from outside, and the sample hostile title shown as text. It prints
+every finding as `check_demo: <file>: <problem>` (file relative to the
+folder) and exits 1, or prints one `ok:` line and exits 0.
 
 The second form reads a saved `GET repos/<owner>/<repo>/pages` response and
 exits 0 only when its build_type is "workflow" (Settings, Pages, Source:
@@ -67,6 +67,7 @@ EXPECTED = (
 PENDING = "pending on the expected list (#{}) but present; mark its entry required in the same change"
 
 STAMP_TEXT = "sample data as of {}"
+HOME_CLASS = "home-link"  # the one link that may leave the folder (#90), in a stamp paragraph only
 BUILT_RE = re.compile(r"built \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC; data as of")
 SCHEME_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:")
 # The markup the hostile title holds; a page whose source holds it unescaped
@@ -83,12 +84,12 @@ RAW_TEXT = frozenset({"script", "style"})
 
 class Page:
     """What the rules read from one page: ids, links, the links outside its navigation bar, visible
-    text, stamps, list items."""
+    text, stamps, list items. A home link is in home_links only."""
 
     def __init__(self, source):
         self.source = source
         self.ids, self.links, self.texts, self.stamps, self.items = set(), [], [], [], []
-        self.content_links = []
+        self.content_links, self.home_links = [], []
         nav = 0  # the open navigation bars (#292)
         self.joined = []  # each week box's title lines (#170), joined by a space
         self.built_at = False
@@ -104,9 +105,12 @@ class Page:
                 if "data-built-at" in attrs:
                     self.built_at = True
                 if e.tag == "a" and attrs.get("href") is not None:
-                    self.links.append(attrs["href"])
-                    if not nav:
-                        self.content_links.append(attrs["href"])
+                    if stamp is not None and stamp[0] == "p" and HOME_CLASS in (attrs.get("class") or "").split():
+                        self.home_links.append(attrs["href"])
+                    else:
+                        self.links.append(attrs["href"])
+                        if not nav:
+                            self.content_links.append(attrs["href"])
                     if items:
                         items[-1][1] = True
                 nav += e.kind == "start" and e.tag == "nav"
@@ -230,12 +234,17 @@ def _is_external(href) -> bool:
 
 
 def _links(files, dirs, pages):
-    """[(page, href, problem or None)] for every page-relative a[href], in page order."""
+    """[(page, href, problem or None)] for every page-relative a[href], page by page, a page's home
+    link last. A home link may also name the folder above, by the one href of its page's depth."""
     found = []
     for rel, page in sorted(pages.items()):
         for href in page.links:
             if not _is_external(href):
                 found.append((rel, href, _link_problem(rel, href, files, dirs, pages)))
+        for href in page.home_links:
+            if not _is_external(href):
+                home = href == "../" * (rel.count("/") + 1)
+                found.append((rel, href, None if home else _link_problem(rel, href, files, dirs, pages)))
     return found
 
 
