@@ -91,6 +91,13 @@ def test_verification_requirements_are_defined():
     assert "does not judge" in normalised(reqs["gantry:SR-9"].text)
 
 
+def test_snapshot_requirement():
+    """#279's own: one command reads without an installation config, and SR-3 names it."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-33"].refines) == "gantry:SR-3"
+    assert "`gantry snapshot`" in reqs["gantry:SR-3"].text and "`gantry snapshot`" in reqs["gantry:FR-33"].text
+
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

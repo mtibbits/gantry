@@ -1127,3 +1127,108 @@ def test_fr9_owns_the_p0_match():
     assert str(fr9.refines) == "gantry:SR-7"
     daily = _flat(markdown_text(ROOT / "docs" / "daily-screen.md"))
     assert "Gantry keeps its own rule; FR-9 says when that changes." in daily
+
+
+# --- the snapshot command's documentation (#279) ------------------------------------------
+
+SNAPSHOT_DOC = ROOT / "docs" / "live-snapshot.md"
+# One claim in the same words in each home, so a home that drifts fails here.
+SNAPSHOT_CLAIM = (
+    "Only `gantry snapshot` reads without an installation config. It finds devagent's folder through the environment "
+    "or the home folder, and reads devagent's config, the state files and planning folders of the projects it is "
+    "given, and the session list that `claude agents --json` prints. No other command finds devagent's folder by "
+    "itself, reads devagent's state files or starts `claude`; the others read only what an installation config names."
+)
+SNAPSHOT_HOMES = {
+    "README.md": lambda text: section(text, "## Your data stays private"),
+    "SECURITY.md": lambda text: text.split("\n## ", 1)[0],
+    "docs/config.md": lambda text: text.split("\n## ", 1)[0],
+    "docs/requirements.md": lambda text: text.split("\n- SR-3:", 1)[1].split("\n- SR-4:", 1)[0],
+    "docs/live-snapshot.md": lambda text: text,
+}
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("name", SNAPSHOT_HOMES)
+def test_snapshot_reads_are_stated_in_every_home(name):
+    assert SNAPSHOT_CLAIM in _flat(SNAPSHOT_HOMES[name](markdown_text(ROOT / name)))
+
+
+def test_confine_scan_says_no_other_command_does():
+    import test_confine_scan as scan
+
+    for reason in (scan.SNAPSHOT_CLAUDE, scan.SNAPSHOT_STATE, scan.SNAPSHOT_COMMAND):
+        assert "gantry snapshot" in reason and ("no other command" in reason or "alone" in reason), reason
+
+
+def test_network_promise_names_snapshot():
+    for name, part in PROMISE_HOMES.items():
+        text = _flat(part(markdown_text(ROOT / name)))
+        assert ("`gantry snapshot` runs `claude agents --json`, which may connect as Claude Code does, and opens no "
+                "connection of its own") in text, name
+
+
+def test_readme_and_index_list_snapshot():
+    index = markdown_text(ROOT / "docs" / "README.md")
+    (item,) = [item for item in index.split("\n- ") if item.startswith("[live-snapshot.md]")]
+    assert "`gantry snapshot`" in _flat(item)
+    readme = markdown_text(ROOT / "README.md")
+    runs = _flat(readme.split("What a run does", 1)[1].split("<!--", 1)[0])
+    assert "`gantry snapshot --project <name>`" in runs
+    contract = _flat(readme.split("a command's contract:", 1)[1].split(";", 1)[0])
+    assert "`gantry snapshot`" in contract
+
+
+def test_snapshot_doc_commands_parse():
+    import shlex
+
+    from gantry import cli, snapshot_writer
+
+    text = section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot")
+    lines = [line for block in re.findall(r"^```(?:sh)?\n(.*?)^```$", text, flags=re.M | re.S)
+             for line in block.splitlines() if "gantry snapshot" in line]
+    assert len(lines) >= 2
+    for line in lines:
+        words = shlex.split(line.split(" > ")[0])
+        args = cli._parser().parse_args(words[words.index("gantry") + 1:])
+        assert args.command == "snapshot" and args.project, line
+    flat = _flat(text)
+    assert f"from {cli.TIMEOUT_MIN} to {cli.TIMEOUT_MAX}, {cli.TIMEOUT_DEFAULT} by default" in flat
+    assert cli.TIMEOUT_DEFAULT == snapshot_writer.DEFAULT_SECONDS
+
+
+def test_snapshot_doc_reasons_and_states():
+    """The page's state table, read back through the code; each of its fixed reasons is one the code gives."""
+    import json
+
+    from gantry import claude_sessions, devagent_state, snapshot_writer
+
+    text = section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot")
+    (rows,) = [table.rows for table in md_tables(text) if table.header == ["What `claude` lists", "State"]]
+    assert [row[1] for row in rows] == ["`needs_operator`", "`working`", "`unknown`"]
+    for says, state in rows[:-1]:
+        pairs = re.findall(r"`(status|state)` is `([a-z]+)`", says)
+        assert len(pairs) == 2, says
+        for key, value in pairs:
+            got = claude_sessions.parse_sessions(json.dumps([{key: value}]).encode())
+            assert f"`{got.sessions[0].state}`" == state, (key, value)
+    reasons = {*claude_sessions.REASONS, *devagent_state.REASONS, *snapshot_writer.REASONS}
+    for reason in ("claude was not found on PATH", snapshot_writer.CHANGED, snapshot_writer.TIME_LIMIT):
+        assert reason in reasons and f"`{reason}`" in _flat(text), reason
+
+
+def test_snapshot_doc_states_its_limits():
+    text = _flat(section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot"))
+    for phrase in ("private text", "ssh", "a session of its own", "Python 3.13", "does not answer", "#280",
+                   "Exit 0", "Exit 2", "changes nothing", "`DA_HOME`"):
+        assert phrase in text, phrase
+
+
+def test_no_stale_snapshot_statement():
+    paths = [ROOT / "README.md", ROOT / "SECURITY.md", *sorted((ROOT / "docs").glob("*.md")),
+             *sorted((ROOT / "gantry").rglob("*.py"))]
+    for path in paths:
+        text = _flat(markdown_text(path))
+        for stale in ("#279 adds", "nothing here reads the environment", "is the only Gantry code that reads them",
+                      "No default config is ever read"):
+            assert stale not in text, (path.name, stale)

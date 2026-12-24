@@ -1,7 +1,7 @@
 """devagent's per-issue records, read (#31). docs/devagent-formats.md states the rules.
 
-The one Gantry module that reads devagent's STUCK markers, checklists and
-plans. The four text readers (read_stuck, read_checklist, read_log,
+The one Gantry module that parses devagent's STUCK markers, checklists and
+plans; gantry/snapshot_writer.py copies the first two unparsed (#279). The four text readers (read_stuck, read_checklist, read_log,
 read_plan) take text and never raise on any str; read_checklist also reads a
 committed version passed in as text. No build calls read_log: it is for the
 live pages' choice between two copies of an issue (#285). The two file-level readers (read_issue_records,

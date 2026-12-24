@@ -8,9 +8,9 @@ Gantry defines the format, and `gantry/live_snapshot.py` reads it.
 It also says [which copy of an issue counts](#which-copy-of-an-issue-counts): a
 machine's, or the planning repository's.
 
-This page is the contract for whatever writes a snapshot. #279 adds the
-command that writes one. No command reads a snapshot yet, and no page shows
-one: the reader is here first, so that both sides are built to one format.
+This page is the contract for whatever writes a snapshot.
+[`gantry snapshot`](#writing-one-gantry-snapshot) writes one. No command reads
+a snapshot yet, and no page shows one.
 
 **A snapshot holds private text**, what sessions said included. Keep it out of
 public places, and never commit one. The two in
@@ -158,6 +158,107 @@ Every key is required. An issue comes at most once.
 An issue whose `checklist` or `stuck` part was not read is not in `issues`: it
 is **unknown**, not free of STUCK. A part with another name is kept as it is.
 It still says that something was not read.
+
+## Writing one: gantry snapshot
+
+Run it on the machine to describe. It prints one snapshot on standard output:
+
+```sh
+gantry snapshot --project harbor --project quarry
+gantry snapshot --project harbor --machine gannet --timeout 30 > gannet.json
+```
+
+| Flag | Meaning |
+|---|---|
+| `--project <name>` | a project in devagent's config; required, and repeated for more than one |
+| `--machine <name>` | the machine's name. It must equal the reader's `[machine.<name>]` table, or the reader refuses the snapshot. The default is the host name up to its first dot |
+| `--timeout <seconds>` | the time limit, a whole number from 1 to 600, 10 by default |
+
+**The output is private text**: session names, what a session waits for, and
+whole checklists and STUCK files. Keep it out of public places: a public
+repository, a CI log, a chat.
+
+### What it reads and starts
+
+Only `gantry snapshot` reads without an installation config. It finds
+devagent's folder through the environment or the home folder, and reads
+devagent's config, the state files and planning folders of the projects it is
+given, and the session list that `claude agents --json` prints. No other
+command finds devagent's folder by itself, reads devagent's state files or
+starts `claude`; the others read only what an installation config names.
+
+- devagent's folder is `DA_HOME` when that is not empty, else
+  `.claude/devagent` in the home folder. [The formats](devagent-formats.md#config-state-and-dependencies)
+  of what is read there are devagent's own.
+- `claude agents --json` is the one program it starts, in the home folder and
+  found on `PATH`. A relative entry in `PATH` is passed over. A command run over
+  ssh often has a shorter `PATH` than a terminal, and the snapshot then says
+  `claude was not found on PATH`.
+- It changes nothing, and follows no link in a planning folder.
+- Of a project that is not named it prints nothing, but for a session's state,
+  and the project's name and the issue's number when a named project's recorded
+  dependency holds them. A name that is not in devagent's config is an error,
+  which does not list the names that are.
+
+### Which project and issue a session is in
+
+A session is in the project whose folder holds the folder it runs in: the
+source folder, the planning folder, or the worktree of an issue. Links are
+followed first, and the deepest such folder decides. When that is a folder of a
+project that is not named, or of two projects at once, the session has a state
+and nothing else.
+
+Its issue is known only when it runs in the very folder that devagent recorded
+as the worktree of exactly one issue. A session in the project folder has no
+issue, even while one is active: devagent does not say which session works on
+it, and the command does not guess.
+
+| What `claude` lists | State |
+|---|---|
+| `status` is `waiting`, or `state` is `blocked` | `needs_operator` |
+| `status` is `busy`, or `state` is `working` | `working` |
+| anything else, an idle session included | `unknown` |
+
+The first row that fits decides. This version reads no transcript, so it never
+writes `idle` or `waiting_on_job`, and leaves out `since`, `job_started`,
+`last_activity`, `last_said` and `stopped_before` (#280 reads them).
+
+### The issues, and a pair that changes
+
+`issues` holds each named project's active and parked issues, every issue whose
+folder has a STUCK file, and every issue that a listed session is tied to. An
+issue with no folder has two `null` texts.
+
+`checklist.md` and `STUCK` are read twice, and the pair counts only when both
+readings are the same. When they differ, the pair is read again, up to three
+times. When it still changes, neither text is given, and both parts are in
+`not_read` with `changed while it was read`. A file over 1 MB is not read.
+
+### Time and exit codes
+
+The time limit covers the whole run. `claude` gets at most 70% of it, and when
+it has not ended by then it is stopped, with every process it started. An issue
+that is not read in time is in `not_read`, with `the time limit was reached`.
+
+- Exit 0: a snapshot was printed. That includes one with parts in `not_read`:
+  with `claude` missing, failing or hanging, the rest is still there.
+- Exit 2: a usage error, such as a project that is not in devagent's config.
+  Nothing is on standard output.
+
+### Limits
+
+- On Linux, a process that `claude` started in a session of its own is not
+  stopped. On Windows, neither is one started in the moment before `claude` is
+  tied to its job object. When Gantry itself is killed, nothing stops `claude`.
+- A folder on a drive that does not answer can hold the command past its time
+  limit, since the system gives no way to end such a read.
+- A session is placed by its folder. When a project's folder in devagent's
+  config cannot be used, the project's `state` is in `not_read`, and its
+  sessions may have a state only.
+- macOS is not tested. There it needs Python 3.13 or later to stop `claude`
+  safely, and with an older one it does not start it.
+- Whether `claude agents --json` may leave a background service of Claude
+  Code's running is not documented. It started none when that was measured.
 
 ## The configured machines
 

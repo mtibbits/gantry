@@ -8,7 +8,8 @@ takes bytes, not a path, so a snapshot fetched from a machine (#282) reads
 like a file. It never raises on any bytes. read_machines reads the file of
 every `[machine.<name>]` table, under the run's roots only. Neither reads a
 clock: the reference time is passed. docs/live-snapshot.md is the format's
-contract. No command calls either yet.
+contract. No command calls either yet; gantry/snapshot_writer.py writes the
+format (#279).
 
 Every string comes back exactly as the snapshot holds it, markup, control
 characters and lone surrogates included: a page that shows one escapes it.

@@ -109,6 +109,8 @@ acknowledging a security report within seven days (BRule-6).
   lists, which connect only where the operator points them. `gantry serve`
   listens only on the address the installation config names, answers only
   requests addressed to it, and opens no connection of its own.
+  `gantry snapshot` runs `claude agents --json`, which may connect as Claude
+  Code does, and opens no connection of its own.
   {refines: CON-3}
 - BRule-4: Gantry needs no third-party Python package at run time, only the
   standard library and the supported tools.
@@ -163,6 +165,12 @@ acknowledging a security report within seven days (BRule-6).
   application, so that a build machine can rebuild them on a schedule.
 - SR-3: An installation reads and writes only its own data. Every data root
   comes from the installation's config, which lives outside the repository.
+  Only `gantry snapshot` reads without an installation config. It finds
+  devagent's folder through the environment or the home folder, and reads
+  devagent's config, the state files and planning folders of the projects it
+  is given, and the session list that `claude agents --json` prints. No other
+  command finds devagent's folder by itself, reads devagent's state files or
+  starts `claude`; the others read only what an installation config names.
 - SR-4: Gantry plans with two shared resources, agent lanes and the
   operator's attention, each of them one pool across all sites.
 - SR-5: Gantry stores the requirements trace and shows it. It does not judge
@@ -293,6 +301,10 @@ acknowledging a security report within seven days (BRule-6).
   per-issue actuals: on each machine and site, when issues were worked on,
   and for each issue that finished, its phases, its waits for the operator
   and its parked time. What was not measured is said. {refines: SR-4}
+- FR-33: `gantry snapshot` writes one machine's live snapshot (EI-12) for the
+  projects it is given. It names each part it could not read, changes nothing,
+  ends within its time limit and leaves no process it started behind.
+  {refines: SR-3}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
@@ -331,7 +343,8 @@ case's own: UC-3 needs QA-1.
 
 ## External interfaces
 
-- EI-1: devagent's `WBS.md` files and its config.
+- EI-1: devagent's `WBS.md` files and its config, and its state files: which
+  issues are active or parked, their worktrees, and the recorded dependencies.
 - EI-2: devagent's versioned portfolio JSON. An unknown major version is an
   error.
 - EI-3: The estimates file, a dated snapshot of effort, model tiers and
@@ -340,6 +353,8 @@ case's own: UC-3 needs QA-1.
   format follows Gantry's version rule.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
   step and log, and the plan's next task, read through one named adapter.
+  The live snapshot's writer alone copies two of the files, the checklist and
+  the stuck marker, without parsing them.
   Each is read as the build machine can read it; how per-machine state
   reaches that machine is EI-12.
 - EI-5: devagent's per-issue actuals: agent time, operator time and tokens,

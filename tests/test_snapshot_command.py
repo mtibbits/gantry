@@ -74,7 +74,7 @@ def read_back(data, machine="gannet"):
 BOTH = ("--project", "harbor", "--project", "quarry", "--machine", "gannet")
 
 
-@pytest.mark.verifies("gantry:EI-12")
+@pytest.mark.verifies("gantry:EI-12", "gantry:FR-33")
 def test_output_passes_the_reader(made, tmp_path):
     env, marker = healthy(tmp_path, made)
     ran = snapshot(*BOTH, "--project", "harbor", "--timeout", 60, env=env, cwd=tmp_path)
@@ -127,7 +127,7 @@ def test_no_installation_config_is_needed(made, tmp_path):
     assert list(empty.iterdir()) == []
 
 
-@pytest.mark.verifies("gantry:EI-12")
+@pytest.mark.verifies("gantry:EI-12", "gantry:FR-33")
 @pytest.mark.parametrize("fault, reason", [
     ("missing", "claude was not found on PATH"),
     ("failing", "claude exited with code 3"),
@@ -159,6 +159,7 @@ def picture(root):
     return found
 
 
+@pytest.mark.verifies("gantry:FR-33")
 @pytest.mark.parametrize("case", ["healthy", "hanging", "unreadable"])
 def test_changes_nothing_in_the_home_folder(made, tmp_path, case):
     env, _ = with_grandchild(tmp_path, "time.sleep(60)") if case == "hanging" else healthy(tmp_path, made)

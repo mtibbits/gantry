@@ -25,7 +25,7 @@ CHECKLIST = b"# Issue\n\n- [x]  0. pull\n- [ ]  2. draft\n"
 QUESTION = b"Kind: question\r\nReason: Two berths fit.\r\n\r\n## Question\r\n\r\nWhich berth?\r\n"
 CHANGED = "changed while it was read"
 
-pytestmark = pytest.mark.verifies("gantry:EI-12")
+pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:FR-33")
 
 
 @pytest.fixture

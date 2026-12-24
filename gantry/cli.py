@@ -20,9 +20,9 @@ the full build then prints one `fires:` line, the count of fires and of
 sources not fully read (#32, docs/daily-screen.md). `gantry portfolio` checks the
 portfolio file the config names, without building (#22); `gantry fires`
 checks the fires list, without building (#30). There is no default
-config location: `--config` is required, and nothing here reads the
-environment or the home folder to find one. `gantry snapshot` takes no config:
-it alone finds devagent's folder and `claude` through the environment.
+config location: `--config` is required, and no command looks for a config
+in the environment or the home folder. `gantry snapshot` takes no config: it
+alone finds devagent's folder and `claude` through the environment.
 
 `--output-dir DIR` (#35) replaces the config's `output_dir` for the run, a
 relative DIR resolving against the working directory; a refusal of its value

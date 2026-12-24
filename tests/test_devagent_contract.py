@@ -304,6 +304,13 @@ CITES = (
     ("scripts/lib/wbs-tracker.py", 201, 201, "if any(g in PROGRESS_GLYPHS for g in glyphs):"),
     ("scripts/lib/portfolio.py", 1118, 1118, "f\"unknown metadata key '{key}'\""),
     ("scripts/status.sh", 28, 51, 'state_get "$project" active_issue'),
+    ("scripts/lib/paths.sh", 9, 11, "${DA_HOME:-$HOME/.claude/devagent}"),
+    ("scripts/lib/config.sh", 50, 54, '"$2-wt"'),
+    ("scripts/lib/state.sh", 169, 172, "table value (always wins)"),
+    ("scripts/lib/state.sh", 189, 194, "*[!A-Za-z0-9_-]*"),
+    ("scripts/lib/state.sh", 388, 392, '"parked.${issue}" true'),
+    ("scripts/lib/state.sh", 411, 415, '"displaced.${issue}" true'),
+    ("scripts/lib/depends.sh", 3, 5, 'depends_on = ["Issue-101", "Issue-102"]'),
     ("templates/imPlan_template.md", 1, 2, "(context:/model:)"),
     ("templates/imPlan_template.md", 30, 33, "## Tasks"),
 )
