@@ -203,6 +203,10 @@ SNAPSHOT_CLAUDE = (
     "gantry snapshot starts one program, claude agents --json, bounds it and stops its process "
     "tree (#279); no other command does"
 )
+SNAPSHOT_STATE = (
+    "gantry snapshot reads devagent's own folder and the named projects' planning folders, with no "
+    "installation config (#279); no other command does"
+)
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
     ("gantry/wbs_history.py", "subprocess.DEVNULL"): Admit(1, f"git's stdin: {WBS_GIT}"),
@@ -259,6 +263,9 @@ EXCEPTIONS = {
     ("gantry/claude_sessions.py", "ctypes.c_void_p"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "ctypes.c_uint32"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "ctypes.c_int"): Admit(1, SNAPSHOT_CLAUDE),
+    ("gantry/devagent_state.py", "gantry.roots.Roots"): Admit(2, f"starts from no root at all; {SNAPSHOT_STATE}"),
+    ("gantry/devagent_state.py", "gantry.roots.with_file"): Admit(3, SNAPSHOT_STATE),
+    ("gantry/devagent_state.py", "gantry.roots.add_root"): Admit(1, SNAPSHOT_STATE),
 }
 
 # Every module the scan must parse: the 27 under gantry/ at 39f4afa, less
@@ -274,6 +281,7 @@ KEPT = frozenset({
     "gantry/cli.py",
     "gantry/config.py",
     "gantry/deps.py",
+    "gantry/devagent_state.py",
     "gantry/estimates_file.py",
     "gantry/fires_list.py",
     "gantry/inputs.py",

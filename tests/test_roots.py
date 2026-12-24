@@ -45,6 +45,7 @@ from gantry.roots import (
     remove_confined,
     replace_confined,
     resolve_confined,
+    resolved_for_comparison,
     rmtree_confined,
     sample_dir,
     stat_confined,
@@ -1806,3 +1807,24 @@ def test_history_naming_the_gantry_root_is_own_repository(tmp_path, monkeypatch,
     got = wbs_history.last_state_change(roots, sites["harbor"], config, _AS_OF, 4, wbs_history.HistoryCache())
     assert got.no_data.text == "no data: history would come from Gantry's own repository"
     assert calls == []
+
+
+def test_resolved_for_comparison(tmp_path):
+    """For comparison only: links and missing folders resolve, and nothing is opened or admitted (#279)."""
+    target = tmp_path / "target"
+    target.mkdir()
+    link_dir(target, tmp_path / "link")
+    assert resolved_for_comparison(tmp_path / "link") == resolved_for_comparison(target)
+    absent = resolved_for_comparison(target / "absent" / "below")
+    assert absent == resolved_for_comparison(target) / "absent" / "below"
+    for unusable in ("target", "", str(target) + "\0x"):
+        assert resolved_for_comparison(unusable) is None, unusable
+
+
+@needs_windows
+def test_resolved_for_comparison_ignores_case_through_is_within(tmp_path):
+    folder = tmp_path / "Harbor"
+    folder.mkdir()
+    upper = resolved_for_comparison(str(folder).upper())
+    lower = resolved_for_comparison(str(folder).lower())
+    assert is_within(upper, lower) and is_within(lower, upper)
