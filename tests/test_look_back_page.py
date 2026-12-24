@@ -81,6 +81,11 @@ def test_heading():
     assert find(tree(page_of(stamp="")), "p", ["stamp"]) == []
 
 
+def test_sample_mode_links_home():
+    assert page_of(sample_mode=True).count(f'{STAMP} <a class="home-link" href="../">About Gantry</a></p>') == 1
+    assert "home-link" not in page_of()
+
+
 def test_heading_of_an_open_stretch():
     t = tree(page_of(reference=at(63.5)))
     assert said(t, "range") == "Mon 2026-11-09 00:00 to Wed 2026-11-11 15:30, not over yet"

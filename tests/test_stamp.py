@@ -6,22 +6,27 @@ is built at run time from tmp_path.
 """
 
 import os
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path, PurePath
 
 import pytest
 
+import check_demo
 from gantry import stamp
 from gantry.build import build_all, write_all
 from gantry.config import load_config
+from gantry.render import stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
 from helpers_docs import section
 from helpers_lanes import without_sample_times
-from sample_roles import BUSY, SMALL
-from test_build import report_kinds, wbs_warnings
+from page_safety import assert_no_external_resources, assert_page_safe
+from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
+from test_build import report_kinds, wbs_warnings, written_pages
+from test_crosssite import force_render
 from test_samples import ROOT
 
 NOW = datetime(2026, 11, 7, 14, 3, tzinfo=timezone.utc)
@@ -150,6 +155,77 @@ def test_stamp_doc():
     assert f"`{BUILT_STAMP}{DATA_WRITTEN}`" in doc
 
 
+# --- the home link (#90) --------------------------------------------------------------
+
+
+def home_stamp(href):
+    """The whole stamp paragraph of a sample page whose home link has this href."""
+    return ('<p class="label stamp">sample data as of 2026-01-20 '
+            f'<a class="home-link" href="{href}">About Gantry</a></p>')
+
+
+def test_stamp_paragraph_forms():
+    text = "sample data as of 2026-01-20"
+    assert stamp_html(text, sample=True, from_top=True) == home_stamp("../")
+    assert stamp_html(text, sample=True, from_top=False) == home_stamp("../../")
+    for from_top in (True, False):
+        assert stamp_html("built <b>", sample=False, from_top=from_top) == '<p class="label stamp">built &lt;b&gt;</p>'
+        assert stamp_html("", sample=True, from_top=from_top) == stamp_html("", sample=False, from_top=from_top) == ""
+
+
+@pytest.mark.parametrize("given", [{"sample": True}, {"from_top": True}])
+def test_a_stamp_must_say_its_mode_and_depth(given):
+    """A default would let a view added later drop the home link in silence."""
+    with pytest.raises(TypeError, match="missing 1 required keyword-only argument"):
+        stamp_html("x", **given)
+
+
+def assert_links_home(rel, text):
+    assert text.count(home_stamp("../../" if "/" in rel else "../")) == 1, rel
+    assert text.count("home-link") == 1, rel
+    assert_page_safe(text, [])
+    assert_no_external_resources(text)
+
+
+def test_every_sample_page_links_home(tmp_path, monkeypatch):
+    copy = copy_samples(tmp_path)
+    code, out, printed, err = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0, err
+    pages = written_pages(out)
+    # Every page the build says it wrote, the ones known today among them.
+    assert {str(out / rel) for rel in pages} == {line for line in printed.splitlines() if line.endswith(".html")}
+    assert set(pages) >= {"index.html", "week.html", "lanes.html", "strategic.html", "rtm.html",
+                          *(f"sites/{name}.html" for name in (BUSY, OWN_UNIT, SMALL, UNESTIMATED))}
+    for rel, text in pages.items():
+        assert_links_home(rel, text)
+    assert [found for found in check_demo.links(out) if found[2] is not None] == []
+
+    page = out / "sites" / f"{SMALL}.html"
+    page.unlink()
+    assert demo_build(tmp_path, monkeypatch, "--site", SMALL, copy=copy)[0] == 0
+    assert_links_home(f"sites/{SMALL}.html", page.read_bytes().decode("utf-8"))
+
+
+def test_a_page_drawn_again_keeps_the_home_link(tmp_path, monkeypatch):
+    """A site page is drawn again when a site it names fails (#68), by a call of its own."""
+    calls = force_render(monkeypatch, lambda site, n: site == BUSY)
+    _, out, _, _ = demo_build(tmp_path, monkeypatch)
+    assert calls[OWN_UNIT] == 2
+    assert_links_home(f"sites/{OWN_UNIT}.html", (out / "sites" / f"{OWN_UNIT}.html").read_bytes().decode("utf-8"))
+
+
+def test_every_stamped_template_colours_its_links():
+    """With no colour of the page's own, a dark page shows the browser's dark blue on near black."""
+    coloured = re.compile(r"^ *(\.stamp )?a \{ color: var\(--link\); \}|^ *color-scheme:[^;]*\bdark\b", re.M)
+    stamped = {}
+    for path in sorted((ROOT / "gantry" / "templates").glob("*.html")):
+        text = path.read_bytes().decode("utf-8")
+        if "{{STAMP}}" in text:
+            stamped[path.name] = coloured.search(text) is not None
+    assert len(stamped) == 7
+    assert [name for name, ok in stamped.items() if not ok] == []
+
+
 # --- repeatability --------------------------------------------------------------------
 
 
@@ -188,7 +264,10 @@ def test_outside_root_stamp_has_time(tmp_path):
     # Every page; rtm.csv carries no stamp, as the plan file does not (#73)
     stamped = [path for path in paths if Path(path).name != "rtm.csv"]
     assert len(stamped) == 9
-    assert all(expected in Path(path).read_bytes().decode("utf-8") for path in stamped)
+    for path in stamped:
+        text = Path(path).read_bytes().decode("utf-8")
+        assert text.count(f'<p class="label stamp">{expected}</p>') == 1, path
+        assert "home-link" not in text, path
 
 
 # --- the data-time line (#12) -----------------------------------------------------------
@@ -265,6 +344,7 @@ def test_site_build_stamp_matches_the_full_build(tmp_path, monkeypatch):
     assert run_main("--config", str(config), "--site", SMALL)[0] == 0
     site = (Path(out) / "sites" / f"{SMALL}.html").read_bytes().decode("utf-8")
     assert DATA_LINE in full and DATA_LINE in site
+    assert "home-link" not in full and "home-link" not in site
 
 
 # --- the WBS.md time check never runs in sample mode (#205) -----------------------------------

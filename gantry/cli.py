@@ -107,7 +107,7 @@ from gantry.portfolio_file import PORTFOLIO_LABEL, SECTIONS, format_entry, read_
 from gantry.portfolio_json import PortfolioLoadError
 from gantry.roots import OutsideRoots
 from gantry.sites import config_roots, one_line, shown
-from gantry.stamp import stamp_text
+from gantry.stamp import sample_mode, stamp_text
 from gantry.trace import counts_line, load_catalog
 from gantry.views import nav
 from gantry.views.index import devagent_unplaced
@@ -294,7 +294,7 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     records = records.get(site.name, RECORDS_MISSING)
     try:
         text, m = render_site(site.name, inputs, config, stamp_text(config, generated_at=document.generated_at, roots=roots),
-                              catalog=catalog, records=records,
+                              sample=sample_mode(config, roots=roots), catalog=catalog, records=records,
                               devagent=devagent_by_project(document, roots).get(site.name, []),
                               verification=verification)
     except Exception as e:

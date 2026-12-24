@@ -591,8 +591,9 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
 
     `zone` is the zone that days and times are written in, a tzinfo, or None for the zone of the machine
     that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the time that the actuals
-    were made is left out."""
-    return fill(render.asset("templates/look_back.html"), TITLE=TITLE, STAMP=render.stamp_html(stamp),
+    were made is left out, and the stamp links home (#90)."""
+    return fill(render.asset("templates/look_back.html"), TITLE=TITLE,
+                STAMP=render.stamp_html(stamp, sample=sample_mode, from_top=True),
                 BODY=Markup(_body(_Page(look, zone), sample_mode)),
                 DATA=embed_json({"stamp": stamp, "look": _data(look, sample_mode)}),
                 PAGE_JS=_script("static/look_back.js"))

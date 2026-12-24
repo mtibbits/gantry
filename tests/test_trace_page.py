@@ -586,10 +586,10 @@ def render_traced(config_path, site, trace=True):
     sites, projects = matched_sites(config, roots)
     inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0][site]
     if trace:
-        return build.render_site(site, inputs, config, "", catalog=load_catalog(roots, config, sites),
+        return build.render_site(site, inputs, config, "", sample=False, catalog=load_catalog(roots, config, sites),
                                  records=NO_RECORDS, devagent=(), verification=build.NO_STEP)
     m = page_model(site, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs)
-    return worksite.render_model(m, stamp=""), m
+    return worksite.render_model(m, sample=False, stamp=""), m
 
 
 def test_untraced_site_renders_as_before(tmp_path):

@@ -900,7 +900,7 @@ def render_strategic(result, model, *, week_link) -> str:
         render.asset("templates/strategic.html"),
         NAV_CSS=nav.css(),
         TITLE=TITLE,
-        STAMP=render.stamp_html(result.stamp),
+        STAMP=render.stamp_html(result.stamp, sample=result.sample_mode, from_top=True),
         # The top line: the coverage of the actuals, or that the page is made from plans alone.
         PLANS_ONLY="" if has_actuals(model) else PLANS_ONLY,
         COVERAGE=_coverage(result, model),

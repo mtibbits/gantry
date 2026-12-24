@@ -69,7 +69,7 @@ def main(argv=None):
             m = page_model(site.name, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs)
             items = m["schedule"]["items"]
             folder.mkdir(parents=True, exist_ok=True)
-            page.write_bytes(render_model(m).encode("utf-8"))
+            page.write_bytes(render_model(m, sample=False).encode("utf-8"))
         except Exception as e:
             # The type only: a traceback or message could carry the site's data.
             return _fail(f"{shown(site.name)}: cannot build its page: {type(e).__name__}")

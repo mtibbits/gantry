@@ -410,7 +410,8 @@ def test_strategic_repeatable(tmp_path):
     assert first.encode("utf-8") == second.encode("utf-8")
     t = tree(first)
     (stamp,) = find(t, "p", ("stamp",))
-    assert text_of(t, stamp) == "sample data as of 2026-01-20"
+    (home,) = find(t, "a", within=stamp)
+    assert text_of(t, stamp) == f"sample data as of 2026-01-20 {text_of(t, home)}"
 
 
 # --- texts (B4, B5, B6) ------------------------------------------------------------------

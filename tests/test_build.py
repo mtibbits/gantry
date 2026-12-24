@@ -16,7 +16,7 @@ import helpers_portfolio as hp
 from gantry import build
 from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
-from gantry.links import leaf_anchor, leaf_href, page_href
+from gantry.links import home_href, leaf_anchor, leaf_href, page_href
 from gantry.views import nav, rtm, worksite
 from gantry.views.index import FINISH_NO_DATE
 from gantry.build import write_all
@@ -27,6 +27,7 @@ from helpers_config import (
     content_links,
     copy_samples,
     demo_build,
+    home_links,
     lands,
     page_ids,
     page_links,
@@ -55,6 +56,11 @@ def test_leaf_anchor_forms():
     assert leaf_anchor("a b<c>\"&'") == "leaf-a%20b%3Cc%3E%22%26%27"
     assert leaf_anchor("é") == "leaf-%C3%A9"
     assert leaf_anchor("%") == "leaf-%25"
+
+
+def test_home_href_forms():
+    assert home_href(from_top=True) == "../"
+    assert home_href(from_top=False) == "../../"
 
 
 def test_leaf_anchor_hostile():
@@ -466,6 +472,8 @@ def test_every_link_lands(tmp_path, monkeypatch):
     for rel, text in pages.items():
         counts[rel] = len(page_links(text))
         assert stray_links(out, rel, text) == [], rel
+        # The home link (#90), which the counts below leave out.
+        assert home_links(text) == ["../../" if "/" in rel else "../"], rel
     # The subject set cannot quietly empty: the index links 4 pages, the
     # week view (#38), the lane board (#288), the strategic page and the matrix, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
@@ -1405,7 +1413,8 @@ def test_demo_writes_week_page(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     text = (out / "week.html").read_bytes().decode("utf-8")
-    assert '<p class="label stamp">sample data as of 2026-01-20</p>' in text
+    assert ('<p class="label stamp">sample data as of 2026-01-20 <a class="home-link" href="../">About Gantry</a></p>'
+            in text)
     printed = stdout.splitlines()
     # The lane board (#288), the strategic page (#23), then rtm.html and rtm.csv (#73), are written between the
     # week view and the index.
@@ -1742,7 +1751,7 @@ def test_render_sites_missing_key_fails_closed(tmp_path):
     roots = config_roots(config)
     sites, projects = matched_sites(config, roots)
     inputs = build.read_sites(config, sites, roots=roots, projects=projects, newer=frozenset())[0]
-    _, models, failed = build.render_sites(config, {BUSY: inputs[BUSY]}, "", roots=roots,
+    _, models, failed = build.render_sites(config, {BUSY: inputs[BUSY]}, "", sample=False, roots=roots,
                                            catalog=load_catalog(roots, config, sites), records={}, devagent={},
                                            verification=None)
     assert failed == {}

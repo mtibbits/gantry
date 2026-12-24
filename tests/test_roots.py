@@ -1415,7 +1415,7 @@ def test_view_refuses_before_reading_a_template(tmp_path, monkeypatch):
         monkeypatch.setattr(render, "package_roots", lambda: directory_roots([tmp_path]))
         with recording() as record:
             with pytest.raises(OutsideRoots) as e:
-                worksite.render_model(m)
+                worksite.render_model(m, sample=False)
             opened = [p for event, p in record if event == "open" and "templates" in p]
         assert str(e.value) == "the gantry package is outside the configured roots"
         assert opened == []

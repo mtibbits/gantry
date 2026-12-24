@@ -500,7 +500,7 @@ def test_two_days_byte_identical(two_days):
         elif name == "rtm.csv":
             assert data.startswith(b"\xef\xbb\xbfID,")  # no stamp: the as-of date is on rtm.html (#73)
         else:
-            assert stamps(data) == [f"sample data as of {as_of}"], name
+            assert stamps(data) == [f"sample data as of {as_of} About Gantry"], name
 
 
 @pytest.mark.verifies("gantry:QA-4")
@@ -537,8 +537,8 @@ def test_control_run_stamps_injected_day(two_days):
     pages = {k: v for k, v in written_bytes(clone / "samples" / config["output_dir"]).items() if k.endswith(".html")}
     assert len(pages) >= 5
     for name, data in pages.items():
-        assert stamps(data) == [f"sample data as of {DAY_THREE}"], name
-        assert f"sample data as of {config['as_of']}" not in stamps(data), name
+        assert stamps(data) == [f"sample data as of {DAY_THREE} About Gantry"], name
+        assert f"sample data as of {config['as_of']} About Gantry" not in stamps(data), name
 
 
 def test_steps_import_without_script_folder_on_path():
