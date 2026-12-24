@@ -23,7 +23,7 @@ from gantry.links import leaf_href
 from gantry.portfolio_file import WEEKDAYS
 from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, hundredths, unestimated_text
 from gantry.sites import shown
-from gantry.views import leafbox
+from gantry.views import leafbox, nav
 from gantry.views.worksite import DOT, FLAG, _count_line, _script
 
 PAGE = "week.html"
@@ -548,5 +548,5 @@ def render_week(plan, result, stamp) -> str:
     data = {"stamp": stamp, "plan": asdict(plan), "leaves": list(page.named.values()),
             "not_built": [[s.name, s.reason] for s in _not_built(result)]}
     return fill(render.asset("templates/week.html"), LEAF_COLOURS=leafbox.colours(), PHASE_CSS=leafbox.phases_css(),
-                TITLE=TITLE,
+                NAV_CSS=nav.css(), TITLE=TITLE,
                 STAMP=render.stamp_html(stamp), BODY=Markup(body), DATA=embed_json(data), PAGE_JS=_script("static/week.js"))

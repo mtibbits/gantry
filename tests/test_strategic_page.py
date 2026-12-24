@@ -1055,6 +1055,18 @@ def test_week_link_follows_the_view_links(tmp_path, monkeypatch):
     assert page_data(text)["band"]["binding"]["week_link"] is False
 
 
+def test_week_write_failure_takes_the_week_link_off_the_band(tmp_path):
+    from test_planner import install
+
+    copy = install(tmp_path, "binds_lanes")
+    (copy / "out" / "week.html").mkdir(parents=True)
+    result, _, error = write_all(build_all(load_config(copy / "gantry.toml")))
+    assert error is None and result.week_error.startswith("cannot write week.html: ")
+    text = (copy / "out" / "strategic.html").read_bytes().decode("utf-8")
+    assert band_links(tree(text)) == []
+    assert page_data(text)["band"]["binding"]["week_link"] is False
+
+
 def test_stale_plan_file_is_never_shown(tmp_path):
     from helpers_config import run_main
     from test_planner import install

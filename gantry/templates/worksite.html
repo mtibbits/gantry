@@ -23,10 +23,13 @@
 }
 {{LEAF_COLOURS}}
 {{PHASE_CSS}}
+{{NAV_CSS}}
 body {
   background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.55;
   margin: 0; padding: 32px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px));
 }
+/* The bar reaches the window's edge, past the body's padding. */
+body > nav { margin: -32px -16px 32px; }
 .wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 40px; }
 .work { display: grid; gap: 40px; }
 .gone { display: none; }
@@ -228,7 +231,7 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 /* The leaf details pane (#80): a right-hand column from 900 px, a bottom bar below it. */
 .sheet.docked { display: grid; grid-template-columns: minmax(0, 1180px) 320px; gap: 24px; max-width: 1524px; margin: 0 auto; align-items: start; }
 .sheet.docked > .wrap { max-width: none; margin: 0; min-width: 0; }
-.pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; align-content: start; }
+.pane { position: sticky; top: calc(var(--nav, 0px) + 16px); max-height: calc(100vh - var(--nav, 0px) - 32px); overflow-y: auto; align-content: start; }
 .pane-sched { display: grid; gap: 4px; }
 .pane button { font: 500 13px var(--f-body); color: var(--ink); background: var(--sheet); border: 1px solid var(--rule); border-radius: 3px; padding: 2px 10px; margin-left: 8px; cursor: pointer; }
 .pane button:focus-visible, .pane:focus-visible { outline: 2px solid var(--cross); outline-offset: 2px; }
@@ -327,6 +330,7 @@ figcaption { color: var(--muted); font-size: 14px; max-width: 72ch; }
 </style>
 </head>
 <body>
+<nav></nav>
 <div class="{{SHEET_CLASS}}">
 <main class="wrap">
   <header class="prose">

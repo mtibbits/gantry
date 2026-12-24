@@ -35,6 +35,7 @@ from gantry.views.worksite import (
     SUMMARY_NO_CHAIN,
 )
 from helpers_config import (
+    content_links,
     copy_samples,
     demo_build,
     lands,
@@ -892,7 +893,7 @@ def test_sample_hrefs_form_and_land(tmp_path, monkeypatch):
     hrefs = 0
     for page in sorted((out / "sites").glob("*.html")):
         rel = f"sites/{page.name}"
-        for href in page_links(page.read_text(encoding="utf-8")):
+        for href in content_links(page.read_text(encoding="utf-8")):
             assert HREF_RE.fullmatch(href), (rel, href)
             assert lands(out, rel, href), (rel, href)
             hrefs += 1

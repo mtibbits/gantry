@@ -161,7 +161,9 @@ When the matrix cannot be made or written, the build prints
 `cannot render rtm.html: <type>: <message>` (or without the message when it
 is empty) or `cannot write <file>: <why>` for `rtm.csv` or `rtm.html`. The
 CSV is written first, so a new page never links an old CSV. The index shows
-`RTM not built: <reason>` with no link in place of the matrix's link. When
+`RTM not built: <reason>` with no link in place of the matrix's link in its
+list of views; the [navigation bar](worksite-page.md#the-navigation-bar)
+still links a matrix that rendered and could not be written. When
 `rtm.csv` cannot be written, neither path is printed and both files an
 earlier build left are kept (on Windows, an `rtm.csv` open in a spreadsheet
 can block the write). When only `rtm.html` cannot be written,

@@ -6,8 +6,8 @@ and its report count; a site that was not built gives its reason. The index
 has three slots. The strategic page fills two (#23, views/strategic.py's
 index_slots): a headline and a per-site slot on each line, after a
 separator. The list of links to other views holds the week view, week.html
-(#38), and the strategic page, each when the build wrote it. Rendered with
-nothing supplied, as when neither was written, the slots stay empty. There
+(#38), and the strategic page, each when the build could write it. Rendered with
+nothing supplied, as when neither could be, the slots stay empty. There
 is no page script. docs/worksite-page.md describes the index.
 """
 
@@ -16,6 +16,7 @@ from gantry.links import page_href
 from gantry.render import Markup, embed_json, esc, fill
 from gantry.sites import shown
 from gantry.stamp import public_text
+from gantry.views import nav
 from gantry.views.worksite import DOT, LANES_DEFAULT, SCHEDULE_LABEL, _count_line, _includes, devagent_line
 
 TITLE = "Worksites"
@@ -100,6 +101,7 @@ def render_index(result, *, headline="", extra=None, view_links=None) -> str:
                  for e in devagent_unplaced(result)]
     return fill(
         render.asset("templates/index.html"),
+        NAV_CSS=nav.css(),
         TITLE=TITLE,
         STAMP=render.stamp_html(result.stamp),
         HEADLINE=headline,

@@ -19,6 +19,7 @@
   :root { --bg: #0f131a; --sheet: #161c25; --ink: #e5e9ef; --muted: #98a3b3; --rule: #2b3442; --link: #8fa3ff;
           --gap: #3a1c1f; --gap-ink: #f3c2c2; }
 }
+{{NAV_CSS}}
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
 .wrap { max-width: 96rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; background: var(--sheet); min-height: 100vh; }
 h1 { font: 600 2rem/1.2 var(--f-display); margin: .25rem 0 1rem; }
@@ -51,6 +52,7 @@ select { font-size: .9rem; padding: 2px 6px; }
 </style>
 </head>
 <body>
+<nav></nav>
 <main class="wrap">
   {{STAMP}}
   <h1>{{TITLE}}</h1>

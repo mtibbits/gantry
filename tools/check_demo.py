@@ -81,11 +81,14 @@ RAW_TEXT = frozenset({"script", "style"})
 # --- one page ---------------------------------------------------------------------------
 
 class Page:
-    """What the rules read from one page: ids, links, visible text, stamps, list items."""
+    """What the rules read from one page: ids, links, the links outside its navigation bar, visible
+    text, stamps, list items."""
 
     def __init__(self, source):
         self.source = source
         self.ids, self.links, self.texts, self.stamps, self.items = set(), [], [], [], []
+        self.content_links = []
+        nav = 0  # the open navigation bars (#292)
         self.joined = []  # each week box's title lines (#170), joined by a space
         self.built_at = False
         raw = None  # the open script or style, whose text is not visible
@@ -101,8 +104,11 @@ class Page:
                     self.built_at = True
                 if e.tag == "a" and attrs.get("href") is not None:
                     self.links.append(attrs["href"])
+                    if not nav:
+                        self.content_links.append(attrs["href"])
                     if items:
                         items[-1][1] = True
+                nav += e.kind == "start" and e.tag == "nav"
                 if e.kind == "start" and e.tag in RAW_TEXT:
                     raw = e.tag
                 if stamp is not None:
@@ -121,6 +127,7 @@ class Page:
             elif e.kind == "end":
                 if e.tag == raw:
                     raw = None
+                nav -= e.tag == "nav" and nav > 0
                 if ttl is not None:
                     if ttl[0] == 0 and e.tag == "p":
                         self.joined.append(" ".join(ttl[1]))
@@ -293,7 +300,8 @@ def _site_findings(sites, files, pages):
     index = pages.get("index.html")
     targets = set()
     if index is not None:
-        targets = {posixpath.normpath(unquote(h.partition("#")[0])) for h in index.links if not _is_external(h)}
+        # The bar links every view on every page (#292), so its links are not the index's own.
+        targets = {posixpath.normpath(unquote(h.partition("#")[0])) for h in index.content_links if not _is_external(h)}
         for name in sorted(NOT_BUILT & sites):
             if not index.names_unlinked(name):
                 findings.append(f"index.html: does not name the NOT_BUILT site {name}")

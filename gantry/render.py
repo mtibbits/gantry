@@ -29,6 +29,15 @@ class Markup(str):
     """A fragment the page builder made itself, from escaped parts: fill inserts it as is."""
 
 
+def sheet(name: str) -> Markup:
+    """A packaged style sheet, which a page's template inserts into its own <style>."""
+    text = asset(name)
+    # It would end the style element that holds it.
+    if UNSAFE_STYLE_RE.search(text):
+        raise ValueError(f"{name} must not hold </style")
+    return Markup(text)
+
+
 def esc(x) -> str:
     """Text for element content or a double-quoted attribute value."""
     return html.escape(str(x), quote=True)
@@ -40,6 +49,7 @@ def stamp_html(stamp: str):
 
 
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")
+UNSAFE_STYLE_RE = re.compile(r"</style", re.IGNORECASE)
 
 
 def fill(template: str, **values) -> str:

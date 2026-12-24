@@ -1564,8 +1564,9 @@ does not reshuffle today.
 ## The week view page
 
 Every full build writes `week.html` beside the index, after the site pages
-and before `index.html`, and the index links it as `Week view` (#38). It
-renders the build's plan and nothing else: it computes no planning value,
+and before `index.html`, and the index links it as `Week view` (#38). Every
+page's [navigation bar](worksite-page.md#the-navigation-bar) links it as
+`Week plan`. It renders the build's plan and nothing else: it computes no planning value,
 and `gantry build --site` writes no week page. The page is read-only in v1.
 It holds the installation's titles and keys, like every page in the output
 folder. Every text below is a constant in `gantry/views/week.py`, apart
@@ -1768,8 +1769,8 @@ here.
 **Errors.** When the page cannot be rendered, the build prints
 `gantry: error: cannot render week.html: <type>: <message>`; when it cannot
 be written, `gantry: error: cannot write week.html: <reason>`. Either exits
-1, the index is written without its link and the plan file is still
-written. A `week.html` from an earlier build is not deleted
+1, the index is written without its link in the list of views and the plan
+file is still written. A `week.html` from an earlier build is not deleted
 ([docs/worksite-page.md](worksite-page.md#every-site-and-the-index)).
 
 The page reads the plan's file form. Of `report` it renders the lines of

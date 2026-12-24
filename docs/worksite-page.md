@@ -1105,11 +1105,11 @@ reads `Hover over a leaf, tap it or tab to it to see its details here.`
   `Unpinned.` on each unpin; pinning the same leaf again, or `Escape` with
   nothing pinned, writes nothing.
 - **Layout.** From 900 px wide the pane is a sticky right-hand column 320 px
-  wide beside the page, scrolling on its own when it is taller than the
-  window. Below 900 px it is a bar fixed to the bottom of the window, at
-  most 45% of its height, shown only while a leaf is pinned, and the page
-  gains as much padding at its foot so its last lines scroll clear. In
-  print the pane is hidden.
+  wide beside the page, below the [navigation bar](#the-navigation-bar),
+  scrolling on its own when it is taller than the window. Below 900 px it is
+  a bar fixed to the bottom of the window, at most 45% of its height, shown
+  only while a leaf is pinned, and the page gains as much padding at its
+  foot so its last lines scroll clear. In print the pane is hidden.
 - **Hidden work.** A page whose work section is hidden (`This site has no
   leaves.` and the other status lines) has no pane and no status element.
 
@@ -1806,8 +1806,9 @@ each `hashchange`, and the page's script then scrolls the leaf into view:
   epic if that is collapsed. With the schedule grouped by lane, the grouping
   stays and the leaf's one bar is used.
 
-The item lands in the middle of the window, or below 900 px in the middle of
-the part the pane's bar leaves clear at its full height; near an end of the
+The item lands in the middle of the part of the window that the
+[navigation bar](#the-navigation-bar) leaves clear, and below 900 px that
+the pane's bar leaves clear too at its full height; near an end of the
 page, as close to that as the page scrolls. The script moves no focus. The
 browser itself focuses a network node that a fragment names, and drops the
 focus for a leaf only the schedule shows, whose anchor cannot take it. A
@@ -1975,8 +1976,8 @@ tests use that document's checkers and harness. This page applies them so:
   `gantry-page`). `render_page` refuses a script asset that holds
   `</script` or `<!--`, and `leafbox.colours()` refuses a cue colour sheet
   (`gantry/templates/leaf_colours.css`, inserted into `<style>`) that holds
-  `</style`. The template, both scripts and the sheet are package data, LF
-  everywhere.
+  `</style`, as `nav.css()` does the bar's (`gantry/templates/nav.css`). The
+  template, both scripts and the sheets are package data, LF everywhere.
 
 ## The index
 
@@ -2018,7 +2019,7 @@ one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
 (`#view-links`) holds "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), and "Strategic
-page", to `strategic.html`, each when the build wrote it, then
+page", to `strategic.html`, each when the build could write it, then
 "Requirements traceability matrix", to `rtm.html`
 ([rtm.md](rtm.md)). When the matrix was not written, that item is
 `RTM not built: <reason>` as text, with no link. When
@@ -2026,6 +2027,41 @@ page", to `strategic.html`, each when the build wrote it, then
 The index has no
 script; its data block holds the stamp, the as-of date, each site's
 summary and the warnings, as shown.
+
+## The navigation bar
+
+Every page a full build writes starts with the same bar (#292,
+`gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
+this build, in this order: `Index`, `Week plan`, `Strategic` and
+`Traceability`. The page's own entry is marked in bold, with a rule under it
+and `aria-current="page"`. A worksite page marks `Index`, which lists it,
+with `aria-current="true"`.
+
+- **What it links.** The bar links each view that the build could render, so
+  a view with no page has no link. A view that could not be written keeps its
+  link in the bar, because the pages written before it already hold it: the
+  link opens the page an earlier build left, or none. The build reports the
+  view, and the index's own list leaves it out.
+- **When it is filled.** Each page template holds one empty `<nav></nav>`,
+  first in its body, and the build fills it as it writes the page
+  (`nav.place`), once it knows which views rendered. No text from a record
+  can make a second one, because every value is escaped.
+- **One site.** A `--site` page has no bar, because nothing else is written
+  with it.
+- **On screen.** The bar stays at the top of the window while the page
+  scrolls, on one line, and scrolls sideways when the window is narrower than
+  its links. Each link is at least 44 px high. The bar's height is the CSS
+  variable `--nav`: the page's scroll padding holds it, so a leaf that a link
+  jumps to lands below the bar, and the docked details pane starts below it.
+  On a page wider than the window, the bar scrolls sideways with the page.
+- **Script and print.** The bar is links only and needs no script. It is not
+  printed.
+
+A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
+template, and its render and write in `write_all`. The daily page (#34) and
+the lane board (#288) are each one more row. The look-back pages (#300) have
+file names that change with the week, so #300 decides how the bar names them.
+`BuildResult.views` holds the files that rendered.
 
 ## Every site and the index
 
@@ -2041,13 +2077,20 @@ collector share that read; a site whose read fails or raises still gets its
 page, with unknown rows), then resolves the foreign
 entries across them ([Foreign entries](#foreign-entries)), then renders each
 site it read, each in its own `try`; after a render failure it re-resolves
-and re-renders the pages that wait on or link to the failed site, and writes `<output_dir>/sites/<name>.html` for
-each, then the week view, `<output_dir>/week.html`
+and re-renders the pages that wait on or link to the failed site. It then
+renders the week view, the strategic page, the requirements traceability
+matrix and the index, each once, before it writes any page (#292). Then it
+writes `<output_dir>/sites/<name>.html` for
+each site, then the week view, `<output_dir>/week.html`
 ([week-plan.md](week-plan.md#the-week-view-page)), then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then
 the requirements traceability matrix, `<output_dir>/rtm.csv` and then
 `<output_dir>/rtm.html` ([rtm.md](rtm.md)), then
-`<output_dir>/index.html` ([The index](#the-index)). It then
+`<output_dir>/index.html` ([The index](#the-index)), each with
+[the navigation bar](#the-navigation-bar). After a file that cannot be
+written, each of those views still to be written is rendered again, so it
+reports the failure; one that cannot be rendered the second time is reported
+and not written, and one that failed the first time is not tried again. It then
 writes the week plan to `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints
 one absolute path per file it wrote: the pages in config order, then
@@ -2147,7 +2190,9 @@ path. Seven more lines can follow on stderr:
   and before the plan file's line, and is not attempted when the output
   folder itself cannot be made. The index is still written, without its
   "Week view" link, and the plan file still is; a `week.html` left by an
-  earlier build is not deleted, so the index's missing link is the signal;
+  earlier build is not deleted, so the link missing from the index's list is
+  the signal: the navigation bar still links a view that rendered and could
+  not be written;
 - `gantry: error: cannot write week-plan.json: <reason>`: the plan file
   cannot be written. It comes before the index's line, names no path, and
   is not attempted when the output folder itself cannot be made; when only
@@ -2159,8 +2204,9 @@ path. Seven more lines can follow on stderr:
   page cannot be written. Either strategic line names no path, comes after
   the plan file's line and before the index's, and is not attempted when
   the output folder itself cannot be made. The index is then written
-  without the page's headline, shares or link, and an older
-  `strategic.html` stays in place, unlinked, with its old stamp;
+  without the page's headline, shares or link in its list, and an older
+  `strategic.html` stays in place with its old stamp, linked only by the
+  navigation bar, when the page rendered and could not be written;
 - `gantry: error: no site page was written`.
 
 | Exit | When |
@@ -2172,12 +2218,12 @@ path. Seven more lines can follow on stderr:
 ### One site: `--site`
 
 `gantry build --config FILE --site NAME` writes only that site's page to
-`<output_dir>/sites/<NAME>.html`, and no index and no plan, and prints the page's
-absolute path, then that site's `trace <site>:` line when the full build
-would print one, in the same form. Outside sample mode, when the site's
-`WBS.md` was modified
-in a later second than the portfolio JSON's `generated_at`, the page carries
-the full build's report line and stderr then has the full build's
+`<output_dir>/sites/<NAME>.html`, with no navigation bar, and no index and no
+plan, and prints the page's absolute path, then that site's `trace <site>:`
+line when the full build would print one, in the same form. Outside sample
+mode, when the site's `WBS.md` was modified in a later second than the
+portfolio JSON's `generated_at`, the page carries the full build's report
+line and stderr then has the full build's
 `gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON
 was written: …` line; the exit code is unchanged. It reads the portfolio JSON (that site's project), that
 site's inputs and devagent records (the site list still checks each

@@ -19,7 +19,7 @@ from gantry.links import id_href, leaf_anchor
 from gantry.model import HOURS_PER_DAY
 from gantry.requirements import parse_id
 from gantry.verification import STATE_WORDS
-from gantry.views import leafbox
+from gantry.views import leafbox, nav
 from gantry.views.leafbox import ELLIPSIS, cut as _cut, wrap as _wrap
 from gantry.render import MODEL_CLASSES, Markup, embed_json, esc, fill, model_class, slack_class, state_class
 
@@ -1347,6 +1347,7 @@ def render_model(m, *, stamp="") -> str:
         render.asset("templates/worksite.html"),
         LEAF_COLOURS=leafbox.colours(),
         PHASE_CSS=leafbox.phases_css(),
+        NAV_CSS=nav.css(),
         PHASE_LEGEND=_phase_legend(),
         SITE=site,
         STAMP=render.stamp_html(stamp),

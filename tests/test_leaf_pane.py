@@ -131,11 +131,15 @@ def test_pane_css_breakpoint_and_sizes():
     pane = rule(top, ".pane")
     assert pane["position"] == "sticky"
     assert pane["overflow-y"] == "auto"
+    # Docked, it clears the navigation bar (#292), whose --nav is unset on a page with none.
+    assert pane["top"] == "calc(var(--nav, 0px) + 16px)"
+    assert pane["max-height"] == "calc(100vh - var(--nav, 0px) - 32px)"
     narrow = media(css, BREAKPOINT)
     bar = rule(narrow, ".pane")
     assert bar["position"] == "fixed"
     assert bar["bottom"] == "0"
     assert bar["max-height"] == "45vh"
+    assert bar["top"] == "auto"
     assert rule(narrow, ".sheet.pinned")["padding-bottom"] == "45vh"
     assert rule(narrow, ".sheet:not(.pinned) .pane")["display"] == "none"
     assert "viewport-fit" not in TEMPLATE.read_bytes().decode("utf-8")

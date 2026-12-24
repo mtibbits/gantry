@@ -109,7 +109,7 @@ forms:
 The pool comes from the plan this build made, in memory: the line never
 reads `week-plan.json`, so a plan file an earlier build left in the output
 folder is never shown, and it never takes the pool from a schedule or from
-devagent directly. When the build wrote the week view, the line ends with a
+devagent directly. When the build could write the week view, the line ends with a
 link to it, `Week view`.
 
 ## The groups
@@ -295,8 +295,9 @@ page is written from, made once per build:
   `Week view` when the build wrote the week view.
 
 When `strategic.html` was not written, the index has no headline, no share
-on any line and no `Strategic page` link, so it never links a page that is
-not there.
+on any line and no `Strategic page` link in its list of views. The
+[navigation bar](worksite-page.md#the-navigation-bar) still links the page
+when it rendered and could not be written.
 
 ## Figures and their sources
 
@@ -1133,19 +1134,22 @@ The file is always named "the portfolio file", never by its path.
 
 ## When the page cannot be written
 
-The model, the render and the write are one step. If the model or the
-render fails, the build prints
+The model and the render are one step, done before the build writes any
+page, and done again when an earlier file could not be written. If the model or the render fails, the build prints
 `gantry: error: cannot render strategic.html: <type>: <message>` on stderr
-(`<type>` alone when the message is empty); if the write fails, it prints
+(`<type>` alone when the message is empty); if the write fails later, it prints
 `gantry: error: cannot write strategic.html: <reason>`. These are the week
 view's forms ([week-plan.md](week-plan.md#the-week-view-page)). Either way
-the build writes the index without the page's headline, shares or link, and
-exits 1
+the build writes the index without the page's headline or shares, and with
+no link in its list of views, and exits 1
 ([worksite-page.md](worksite-page.md#every-site-and-the-index)). An older
-`strategic.html` from an earlier run stays in the output folder, unlinked,
-with its old stamp, until the next build that writes the page replaces it.
+`strategic.html` from an earlier run stays in the output folder with its old
+stamp, until the next build that writes the page replaces it. When the page
+failed its first render, nothing links that older file. When it failed
+later, the [navigation bar](worksite-page.md#the-navigation-bar) of every
+page still links it.
 
-The band is part of that one step, on purpose: a fault while working out
+The band is part of the render step, on purpose: a fault while working out
 the milestone's state or the binding resource fails the page like any
 render fault. The band reads only what the build already read and checked,
 in memory, so such a fault is a bug in Gantry, and the page says so loudly

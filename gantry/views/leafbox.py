@@ -9,7 +9,6 @@ view inside phase_svg's own `<svg>`, with its tooltip text and legend
 swatches. colours() and phases_css() read the two shared sheets.
 """
 
-import re
 from typing import NamedTuple
 
 from gantry import render
@@ -41,7 +40,6 @@ PHASE_TEXT_UNKNOWN = "phases unknown: {why}"
 GLYPH_MARKS = {"stuck": "!", "parked": "P", "blocked": "?"}
 _LOOK_SET = frozenset(LOOKS)
 num = render.num  # an SVG number: one decimal, none when whole
-UNSAFE_STYLE_RE = re.compile(r"</style", re.IGNORECASE)
 
 
 def cut(s, n):
@@ -106,20 +104,12 @@ def box_classes(sclass, sc, unestimated, xsite, between=()) -> list:
 
 def colours():
     """The cue colour sheet both pages insert into their own <style>."""
-    return _sheet(COLOURS)
-
-
-def _sheet(name):
-    text = render.asset(name)
-    # It would end the style element that holds it.
-    if UNSAFE_STYLE_RE.search(text):
-        raise ValueError(f"{name} must not hold </style")
-    return render.Markup(text)
+    return render.sheet(COLOURS)
 
 
 def phases_css():
     """The phase row sheet both pages insert into their own <style>."""
-    return _sheet(PHASES_SHEET)
+    return render.sheet(PHASES_SHEET)
 
 
 def _mark(look, x, y):
