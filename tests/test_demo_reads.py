@@ -10,7 +10,7 @@ imported. The child's working directory, home folder and lookup variables
 pure classifier, `violations`, judges the sample runs, the control runs over a
 copy of the samples, and a table of synthetic controls. Every path is built at
 run time. `gantry snapshot` takes no config and does look for devagent's folder
-(#279): it is run over the planted folders on its own.
+(#279) and Claude Code's (#280): it is run over the planted folders on its own.
 """
 
 import argparse
@@ -31,6 +31,8 @@ from gantry.roots import gantry_root
 import helpers_parallel as par
 import helpers_portfolio as hp
 from helpers_config import install_sample_document, settle_wbs, written_bytes
+from helpers_snapshot import claude_stand_in
+from helpers_transcripts import OTHER_SESSION, SESSION, at, says, write
 from sample_roles import HISTORY_RECENT
 from test_samples import GANTRY_SAMPLE
 
@@ -45,7 +47,7 @@ CHILD_TIMEOUT = 120  # seconds; a measured run takes about 5
 # child_env removes them all, so no child inherits the host's. HOMEDRIVE and HOMEPATH name the
 # planted home as a pair only (planted_env).
 LOOKUP_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
-                "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
+                "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS", "CLAUDE_CONFIG_DIR")
 # What a planted config puts in the output if it is ever read: the planted site's name, its planning
 # folder and, in PLANTED_LEAF, its leaf's title. Random, so no sample says it by chance; it matches
 # gantry's ID_TOKEN_RE, as a site name must.
@@ -264,7 +266,7 @@ def build(record, config, *, cwd, env, out):
 
 # The planted folders a lookup would search for gantry/config.toml.
 CONFIG_FOLDERS = ("xdg", "appdata", "localappdata", "xdg_dirs")
-PLANT_FOLDERS = ("home", "da_home", "env", *CONFIG_FOLDERS, "cwd")
+PLANT_FOLDERS = ("home", "da_home", "env", "claude", *CONFIG_FOLDERS, "cwd")
 PLANTED_WBS = f"# Plan\n- [ ] {PLANTED_LEAF} {{issue: Issue-1}}\n"
 
 
@@ -288,6 +290,13 @@ def _installation(config_file, devagent_rel):
     (config_file.parent / "portfolio.json").write_bytes(hp.sp.dumps(hp.site_document({SENTINEL: planted})))
 
 
+def planted_transcripts(folders):
+    """The planted sessions' transcripts: two of one project, and that of a subagent of the first."""
+    project = folders["claude"] / "projects" / f"-{SENTINEL}"
+    return {"listed": project / f"{SESSION}.jsonl", "other": project / f"{OTHER_SESSION}.jsonl",
+            "subagent": project / SESSION / "subagents" / "agent-1.jsonl"}
+
+
 def plant(p):
     """PLANT_FOLDERS under `p`, planted; returns (folders, installation configs)."""
     folders = {name: p / name for name in PLANT_FOLDERS}
@@ -296,6 +305,8 @@ def plant(p):
     _devagent(folders["home"] / ".claude" / "devagent" / "config.toml")  # devagent's default
     _installation(folders["home"] / "gantry.toml", ".claude/devagent/config.toml")
     _devagent(folders["da_home"] / "config.toml")
+    for transcript in planted_transcripts(folders).values():
+        write(transcript, says(PLANTED_LEAF, at(5)))
     _installation(folders["env"] / "gantry.toml", "../da_home/config.toml")
     config_folders = {**{name: folders[name] for name in CONFIG_FOLDERS}, "home_config": folders["home"] / ".config"}
     for folder in config_folders.values():
@@ -331,7 +342,8 @@ def planted_env(folders):
     return child_env(HOME=home, USERPROFILE=home, HOMEDRIVE=os.path.join(home.parent, ""), HOMEPATH=home.name,
                      DA_HOME=folders["da_home"], GANTRY_CONFIG=folders["env"] / "gantry.toml",
                      XDG_CONFIG_HOME=folders["xdg"], XDG_CONFIG_DIRS=folders["xdg_dirs"],
-                     APPDATA=folders["appdata"], LOCALAPPDATA=folders["localappdata"])
+                     APPDATA=folders["appdata"], LOCALAPPDATA=folders["localappdata"],
+                     CLAUDE_CONFIG_DIR=folders["claude"])
 
 
 def copy_with_history(folder, actuals=True):
@@ -527,7 +539,7 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
 # --- the other commands, and the build's flags ---------------------------------------------
 
 # `gantry snapshot` takes no --config, so it is not one of COMMANDS: test_snapshot_reads_only_devagents_home.
-SNAPSHOT_FLAGS = ("--help", "--project", "--machine", "--timeout")
+SNAPSHOT_FLAGS = ("--help", "--project", "--machine", "--timeout", "--no-text")
 # Written out: a name dropped from COMMANDS fails.
 COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh", "serve"]
 
@@ -585,6 +597,20 @@ def test_snapshot_reads_only_devagents_home(tmp_path):
     assert canon(folders["da_home"] / "config.toml") in {canon(_path(item, record)) for _, item in seen}
 
 
+def test_snapshot_opens_only_listed_transcripts(tmp_path):
+    folders, _ = plant(tmp_path / "p")
+    listed = json.dumps([{"sessionId": SESSION, "status": "idle", "cwd": str(tmp_path)}])
+    stand_in = claude_stand_in(tmp_path / "bin", f"print({listed!r})\n")
+    record_file = tmp_path / "record.json"
+    ran = launch([record_file, ROOT, "snapshot", "--project", SENTINEL, "--machine", "gannet", "--timeout", 60],
+                 cwd=folders["cwd"], env={**planted_env(folders), **stand_in})
+    record = read_record(ran, record_file)
+    assert record["hook_errors"] == 0 and json.loads(ran.stdout)["sessions"] == [{"state": "unknown"}]
+    opened = {canon(_path(item, record)) for item in record["events"] if item["event"] == "open" and _path(item, record)}
+    transcripts = planted_transcripts(folders)
+    assert {name for name, path in transcripts.items() if canon(path) in opened} == {"listed"}
+
+
 def test_sample_refresh_stops_at_its_missing_folder(command_runs):
     assert b"[refresh] dir is not set" in command_runs["refresh"]["planted"].stderr
 
@@ -632,12 +658,12 @@ def test_refresh_control_runs_the_whole_job(command_runs, demo_runs):
 
 
 # Written out, not taken from LOOKUP_NAMES or plant(): a name dropped there fails here.
-TEN_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
-             "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS")
+ELEVEN_NAMES = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GANTRY_CONFIG", "DA_HOME",
+             "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "XDG_CONFIG_DIRS", "CLAUDE_CONFIG_DIR")
 PLANTED_CONFIGS = ("home", "home_config", "env", "xdg", "appdata", "localappdata", "xdg_dirs", "cwd")
 
 
-@pytest.mark.parametrize("name", TEN_NAMES)
+@pytest.mark.parametrize("name", ELEVEN_NAMES)
 def test_child_env_removes_every_lookup_name(monkeypatch, name):
     monkeypatch.setenv(name, "host")
     assert name not in child_env()
@@ -647,8 +673,8 @@ def test_planted_env_points_into_the_plant(tmp_path):
     root = tmp_path / "p"
     folders, _ = plant(root)
     env = planted_env(folders)
-    assert set(LOOKUP_NAMES) == set(TEN_NAMES)
-    assert [name for name in TEN_NAMES if name != "HOMEPATH" and not inside(env[name], root)] == []
+    assert set(LOOKUP_NAMES) == set(ELEVEN_NAMES)
+    assert [name for name in ELEVEN_NAMES if name != "HOMEPATH" and not inside(env[name], root)] == []
     drive, path, home = env["HOMEDRIVE"], env["HOMEPATH"], str(folders["home"])
     assert drive and path and drive + path == home == os.path.join(drive, path)
 
@@ -928,10 +954,11 @@ def lookup_name_hits(folder):
 
 @pytest.mark.verifies("gantry:SR-3")
 def test_no_gantry_module_names_a_default_lookup_variable():
-    """But one: `gantry snapshot` alone finds devagent's folder by itself, and only through DA_HOME (#279)."""
+    """But two: `gantry snapshot` alone finds a folder by itself, devagent's through DA_HOME (#279) and
+    Claude Code's through CLAUDE_CONFIG_DIR (#280)."""
     assert len([p for p in PACKAGE.rglob("*.py") if "__pycache__" not in p.parts]) >= 20
     assert {path: set(names) for path, names in lookup_name_hits(PACKAGE).items()} == {
-        "devagent_state.py": {"DA_HOME"}}
+        "claude_transcripts.py": {"CLAUDE_CONFIG_DIR"}, "devagent_state.py": {"DA_HOME"}}
 
 
 @pytest.mark.parametrize("name", LOOKUP_NAMES)

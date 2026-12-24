@@ -23,9 +23,9 @@ BREAK = "PHASE BREAK before step 9 (implement): the chain stops so the next phas
 NEXT = 'bash "/opt/made-up/scripts/next.sh" harbor --auto'
 
 
-def at(minutes=0, seconds=0):
-    """A time before NOW, as a transcript writes it."""
-    return (NOW - timedelta(minutes=minutes, seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%S.250Z")
+def at(minutes=0, before=NOW):
+    """A time `minutes` before NOW, or before another time, as a transcript writes it."""
+    return (before - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.250Z")
 
 
 def line(kind, time, **keys):

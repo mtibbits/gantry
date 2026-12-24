@@ -375,10 +375,9 @@ NOTHING = Facts(last_said=None, said_at=None, asks=False, answered=False, jobs=(
                 issue=None, stopped_before=None, break_dropped=False, last_line_whole=True, last_activity=None)
 
 
-def when(minutes=0, seconds=0):
+def when(minutes=0):
     """The time that at() writes, as a fact gives it."""
-    moment = NOW - timedelta(minutes=minutes, seconds=seconds)
-    return moment.replace(microsecond=0)
+    return NOW - timedelta(minutes=minutes)
 
 
 def job(started, heard=None):

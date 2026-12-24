@@ -10,14 +10,17 @@ import socket
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
 import pytest
 
 from gantry import cli, live_snapshot, snapshot_writer
+from gantry.live_snapshot import STATES as SESSION_STATES
 from gantry.live_snapshot import Dependency, NotRead, Session
 from helpers_config import append_bytes
 from helpers_refresh import assert_heartbeat_stopped
 from helpers_snapshot import CHECKLIST, claude_stand_in, made_up_home, path_only, read_back, with_grandchild
+from helpers_transcripts import ASKS, ORDER, SENTENCES, STATES, at, dispatch, operator, says, shell_job
 from test_samples import ROOT
 
 QUESTION = b"Kind: question\r\nReason: Two berths fit.\r\n"
@@ -38,14 +41,30 @@ def made(tmp_path, monkeypatch):
     return made
 
 
+def session_id(number):
+    """An id of the form that names a transcript."""
+    return f"00000000-0000-4000-8000-{number:012d}"
+
+
+def write_transcripts(made):
+    """Session 6 waits for a job, 7 is idle and works on an issue that nothing else names, and 8 has none."""
+    now = datetime.now(timezone.utc)
+    made.transcript(session_id(6), operator(ORDER, at(9, now)), shell_job("j1", at(8, now)), says(ASKS[:22], at(7, now)))
+    made.write_issue("harbor", "Issue-4", CHECKLIST)
+    made.transcript(session_id(7), operator(ORDER, at(9, now)), dispatch("harbor", "Issue-4", at(8, now)),
+                    says(STATES, at(7, now)))
+
+
 def listing(made):
-    """A claude that lists five sessions, all in harbor."""
+    """A claude that lists eight sessions: all in harbor but the seventh, which is in no project's folder."""
     def entry(number, cwd, **keys):
         return {"sessionId": f"s-{number}", "cwd": str(cwd), "status": "busy", **keys}
     return [entry(1, made.worktree("harbor", "Issue-6")), entry(2, made.source("harbor")),
             entry(3, made.source("harbor"), status="waiting", waitingFor="permission prompt"),
             {"id": "b-4", "state": "blocked", "cwd": str(made.source("harbor"))},
-            entry(5, made.worktree("harbor", "Issue-8"))]
+            entry(5, made.worktree("harbor", "Issue-8")),
+            *(entry(n, made.home if n == 7 else made.source("harbor"), sessionId=session_id(n), status="idle")
+              for n in (6, 7, 8))]
 
 
 def healthy(tmp_path, made):
@@ -67,20 +86,25 @@ BOTH = ("--project", "harbor", "--project", "quarry", "--machine", "gannet")
 
 @pytest.mark.verifies("gantry:EI-12", "gantry:FR-33")
 def test_output_passes_the_reader(made, tmp_path):
+    write_transcripts(made)
     env, marker = healthy(tmp_path, made)
     ran = snapshot(*BOTH, "--project", "harbor", "--timeout", 60, env=env, cwd=tmp_path)
     assert (ran.returncode, ran.stderr) == (0, b"") and marker.exists()
     assert b"\r" not in ran.stdout and ran.stdout.endswith(b"}\n")
     got = read_back(ran.stdout)
     assert got.projects == ("harbor", "quarry")  # a name given twice counts once
-    assert got.sessions == (
+    assert got.sessions[:5] == (
         Session("working", id="s-1", site="harbor", issue="Issue-6"),
         Session("working", id="s-2", site="harbor"),
         Session("needs_operator", id="s-3", waiting_for="permission prompt", site="harbor"),
         Session("needs_operator", id="b-4", site="harbor"),
         Session("working", id="s-5", site="harbor", issue="Issue-8"))
+    assert [(s.state, s.site, s.issue, s.last_said) for s in got.sessions[5:]] == [
+        ("waiting_on_job", "harbor", None, "The crane stands ready"), ("idle", "harbor", "Issue-4", STATES),
+        ("unknown", "harbor", None, None)]
+    assert {session.state for session in got.sessions} == set(SESSION_STATES)
     assert [(i.site, i.issue, i.stuck) for i in got.issues] == [
-        ("harbor", "Issue-6", None), ("harbor", "Issue-7", QUESTION.decode()), ("harbor", "Issue-8", None)]
+        ("harbor", "Issue-4", None), ("harbor", "Issue-6", None), ("harbor", "Issue-7", QUESTION.decode()), ("harbor", "Issue-8", None)]
     assert got.dependencies == (Dependency("harbor", "Issue-9", ("Issue-6", "quarry:Issue-3")),)
     assert [(p.part, p.site, p.issue) for p in got.not_read] == [
         ("state", "quarry", None), ("checklist", "quarry", "Issue-3"), ("stuck", "quarry", "Issue-3")]
@@ -164,7 +188,9 @@ def picture(root):
 @pytest.mark.parametrize("case", ["healthy", "hanging", "unreadable"])
 def test_changes_nothing_in_the_home_folder(made, tmp_path, case):
     env, _ = with_grandchild(tmp_path, "time.sleep(60)") if case == "hanging" else healthy(tmp_path, made)
+    write_transcripts(made)
     if case == "unreadable":
+        made.transcript(session_id(6), folder="-twice")
         made.state_file("harbor").write_bytes(b"[")
         made.write_issue("harbor", "Issue-7", b"\xff", b"\xff")
     before = picture(made.home)
@@ -175,6 +201,40 @@ def test_changes_nothing_in_the_home_folder(made, tmp_path, case):
     # Control: one byte more in one file shows.
     append_bytes(made.planning("harbor") / "Issue-6" / "checklist.md", "\n")
     assert picture(made.home) != before
+
+
+@pytest.mark.verifies("gantry:FR-33")
+def test_no_text_command(made, tmp_path):
+    write_transcripts(made)
+    env, _ = healthy(tmp_path, made)
+    said = [text.encode() for text in (*SENTENCES, ASKS[:22])]
+    ran = snapshot(*BOTH, "--timeout", 60, "--no-text", env=env, cwd=tmp_path)
+    assert (ran.returncode, ran.stderr) == (0, b"")
+    got = read_back(ran.stdout)
+    assert got.text_left_out is True and {session.last_said for session in got.sessions} == {None}
+    assert [text for text in said if text in ran.stdout] == []
+    assert got.sessions[2].waiting_for == "permission prompt" and QUESTION.decode() in [i.stuck for i in got.issues]
+    full = snapshot(*BOTH, "--timeout", 60, env=env, cwd=tmp_path)
+    assert read_back(full.stdout).text_left_out is False and STATES.encode() in full.stdout  # the control
+
+
+def test_many_large_transcripts_within_the_time_limit(made, tmp_path):
+    now = datetime.now(timezone.utc)
+    middle = [says("made up " * 100, at(8, now))] * 10_000
+    first = made.transcript(session_id(1), operator(ORDER, at(9, now)), middle, says(STATES, at(7, now)))
+    data = first.read_bytes()
+    assert len(data) > 10_000_000
+    for number in range(2, 21):
+        first.with_name(f"{session_id(number)}.jsonl").write_bytes(data)
+    listed = json.dumps([{"sessionId": session_id(n), "status": "idle", "cwd": str(made.source("harbor"))}
+                         for n in range(1, 21)])
+    env = claude_stand_in(tmp_path / "bin", f"print({listed!r})\n")
+    started = time.monotonic()
+    ran = snapshot(*BOTH, "--timeout", 10, env=env, cwd=tmp_path)
+    assert time.monotonic() - started < 15 and ran.returncode == 0
+    got = read_back(ran.stdout)
+    assert [i.issue for i in got.issues] == ["Issue-6", "Issue-7"]
+    assert len(got.sessions) == 20 and STATES in {session.last_said for session in got.sessions}
 
 
 @pytest.mark.parametrize("both", [False, True], ids=["output", "output-and-errors"])
