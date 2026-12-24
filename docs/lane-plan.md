@@ -7,9 +7,9 @@ format on this page, version 1. The installation config names it with the
 `lane_plan` key ([config.md](config.md#keys)), and `gantry/lane_plan.py` reads
 it.
 
-No command reads a lane plan yet, and no page shows one. #286 will decide each
-lane's state and next issue from it, and #288 will draw the lanes and list the
-plan's problems.
+No command reads a lane plan yet, and no page shows one.
+[lane-board.md](lane-board.md) says how each lane's state and next issue are
+decided from it. #288 will draw the lanes and list the plan's problems.
 
 These lanes are not the agent lanes the week plan schedules
 ([week-plan.md](week-plan.md)), which are a number and have no names.

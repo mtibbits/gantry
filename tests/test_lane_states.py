@@ -7,18 +7,21 @@ import itertools
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import helpers_lanes as h
 from helpers_devagent import require_devagent
+from helpers_docs import markdown_text, section
 from page_safety import HOSTILE as HOSTILE_TEXTS
 from test_fires import fake_result, folder, present, site_records, stuck
 from test_fires import leaf as fires_leaf
 from test_fires import site as fires_site
+from test_samples import md_tables
 
 from gantry import devagent_records as dr
 from gantry import lane_states as ls
-from gantry.lane_states import NEEDS, STATES
+from gantry.lane_states import NEEDS, STATES, STATUSES
 
 pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-13")
 
@@ -589,3 +592,43 @@ def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
         logged = own or f"waiting ({rule}): {reason}"
         match = ls.WAITING_RE.match(logged)
         assert (match and match[1]) == rule or logged.startswith(ls.ACCEPTED) and rule == ls.ACCEPTED_RULE
+
+
+# --- the docs page ----------------------------------------------------------------------------
+
+DOC = Path(__file__).resolve().parent.parent / "docs" / "lane-board.md"
+TYPES = (ls.LaneBoard, ls.LaneState, ls.IssueRef, ls.NextIssue, ls.Need, ls.IssueState, ls.Wait, ls.LaneSession)
+
+
+def test_doc_lists_the_states_needs_and_fields():
+    tables = {table.header[0]: [row[0].strip("`") for row in table.rows] for table in md_tables(markdown_text(DOC))}
+    # Unknown has three rows, since a need and a working session come before two of its causes.
+    order = [state for state, _ in itertools.groupby(tables["State"])]
+    assert order == ["unknown", "needs_you", "working", "unknown", "waiting", "idle", "unknown", "blocked", "empty"]
+    assert set(order) == set(STATES)
+    assert tuple(tables["Need"]) == NEEDS and tuple(tables["Status"]) == STATUSES
+    for kind in TYPES:
+        assert tables[f"`{kind.__name__}`"] == [field.name for field in dataclasses.fields(kind)]
+
+
+def test_doc_states_the_rules():
+    text = " ".join(markdown_text(DOC).split())
+    for phrase in (
+            "The first row that applies gives the state",
+            "a machine is **current** when",
+            "30 minutes or more after",
+            "2, 5, 6 and 8 wait for a person",
+            "finished when its leaf or its checklist is",
+            "An issue with no leaf counts as open, and is never the next issue",
+            "It never decides the state",
+            "A dependency that matches no leaf counts as not closed",
+            "No command calls it yet"):
+        assert phrase in text, phrase
+    said = section(markdown_text(DOC), "## What the result does not say")
+    assert len(re.findall(r"^- ", said, re.M)) == 4
+    for phrase in ("changes no lane", "read once", "has no `since`", "only an old snapshot holds"):
+        assert phrase in " ".join(said.split()), phrase
+    limits = section(markdown_text(DOC), "## Known limits")
+    assert len(re.findall(r"^- ", limits, re.M)) == 3
+    for phrase in ("only when its text changes", "summer time", "differ from the fires"):
+        assert phrase in " ".join(limits.split()), phrase
