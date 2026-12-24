@@ -2095,7 +2095,7 @@ the requirements traceability matrix, `<output_dir>/rtm.csv` and then
 `<output_dir>/index.html` ([The index](#the-index)), each with
 [the navigation bar](#the-navigation-bar). After a file that cannot be
 written, each of those views still to be written is rendered again, so it
-reports the failure; one that cannot be rendered the second time is reported
+reports the failure (after `daily.html`, only the index, which alone shows it); one that cannot be rendered the second time is reported
 and not written, and one that failed the first time is not tried again. The
 daily page is the exception: when it cannot be rendered, a fixed fallback page
 that confirms nothing is written in its place. It then
@@ -2194,7 +2194,9 @@ path. Eleven more lines can follow on stderr:
 - `gantry: error: cannot render daily.html: <type>: <message>`, or
   `gantry: error: cannot render daily.html: <type>` when the message is
   empty: the daily page (#34) cannot be rendered. Its fallback page is
-  written in its place, its path is printed and the index links it;
+  written in its place, its path is printed and the index links it. When that
+  page cannot be made or written either, the same line goes on with `; ` and
+  why;
 - `gantry: error: cannot write daily.html: <reason>`: the daily page cannot be
   written. Either daily line names no path, comes after the not-built lines
   and before the week view's, and is not attempted when the output folder
@@ -2241,6 +2243,12 @@ path. Eleven more lines can follow on stderr:
 | 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
 | 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
 | 2 | a usage error, such as a missing `--config` |
+
+### Text that UTF-8 cannot hold
+
+An epic's title or a folder name can hold a character that UTF-8 cannot, such
+as a byte of a name in another encoding. Every page shows it as its code, such
+as `\udcff`, and the build goes on.
 
 ### One site: `--site`
 

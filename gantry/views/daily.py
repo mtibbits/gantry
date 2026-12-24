@@ -6,7 +6,7 @@ in sample mode: outside it a clear build says that the page has not checked its 
 docs/daily-screen.md, "The page", states the states, the words and the rules.
 """
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from gantry.fires import OK_STATUSES
 from gantry.links import leaf_href
@@ -56,6 +56,7 @@ THIS_MACHINE = "as seen by this build machine"
 EVERY_REASON, MORE, ALL_FIRES = "every reason", "and {n} more", "All {n} fires"
 UPDATED = "data root last updated {time}"
 COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-parked": "{markers} on parked issues"}
+NOT_ALL_COUNTED = "not every marker could be counted"
 COUNT_SOURCE = "the STUCK files in every site's issue folders"
 NO_WEEK_PLAN = "no week plan yet"
 
@@ -101,6 +102,13 @@ def _source_text(status) -> str:
 
 
 # --- the value --------------------------------------------------------------------------------
+
+
+def _build_time(built_at, local):
+    """The build time at a fixed offset: that of `local`, or of the build machine, at the build. Two times in one
+    named zone are subtracted as clock times, so an age across a clock change would be an hour out."""
+    here = built_at.astimezone(local)
+    return here.astimezone(timezone(here.utcoffset()))
 
 
 def _record(result):
@@ -165,9 +173,15 @@ def _fire(fire, pages) -> dict:
             "href": href, "why": list(fire.why), "notes": notes}
 
 
-def _count(figure, by_site) -> dict:
+def _all_counted(report) -> bool:
+    """Whether the STUCK markers were read everywhere; false with no word on them, as when the fires step failed."""
+    statuses = [one.status for one in report.sources if one.source == "stuck"]
+    return bool(statuses) and all(status in OK_STATUSES for status in statuses)
+
+
+def _count(figure, by_site, whole) -> dict:
     """One of the two counts of STUCK markers that are no fire, by site; its total is theirs."""
-    return {"figure": figure, "total": sum(map(len, by_site.values())),
+    return {"figure": figure, "total": sum(map(len, by_site.values())), "whole": whole,
             "sites": [{"site": site, "issues": list(issues)} for site, issues in by_site.items()]}
 
 
@@ -187,7 +201,7 @@ def _freshness(result, local) -> tuple[dict, list[str]]:
     not made raises, so that it never reads as a check that found nothing."""
     if result.built_at is None or result.newer_sites is None:
         raise ValueError("the build time and the sites with a newer WBS.md are required outside sample mode")
-    built = result.built_at.astimezone(local)
+    built = _build_time(result.built_at, local)
     record = _record(result)
     last = _last_update(record, built)
     reason = _update_reason(result.update, built, last)
@@ -216,8 +230,8 @@ def daily_value(result, *, local=None) -> dict:
     return {"state": state, "headline": headline, **said, "reasons": reasons,
             "fires": [_fire(one, result.pages) for one in report.fires],
             "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
-            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
-                       _count("stuck-parked", report.stuck_parked)]}
+            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf, _all_counted(report)),
+                       _count("stuck-parked", report.stuck_parked, _all_counted(report))]}
 
 
 # --- the page ---------------------------------------------------------------------------------
@@ -239,11 +253,13 @@ def _items(texts) -> str:
 
 
 def _count_html(one) -> str:
-    text = COUNTS[one["figure"]].format(markers=count(one["total"], "STUCK marker"))
+    text = f'{COUNTS[one["figure"]].format(markers=count(one["total"], "STUCK marker"))}, {THIS_MACHINE}'
+    if not one["whole"]:
+        text += f"; {NOT_ALL_COUNTED}"
     sites = "".join(f'<details><summary>{esc(by["site"])}: {len(by["issues"])}</summary><ul>{_items(by["issues"])}</ul>'
                     "</details>" for by in one["sites"])
     return (f'<section data-figure="{one["figure"]}" data-source="{esc(COUNT_SOURCE)}">'
-            f"<p>{text}, {THIS_MACHINE}</p>{sites}</section>")
+            f"<p>{text}</p>{sites}</section>")
 
 
 def _top(state, headline) -> str:
@@ -260,7 +276,7 @@ def _main(value) -> str:
     more = len(fires) - FIRST_FIRES
     if more > 0:
         parts.append(f'<p><a href="#all-fires">{MORE.format(n=more)}</a></p>')
-    parts.append(f'<h2>Not confirmed</h2><ul id="reasons">{_items(value["reasons"])}</ul>')
+    parts.append(f'<h2 id="reasons-head">Not confirmed</h2><ul id="reasons">{_items(value["reasons"])}</ul>')
     if value["absent"]:
         parts.append(f'<h2>Nothing to read</h2><ul id="absent">{_items(value["absent"])}</ul>')
     if value["updated"] is not None:
@@ -288,12 +304,12 @@ def render_daily(value) -> str:
 
 
 def fallback_page(result, *, local=None) -> str:
-    """The page a build writes when the daily view fails: no record text, and none of the code above that
-    reads a record. It has no list of reasons, which is how a script tells it from the page (#330)."""
+    """The page a build writes when the daily view fails: no record text, and of the update record only its
+    interval. It has no list of reasons, which is how a script tells it from the page (#330)."""
     built = interval = None
     if not result.sample_mode:
         interval = _interval(result)
         if result.built_at is not None:
-            built = result.built_at.astimezone(local).isoformat()
+            built = _build_time(result.built_at, local).isoformat()
     main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(result.stamp)
     return _page(main, {"fallback": True}, built, interval)

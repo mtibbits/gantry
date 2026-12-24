@@ -371,7 +371,8 @@ From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
 6. "Data": `data root last updated <time>`, when the record holds a time.
 7. "STUCK markers that are not fires": `<markers> on issues with no open leaf`
    and `<markers> on parked issues`, each opening to its sites and issues. Both
-   are always shown, a zero too.
+   are always shown, a zero too. When a site's markers were not read, or the
+   fires could not be collected, both add `not every marker could be counted`.
 8. "Warm-up": `no week plan yet`. The day's tasks to start warming up on come
    with #33.
 9. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
@@ -394,7 +395,8 @@ notes:
   a STUCK marker, since a marker on another machine is not seen.
 
 A character that UTF-8 cannot hold, as in a folder name in another encoding,
-is shown as its code, such as `\udcff`.
+is shown as its code, such as `\udcff`, as on
+[every page](worksite-page.md#text-that-utf-8-cannot-hold).
 
 ### The headline
 
@@ -456,8 +458,10 @@ be read is not named here. The age of the portfolio JSON alone is no reason.
   build stamp, and no fire and no record text. The build reports the error and
   exits 1.
 - When `daily.html` cannot be written, the build reports it, exits 1 and leaves
-  the page out of the index. In a fixed output folder an earlier build's
-  `daily.html` stays there, with its own stamp. `gantry refresh` builds each
+  the page out of the index's list of views. In a fixed output folder an
+  earlier build's `daily.html` stays there, with its own stamp, and
+  [the bar](worksite-page.md#the-navigation-bar) of every page still links to
+  it: that page does not say that it is old until #330. `gantry refresh` builds each
   generation in a new folder, so none is left behind there.
 
 ### In sample mode

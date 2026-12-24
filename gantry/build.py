@@ -108,6 +108,8 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 DAILY_WRITE_ERROR = "cannot write daily.html: {why}"
 DAILY_RENDER_ERROR = "cannot render daily.html: {type}: {message}"
 DAILY_RENDER_ERROR_BARE = "cannot render daily.html: {type}"
+DAILY_FALLBACK_ERROR = "nor its fallback page: {type}: {message}"
+DAILY_FALLBACK_ERROR_BARE = "nor its fallback page: {type}"
 # lanes.html's, in the same forms (#288): a fault in reading, deciding or rendering, or a write fault.
 LANES_WRITE_ERROR = "cannot write lanes.html: {why}"
 LANES_RENDER_ERROR = "cannot render lanes.html: {type}: {message}"
@@ -215,7 +217,7 @@ class BuildResult:
     # The full build's fires (#32), each read once per run; a --site build makes no
     # BuildResult, and a full build whose fires step failed before reading the list fills none
     # (fires names it).
-    # The fires list as the run read it: #34 reads its report from fires_list.report.
+    # The fires list as the run read it. The daily page shows how many entries its report has, taken from fires.
     fires_list: FiresList | None = None
     # {site: its devagent issue records}, every site with a planning directory, in config order,
     # read once before the pages (#173); the pages' phase rows and the fires share it. No plan is
@@ -841,7 +843,8 @@ def write_all(result):
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
     From the first file that cannot be written, each view still to be
-    written is rendered again, so it reports the failure. A view whose
+    written is rendered again, so it reports the failure; after daily.html, which
+    only the index shows, only the index is. A view whose
     first render failed is not rendered again: its error stands. A view
     whose second render fails is not written.
 
@@ -909,7 +912,8 @@ def write_all(result):
         if error is None:
             written.append(out / daily.PAGE)
         else:
-            result, daily_text = replace(result, daily_error=error), None
+            both = "; ".join(filter(None, (result.daily_error, error)))  # a render fault stays named
+            result, daily_text = replace(result, daily_error=both), None
     for file, render, error_field, form in PLAIN_VIEWS:
         text = plain[file]
         if text is None:
@@ -970,8 +974,9 @@ def _render_daily(result):
         error = render_reason(e, result.roots, (DAILY_RENDER_ERROR, DAILY_RENDER_ERROR_BARE))
     try:
         return daily.fallback_page(result), error
-    except Exception:
-        return None, error
+    except Exception as e:
+        more = render_reason(e, result.roots, (DAILY_FALLBACK_ERROR, DAILY_FALLBACK_ERROR_BARE))
+        return None, f"{error}; {more}"
 
 
 def _render_index(result, slots, daily_page):

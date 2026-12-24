@@ -1359,7 +1359,7 @@ def daily_page(out):
     return (out / "daily.html").read_bytes().decode("utf-8")
 
 
-def raise_on(monkeypatch, call):
+def raise_on(monkeypatch, call, error=ValueError):
     """Make the daily view raise on this call, counted from 1, with record text in its message."""
     from gantry.views import daily
 
@@ -1368,7 +1368,7 @@ def raise_on(monkeypatch, call):
     def render(value):
         made.append(value)
         if len(made) == call:
-            raise ValueError("Pump the bilge")
+            raise error("Pump the bilge")
         return real(value)
 
     monkeypatch.setattr(daily, "render_daily", render)
@@ -1391,18 +1391,18 @@ def test_every_site_fails_still_writes_the_daily_page(tmp_path):
     assert view_links(out)[0] == DAILY_LINK
 
 
-@pytest.mark.parametrize("call", (1, 2))
-def test_daily_view_error_writes_the_fallback(tmp_path, monkeypatch, call):
+@pytest.mark.parametrize("call, error", ((1, ValueError), (2, OverflowError)))
+def test_daily_view_error_writes_the_fallback(tmp_path, monkeypatch, call, error):
     """The view fails at its first draw, or only at the second, which a site page that failed to write causes.
     A first draw that failed is not tried again."""
     page = hp.fixture_source("page")
     config = write_site_tree(tmp_path, {"alpha": page, "beta": page})
     out = tmp_path / "generation"
     (out / "sites" / "beta.html").mkdir(parents=True)
-    made = raise_on(monkeypatch, call)
+    made = raise_on(monkeypatch, call, error)
     code, stdout, stderr = run_main("--config", str(config), "--output-dir", str(out))
     assert code == 1 and len(made) == call
-    assert "gantry: error: cannot render daily.html: ValueError: Pump the bilge" in stderr.splitlines()
+    assert f"gantry: error: cannot render daily.html: {error.__name__}: Pump the bilge" in stderr.splitlines()
     assert json.loads((out / "build.json").read_bytes())["exit"] == 1
     text = daily_page(out)
     assert DAILY_FALLBACK in text and "Pump the bilge" not in text and "data-built-at=" in text
@@ -1417,7 +1417,9 @@ def test_daily_view_and_fallback_errors_write_no_page(tmp_path, monkeypatch):
     monkeypatch.setattr(daily, "fallback_page", lambda *a, **k: (_ for _ in ()).throw(KeyError("x")))
     config = write_site_tree(tmp_path, {"alpha": hp.fixture_source("page")})
     code, _, stderr = run_main("--config", str(config))
-    assert code == 1 and "gantry: error: cannot render daily.html: ValueError: Pump the bilge" in stderr.splitlines()
+    assert code == 1
+    assert ("gantry: error: cannot render daily.html: ValueError: Pump the bilge; "
+            "nor its fallback page: KeyError: 'x'") in stderr.splitlines()
     out = tmp_path / "out"
     assert not (out / "daily.html").exists()
     assert DAILY_LINK not in view_links(out)
@@ -1435,6 +1437,17 @@ def test_daily_write_error_drops_the_index_link(tmp_path):
     assert DAILY_LINK not in view_links(out)
     names = [Path(line).name for line in stdout.splitlines()[:-1]]
     assert names == ["alpha.html", "week.html", "strategic.html", "rtm.html", "rtm.csv", "index.html", "week-plan.json"]
+
+
+def test_daily_render_fault_is_kept_when_the_fallback_is_not_written(tmp_path, monkeypatch):
+    raise_on(monkeypatch, 1)
+    config = write_site_tree(tmp_path, {"alpha": hp.fixture_source("page")})
+    (tmp_path / "out" / "daily.html").mkdir(parents=True)
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 1
+    (line,) = [line for line in stderr.splitlines() if "daily.html" in line]
+    assert line.startswith("gantry: error: cannot render daily.html: ValueError: Pump the bilge; "
+                           "cannot write daily.html: ")
 
 
 def test_daily_page_does_not_link_a_page_that_failed_to_write(tmp_path, monkeypatch):

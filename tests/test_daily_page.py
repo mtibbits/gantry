@@ -7,7 +7,7 @@ import json
 import os
 import re
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 
 import helpers_daily as h
 import helpers_portfolio as hp
@@ -131,6 +131,32 @@ def test_update_age_boundary():
     assert state(timedelta(minutes=-5) - second) == "cannot-confirm"
 
 
+class ClocksGoBack(tzinfo):
+    """A named zone at its autumn change: UTC+02:00 until 01:00 UTC on 2026-10-25, then UTC+01:00. Not a
+    ZoneInfo, which has no data on Windows."""
+
+    def utcoffset(self, at):
+        summer = at.replace(tzinfo=None, fold=0) < datetime(2026, 10, 25, 2 if at.fold else 3)
+        return timedelta(hours=2 if summer else 1)
+
+    def dst(self, at):
+        return self.utcoffset(at) - timedelta(hours=1)
+
+    def fromutc(self, at):
+        summer = at.replace(tzinfo=None) < datetime(2026, 10, 25, 1)
+        return (at + timedelta(hours=2 if summer else 1)).replace(fold=0 if summer else 1)
+
+
+def test_update_age_when_the_clocks_go_back():
+    """An age is real time: 70 minutes, though the clock shows 10. Both times are in the build's one offset."""
+    updated, built = (datetime(2026, 10, 25, *at, tzinfo=timezone.utc) for at in ((0, 20), (1, 30)))
+    made = h.result(record=h.update("fresh", last_ok_at=updated.isoformat()), built=built)
+    got = view.daily_value(made, local=ClocksGoBack())
+    assert got["stamp"] == "built 02:30, data updated 01:20 (UTC+01:00)"
+    assert got["reasons"] == ["the last data-root update is older than two refresh intervals; "
+                              "data last updated 2026-10-25 01:20 (UTC+01:00)"]
+
+
 @pytest.mark.parametrize("parts", ({"newer": None}, {"built": None}))
 def test_a_check_that_was_not_made_raises(parts):
     """Outside sample mode only: the build then writes the fallback page."""
@@ -225,20 +251,20 @@ def test_order_and_full_list(n):
 
 UNKNOWN = "age unknown"
 HERE = "as seen by this build machine"
-BAD = "this entry could not be read"
+UNREAD_ENTRY = "this entry could not be read"
 FIRE_ROWS = {
     "listed": ["harbor", "3 days", "the pump failed", "still a fire?"],
     "listed-today": ["harbor", "today", "the gate is stuck"],
     "listed-timed": ["no site", "40 minutes", "call the yard"],
     "undated": ["no site", UNKNOWN, "a fire with no date"],
     "not-a-site": ["@habor (not a site here)", "1 day", "the crane is down"],
-    "bad-entry": ["no site", UNKNOWN, "- [?] no date here", BAD],
+    "bad-entry": ["no site", UNKNOWN, "- [?] no date here", UNREAD_ENTRY],
     "p0": ["harbor", UNKNOWN, "Pump the bilge", "P0 leaf"],
     "p0-no-title": ["harbor", UNKNOWN, "a key/9", "P0 leaf"],
     "p0-no-page": ["quarry", UNKNOWN, "Drain the pit", "P0 leaf"],
     "stuck": ["harbor", "5 hours", "Mend the net", "step 9 implement: the tests fail", HERE],
     "stuck-no-created": ["harbor", UNKNOWN, "Mend the net", "step unknown: reason unknown", HERE],
-    "stuck-unreadable": ["harbor", UNKNOWN, "Mend the net", fires.MARKER_UNKNOWN_WHY, BAD, HERE],
+    "stuck-unreadable": ["harbor", UNKNOWN, "Mend the net", fires.MARKER_UNKNOWN_WHY, UNREAD_ENTRY, HERE],
     "merged": ["harbor", "3 days", "Pump the bilge", "P0 leaf", "step 9 implement: the tests fail", HERE],
     "leaf-unknown": ["quarry", UNKNOWN, "Issue-3", f"{fires.LEAF_UNKNOWN_WHY}; step 9 implement: the tests fail", HERE],
     "leaf-unknown-dated": ["quarry", "2 days", "Issue-3",
@@ -276,8 +302,9 @@ def test_below_the_fires():
     assert list(figures) == ["stuck-no-open-leaf", "stuck-parked"]
     assert all(t.elements[i]["attrs"]["data-source"] for i in figures.values())
     none, parked = figures.values()
-    assert words(t, none) == f"0 STUCK markers on issues with no open leaf, {HERE}"
-    assert words(t, find(t, "p", within=parked)[0]) == f"3 STUCK markers on parked issues, {HERE}"
+    part = "; not every marker could be counted"  # quarry's were not read
+    assert words(t, none) == f"0 STUCK markers on issues with no open leaf, {HERE}{part}"
+    assert words(t, find(t, "p", within=parked)[0]) == f"3 STUCK markers on parked issues, {HERE}{part}"
     assert [words(t, i) for i in find(t, "summary", within=parked)] == ["harbor: 2", "quarry: 1"]
     assert [[words(t, i) for i in find(t, "li", within=one)] for one in find(t, "details", within=parked)] == [
         ["Issue-3", "Issue-4"], ["Issue-1"]]
@@ -294,6 +321,17 @@ def test_no_update_line_without_a_time():
 
 def test_one_marker_is_one_marker():
     assert "1 STUCK marker on issues with no open leaf" in "".join(draw(no_leaf={"harbor": ("Issue-3",)}).visible)
+
+
+@pytest.mark.parametrize("sources, all_counted", [
+    (h.CLEAR, True), (("p0-not-read", "stuck-read"), True), (("stuck-read", "stuck-not-read"), False),
+    (("stuck-no-site",), False), (("fires-step",), False), ((), False)])
+def test_a_count_says_when_it_is_not_whole(sources, all_counted):
+    """A zero is not shown bare when the markers were not read, or the fires step failed."""
+    t = draw(sources=sources)
+    lines = [words(t, find(t, "p", within=i)[0]) for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]]
+    assert len(lines) == 2
+    assert [line.endswith(f"{HERE}; not every marker could be counted") for line in lines] == [not all_counted] * 2
 
 
 # --- the sheet --------------------------------------------------------------------------------
@@ -326,6 +364,17 @@ def test_page_css():
     assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
     assert not find(t, "link")
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
+
+
+def test_the_heading_goes_with_the_reasons():
+    """Each state that has no reason hides the heading, by the state alone: not every browser knows :has()."""
+    (hidden,) = [prelude for prelude, body in sheet() if "#reasons-head" in prelude]
+    assert all(rule(sheet(), one.strip())["display"] == "none" for one in hidden.split(","))
+    assert {one.strip() for one in hidden.split(",")} == {
+        f'[data-state="{state}"] ~ #reasons-head' for state in ("fires", "unchecked", "none")}
+    assert ":has(" not in TEMPLATE.read_text(encoding="utf-8")
+    t = draw()
+    assert words(t, by_id(t, "reasons-head")) == "Not confirmed"
 
 
 # --- what #330 can rely on, and the fallback page ---------------------------------------------
@@ -531,6 +580,7 @@ def test_a_build_on_the_real_clock(tmp_path):
     assert code == 0, stderr
     _, data = daily_in(tmp_path / "out")
     assert (data["state"], data["reasons"]) == ("unchecked", [])
+    assert datetime.fromisoformat(data["built_at"]).microsecond == 0
 
 
 def test_a_folder_name_that_is_not_utf8_leaves_the_build_whole(tmp_path):
@@ -539,7 +589,7 @@ def test_a_folder_name_that_is_not_utf8_leaves_the_build_whole(tmp_path):
     folder = os.fsencode(tmp_path / "0") + b"/Issue-9\xff"
     try:
         os.mkdir(folder)
-    except OSError:
+    except (OSError, ValueError):  # Windows decodes the name first, and that is a ValueError
         pytest.skip("this file system takes no name that is not UTF-8")
     with open(folder + b"/STUCK", "wb") as marker:
         marker.write(b"Reason: no crane\n")
@@ -570,7 +620,7 @@ def test_doc_states_the_page():
             *view.STATUS_WORDS.values(), view.OTHER_STATUS, view.NO_SOURCES, view.STAMP, view.DATA_UPDATED,
             view.DATA_NEVER, view.DATA_UNKNOWN, view.AGE_UNKNOWN, view.TODAY, view.UNDER_A_MINUTE, view.NO_SITE,
             view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
-            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NO_WEEK_PLAN]
+            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED, view.NO_WEEK_PLAN]
     assert [one for one in map(in_the_doc, said) if one not in text] == []
     for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "#330", "provisional"):
         assert name in text, name

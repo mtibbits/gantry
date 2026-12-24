@@ -36,7 +36,8 @@ summary { display: list-item; min-height: 44px; line-height: 44px; cursor: point
 #banner { background: var(--near); color: var(--near-ink); padding: 8px 12px; font-weight: 600; }
 #banner:empty { display: none; }
 #reasons:empty { display: none; }
-h2:has(+ #reasons:empty) { display: none; }
+[data-state="fires"] ~ #reasons-head, [data-state="unchecked"] ~ #reasons-head,
+[data-state="none"] ~ #reasons-head { display: none; }
 #every-reason { display: none; }
 [data-state="cannot-confirm"] + #every-reason, [data-state="fires-unconfirmed"] + #every-reason { display: inline-flex; }
 
