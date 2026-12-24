@@ -458,8 +458,7 @@ def test_every_link_lands(tmp_path, monkeypatch):
     for rel, text in pages.items():
         links = page_links(text)
         counts[rel] = len(links)
-        # A link within the page is one to its own file.
-        assert all(lands(out, rel, Path(rel).name + href if href.startswith("#") else href) for href in links), rel
+        assert all(lands(out, rel, href) for href in links), rel
     # The subject set cannot quietly empty: the index links 4 pages, the
     # week view (#38), the lane board (#288), the strategic page and the matrix, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
@@ -1430,7 +1429,7 @@ def test_daily_page_does_not_link_a_page_that_failed_to_write(tmp_path, monkeypa
     (out / "sites" / f"{site}.html").mkdir()
     code, out, _, _ = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0 and f'href="sites/{site}.html' not in daily_page(out)
-    assert all(lands(out, "daily.html", href) for href in page_links(daily_page(out)) if not href.startswith("#"))
+    assert all(lands(out, "daily.html", href) for href in page_links(daily_page(out)))
 
 
 # --- the week view page (#38) ------------------------------------------------------------
