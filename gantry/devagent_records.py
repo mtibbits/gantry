@@ -4,8 +4,8 @@ The one Gantry module that parses devagent's STUCK markers, checklists and
 plans; gantry/snapshot_writer.py copies the first two unparsed (#279). The
 four text readers (read_stuck, read_checklist, read_log, read_plan) take text
 and never raise on any str; read_checklist also reads a committed version
-passed in as text. No build calls read_log: it is for the live pages' choice
-between two copies of an issue (#285). The two file-level readers
+passed in as text. A build calls read_log only for the lane board: for the choice
+between two copies of an issue (#285) and for the merge step (#286). The two file-level readers
 (read_issue_records, read_site_records) read through gantry.roots and follow no link;
 read_issue_texts gives one issue's checklist and STUCK unparsed (#320). Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),

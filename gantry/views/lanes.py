@@ -87,16 +87,16 @@ def _sample_age(value, taken_at) -> str:
     return f", {age_words(seconds)} before the sample's time"
 
 
-def _machine_line(value, machine) -> str:
-    at, parts = machine["taken_at"], []
+def _machine_line(value, n, machine) -> str:
+    """One line for each machine; the sheet cuts it, and its tooltip has the whole text but the age."""
+    at, words = machine["taken_at"], MACHINE_WORDS[machine["kind"]]
+    parts = [" ".join(part[key] for key in ("part", "site", "issue") if part[key] is not None) + f": {part['reason']}"
+             for part in machine["not_read"]]
+    said = {"name": machine["name"], "reason": machine["reason"], "parts": "; ".join(parts), "at": at and _time(at)}
+    shown = {key: esc(text) for key, text in said.items()}
     if at is not None:
-        age = esc(_sample_age(value, at)) if value["sample"] else ""
-        at = f'{_time(at)}<span class="age">{age}</span>'
-    for part in machine["not_read"]:
-        about = " ".join(part[key] for key in ("part", "site", "issue") if part[key] is not None)
-        parts.append(f"{about}: {part['reason']}")
-    return MACHINE_WORDS[machine["kind"]].format(
-        name=esc(machine["name"]), reason=esc(machine["reason"]), parts=esc("; ".join(parts)), at=at)
+        shown["at"] += f'<span class="age">{esc(_sample_age(value, at)) if value["sample"] else ""}</span>'
+    return f'<li id="machine-{n}" title="{esc(words.format(**said))}">{words.format(**shown)}</li>'
 
 
 def _doing(session) -> str:
@@ -174,7 +174,8 @@ def _head(lane, machines) -> str:
     word, reason, more = _state(lane, machines)
     own_late = late = ""
     if name not in rests_on:
-        own_late = f'<span class="own-late gone">{esc(OWN_LATE.format(machine=name))} </span>'
+        said = OWN_LATE.format(machine=name)
+        own_late = _cut("span", "own-late gone", said, f"{esc(said)} ")
     if any(machines[one]["kind"] in FRESH for one in rests_on):
         late = _block("late l-unknown gone", STATE_WORDS["unknown"], LATE_WHY.format(machines=", ".join(rests_on)),
                       LATE_BEFORE.format(word=word, reason=reason))
@@ -233,20 +234,44 @@ def _corner(lane, top, place) -> tuple[int, int]:
     return HEAD + column * (BOX + GAP) + shift, top + line * LINE + (LINE - BOX_HIGH) // 2
 
 
+def _gap(row, x, goal) -> float:
+    """Where an arrow at `x` that goes to `goal` passes a line of boxes: before one of them, or after the last."""
+    gaps = [left - GAP / 2 for left, _ in row] + [max(row[-1][0] + BOX + GAP / 2, x)]
+    return min(gaps, key=lambda gap: (abs(gap - x) + abs(gap - goal), abs(gap - x)))
+
+
+def _path(start, end, rows, nudge) -> str:
+    """An arrow between two boxes. It passes the lines between them through their gaps, where it can be seen: from
+    behind a box it would seem to start there."""
+    down, goal, stops = start[1] < end[1], end[0] + BOX / 2, []
+    at = x = start[0] + BOX / 2
+    y = start[1] + BOX_HIGH * down
+    parts = [f"M{num(x)},{num(y)}"]
+    for row in rows if down else reversed(rows):
+        if min(start[1], end[1]) < row[0][1] < max(start[1], end[1]):
+            x = _gap(row, x, goal)
+            stops.append((x + nudge, row[0][1]))
+    for to, top in [*stops, (goal, end[1])]:
+        near, far = (top, top + BOX_HIGH) if down else (top + BOX_HIGH, top)
+        middle = num((y + near) / 2)
+        parts += [f"C{num(at)},{middle} {num(to)},{middle} {num(to)},{num(near)}", f"V{num(far)}"]
+        at, y = to, far
+    return " ".join(parts[:-1])  # it ends at the edge of its box
+
+
 def _arrows(lanes) -> str:
     """An arrow from each issue to the one that waits for it in another lane, all under the boxes."""
-    tops, paths = _tops(lanes), []
+    tops, sources, paths = _tops(lanes), {}, []
+    boxes = [[_corner(lane, top, place) for place in range(len(lane["issues"]) or 1)] for lane, top in zip(lanes, tops)]
+    rows = [ones[n:n + PER_LINE] for ones in boxes for n in range(0, len(ones), PER_LINE)]
     for n, lane in enumerate(lanes):
         for place, issue in enumerate(lane["issues"]):
             for at in (wait["at"] for wait in issue["waits_for"]):
                 if at is None or at[0] == n:
                     continue
-                (x1, y1), (x2, y2) = _corner(lanes[at[0]], tops[at[0]], at[1]), _corner(lane, tops[n], place)
-                x1, x2 = x1 + BOX / 2, x2 + BOX / 2
-                y1, y2 = (y1 + BOX_HIGH, y2) if at[0] < n else (y1, y2 + BOX_HIGH)
-                middle = num((y1 + y2) / 2)
-                paths.append(f'<path class="wait" d="M{num(x1)},{num(y1)} C{num(x1)},{middle} {num(x2)},{middle} '
-                             f'{num(x2)},{num(y2)}" marker-end="url(#wait-end)"/>')
+                nudge = (sources.setdefault(tuple(at), len(sources)) % 3 - 1) * 3  # two in one gap stand apart
+                d = _path(boxes[at[0]][at[1]], boxes[n][place], rows, nudge)
+                paths.append(f'<path class="wait" d="{d}" marker-end="url(#wait-end)"/>')
     if not paths:
         return ""
     return (f'<svg class="arrows" viewBox="0 0 {WIDTH} {tops[-1]}" aria-hidden="true">'
@@ -278,7 +303,7 @@ def _list(ident, heading, items) -> str:
 
 def _body(value) -> str:
     machines, lanes = {machine["name"]: machine for machine in value["machines"]}, value["lanes"]
-    said = "".join(f'<li id="machine-{n}">{_machine_line(value, one)}</li>' for n, one in enumerate(value["machines"]))
+    said = "".join(_machine_line(value, n, one) for n, one in enumerate(value["machines"]))
     rows = "".join(f'<section class="lane" id="lane-{n}">{_head(lane, machines)}<div class="issues">{_lines(lane)}'
                    "</div></section>" for n, lane in enumerate(lanes))
     board = (f'<div class="frame"><div class="board">{_arrows(lanes)}{rows}</div></div>' if lanes

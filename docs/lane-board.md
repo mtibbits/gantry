@@ -454,9 +454,10 @@ whole text.
 After the word comes the `reason` of the value. The second line says since when,
 and how many more things need you: `since 2026-01-20 09:00 UTC; 2 more`.
 
-An unknown state says no time. When its own machine is one that only a server reads,
-its word is `not read by a build`, and its reason is `only the server reads
-{machine}; the issues and phases are the planning copy's`.
+An unknown state says no time. When it rests on the lane's own machine, and that
+is one that only a server reads, its word is `not read by a build`, and its reason
+is `only the server reads {machine}; the issues and phases are the planning
+copy's`.
 
 A state that another machine gave is kept when the lane's own machine has no
 current snapshot, and the second line then says `{machine} has no current
@@ -508,6 +509,7 @@ The last line of a box has, in this order, those that apply:
 - the lane plan's note
 
 An issue that waits for one in another lane also has a dashed arrow from that one.
+An arrow that skips a lane passes through a gap between its boxes.
 A lane with nothing open says `no open issue`, and a plan with no lane `The lane
 plan gives no lane.`
 
@@ -570,6 +572,10 @@ empty list is left out.
 what they wait for and the lane plan's notes. Keep the output folder as private as
 a snapshot. What a session last said is not in it.
 
+A build deletes nothing. After you take the `lane_plan` key out, delete the
+`lanes.html` of an earlier `gantry build` yourself: no page links to it, but it is
+still there. `gantry refresh` starts from an empty folder and leaves none.
+
 ### What the page does not say
 
 - A page that `gantry build` writes is a picture of one moment. When a snapshot
@@ -586,6 +592,11 @@ a snapshot. What a session last said is not in it.
 - Two devices whose clocks differ can show the same page differently.
 - With scripts off, no age is shown and no lane turns `unknown`: the page still
   gives the time at which each snapshot was taken.
+- Text that is cut to fit has its whole text only in a tooltip, which needs a
+  mouse. On a phone, open the issue's link instead.
+- Seven lanes fit a window of 1536 by 780 without scrolling when each has at most
+  six open issues and there are at most three machines. Each further machine takes
+  one more line.
 - Print it on its side (landscape): the page asks for no paper size.
 
 ## Known limits

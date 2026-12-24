@@ -247,7 +247,7 @@ def test_the_words_for_a_snapshot_that_gets_old():
     # Its own machine gives no state here, so that machine's age changes only one line.
     t = draw(h.lane(6), h.read("gannet", not_read=[SESSIONS_UNREAD]), h.read("plover", h.session("working", 6)))
     (own,) = find(t, "span", ["own-late", "gone"])
-    assert text_of(t, own).strip() == "gannet's snapshot is no longer current."
+    assert text_of(t, own).strip() == t.elements[own]["attrs"]["title"] == "gannet's snapshot is no longer current."
     # Nothing can go late when no machine it rests on is current.
     t = draw(h.lane(6), h.old("gannet"))
     assert not find(t, "div", ["late"]) and not find(t, "span", ["own-late"])
@@ -268,6 +268,7 @@ def test_boxes():
         "facts": "plover's list of dependencies was not read; Ask first.",
         "phases": "phases: plan current; implement, check, merge, wrap up not in this workflow"}
     assert [box(t, n)["status"] for n in range(1, 4)] == ["holds a question", "stuck", "in progress"]
+    assert [text_of(t, i) for i in find(t, "span", ["status", "stuck"])] == ["holds a question", "stuck"]
     assert [box(t, n)["next"] for n in range(1, 4)] == [None] * 3
     assert box(t, 2)["facts"] == "waits for Issue-1, no crane at all"
     assert box(t, 3)["facts"] == ""
@@ -391,6 +392,80 @@ def test_no_arrow_without_a_wait_on_another_lane():
     assert not find(t, "svg", ["arrows"])
 
 
+def points(d):
+    """Points along an arrow, close enough together that none can cross a box between two of them."""
+    parts, at, found = re.findall(r"([MCV])([^MCV]+)", d), None, []
+    for kind, numbers in parts:
+        n = [float(one) for one in re.findall(r"-?[\d.]+", numbers)]
+        steps = [k / 50 for k in range(51)]
+        if kind == "V":
+            found += [(at[0], at[1] + k * (n[0] - at[1])) for k in steps]
+        elif kind == "C":
+            curve = [at, *zip(n[::2], n[1::2])]
+            found += [tuple(sum(c * one[axis] for c, one in zip(((1 - k)**3, 3 * k * (1 - k)**2, 3 * k * k * (1 - k), k**3),
+                                                                curve)) for axis in (0, 1)) for k in steps]
+        at = (at[0], n[0]) if kind == "V" else tuple(n[-2:])
+    return found
+
+
+ROWS_BETWEEN = {"one box": [2], "a full line": range(2, 8), "two lines": range(2, 12),
+                "a divider": [2, 3, h.held(4), h.held(5)], "a divider first": [h.held(2), h.held(3)], "no box": []}
+
+
+@pytest.mark.parametrize("between", ROWS_BETWEEN.values(), ids=ROWS_BETWEEN)
+@pytest.mark.parametrize("place", [0, 3, 5])
+def test_an_arrow_is_never_hidden_by_a_lane_between(between, place):
+    """Behind the box of another issue it would seem to start there."""
+    ends_at = range(20, 26)
+    lanes = [h.lane(*ends_at, title="a"), h.lane(*between, title="b"), h.lane(*range(30, 36), title="c")]
+    t = draw(lanes, h.read("gannet", waits=[(30 + place, "Issue-20"), (20 + place, "Issue-35")]))
+    count, tops = len(between), [0, view.LINE + view.RULE]
+    held_at = next((n for n, one in enumerate(between) if not isinstance(one, int)), None)
+    boxes = [corner(tops[1], n, held_at) for n in range(count)] or [corner(tops[1], 0)]  # the words "no open issue"
+    paths = [t.elements[i]["attrs"]["d"] for i in find(t, "path", ["wait"])]
+    assert len(paths) == 2
+    for d in paths:
+        for x, y in points(d):
+            assert 0 < x < view.WIDTH
+            assert not any(left - 1 < x < left + view.BOX + 1 and top < y < top + view.BOX_HIGH for left, top in boxes)
+            assert not (x < view.HEAD - view.GAP), "behind the text of a lane"
+
+
+def test_an_arrow_takes_the_short_way():
+    """Past a lane with fewer boxes it goes on straight, and otherwise to a gap beside it."""
+    lanes = [h.lane(*range(20, 26), title="a"), h.lane(1, title="b"), h.lane(*range(30, 36), title="c")]
+    t = draw(lanes, h.read("gannet", waits=[(33, "Issue-23"), (31, "Issue-20")]))
+    straight, beside = ({x for x, _ in points(t.elements[i]["attrs"]["d"])} for i in reversed(find(t, "path", ["wait"])))
+    centre = corner(0, 3)[0] + view.BOX / 2
+    assert max(abs(x - centre) for x in straight) <= 3
+    assert min(beside) >= corner(0, 0)[0] + view.BOX / 2 and max(beside) <= corner(0, 1)[0] + view.BOX / 2
+
+
+def test_an_arrow_passes_the_other_line_of_its_own_lanes():
+    lanes = [h.lane(*range(1, 13), title="a"), h.lane(*range(20, 32), title="b")]
+    t = draw(lanes, h.read("gannet", waits=[(26, "Issue-1")]))
+    (d,) = (t.elements[i]["attrs"]["d"] for i in find(t, "path", ["wait"]))
+    second = view.LINE * 2 + view.RULE
+    boxes = [corner(0, n) for n in range(6, 12)] + [corner(second, n) for n in range(6)]
+    assert re.findall("[A-Z]", d) == ["M", "C", "V", "C", "V", "C"]
+    assert not any(left < x < left + view.BOX and top < y < top + view.BOX_HIGH for x, y in points(d) for left, top in boxes)
+
+
+def test_arrows_that_share_a_gap_stand_apart():
+    lanes = [h.lane(1, 2, title="a"), h.lane(3, 4, title="b"), h.lane(5, 6, title="c")]
+    t = draw(lanes, h.read("gannet", waits=[(5, "Issue-2"), (6, "Issue-1")]))
+    middle = view.LINE + view.RULE + view.LINE / 2
+    ones = [{x for x, y in points(t.elements[i]["attrs"]["d"]) if abs(y - middle) < 10} for i in find(t, "path", ["wait"])]
+    ((one,), (other,)) = ones
+    assert 3 <= abs(one - other) < view.GAP
+
+
+def test_an_arrow_to_the_next_lane_is_one_curve():
+    t = draw([h.lane(1, title="a"), h.lane(2, title="b")], h.read("gannet", waits=[(2, "Issue-1")]))
+    (d,) = (t.elements[i]["attrs"]["d"] for i in find(t, "path", ["wait"]))
+    assert re.findall("[A-Z]", d) == ["M", "C"]
+
+
 def units(selector, prop):
     """The lengths of a declaration, in --u."""
     found = [decls(body) for prelude, body in sheet() if selector in selectors(prelude)]
@@ -405,6 +480,8 @@ def test_the_sheet_and_the_code_agree_on_the_geometry():
     assert (units(".box", "width"), units(".box", "height")) == ([view.BOX], [view.BOX_HIGH])
     assert units(".box", "margin-right") == units(".held", "margin-right") == [view.GAP]
     assert units(".held", "width") == [view.DIVIDER - view.GAP]
+    # The arrows are positioned, so only what is positioned too stands above them.
+    assert rule(sheet(), ".box")["position"] == rule(sheet(), ".held")["position"] == "relative"
     assert units(".line", "height") == units(".head", "min-height") == [view.LINE]
     assert units(".line", "padding-top") == [(view.LINE - view.BOX_HIGH) // 2]
     assert units(".lane", "border-bottom") == [view.RULE]
@@ -416,12 +493,21 @@ def test_the_sheet_and_the_code_agree_on_the_geometry():
 
 def test_a_line_that_does_not_fit_is_cut():
     rules = [(selectors(prelude), decls(body)) for prelude, body in sheet()]
-    for selector in (".head .lane-name", ".box .name", ".box .id", ".box .next"):
+    for selector in (".machines li", ".head .lane-name", ".box .name", ".box .id", ".box .next"):
         assert any(selector in names and (one.get("white-space"), one.get("overflow")) == ("nowrap", "hidden")
                    for names, one in rules), selector
     for selector in (".head p", ".box .facts"):
         assert any(selector in names and (one.get("-webkit-line-clamp"), one.get("overflow")) == ("2", "hidden")
                    for names, one in rules), selector
+
+
+def test_a_machines_line_has_its_words_as_the_tooltip():
+    """One line for each machine, however many parts it could not read, or the lanes would not fit."""
+    unread = tuple(replace(UNREAD, issue=f"Issue-{n}") for n in range(1, 41))
+    t = draw([h.lane(1)], h.read("gannet", not_read=unread))
+    tooltip = t.elements[by_id(t, "machine-0")]["attrs"]["title"]
+    assert tooltip.count("Issue-") == 40
+    assert tooltip == machine_line(t).replace(", 60 seconds before the sample's time", "")
 
 
 def test_the_print_rules():

@@ -47,7 +47,7 @@ a { color: var(--link); }
 /* A line that does not fit is cut, and its tooltip has the whole text. */
 .head p, .box .facts { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
                        overflow-wrap: anywhere; }
-.head .lane-name, .box .name, .box .id, .box .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machines li, .head .lane-name, .box .name, .box .id, .box .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .head .lane-name { height: calc(18 * var(--u)); font: 600 calc(14 * var(--u))/calc(18 * var(--u)) var(--f-body); }
 .lane-name span { font-weight: 400; color: var(--muted); }
 .head .why { max-height: calc(32 * var(--u)); font-size: calc(12.5 * var(--u)); line-height: calc(16 * var(--u)); }
@@ -84,7 +84,7 @@ a { color: var(--link); }
         width: calc(14 * var(--u)); height: calc(74 * var(--u)); margin-right: calc(12 * var(--u));
         writing-mode: vertical-rl; text-align: center; font-size: calc(11 * var(--u));
         line-height: calc(14 * var(--u)); color: var(--muted); }
-.gone, .head .gone { display: none; }
+.gone { display: none; }
 
 /* No @page size, since Chrome hides its Layout choice while a page sets one: print it on its side. */
 @media print {

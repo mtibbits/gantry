@@ -63,7 +63,7 @@ together.
 tests/test_config.py::test_config_doc_fires_rows reads the fires_list and
 fires_check_days rows; reword them and that test together.
 tests/test_config.py::test_config_doc_lane_plan_row reads the lane_plan row;
-reword it and that test together when a command reads the plan. -->
+reword it and that test together. -->
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
