@@ -1165,7 +1165,10 @@ TRANSCRIPT_CLAIM = (
 @pytest.mark.verifies("gantry:SR-3")
 @pytest.mark.parametrize("name", SNAPSHOT_HOMES)
 def test_transcript_reads_are_stated(name):
-    assert TRANSCRIPT_CLAIM in _flat(markdown_text(ROOT / name))
+    text = markdown_text(ROOT / name)
+    if name != "docs/config.md":  # there it is in a later section
+        text = SNAPSHOT_HOMES[name](text)
+    assert TRANSCRIPT_CLAIM in _flat(text)
 
 
 def test_confine_scan_says_no_other_command_does():

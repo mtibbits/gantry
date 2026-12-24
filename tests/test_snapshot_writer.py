@@ -684,6 +684,17 @@ def test_issue_from_the_start_alone_does_not_move_a_session_out_of_an_unnamed_pr
 
 
 @pytest.mark.verifies("gantry:FR-34")
+def test_unnamed_project_named_at_the_start_alone_hides_a_session_in_a_worktree(then, tmp_path):
+    """Its text may be that project's: what it did in the part that was not read is not known."""
+    folder = then.worktree("harbor", "Issue-7")
+    then.write_state("harbor", active="Issue-7", worktree=str(folder))
+    then.transcript(SESSION, dispatch("quarry", "Issue-9", at(60)), PAD, says(ASKS, at(5)))
+    assert seen(tmp_path, idle(folder)).sessions == (Session("needs_operator"),)
+    session, = seen(tmp_path, idle(folder), projects=("harbor", "quarry")).sessions
+    assert place(session) == ("harbor", "Issue-7")  # the control
+
+
+@pytest.mark.verifies("gantry:FR-34")
 def test_unnamed_project_in_a_transcript_leaves_no_trace(then, tmp_path):
     planted = "PHASE BREAK before step PLANTED-7f3a (none)"
     lines = [*BEGUN, dispatch("quarry", "Issue-9", at(7)), phase_break(at(6), planted), says(ASKS, at(5))]

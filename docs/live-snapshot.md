@@ -308,8 +308,7 @@ only when the last part names none. A last line larger than the last part is
 not read, so its session is `unknown`. Links are not followed. A transcript that
 could not be read leaves an entry in `not_read`, and so does one that is not
 found while it may be in a linked subfolder, or whose session `claude` lists
-without a whole id. A session with no transcript yet
-leaves none.
+without a whole id. A session with no transcript yet leaves none.
 
 The format is Claude Code's own and no promised interface. One module,
 `gantry/claude_transcripts.py`, knows it, and skips a line it does not
@@ -390,6 +389,9 @@ two seconds may therefore leave too little time for `claude`.
   start names, which may be an old one, or by its folder. A session that now
   works on an unnamed project's issue can then be printed as a named one's,
   with its name and what it said for the other project.
+- The other way round, when only the start names an issue, and one of an
+  unnamed project, the session has a state and nothing else, even in the
+  worktree of a named project's issue that it works on now.
 - A job that started in the part that was not read is missed when the
   operator's last message was read, and the session may then read as `idle`.
 - A job that ended with its session's process, and reported no end, reads as
@@ -397,7 +399,8 @@ two seconds may therefore leave too little time for `claude`.
 - A session with a timer of its own, or whose last message is a request with
   no question mark, reads as `idle`. So does one whose question has a list of
   options after it, as a paragraph of its own, or whose later message no longer
-  asks.
+  asks. So does one whose question comes after a code block that was opened in
+  a quote or a list item and never closed.
 - A line in devagent's form that a command prints in the same run as `next.sh`
   is taken for devagent's.
 - A session whose transcript was not read is placed by its folder alone. One
