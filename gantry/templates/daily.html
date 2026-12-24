@@ -27,6 +27,8 @@ h2 { font: 600 1.2rem/1.2 var(--f-display); margin: 24px 0 4px; }
 p, ul { margin: 0; }
 ul { padding-left: 1.2rem; }
 .label { color: var(--muted); }
+#warm-up ~ .stamp { margin-top: 24px; }
+section + section { margin-top: 8px; }
 main a { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); }
 summary { display: list-item; min-height: 44px; line-height: 44px; cursor: pointer; }
 
@@ -38,7 +40,7 @@ h2:has(+ #reasons:empty) { display: none; }
 #every-reason { display: none; }
 [data-state="cannot-confirm"] + #every-reason, [data-state="fires-unconfirmed"] + #every-reason { display: inline-flex; }
 
-.fires { list-style: none; padding: 0; }
+.fires { list-style: none; padding: 0; margin-top: 8px; }
 .fire { border-top: 1px solid var(--rule); padding: 8px 0; }
 .site { font-weight: 600; margin-right: 8px; }
 .age, .note { color: var(--muted); }
