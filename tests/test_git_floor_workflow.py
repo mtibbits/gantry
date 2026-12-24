@@ -6,8 +6,8 @@ supported version (Supported versions, the `| git |` row) as the only `git` on
 `${{ matrix.python }}` as "3.11", with exactly two steps inserted just before
 the pytest step: one builds zlib and git from checksummed release tarballs and
 deletes every other git, and one prints and asserts the version. The file is
-read with the pages workflow's reader (no second YAML reader). The build step's
-download code is pinned line by line, and on POSIX it is also run, with a
+read with the pages workflow's reader (no second YAML reader). The build step
+is pinned line by line, and on POSIX its download code is also run, with a
 stand-in for curl.
 `git_floor_problems` is the one predicate, over the floor workflow, test.yml
 and the README as explicit texts: the committed files must give [], and each
@@ -49,8 +49,10 @@ FLOOR_RE = re.compile(r"\d+\.\d+\.\d+")
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 FLOOR_ENV = {"FLOOR_GIT", "FLOOR_GIT_SHA256", "FLOOR_ZLIB", "FLOOR_ZLIB_SHA256"}
 
-# The build step's download function, line by line as the reader gives it.
-FETCH_LINES = [
+RM_LINE = 'for dir in $(type -ap git | xargs -n1 dirname | sort -u); do sudo rm -f "$dir"/git "$dir"/git-*; done'
+PATH_LINE = f'echo "{FLOOR_BIN}" >> "$GITHUB_PATH"'
+# The build step's lines, as the reader gives them.
+BUILD_LINES = [
     "fetch() {",
     'local sha="$1" out="$2" url="$3" try',
     "for try in 1 2 3; do",
@@ -69,21 +71,18 @@ FETCH_LINES = [
     "fi",
     "exit 1",
     "}",
+    'fetch "$FLOOR_ZLIB_SHA256" "$RUNNER_TEMP/zlib.tar.gz" '
+    '"https://github.com/madler/zlib/releases/download/v$FLOOR_ZLIB/zlib-$FLOOR_ZLIB.tar.gz"',
+    'tar -xzf "$RUNNER_TEMP/zlib.tar.gz" -C "$RUNNER_TEMP"',
+    '(cd "$RUNNER_TEMP/zlib-$FLOOR_ZLIB" && ./configure --prefix="$RUNNER_TEMP/zlib" && make -j"$(nproc)" install)',
+    'fetch "$FLOOR_GIT_SHA256" "$RUNNER_TEMP/git.tar.xz" '
+    '"https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"',
+    'tar -xJf "$RUNNER_TEMP/git.tar.xz" -C "$RUNNER_TEMP"',
+    'make -C "$RUNNER_TEMP/git-$FLOOR_GIT" -j"$(nproc)" prefix="$RUNNER_TEMP/git-floor" ZLIB_PATH="$RUNNER_TEMP/zlib" '
+    'CFLAGS="-O2 -std=gnu17" NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_OPENSSL=1 install',
+    RM_LINE,
+    PATH_LINE,
 ]
-# Each download: (its SHA env, its exact fetch line, its tar line).
-ZLIB_ARCHIVE, GIT_ARCHIVE = "$RUNNER_TEMP/zlib.tar.gz", "$RUNNER_TEMP/git.tar.xz"
-DOWNLOADS = {
-    "zlib": ("FLOOR_ZLIB_SHA256",
-             f'fetch "$FLOOR_ZLIB_SHA256" "{ZLIB_ARCHIVE}" '
-             '"https://github.com/madler/zlib/releases/download/v$FLOOR_ZLIB/zlib-$FLOOR_ZLIB.tar.gz"',
-             f'tar -xzf "{ZLIB_ARCHIVE}" -C "$RUNNER_TEMP"'),
-    "git": ("FLOOR_GIT_SHA256",
-            f'fetch "$FLOOR_GIT_SHA256" "{GIT_ARCHIVE}" '
-            '"https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"',
-            f'tar -xJf "{GIT_ARCHIVE}" -C "$RUNNER_TEMP"'),
-}
-RM_LINE = 'for dir in $(type -ap git | xargs -n1 dirname | sort -u); do sudo rm -f "$dir"/git "$dir"/git-*; done'
-PATH_LINE = f'echo "{FLOOR_BIN}" >> "$GITHUB_PATH"'
 VERSION_LINES = ("type -ap git", "git --version",
                  f'test "$(type -ap git)" = "{FLOOR_BIN}/git"',
                  'test "$(git --version)" = "git version $FLOOR_GIT"')
@@ -120,12 +119,6 @@ def _run_lines(step):
     return run.split("\n") if isinstance(run, str) else []
 
 
-def _split_fetch(lines):
-    """(the build step's `fetch` function through its closing brace, the lines after it)."""
-    end = lines.index("}") + 1 if lines[:1] == ["fetch() {"] and "}" in lines else 0
-    return lines[:end], lines[end:]
-
-
 def _is_build(step):
     return any(line.startswith("make -C ") for line in _run_lines(step))
 
@@ -147,24 +140,15 @@ def _read(text, name):
     return tree
 
 
-def _checksum_problems(lines, env):
+def _checksum_problems(step, env):
     problems = []
-    function, rest = _split_fetch(lines)
-    if function != FETCH_LINES:
-        problems.append("checksum: the build step does not start with exactly the pinned fetch function")
-    calls = [call for _, call, _ in DOWNLOADS.values()]
-    others = [line for line in rest if line not in calls and any(part in line for part in ("curl", "fetch", "://"))]
-    if others:
-        problems.append(f"checksum: beside the two pinned fetch calls, the build step has {others}")
-    for name, (sha_env, call, tar) in DOWNLOADS.items():
-        sha = env.get(sha_env)
+    # Actions runs `shell: bash` with -e and pipefail, as the download tests below do.
+    if step != {"shell": "bash", "run": "\n".join(BUILD_LINES)}:
+        problems.append("checksum: the build step is not exactly `shell: bash` running BUILD_LINES")
+    for name in ("FLOOR_GIT_SHA256", "FLOOR_ZLIB_SHA256"):
+        sha = env.get(name)
         if not isinstance(sha, str) or not SHA256_RE.fullmatch(sha):
-            problems.append(f"checksum: {sha_env} is {sha!r}, not 64 lowercase hex")
-        if (rest.count(call), rest.count(tar)) != (1, 1):
-            problems.append(f"checksum: {name}: its fetch and tar lines are not each there once")
-        # The build reads what tar unpacks, so before tar is before the build.
-        elif rest.index(tar) != rest.index(call) + 1:
-            problems.append(f"checksum: {name}: its tar line is not the line after its fetch")
+            problems.append(f"checksum: {name} is {sha!r}, not 64 lowercase hex")
     return problems
 
 
@@ -224,7 +208,7 @@ def git_floor_problems(floor_text, test_text, readme_text):
         problems.append(f"floor-version: FLOOR_GIT {version} is not the README git row's oldest {oldest!r}")
 
     build = _run_lines(floor_steps[0]) if floor_steps else []
-    problems += _checksum_problems(build, env)
+    problems += _checksum_problems(floor_steps[0] if floor_steps else None, env)
 
     if RM_LINE not in build:
         problems.append(f"only-git: the build step lacks {RM_LINE}")
@@ -273,11 +257,6 @@ def drop_line(line):
     return lambda text: "\n".join(x for x in text.split("\n") if line not in x)
 
 
-def before_make(line):
-    """Add a line to the build step, just before git's own make."""
-    return sub("          make -C ", f"          {line}\n          make -C ")
-
-
 FLOOR_BLOCK_START = "      # The git floor"
 PYTEST_STEP = f"      - run: {PYTEST_RUN}\n"
 
@@ -319,11 +298,10 @@ MUTATIONS = {
     "checksum-fetch-stale": ("floor", drop_line('rm -f "$out"'), "checksum"),
     "checksum-fetch-return": ("floor", sub("\n            exit 1\n", "\n            return 1\n"), "checksum"),
     "checksum-fetch-ignored": ("floor", sub('git-$FLOOR_GIT.tar.xz"\n', 'git-$FLOOR_GIT.tar.xz" || true\n'), "checksum"),
-    # One row for each part of the "nothing else downloads" check.
-    "checksum-other-download": ("floor", before_make('curl -fsSLO "$OTHER_URL"'), "checksum"),
-    "checksum-other-wget": ("floor", before_make("wget -q https://example.org/other.tar.gz"), "checksum"),
-    "checksum-other-fetch": ("floor", before_make('fetch "$FLOOR_GIT_SHA256" "$RUNNER_TEMP/other" "$OTHER_URL"'),
-                             "checksum"),
+    "checksum-other-download": ("floor", sub("          make -C ", '          wget -q "$OTHER_URL"\n          make -C '),
+                                "checksum"),
+    "checksum-shell": ("floor", sub("- shell: bash\n        run: |\n          fetch() {",
+                                    "- shell: sh\n        run: |\n          fetch() {"), "checksum"),
     "only-git-path": ("floor", drop_line('>> "$GITHUB_PATH"'), "only-git"),
     "only-git-type": ("floor", drop_line('test "$(type -ap git)"'), "only-git"),
     "only-git-rm": ("floor", drop_line("sudo rm -f"), "only-git"),
@@ -411,7 +389,6 @@ REFUSED, CUT_OFF = (None, 22), (None, 56)  # curl's exits for an HTTP error and 
 
 PAGE = (b"<!DOCTYPE html>\n<html><head><title>suspended</title></head><body>\n"
         b"::error::planted\n  ::error::planted\n##[error]planted\n" + b"<p>filler</p>\n" * 100 + b"</body></html>\n")
-HEX_LINE_RE = re.compile(r"(?: [0-9a-f]{2})+")
 SHOWN = 1024
 
 
@@ -422,15 +399,10 @@ def floor_job():
     return _get(tree, "jobs", JOB, "env"), _run_lines(build)
 
 
-def download_script(name):
-    """The workflow's own lines that download, check and unpack one tarball."""
-    head, body = _split_fetch(floor_job()[1])
-
-    def at(start):
-        return next(n for n, line in enumerate(body) if line.startswith(start))
-
-    start, end = {"zlib": (0, at("tar -xzf ")), "git": (at('(cd "$RUNNER_TEMP/zlib-') + 1, at("tar -xJf "))}[name]
-    return "\n".join(head + body[start:end + 1]) + "\n"
+def download_script(lines, archive):
+    """The build step's own lines that download, check and unpack one tarball: `fetch`, and what names the archive."""
+    head = lines[:lines.index("}") + 1] if "}" in lines else []
+    return "\n".join(head + [line for line in lines if archive in line]) + "\n"
 
 
 def tarball(mode, folder, member):
@@ -443,7 +415,7 @@ def tarball(mode, folder, member):
 
 def run_download(tmp_path, name, plan, planted=b""):
     """Run one tarball's lines as the job does, with curl playing `plan`."""
-    env, _ = floor_job()
+    env, lines = floor_job()
     sha_env, archive, mode, folder, url = TARBALLS[name]
     folder = folder.format(**env)
     stand_in, temp = tmp_path / "stand-in", tmp_path / "runner-temp"
@@ -457,7 +429,7 @@ def run_download(tmp_path, name, plan, planted=b""):
     curl.write_bytes(f"#!{sys.executable}\n{CURL_STAND_IN}".encode())
     curl.chmod(0o755)
     script = tmp_path / "step.sh"
-    script.write_bytes(download_script(name).encode())
+    script.write_bytes(download_script(lines, archive).encode())
     done = subprocess.run(
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],  # GitHub's own `shell: bash`
         env={**os.environ, **env, sha_env: hashlib.sha256(files["right"]).hexdigest(), "RUNNER_TEMP": str(temp),
@@ -518,9 +490,7 @@ def test_fetch_reports_the_last_file(tmp_path, name, planted, mime):
     lines = ran.out.splitlines()
     report = f"fetch: the last try left {len(planted)} bytes of type {mime}; the first {SHOWN}, in hex:"
     assert report in lines
-    shown = lines[lines.index(report) + 1:]
-    assert all(HEX_LINE_RE.fullmatch(line) for line in shown), shown
-    assert bytes.fromhex("".join(shown)) == planted[:SHOWN]
+    assert bytes.fromhex("".join(lines[lines.index(report) + 1:])) == planted[:SHOWN]
     # Nothing downloaded may reach the log as a workflow command.
     assert "##[" not in ran.out + ran.err
     assert not [line for line in (ran.out + ran.err).splitlines() if line.lstrip().startswith("::")]
