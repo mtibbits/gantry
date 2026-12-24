@@ -18,7 +18,7 @@ import pytest
 import check_demo
 import helpers_devagent as hd
 from gantry.stamp import BUILT_STAMP
-from helpers_config import HOME_LINK_CASES, home_links, lands, write_home_link_case, written_bytes
+from helpers_config import HOME_LINK_CASES, home_links, home_of, lands, write_home_link_case, written_bytes
 from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
@@ -355,12 +355,13 @@ def test_expected_list_is_well_formed():
 
 def test_links_agree_with_helpers(demo_out):
     links = check_demo.links(demo_out)
+    homes = {page: home_links(text_of(demo_out, page)) for page in {page for page, _, _ in links}}
     compared = 0
     for page, href, problem in links:
         if href.startswith("#"):
             continue
-        home = href in home_links(text_of(demo_out, page))
-        assert (problem is None) == lands(demo_out, page, href, home=home), (page, href, problem)
+        home = href in homes[page] and href == home_of(page)
+        assert (problem is None) == (home or lands(demo_out, page, href)), (page, href, problem)
         compared += 1
     assert compared >= 9
 

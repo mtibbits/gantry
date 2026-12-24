@@ -332,12 +332,9 @@ def demo_build(tmp_path, monkeypatch, *args, copy=None):
     return code, copy / "out", out, err
 
 
-def lands(out_dir, page_rel, href, *, home=False):
+def lands(out_dir, page_rel, href):
     """Whether a relative href on the page at `page_rel` lands on a written file
-    and, with a fragment, on an id in it. The raw fragment is matched (U1). A `home` link (#90) also
-    lands on the output folder's parent, by the one href of its page's depth."""
-    if home and href == ("../../" if "/" in page_rel else "../"):
-        return True
+    and, with a fragment, on an id in it. The raw fragment is matched (U1)."""
     path, _, fragment = href.partition("#")
     target = posixpath.normpath(posixpath.join(posixpath.dirname(page_rel), unquote(path)))
     if target == ".." or target.startswith("../"):
@@ -348,10 +345,15 @@ def lands(out_dir, page_rel, href, *, home=False):
     return not fragment or fragment in page_ids(file.read_bytes().decode("utf-8"))
 
 
+def home_of(page_rel):
+    """The one href by which a home link (#90) on the page at `page_rel` may leave the output folder."""
+    return "../../" if "/" in page_rel else "../"
+
+
 def stray_links(out_dir, page_rel, html):
-    """The hrefs on the page at `page_rel` that do not land, its home links judged by their own rule."""
-    return ([href for href in page_links(html) if not lands(out_dir, page_rel, href)]
-            + [href for href in home_links(html) if not lands(out_dir, page_rel, href, home=True)])
+    """The hrefs on the page at `page_rel` that do not land, its home links allowed home_of's too."""
+    hrefs = page_links(html) + [href for href in home_links(html) if href != home_of(page_rel)]
+    return [href for href in hrefs if not lands(out_dir, page_rel, href)]
 
 
 def _stamp(link):
@@ -362,24 +364,29 @@ def _home(href, cls="home-link"):
     return f'<a class="{cls}" href="{href}">About Gantry</a>'
 
 
+def home_stamp(href):
+    """The whole stamp paragraph of a sample page whose home link has this href."""
+    return _stamp(_home(href))
+
+
 # id: (page, its markup, whether every link on it may stay). Both link checkers, stray_links here and
 # tools/check_demo.py, are held to this table (#90): the one link that may leave the output folder is
 # the home link, in the stamp, with the href of its page's depth.
 HOME_LINK_CASES = {
-    "top": ("index.html", _stamp(_home("../")), True),
-    "site": ("sites/a.html", _stamp(_home("../../")), True),
-    "into-the-folder": ("index.html", _stamp(_home("sites/a.html")), True),
-    "top-too-far": ("index.html", _stamp(_home("../../")), False),
-    "site-too-near": ("sites/a.html", _stamp(_home("../")), False),
+    "top": ("index.html", home_stamp("../"), True),
+    "site": ("sites/a.html", home_stamp("../../"), True),
+    "into-the-folder": ("index.html", home_stamp("sites/a.html"), True),
+    "top-too-far": ("index.html", home_stamp("../../"), False),
+    "site-too-near": ("sites/a.html", home_stamp("../"), False),
     "no-class": ("index.html", _stamp('<a href="../">About Gantry</a>'), False),
     "near-class": ("index.html", _stamp(_home("../", "home-links")), False),
     "not-in-a-stamp": ("index.html", f'<p>{_home("../")}</p>', False),
     "stamp-not-a-p": ("index.html", f'<div class="stamp">{_home("../")}</div>', False),
     "after-the-stamp": ("index.html", _stamp("") + _home("../"), False),
-    "a-file-above": ("index.html", _stamp(_home("../index.html")), False),
-    "fragment": ("index.html", _stamp(_home("../#x")), False),
-    "no-slash": ("index.html", _stamp(_home("..")), False),
-    "second-link": ("index.html", _stamp(_home("../")) + '<a href="../x.html">x</a>', False),
+    "a-file-above": ("index.html", home_stamp("../index.html"), False),
+    "fragment": ("index.html", home_stamp("../#x"), False),
+    "no-slash": ("index.html", home_stamp(".."), False),
+    "second-link": ("index.html", home_stamp("../") + '<a href="../x.html">x</a>', False),
 }
 
 

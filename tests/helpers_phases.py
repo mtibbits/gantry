@@ -42,7 +42,7 @@ def fixture_model():
 
 
 def fixture_page():
-    return worksite.render_model(fixture_model(), sample=False, stamp="")
+    return worksite.render_model(fixture_model(), stamp="")
 
 
 def write_fixture_page(path):

@@ -20,8 +20,8 @@ from gantry.config import load_config
 from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
-from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
-from helpers_docs import section
+from helpers_config import add_site_key, copy_samples, demo_build, home_of, home_stamp, literal, written_bytes
+from helpers_docs import markdown_text, section, view_item
 from helpers_lanes import without_sample_times
 from page_safety import assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
@@ -159,18 +159,11 @@ def test_stamp_doc():
         assert phrase in stamp_section, phrase
     (rule,) = [" ".join(p.split()) for p in doc.split("\n\n") if "under any path prefix" in " ".join(p.split())]
     assert HOME_TEXT in rule and "only link that leaves the folder" in rule
-    demo = " ".join((ROOT / "docs" / "demo.md").read_bytes().decode("utf-8").split())
-    lands = demo[demo.index("**Every link lands.**"):demo.index("**The sample sites.**")]
+    (lands,) = view_item(markdown_text(ROOT / "docs" / "demo.md"), "Every link lands.")
     assert HOME_TEXT in lands and f"`{HOME_CLASS}`" in lands
 
 
 # --- the home link (#90) --------------------------------------------------------------
-
-
-def home_stamp(href):
-    """The whole stamp paragraph of a sample page whose home link has this href."""
-    return ('<p class="label stamp">sample data as of 2026-01-20 '
-            f'<a class="home-link" href="{href}">About Gantry</a></p>')
 
 
 def test_stamp_paragraph_forms():
@@ -190,7 +183,7 @@ def test_a_stamp_must_say_its_mode_and_depth(given):
 
 
 def assert_links_home(rel, text):
-    assert text.count(home_stamp("../../" if "/" in rel else "../")) == 1, rel
+    assert text.count(home_stamp(home_of(rel))) == 1, rel
     assert text.count("home-link") == 1, rel
     assert_page_safe(text, [])
     assert_no_external_resources(text)
@@ -220,7 +213,8 @@ def test_a_page_drawn_again_keeps_the_home_link(tmp_path, monkeypatch):
     calls = force_render(monkeypatch, lambda site, n: site == BUSY)
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     assert calls[OWN_UNIT] == 2
-    assert_links_home(f"sites/{OWN_UNIT}.html", (out / "sites" / f"{OWN_UNIT}.html").read_bytes().decode("utf-8"))
+    rel = f"sites/{OWN_UNIT}.html"
+    assert_links_home(rel, written_pages(out)[rel])
 
 
 def test_every_stamped_template_colours_its_links():

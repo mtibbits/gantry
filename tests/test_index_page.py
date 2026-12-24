@@ -498,8 +498,7 @@ def test_index_data_and_stamp(tmp_path):
     assert (harbor["status"], harbor["open_leaves"], harbor["finish_date"]) == ("built", 9, "2026-02-04")
     t = tree(page)
     (stamp,) = find(t, "p", ("stamp",))
-    (home,) = find(t, "a", within=stamp)
-    assert text_of(t, stamp) == f"{result.stamp} {text_of(t, home)}"
+    assert text_of(t, stamp) == f"{result.stamp} About Gantry"
     assert date.fromisoformat(harbor["finish_date"]).weekday() < 5
 
 

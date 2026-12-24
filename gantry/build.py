@@ -62,6 +62,7 @@ from gantry.model import ForeignOutcome, ReportEntry, report_order
 from gantry.planner import WeekPlan, plan_week
 from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
 from gantry.portfolio_json import PortfolioInput, read_portfolio
+from gantry.render import stamp_html
 from gantry.requirements import in_trace_sites
 from gantry.roots import OutsideRoots, Roots, mkdir_confined, stat_confined, write_confined
 from gantry.sites import (
@@ -449,9 +450,10 @@ def site_traces(inputs, catalog, roots):
     return traces, failed
 
 
-def render_site(name, inputs, config, stamp, *, sample, catalog, records, devagent, verification, trace=None,
+def render_site(name, inputs, config, stamp, *, catalog, records, devagent, verification, trace=None,
                 built=frozenset()):
-    """(html, page model) of one read site. `trace` is its installation
+    """(html, page model) of one read site. `stamp` is the stamp's paragraph
+    for a page in sites/ (render.stamp_html). `trace` is its installation
     trace in a full build (#21); without one (a --site build) its trace is
     built here from the run's `catalog` (#20), and a fault in it raises, which
     the caller's `try` makes this site's render error. `built` is the set of
@@ -460,8 +462,7 @@ def render_site(name, inputs, config, stamp, *, sample, catalog, records, devage
     phases.NO_RECORDS for a page with no phase rows. `devagent` is the site's
     shown entries of devagent's parse report (#12), panel lines on the page.
     `verification` is read_verification's Verification, or None when the
-    states were not decided (#74), always given; NO_STEP, for direct renders only, draws none.
-    `sample` is whether the run is in sample mode, which `stamp` was made on."""
+    states were not decided (#74), always given; NO_STEP, for direct renders only, draws none."""
     if trace is None:
         trace = build_site_trace(name, inputs.data.leaves, catalog, rows=inputs.data.rows)
     trace = page_trace(trace, catalog, inputs.data, default_unit_hours=config.default_unit_hours, built=built)
@@ -471,7 +472,7 @@ def render_site(name, inputs, config, stamp, *, sample, catalog, records, devage
     m = worksite.page_model(name, inputs.data, default_unit_hours=config.default_unit_hours, inputs=inputs,
                             trace=trace, built=built, br_namespace=catalog.br_namespace, records=records,
                             devagent=tuple(devagent), verification=verify)
-    return worksite.render_model(m, sample=sample, stamp=stamp), m
+    return worksite.render_model(m, stamp=stamp), m
 
 
 def read_sites(config, sites, *, roots, projects, newer):
@@ -489,7 +490,7 @@ def read_sites(config, sites, *, roots, projects, newer):
     return inputs, reasons
 
 
-def render_sites(config, inputs, stamp, *, sample, roots, catalog, records, devagent, verification, traces=None,
+def render_sites(config, inputs, stamp, *, roots, catalog, records, devagent, verification, traces=None,
                  built=frozenset()):
     """({name: html}, {name: page model}, {name: reason}) over the read sites, each in its own try.
     `traces` is the full build's {name: installation trace} (#21); `records`
@@ -500,8 +501,7 @@ def render_sites(config, inputs, stamp, *, sample, roots, catalog, records, deva
     pages, models, reasons = {}, {}, {}
     for name, site_inputs in inputs.items():
         try:
-            pages[name], models[name] = render_site(name, site_inputs, config, stamp, sample=sample,
-                                                    catalog=catalog,
+            pages[name], models[name] = render_site(name, site_inputs, config, stamp, catalog=catalog,
                                                     records=records.get(name, RECORDS_MISSING),
                                                     devagent=devagent.get(name, ()),
                                                     trace=(traces or {}).get(name), built=built,
@@ -563,8 +563,8 @@ def _trace_sites(trace) -> set[str]:
     return found
 
 
-def rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models, failed, stamp, *, sample,
-                    roots, catalog, records, devagent, verification, traces=None):
+def rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models, failed, stamp, *, roots,
+                    catalog, records, devagent, verification, traces=None):
     """Re-resolve and re-render after render failures, until no new page fails (#68).
 
     `resolved` and `foreign` are resolve_foreign's result for the last
@@ -590,8 +590,8 @@ def rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, model
         waiting = {name: resolved[name] for name in pages
                    if any(o.target_site in new for o in foreign[name])
                    or (traces is not None and not _trace_sites(traces[name]).isdisjoint(new))}
-        again, remodels, new = render_sites(config, waiting, stamp, sample=sample, roots=roots, catalog=catalog,
-                                            records=records, devagent=devagent, verification=verification, traces=traces,
+        again, remodels, new = render_sites(config, waiting, stamp, roots=roots, catalog=catalog, records=records,
+                                            devagent=devagent, verification=verification, traces=traces,
                                             built=built)
         pages.update(again)
         models.update(remodels)
@@ -635,6 +635,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
     sample = sample_mode(config, samples=samples, roots=roots)  # the stamp's own test, on the same roots
+    site_stamp = stamp_html(stamp, sample=sample, from_top=False)  # one paragraph for every page in sites/
     newer = wbs_newer(config, roots, sites, document.generated_at, samples=samples)
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
@@ -652,12 +653,12 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     traces = build_installation_trace(sites, resolved, traces, unbuilt, catalog)
     built = frozenset(name for name in raw if name not in reasons and name not in trace_failed)
     devagent = devagent_by_project(document, roots)
-    pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, stamp,
-                                         sample=sample, roots=roots, catalog=catalog, records=records, devagent=devagent,
+    pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, site_stamp, roots=roots,
+                                         catalog=catalog, records=records, devagent=devagent,
                                          verification=verification, traces=traces, built=built)
     resolved, foreign = rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models,
-                                        {**trace_failed, **failed}, stamp, sample=sample, roots=roots,
-                                        catalog=catalog, records=records, devagent=devagent, verification=verification,
+                                        {**trace_failed, **failed}, site_stamp, roots=roots, catalog=catalog,
+                                        records=records, devagent=devagent, verification=verification,
                                         traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
                       else not_built(s.name, reasons[s.name]) for s in sites)

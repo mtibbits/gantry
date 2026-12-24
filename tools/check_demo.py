@@ -238,13 +238,11 @@ def _links(files, dirs, pages):
     link last. A home link may also name the folder above, by the one href of its page's depth."""
     found = []
     for rel, page in sorted(pages.items()):
-        for href in page.links:
+        home = "../" * (rel.count("/") + 1)
+        for href, may_go_home in [(h, False) for h in page.links] + [(h, True) for h in page.home_links]:
             if not _is_external(href):
-                found.append((rel, href, _link_problem(rel, href, files, dirs, pages)))
-        for href in page.home_links:
-            if not _is_external(href):
-                home = href == "../" * (rel.count("/") + 1)
-                found.append((rel, href, None if home else _link_problem(rel, href, files, dirs, pages)))
+                problem = None if may_go_home and href == home else _link_problem(rel, href, files, dirs, pages)
+                found.append((rel, href, problem))
     return found
 
 

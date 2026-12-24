@@ -45,7 +45,7 @@ def chain_site(*issues):
 
 def render(data, recs):
     m = worksite.page_model("alpha", data, default_unit_hours=6, records=recs)
-    return worksite.render_model(m, sample=False, stamp=""), m
+    return worksite.render_model(m, stamp=""), m
 
 
 def nodes(t):

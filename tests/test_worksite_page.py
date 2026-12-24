@@ -1686,7 +1686,7 @@ def test_two_leaf_summary_unchanged():
     m = model(data=hp.site(*TWO), unit=4)
     assert m["finish_day"] == 2
     assert m["summary"] == TWO_SUMMARY
-    t = tree(render_model(m, sample=False))
+    t = tree(render_model(m))
     assert " ".join(text_of(t, by_id(t, "g-sum")).split()) == TWO_SUMMARY
 
 
@@ -1695,7 +1695,7 @@ def test_critical_line_names_every_critical_leaf():
     m = model(data=hp.site(*FOUR), unit=6)
     assert m["network"]["critical"] == ["Issue-1", "Issue-2", "Issue-3", "Issue-4"]
     assert m["network"]["path"] == ["Issue-1", "Issue-4"]
-    line = chain_line(tree(render_model(m, sample=False)))
+    line = chain_line(tree(render_model(m)))
     assert all(k in line for k in m["network"]["critical"])
     assert line == "Critical path (2 slots): Issue-1 → Issue-4 " + worksite.CHAIN_OTHERS.format(keys="Issue-2, Issue-3")
 
@@ -2150,7 +2150,7 @@ def models_page(tmp_path, name="models", doc=None, estimates=None):
     data, shown = models_project(name, doc)
     inputs = inputs_for(tmp_path / name, data, site=name, estimates=estimates)
     m = page_model(name, inputs.data, default_unit_hours=6, inputs=inputs, devagent=shown)
-    return m, render_model(m, sample=False)
+    return m, render_model(m)
 
 
 def band_texts(t, node):
@@ -2178,7 +2178,7 @@ def test_table_counts_named_models_only():
     m = page_model("alpha", data, default_unit_hours=6)
     (lane,) = m["lanes"]
     assert lane["models"] == {"think": [], "check": [["sonnet", 1], ["opus", 1], ["fable", 1]]}
-    t = tree(render_model(m, sample=False))
+    t = tree(render_model(m))
     (label,) = find(t, "g", ["lane-label"])
     assert [text_of(t, find(t, "title", within=r)[0]) for r in find(t, "g", ["mt-row"], within=label)] == [
         "sonnet", "opus", "fable"]
@@ -2334,7 +2334,7 @@ def hostile_models_page():
     data, shown = models_project("alpha", doc)
     assert [leaf.models.thinking for leaf in data.leaves] == list(HOSTILE)
     m = page_model("alpha", data, default_unit_hours=6, devagent=shown)
-    return m, render_model(m, sample=False)
+    return m, render_model(m)
 
 
 def test_hostile_models_and_bad_model_page_is_safe():
