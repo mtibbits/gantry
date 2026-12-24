@@ -325,7 +325,7 @@ def test_one_marker_is_one_marker():
 
 @pytest.mark.parametrize("sources, all_counted", [
     (h.CLEAR, True), (("p0-not-read", "stuck-read"), True), (("stuck-read", "stuck-not-read"), False),
-    (("stuck-no-site",), False), (("fires-step",), False), ((), False)])
+    (("stuck-problems",), False), (("stuck-no-site",), False), (("fires-step",), False), ((), False)])
 def test_a_count_says_when_it_is_not_whole(sources, all_counted):
     """A zero is not shown bare when the markers were not read, or the fires step failed."""
     t = draw(sources=sources)
@@ -622,7 +622,7 @@ def test_doc_states_the_page():
             view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
             view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED, view.NO_WEEK_PLAN]
     assert [one for one in map(in_the_doc, said) if one not in text] == []
-    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "#330", "provisional"):
+    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "provisional"):
         assert name in text, name
 
 

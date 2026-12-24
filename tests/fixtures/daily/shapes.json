@@ -30,6 +30,7 @@
     "p0-no-site": ["p0_leaf", null, "not_read", "source failed: KeyError"],
     "stuck-read": ["stuck", "harbor", "read", null],
     "stuck-not-read": ["stuck", "quarry", "not_read", "records not read"],
+    "stuck-problems": ["stuck", "harbor", "read_with_problems", "stuck fires not fully read: 1"],
     "stuck-no-site": ["stuck", null, "not_read", "source failed: KeyError"],
     "fires-step": ["fires", null, "not_read", "fires step failed: ValueError"],
     "another-source": ["tides", "harbor", "not_read", "no table"]

@@ -371,8 +371,9 @@ From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
 6. "Data": `data root last updated <time>`, when the record holds a time.
 7. "STUCK markers that are not fires": `<markers> on issues with no open leaf`
    and `<markers> on parked issues`, each opening to its sites and issues. Both
-   are always shown, a zero too. When a site's markers were not read, or the
-   fires could not be collected, both add `not every marker could be counted`.
+   are always shown, a zero too. When a site's markers were not read or were
+   read with problems, or the fires could not be collected, both add
+   `not every marker could be counted`.
 8. "Warm-up": `no week plan yet`. The day's tasks to start warming up on come
    with #33.
 9. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
@@ -483,6 +484,7 @@ same on the page and on the fallback page, unless it says otherwise.
 | `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above |
 | `<p id="banner" role="alert">` | first in `<main>`; empty, and hidden while it is |
 | `<ul id="reasons">` | one `<li>` for each reason, in order; always on the page, and hidden while it is empty |
+| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too |
 | the fallback page | state `cannot-confirm` and no `#reasons`, which tells it from the page |
 
 The page's data block holds the value it was drawn from. It is not part of
