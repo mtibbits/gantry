@@ -842,9 +842,8 @@ def _span(value):
 def _spans(time):
     """A slot's `time.spans` as IssueSpans, or None when it has none: not measured.
 
-    The one place that knows the shape of devagent#1343, which is not released: it names the two lists
-    and says that each span names its machine, and the key names of a span are assumed here
-    (docs/look-back.md shows them). So nothing in it refuses the document: what does not fit is dropped
+    The one place that knows the shape devagent 6.0.0 gave them (devagent#1343; docs/look-back.md
+    shows it). Nothing in it refuses the document: what does not fit is dropped
     and counted, one for each span and one for each list, or for the whole value, that is not one."""
     spans = None if time is None else time.get("spans")
     if spans is None:

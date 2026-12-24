@@ -17,12 +17,10 @@ Everything comes from the portfolio JSON
 ([worksite-page.md](worksite-page.md#reading-devagents-portfolio-json)):
 each issue's dated event rows, its sessions' machines and, when they are
 there, its `time.spans` and the `step` and `revision` of a row. The last
-three are devagent's to add (mtibbits/devagent#1343), which is not released.
+three come from devagent 6.0.0 and later (mtibbits/devagent#1343).
 
 `time.spans` says when an issue was worked on (`busy`) and when it waited
-for the operator (`waiting`). devagent#1343 names the two lists and says
-that each span names its machine. The key names below are Gantry's
-assumption until a release fixes them:
+for the operator (`waiting`). Each span names its machine:
 
 ```json
 {"busy": [{"start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:30:00Z", "host": "laptop"}],
