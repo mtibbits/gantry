@@ -8,6 +8,9 @@ It reads no clock and no file but its template and script. The caller passes the
 times are written in; times are placed by the UTC time that passed. Record text reaches the page only
 through esc, fill and embed_json, and no class, id or number comes from it.
 docs/look-back.md states the page and its words, which WORDS lists.
+
+A full build writes one page for each of the last weeks (#300). week_file names a week's page,
+place_weeks fills the page's links to the weeks on each side, and index_link is the index's link.
 """
 
 from dataclasses import dataclass, fields, is_dataclass

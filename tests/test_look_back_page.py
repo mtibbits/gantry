@@ -1,7 +1,8 @@
 """The look-back page (#299): gantry/views/look_back.py, drawn from constructed documents.
 
-The page is only the view's output: no build writes it yet. Every page here is drawn from a document
-that went through the portfolio reader (helpers_look_back). docs/look-back.md states the page.
+The page is only the view's output: tests/test_look_back_build.py has the pages a build writes (#300).
+Every page here is drawn from a document that went through the portfolio reader (helpers_look_back).
+docs/look-back.md states the page.
 """
 
 import copy

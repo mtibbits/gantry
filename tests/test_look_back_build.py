@@ -592,3 +592,23 @@ def test_build_in_a_machine_zone_that_changes_its_clock(tmp_path):
     t = tree(read(out, "look-back-week-20261030T0900.html"))
     assert said(t, "range") == "Fri 2026-10-30 09:00 to Fri 2026-11-06 09:00"
     assert said(t, "zone") == "24-hour times, at offset -04:00, then -05:00 after the clock change"
+
+
+# --- the documents ----------------------------------------------------------------------------------
+
+
+def test_docs_state_the_build():
+    """The documents give each line a failed week prints, as the build words it, and the form of a
+    look-back page's file name."""
+    file = view.week_file(datetime(2026, 11, 16)).replace("20261116T0000", "<start>")
+    assert file == "look-back-week-<start>.html"
+    lines = ["gantry: error: " + text for text in (
+        build.LOOK_BACK_RENDER_ERROR.format(file=file).format(type="<type>", message="<message>"),
+        build.LOOK_BACK_RENDER_ERROR_BARE.format(file=file).format(type="<type>"),
+        build.LOOK_BACK_WRITE_ERROR.format(file=file, why="<reason>"),
+        build.LOOK_BACK_WEEKS_ERROR.format(type="<type>", message="<message>"))]
+    for name in ("worksite-page.md", "look-back.md"):
+        text = (DOCS / name).read_bytes().decode("utf-8")
+        for line in lines:
+            assert f"`{line}`" in text, (name, line)
+        assert f"`<output_dir>/{file}`" in text or f"`{file}`" in text, name

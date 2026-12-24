@@ -10,7 +10,9 @@ allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/tools/gantry-build.sh"), Bash(ba
 
 Loads the installation config, checks it, and builds every site that
 devagent's config names: each site's worksite page under
-`<output_dir>/sites/`, then the week view, `<output_dir>/week.html`, then
+`<output_dir>/sites/`, then the week view, `<output_dir>/week.html`, then,
+when the config has a `[look_back]` table, a look-back page for each of the
+last weeks, `<output_dir>/look-back-week-<start>.html`, then
 the strategic page, `<output_dir>/strategic.html`, then the requirements
 traceability matrix, `<output_dir>/rtm.html` with its spreadsheet copy
 `<output_dir>/rtm.csv`, then
@@ -61,7 +63,8 @@ index and at least one site page were written (sites not built and
 warnings do not change it); 1 is a config error, devagent's portfolio JSON is missing or
 cannot be read (run `/devagent:portfolio`, then build again), no site page was written, the index or the
 output folder cannot be written, the week page cannot be rendered or
-written, the plan file cannot be written, or strategic.html cannot be
-made or written;
+written, a look-back page cannot be rendered or written or the look-back
+weeks cannot be worked out, the plan file cannot be written, or
+strategic.html cannot be made or written;
 2 is a usage error. A matrix that cannot be made or written prints
 `gantry: warning: RTM not built: <reason>` and leaves the exit code alone.

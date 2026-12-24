@@ -790,8 +790,8 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Render every view once, then write each page, then the week view, strategic.html (#23),
-    rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
+    """Render every view once, then write each page, then the week view, the look-back pages
+    (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
@@ -812,6 +812,14 @@ def write_all(result):
     cannot be made or written, the result's `rtm_error` says why, only a
     file written is returned (rtm.csv, when only the page failed), and the
     index names the reason in place of its link; the exit code never reads it.
+
+    With a `[look_back]` table there is a look-back page for the week in
+    progress and for each of the weeks before it (#300). A week that cannot
+    be drawn or written adds a line to the result's `look_back_errors`, and
+    so do weeks that cannot be worked out, with no page at all; the other
+    weeks are written, linking only weeks that have a page. The result's
+    `look_backs` holds those weeks, and `look_back_newest` the file the
+    navigation bar links.
     """
     roots = result.roots
     out = result.config.output_dir

@@ -5,7 +5,8 @@ and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
 [--timeout SECONDS]`.
 
 `gantry build` builds every configured site's page, the week view
-(<output_dir>/week.html, #38), the strategic page
+(<output_dir>/week.html, #38), the look-back pages of the last weeks when the config has a
+`[look_back]` table (<output_dir>/look-back-week-<start>.html, #300), the strategic page
 (<output_dir>/strategic.html, #23), the requirements traceability matrix
 (<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
 warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
@@ -42,8 +43,9 @@ docs/refresh-and-serve.md). Exit codes:
 - 1: a config error, or devagent's portfolio JSON missing, unreadable, not
   JSON or of another schema major (nothing is written); the full build wrote no site page (the index is still
   written) or cannot write the index or the output folder, the week page
-  cannot be rendered or written, the plan file cannot be written, or
-  strategic.html cannot be made or written; `--site` names no
+  cannot be rendered or written, a look-back page cannot be rendered or
+  written or the look-back weeks cannot be worked out, the plan file cannot be
+  written, or strategic.html cannot be made or written; `--site` names no
   site, a case clash, a site that cannot be built, a render error or a page
   that cannot be written; `portfolio` found an entry (an advisory one
   included), or the config sets no portfolio_file; `fires` read the fires

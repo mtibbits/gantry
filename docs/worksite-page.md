@@ -2022,7 +2022,11 @@ separator when it is filled. Its list of links to other views
 page", to `strategic.html`, each when the build could write it, then
 "Requirements traceability matrix", to `rtm.html`
 ([rtm.md](rtm.md)). When the matrix was not written, that item is
-`RTM not built: <reason>` as text, with no link. When
+`RTM not built: <reason>` as text, with no link. Last, when the build wrote
+look-back pages (#300), comes `Look-back, week from {start}`, to the page of
+the newest finished week that was written
+([look-back.md](look-back.md#the-pages-a-build-writes)); the other weeks are
+reached from that page. When
 `strategic.html` was not written, the headline and line slots stay empty.
 The index has no
 script; its data block holds the stamp, the as-of date, each site's
@@ -2047,7 +2051,10 @@ is over at the build's reference time. That page marks the entry with
   a view with no page has no link. A view that could not be written keeps its
   link in the bar, because the pages written before it already hold it: the
   link opens the page an earlier build left, or none. The build reports the
-  view, and the index's own list leaves it out.
+  view, and the index's own list leaves it out. The `Look-back` link is fixed
+  the same way, before the first page is written: after the newest finished
+  week's page fails to be written, the bar still names that file, while the
+  index's list names the next older week that was written.
 - **When it is filled.** Each page template holds one empty `<nav></nav>`,
   first in its body, and the build fills it as it writes the page
   (`nav.place`), once it knows which views rendered. No text from a record
@@ -2056,7 +2063,8 @@ is over at the build's reference time. That page marks the entry with
   with it.
 - **On screen.** The bar stays at the top of the window while the page
   scrolls, on one line, and scrolls sideways when the window is narrower than
-  its links. Each link is at least 44 px high. The bar's height is the CSS
+  its links: the four views fit a phone 390 px wide, and with `Look-back` the
+  bar is wider than that. Each link is at least 44 px high. The bar's height is the CSS
   variable `--nav`: the page's scroll padding holds it, so a leaf that a link
   jumps to lands below the bar, and the docked details pane starts below it.
   On a page wider than the window, the bar scrolls sideways with the page.
@@ -2086,11 +2094,14 @@ page, with unknown rows), then resolves the foreign
 entries across them ([Foreign entries](#foreign-entries)), then renders each
 site it read, each in its own `try`; after a render failure it re-resolves
 and re-renders the pages that wait on or link to the failed site. It then
-renders the week view, the strategic page, the requirements traceability
+renders the week view, the look-back pages when the config has a
+`[look_back]` table (#300), the strategic page, the requirements traceability
 matrix and the index, each once, before it writes any page (#292). Then it
 writes `<output_dir>/sites/<name>.html` for
 each site, then the week view, `<output_dir>/week.html`
-([week-plan.md](week-plan.md#the-week-view-page)), then the strategic page,
+([week-plan.md](week-plan.md#the-week-view-page)), then each look-back page,
+`<output_dir>/look-back-week-<start>.html`, newest first
+([look-back.md](look-back.md#the-pages-a-build-writes)), then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then
 the requirements traceability matrix, `<output_dir>/rtm.csv` and then
 `<output_dir>/rtm.html` ([rtm.md](rtm.md)), then
@@ -2102,7 +2113,7 @@ and not written, and one that failed the first time is not tried again. It then
 writes the week plan to `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints
 one absolute path per file it wrote: the pages in config order, then
-`week.html`, then the strategic page, then `rtm.html` and `rtm.csv` (both
+`week.html`, then the look-back pages, newest first, then the strategic page, then `rtm.html` and `rtm.csv` (both
 or neither), then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
 trace report has an item, in config order, one line
 `trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N`,
@@ -2184,7 +2195,7 @@ the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
 failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
-path. Seven more lines can follow on stderr:
+path. Ten more lines can follow on stderr:
 
 - `gantry: error: cannot write <index path>: <reason>`: the index cannot be
   written. When the output folder itself cannot be made, this is the only
@@ -2201,6 +2212,19 @@ path. Seven more lines can follow on stderr:
   earlier build is not deleted, so the link missing from the index's list is
   the signal: the navigation bar still links a view that rendered and could
   not be written;
+- `gantry: error: cannot render look-back-week-<start>.html: <type>: <message>`, or
+  `gantry: error: cannot render look-back-week-<start>.html: <type>`
+  when the message is empty: that week's look-back page (#300) cannot be
+  rendered;
+- `gantry: error: cannot write look-back-week-<start>.html: <reason>`:
+  that week's look-back page cannot be written. There is one line for each
+  week that failed, newest first, after the week view's line and before the
+  plan file's. The other weeks are written, no page links the missing one,
+  and every other view is written
+  ([look-back.md](look-back.md#the-pages-a-build-writes));
+- `gantry: error: cannot work out the look-back weeks: <type>: <message>`
+  (`<type>` alone when the message is empty): no look-back page is written
+  and every other view is;
 - `gantry: error: cannot write week-plan.json: <reason>`: the plan file
   cannot be written. It comes before the index's line, names no path, and
   is not attempted when the output folder itself cannot be made; when only
@@ -2219,8 +2243,8 @@ path. Seven more lines can follow on stderr:
 
 | Exit | When |
 |---|---|
-| 0 | the week view, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
-| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
+| 0 | the week view, the strategic page, every look-back page the config asks for and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
+| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
 | 2 | a usage error, such as a missing `--config` |
 
 ### One site: `--site`
