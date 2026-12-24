@@ -1,0 +1,591 @@
+"""Each lane's state, its reason and what needs the operator (#286). docs/lane-board.md states the rules;
+tests/test_lane_next.py tests the facts under them.
+"""
+
+import dataclasses
+import itertools
+import json
+import re
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import helpers_lanes as h
+from helpers_devagent import require_devagent
+from page_safety import HOSTILE as HOSTILE_TEXTS
+from test_fires import fake_result, folder, present, site_records, stuck
+from test_fires import leaf as fires_leaf
+from test_fires import site as fires_site
+
+from gantry import devagent_records as dr
+from gantry import lane_states as ls
+from gantry.lane_states import NEEDS, STATES
+
+pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-13")
+
+NINE = datetime(2026, 1, 20, 9, 0, tzinfo=timezone.utc)  # h.STUCK's and h.QUESTION's time
+CI = "waiting (16): tests: pending"
+UNTIMED = "- 2026-02-30 11:00  mergemr: " + CI
+
+
+def ago(minutes):
+    return h.NOW - timedelta(minutes=minutes)
+
+
+def kinds(got, past=False):
+    return [need.kind for need in got.needs if need.past is past]
+
+
+def on(got):
+    return got.on and got.on.issue
+
+
+# --- each state -------------------------------------------------------------------------------
+
+ALONE = {
+    "unknown": (h.lane(6), [h.missing("gannet")], {},
+                "gannet gives no current snapshot: a reason", None, None),
+    "needs_you": (h.lane(6), [h.read("gannet", h.record(6, stuck=h.QUESTION))], {},
+                  "Issue-6 holds a question for you", NINE, "Issue-6"),
+    "working": (h.lane(6), [h.read("gannet", h.record(6), h.session("working", 6))], {},
+                "a session is working on Issue-6", h.LONG_AGO, "Issue-6"),
+    "waiting": (h.lane(6), [h.read("gannet", h.record(6, h.merging(CI, minutes=9)))], {},
+                "Issue-6 waits at its merge step (rule 16)", ago(9), "Issue-6"),
+    "idle": (h.lane(6), [h.read("gannet")], {},
+             "no session is working, and Issue-6 could start", None, None),
+    "blocked": (h.lane(h.held(6)), [h.read("gannet")], {},
+                "every open issue is held back", None, None),
+    "empty": (h.lane(6), [h.read("gannet", h.record(6, h.DONE))], {},
+              "the lane has no open issue", None, None),
+}
+
+
+@pytest.mark.parametrize("state", STATES)
+def test_each_state_alone(state):
+    lane, machines, options, reason, since, issue = ALONE[state]
+    got = h.one(lane, *machines, **options)
+    assert (got.state, got.reason, got.since, on(got)) == (state, reason, since, issue)
+
+
+def test_other_reasons():
+    def reason(*content):
+        got = h.one(h.lane(6), h.read("gannet", *content))
+        return got.state, got.reason
+
+    got = h.one(h.lane(6), h.read("gannet", not_read=[("sessions", "no list")]))
+    assert (got.state, got.reason) == ("unknown", "gannet could not read its sessions: no list")
+    assert reason(h.record(6), h.session("unknown", 6, name="crane work")) == (
+        "unknown", "what the session crane work on Issue-6 is doing is not known")
+    assert reason(h.record(6), h.session("unknown", 6, id="a1")) == (
+        "unknown", "what the session a1 on Issue-6 is doing is not known")
+    assert reason(h.record(6), h.session("unknown", 6)) == (
+        "unknown", "what the session with no name on Issue-6 is doing is not known")
+    got = h.one(h.lane(6), h.read("gannet", not_read=[("checklist", "a bad byte", "harbor", "Issue-6")]))
+    assert (got.state, got.reason) == ("unknown", "the records of Issue-6 are not known: a bad byte")
+    assert reason(h.record(6)) == ("idle", "no session is working, and Issue-6 could go on")
+    assert reason(h.record(6, h.OUTSIDE)) == ("waiting", "Issue-6 is blocked outside")
+    # In a lane with two sites, each issue is named with its site.
+    got = h.one(h.lane(6, sites=("harbor", "quarry")))
+    assert got.reason == "no session is working, and harbor:Issue-6 could start"
+
+
+def test_since_of_a_quiet_lane_is_the_latest_session():
+    sessions = [h.session("idle", 7, since=ago(50)), h.session("idle", 8, since=ago(40)), h.session("idle", 9, since=None)]
+    records = [h.record(n, h.DONE) for n in (7, 8, 9)]
+    for lane, state in ((h.lane(6, 7, 8, 9), "idle"), (h.lane(h.held(6), 7, 8, 9), "blocked"),
+                        (h.lane(7, 8, 9), "empty")):
+        got = h.one(lane, h.read("gannet", *records, *sessions))
+        assert (got.state, got.since) == (state, ago(40))
+
+
+# --- every pair of states ---------------------------------------------------------------------
+
+ASKED = h.record(6, stuck=h.QUESTION)
+AT_CI = h.record(6, h.merging(CI, minutes=9))
+FINISHED = h.record(6, h.DONE)
+TWO, HELD = h.lane(6, 7), h.lane(6, h.held(7))
+OTHER_LANE = [h.lane(6), h.lane(7, title="stone")]
+WAITS_FOR_7 = {"waits": [(6, "Issue-7")]}
+UNREAD_7 = {"not_read": [("checklist", "a bad byte", "harbor", "Issue-7")]}
+
+
+def busy(state="working", issue=6):
+    return h.session(state, issue)
+
+
+# (the pair), its result, the lane in which both apply, and the same lane with the winner's cause taken away:
+# each lane is (lanes, machines, options).
+PAIRS = {
+    "unknown+needs_you a": ("unknown", (h.lane(6), [h.missing("gannet")], {"planning": [ASKED]}),
+                            (h.lane(6), [h.read("gannet", ASKED)], {})),
+    "unknown+needs_you b": ("needs_you", (TWO, [h.read("gannet", ASKED, h.record(7), busy("unknown", 7))], {}),
+                            (TWO, [h.read("gannet", h.record(6), h.record(7), busy("unknown", 7))], {})),
+    "unknown+working a": ("unknown", (h.lane(6), [h.old("gannet", h.record(6), busy())], {}),
+                          (h.lane(6), [h.read("gannet", h.record(6), busy())], {})),
+    "unknown+working b": ("working", (TWO, [h.read("gannet", h.record(6), h.record(7), busy(), busy("unknown", 7))], {}),
+                          (TWO, [h.read("gannet", h.record(6), h.record(7), busy("unknown", 7))], {})),
+    "unknown+waiting a": ("unknown", (h.lane(6), [h.missing("gannet")], {"planning": [h.record(6, h.OUTSIDE)]}),
+                          (h.lane(6), [h.read("gannet")], {"planning": [h.record(6, h.OUTSIDE)]})),
+    "unknown+waiting b": ("unknown", (TWO, [h.read("gannet", AT_CI, **UNREAD_7)], {}),
+                          (TWO, [h.read("gannet", AT_CI)], {})),
+    "unknown+idle a": ("unknown", (h.lane(6), [h.missing("gannet")], {}), (h.lane(6), [h.read("gannet")], {})),
+    "unknown+idle b": ("unknown", (TWO, [h.read("gannet", **UNREAD_7)], {}), (TWO, [h.read("gannet")], {})),
+    "unknown+blocked a": ("unknown", (h.lane(h.held(6)), [h.missing("gannet")], {}),
+                          (h.lane(h.held(6)), [h.read("gannet")], {})),
+    "unknown+blocked b": ("unknown", (h.lane(h.held(6), 7), [h.read("gannet", **UNREAD_7)], {}),
+                          (h.lane(h.held(6), 7), [h.read("gannet")], {"glyphs": {7: "x"}})),
+    "unknown+empty a": ("unknown", (h.lane(6), [h.missing("gannet")], {"glyphs": {6: "x"}}),
+                        (h.lane(6), [h.read("gannet")], {"glyphs": {6: "x"}})),
+    "unknown+empty b": ("unknown", (h.lane(6), [h.read("gannet", FINISHED, busy("unknown"))], {}),
+                        (h.lane(6), [h.read("gannet", FINISHED)], {})),
+    "needs_you+working": ("needs_you", (TWO, [h.read("gannet", ASKED, h.record(7), busy("working", 7))], {}),
+                          (TWO, [h.read("gannet", h.record(6), h.record(7), busy("working", 7))], {})),
+    "needs_you+waiting": ("needs_you", (TWO, [h.read("gannet", AT_CI, h.record(7, h.PARKED, h.QUESTION))], {}),
+                          (TWO, [h.read("gannet", AT_CI, h.record(7, h.PARKED))], {})),
+    "needs_you+idle": ("needs_you", (TWO, [h.read("gannet", ASKED)], {}), (TWO, [h.read("gannet")], {})),
+    "needs_you+blocked": ("needs_you", (HELD, [h.read("gannet", ASKED)], {}),
+                          (HELD, [h.read("gannet")], {"glyphs": {6: "x"}})),
+    "needs_you+empty": ("needs_you", (h.lane(6), [h.read("gannet", FINISHED, busy("needs_operator"))], {}),
+                        (h.lane(6), [h.read("gannet", FINISHED)], {})),
+    "working+waiting": ("working", (OTHER_LANE, [h.read("gannet", h.record(6), busy(), **WAITS_FOR_7)], {}),
+                        (OTHER_LANE, [h.read("gannet", h.record(6), **WAITS_FOR_7)], {})),
+    "working+empty": ("working", (h.lane(6), [h.read("gannet", FINISHED, busy())], {}),
+                      (h.lane(6), [h.read("gannet", FINISHED)], {})),
+    "waiting+idle": ("waiting", (TWO, [h.read("gannet", AT_CI)], {}), (TWO, [h.read("gannet", FINISHED)], {})),
+    "waiting+blocked": ("waiting", (HELD, [h.read("gannet", AT_CI)], {}), (HELD, [h.read("gannet", FINISHED)], {})),
+}
+CANNOT = {
+    ("working", "idle"): "idle needs that no session is working",
+    ("working", "blocked"): "blocked needs that no session is working",
+    ("waiting", "empty"): "the issue that waits is open",
+    ("idle", "blocked"): "one needs an issue that could start, the other that there is none",
+    ("idle", "empty"): "idle needs an open issue",
+    ("blocked", "empty"): "blocked needs an open issue",
+}
+
+
+def pair_of(case):
+    return tuple(case.split(" ")[0].split("+"))
+
+
+@pytest.mark.parametrize("case", PAIRS)
+def test_pairs(case):
+    want, (lanes, machines, options), (lanes_2, machines_2, options_2) = PAIRS[case]
+    first, second = pair_of(case)
+    assert h.one(lanes, *machines, **options).state == want
+    # With the winner's cause taken away the other state is left, so both applied.
+    assert h.one(lanes_2, *machines_2, **options_2).state == (second if want == first else first)
+
+
+def test_every_pair_has_a_row_or_a_reason():
+    tested = {pair_of(case) for case in PAIRS}
+    assert not tested & set(CANNOT)
+    assert tested | set(CANNOT) == set(itertools.combinations(STATES, 2))
+
+
+# --- what needs the operator ------------------------------------------------------------------
+
+STOPPED = h.session("idle", 6)
+AT_BREAK = h.session("idle", 6, stopped_before=h.BREAK)
+EACH_NEED = {
+    "question": ([ASKED], NINE, None, "Issue-6 holds a question for you"),
+    "stuck": ([h.record(6, stuck=h.STUCK)], NINE, None, "Issue-6 is stuck"),
+    "asked": ([h.record(6), h.session("needs_operator", 6)], h.LONG_AGO, None, "the session on Issue-6 waits for you"),
+    "stopped": ([h.record(6), STOPPED], h.LONG_AGO, None,
+                "the session on Issue-6 stopped, and the issue is not finished"),
+    "phase_break": ([h.record(6), AT_BREAK], h.LONG_AGO, None, "the session on Issue-6 stopped at a phase break"),
+    "merge": ([h.record(6, h.merging("waiting (5): draft PR", minutes=1))], ago(1), "5",
+              "Issue-6 has a pull request that waits for you (rule 5)"),
+    "merge_again": ([h.record(6, h.merging(CI, minutes=45))], ago(45), "16",
+                    "Issue-6 has waited at its merge step for 30 minutes or more, and nothing checks again by itself: "
+                    "run the step again"),
+}
+
+
+@pytest.mark.parametrize("kind", NEEDS)
+def test_each_need(kind):
+    content, since, rule, reason = EACH_NEED[kind]
+    got = h.one(h.lane(6), h.read("gannet", *content))
+    assert got.needs == (ls.Need(kind, "harbor", "Issue-6", "gannet", since, False, rule),)
+    assert (got.state, got.reason, got.since) == ("needs_you", reason, since)
+
+
+def test_a_held_question_counts_when_its_issue_is_parked_or_held_back():
+    machine = h.read("gannet", h.record(6, h.PARKED, h.QUESTION))
+    assert kinds(h.one(h.lane(6), machine)) == kinds(h.one(h.lane(h.held(6)), machine)) == ["question"]
+
+
+def test_an_answered_question_still_counts():
+    answered = h.QUESTION + "\n## Answer\n\nOption:      east\nText:        (none)\nAnswered:    2026-01-20\nBy:          Jo\n"
+    got = h.one(h.lane(6), h.read("gannet", h.record(6, stuck=answered)))
+    assert (kinds(got), got.issues[0].stuck.answered) == (["question"], True)
+
+
+def test_a_question_held_at_the_merge_step_is_one_thing_to_do():
+    got = at_merge("waiting (5): draft PR", minutes=1)
+    held = h.one(h.lane(6), h.read("gannet", h.record(6, h.merging("waiting (5): draft PR", minutes=1), h.QUESTION)))
+    assert (kinds(got), kinds(held)) == (["merge"], ["question"])
+
+
+def test_a_stuck_file_in_an_unused_record_changes_nothing():
+    newer = h.checklist("x pull", "~ draft", log=[h.entry("began", 9, step="pull")])
+    machine = h.read("gannet", h.record(6, newer))
+    want = h.one(h.lane(6), machine)
+    got = h.one(h.lane(6), machine, planning=[h.record(6, stuck=h.QUESTION)])
+    assert got == want and (got.state, got.needs, got.issues[0].stuck) == ("idle", (), None)
+
+
+@pytest.mark.parametrize("lane, text, glyph", [(h.lane(h.held(6)), h.merging("waiting (8): no", minutes=1), " "),
+                                               (h.lane(6), h.merging("waiting (8): no", minutes=1), "P")])
+def test_a_merge_counts_on_a_parked_or_held_back_issue(lane, text, glyph):
+    got = h.one(lane, h.read("gannet", h.record(6, text)), glyphs={6: glyph})
+    assert (got.state, kinds(got)) == ("needs_you", ["merge"])
+
+
+def test_the_needs_come_in_their_order():
+    lanes = h.lane(1, 2, 3, 4, 5, 6, 7)
+    got = h.one(lanes, h.read(
+        "gannet", h.record(1, h.merging(CI, minutes=45)), h.record(2, h.merging("waiting (2): no PR", minutes=1)),
+        h.record(3), h.session("idle", 3, stopped_before=h.BREAK), h.record(4), h.session("idle", 4),
+        h.record(5), h.session("needs_operator", 5), h.record(6, stuck=h.STUCK), h.record(7, stuck=h.QUESTION)))
+    # The asking session holds back nothing: only one that may be working stops merge_again.
+    assert tuple(kinds(got)) == NEEDS
+    assert got.reason == "Issue-7 holds a question for you"
+
+
+@pytest.mark.parametrize("lane, text", [(h.lane(6, 7), h.PARKED), (h.lane(h.held(6), 7), h.OPEN)])
+def test_a_stuck_file_on_a_parked_or_held_back_issue(lane, text):
+    got = h.one(lane, h.read("gannet", h.record(6, text, h.STUCK)))
+    without = h.one(lane, h.read("gannet", h.record(6, text)))
+    assert got.issues[0].stuck.reason == "no crane" and got.needs == ()
+    assert got.state == without.state == "idle"
+
+
+def test_the_lanes_and_the_fires_agree():
+    texts = {"none": None, "plain": h.STUCK, "question": h.QUESTION}
+    states = {" ": "pending", "~": "in_progress", "!": "stuck", "?": "blocked_external", "P": "parked", "x": "done",
+              "-": "skipped"}
+    cases = fired = 0
+    for (glyph, state), checklist, marker in itertools.product(states.items(), (None, h.OPEN, h.PARKED), texts.values()):
+        content = [h.record(6, checklist, marker)]
+        got = h.one(h.lane(6), h.read("gannet", *content), glyphs={6: glyph})
+        report = stuck(fake_result(fires_site("harbor", [fires_leaf("Issue-6", state)])), {"harbor": site_records(folder(
+            "Issue-6", dr.Record(dr.ABSENT, None, None) if marker is None else present(dr.read_stuck(marker)),
+            dr.Record(dr.ABSENT, None, None) if checklist is None else present(dr.read_checklist(checklist))))})
+        needs = [kind for kind in kinds(got) if kind in ("question", "stuck")]
+        assert len(needs) == len(report.fires), (state, checklist, marker)
+        cases, fired = cases + 1, fired + len(needs)
+    # Per question: 5 open states by 3 checklists; per plain marker: 4 that are not parked by 2.
+    assert (cases, fired) == (63, 15 + 8)
+
+
+def test_where_the_lanes_differ_from_the_fires():
+    marked = [h.record(6, h.DONE, h.QUESTION)]
+    assert h.one(h.lane(6), h.read("gannet", *marked)).needs == ()  # a finished checklist
+    assert h.one(h.lane(h.held(6)), h.read("gannet", h.record(6, stuck=h.STUCK))).needs == ()  # held back
+    no_leaf = {"harbor": h.site(h.leaf(1))}
+    assert kinds(h.one(h.lane(6), h.read("gannet", h.record(6, stuck=h.STUCK)), sites=no_leaf)) == ["stuck"]
+
+
+# --- the merge step ---------------------------------------------------------------------------
+
+
+def at_merge(*messages, minutes, offset=0, **options):
+    text = h.merging(*messages, minutes=minutes, offset=offset)
+    return h.one(h.lane(6), h.read("gannet", h.record(6, text), offset=offset), **options)
+
+
+@pytest.mark.parametrize("rule", ["2", "5", "6", "8"])
+def test_a_merge_that_waits_for_a_person(rule):
+    got = at_merge(f"waiting ({rule}): a reason", minutes=1)
+    assert [(n.kind, n.rule) for n in got.needs] == [("merge", rule)]
+
+
+@pytest.mark.parametrize("rule", ["7", "12", "13", "16", "19", "read"])
+def test_a_merge_that_waits_for_something_else(rule):
+    message = f"waiting ({rule}): a reason"
+    early, late = at_merge(message, minutes=29), at_merge(message, minutes=30)
+    assert (early.state, early.reason, early.needs) == (
+        "waiting", f"Issue-6 waits at its merge step (rule {rule})", ())
+    assert (late.state, [(n.kind, n.rule, n.since) for n in late.needs]) == (
+        "needs_you", [("merge_again", rule, ago(30))])
+
+
+def test_the_last_merge_entry_counts():
+    assert at_merge("waiting (5): draft PR", CI, minutes=1).state == "waiting"
+    assert kinds(at_merge(CI, "waiting (5): draft PR", minutes=1)) == ["merge"]
+    accepted = "merge accepted https://example.org/1 by squash at abc1234; PR still open"
+    got = at_merge("waiting (5): draft PR", accepted, minutes=1)
+    assert (got.state, got.reason) == ("waiting", "Issue-6 waits at its merge step (rule 19)")
+    # An entry of another step, and one that is no wait, are passed over.
+    text = h.merging(CI, minutes=9) + h.entry("waiting (5): draft PR", step="ship") + "\n" + h.entry("begun") + "\n"
+    assert h.one(h.lane(6), h.read("gannet", h.record(6, text))).since == ago(9)
+
+
+@pytest.mark.parametrize("log, reason", [
+    ([], "Issue-6 waits at its merge step; for how long is not known"),
+    ([UNTIMED], "Issue-6 waits at its merge step (rule 16); for how long is not known"),
+])
+def test_a_merge_wait_with_no_time(log, reason):
+    got = h.one(h.lane(6), h.read("gannet", h.record(6, h.checklist("x pull", "? mergemr", log=log))))
+    assert (got.state, got.reason, got.since) == ("waiting", reason, None)
+
+
+@pytest.mark.parametrize("offset", [-300, 0, 330])
+def test_the_offset_ages_the_entry(offset):
+    early, late = (at_merge(CI, minutes=n, offset=offset) for n in (29, 31))
+    assert (early.state, early.since, late.state, late.since) == ("waiting", ago(29), "needs_you", ago(31))
+    # The planning copy has no offset, so its entry has no age.
+    planned = h.one(h.lane(6), planning=[h.record(6, h.merging(CI, minutes=999, offset=offset))])
+    assert (planned.state, planned.reason, planned.since) == (
+        "waiting", "Issue-6 waits at its merge step (rule 16); for how long is not known", None)
+
+
+def test_every_since_is_aware():
+    for offset, created in ((-300, "2026-01-20 04:00"), (330, "2026-01-20 14:30")):
+        got = h.one(h.lane(6), h.read("gannet", h.record(6, stuck=h.stuck_text(created)), offset=offset))
+        assert got.since == got.needs[0].since == NINE
+    # tern was not read, so the planning copy's STUCK file may still be there.
+    got = h.one(h.lane(6), h.read("gannet"), h.missing("tern"),
+                planning=[h.record(6, stuck=h.stuck_text("2026-01-20 04:00"))])
+    assert (got.state, got.since, got.needs[0].since) == ("needs_you", None, None)
+    for _, (lanes, machines, options), _ in PAIRS.values():
+        got = h.one(lanes, *machines, **options)
+        assert all(t is None or t.utcoffset() is not None for t in (got.since, *(n.since for n in got.needs)))
+
+
+# --- sessions ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("content, waits, state", [
+    ([AT_CI], (), "waiting"),
+    ([h.record(6, h.PARKED)], (), "idle"),
+    ([h.record(6)], [(6, "Issue-7")], "waiting"),
+    ([h.record(6, h.merging(CI, minutes=1440))], [(6, "Issue-7")], "waiting"),
+], ids=["ci", "parked", "another-lane", "another-lane-and-ci"])
+def test_an_open_idle_session(content, waits, state):
+    got = h.one(OTHER_LANE, h.read("gannet", *content, STOPPED, waits=waits))
+    assert (got.state, got.needs) == (state, ())
+
+
+def test_an_open_idle_session_after_30_minutes_of_ci():
+    got = h.one(h.lane(6), h.read("gannet", h.record(6, h.merging(CI, minutes=30)), STOPPED))
+    assert (got.state, kinds(got)) == ("needs_you", ["merge_again"])
+
+
+def test_a_session_stopped_on_an_issue_that_waits_in_its_own_lane():
+    got = h.one(h.lane(6, 7), h.read("gannet", h.record(6), STOPPED, waits=[(6, "Issue-7")]))
+    assert (got.state, kinds(got)) == ("needs_you", ["stopped"])
+
+
+@pytest.mark.parametrize("state, want", [
+    ("working", "working"), ("waiting_on_job", "working"), ("unknown", "unknown"), ("idle", "needs_you")])
+def test_a_busy_or_unknown_session_holds_back_merge_again(state, want):
+    late = h.record(6, h.merging(CI, minutes=45))
+    got = h.one(h.lane(6, 7), h.read("gannet", late, h.record(7), h.session(state, 7)))
+    assert (got.state, "merge_again" in kinds(got)) == (want, state == "idle")
+
+
+@pytest.mark.parametrize("content", [[], [STOPPED], [h.session("idle", 7)]], ids=["alone", "beside-idle", "idle-parked"])
+@pytest.mark.parametrize("text", [h.OPEN, h.DONE])
+def test_a_background_job(content, text):
+    job = h.session("waiting_on_job", 6, job_started=ago(5))
+    got = h.one(h.lane(6, 7), h.read("gannet", h.record(6, text), h.record(7, h.PARKED), *content, job))
+    assert (got.state, got.reason, got.since, got.needs) == (
+        "working", "a session on Issue-6 waits for its own background job", ago(5), ())
+
+
+@pytest.mark.parametrize("gannet", [h.read("gannet"), h.old("gannet"), h.missing("gannet")],
+                         ids=["read", "old", "missing"])
+def test_a_session_on_another_machine(gannet):
+    def with_tern(state, make=h.read):
+        got = h.one(h.lane(6), gannet, make("tern", h.record(6), h.session(state, 6)))
+        return got.state, got.reason
+
+    assert with_tern("working") == ("working", "a session is working on Issue-6 (on tern)")
+    assert with_tern("needs_operator") == ("needs_you", "the session on Issue-6 (on tern) waits for you")
+    state, reason = with_tern("working", h.old)
+    assert state == "unknown"
+    assert reason == f"{'tern' if gannet.status == 'read' else 'gannet'} gives no current snapshot: a reason"
+
+
+def test_a_phase_break():
+    def of(session, text=h.OPEN):
+        return kinds(h.one(h.lane(6), h.read("gannet", h.record(6, text), session)))
+
+    asks = h.session("needs_operator", 6, stopped_before=h.BREAK)
+    named = h.session("needs_operator", 6, stopped_before=h.BREAK, waiting_for="a permission")
+    assert of(AT_BREAK) == of(asks) == ["phase_break"]
+    assert of(named) == ["asked"]
+    assert of(h.session("working", 6, stopped_before=h.BREAK)) == []
+    for text in (h.PARKED, h.DONE):
+        assert of(AT_BREAK, text) == []
+        assert of(asks, text) == ["asked"]
+
+
+# --- what is past -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("machine, last", [
+    (h.old("gannet", ASKED, h.session("working", 6)), []),
+    (h.missing("gannet"), [h.snapshot("gannet", ASKED, h.session("working", 6), taken_at=h.LONG_AGO)]),
+], ids=["old", "missing"])
+def test_what_a_silent_machine_was_doing(machine, last):
+    got = h.one(h.lane(6), machine, last_read=last)
+    assert (got.state, got.since, on(got)) == ("unknown", h.LONG_AGO, "Issue-6")
+    assert [(s.machine, s.past, s.session.state) for s in got.sessions] == [("gannet", True, "working")]
+    assert got.needs == (ls.Need("question", "harbor", "Issue-6", "gannet", NINE, True, None),)
+    assert got.issues[0].stuck.question == "Which berth?" and got.issues[0].stuck_past is True
+
+
+def test_a_past_need_decides_nothing():
+    gannet = h.old("gannet", h.record(7, stuck=h.QUESTION))
+    got = h.one(h.lane(6, 7), gannet, h.read("tern", h.record(6), h.session("working", 6)))
+    assert (got.state, kinds(got), kinds(got, past=True)) == ("working", [], ["question"])
+
+
+def test_rests_on():
+    gannet = h.read("gannet", h.record(6), h.record(7), h.session("working", 6))
+    assert h.one(h.lane(6)).rests_on == ("gannet",)
+    assert h.one(h.lane(6), h.read("gannet"), h.read("tern", h.record(6), busy())).rests_on == ("tern",)
+    assert h.one(h.lane(6, 7), gannet, h.read("tern", busy("working", 7))).rests_on == ("gannet", "tern")
+    assert h.one(h.lane(6), h.missing("gannet"), h.read("tern")).rests_on == ("gannet",)
+    assert h.one(h.lane(6), h.read("gannet"), h.old("tern", busy())).rests_on == ("tern",)
+    # The state also rests on a machine that has the only copy of an open issue, and on the one with the need.
+    assert h.one(h.lane(6), h.read("gannet"), h.read("tern", h.record(6))).rests_on == ("gannet", "tern")
+    asked = h.one(h.lane(6, 7), h.read("gannet", h.record(7), busy("working", 7)), h.read("tern", ASKED))
+    assert (asked.state, asked.rests_on) == ("needs_you", ("gannet", "tern"))
+
+
+# --- no leaf, blocked, and a lane not read whole ----------------------------------------------
+
+
+@pytest.mark.parametrize("harbor", [h.site(h.leaf(1)), None], ids=["no-leaf", "not-built"])
+def test_an_issue_with_no_leaf(harbor):
+    def of(*content):
+        return h.one(h.lane(6), h.read("gannet", *content), sites={"harbor": harbor})
+
+    got = of()
+    assert (got.state, got.reason, got.next) == ("blocked", "Issue-6 has no leaf", None)
+    assert of(h.record(6), busy()).state == "working"
+    assert kinds(of(h.record(6, stuck=h.QUESTION))) == ["question"]
+    assert kinds(of(h.record(6, stuck=h.STUCK))) == ["stuck"]
+    assert of(h.record(6, h.DONE)).state == "empty"
+
+
+def test_blocked_names_every_issue():
+    sites = {"harbor": h.site(h.leaf(1, depends_on=["Issue-9", "a:b:c"]), h.leaf(2), h.leaf(3), h.leaf(5, "P"),
+                              h.leaf(9), h.leaf(6, "x"))}
+    got = h.one(h.lane(1, h.held(2), 3, 4, 5, 6), h.read("gannet", h.record(3, h.PARKED, h.STUCK),
+                                                      h.record(5, h.checklist("x pull", "? scope"))),
+                sites=sites)
+    assert got.state == "blocked"
+    assert got.reason == (
+        "Issue-1 waits for Issue-9, a:b:c; Issue-2 is held back; Issue-3 has a STUCK file; Issue-4 has no leaf; "
+        "Issue-5 is blocked outside")
+
+
+def test_a_lane_that_was_not_read_whole():
+    def of(*issues, **options):
+        return h.one(h.lane(*issues, complete=False), h.read("gannet"), **options)
+
+    assert of(6).state == "idle"
+    for got in (of(h.held(6)), of(6, glyphs={6: "x"}), of()):
+        assert (got.state, got.reason) == (
+            "unknown", "some entries of this lane could not be read from the lane plan")
+
+
+# --- many lanes, hostile text and JSON --------------------------------------------------------
+
+
+def test_generated_lanes_keep_the_promises():
+    records = {"none": None, "open": h.OPEN, "parked": h.PARKED, "ci": h.merging(CI, minutes=10),
+               "late": h.merging(CI, minutes=40), "asks": h.QUESTION, "finished": h.DONE}
+    machines = {
+        "read": lambda *c: (h.read("gannet", *c), []), "old": lambda *c: (h.old("gannet", *c), []),
+        "missing": lambda *c: (h.missing("gannet"), []),
+        "last": lambda *c: (h.missing("gannet"), [h.snapshot("gannet", *c)]),
+        "no-sessions": lambda *c: (h.read("gannet", *c, not_read=[("sessions", "no list")]), [])}
+    sites = {"harbor": h.site(h.leaf(6), h.leaf(7))}
+    seen, count = set(), 0
+    for (how, make), state, first, second, back in itertools.product(
+            machines.items(), (None, *ls.SESSION_ORDER), records, records, (False, True)):
+        content = [h.record(n, h.OPEN if name == "asks" else records[name], h.QUESTION if name == "asks" else None)
+                   for n, name in ((6, first), (7, second)) if name != "none"]
+        sessions = [] if state is None else [h.session(state, 6)]
+        machine, last = make(*content, *sessions)
+        got = h.one(h.lane(6, h.held(7) if back else 7), machine, last_read=last, sites=sites)
+        case = (how, state, first, second, back)
+        assert got.state in STATES, case
+        if how != "read":
+            assert got.state == "unknown" and got.next is None, case
+        elif state == "unknown":
+            assert got.state in ("unknown", "needs_you"), case
+            assert set(kinds(got)) <= {"question"}, case
+        elif state == "waiting_on_job":
+            assert got.state in ("working", "needs_you") and set(kinds(got)) <= {"question"}, case
+        assert (got.state == "needs_you") == (how == "read" and bool(kinds(got))), case
+        if got.next is not None:
+            issue = next(i for i in got.issues if i.issue == got.next.issue)
+            assert issue.status != "finished" and not issue.held_back and issue.stuck is None, case
+            assert not (state is not None and issue.issue == "Issue-6" and state != "idle"), case
+        assert [s.session for s in got.sessions] == (sessions if how != "missing" else []), case
+        seen.add(got.state)
+        count += 1
+    assert (count, seen) == (5 * 6 * 7 * 7 * 2, set(STATES))
+
+
+HOSTILE = "".join(HOSTILE_TEXTS)
+BIDI, LONE = "\u202e", "\ud800"
+
+
+def hostile_board():
+    text = HOSTILE + "\n\x1b[2J" + BIDI + LONE
+    sites = {"harbor": h.site(h.leaf(6, depends_on=[text, "a:b:c"]), h.leaf(7))}
+    extreme = h.checklist("x pull", "? mergemr", log=[
+        "- 0001-01-01 00:00  mergemr: " + CI, "- 9999-12-31 23:59  mergemr: waiting (16): " + BIDI])
+    boards = []
+    for created in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:00-12:00", "0001-01-01 00:00", "9999-12-31 23:59", text):
+        for offset in (-1439, 1439):
+            boards.append(h.decide(
+                [h.lane(6, 7, title=text), h.lane(text, 8, title=text)],
+                h.read("gannet", h.record(6, extreme, h.stuck_text(created)), h.record(7, extreme),
+                       h.session("unknown", 7, name=text, last_said=text, waiting_for=text), h.session("idle", text),
+                       waits=[(7, text), (text, text)], not_read=[(text, text), ("checklist", text, "harbor", text)],
+                       offset=offset), sites=sites))
+    return boards
+
+
+def test_hostile_text_never_raises():
+    for board in hostile_board():
+        assert board.lanes[0].state in STATES and len(board.lanes[0].sessions) + len(board.lanes[1].sessions) == 2
+    text = HOSTILE + BIDI + LONE
+    got = h.one(h.lane(6), h.read("gannet", h.record(6), h.session("unknown", 6, name=text)))
+    assert got.reason == f"what the session {text} on Issue-6 is doing is not known"
+
+
+def test_the_result_can_be_written_as_json():
+    def time(value):
+        assert isinstance(value, datetime), value
+        return value.isoformat()
+
+    boards = [h.decide(lanes, *machines, **options) for _, (lanes, machines, options), _ in PAIRS.values()]
+    for board in boards + hostile_board():
+        assert json.loads(json.dumps(dataclasses.asdict(board), default=time))["lanes"][0]["state"] in STATES
+    asked = json.dumps(dataclasses.asdict(h.decide(h.lane(6), h.read("gannet", ASKED))), default=time)
+    assert [o["id"] for o in json.loads(asked)["lanes"][0]["issues"][0]["stuck"]["options"]] == ["east", "west"]
+
+
+# --- devagent's own text ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("pin", ["floor", "latest"])
+def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
+    text = (require_devagent(pin=pin) / "scripts" / "mergemr.sh").read_text(encoding="utf-8").replace("\\\n", " ")
+    assert 'local line="waiting ($1): $2" msg="${3:-waiting ($1): $2}"' in text
+    calls = re.findall(r'(?<![\w#])_wait ([0-9]+|read) +"((?:[^"\\]|\\.)*)"(?: +"((?:[^"\\]|\\.)*)")?', text)
+    assert {rule for rule, _, _ in calls} == {"2", "5", "6", "7", "8", "12", "13", "16", "19", "read"}
+    assert len(calls) == len(re.findall(r"^(?!#)(?!_wait\(\)).*?\b_wait (?:[0-9]|read)", text, re.M))
+    for rule, reason, own in calls:
+        logged = own or f"waiting ({rule}): {reason}"
+        match = ls.WAITING_RE.match(logged)
+        assert (match and match[1]) == rule or logged.startswith(ls.ACCEPTED) and rule == ls.ACCEPTED_RULE

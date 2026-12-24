@@ -7,8 +7,9 @@ agree. It is pure: it opens no file, reads no clock and changes nothing it is gi
 the rules. No command calls it yet. Text comes back as it was written: a page that shows it escapes it.
 """
 
+import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from gantry.crosssite import issue_holders
 from gantry.deps import classify, inside, open_sources, refs
@@ -16,6 +17,14 @@ from gantry.devagent_records import QUESTION, StuckMarker, is_parked, stuck_kind
 from gantry.live_snapshot import PARTS, READ, Session
 from gantry.model import Row
 
+UNKNOWN, NEEDS_YOU, WORKING, WAITING = "unknown", "needs_you", "working", "waiting"
+IDLE, BLOCKED, EMPTY = "idle", "blocked", "empty"
+STATES = (UNKNOWN, NEEDS_YOU, WORKING, WAITING, IDLE, BLOCKED, EMPTY)
+# What needs the operator, the first thing first: a held question, another STUCK file, a session that asks, one
+# that stopped, one that stopped at a phase break, a pull request to merge, a merge step to run again.
+STUCK, ASKED, STOPPED, PHASE_BREAK = "stuck", "asked", "stopped", "phase_break"
+MERGE, MERGE_AGAIN = "merge", "merge_again"
+NEEDS = (QUESTION, STUCK, ASKED, STOPPED, PHASE_BREAK, MERGE, MERGE_AGAIN)
 NEW, IN_PROGRESS, PARKED, FINISHED = "new", "in_progress", "parked", "finished"
 STATUSES = (NEW, IN_PROGRESS, PARKED, FINISHED)
 
@@ -23,6 +32,31 @@ STATUSES = (NEW, IN_PROGRESS, PARKED, FINISHED)
 SESSION_ORDER = ("working", "waiting_on_job", "needs_operator", "idle", "unknown")
 STARTED_STATES = frozenset({"in_progress", "stuck", "blocked_external"})  # Leaf.state of a leaf that was started
 
+# What devagent's merge step logs when it leaves its step at `?`: its rule, or a line of its own for rule 19.
+MERGE_STEP = "mergemr"
+WAITING_RE = re.compile(r"waiting \(([0-9]{1,3}|read)\):")  # match
+ACCEPTED, ACCEPTED_RULE = "merge accepted ", "19"
+PERSON_RULES = frozenset({"2", "5", "6", "8"})  # these wait for a person
+MERGE_AGAIN_AFTER = timedelta(minutes=30)  # devagent does not check again by itself
+
+NO_SNAPSHOT_WHY = "{machine} gives no current snapshot: {reason}"
+NO_SESSIONS_WHY = "{machine} could not read its sessions: {reason}"
+NOT_CONFIGURED = "it is not one of the machines"
+SESSION_WHY = "what the session {session} on {issue} is doing is not known"
+RECORDS_WHY = "the records of {issue} are not known: {why}"
+INCOMPLETE_WHY = "some entries of this lane could not be read from the lane plan"
+NEED_WHY = {
+    QUESTION: "{issue} holds a question for you",
+    STUCK: "{issue} is stuck",
+    ASKED: "the session on {issue} waits for you",
+    STOPPED: "the session on {issue} stopped, and the issue is not finished",
+    PHASE_BREAK: "the session on {issue} stopped at a phase break",
+    MERGE: "{issue} has a pull request that waits for you (rule {rule})",
+    MERGE_AGAIN: "{issue} has waited at its merge step for 30 minutes or more, and nothing checks again by itself: "
+                 "run the step again",
+}
+WORKING_WHY = {"working": "a session is working on {issue}",
+               "waiting_on_job": "a session on {issue} waits for its own background job"}
 PAST_WHY = "only an old snapshot of {machine} has them"
 NOT_REPORTED_WHY = "{machine} does not report {site}"
 
@@ -74,13 +108,31 @@ class NextIssue:
 
 
 @dataclass(frozen=True)
+class Need:
+    """One thing that needs the operator."""
+
+    kind: str  # one of NEEDS
+    site: str
+    issue: str
+    machine: str | None  # where to act; None when only the planning copy says so
+    since: datetime | None  # aware
+    past: bool  # from an old snapshot: it does not decide the state
+    rule: str | None  # the merge step's rule, for MERGE and MERGE_AGAIN
+
+
+@dataclass(frozen=True)
 class LaneState:
     name: str
     machine: str
+    state: str  # one of STATES
+    reason: str  # one line, but for what it quotes
+    since: datetime | None  # aware
     on: IssueRef | None  # the issue its session works on, or else the first one that was started
     next: NextIssue | None
+    needs: tuple[Need, ...]  # in the order of NEEDS, then of the lane
     issues: tuple[IssueState, ...]  # in the plan's order
     sessions: tuple[LaneSession, ...]  # by machine, then in the snapshot's order
+    rests_on: tuple[str, ...]  # the machines whose snapshots gave the state
 
 
 @dataclass(frozen=True)
@@ -245,6 +297,15 @@ def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
 # --- a lane -----------------------------------------------------------------------------------
 
 
+def _aware(at, source) -> datetime | None:
+    """A record's time. One with no zone is local to the record's machine; the planning copy's zone is not known."""
+    if at is None or at.utcoffset() is not None:
+        return at
+    if source.utc_offset_minutes is None:
+        return None
+    return at.replace(tzinfo=timezone(timedelta(minutes=source.utc_offset_minutes)))
+
+
 def _blocked_outside(state, checklist, leaf) -> bool:
     """Whether the issue waits for something that is not an issue. A held question also leaves its step at `?`."""
     if checklist is None:
@@ -253,45 +314,213 @@ def _blocked_outside(state, checklist, leaf) -> bool:
             and not (state.stuck is not None and stuck_kind(state.stuck) == QUESTION))
 
 
+def _merge_run(record) -> tuple[str | None, datetime | None]:
+    """(rule, time) of the last run that left the merge step waiting; None for what is not known."""
+    for entry in reversed(record.log):
+        if entry.step == MERGE_STEP:
+            match = WAITING_RE.match(entry.message)
+            if match or entry.message.startswith(ACCEPTED):
+                return match[1] if match else ACCEPTED_RULE, _aware(entry.at, record.source)
+    return None, None
+
+
 class _Lane:
     """One lane while its state is worked out."""
 
-    def __init__(self, lane, machines, sites, issues, sessions):
-        self.lane, self.machines, self.issues, self.sessions = lane, machines, issues, sessions
+    def __init__(self, lane, index, machines, last_read, sites, issues, sessions):
+        self.lane, self.index, self.machines, self.last_read = lane, index, machines, last_read
+        self.records, self.issues, self.sessions = sites.records, issues, sessions
         self.by_key = {(issue.site, issue.issue): issue for issue in issues}
         self.place = {key: i for i, key in enumerate(self.by_key)}
-        self.outside = {key for key, issue in self.by_key.items() if issue.status != FINISHED
-                        and _blocked_outside(issue, sites.checklist(*key), sites.leaf(*key))}
+        self.open = {key: issue for key, issue in self.by_key.items() if issue.status != FINISHED}
+        self.outside = {key for key, issue in self.open.items()
+                        if _blocked_outside(issue, sites.checklist(*key), sites.leaf(*key))}
+        self.merges = {key: _merge_run(self.records[key]) for key in self.outside
+                       if sites.checklist(*key) is not None and sites.checklist(*key).next_step.name == MERGE_STEP}
         # A session that was left open on a finished or parked issue works on nothing.
         self.holding = sorted((s for s in sessions if s.session.state != "idle"
-                               or self.issue_of(s).status not in (FINISHED, PARKED)), key=self.rank)
+                               or self.by_key[self.key(s)].status not in (FINISHED, PARKED)),
+                              key=lambda s: (SESSION_ORDER.index(s.session.state), self.place[self.key(s)]))
         self.live = [s for s in self.holding if _current(machines[s.machine])]
 
-    def issue_of(self, session) -> IssueState:
-        return self.by_key[session.session.site, session.session.issue]
+    @staticmethod
+    def key(session):
+        return session.session.site, session.session.issue
 
-    def rank(self, session):
-        return (SESSION_ORDER.index(session.session.state), self.place[session.session.site, session.session.issue])
+    def name(self, key, machine=None) -> str:
+        shown = _shown(self.lane, None, *key)
+        return shown if machine in (None, self.lane.machine) else f"{shown} (on {machine})"
 
-    def on(self) -> IssueState | None:
+    def other_lanes(self, issue) -> list[Wait]:
+        return [wait for wait in issue.waits_for if wait.lane not in (None, self.index)]
+
+    def on(self):
+        """The key of the issue the lane is on, or None."""
         for session in self.live or self.holding:
-            return self.issue_of(session)
-        return next((issue for issue in self.issues if issue.status == IN_PROGRESS and not issue.held_back), None)
+            return self.key(session)
+        return next((key for key, issue in self.open.items() if issue.status == IN_PROGRESS and not issue.held_back),
+                    None)
 
     def next(self) -> IssueState | None:
         if not _current(self.machines.get(self.lane.machine)):
             return None  # its files there were not read, or a session may already be on it
-        held = {(s.session.site, s.session.issue) for s in self.holding}
-        return next((issue for key, issue in self.by_key.items() if issue.status != FINISHED
-                     and not issue.held_back and issue.has_leaf and issue.stuck is None and issue.not_known is None
-                     and key not in self.outside and key not in held and not issue.waits_for), None)
+        held = set(map(self.key, self.holding))
+        return next((issue for key, issue in self.open.items() if not issue.held_back and issue.has_leaf
+                     and issue.stuck is None and issue.not_known is None and key not in self.outside
+                     and key not in held and not issue.waits_for), None)
 
-    def state(self, lacking) -> LaneState:
-        on, following = self.on(), self.next()
+    # What needs the operator.
+
+    def needs(self, reference) -> tuple[Need, ...]:
+        found = [*self.record_needs(reference), *self.session_needs()]
+        told = {(need.site, need.issue) for need in found}
+        active = {self.key(s) for s in self.holding if s.session.state != "idle"}
+        for session in self.holding:
+            key = self.key(session)
+            # One thing to do for an issue, not two; and an issue that waits, or that another session is on, has
+            # not stopped.
+            if (session.session.state == "idle" and key not in told | active | self.outside
+                    and self.open[key].not_known is None and not self.other_lanes(self.open[key])):
+                told.add(key)
+                found.append(Need(STOPPED, *key, session.machine, session.session.since, session.past, None))
+        return tuple(sorted(found, key=lambda need: (NEEDS.index(need.kind), self.place[need.site, need.issue])))
+
+    def record_needs(self, reference):
+        busy = any(s.session.state in ("working", "waiting_on_job", "unknown") for s in self.holding)
+        for key, issue in self.open.items():
+            if issue.stuck is not None:
+                kind = QUESTION if stuck_kind(issue.stuck) == QUESTION else STUCK
+                if kind == QUESTION or issue.status != PARKED and not issue.held_back:
+                    source = self.records[key].source
+                    yield Need(kind, *key, source.machine, _aware(issue.stuck.created, source), source.past, None)
+            if key in self.merges:
+                (rule, at), source = self.merges[key], self.records[key].source
+                if rule in PERSON_RULES:
+                    yield Need(MERGE, *key, source.machine, at, source.past, rule)
+                elif (at is not None and reference - at >= MERGE_AGAIN_AFTER and not busy
+                      and not self.other_lanes(issue)):
+                    yield Need(MERGE_AGAIN, *key, source.machine, at, source.past, rule)
+
+    def session_needs(self):
+        for one in self.sessions:
+            session, key = one.session, self.key(one)
+            asks = session.state == "needs_operator"
+            if (session.stopped_before is not None and self.by_key[key].status not in (FINISHED, PARKED)
+                    and (session.state == "idle" or asks and not session.waiting_for)):
+                yield Need(PHASE_BREAK, *key, one.machine, session.since, one.past, None)
+            elif asks:
+                yield Need(ASKED, *key, one.machine, session.since, one.past, None)
+
+    # The state.
+
+    def silent(self) -> list[str]:
+        """The machines that the lane's state needs and that do not say what their sessions do now."""
+        if self.live:
+            return []
+        asked = dict.fromkeys([self.lane.machine, *(s.machine for s in self.holding)])
+        return [name for name in asked if not _current(self.machines.get(name))]
+
+    def silence(self, name):
+        """(reason, since) for a machine that is silent."""
+        result = self.machines.get(name)
+        if result is None:
+            return NO_SNAPSHOT_WHY.format(machine=name, reason=NOT_CONFIGURED), None
+        snapshot = result.snapshot or self.last_read.get(name)
+        since = None if snapshot is None else snapshot.taken_at
+        if result.status != READ:
+            return NO_SNAPSHOT_WHY.format(machine=name, reason=result.reason), since
+        why = next(part.reason for part in snapshot.not_read if part.part == "sessions")
+        return NO_SESSIONS_WHY.format(machine=name, reason=why), since
+
+    def not_known(self):
+        """(reason, since) for the first session or issue that is not known, or None."""
+        for one in self.live:
+            if one.session.state == "unknown":
+                shown = one.session.name or one.session.id or "with no name"
+                return SESSION_WHY.format(session=shown, issue=self.name(self.key(one), one.machine)), one.session.since
+        for key, issue in self.open.items():
+            if issue.not_known is not None:
+                return RECORDS_WHY.format(issue=self.name(key), why=issue.not_known), None
+        return None
+
+    def waiting(self, on):
+        """(reason, since) when the issue the lane is on waits, or None."""
+        if on not in self.open:
+            return None
+        name = self.name(on, self.live[0].machine if self.live else None)
+        others = self.other_lanes(self.open[on])
+        if others:
+            return f"{name} waits for {', '.join(wait.text for wait in others)} in another lane", None
+        if on in self.merges:
+            rule, at = self.merges[on]
+            return (f"{name} waits at its merge step" + (f" (rule {rule})" if rule else "")
+                    + ("" if at else "; for how long is not known")), at
+        return (f"{name} is blocked outside", None) if on in self.outside else None
+
+    def blocked(self) -> str:
+        if all(issue.held_back for issue in self.open.values()):
+            return "every open issue is held back"
+        return "; ".join(f"{self.name(key)} {self.bar(key, issue)}" for key, issue in self.open.items())
+
+    def bar(self, key, issue) -> str:
+        """Why the issue could not start."""
+        if issue.held_back:
+            return "is held back"
+        if issue.stuck is not None:
+            return "has a STUCK file"
+        if not issue.has_leaf:
+            return "has no leaf"
+        if issue.waits_for:
+            return "waits for " + ", ".join(wait.text for wait in issue.waits_for)
+        return "is blocked outside"
+
+    def state(self, on, following, needs):
+        """(state, reason, since): the first that applies."""
+        for name in self.silent():
+            return UNKNOWN, *self.silence(name)
+        for need in needs:
+            if not need.past:
+                name = self.name((need.site, need.issue), need.machine)
+                return NEEDS_YOU, NEED_WHY[need.kind].format(issue=name, rule=need.rule), need.since
+        for one in self.live:
+            if one.session.state in WORKING_WHY:
+                reason = WORKING_WHY[one.session.state].format(issue=self.name(self.key(one), one.machine))
+                return WORKING, reason, one.session.job_started or one.session.since
+        found = self.not_known()
+        if found:
+            return UNKNOWN, *found
+        found = self.waiting(on)
+        if found:
+            return WAITING, *found
+        since = max((s.session.since for s in self.sessions if s.session.since is not None), default=None)
+        if following:
+            could = "start" if following.status == NEW else "go on"
+            name = self.name((following.site, following.issue))
+            return IDLE, f"no session is working, and {name} could {could}", since
+        if not self.lane.complete:
+            return UNKNOWN, INCOMPLETE_WHY, None
+        if self.open:
+            return BLOCKED, self.blocked(), since
+        return EMPTY, "the lane has no open issue", since
+
+    def rests_on(self, state, needs) -> tuple[str, ...]:
+        """The machines whose snapshots gave the state: when one of them gets old, it may no longer hold."""
+        silent = self.silent()
+        names = set(silent) or {s.machine for s in self.live} or {self.lane.machine}
+        if state == NEEDS_YOU:
+            names.add(next(need for need in needs if not need.past).machine)
+        elif state != WORKING and not silent:
+            names |= {self.records[key].source.machine for key in self.open
+                      if key in self.records and self.records[key].source is not None}
+        return tuple(name for name in dict.fromkeys([*self.machines, self.lane.machine]) if name in names)
+
+    def decide(self, reference, lacking) -> LaneState:
+        on, following, needs = self.on(), self.next(), self.needs(reference)
+        state, reason, since = self.state(on, following, needs)
         return LaneState(
-            self.lane.name, self.lane.machine, on and IssueRef(on.site, on.issue),
+            self.lane.name, self.lane.machine, state, reason, since, on and IssueRef(*on),
             following and NextIssue(following.site, following.issue, following.status, lacking[following.site]),
-            self.issues, self.sessions)
+            needs, self.issues, self.sessions, self.rests_on(state, needs))
 
 
 # --- the board --------------------------------------------------------------------------------
@@ -317,5 +546,6 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     for i, lane in enumerate(plan.lanes):
         issues = tuple(_issue(lane, planned, machines.get(lane.machine), sites, recorded, lane_of)
                        for planned in lane.issues)
-        lanes.append(_Lane(lane, machines, sites, issues, tuple(placed.get(i, ()))).state(lacking))
+        one = _Lane(lane, i, machines, last_read, sites, issues, tuple(placed.get(i, ())))
+        lanes.append(one.decide(reference, lacking))
     return LaneBoard(tuple(lanes), tuple(placed.get(None, ())))

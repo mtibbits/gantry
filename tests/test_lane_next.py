@@ -345,10 +345,16 @@ def test_no_clock_no_file_no_change(monkeypatch):
         return got
 
     monkeypatch.setattr(h, "decide_lanes", watched)
-    h.decide([h.lane(6, 7), h.lane(8, machine="tern")],
-             h.read("gannet", h.record(6), h.session("working", 6), waits=[(7, "Issue-8")]), h.missing("tern"),
-             last_read=[h.snapshot("tern", h.record(8, stuck=h.QUESTION))])
-    assert len(seen) == 1
+    machines = [
+        h.read("gannet", h.record(1, stuck=h.STUCK), h.record(2), h.session("working", 2),
+               h.record(3, h.merging("waiting (16): x", minutes=9)), h.record(8, h.merging("waiting (16): x", minutes=45)),
+               waits=[(4, "Issue-1")]),
+        h.missing("tern")]
+    h.decide([h.lane(1), h.lane(2), h.lane(3), h.lane(4), h.lane(5), h.lane(h.held(6)), h.lane(7), h.lane(8),
+              h.lane(9, machine="tern")], *machines, glyphs={7: "x"},
+             last_read=[h.snapshot("tern", h.record(9, stuck=h.QUESTION))])
+    (board,) = seen
+    assert {lane.state for lane in board.lanes} == set(lane_states.STATES)
 
 
 def test_a_naive_reference_is_refused():

@@ -126,7 +126,8 @@ def site(*nodes, site_name="harbor"):
 def leaves_for(lanes, glyphs):
     """harbor's data: one leaf for each of its issues in the lanes, with its glyph in `glyphs`, a number to a glyph."""
     issues = [i.issue for one in lanes for i in one.issues if i.site == "harbor"]
-    return site(*(leaf(i, glyphs.get(int(i.removeprefix("Issue-")), " ")) for i in issues))
+    glyphs = {name(issue): glyph for issue, glyph in glyphs.items()}
+    return site(*(leaf(i, glyphs.get(i, " ")) for i in issues))
 
 
 def decide(lanes, *machines, planning=(), last_read=(), sites=None, glyphs=None, reference=NOW):
