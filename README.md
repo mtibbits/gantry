@@ -336,6 +336,11 @@ need `bash` on the path and follow the same rule: without it they skip,
 except under `CI`, where they fail. On Windows they always skip; the
 launcher there is checked by hand.
 
+The git floor's download tests (`tests/test_git_floor_workflow.py`, the
+`test_fetch_*` tests) run that CI job's own download code with a stand-in for
+curl. They need `bash`, GNU coreutils, `xz` and `file`. On Windows they
+always skip; anywhere else they fail without them.
+
 The devagent contract test, and the portfolio tests that run devagent's
 aggregator (`tests/test_portfolio_equivalence.py`), need a devagent checkout
 at the release named in `tests/devagent.pin`, given by
