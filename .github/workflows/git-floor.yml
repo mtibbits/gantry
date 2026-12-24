@@ -87,7 +87,7 @@ jobs:
               echo "fetch: try $try of 3 failed: $url"
             done
             if [ -e "$out" ]; then
-              echo "fetch: the last try left $(stat -c %s "$out") bytes of type $(file -b --mime-type "$out"); the first 1024, in hex:"
+              echo "fetch: the last try left $(stat -c %s "$out") bytes of type $(file -b --mime-type "$out"); up to the first 1024, in hex:"
               od -An -v -tx1 -w32 -N 1024 "$out"
             else
               echo "fetch: the last try left no file"

@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import tarfile
+from itertools import zip_longest
 from types import SimpleNamespace
 
 import pytest
@@ -64,7 +65,7 @@ BUILD_LINES = [
     "done",
     'if [ -e "$out" ]; then',
     'echo "fetch: the last try left $(stat -c %s "$out") bytes of type $(file -b --mime-type "$out"); '
-    'the first 1024, in hex:"',
+    'up to the first 1024, in hex:"',
     'od -An -v -tx1 -w32 -N 1024 "$out"',
     "else",
     'echo "fetch: the last try left no file"',
@@ -140,16 +141,22 @@ def _read(text, name):
     return tree
 
 
-def _checksum_problems(step, env):
+def _build_problems(step):
     problems = []
     # Actions runs `shell: bash` with -e and pipefail, as the download tests below do.
-    if step != {"shell": "bash", "run": "\n".join(BUILD_LINES)}:
-        problems.append("checksum: the build step is not exactly `shell: bash` running BUILD_LINES")
-    for name in ("FLOOR_GIT_SHA256", "FLOOR_ZLIB_SHA256"):
-        sha = env.get(name)
-        if not isinstance(sha, str) or not SHA256_RE.fullmatch(sha):
-            problems.append(f"checksum: {name} is {sha!r}, not 64 lowercase hex")
+    if not isinstance(step, dict) or set(step) != {"shell", "run"} or step["shell"] != "bash":
+        problems.append("build: the build step is not exactly a `shell: bash` run")
+    for n, (found, pinned) in enumerate(zip_longest(_run_lines(step), BUILD_LINES), start=1):
+        if found != pinned:
+            problems.append(f"build: line {n} of the build step is {found!r}, not {pinned!r}")
+            break
     return problems
+
+
+def _checksum_problems(env):
+    return [f"checksum: {name} is {env.get(name)!r}, not 64 lowercase hex"
+            for name in ("FLOOR_GIT_SHA256", "FLOOR_ZLIB_SHA256")
+            if not isinstance(env.get(name), str) or not SHA256_RE.fullmatch(env[name])]
 
 
 def git_floor_problems(floor_text, test_text, readme_text):
@@ -208,7 +215,8 @@ def git_floor_problems(floor_text, test_text, readme_text):
         problems.append(f"floor-version: FLOOR_GIT {version} is not the README git row's oldest {oldest!r}")
 
     build = _run_lines(floor_steps[0]) if floor_steps else []
-    problems += _checksum_problems(floor_steps[0] if floor_steps else None, env)
+    problems += _build_problems(floor_steps[0] if floor_steps else None)
+    problems += _checksum_problems(env)
 
     if RM_LINE not in build:
         problems.append(f"only-git: the build step lacks {RM_LINE}")
@@ -288,20 +296,15 @@ MUTATIONS = {
     "floor-version": ("floor", sub("FLOOR_GIT: 2.45.0", "FLOOR_GIT: 2.46.0"), "floor-version"),
     "floor-version-readme": ("readme", sub("| git | 2.45 |", "| git | 2.46 |"), "floor-version"),
     "checksum-short": ("floor", short_sha("FLOOR_GIT_SHA256"), "checksum"),
-    "checksum-order": ("floor", move_after('fetch "$FLOOR_GIT_SHA256"', 'tar -xJf "$RUNNER_TEMP/git'), "checksum"),
-    "checksum-url": ("floor", sub("https://www.kernel.org", "http://www.kernel.org"), "checksum"),
-    "checksum-zlib-url": ("floor", sub("https://github.com/madler", "http://github.com/madler"), "checksum"),
-    "checksum-zlib-order": ("floor", move_after('fetch "$FLOOR_ZLIB_SHA256"', 'tar -xzf "$RUNNER_TEMP/zlib'), "checksum"),
     "checksum-zlib-short": ("floor", short_sha("FLOOR_ZLIB_SHA256"), "checksum"),
-    "checksum-fetch-unchecked": ("floor", sub(' && echo "$sha  $out" | sha256sum -c -', ""), "checksum"),
-    "checksum-fetch-proto": ("floor", sub(" --proto '=https'", ""), "checksum"),
-    "checksum-fetch-stale": ("floor", drop_line('rm -f "$out"'), "checksum"),
-    "checksum-fetch-return": ("floor", sub("\n            exit 1\n", "\n            return 1\n"), "checksum"),
-    "checksum-fetch-ignored": ("floor", sub('git-$FLOOR_GIT.tar.xz"\n', 'git-$FLOOR_GIT.tar.xz" || true\n'), "checksum"),
-    "checksum-other-download": ("floor", sub("          make -C ", '          wget -q "$OTHER_URL"\n          make -C '),
-                                "checksum"),
-    "checksum-shell": ("floor", sub("- shell: bash\n        run: |\n          fetch() {",
-                                    "- shell: sh\n        run: |\n          fetch() {"), "checksum"),
+    # The build step is pinned whole, so these rows show what the pin protects, not a rule each.
+    "build-order": ("floor", move_after('fetch "$FLOOR_GIT_SHA256"', 'tar -xJf "$RUNNER_TEMP/git'), "build"),
+    "build-zlib-order": ("floor", move_after('fetch "$FLOOR_ZLIB_SHA256"', 'tar -xzf "$RUNNER_TEMP/zlib'), "build"),
+    "build-url": ("floor", sub("https://www.kernel.org", "http://www.kernel.org"), "build"),
+    "build-zlib-url": ("floor", sub("https://github.com/madler", "http://github.com/madler"), "build"),
+    "build-unchecked": ("floor", sub(' && echo "$sha  $out" | sha256sum -c -', ""), "build"),
+    "build-shell": ("floor", sub("- shell: bash\n        run: |\n          fetch() {",
+                                 "- shell: sh\n        run: |\n          fetch() {"), "build"),
     "only-git-path": ("floor", drop_line('>> "$GITHUB_PATH"'), "only-git"),
     "only-git-type": ("floor", drop_line('test "$(type -ap git)"'), "only-git"),
     "only-git-rm": ("floor", drop_line("sudo rm -f"), "only-git"),
@@ -385,7 +388,8 @@ sys.exit(code)
 """
 
 RIGHT, WRONG, PLANTED = ("right", 0), ("wrong", 0), ("planted", 0)
-REFUSED, CUT_OFF = (None, 22), (None, 56)  # curl's exits for an HTTP error and a dropped connection
+# curl's exits for an HTTP error, and for a connection dropped before and after some of the file came.
+REFUSED, CUT_OFF, PARTIAL = (None, 22), (None, 56), ("wrong", 56)
 
 PAGE = (b"<!DOCTYPE html>\n<html><head><title>suspended</title></head><body>\n"
         b"::error::planted\n  ::error::planted\n##[error]planted\n" + b"<p>filler</p>\n" * 100 + b"</body></html>\n")
@@ -443,7 +447,8 @@ def run_download(tmp_path, name, plan, planted=b""):
 
 
 @needs_job_tools
-@pytest.mark.parametrize("first", [WRONG, REFUSED], ids=["wrong-then-right", "failed-then-right"])
+@pytest.mark.parametrize("first", [WRONG, REFUSED, PARTIAL],
+                         ids=["wrong-then-right", "failed-then-right", "partial-then-right"])
 @pytest.mark.parametrize("name", sorted(TARBALLS))
 def test_fetch_recovers(tmp_path, name, first):
     ran = run_download(tmp_path, name, [first, RIGHT])
@@ -488,7 +493,7 @@ def test_fetch_reports_the_last_file(tmp_path, name, planted, mime):
     ran = run_download(tmp_path, name, [WRONG, WRONG, PLANTED, RIGHT], planted)
     assert (ran.rc, len(ran.calls)) == (1, 3), ran.out + ran.err
     lines = ran.out.splitlines()
-    report = f"fetch: the last try left {len(planted)} bytes of type {mime}; the first {SHOWN}, in hex:"
+    report = f"fetch: the last try left {len(planted)} bytes of type {mime}; up to the first {SHOWN}, in hex:"
     assert report in lines
     assert bytes.fromhex("".join(lines[lines.index(report) + 1:])) == planted[:SHOWN]
     # Nothing downloaded may reach the log as a workflow command.
