@@ -375,6 +375,19 @@ def test_an_open_idle_session_after_30_minutes_of_ci():
     assert (got.state, kinds(got)) == ("needs_you", ["merge_again"])
 
 
+@pytest.mark.parametrize("state", ["working", "waiting_on_job", "needs_operator", "idle", "unknown"])
+def test_an_old_session_does_not_hide_that_one_has_stopped_now(state):
+    old = h.old("tern", h.record(6), h.session(state, 6, since=ago(700)))
+    for lane in (h.lane(6), h.lane(6, 7)):
+        now = h.read("gannet", h.record(6), h.session("idle", 6))
+        for machines in ((now, old), (old, now)):
+            got = h.one(lane, *machines)
+            assert (got.state, got.reason, got.since) == (
+                "needs_you", "the session on Issue-6 stopped, and the issue is not finished", h.LONG_AGO)
+            assert kinds(got) == ["stopped"]
+            assert kinds(got, past=True) == (["asked"] if state == "needs_operator" else [])
+
+
 def test_a_session_stopped_on_an_issue_that_waits_in_its_own_lane():
     got = h.one(h.lane(6, 7), h.read("gannet", h.record(6), STOPPED, waits=[(6, "Issue-7")]))
     assert (got.state, kinds(got)) == ("needs_you", ["stopped"])

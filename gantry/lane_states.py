@@ -373,16 +373,17 @@ class _Lane:
 
     def needs(self, reference) -> tuple[Need, ...]:
         found = [*self.record_needs(reference), *self.session_needs()]
-        told = {(need.site, need.issue) for need in found}
-        active = {self.key(s) for s in self.holding if s.session.state != "idle"}
-        for session in self.holding:
-            key = self.key(session)
+        for past in (False, True):  # what an old snapshot says does not hide that a session has stopped now
             # One thing to do for an issue, not two; and an issue that waits, or that another session is on, has
             # not stopped.
-            if (session.session.state == "idle" and key not in told | active | self.outside
-                    and self.open[key].not_known is None and not self.other_lanes(self.open[key])):
-                told.add(key)
-                found.append(Need(STOPPED, *key, session.machine, session.session.since, session.past, None))
+            told = {(need.site, need.issue) for need in found if past or not need.past} | self.outside
+            told |= {self.key(s) for s in self.holding if s.session.state != "idle" and (past or not s.past)}
+            for one in self.holding:
+                key = self.key(one)
+                if (one.past is past and one.session.state == "idle" and key not in told
+                        and self.open[key].not_known is None and not self.other_lanes(self.open[key])):
+                    told.add(key)
+                    found.append(Need(STOPPED, *key, one.machine, one.session.since, past, None))
         return tuple(sorted(found, key=lambda need: (NEEDS.index(need.kind), self.place[need.site, need.issue])))
 
     def record_needs(self, reference):

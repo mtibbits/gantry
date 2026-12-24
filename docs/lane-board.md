@@ -83,7 +83,8 @@ Each thing is returned, in this order, and the first one gives the reason.
   issue may have started after it.
 - At a phase break, a session that names what it waits for has `asked`.
 - A session has not `stopped` while another one that is not idle holds the same
-  issue.
+  issue. What an old snapshot says does not hide that a session on a current
+  machine has.
 - A STUCK file that is no need is still in the result, with its issue.
 
 A need from an old snapshot, or from the last one read, is marked `past`. It
