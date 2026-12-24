@@ -1,5 +1,6 @@
 """The live snapshot writer's fixtures (#279), shared by tests/test_claude_sessions.py,
-tests/test_devagent_state.py, tests/test_snapshot_writer.py and tests/test_snapshot_command.py.
+tests/test_claude_transcripts.py, tests/test_devagent_state.py, tests/test_snapshot_writer.py
+and tests/test_snapshot_command.py.
 
 A plain module, not a test module. Every name here is made up, and every path is built
 under tmp_path.
@@ -12,6 +13,7 @@ from datetime import datetime, timezone
 from gantry.live_snapshot import READ, read_snapshot
 from helpers_config import literal
 from helpers_refresh import BEAT, script
+from helpers_transcripts import write
 
 WINDOWS = os.name == "nt"
 CHECKLIST = b"# Issue\n\n- [x]  0. pull\n- [ ]  2. draft\n"
@@ -133,6 +135,10 @@ class MadeUpHome:
                 (folder / file).write_bytes(data)
         return folder
 
+    def transcript(self, session_id, *records, folder="-made-up-folder", tail=b""):
+        """The session's transcript, in Claude Code's own folder."""
+        return write(self.home / ".claude" / "projects" / folder / f"{session_id}.jsonl", *records, tail=tail)
+
 
 def made_up_home(tmp_path, monkeypatch) -> MadeUpHome:
     """A MadeUpHome that this process and its children take for the home folder."""
@@ -140,4 +146,5 @@ def made_up_home(tmp_path, monkeypatch) -> MadeUpHome:
     monkeypatch.setenv("HOME", str(made.home))
     monkeypatch.setenv("USERPROFILE", str(made.home))
     monkeypatch.delenv("DA_HOME", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     return made
