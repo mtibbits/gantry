@@ -169,8 +169,10 @@ def test_strip_and_table_agree_on_waiting():
 def test_actuals_made_before_the_end():
     note = ("The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can "
             "be too low, and \"no issue worked on\" too high.")
-    for how in ({}, {"sample_mode": True}):
-        assert said(tree(page_of(made=at(24), **how)), "made-note") == note
+    assert said(tree(page_of(made=at(24))), "made-note") == note
+    # In sample mode the time the actuals were made is the time the sample tool ran, which is no part
+    # of the sample data: the page leaves the note out, as it leaves the time out (#300).
+    assert not has_id(tree(page_of(made=at(24), sample_mode=True)), "made-note")
     assert not has_id(tree(page_of(made=END)), "made-note")
     assert said(tree(page_of(reference=at(63.5), made=at(63))), "made-note") == note
 

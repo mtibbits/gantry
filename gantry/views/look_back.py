@@ -247,9 +247,11 @@ def _coverage(look, sample_mode) -> str:
                          None if sample_mode else look.coverage.generated_at, SCOPE)
 
 
-def _strip(look) -> str:
-    """The figures of the whole stretch, and what waiting and the figures' marks mean."""
-    week, made = look.week, look.coverage.generated_at
+def _strip(look, sample_mode) -> str:
+    """The figures of the whole stretch, and what waiting and the figures' marks mean. In sample mode
+    the note on actuals made before the stretch's end is left out with the time it reads: that time is
+    when the sample tool ran, and a page that read it would change from one sample document to the next."""
+    week, made = look.week, None if sample_mode else look.coverage.generated_at
     uncounted = sum(site.finished is None for site in week.sites)
     n = None if week.sites and uncounted == len(week.sites) else len(week.issues)
 
@@ -567,7 +569,7 @@ def _body(page, sample_mode) -> str:
     look, week = page.look, page.week
     if week is None:
         return _heading(page) + f'<p id="reason">{esc(look.reason)}</p>'
-    out = [_heading(page), _p("coverage", _coverage(look, sample_mode)), _strip(look)]
+    out = [_heading(page), _p("coverage", _coverage(look, sample_mode)), _strip(look, sample_mode)]
     if look.start == look.end:
         out.append(f'<p id="time">{esc(NO_LENGTH)}</p>')
         out.append(_table(page) if week.issues else "")
@@ -605,7 +607,7 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
 
     `zone` is the zone that days and times are written in, a tzinfo, or None for the zone of the machine
     that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the time that the actuals
-    were made is left out. The page holds two empty slots, which the build fills as it writes the page:
+    were made is left out, and so is the note that reads it. The page holds two empty slots, which the build fills as it writes the page:
     nav.SLOT for the navigation bar and WEEKS_SLOT for the links to other weeks (place_weeks)."""
     return fill(render.asset("templates/look_back.html"), NAV_CSS=nav.css(), TITLE=TITLE,
                 STAMP=render.stamp_html(stamp),

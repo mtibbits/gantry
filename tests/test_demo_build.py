@@ -533,6 +533,12 @@ def test_control_run_stamps_injected_day(two_days):
     ran = run_child(clone, DAY_THREE, "build-step")
     assert ran.returncode == 0, stderr_of(ran)
     pages = {k: v for k, v in written_bytes(clone / "samples" / config["output_dir"]).items() if k.endswith(".html")}
+    # A build deletes nothing, so the look-back pages of the first run's weeks are still there with that
+    # run's stamp (#300). The control run wrote the pages of its own weeks, which are checked.
+    left = [name for name in pages if name in LOOK_BACKS]
+    assert sorted(left) == sorted(LOOK_BACKS)
+    pages = {k: v for k, v in pages.items() if k not in LOOK_BACKS}
+    assert len([name for name in pages if name.startswith("look-back-week-2033")]) == len(LOOK_BACKS)
     assert len(pages) >= 5
     for name, data in pages.items():
         assert stamps(data) == [f"sample data as of {DAY_THREE}"], name

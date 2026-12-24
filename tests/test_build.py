@@ -1067,9 +1067,10 @@ def test_build_homes_name_the_plan_file(capsys):
         assert "plan file cannot be written" in text, rel
         assert "strategic.html cannot be made or written" in text, rel
     readme = " ".join((ROOT / "README.md").read_bytes().decode("utf-8").split())
-    assert "its page paths (`index.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`)" in readme
+    assert ("its page paths (`index.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`, "
+            "`look-back-week-<start>.html`)") in readme
     doc = " ".join((ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").split())
-    assert "Seven more lines can follow on stderr" in doc
+    assert "Ten more lines can follow on stderr" in doc  # three of them a look-back page's (#300)
     for rel in ("docs/worksite-page.md", "docs/config.md", "commands/build.md", "gantry/cli.py"):
         text = " ".join((ROOT / rel).read_bytes().decode("utf-8").split())
         assert "the week page cannot be rendered or written" in text, rel

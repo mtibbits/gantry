@@ -256,7 +256,8 @@ the result's own times are in UTC. The page has:
   end, and one in an hour that the clock shows twice.
 - **What the actuals cover**, in the strategic page's words
   ([strategic-page.md](strategic-page.md)): the machines, and the time the
-  actuals were made, which is left out in sample mode. It ends with
+  actuals were made, which is left out in sample mode (with the line that
+  reads it, below). It ends with
   `; only issues that are leaves of a built site are shown`. The machine that
   Gantry knows to be the build machine is `{name} (the build machine)` there.
   A machine still called `local` is `the build machine` everywhere.
@@ -288,6 +289,9 @@ Under the strip there is always:
 
 When the actuals were made before the end of the time shown, a line says so:
 `The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can be too low, and "no issue worked on" too high.`
+In sample mode the line is left out, as the time is: that time is when the
+sample tool ran, so a page that read it would differ from one sample document
+to the next.
 That is usual for a week that is not over, by the time between the actuals and
 the build. It puts no `(perhaps too high)` on a machine's figure, which is
 about that machine's own records.
