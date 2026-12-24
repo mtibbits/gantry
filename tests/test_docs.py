@@ -581,8 +581,8 @@ def test_refresh_doc_covers_the_setup_points():
     assert "usage error" in rows[2]
 
 
-def _refresh_command_lines(text):
-    """Every `gantry refresh` command line in the doc's fenced blocks, as
+def _command_lines(text, word):
+    """Every `gantry <word>` command line in the doc's fenced blocks, as
     (kind, line): ("systemd", the text after ExecStart=), ("schtasks", the
     text inside /TR "...") or ("plain", the whole line)."""
     found, fence = [], None
@@ -590,7 +590,7 @@ def _refresh_command_lines(text):
         if line.startswith("```"):
             fence = None if fence else line
             continue
-        if not fence or "gantry refresh" not in line:
+        if not fence or f"gantry {word}" not in line:
             continue
         kind = "plain"
         if "ExecStart=" in line:
@@ -601,29 +601,38 @@ def _refresh_command_lines(text):
     return found
 
 
-def test_refresh_doc_commands_parse():
+def _commands_parse(word):
     import shlex
 
     from gantry.cli import _parser
 
-    found = _refresh_command_lines(markdown_text(REFRESH_DOC))
-    assert {kind for kind, _ in found} == {"plain", "systemd", "schtasks"}
+    found = _command_lines(markdown_text(REFRESH_DOC), word)
+    assert {kind for kind, _ in found} == {"plain", "systemd", "schtasks"}, found
     for _, line in found:
         words = shlex.split(line)
         at = words.index("gantry")
         args = _parser().parse_args(words[at + 1:])
-        assert (args.command, args.config) == ("refresh", "<config>"), line
+        assert (args.command, args.config) == (word, "<config>"), line
+
+
+def test_refresh_doc_commands_parse():
+    _commands_parse("refresh")
+
+
+def _examples_hold_no_path_or_host(heading):
+    """The section's service examples use the placeholders, and hold no path form or host."""
+    from commit_check import path_form_hits
+
+    text = section(markdown_text(REFRESH_DOC), heading)
+    assert "ExecStart=" in text and "schtasks /Create" in text and "/TR " in text
+    for placeholder in ("<python>", "<config>"):
+        assert placeholder in text, placeholder
+    assert path_form_hits(text) == []
+    assert not re.search(r"https?://|\\\\|@[a-z]", text)
 
 
 def test_refresh_doc_scheduler_examples_hold_no_path_or_host():
-    from commit_check import path_form_hits
-
-    scheduling = section(markdown_text(REFRESH_DOC), "## Scheduling")
-    assert "ExecStart=" in scheduling and "schtasks /Create" in scheduling and "/TR " in scheduling
-    for placeholder in ("<python>", "<config>"):
-        assert placeholder in scheduling, placeholder
-    assert path_form_hits(scheduling) == []
-    assert not re.search(r"https?://|\\\\|@[a-z]", scheduling)
+    _examples_hold_no_path_or_host("## Scheduling")
 
 
 def test_refresh_doc_record_examples_read():
@@ -656,6 +665,19 @@ def test_network_promise_names_refresh():
         assert "Gantry sends nothing anywhere" not in text, name
 
 
+def test_network_promise_names_serve():
+    for name, part in PROMISE_HOMES.items():
+        text = " ".join(part(markdown_text(ROOT / name)).split())
+        for clause in ("`gantry serve` listens only on the address", "answers only requests addressed to it",
+                       "opens no connection of its own"):
+            assert clause in text, (name, clause)
+    security = markdown_text(ROOT / "SECURITY.md")
+    in_scope = " ".join(section(security, "## What is in scope").split())
+    out_of_scope = " ".join(section(security, "## What is out of scope").split())
+    assert "`gantry serve`" in in_scope and "`Host`" in in_scope
+    assert "private network" in out_of_scope and "How an operator serves their own pages" not in out_of_scope
+
+
 def test_no_provisional_for_35_left():
     for name in ("gantry/roots.py", "gantry/sites.py"):
         text = " ".join(markdown_text(ROOT / name).split())
@@ -664,6 +686,15 @@ def test_no_provisional_for_35_left():
     for function in ("replace_confined", "remove_confined"):
         body = roots.split(f"def {function}(", 1)[1].split("\ndef ", 1)[0]
         assert "No Gantry command calls it today" in " ".join(body.split()), function
+
+
+def test_no_provisional_for_64_left():
+    """#64 makes serving real: nothing still calls it provisional or later. Each file's leg
+    lands with the task that removes its needle."""
+    needles = ("provisional for #64", "a later `gantry serve`", "#64 adds serving")
+    for name in ("gantry/sites.py", "docs/config.md", "docs/refresh-and-serve.md"):
+        text = " ".join(markdown_text(ROOT / name).split())
+        assert [needle for needle in needles if needle in text] == [], name
 
 
 def test_no_stale_29_claim_left():
@@ -683,6 +714,83 @@ def test_refresh_doc_install_step_uses_the_release_tag_and_survives_a_reboot():
     assert f"checkout {tag}" in scheduling
     assert "loginctl enable-linger" in scheduling and "/RU" in scheduling
 
+
+# --- the serving half of the doc (#64) ---------------------------------------------------
+
+SERVE_ANCHORS = ("serving-the-pages", "starting-the-server-at-boot", "who-can-reach-the-pages")
+
+
+def test_serve_doc_covers_the_setup_points():
+    text = markdown_text(REFRESH_DOC)
+    assert [a for a in SERVE_ANCHORS if a not in heading_anchors(text)] == []
+    serving = _flat(section(text, "## Serving the pages"))
+    for token in ("serving on <address> port <port>", "`[serve] address`", "421", "405", "`Allow: GET, HEAD`",
+                  "503", "404", "`Cache-Control: no-store`", "`X-Content-Type-Options: nosniff`",
+                  "`Referrer-Policy: no-referrer`", "`HEAD`", "`current`", "no HTTP version", "read timeout",
+                  "SIGTERM", "Ctrl+C", "exit 0", "exit 1", "exit 2", "`start_server(config, port=0)`"):
+        assert token in serving, token
+    boot = _flat(section(text, "## Starting the server at boot"))
+    for token in ("Restart=on-failure", "RestartSec=", "StartLimitIntervalSec=0", "loginctl enable-linger",
+                  "[Scheduling](#scheduling)", "/SC ONSTART", "/DELAY", "/RU <user>", "restart",
+                  "<python>", "<config>"):
+        assert token in boot, token
+    # Only the Linux service restarts a server that exits 1; on Windows it stays down (#64 review).
+    assert "both examples restart" not in boot
+    assert "stays down until the next boot or a hand start" in boot
+    reach = _flat(section(text, "## Who can reach the pages"))
+    for token in ("private network", "`[serve] hostnames`", "DNS rebinding", "proxy", "`Host`", "unchanged",
+                  "421", "access rules", "port forwarding", "public route", "GitHub Pages", "per installation",
+                  "organization"):
+        assert token in reach, token
+    first = _flat(section(text, "## First-day failures"))
+    for token in ("`gantry serve`", "cannot listen on", "the private network is up", "every request is 421",
+                  "`[serve] hostnames`", "readable"):
+        assert token in first, token
+    folder = _flat(section(text, "## The refresh folder"))
+    assert "live generation" in folder
+    for name in ("`lock`", "`update.json`", "`last-run.log`", "`current`"):
+        assert name in folder.split("serves", 1)[1], name
+
+
+def test_serve_doc_commands_parse():
+    _commands_parse("serve")
+
+
+def test_serve_doc_service_examples_hold_no_path_or_host():
+    _examples_hold_no_path_or_host("## Starting the server at boot")
+
+
+def test_serve_doc_states_the_code_values():
+    import tomllib
+
+    from gantry import serve
+    from gantry.config import SERVE_KEYS
+
+    text = markdown_text(REFRESH_DOC)
+    blocks = [block for block in re.findall(r"^```toml\n(.*?)^```$", text, flags=re.M | re.S) if "[serve]" in block]
+    assert len(blocks) == 1, blocks
+    example = tomllib.loads(blocks[0])["serve"]
+    defaults = {key.name: key.default for key in SERVE_KEYS}
+    assert set(example) <= set(defaults) and example["port"] == defaults["port"] == 8080
+    serving = _flat(section(text, "## Serving the pages"))
+    (seconds,) = re.findall(r"read timeout of ([0-9]+) seconds", serving)
+    assert int(seconds) == serve.READ_TIMEOUT_SECONDS
+
+
+def test_readme_and_index_list_serve():
+    from test_plugin_versioning import UNINSTALL_BEGIN, UNINSTALL_END, UPGRADE_BEGIN, UPGRADE_END, marked_block
+
+    index = markdown_text(ROOT / "docs" / "README.md")
+    (item,) = [item for item in index.split("\n- ") if item.startswith("[refresh-and-serve.md]")]
+    assert "`gantry serve`" in _flat(item)
+    readme = markdown_text(ROOT / "README.md")
+    runs = _flat(readme.split("What a run does", 1)[1].split("<!--", 1)[0])
+    assert "`gantry serve --config <file>`" in runs
+    contract = _flat(readme.split("a command's contract:", 1)[1].split(";", 1)[0])
+    assert "`gantry serve`" in contract
+    upgrade = _flat(marked_block(readme, UPGRADE_BEGIN, UPGRADE_END))
+    uninstall = _flat(marked_block(readme, UNINSTALL_BEGIN, UNINSTALL_END))
+    assert "`gantry serve`" in upgrade and "gantry-serve.service" in uninstall and '"Gantry serve"' in uninstall
 
 
 STRATEGIC_DOC = ROOT / "docs" / "strategic-page.md"

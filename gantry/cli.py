@@ -1,6 +1,6 @@
 """The gantry command line: `gantry build --config FILE [--site NAME]
 [--output-dir DIR]`, `gantry portfolio --config FILE`, `gantry fires
---config FILE` and `gantry refresh --config FILE`.
+--config FILE`, `gantry refresh --config FILE` and `gantry serve --config FILE`.
 
 `gantry build` builds every configured site's page, the week view
 (<output_dir>/week.html, #38), the strategic page
@@ -52,6 +52,12 @@ docs/refresh-and-serve.md). Exit codes:
 generation was swapped in, or another run holds the lock (skipped); 1 for
 anything else, including a config error or a config with no
 `[refresh] dir`; 2 for a usage error.
+
+`gantry serve` (#64) serves the live generation of the config's
+`[refresh] dir` on `[serve] address` until interrupted (gantry/serve.py,
+docs/refresh-and-serve.md). It exits 0 on Ctrl+C or SIGTERM; 1 for a config
+error, an address it may not bind, a config with no `[serve] address` or no
+`[refresh] dir`, or an address it cannot listen on; 2 for a usage error.
 """
 
 import argparse
@@ -160,9 +166,17 @@ def _parser():
         "it in through current. Exit 0 when the update succeeded and the build exited 0 and was swapped "
         "in, or when another run holds the lock; 1 otherwise.",
     )
+    serve_command = commands.add_parser(
+        "serve",
+        help="serve the live build on the installation's private network address",
+        description="Serve the live generation of the config's [refresh] dir on [serve] address and "
+        "[serve] port until interrupted, answering only requests addressed to it. Exit 0 on Ctrl+C or "
+        "SIGTERM; 1 for a config error or an address it cannot listen on.",
+    )
     _add_config(portfolio)
     _add_config(fires)
     _add_config(refresh_command)
+    _add_config(serve_command)
     return parser
 
 
@@ -499,6 +513,20 @@ def _refresh(args):
     return refresh(config)
 
 
+def _serve(args):
+    # Imported here: the server, and the refresh module it reads `current` through,
+    # would otherwise load on every command.
+    from gantry.serve import run
+
+    _utf8_streams()
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        _config_error(e, False)
+        return 1
+    return run(config)
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "portfolio":
@@ -507,4 +535,6 @@ def main(argv=None):
         return _fires(args)
     if args.command == "refresh":
         return _refresh(args)
+    if args.command == "serve":
+        return _serve(args)
     return _build(args)

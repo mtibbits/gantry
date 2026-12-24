@@ -18,6 +18,8 @@ gantry fires --config <file>
 python -m gantry fires --config <file>
 gantry refresh --config <file>
 python -m gantry refresh --config <file>
+gantry serve --config <file>
+python -m gantry serve --config <file>
 ```
 
 `--output-dir` writes one build into another folder, with a completion
@@ -29,7 +31,9 @@ building ([the portfolio file](portfolio-file.md#checking-the-file)), and
 the scheduled job that updates the data and swaps in a new build
 ([refresh-and-serve.md](refresh-and-serve.md)); a scheduler runs it as
 `<python> -P -m gantry refresh --config <file>`
-([Scheduling](refresh-and-serve.md#scheduling)).
+([Scheduling](refresh-and-serve.md#scheduling)). `gantry serve` serves
+that live build on the installation's private network until it is
+interrupted ([serving](refresh-and-serve.md#serving-the-pages)).
 
 There is **no default config location**: no home-folder lookup, no
 environment variable and no fallback. A run with no `--config` is a usage
@@ -62,6 +66,7 @@ reword it and that test together when a command reads the plan. -->
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); no command reads it yet, so it changes no page | #283 |
+| `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 
 Keys of a `[site.<name>]` table:
 
@@ -92,6 +97,17 @@ Keys of the `[live]` table:
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
 | `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-status)) | #278 |
+
+Keys of the `[serve]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `address` | a string: an IP address, written as the address itself (no host name, no zone such as `%eth0`, not empty), never the unspecified address (`0.0.0.0`, or `::` in any spelling) nor an IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) | no, but `gantry serve` refuses to start without it | none | the one address `gantry serve` listens on: the build machine's private-network address, or a loopback address behind the private network's own proxy ([who can reach the pages](refresh-and-serve.md#who-can-reach-the-pages)). The loader checks only that it is a string; `gantry serve` checks the rest at start (exit 1, naming `serve.address`) | #64 |
+| `port` | an integer from 1 to 65535 | no | `8080` | the port `gantry serve` listens on | #64 |
+| `hostnames` | a list of DNS names, each of letters, digits, '-' and '.', with no port, scheme or wildcard (an IP address is refused: the bound address is always allowed) | no | `[]` | names besides the bound address that a request's `Host` may give, compared without regard to case and with any port ignored; a request with any other `Host` is refused (421) | #64 |
+
+`gantry serve` also needs `[refresh] dir`, the folder it serves the live build
+from; without it, or without `address`, it exits 1 naming the missing key.
 
 Keys of the `[requirements]` table:
 
@@ -249,7 +265,7 @@ the working directory, the home folder or the environment.
 
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
-writes only under its `[refresh] dir`, and a later `gantry serve` writes
+writes only under its `[refresh] dir`, and `gantry serve` writes
 nothing. Every other root is read-only. A write, rename or removal must act
 below some writable root: at a root's own path it would change the folder
 above. Creating the root folder is the one exception. A root inside a writable
@@ -411,7 +427,8 @@ pages, the index, the reasons and the errors. The page's durations use
 | 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
-`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)).
+`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so does
+`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)).
 
 ## Supported platforms
 
@@ -472,12 +489,14 @@ A later issue that needs a key adds it, in its own change, to:
 1. the key registry in `gantry/config.py` (`KEYS`, `SITE_KEYS` for a
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
    table, `REFRESH_KEYS` for a key of the `[refresh]` table, `MACHINE_KEYS`
-   for a per-machine key, or `LIVE_KEYS` for a key of the `[live]` table), with its
+   for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table, or
+   `SERVE_KEYS` for a key of the `[serve]` table), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,
    `RefreshSettings` for a `[refresh]` key, `MachineSettings` for a
-   per-machine key, or `LiveSettings` for a `[live]` key) that
+   per-machine key, `LiveSettings` for a `[live]` key, or `ServeSettings`
+   for a `[serve]` key) that
    `load_config` fills; a path key is resolved there like the
    others (a test checks every registry key has its field);
 3. a row in the tables above, whose Owner cell is the registry's owner

@@ -64,6 +64,9 @@ GANNET = "\n[machine.gannet]\n"
 LIVE = "\n[live]\n"
 FROM_1_TO_86400 = "an integer from 1 to 86400"
 PATHS = "must be a path string or a non-empty list of path strings"
+SV = "\n[serve]\n"
+PORT = "an integer from 1 to 65535"
+NAMES = "a list of DNS names"
 
 ERROR_CASES = {
     "missing": (_missing, ["cannot read the config: "]),
@@ -152,7 +155,20 @@ ERROR_CASES = {
     "live-age-bool": (_raw(tail=LIVE + "max_age_seconds = true\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
     "live-age-float": (_raw(tail=LIVE + "max_age_seconds = 2.0\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
     "live-age-string": (_raw(tail=LIVE + 'max_age_seconds = "120"\n'), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    "serve-not-table": (_raw(serve="1"), ["'serve'", "must be a table"]),
+    "serve-unknown-key": (_raw(tail=SV + "foo = 1\n"), ["'serve.foo'"]),
+    "serve-port-0": (_raw(tail=SV + "port = 0\n"), ["'serve.port'", PORT]),
+    "serve-port-65536": (_raw(tail=SV + "port = 65536\n"), ["'serve.port'", PORT]),
+    "serve-port-bool": (_raw(tail=SV + "port = true\n"), ["'serve.port'", PORT]),
+    "serve-hostnames-string": (_raw(tail=SV + 'hostnames = "build.example"\n'), ["'serve.hostnames'", NAMES]),
+    "serve-hostnames-int-entry": (_raw(tail=SV + "hostnames = [1]\n"), ["'serve.hostnames'", NAMES]),
+    "serve-hostnames-empty-entry": (_raw(tail=SV + 'hostnames = [""]\n'), ["'serve.hostnames'", NAMES]),
+    "serve-hostnames-wildcard": (_raw(tail=SV + 'hostnames = ["*"]\n'), ["'serve.hostnames'", NAMES]),
+    "serve-hostnames-port": (_raw(tail=SV + 'hostnames = ["name:8080"]\n'), ["'serve.hostnames'", NAMES]),
+    "serve-hostnames-ip": (_raw(tail=SV + 'hostnames = ["192.0.2.7"]\n'), ["'serve.hostnames'", NAMES]),
+    "serve-address-int": (_raw(tail=SV + "address = 1\n"), ["'serve.address'", "must be a string"]),
 }
+SERVE_ROWS = 12
 
 
 @pytest.mark.parametrize("case", sorted(ERROR_CASES))
@@ -165,6 +181,10 @@ def test_config_errors_exit_1(tmp_path, capsys, case):
     assert [f for f in fragments if f not in err] == [], err
     if any("UTF-8 at byte" in f for f in fragments):
         assert "not valid TOML" not in err, err
+
+
+def test_serve_error_rows_are_counted():
+    assert len([case for case in ERROR_CASES if case.startswith("serve-")]) == SERVE_ROWS
 
 
 # --- the path predicate --------------------------------------------------------
@@ -620,7 +640,7 @@ def test_docs_list_every_key():
     missing = [
         key.name
         for key in (cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS + cfg.MACHINE_KEYS
-                    + cfg.LIVE_KEYS)
+                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS)
         if not any(row[0] == key.doc_name and key.owner in row for row in rows)
     ]
     assert missing == []
@@ -641,6 +661,8 @@ def test_every_key_has_a_field():
     for registry, record in ((cfg.MACHINE_KEYS, cfg.MachineSettings), (cfg.LIVE_KEYS, cfg.LiveSettings)):
         named = {f.name for f in dataclasses.fields(record)}
         missing += [key.name for key in registry if key.name not in named]
+    serve_fields = {f.name for f in dataclasses.fields(cfg.ServeSettings)}
+    missing += [key.name for key in cfg.SERVE_KEYS if key.name not in serve_fields]
     assert missing == []
 
 
@@ -832,6 +854,41 @@ def test_config_doc_lane_plan_row():
     cells = [cell.strip() for cell in _doc_row("lane_plan").split("|")[1:-1]]
     assert (cells[1], cells[2], cells[3], cells[5]) == ("path", "no", "none", "#283")
     assert "(lane-plan.md)" in cells[4] and "no command reads it yet" in cells[4]
+
+
+# --- the [serve] table (#64) --------------------------------------------------------
+
+
+def test_serve_defaults_and_values(tmp_path):
+    c = cfg.load_config(write_config(tmp_path / "absent"))
+    assert c.serve == cfg.ServeSettings(None, 8080, ())
+    p = write_config(tmp_path / "set", tail=SV + 'address = "192.0.2.1"\nport = 8443\n'
+                     'hostnames = ["Build.Example", "b.example"]\n')
+    assert cfg.load_config(p).serve == cfg.ServeSettings("192.0.2.1", 8443, ("Build.Example", "b.example"))
+    for port in (1, 65535):
+        p = write_config(tmp_path / f"port-{port}", tail=SV + f"port = {port}\n")
+        assert cfg.load_config(p).serve.port == port
+    # The loader checks only that address is a string; gantry serve judges its value (D2).
+    for n, address in enumerate(("0.0.0.0", "")):
+        p = write_config(tmp_path / f"address-{n}", tail=SV + f'address = "{address}"\n')
+        assert cfg.load_config(p).serve.address == address
+
+
+def test_config_doc_serve_rows():
+    expected = {
+        "[serve]": ("table", "none"),
+        "address": ("a string", "none"),
+        "port": (PORT, "`8080`"),
+        "hostnames": (NAMES, "`[]`"),
+    }
+    for name, (kind, default) in expected.items():
+        cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
+        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#64", cells
+
+
+def test_sample_config_has_no_serve_table():
+    # The demo is built, not served (#64).
+    assert "serve" not in tomllib.loads(Path(GANTRY_SAMPLE).read_text(encoding="utf-8"))
 
 
 # --- config_version 2 and portfolio_json (#12) ----------------------------------------

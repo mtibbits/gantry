@@ -919,7 +919,7 @@ def test_portfolio_config_error_exits_1(tmp_path, capsys):
     assert err.startswith("gantry: error:")
 
 
-@pytest.mark.parametrize("command", ["portfolio", "fires", "refresh"])
+@pytest.mark.parametrize("command", ["portfolio", "fires", "refresh", "serve"])
 def test_check_command_no_config_exits_2(capsys, command):
     with pytest.raises(SystemExit) as exc:
         main([command])

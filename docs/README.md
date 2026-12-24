@@ -32,8 +32,10 @@ and how to try the demo.
   list of fires that are not leaves yet, its entries and how they end, and
   how `gantry fires` checks it.
 - [refresh-and-serve.md](refresh-and-serve.md): the refresh job, `gantry
-  refresh`: what one run does, the refresh folder, the update record, its
-  exit codes, scheduling it, the update list and first-day failures.
+  refresh`, and the page server, `gantry serve`: what one run does, the
+  refresh folder, the update record, its exit codes, scheduling it, the
+  update list, serving the pages, starting the server at boot, who can
+  reach the pages and first-day failures.
 - [daily-screen.md](daily-screen.md): the daily screen; today the fires
   every full build collects across sites, what each status means, and the
   `fires:` line the build prints.
