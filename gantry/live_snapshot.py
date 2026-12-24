@@ -43,6 +43,9 @@ RECORD_PARTS = ("checklist", "stuck")
 READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
 STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
 
+# The reason of a missing machine that only the server reads. No config can name one before #282.
+BY_SERVER = "not read by a build"
+
 LABEL = "the snapshot"
 NOT_JSON = "the snapshot is not valid JSON: {reason}"
 REPEATED = "the snapshot uses a key twice in one object"

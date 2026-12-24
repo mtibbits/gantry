@@ -264,7 +264,7 @@ def _not_known(record, result, site, issue) -> str | None:
     return _hidden(result, site, issue)
 
 
-def _shown(lane, site, issue) -> str:
+def shown_issue(lane, site, issue) -> str:
     """An issue's name in a lane: with its site, unless that is the lane's only one."""
     return issue if lane.sites == (site,) else f"{site}:{issue}"
 
@@ -283,7 +283,7 @@ def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
         status = NEW
     waits = {}
     for entry, *target in () if finished else sites.waits(site, leaf, recorded.get(key, ())):
-        shown = entry if target[1] is None else _shown(lane, *target)
+        shown = entry if target[1] is None else shown_issue(lane, *target)
         wait = Wait(shown, *target, lane_of.get(tuple(target)))
         waits.setdefault(wait.text, wait)
     stuck = None if record is None else record.stuck
@@ -335,7 +335,7 @@ class _Lane:
         return session.session.site, session.session.issue
 
     def name(self, key, machine=None) -> str:
-        shown = _shown(self.lane, *key)
+        shown = shown_issue(self.lane, *key)
         return shown if machine in (None, self.lane.machine) else f"{shown} (on {machine})"
 
     def other_lanes(self, issue) -> list[Wait]:

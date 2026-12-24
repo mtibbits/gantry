@@ -59,17 +59,17 @@ class PhaseRow(NamedTuple):
     why: str | None  # set if and only if every look is unknown
 
 
-def _unknown(why: str) -> PhaseRow:
+def unknown_row(why: str) -> PhaseRow:
     return PhaseRow(("unknown",) * len(PHASE_NAMES), why)
 
 
 def checklist_row(state: dr.ChecklistState) -> PhaseRow:
     """The row of a read checklist."""
     if state.problems:
-        return _unknown("; ".join(WHY_PROBLEM[problem] for problem in state.problems))
+        return unknown_row("; ".join(WHY_PROBLEM[problem] for problem in state.problems))
     unnamed = next((step for step in state.steps if step.name not in STEP_PHASES), None)
     if unnamed is not None:
-        return _unknown(WHY_NAME.format(number=unnamed.number))
+        return unknown_row(WHY_NAME.format(number=unnamed.number))
     nxt = state.next_step
     at = STEP_PHASES[nxt.name] if nxt is not None else None
     looks = []
@@ -95,14 +95,14 @@ def leaf_row(records: dr.SiteRecords, issue: str | None) -> PhaseRow | None:
     if issue is None:
         return None
     if records.status != dr.READ:
-        return _unknown(WHY_NOT_READ.format(reason=records.reason))
+        return unknown_row(WHY_NOT_READ.format(reason=records.reason))
     if issue in records.skipped:
-        return _unknown(WHY_SKIPPED.format(reason=records.skipped[issue]))
+        return unknown_row(WHY_SKIPPED.format(reason=records.skipped[issue]))
     folder = records.issues.get(issue)
     if folder is None or folder.checklist.status == dr.ABSENT:
         return None
     if folder.checklist.status == dr.UNREADABLE and folder.checklist.reason == dr.FOLDER_MISSING:
         return None  # the folder went between the listing and its read: no folder, as fires.holds_marker reads it
     if folder.checklist.status != dr.PRESENT:
-        return _unknown(folder.checklist.reason)
+        return unknown_row(folder.checklist.reason)
     return checklist_row(folder.checklist.value)
