@@ -319,6 +319,14 @@ def _render_lanes(result):
         return None, _lanes_reason(e, result.roots)
 
 
+# The views that are one text and one error, in the order they are written: (file, renderer, the BuildResult field
+# that holds the error, the form of a write error).
+PLAIN_VIEWS = (
+    (week.PAGE, _render_week, "week_error", WEEK_WRITE_ERROR),
+    (lanes.PAGE, _render_lanes, "lanes_error", LANES_WRITE_ERROR),
+)
+
+
 def own_status(site) -> str | None:
     """Gantry's own status of a site (#12): "wbs", "no_wbs", "no_devdoc_dir" or "not_file", from its
     SiteEntry.problem; None for any other problem, which is not compared with the document."""
@@ -835,18 +843,16 @@ def write_all(result):
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
-    history = {}
-    week_text, error = _render_week(result)
-    result = replace(result, week_error=error)
-    lanes_text, error = _render_lanes(result)
-    result = replace(result, lanes_error=error)
+    history, plain = {}, {}
+    for file, render, error_field, _ in PLAIN_VIEWS:
+        plain[file], error = render(result)
+        result = replace(result, **{error_field: error})
     strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
     result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
     index_text, index_error = _render_index(result, slots)
-    rendered = {nav.INDEX: index_text, week.PAGE: week_text, lanes.PAGE: lanes_text,
-                views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
+    rendered = {nav.INDEX: index_text, **plain, views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
     result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None))
 
@@ -864,24 +870,18 @@ def write_all(result):
     result = replace(result, pages=pages, summaries=summaries)
 
     stale = bool(failed)  # a view rendered so far may not report the latest failure
-    if week_text is not None:
+    for file, render, error_field, form in PLAIN_VIEWS:
+        text = plain[file]
+        if text is None:
+            continue
         if stale:
-            week_text, error = _render_week(result)
-        if week_text is not None:
-            error = _write_view(result, out, week.PAGE, week_text, WEEK_WRITE_ERROR)
+            text, error = render(result)
+        if text is not None:
+            error = _write_view(result, out, file, text, form)
         if error is None:
-            written.append(out / week.PAGE)
+            written.append(out / file)
         else:
-            result, stale = replace(result, week_error=error), True
-    if lanes_text is not None:
-        if stale:
-            lanes_text, error = _render_lanes(result)
-        if lanes_text is not None:
-            error = _write_view(result, out, lanes.PAGE, lanes_text, LANES_WRITE_ERROR)
-        if error is None:
-            written.append(out / lanes.PAGE)
-        else:
-            result, stale = replace(result, lanes_error=error), True
+            result, stale = replace(result, **{error_field: error}), True
     if strategic_text is not None:
         if stale:
             strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
@@ -927,7 +927,7 @@ def _render_index(result, slots):
     `slots` is index_slots' value, {} without a strategic page. The list of views holds each
     one the result has no error for, and the reason in place of the matrix's link. Only a file
     error is caught."""
-    links = (_week_link(result), lanes.LINK if result.lanes is not None and result.lanes_error is None else None)
+    links = (_week_link(result), _lanes_link(result))
     view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     try:
@@ -939,6 +939,11 @@ def _render_index(result, slots):
 def _week_link(result):
     """The week view's (label, href), or None when there is no week view or it failed."""
     return week.LINK if result.plan is not None and result.week_error is None else None
+
+
+def _lanes_link(result):
+    """The lane board's (label, href), or None when there is no lane plan or the board failed."""
+    return lanes.LINK if result.lanes is not None and result.lanes_error is None else None
 
 
 def _render_rtm(result):

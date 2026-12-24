@@ -194,9 +194,9 @@ def test_no_state_by_color_alone():
     t = tree(view.render_lanes(full_value()))
     assert len({row(t, n)[0] for n in range(7)}) == 7
     rules = sheet()
-    assert "solid" in rule(rules, ".l-needs::before")["border-left"]
+    assert "solid" in rule(rules, ".l-needs_you::before")["border-left"]
     assert "dotted" in rule(rules, ".l-unknown::before")["border-left"]
-    assert rule(rules, ".l-needs .word")["text-transform"] == "uppercase"
+    assert rule(rules, ".l-needs_you .word")["text-transform"] == "uppercase"
     for state in ("idle", "blocked"):
         assert rule(rules, f".l-{state} .word")["text-decoration"] == "underline"
     for state in ("working", "waiting", "empty"):
@@ -206,7 +206,7 @@ def test_no_state_by_color_alone():
 def test_only_needs_you_is_loud():
     filled = {s for prelude, body in sheet() if not prelude.startswith("@") and "background" in decls(body)
               for s in selectors(prelude) if ".l-" in s}
-    assert filled == {".l-needs .word"}
+    assert filled == {".l-needs_you .word"}
 
 
 def test_late_resets_every_state():
@@ -303,17 +303,14 @@ def line_shapes(t, lane=0):
     (6, 2, [["box"] * 6, ["held", "box", "box"]]),
     (0, 7, [["held"] + ["box"] * 6, ["box"]]),
     (3, 0, [["box"] * 3]),
+    (6, 0, [["box"] * 6]),
+    (7, 0, [["box"] * 6, ["box"]]),
 ])
-def test_the_divider_stands_before_the_first_held_back_issue(open_, held, shapes):
+def test_six_boxes_to_a_line_and_the_divider_before_the_first_held_back_issue(open_, held, shapes):
     lane = h.lane(*range(1, open_ + 1), *(h.held(n) for n in range(20, 20 + held)))
     t = draw(lane)
     assert line_shapes(t) == shapes
     assert [text_of(t, i) for i in find(t, "div", ["held"])] == ["held back"] * bool(held)
-
-
-def test_a_seventh_box_starts_a_line():
-    assert line_shapes(draw(h.lane(*range(1, 7)))) == [["box"] * 6]
-    assert line_shapes(draw(h.lane(*range(1, 8)))) == [["box"] * 6, ["box"]]
 
 
 def test_no_open_issue():
@@ -376,7 +373,7 @@ def units(selector, prop):
 
 def test_the_sheet_and_the_code_agree_on_the_geometry():
     assert view.WIDTH == view.HEAD + view.PER_LINE * (view.BOX + view.GAP) + view.DIVIDER == 1468
-    assert units(".board", "width") == units(".arrows", "width") == [view.WIDTH]
+    assert units(".board", "width") == [view.WIDTH] and rule(sheet(), ".arrows")["width"] == "100%"
     assert units(".head", "width") == [view.HEAD]
     assert (units(".box", "width"), units(".box", "height")) == ([view.BOX], [view.BOX_HIGH])
     assert units(".box", "margin-right") == units(".held", "margin-right") == [view.GAP]

@@ -38,9 +38,9 @@ a { color: var(--link); }
 .frame { overflow-x: auto; }
 .board { position: relative; width: calc(1468 * var(--u)); border-top: 1px solid var(--rule);
          print-color-adjust: exact; -webkit-print-color-adjust: exact; }
-.arrows { position: absolute; left: 0; top: 0; width: calc(1468 * var(--u)); height: auto; }
+.arrows { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
 .arrows .wait { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.arrows marker path { fill: var(--muted); }
+.arrows .wait-end { fill: var(--muted); }
 .lane { display: flex; border-bottom: calc(1 * var(--u)) solid var(--rule); }
 .head { position: relative; flex: none; box-sizing: border-box; width: calc(374 * var(--u));
         min-height: calc(86 * var(--u)); padding: calc(4 * var(--u)) calc(12 * var(--u)); }
@@ -57,16 +57,12 @@ a { color: var(--link); }
 /* The state: a word, and a cue that is not colour. The class is on the block that says the state, so the words for
    an old snapshot have a cue of their own. */
 .now::before, .late::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; }
-.word { font-weight: 700; }
-.l-needs::before { border-left: calc(6 * var(--u)) solid var(--loud); }
-.l-needs .word { background: var(--loud); color: var(--loud-ink); text-transform: uppercase;
+.l-needs_you::before { border-left: calc(6 * var(--u)) solid var(--loud); }
+.l-needs_you .word { background: var(--loud); color: var(--loud-ink); text-transform: uppercase;
                  padding: 0 calc(5 * var(--u)); border-radius: calc(3 * var(--u)); }
 .l-unknown::before { border-left: calc(5 * var(--u)) dotted var(--muted); }
-.l-idle .word { text-decoration: underline; }
-.l-blocked .word { text-decoration: underline; }
-.l-working .word { color: var(--muted); }
-.l-waiting .word { color: var(--muted); }
-.l-empty .word { color: var(--muted); }
+.l-idle .word, .l-blocked .word { text-decoration: underline; }
+.l-working .word, .l-waiting .word, .l-empty .word { color: var(--muted); }
 
 .line { display: flex; height: calc(86 * var(--u)); box-sizing: border-box; padding-top: calc(6 * var(--u)); }
 .line .none { color: var(--muted); font-size: calc(12.5 * var(--u)); line-height: calc(74 * var(--u)); }

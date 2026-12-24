@@ -179,7 +179,7 @@ def _head(lane, machines) -> str:
         late = _block("late l-unknown gone", STATE_WORDS["unknown"], LATE_WHY.format(machines=", ".join(rests_on)),
                       LATE_BEFORE.format(word=word, reason=reason))
     title = _cut("h2", "lane-name", f"{lane['name']} on {name}", f"{esc(lane['name'])} <span>on {esc(name)}</span>")
-    now = _block(f"now l-{'needs' if lane['state'] == 'needs_you' else lane['state']}", word, reason, more, own_late)
+    now = _block(f"now l-{lane['state']}", word, reason, more, own_late)
     return f'<div class="head">{title}{now}{late}</div>'
 
 
@@ -249,9 +249,8 @@ def _arrows(lanes) -> str:
                              f'{num(x2)},{num(y2)}" marker-end="url(#wait-end)"/>')
     if not paths:
         return ""
-    return (f'<svg class="arrows" viewBox="0 0 {WIDTH} {tops[-1]}" aria-hidden="true"><defs>'
-            '<marker id="wait-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
-            f'orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z"/></marker></defs>{"".join(paths)}</svg>')
+    return (f'<svg class="arrows" viewBox="0 0 {WIDTH} {tops[-1]}" aria-hidden="true">'
+            f'<defs>{leafbox.arrowhead("wait-end")}</defs>{"".join(paths)}</svg>')
 
 
 # --- the page ---------------------------------------------------------------------------------

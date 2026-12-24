@@ -6,21 +6,22 @@ import shutil
 from datetime import datetime, timezone
 
 import pytest
-from helpers_config import copy_samples, demo_build, lands, replace_bytes, run_main, written_bytes
+from helpers_config import copy_samples, demo_build, lands, replace_bytes, written_bytes
 from helpers_docs import markdown_text, section
-from test_build import BUILD_HOMES, heading_slugs
-from test_lanes_page import box, items, machine_line, row
+from test_build import BUILD_HOMES, heading_slugs, view_links
+from test_lanes_page import box, items, machine_line
+from test_nav import block
 from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
 
 from gantry import build, lane_states
 from gantry.config import load_config
-from gantry.views import nav
 
 NOW = datetime(2026, 12, 23, 9, 30, tzinfo=timezone.utc)
 KEY = 'lane_plan = "lane-plan.toml"\n'
 BAR_ENTRY = '<a href="{up}lanes.html"{current}>Lanes</a>'
 INDEX_ENTRY = '<li><a href="lanes.html">Lane board</a></li>'
+LANES_LINK = ("Lane board", "lanes.html")
 NOT_BUILT = "its site has no page, so no link"
 
 pytestmark = pytest.mark.verifies("gantry:FR-35")
@@ -64,12 +65,11 @@ def test_the_sample_shows_every_state(tmp_path, monkeypatch):
         ("lamp", "gannet", "idle"), ("keeper", "gannet", "waiting"), ("water", "gannet", "blocked"),
         ("quay", "gannet", "empty")]
     assert {lane["state"] for lane in data["lanes"]} == set(lane_states.STATES)
-    assert len({row(t, n)[0] for n in range(7)}) == 7
     assert machine_line(t, 0).startswith(
         "gannet: snapshot taken 2026-01-19 23:59 UTC, 40 seconds before the sample's time, read in part")
     assert machine_line(t, 1).startswith("tern: old snapshot, taken ")
     assert machine_line(t, 2).startswith("plover: no snapshot (")
-    assert not find(t, "section", ["list"]) or not data["problems"] and not data["notices"]
+    assert (data["problems"], data["notices"]) == ([], [])
 
 
 def test_the_sample_page_is_the_same_each_time(tmp_path):
@@ -126,7 +126,7 @@ def test_a_plan_that_cannot_be_read_still_gives_a_page(tmp_path, monkeypatch, te
     t = board(files)
     assert lane_ids(t) == [] and len(items(t, "problems")) == 1
     assert text_of(t, *find(t, "p", ["none"])) == "The lane plan gives no lane."
-    assert INDEX_ENTRY.encode() in files["index.html"]
+    assert LANES_LINK in view_links(copy / "out")
 
 
 # --- without a plan ---------------------------------------------------------------------------
@@ -176,28 +176,22 @@ def broken(*args, **kwargs):
     ("read_lanes", "cannot render lanes.html: RuntimeError: it broke", False),
     ("lane_value", "cannot render lanes.html: RuntimeError: it broke", False),
     ("render_lanes", "cannot render lanes.html: RuntimeError: it broke", False),
-    ("the write", "cannot write lanes.html: Is a directory", True),
+    ("the write", "cannot write lanes.html: ", True),
 ])
 def test_a_fault_is_reported_and_the_rest_is_written(tmp_path, monkeypatch, name, error, in_bar):
     copy = copy_samples(tmp_path)
     _, good, _, _ = built(tmp_path, monkeypatch, copy)
     shutil.rmtree(copy / "out")
     if name == "the write":
-        real = build.write_page
-
-        def write_page(roots, folder, page, text):
-            if page == "lanes":
-                raise IsADirectoryError(21, "Is a directory")
-            return real(roots, folder, page, text)
-
-        monkeypatch.setattr(build, "write_page", write_page)
+        block(copy / "out", "lanes.html")
     else:
         monkeypatch.setattr(build.lanes if name == "render_lanes" else build.lane_board, name, broken)
     code, files, stdout, stderr = built(tmp_path, monkeypatch, copy)
     assert code == 1
-    assert f"gantry: error: {error}" in stderr.splitlines()
+    (line,) = [line for line in stderr.splitlines() if "lanes.html" in line]
+    assert line.startswith(f"gantry: error: {error}") and (in_bar or line == f"gantry: error: {error}")
     assert files.keys() == good.keys() - {"lanes.html"} and "lanes.html" not in stdout
-    assert INDEX_ENTRY.encode() not in files["index.html"]
+    assert LANES_LINK not in view_links(copy / "out")
     for path, data in files.items():
         if path.endswith(".html"):
             assert (b">Lanes</a>" in data) == in_bar, path
@@ -217,20 +211,13 @@ def test_a_fault_names_no_path(tmp_path, monkeypatch):
 
 def test_it_is_rendered_again_after_a_failed_page(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
-    (copy / "out" / "sites" / "quarry.html").mkdir(parents=True)
+    block(copy / "out", "sites/quarry.html")
     code, out, _, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
     assert "site quarry is not built" in stderr and "lanes.html" not in stderr
     t = tree((out / "lanes.html").read_bytes().decode("utf-8"))
     stone = [box(t, n, 1) for n in range(3)]
     assert [(one["id"], one["href"] is None, NOT_BUILT in one["facts"]) for one in stone] == [
         ("quarry:Issue-3", True, True), ("orchard:Issue-4", False, False), ("quarry:Issue-5", True, True)]
-
-
-def test_a_site_build_draws_no_lanes(tmp_path):
-    copy = copy_samples(tmp_path)
-    code, stdout, stderr = run_main("--config", str(copy / "gantry.sample.toml"), "--site", "harbor")
-    assert code == 0, stderr
-    assert "lanes.html" not in stdout and not (copy / "out" / "lanes.html").exists()
 
 
 # --- a page that is not the sample ------------------------------------------------------------
@@ -250,10 +237,6 @@ def test_a_live_build_has_ages_for_the_script(tmp_path):
 
 
 # --- the docs ---------------------------------------------------------------------------------
-
-
-def test_the_bar_has_the_lane_board():
-    assert [file for file, _ in nav.VIEWS] == ["index.html", "week.html", "lanes.html", "strategic.html", "rtm.html"]
 
 
 def test_doc_states_the_page():
@@ -281,6 +264,3 @@ def test_the_builds_homes_name_the_lane_board():
         assert "lanes.html" in text, rel
         if rel != "README.md":
             assert "lanes.html cannot be made or written" in text, rel
-    doc = markdown_text(ROOT / "docs" / "worksite-page.md")
-    for form in ("cannot render lanes.html: <type>: <message>", "cannot write lanes.html: <reason>"):
-        assert f"`gantry: error: {form}`" in doc

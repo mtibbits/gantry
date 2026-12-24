@@ -413,16 +413,13 @@ def _build_all(config, *, marker=False):
         count = sum(1 for entry in result.plan.report if entry["kind"] == CAPACITY_INVALID)
         print(CAPACITY_INVALID_LINE.format(count="1 violation" if count == 1 else f"{count} violations"),
               file=sys.stderr)
-    if result.week_error is not None:
-        print(f"gantry: error: {_flagged(result.week_error, marker)}", file=sys.stderr)
-    if result.lanes_error is not None:
-        print(f"gantry: error: {_flagged(result.lanes_error, marker)}", file=sys.stderr)
-    if plan_error is not None:
-        print(f"gantry: error: cannot write {PLAN_FILE}: {_flagged(plan_error, marker)}", file=sys.stderr)
-    if result.strategic_error is not None:
-        # "cannot render" or "cannot write", as the week view's line; the index has no headline or shares, and
-        # its own list of views no link (#23).
-        print(f"gantry: error: {_flagged(result.strategic_error, marker)}", file=sys.stderr)
+    # Each of these makes the exit code 1. A view's is "cannot render" or "cannot write", and the index then has no
+    # link to it; without the strategic page it has no headline or shares either (#23).
+    plan_line = None if plan_error is None else f"cannot write {PLAN_FILE}: {plan_error}"
+    errors = [error for error in (result.week_error, result.lanes_error, plan_line, result.strategic_error)
+              if error is not None]
+    for error in errors:
+        print(f"gantry: error: {_flagged(error, marker)}", file=sys.stderr)
     if index_error is not None:
         # The index, or the output folder itself, cannot be written: no marker.
         print(f"gantry: error: cannot write {index}: {_flagged(index_error, marker)}", file=sys.stderr)
@@ -431,8 +428,7 @@ def _build_all(config, *, marker=False):
         print("gantry: error: no site page was written", file=sys.stderr)
         code = 1
     else:
-        errors = (plan_error, result.week_error, result.lanes_error, result.strategic_error)
-        code = 0 if all(error is None for error in errors) else 1
+        code = 1 if errors else 0
     if marker:
         # The last write: after the plan file, never printed (the fires line stays last on stdout).
         try:

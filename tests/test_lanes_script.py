@@ -117,11 +117,12 @@ def test_a_hidden_page_catches_up(tmp_path):
         assert shown(page, 0)[0] == "unknown"
 
 
-@pytest.mark.parametrize("seconds", [1, 59, 119, 120, 7199, 7200, 172799, 172800])
-def test_age_words_agree(tmp_path, seconds):
-    got = {**two_lanes(), "limit": 10 ** 6}
-    with opened(tmp_path, got, h.TAKEN + timedelta(seconds=seconds, milliseconds=900)) as page:
-        assert line(page) == f"gannet: snapshot taken {AT}, {view.age_words(seconds)} ago"
+def test_age_words_agree(tmp_path):
+    with opened(tmp_path, {**two_lanes(), "limit": 10 ** 6}, h.TAKEN) as page:
+        for seconds in (1, 59, 119, 120, 7199, 7200, 172799, 172800):
+            page.set_clock(h.TAKEN + timedelta(seconds=seconds - 1, milliseconds=900))
+            page.advance(1)
+            assert line(page) == f"gannet: snapshot taken {AT}, {view.age_words(seconds)} ago"
 
 
 def test_sample_mode_runs_no_clock(tmp_path):
@@ -131,8 +132,12 @@ def test_sample_mode_runs_no_clock(tmp_path):
 
 
 def test_hostile_text_stays_text(tmp_path):
-    for text in HOSTILE:
-        got = {**planted(text), "sample": False}
-        with opened(tmp_path, got, OLD_AT + timedelta(seconds=1)) as page:
-            assert shown(page, 0)[0] == "unknown"  # a machine named __proto__ is found too
-            assert page.planted_nodes([text]) == Planted([], [], [])
+    """One page with a lane, a machine and an entry in each list for each text."""
+    each = [planted(text) for text in HOSTILE]
+    got = {**each[0], "sample": False}
+    for key in ("lanes", "machines", "problems", "notices", "sessions"):
+        got[key] = [one[key][0] for one in each]
+    with opened(tmp_path, got, OLD_AT + timedelta(seconds=1)) as page:
+        for n, text in enumerate(HOSTILE):  # a machine named __proto__ is found too
+            assert shown(page, n)[0] == "unknown", text
+        assert page.planted_nodes(HOSTILE) == Planted([], [], [])
