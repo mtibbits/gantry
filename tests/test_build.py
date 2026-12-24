@@ -37,7 +37,8 @@ from helpers_config import (
     written_bytes,
 )
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
+from sample_roles import (BUSY, LOOK_BACKS, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED,
+                          UNREADABLE, UNREADABLE_REASON)
 from test_samples import ROOT
 from test_week_page import list_lines, placed_nodes
 from test_worksite_page import panel_items, tree
@@ -247,18 +248,18 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     assert written_files(out) == sorted(["index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html",
-                                         "rtm.csv", *(f"sites/{s}.html" for s in READABLE)])
+                                         "rtm.csv", *LOOK_BACKS, *(f"sites/{s}.html" for s in READABLE)])
     printed = stdout.splitlines()
     # The fires line is last (#32).
     assert printed[-1] == DEMO_FIRES_LINE
     printed = printed[:-1]
     projects = [p for p in sample_projects() if p in READABLE]
-    # The paths (the week view, #38, then strategic.html, #23, then rtm.html and rtm.csv, #73,
-    # before the index; the plan file last, #61), then the in-trace sample sites' trace lines
-    # (#20, #71), in config order.
+    # The paths (the week view, #38, then the look-back pages newest first, #300, then strategic.html,
+    # #23, then rtm.html and rtm.csv, #73, before the index; the plan file last, #61), then the
+    # in-trace sample sites' trace lines (#20, #71), in config order.
     assert printed[:-2] == [str(out / "sites" / f"{s}.html") for s in projects] + [
-        str(out / "week.html"), str(out / "strategic.html"), str(out / "rtm.html"), str(out / "rtm.csv"),
-        str(out / "index.html"), str(out / "week-plan.json")]
+        str(out / "week.html"), *(str(out / name) for name in LOOK_BACKS), str(out / "strategic.html"),
+        str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"), str(out / "week-plan.json")]
     assert [line.partition(": ")[0] for line in printed[-2:]] == [f"trace {OWN_UNIT}", f"trace {SMALL}"]
     printed = printed[:-2]
     assert all(os.path.isabs(line) for line in printed)
@@ -267,10 +268,11 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
 def test_index_links_every_written_page(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     links = set(content_links((out / "index.html").read_bytes().decode("utf-8")))
-    # Each site page, the week view (#38), the strategic page (#23) and the traceability matrix (#73).
+    # Each site page, the week view (#38), the strategic page (#23), the traceability matrix (#73) and
+    # the look-back page of the newest finished week (#300), which links the other weeks.
     assert links == ({f"sites/{p.name}" for p in (out / "sites").iterdir()}
-                     | {"week.html", "strategic.html", "rtm.html"})
-    assert len(links) == 7
+                     | {"week.html", "strategic.html", "rtm.html", LOOK_BACKS[1]})
+    assert len(links) == 8
 
 
 @pytest.mark.verifies("gantry:SR-6")
@@ -465,12 +467,16 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # two in each of its two panels, orchard's one and lighthouse's one), the
     # worksite pages link their boxes on another site (#68), and the trace
     # links across sites (#21): lighthouse its panel's quarry leaf, quarry
-    # its lighthouse:FR-2 row. The navigation bar (#292) adds one link to each view on every page.
-    bar = len(nav.VIEWS)
-    assert bar == 4
-    assert counts.pop("index.html") == 7 + bar
+    # its lighthouse:FR-2 row. The navigation bar (#292) adds one link to each view on every page, and
+    # one to the look-back page of the newest finished week (#300). The index links that page too, the
+    # strategic page links each of its five weekly rows' pages, and each look-back page links the week
+    # before it and the week after it; the week of 2026-01-05 links its one finished issue's leaf twice.
+    bar = len(nav.VIEWS) + 1
+    assert bar == 5
+    assert counts.pop("index.html") == 8 + bar
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
-    assert counts.pop("strategic.html") == 7 + 6 + bar
+    assert counts.pop("strategic.html") == 7 + 6 + len(LOOK_BACKS) + bar
+    assert [counts.pop(name) - bar for name in LOOK_BACKS] == [1, 2, 2 + 2, 2, 1]
     # The traceability matrix (#73): its CSV, the 24 serving leaves of its requirement rows and the
     # 17 rows of its leaf table on a built site, each linking that site's leaf.
     assert counts.pop("rtm.html") == 1 + 24 + 17 + bar
@@ -505,7 +511,7 @@ def test_encoded_key_anchor_and_href_land(tmp_path):
 def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
-    assert len(pages) == 8
+    assert len(pages) == 8 + len(LOOK_BACKS)
     for rel, text in pages.items():
         assert_no_external_resources(text)
         assert_page_safe(text, [])
@@ -580,7 +586,8 @@ def test_unwritable_sites_folder_still_writes_index(tmp_path, monkeypatch):
     (copy / "out").mkdir()
     (copy / "out" / "sites").write_bytes(b"a file, not a folder")
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
-    assert (code, stdout) == (1, f"{out / 'week.html'}\n{out / 'strategic.html'}\n{out / 'rtm.html'}\n{out / 'rtm.csv'}\n{out / 'index.html'}\n"
+    weeks = "".join(f"{out / name}\n" for name in LOOK_BACKS)
+    assert (code, stdout) == (1, f"{out / 'week.html'}\n{weeks}{out / 'strategic.html'}\n{out / 'rtm.html'}\n{out / 'rtm.csv'}\n{out / 'index.html'}\n"
                                  f"{out / 'week-plan.json'}\n{DEMO_FIRES_LINE}\n")
     lines = stderr.splitlines()
     for name in READABLE:
@@ -870,7 +877,7 @@ def test_band_is_attached_from_this_build(tmp_path, monkeypatch):
     ((_, model), kwargs), = renders
     assert model.binding.pool == "agent lanes"
     assert model.milestone.state == "not_configured"
-    assert kwargs == {"week_link": ("Week view", "week.html")}
+    assert kwargs == {"week_link": ("Week view", "week.html"), "look_backs": None}  # no [look_back] table (#300)
 
 
 @pytest.mark.parametrize("base", ["demo", "binds_attention", "binds_lanes"])
@@ -1393,8 +1400,9 @@ def test_demo_writes_week_page(tmp_path, monkeypatch):
     text = (out / "week.html").read_bytes().decode("utf-8")
     assert '<p class="label stamp">sample data as of 2026-01-20</p>' in text
     printed = stdout.splitlines()
-    # The strategic page (#23), then rtm.html and rtm.csv (#73), are written between the week view and the index.
-    assert printed.index(str(out / "week.html")) + 4 == printed.index(str(out / "index.html"))
+    # The look-back pages (#300), the strategic page (#23), then rtm.html and rtm.csv (#73), are written
+    # between the week view and the index.
+    assert printed.index(str(out / "week.html")) + len(LOOK_BACKS) + 4 == printed.index(str(out / "index.html"))
 
 
 def view_links(out):

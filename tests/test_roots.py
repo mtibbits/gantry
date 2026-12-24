@@ -921,7 +921,7 @@ def test_every_path_key_has_a_root_kind():
 # Each key registry in gantry.config, and how a root made from one of its keys is named.
 PATH_KEY_TABLES = {"KEYS": "", "SITE_KEYS": "site.s.", "REQUIREMENTS_KEYS": "requirements.",
                    "REFRESH_KEYS": "refresh.", "MACHINE_KEYS": "machine.s.", "LIVE_KEYS": "live.",
-                   "SERVE_KEYS": "serve."}
+                   "SERVE_KEYS": "serve.", "LOOK_BACK_KEYS": "look_back."}
 
 
 def _every_path_key(folder):

@@ -19,7 +19,7 @@ from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
 from helpers_docs import section
-from sample_roles import BUSY, SMALL
+from sample_roles import BUSY, LOOK_BACKS, SMALL
 from test_build import report_kinds, wbs_warnings
 from test_samples import ROOT
 
@@ -158,7 +158,7 @@ def test_demo_builds_byte_identical(tmp_path, monkeypatch):
     second = demo_build(tmp_path / "b", monkeypatch, copy=copy_samples(tmp_path / "b"))
     assert first[0] == second[0] == 0
     one, two = written_bytes(first[1]), written_bytes(second[1])
-    assert len(one) == 10
+    assert len(one) == 10 + len(LOOK_BACKS)
     assert one == two
     # The identity covers the cross-site path (#68): the pages link 6 boxes on another site.
     assert sum(text.count(b'class="fbox fbox-open" href="') for rel, text in one.items() if rel.startswith("sites/")) == 6
@@ -182,11 +182,11 @@ def test_outside_root_stamp_has_time(tmp_path):
     expected = BUILT_STAMP.format(when="2026-11-07 14:03 UTC", date="2026-01-20") + DATA_LINE
     assert result.stamp == expected
     result, paths, error = write_all(result)
-    assert error is None and len(paths) == 9
+    assert error is None and len(paths) == 9 + len(LOOK_BACKS)
     assert result.strategic_error is None
     # Every page; rtm.csv carries no stamp, as the plan file does not (#73)
     stamped = [path for path in paths if Path(path).name != "rtm.csv"]
-    assert len(stamped) == 8
+    assert len(stamped) == 8 + len(LOOK_BACKS)
     assert all(expected in Path(path).read_bytes().decode("utf-8") for path in stamped)
 
 
@@ -203,7 +203,7 @@ def test_stamp_shows_the_documents_time_outside_sample_mode(tmp_path):
     assert result.stamp.endswith(DATA_LINE) and DATA_WRITTEN.format(when="2026-01-12 09:30 UTC") == DATA_LINE
     _, paths, error = write_all(result)
     pages = [path for path in paths if str(path).endswith(".html")]
-    assert error is None and len(pages) == 8
+    assert error is None and len(pages) == 8 + len(LOOK_BACKS)
     assert all(DATA_LINE in Path(path).read_bytes().decode("utf-8") for path in pages)
 
 

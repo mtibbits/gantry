@@ -94,6 +94,11 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   reads this folder yet.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
+  Its `[look_back]` table (#300) asks for the look-back pages of the week
+  in progress and the four weeks before it, each from Monday at 00:00: the
+  weeks from 2026-01-19 back to 2025-12-22. The sample actuals hold no spans
+  of work and one finished issue with a session, so these pages show little
+  until #302 gives the samples more.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
 - `harbor/estimates-2026-01-15-effort-and-model-tiers.md`: harbor's
   estimates file, giving each open harbor leaf with an `issue:` an effort

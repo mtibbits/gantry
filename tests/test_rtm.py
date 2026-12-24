@@ -996,7 +996,7 @@ import os  # noqa: E402
 import check_demo  # noqa: E402
 from gantry.roots import OutsideRoots  # noqa: E402
 from helpers_config import demo_build  # noqa: E402
-from sample_roles import SMALL  # noqa: E402
+from sample_roles import LOOK_BACK_INDEX_LINK, LOOK_BACKS, SMALL  # noqa: E402
 from test_build import view_links  # noqa: E402
 from test_worksite_page import text_of  # noqa: E402
 
@@ -1024,15 +1024,16 @@ def test_full_build_writes_and_prints_both(tmp_path, monkeypatch):
     assert (out / rtm.PAGE).is_file() and (out / rtm.CSV_FILE).is_file()
     paths = [line for line in stdout.splitlines() if line.startswith(str(out))]
     sites = [p for p in paths if p.startswith(str(out / "sites"))]
-    assert paths == sites + [str(out / name) for name in ("week.html", "strategic.html", "rtm.html", "rtm.csv",
-                                                          "index.html", "week-plan.json")]
+    assert paths == sites + [str(out / name) for name in ("week.html", *LOOK_BACKS, "strategic.html", "rtm.html",
+                                                          "rtm.csv", "index.html", "week-plan.json")]
 
 
 def test_index_links_the_rtm(tmp_path, monkeypatch):
     """AC 7."""
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    assert view_links(out)[-1] == (rtm.TITLE, "rtm.html")
+    # Last but for the look-back link (#300).
+    assert view_links(out)[-2:] == [(rtm.TITLE, "rtm.html"), LOOK_BACK_INDEX_LINK]
 
 
 def test_site_build_writes_neither(tmp_path, monkeypatch):

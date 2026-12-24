@@ -12,6 +12,7 @@ from gantry.render import embed_json, esc
 from gantry.views import nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
+from sample_roles import LOOK_BACKS
 from test_build import view_links, written_pages
 from test_leaf_pane import blocks, media, rule
 from test_rtm import index_items
@@ -295,7 +296,7 @@ def sample_pages(tmp_path_factory):
 def test_every_page_of_the_sample_build_has_the_bar(sample_pages):
     out, pages = sample_pages
     sites = [rel for rel in pages if rel.startswith("sites/")]
-    assert len(sites) == 4 and sorted(pages) == sorted([*sites, *ALL_VIEWS])
+    assert len(sites) == 4 and sorted(pages) == sorted([*sites, *ALL_VIEWS, *LOOK_BACKS])
     for rel, text in pages.items():
         t = tree(text)
         (bar,) = bars(t)
@@ -305,7 +306,12 @@ def test_every_page_of_the_sample_build_has_the_bar(sample_pages):
         assert {t.elements[i]["tag"] for i in find(t, None, within=bar)} == {"a"}, rel
         up, own, mark = ("../", "index.html", "true") if rel in sites else ("", rel, "page")
         links = bar_links(text)
-        assert links == [(up + file, mark if file == own else None) for file in ALL_VIEWS], rel
+        # The last entry opens the newest finished week's look-back (#300): a look-back page marks it,
+        # as the page itself when it is that week's.
+        newest = LOOK_BACKS[1]
+        week = None if rel not in LOOK_BACKS else "page" if rel == newest else "true"
+        assert links == [*((up + file, mark if file == own else None) for file in ALL_VIEWS),
+                         (up + newest, week)], rel
         assert all(lands(out, rel, href) for href, _ in links), rel
 
 

@@ -6,6 +6,9 @@ With no table it writes none and every other page keeps its bytes. docs/look-bac
 """
 
 import re
+import shutil
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone, tzinfo
 
 import pytest
@@ -18,15 +21,19 @@ from gantry.look_back import last_weeks
 from gantry.views import look_back as view
 from gantry.views import nav
 from gantry.views import strategic as strategic_view
-from helpers_config import content_links, lands, page_links, run_main, write_site_tree
+from helpers_config import (content_links, copy_samples, demo_build, lands, page_links, run_main, write_site_tree,
+                            written_bytes)
+from helpers_demo import ROOT, child_env
 from helpers_look_back import G, merge, spans
 from helpers_strategic import page_data
+from sample_roles import LOOK_BACKS
 from test_look_back import Eastern, work
 from test_look_back_page import has_id, said, week_links
 from test_nav import bar_links, block, read
 from test_worksite_page import by_id, find, tree
 
 UTC = timezone.utc
+MACHINE_ZONE = build.look_back_zone  # the build's own rule, which the utc_zone fixture replaces
 TABLE = "\n[look_back]\n"
 W16, W09, W02 = (f"look-back-week-202611{day}T0000.html" for day in ("16", "09", "02"))
 OCT26 = "look-back-week-20261026T0000.html"
@@ -506,3 +513,82 @@ def test_the_links_change_no_figure(tmp_path):
     assert figures(tmp_path / "with" / "out") == figures(tmp_path / "without" / "out")
     with_data, without = (page_data(read(tmp_path / name / "out", "strategic.html")) for name in ("with", "without"))
     assert with_data["pace_all"] and {**with_data, "stamp": None} == {**without, "stamp": None}  # the data block
+
+
+# --- the sample installation, and a machine's own zone ----------------------------------------------
+
+SAMPLE_WEEKS = list(LOOK_BACKS)
+DOCS = ROOT / "docs"
+
+
+def test_sample_weeks(tmp_path, monkeypatch):
+    """The first acceptance criterion: the sample installation's build writes the week in progress and
+    the four before it, and every link lands, from the index and the strategic page too."""
+    monkeypatch.setattr(build, "look_back_zone", MACHINE_ZONE)
+    code, out, _, err = demo_build(tmp_path, monkeypatch)
+    assert (code, errors(err)) == (0, [])
+    assert weeks_written(out) == SAMPLE_WEEKS
+    written = pages(out)
+    for rel, text in written.items():
+        assert [href for href in page_links(text) if not lands(out, rel, href)] == [], rel
+    assert index_link(out)[1] == SAMPLE_WEEKS[1]
+    assert look_back_link(written["week.html"]) == SAMPLE_WEEKS[1]
+    linked = [href for href in content_links(written["strategic.html"]) if href.startswith(nav.LOOK_BACK_PREFIX)]
+    assert linked and set(linked) <= set(SAMPLE_WEEKS)
+    for older, newer in zip(SAMPLE_WEEKS[1:], SAMPLE_WEEKS):
+        assert newer in [href for _, href in week_links(written[older])]
+        assert older in [href for _, href in week_links(written[newer])]
+
+
+# A child build under the TZ the caller names. It first prints its own offset from UTC in hours on
+# 2026-01-20, so a test knows the zone took effect, on Linux and on Windows.
+CHILD = """
+import sys
+from datetime import datetime
+from pathlib import Path
+
+print(datetime(2026, 1, 20, 12).astimezone().utcoffset().total_seconds() / 3600, flush=True)
+from gantry import stamp
+from gantry.cli import main
+
+if sys.argv[2]:
+    stamp.sample_dir = lambda: Path(sys.argv[2])
+sys.exit(main(["build", "--config", sys.argv[1]]))
+"""
+
+
+def build_in_zone(tz, config, sample=""):
+    """`gantry build --config <config>` in a child whose TZ is `tz`; with `sample`, that folder is the
+    sample directory. The child's offset from UTC, in hours, on 2026-01-20."""
+    env = child_env(ROOT)
+    env["TZ"] = tz
+    ran = subprocess.run([sys.executable, "-P", "-B", "-c", CHILD, str(config), str(sample)], env=env,
+                         capture_output=True, timeout=300)
+    assert ran.returncode == 0, ran.stderr.decode("utf-8", "replace")
+    return float(ran.stdout.decode("utf-8").split()[0])
+
+
+def test_sample_weeks_are_the_same_bytes_in_any_time_zone(tmp_path):
+    """The first acceptance criterion's time zones: the sample build is the same bytes on a machine
+    nine hours ahead of UTC and on one five hours behind it."""
+    copy = copy_samples(tmp_path)
+    built = {}
+    for tz, offset in (("JST-9", 9.0), ("EST5EDT", -5.0)):
+        assert build_in_zone(tz, copy / "gantry.sample.toml", sample=copy) == offset
+        built[tz] = written_bytes(copy / "out")
+        shutil.rmtree(copy / "out")
+    assert set(SAMPLE_WEEKS) <= set(built["JST-9"])
+    assert sorted(built["JST-9"]) == sorted(built["EST5EDT"])
+    assert [name for name in built["JST-9"] if built["JST-9"][name] != built["EST5EDT"][name]] == []
+
+
+def test_build_in_a_machine_zone_that_changes_its_clock(tmp_path):
+    """The second acceptance criterion end to end: a build outside sample mode, on a machine whose own
+    zone changed its clock on 2026-11-01, writes the week across the change from 09:00 to 09:00."""
+    config = install(tmp_path, tail=TABLE + 'week_start = "friday 09:00"\nweeks = 1\n', as_of="2026-11-08")
+    assert build_in_zone("EST5EDT", config) == -5.0
+    out = tmp_path / "out"
+    assert weeks_written(out) == ["look-back-week-20261106T0900.html", "look-back-week-20261030T0900.html"]
+    t = tree(read(out, "look-back-week-20261030T0900.html"))
+    assert said(t, "range") == "Fri 2026-10-30 09:00 to Fri 2026-11-06 09:00"
+    assert said(t, "zone") == "24-hour times, at offset -04:00, then -05:00 after the clock change"

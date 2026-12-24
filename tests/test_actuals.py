@@ -1658,14 +1658,16 @@ def without_week_dates(text):
 def without_weeks(text):
     """A strategic page's text without its weekly rows (#234): its HTML with the blocks taken out,
     then its data block without `pace` and `pace_all`. A week's Monday is a date of its own, which
-    can be the actuals' generation date."""
+    can be the actuals' generation date. The one look-back link that stands in the place of a block
+    the page does not draw (#300) goes with the blocks: the rows of a drawn block carry the links."""
     data = page_data(text)
     for entry in data["panels"]:
         entry.pop("pace")
     data.pop("pace_all")
     html = text.split('<script type="application/json" id="gantry-data">')[0]
-    html = re.sub(r'<div class="pace">.*?</div>|<section id="pace-all" class="effort">.*?</section>', "", html,
-                  flags=re.DOTALL)
+    html = re.sub(r'<div class="pace">.*?</div>|<section id="pace-all" class="effort">.*?</section>'
+                  r'|<p class="label"><a href="look-back-week-[^"]*">Look-back of the newest finished week</a></p>',
+                  "", html, flags=re.DOTALL)
     return html + json.dumps(data)
 
 
@@ -1894,7 +1896,7 @@ def test_demo_repeatable_on_fresh_documents(tmp_path, monkeypatch):
     assert first_at == (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
     assert second_at == now.strftime("%Y-%m-%dT%H:%M:%SZ") and first_at != second_at
     assert first["strategic.html"] == second["strategic.html"] and first["index.html"] == second["index.html"]
-    assert first == second and len(first) == 10  # with rtm.html and rtm.csv (#73)
+    assert first == second and len(first) == 15  # with rtm.html and rtm.csv (#73) and five look-backs (#300)
     # The pages show the effort figures, and they are the committed document's pages, byte for byte.
     assert texts(tree(first["strategic.html"].decode("utf-8")), "coverage") == [DEMO_COVERAGE]
     code, out, _, stderr = demo_build(tmp_path / "committed", monkeypatch)

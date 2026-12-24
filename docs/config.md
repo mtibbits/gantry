@@ -149,7 +149,7 @@ sample config that names a lane plan outside the samples is not in
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results, a lane
-plan and three machines, plus an optional site table and the `[requirements]` table at its default.
+plan, three machines and the look-back weeks, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -186,6 +186,10 @@ file = "live/tern.json"
 
 [machine.plover]
 file = "live/plover.json"
+
+[look_back]
+week_start = "monday 00:00"
+weeks = 4
 ```
 
 ## The version rule
@@ -425,7 +429,9 @@ a wrong path.
 
 `gantry build` builds every site: each site's worksite page to
 `<output_dir>/sites/<name>.html`, then the week view,
-`<output_dir>/week.html`, then the strategic page,
+`<output_dir>/week.html`, then, when the config has a `[look_back]` table, each look-back page,
+`<output_dir>/look-back-week-<start>.html` ([look-back.md](look-back.md#the-pages-a-build-writes)),
+then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then the requirements
 traceability matrix, `<output_dir>/rtm.csv` and `<output_dir>/rtm.html`
 ([rtm.md](rtm.md)), then `<output_dir>/index.html`, which
@@ -458,7 +464,7 @@ pages, the index, the reasons and the errors. The page's durations use
 | Code | Meaning |
 |---|---|
 | 0 | the week view, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
-| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
+| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do

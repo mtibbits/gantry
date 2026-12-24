@@ -33,7 +33,7 @@ from helpers_config import (
     written_bytes,
 )
 from page_safety import assert_page_safe
-from sample_roles import (BUSY, NOT_BUILT, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNREADABLE,
+from sample_roles import (BUSY, LOOK_BACKS, NOT_BUILT, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNREADABLE,
                           UNREADABLE_REASON)
 from test_portfolio_file import EVERY_FIXTURE
 from test_samples import ROOT
@@ -120,19 +120,22 @@ def check_written(stdout_bytes, out_dir):
     """The full build's stdout: one absolute path per written file, the pages in
     config order, then the week view (#38), the strategic page (#23), the traceability
     matrix and its CSV (#73), then the index, then the plan file (#61), then the trace
-    line, then the fires line (#32)."""
+    line, then the fires line (#32). The sample's five look-back pages (#300) follow the week view,
+    newest first."""
     assert b"\r" not in stdout_bytes
     lines = stdout_bytes.decode("utf-8").splitlines()
     pages = [name for name in sample_projects() if name in READABLE]
     # Then the two sample sites in the trace print their trace lines (#20, #71), and the fires line is last.
-    assert len(lines) == len(pages) + 9 == 13
-    assert lines[10:] == [SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY,
+    assert len(lines) == len(pages) + len(LOOK_BACKS) + 9 == SAMPLE_BUILD_LINES
+    assert lines[15:] == [SAMPLE_OWN_UNIT_TRACE_LINE + SAMPLE_OWN_UNIT_TRACE_VERIFY,
                           SAMPLE_TRACE_LINE + SAMPLE_TRACE_VERIFY, SAMPLE_FIRES_LINE]
-    lines = lines[:10]
+    lines = lines[:15]
     assert all(os.path.isabs(line) for line in lines), lines
     for line, name in zip(lines, pages):
         assert os.path.samefile(line, out_dir / "sites" / f"{name}.html"), (line, name)
-    assert os.path.samefile(lines[-6], out_dir / "week.html")
+    assert os.path.samefile(lines[-11], out_dir / "week.html")
+    for line, name in zip(lines[-10:-5], LOOK_BACKS):
+        assert os.path.samefile(line, out_dir / name), (line, name)
     assert os.path.samefile(lines[-5], out_dir / "strategic.html")
     assert os.path.samefile(lines[-4], out_dir / "rtm.html")
     assert os.path.samefile(lines[-3], out_dir / "rtm.csv")
@@ -521,8 +524,9 @@ def test_unread_keys_leave_pages_and_trace_inputs_change_them(tmp_path, monkeypa
     code, out, plain_out, plain_err = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0
     plain = written_bytes(out)
-    # four pages, week.html (#38), strategic.html (#23), rtm.html and rtm.csv (#73), the index and week-plan.json (#61)
-    assert len(plain) == 10
+    # four pages, week.html (#38), strategic.html (#23), rtm.html and rtm.csv (#73), the index and
+    # week-plan.json (#61), and the five look-back pages (#300)
+    assert len(plain) == 10 + len(LOOK_BACKS)
     replace_bytes(config, 'fires_list = "fires.md"', 'fires_list = "nope.md"')
     code, out, nope_out, nope_err = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0
@@ -670,10 +674,10 @@ def sample_line_count(result):
     return len(result.stdout.decode("utf-8").splitlines())
 
 
-# A full sample build's stdout: four pages, week.html (#38), strategic.html (#23), rtm.html and
-# rtm.csv (#73), the index, the plan file, two trace lines (#20, #71) and the fires line (#32), as
-# check_written reads it.
-SAMPLE_BUILD_LINES = 13
+# A full sample build's stdout: four pages, week.html (#38), five look-back pages (#300),
+# strategic.html (#23), rtm.html and rtm.csv (#73), the index, the plan file, two trace lines (#20,
+# #71) and the fires line (#32), as check_written reads it.
+SAMPLE_BUILD_LINES = 18
 
 
 @needs_posix_bash

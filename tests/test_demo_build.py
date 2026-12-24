@@ -373,7 +373,7 @@ from html.parser import HTMLParser
 from helpers_config import written_bytes
 from helpers_demo import ROOT, child_env, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
-from sample_roles import NOT_BUILT
+from sample_roles import LOOK_BACKS, NOT_BUILT
 
 PROBE_DAY = date(2031, 5, 6)
 DAY_ONE, DAY_TWO, DAY_THREE = date(2031, 5, 6), date(2032, 5, 6), date(2033, 9, 1)
@@ -489,8 +489,8 @@ def test_two_days_byte_identical(two_days):
     assert strategic_page.count(b'data-figure="effort"') == strategic_page.count(b'data-figure="token"') == 5
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT
-    assert set(first) == ({"index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html", "rtm.csv"}
-                          | {f"sites/{s}.html" for s in sites})
+    assert set(first) == ({"index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html", "rtm.csv",
+                           *LOOK_BACKS} | {f"sites/{s}.html" for s in sites})
     for name, data in first.items():
         assert b" UTC" not in data, name
         if name == "week-plan.json":
