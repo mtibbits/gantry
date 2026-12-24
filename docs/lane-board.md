@@ -509,7 +509,8 @@ The last line of a box has, in this order, those that apply:
 - the lane plan's note
 
 An issue that waits for one in another lane also has a dashed arrow from that one.
-An arrow that skips a lane passes through a gap between its boxes.
+An arrow that skips a lane passes through a gap between its boxes, and arrows from
+different issues stand apart there.
 A lane with nothing open says `no open issue`, and a plan with no lane `The lane
 plan gives no lane.`
 
@@ -574,7 +575,8 @@ a snapshot. What a session last said is not in it.
 
 A build deletes nothing. After you take the `lane_plan` key out, delete the
 `lanes.html` of an earlier `gantry build` yourself: no page links to it, but it is
-still there. `gantry refresh` starts from an empty folder and leaves none.
+still there. `gantry refresh` leaves it out of the new pages, but the generation
+before them still has it until the next refresh that swaps new pages in.
 
 ### What the page does not say
 

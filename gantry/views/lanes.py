@@ -240,18 +240,22 @@ def _gap(row, x, goal) -> float:
     return min(gaps, key=lambda gap: (abs(gap - x) + abs(gap - goal), abs(gap - x)))
 
 
-def _path(start, end, rows, nudge) -> str:
-    """An arrow between two boxes. It passes the lines between them through their gaps, where it can be seen: from
-    behind a box it would seem to start there."""
-    down, goal, stops = start[1] < end[1], end[0] + BOX / 2, []
-    at = x = start[0] + BOX / 2
-    y = start[1] + BOX_HIGH * down
-    parts = [f"M{num(x)},{num(y)}"]
+def _stops(start, end, rows) -> list[tuple[int, float]]:
+    """(top of the line, x of the gap) where an arrow passes each line of boxes between its two. It is seen there: from
+    behind a box it would seem to start at that one."""
+    down, x, stops = start[1] < end[1], start[0] + BOX / 2, []
     for row in rows if down else reversed(rows):
         if min(start[1], end[1]) < row[0][1] < max(start[1], end[1]):
-            x = _gap(row, x, goal)
-            stops.append((x + nudge, row[0][1]))
-    for to, top in [*stops, (goal, end[1])]:
+            x = _gap(row, x, end[0] + BOX / 2)
+            stops.append((row[0][1], x))
+    return stops
+
+
+def _path(start, end, stops) -> str:
+    down, at = start[1] < end[1], start[0] + BOX / 2
+    y = start[1] + BOX_HIGH * down
+    parts = [f"M{num(at)},{num(y)}"]
+    for top, to in [*stops, (end[1], end[0] + BOX / 2)]:
         near, far = (top, top + BOX_HIGH) if down else (top + BOX_HIGH, top)
         middle = num((y + near) / 2)
         parts += [f"C{num(at)},{middle} {num(to)},{middle} {num(to)},{num(near)}", f"V{num(far)}"]
@@ -259,9 +263,14 @@ def _path(start, end, rows, nudge) -> str:
     return " ".join(parts[:-1])  # it ends at the edge of its box
 
 
+def _apart(sources, source) -> float:
+    """How far from a gap's middle the arrows from one issue pass, so that no two issues share a line in it."""
+    return (sources.index(source) - (len(sources) - 1) / 2) * min(3, 9 / len(sources))
+
+
 def _arrows(lanes) -> str:
     """An arrow from each issue to the one that waits for it in another lane, all under the boxes."""
-    tops, sources, paths = _tops(lanes), {}, []
+    tops, arrows, passing = _tops(lanes), [], {}
     boxes = [[_corner(lane, top, place) for place in range(len(lane["issues"]) or 1)] for lane, top in zip(lanes, tops)]
     rows = [ones[n:n + PER_LINE] for ones in boxes for n in range(0, len(ones), PER_LINE)]
     for n, lane in enumerate(lanes):
@@ -269,13 +278,18 @@ def _arrows(lanes) -> str:
             for at in (wait["at"] for wait in issue["waits_for"]):
                 if at is None or at[0] == n:
                     continue
-                nudge = (sources.setdefault(tuple(at), len(sources)) % 3 - 1) * 3  # two in one gap stand apart
-                d = _path(boxes[at[0]][at[1]], boxes[n][place], rows, nudge)
-                paths.append(f'<path class="wait" d="{d}" marker-end="url(#wait-end)"/>')
-    if not paths:
+                start, end = boxes[at[0]][at[1]], boxes[n][place]
+                arrows.append((start, end, _stops(start, end, rows)))
+                for stop in arrows[-1][2]:
+                    passing.setdefault(stop, {})[start] = None
+    if not arrows:
         return ""
+    paths = "".join(
+        f'<path class="wait" d="{d}" marker-end="url(#wait-end)"/>' for d in (
+            _path(start, end, [(top, x + _apart([*passing[top, x]], start)) for top, x in stops])
+            for start, end, stops in arrows))
     return (f'<svg class="arrows" viewBox="0 0 {WIDTH} {tops[-1]}" aria-hidden="true">'
-            f'<defs>{leafbox.arrowhead("wait-end")}</defs>{"".join(paths)}</svg>')
+            f'<defs>{leafbox.arrowhead("wait-end")}</defs>{paths}</svg>')
 
 
 # --- the page ---------------------------------------------------------------------------------

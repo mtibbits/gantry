@@ -451,13 +451,20 @@ def test_an_arrow_passes_the_other_line_of_its_own_lanes():
     assert not any(left < x < left + view.BOX and top < y < top + view.BOX_HIGH for x, y in points(d) for left, top in boxes)
 
 
-def test_arrows_that_share_a_gap_stand_apart():
-    lanes = [h.lane(1, 2, title="a"), h.lane(3, 4, title="b"), h.lane(5, 6, title="c")]
-    t = draw(lanes, h.read("gannet", waits=[(5, "Issue-2"), (6, "Issue-1")]))
-    middle = view.LINE + view.RULE + view.LINE / 2
-    ones = [{x for x, y in points(t.elements[i]["attrs"]["d"]) if abs(y - middle) < 10} for i in find(t, "path", ["wait"])]
-    ((one,), (other,)) = ones
-    assert 3 <= abs(one - other) < view.GAP
+@pytest.mark.parametrize("count", [2, 3, 4, 6])
+def test_arrows_that_share_a_gap_stand_apart(count):
+    """From different issues, or a reader could not tell which goes where. Those from one issue may share a line."""
+    first = range(1, count + 1)
+    lanes = [*(h.lane(n, title=f"lane {n}") for n in first), h.lane(*range(10, 16), title="b"), h.lane(20, 21, 22, title="c")]
+    t = draw(lanes, h.read("gannet", waits=[(21, *(f"Issue-{n}" for n in first)), (22, "Issue-1")]))
+    top, passed = count * (view.LINE + view.RULE), {}
+    for d in (t.elements[i]["attrs"]["d"] for i in find(t, "path", ["wait"])):
+        (x,) = {x for x, y in points(d) if abs(y - top - view.LINE / 2) < 10}
+        passed.setdefault(points(d)[0], set()).add(x)
+    lines = sorted(x for ones in passed.values() for x in ones)
+    gap = corner(top, 1)[0] - view.GAP / 2
+    assert len(passed) == len(lines) == count and min(b - a for a, b in zip(lines, lines[1:])) > 1.4
+    assert sum(lines) / count == pytest.approx(gap) and lines[-1] - gap < view.GAP / 2 - 1
 
 
 def test_an_arrow_to_the_next_lane_is_one_curve():
@@ -489,6 +496,11 @@ def test_the_sheet_and_the_code_agree_on_the_geometry():
     assert sum(lines) + 2 * units(".box", "padding")[0] + 2 == view.BOX_HIGH  # its border is 1 at each edge
     head = units(".head .lane-name", "height") + units(".head .why", "max-height") + units(".head .more", "max-height")
     assert sum(head) + 2 * units(".head", "padding")[0] == view.LINE
+
+
+def test_what_is_gone_is_not_shown():
+    """The page holds the words for now and for a late snapshot; one of them has to be hidden."""
+    assert rule(sheet(), ".gone") == {"display": "none"}
 
 
 def test_a_line_that_does_not_fit_is_cut():
