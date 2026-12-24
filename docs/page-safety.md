@@ -125,8 +125,9 @@ A valueless attribute counts as empty. Each candidate in `srcset` is judged
 by its first token. An `href` on an `a` may also be a relative link: no
 scheme, no leading slash or backslash, no query, and no space or control
 character inside. The page rules allow `a` and `href` for exactly that: the
-index links each site page, a view links a leaf's anchor, and every page's
-navigation bar links the views, only by relative links.
+index links each site page, a view links a leaf's anchor, every page's
+navigation bar links the views, and a sample page's stamp links the folder
+above the output folder, only by relative links.
 
 | Passes | Fails |
 |---|---|

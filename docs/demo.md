@@ -150,8 +150,11 @@ first finding. Its rules:
 - **Every link lands.** Each `a[href]` on each page, HTML or SVG, names a file
   in the folder (exact case, a file and not a folder) and, with a fragment, an
   element with that `id` in it; a bare `#x` names an `id` on the same page; no
-  link leaves the folder. A link with a scheme, or one starting with `/`, is
-  the external-resource rule's.
+  link leaves the folder, except the stamp's "About Gantry" (#90). That one may
+  name the folder above, only when it is in a `p` of class `stamp`, has the
+  class `home-link`, and its `href` is exactly `../` on a page at the top level
+  or `../../` on a page in `sites/`. The check does not require it. A link with
+  a scheme, or one starting with `/`, is the external-resource rule's.
 - **The sample sites.** Each sample site the build can read has its page
   `sites/<name>.html`; a NOT_BUILT site (one the build reports and skips) has
   no page, and the index names it in a list item without a link; no page is

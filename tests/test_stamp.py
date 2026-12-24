@@ -17,7 +17,7 @@ import check_demo
 from gantry import stamp
 from gantry.build import build_all, write_all
 from gantry.config import load_config
-from gantry.render import stamp_html
+from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
@@ -153,6 +153,15 @@ def test_stamp_doc():
     assert f"`{SAMPLE_STAMP}`" in doc
     assert f"`{BUILT_STAMP}`" in doc
     assert f"`{BUILT_STAMP}{DATA_WRITTEN}`" in doc
+    # The home link (#90): what it is, and the one exception to the rule that links stay in the folder.
+    stamp_section = _doc_section(doc, "### The build stamp and sample mode")
+    for phrase in (f"**{HOME_TEXT}**", "`../`", "`../../`", "A page outside sample mode never has it"):
+        assert phrase in stamp_section, phrase
+    (rule,) = [" ".join(p.split()) for p in doc.split("\n\n") if "under any path prefix" in " ".join(p.split())]
+    assert HOME_TEXT in rule and "only link that leaves the folder" in rule
+    demo = " ".join((ROOT / "docs" / "demo.md").read_bytes().decode("utf-8").split())
+    lands = demo[demo.index("**Every link lands.**"):demo.index("**The sample sites.**")]
+    assert HOME_TEXT in lands and f"`{HOME_CLASS}`" in lands
 
 
 # --- the home link (#90) --------------------------------------------------------------
