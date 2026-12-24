@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>{{TITLE}}</title>
+<title>{{PAGE_TITLE}}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root {
@@ -72,7 +72,7 @@ td:first-child { min-width: 13rem; }
 .marked { outline: 2px solid var(--link); }
 /* A bar's row, over the half of the window that the bar is not in. */
 #detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto; background: var(--sheet); border: solid var(--link); border-width: 2px 0; padding: 0 1.25rem; z-index: 1; }
-#detail.top { top: var(--nav, 0px); bottom: auto; }
+#detail.top { top: var(--nav, 0px); bottom: auto; max-height: calc(45vh - var(--nav, 0px)); }
 .gone { display: none; }
 /* On a landscape page the time and the timeline fill the first page, and the table starts the next. */
 @media print {

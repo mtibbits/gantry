@@ -16,6 +16,7 @@ import pytest
 import helpers_portfolio as hp
 from gantry import build
 from gantry.build import build_all, write_all
+from gantry.cli import main as cli_main
 from gantry.config import load_config
 from gantry.look_back import last_weeks
 from gantry.views import look_back as view
@@ -30,7 +31,7 @@ from sample_roles import LOOK_BACKS
 from test_look_back import Eastern, work
 from test_look_back_page import has_id, said, week_links
 from test_nav import bar_links, block, read
-from test_worksite_page import by_id, find, tree
+from test_worksite_page import ancestors, by_id, find, tree
 
 UTC = timezone.utc
 MACHINE_ZONE = build.look_back_zone  # the build's own rule, which the utc_zone fixture replaces
@@ -156,6 +157,13 @@ def test_links_between_weeks_land(tmp_path):
     for file in (W16, W09, W02):
         missed = [href for href in page_links(read(out, file)) if not lands(out, file, href)]
         assert missed == [], file
+
+
+def test_each_week_has_its_own_title(tmp_path):
+    assert run_main("--config", str(install(tmp_path)))[0] == 0
+    heads = [read(tmp_path / "out", file).partition("</head>")[0] for file in (W16, W09, W02)]
+    titles = [re.findall(r"<title>(.*?)</title>", head) for head in heads]
+    assert titles == [[f"Look-back, week from Mon 2026-11-{day} 00:00"] for day in ("16", "09", "02")]
 
 
 def test_the_index_and_the_bar_link_the_newest_finished_week(tmp_path):
@@ -471,7 +479,7 @@ def test_no_actuals_gives_one_link(tmp_path):
     t = tree(read(out, "strategic.html"))
     (link,) = [i for i, el in enumerate(t.elements) if el["tag"] == "a" and el["attrs"]["href"] == W09
                and "".join(el["text"]) == strategic_view.LOOK_BACK_NEWEST]
-    assert by_id(t, "pace-all") in __import__("test_worksite_page").ancestors(t, link)
+    assert by_id(t, "pace-all") in ancestors(t, link)
 
 
 def test_no_built_site_gives_one_link(tmp_path):
@@ -612,3 +620,14 @@ def test_docs_state_the_build():
         for line in lines:
             assert f"`{line}`" in text, (name, line)
         assert f"`<output_dir>/{file}`" in text or f"`{file}`" in text, name
+
+
+def test_the_build_help_names_the_look_back_pages(capsys):
+    """`gantry build --help` lists what a full build writes, in order: the weeks come after the week view."""
+    with pytest.raises(SystemExit):
+        cli_main(["build", "--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    week, weeks, strategic = (text.index(part) for part in (
+        "<output_dir>/week.html", "<output_dir>/look-back-week-<start>.html", "<output_dir>/strategic.html"))
+    assert week < weeks < strategic
+    assert "[look_back]" in text

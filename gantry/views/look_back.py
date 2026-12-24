@@ -612,9 +612,12 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
     links to other weeks (place_weeks)."""
     if sample_mode:
         look = replace(look, coverage=replace(look.coverage, generated_at=None))
+    page = _Page(look, zone)
+    # The window's title names the week, so tabs, bookmarks and history entries of several weeks differ.
     return fill(render.asset("templates/look_back.html"), NAV_CSS=nav.css(), TITLE=TITLE,
+                PAGE_TITLE=INDEX_LINK.format(start=_day_time(page.local(look.start))),
                 STAMP=render.stamp_html(stamp),
-                BODY=Markup(_body(_Page(look, zone))),
+                BODY=Markup(_body(page)),
                 DATA=embed_json({"stamp": stamp, "look": _data(look)}),
                 PAGE_JS=_script("static/look_back.js"))
 

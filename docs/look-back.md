@@ -231,14 +231,17 @@ with no mark:
 
 `render_look_back(look, *, zone, stamp, sample_mode)` in
 `gantry/views/look_back.py` gives the page as one HTML text, for the output
-folder's top level. It works no figure out again. The page's title is
-`Look-back`, and its first line is the [build stamp](worksite-page.md).
+folder's top level. It works no figure out again. The page's heading is
+`Look-back`, and its first line is the [build stamp](worksite-page.md). The
+window's title names the week too, as `Look-back, week from <day and time>`
+with the start of the page's stretch, so the tabs and bookmarks of several
+weeks can be told apart.
 
 `zone` is the zone that the page writes days and times in: a `tzinfo`, or
 None for the zone of the machine that runs it. The caller always names it, as
 the result's own times are in UTC. The page has:
 
-- **The navigation bar**, first, and under the title **links to the weeks
+- **The navigation bar**, first, and under the heading **links to the weeks
   on each side**, as `Week before, from {start}` and
   `Week after, from {start}`, such as `Week before, from Mon 2026-11-09 00:00`.
   The page is drawn with an empty place for each, and the build fills both
@@ -449,10 +452,11 @@ build writes none.
   (or `gantry: error: cannot render look-back-week-<start>.html: <type>`
   when there is no message), or
   `gantry: error: cannot write look-back-week-<start>.html: <reason>`. The
-  other weeks are written, and no page links the missing one. The bar's link
-  is fixed before the first page is written, so after the newest finished
-  week fails to be written the bar still names it, and opens the page an
-  earlier build left, or none; the index names the next older week.
+  other weeks are written, and no page's own links lead to the missing one.
+  The bar can still name it: its link is fixed before the first page is
+  written, so after the newest finished week fails to be written the bar
+  opens the page an earlier build left, or none; the index names the next
+  older week.
 - **When the weeks cannot be worked out.** With `as_of` at the edge of the
   calendar, or on Windows with a day that the machine's own zone does not
   cover (before about 1970 or after about 3001), stderr has one line,

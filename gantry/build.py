@@ -17,7 +17,8 @@ devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
 write_all renders the week view
-(week.html, #38), the strategic page (#23), the requirements traceability
+(week.html, #38), a look-back page for each of the last weeks when the
+config has a [look_back] table (#300), the strategic page (#23), the requirements traceability
 matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
 those views, each with the navigation bar (#292), and the command line
 writes the plan file. A site that cannot

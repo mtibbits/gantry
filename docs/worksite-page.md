@@ -2219,8 +2219,8 @@ path. Ten more lines can follow on stderr:
 - `gantry: error: cannot write look-back-week-<start>.html: <reason>`:
   that week's look-back page cannot be written. There is one line for each
   week that failed, newest first, after the week view's line and before the
-  plan file's. The other weeks are written, no page links the missing one,
-  and every other view is written
+  plan file's. The other weeks are written, no page's own links lead to the
+  missing one (the bar can still name it), and every other view is written
   ([look-back.md](look-back.md#the-pages-a-build-writes));
 - `gantry: error: cannot work out the look-back weeks: <type>: <message>`
   (`<type>` alone when the message is empty): no look-back page is written

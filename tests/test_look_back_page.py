@@ -77,7 +77,7 @@ COVERING = ("covering sessions from hosts: {}; only sessions whose archives reac
 @pytest.mark.verifies("gantry:FR-32")
 def test_heading():
     t = tree(page_of())
-    assert text_of(t, find(t, "title")[0]) == text_of(t, find(t, "h1")[0]) == "Look-back"
+    assert text_of(t, find(t, "h1")[0]) == "Look-back"
     assert text_of(t, find(t, "p", ["stamp"])[0]) == STAMP
     assert said(t, "range") == "Mon 2026-11-09 00:00 to Mon 2026-11-16 00:00"
     assert said(t, "zone") == "24-hour times, at offset -05:00"
@@ -872,7 +872,7 @@ def test_box_side(node, tmp_path, middle, top):
         assert ("top" in page.query("#detail")[0].classes) == top
     css = page_style(page_of())
     assert "#detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto;" in css
-    assert "#detail.top { top: var(--nav, 0px); bottom: auto; }" in css
+    assert "#detail.top { top: var(--nav, 0px); bottom: auto; max-height: calc(45vh - var(--nav, 0px)); }" in css
 
 
 def test_box_closes(node, tmp_path):
@@ -1065,11 +1065,20 @@ def test_the_page_has_the_bar_slot_first():
     assert nav.css().strip() in page_style(page)
 
 
+def test_the_title_names_the_week():
+    """A tab, a bookmark and a history entry tell one week's page from another's."""
+    head = page_of().partition("</head>")[0]
+    assert re.findall(r"<title>(.*?)</title>", head) == ["Look-back, week from Mon 2026-11-09 00:00"]
+
+
 def test_detail_box_starts_below_the_bar():
     """The bar stays in view above everything (z-index 3), so the box that shows a row at the top of the
     window starts under it."""
     top = blocks(re.sub(r"/\*.*?\*/", "", page_style(page_of()), flags=re.S))
     assert rule(top, "#detail.top")["top"] == "var(--nav, 0px)"
+    # It is shorter by the bar's height, so it still ends above the middle of the window, where the
+    # script puts it only for a bar in the lower half.
+    assert rule(top, "#detail.top")["max-height"] == "calc(45vh - var(--nav, 0px))"
     assert int(rule(top, "nav")["z-index"]) > int(rule(top, "#detail")["z-index"])
 
 

@@ -142,7 +142,8 @@ def _parser():
         "build",
         help="build every site's worksite page, the week view, the strategic page and the index, or one site's page",
         description="Build every site an installation config names: each site's page to "
-        "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
+        "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then, with a "
+        "[look_back] table, <output_dir>/look-back-week-<start>.html for each week, then "
         "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
         "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
