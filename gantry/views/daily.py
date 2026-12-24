@@ -9,9 +9,12 @@ docs/daily-screen.md, "The page", states the states, the words and the rules.
 from datetime import datetime, timedelta, timezone
 
 from gantry.fires import OK_STATUSES
+from gantry.links import leaf_href
+from gantry.render import Markup, asset, embed_json, esc, fill, stamp_html
+from gantry.views import nav
 
-PAGE = "daily.html"
-LINK = ("Daily screen", PAGE)
+PAGE, TITLE = "daily.html", "Daily screen"
+LINK = (TITLE, PAGE)
 FIRST_FIRES = 5
 
 HEADLINES = {
@@ -21,6 +24,7 @@ HEADLINES = {
     "unchecked": "cannot confirm: this page has not checked its age",
     "none": "nothing on fire",
 }
+FALLBACK = "cannot confirm: the daily page could not be built"
 
 NO_RECORD = "no data-root update recorded"
 RECORD_NOT_READ = "the data-root update record could not be read"
@@ -44,6 +48,16 @@ DATA_UPDATED, DATA_NEVER = "data updated {time}", "data never updated"
 DATA_UNKNOWN = "data update time unknown"
 
 AGE_UNKNOWN, TODAY, UNDER_A_MINUTE = "age unknown", "today", "under a minute"
+
+NO_SITE, NOT_A_SITE = "no site", "@{name} (not a site here)"
+UNREADABLE = "this entry could not be read"
+STILL_A_FIRE = "still a fire?"
+THIS_MACHINE = "as seen by this build machine"
+EVERY_REASON, MORE, ALL_FIRES = "every reason", "and {n} more", "All {n} fires"
+UPDATED = "data root last updated {time}"
+COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-parked": "{markers} on parked issues"}
+COUNT_SOURCE = "the STUCK files in every site's issue folders"
+NO_WEEK_PLAN = "no week plan yet"
 
 
 # --- words ------------------------------------------------------------------------------------
@@ -137,6 +151,27 @@ def _source_reasons(report) -> list[str]:
     return reasons if reasons or report.all_read else [NO_SOURCES]
 
 
+def _fire(fire, pages) -> dict:
+    """One fire's row. A leaf links only to a page that was written; a marker with no leaf names its issue."""
+    site = fire.site
+    if site is None:
+        site = NO_SITE if fire.site_as_written is None else NOT_A_SITE.format(name=fire.site_as_written)
+    leaf, href = fire.issue, None
+    if fire.leaf_key is not None:
+        leaf = fire.title if fire.title and fire.title.strip() else fire.leaf_key
+        href = leaf_href(fire.site, fire.leaf_key, from_top=True) if fire.site in pages else None
+    notes = [text for text, holds in ((UNREADABLE, fire.unreadable), (STILL_A_FIRE, fire.still_a_fire),
+                                      (THIS_MACHINE, fire.this_machine)) if holds]
+    return {"kinds": list(fire.kinds), "site": site, "age": age_words(fire.age, fire.date_only), "leaf": leaf,
+            "href": href, "why": list(fire.why), "notes": notes}
+
+
+def _count(figure, by_site) -> dict:
+    """One of the two counts of STUCK markers that are no fire, by site; its total is theirs."""
+    return {"figure": figure, "total": sum(map(len, by_site.values())),
+            "sites": [{"site": site, "issues": list(issues)} for site, issues in by_site.items()]}
+
+
 def _headline(fires, reasons, sample) -> tuple[str, str]:
     """(state, text): `fires` and `none` only when nothing stops confirmation."""
     if fires:
@@ -157,7 +192,7 @@ def _freshness(result, local) -> tuple[dict, list[str]]:
     last = _last_update(result.update, built)
     reason = _update_reason(result.update, built, last)
     said = {"stamp": _stamp(result.update, built, last), "foot": result.stamp, "built_at": built.isoformat(),
-            "interval_minutes": _interval(result)}
+            "interval_minutes": _interval(result), "updated": UPDATED.format(time=_time(last)) if last else None}
     return said, ([] if reason is None else [reason]) + [WBS_NEWER.format(site=site) for site in result.newer_sites]
 
 
@@ -170,9 +205,94 @@ def daily_value(result, *, local=None) -> dict:
     """The page's value, from a BuildResult: plain, so that JSON holds it. `local` is the zone of the times
     shown (None: the build machine's). In sample mode it holds no time of the build and nothing of the update."""
     if result.sample_mode:
-        said, reasons = {"stamp": result.stamp, "foot": None, "built_at": None, "interval_minutes": None}, []
+        said, reasons = {"stamp": result.stamp, "foot": None, "built_at": None, "interval_minutes": None,
+                "updated": None}, []
     else:
         said, reasons = _freshness(result, local)
-    reasons += _source_reasons(result.fires)
-    state, headline = _headline(result.fires.fires, reasons, result.sample_mode)
-    return {"state": state, "headline": headline, **said, "reasons": reasons}
+    report = result.fires
+    reasons += _source_reasons(report)
+    state, headline = _headline(report.fires, reasons, result.sample_mode)
+    return {"state": state, "headline": headline, **said, "reasons": reasons,
+            "fires": [_fire(one, result.pages) for one in report.fires],
+            "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
+            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
+                       _count("stuck-parked", report.stuck_parked)]}
+
+
+# --- the page ---------------------------------------------------------------------------------
+
+
+def _row(fire) -> str:
+    parts = [f'<span class="part site">{esc(fire["site"])}</span><span class="part age">{esc(fire["age"])}</span>']
+    if fire["leaf"] is not None:
+        leaf = esc(fire["leaf"])
+        parts.append(f'<p class="part">{leaf}</p>' if fire["href"] is None
+                     else f'<p class="part"><a href="{esc(fire["href"])}">{leaf}</a></p>')
+    parts += [f'<p class="part">{esc(why)}</p>' for why in fire["why"]]
+    parts += [f'<p class="part note">{esc(note)}</p>' for note in fire["notes"]]
+    return f'<li class="fire" data-kind="{esc(" ".join(fire["kinds"]))}">{"".join(parts)}</li>'
+
+
+def _items(texts) -> str:
+    return "".join(f"<li>{esc(text)}</li>" for text in texts)
+
+
+def _count_html(one) -> str:
+    text = COUNTS[one["figure"]].format(markers=count(one["total"], "STUCK marker"))
+    sites = "".join(f'<details><summary>{esc(by["site"])}: {len(by["issues"])}</summary><ul>{_items(by["issues"])}</ul>'
+                    "</details>" for by in one["sites"])
+    return (f'<section data-figure="{one["figure"]}" data-source="{esc(COUNT_SOURCE)}">'
+            f"<p>{text}, {THIS_MACHINE}</p>{sites}</section>")
+
+
+def _top(state, headline) -> str:
+    """The banner's place and the headline, the same on the page and on the fallback page (#330)."""
+    return f'<p id="banner" role="alert"></p>\n<h1 data-state="{state}">{esc(headline)}</h1>'
+
+
+def _main(value) -> str:
+    fires = value["fires"]
+    parts = [_top(value["state"], value["headline"]), f'<a id="every-reason" href="#reasons">{EVERY_REASON}</a>',
+             stamp_html(value["stamp"]) if value["foot"] is None else f'<p class="label">{esc(value["stamp"])}</p>']
+    if fires:
+        parts.append(f'<ul id="fires" class="fires">{"".join(map(_row, fires[:FIRST_FIRES]))}</ul>')
+    more = len(fires) - FIRST_FIRES
+    if more > 0:
+        parts.append(f'<p><a href="#all-fires">{MORE.format(n=more)}</a></p>')
+    parts.append(f'<h2>Not confirmed</h2><ul id="reasons">{_items(value["reasons"])}</ul>')
+    if value["absent"]:
+        parts.append(f'<h2>Nothing to read</h2><ul id="absent">{_items(value["absent"])}</ul>')
+    if value["updated"] is not None:
+        parts.append(f'<h2>Data</h2><p id="update">{esc(value["updated"])}</p>')
+    parts += ["<h2>STUCK markers that are not fires</h2>", *map(_count_html, value["counts"]),
+              f'<h2>Warm-up</h2><p id="warm-up">{NO_WEEK_PLAN}</p>']
+    if more > 0:
+        parts.append(f'<section id="all-fires"><h2>{ALL_FIRES.format(n=len(fires))}</h2>'
+                     f'<ul class="fires">{"".join(map(_row, fires))}</ul></section>')
+    if value["foot"] is not None:
+        parts.append(stamp_html(value["foot"]))
+    return "\n".join(parts)
+
+
+def _page(main, data, built_at, interval) -> str:
+    given = (("data-built-at", built_at), ("data-interval-minutes", interval))
+    attrs = "".join(f' {name}="{esc(one)}"' for name, one in given if one is not None)
+    return fill(asset("templates/daily.html"), TITLE=TITLE, NAV_CSS=nav.css(), BODY_ATTRS=Markup(attrs),
+                MAIN=Markup(main), DATA=embed_json(data))
+
+
+def render_daily(value) -> str:
+    """The page, from daily_value's value or from what JSON gives back for it."""
+    return _page(_main(value), value, value["built_at"], value["interval_minutes"])
+
+
+def fallback_page(result, *, local=None) -> str:
+    """The page a build writes when the daily view fails: no record text, and none of the code above that
+    reads a record. It has no list of reasons, which is how a script tells it from the page (#330)."""
+    built = interval = None
+    if not result.sample_mode:
+        interval = _interval(result)
+        if result.built_at is not None:
+            built = _build_time(result.built_at, local).isoformat()
+    main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(result.stamp)
+    return _page(main, {"fallback": True}, built, interval)

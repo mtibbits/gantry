@@ -3,13 +3,23 @@
 docs/daily-screen.md, "The page", states the states and the words.
 """
 
+import json
+import re
 from datetime import timedelta
 
 import helpers_daily as h
 import pytest
+from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
+from page_script.harness import Planted, open_page
+from test_leaf_pane import blocks, decls, rule
+from test_leafbox import page_style
+from test_samples import ROOT
+from test_worksite_page import by_id, find, text_of, tree
+from test_worksite_print import strip_comments
 
 from gantry import fires, refresh
 from gantry.views import daily as view
+from gantry.views import nav
 
 UNREAD_RECORD = "the data-root update record could not be read"
 NO_RECORD = "no data-root update recorded"
@@ -152,3 +162,266 @@ def test_age_words(age, date_only, words):
 ])
 def test_stamp_line(record, words):
     assert h.value(record=record)["stamp"] == words
+
+
+# --- the page ---------------------------------------------------------------------------------
+
+
+def draw(*args, **parts):
+    return tree(view.render_daily(h.value(*args, **parts)))
+
+
+def fallback(*args, **parts):
+    return view.fallback_page(h.result(*args, **parts), local=h.ZONE)
+
+
+def words(t, i):
+    """An element's text, with its runs of whitespace as one space."""
+    return " ".join(text_of(t, i).split())
+
+
+def children(t, i):
+    return [n for n, el in enumerate(t.elements) if el["parent"] == i]
+
+
+def rows(t, ident):
+    return [words(t, i) for i in find(t, "li", ["fire"], within=by_id(t, ident))]
+
+
+def many(n):
+    return tuple(h.fire("listed", why=[f"reason {i}"]) for i in range(1, n + 1))
+
+
+@pytest.mark.verifies("gantry:FR-10")
+@pytest.mark.parametrize("n", (3, 5, 6, 7))
+def test_order_and_full_list(n):
+    """The first screen, then everything else; the full list only above five fires."""
+    t = draw(many(n), record="missing")
+    (main,), (h1,) = find(t, "main"), find(t, "h1")
+    assert t.elements[find(t, "body")[0] + 1]["tag"] == "nav"
+    first = children(t, main)[:5 + (n > 5)]
+    said = [words(t, i) for i in first]
+    assert first[1] == h1
+    assert said[:4] == ["", f"{n} fires; cannot confirm the list is complete", "every reason",
+                        "built 07:45, data update time unknown (UTC+01:00)"]
+    assert t.elements[first[4]]["attrs"]["id"] == "fires"
+    shown = rows(t, "fires")
+    assert [f"reason {i}" in row for i, row in enumerate(shown, 1)] == [True] * min(n, 5)
+    full = [i for i, el in enumerate(t.elements) if el["attrs"].get("id") == "all-fires"]
+    if n > 5:
+        assert said[5] == f"and {n - 5} more"
+        assert t.elements[find(t, "a", within=first[5])[0]]["attrs"]["href"] == "#all-fires"
+        listed = rows(t, "all-fires")
+        assert listed[:5] == shown and len(listed) == n and f"reason {n}" in listed[-1]
+    else:
+        assert not full and "more" not in " ".join(said)
+
+
+UNKNOWN = "age unknown"
+HERE = "as seen by this build machine"
+BAD = "this entry could not be read"
+FIRE_ROWS = {
+    "listed": ["harbor", "3 days", "the pump failed", "still a fire?"],
+    "listed-today": ["harbor", "today", "the gate is stuck"],
+    "listed-timed": ["no site", "40 minutes", "call the yard"],
+    "undated": ["no site", UNKNOWN, "a fire with no date"],
+    "not-a-site": ["@habor (not a site here)", "1 day", "the crane is down"],
+    "bad-entry": ["no site", UNKNOWN, "- [?] no date here", BAD],
+    "p0": ["harbor", UNKNOWN, "Pump the bilge", "P0 leaf"],
+    "p0-no-title": ["harbor", UNKNOWN, "a key/9", "P0 leaf"],
+    "p0-no-page": ["quarry", UNKNOWN, "Drain the pit", "P0 leaf"],
+    "stuck": ["harbor", "5 hours", "Mend the net", "step 9 implement: the tests fail", HERE],
+    "stuck-no-created": ["harbor", UNKNOWN, "Mend the net", "step unknown: reason unknown", HERE],
+    "stuck-unreadable": ["harbor", UNKNOWN, "Mend the net", fires.MARKER_UNKNOWN_WHY, BAD, HERE],
+    "merged": ["harbor", "3 days", "Pump the bilge", "P0 leaf", "step 9 implement: the tests fail", HERE],
+    "leaf-unknown": ["quarry", UNKNOWN, "Issue-3", f"{fires.LEAF_UNKNOWN_WHY}; step 9 implement: the tests fail", HERE],
+    "leaf-unknown-dated": ["quarry", "2 days", "Issue-3",
+                           f"{fires.LEAF_UNKNOWN_WHY}; step 9 implement: the tests fail", HERE],
+    "parked-unknown": ["harbor", "1 minute", "Mend the net", f"{fires.PARKED_UNKNOWN_WHY}; step 2 draft: a question",
+                       HERE],
+}
+LINKS = {"p0-no-title": "sites/harbor.html#leaf-a%20key%2F9", "p0": "sites/harbor.html#leaf-Issue-7",
+         "merged": "sites/harbor.html#leaf-Issue-7",
+         **dict.fromkeys(("stuck", "stuck-no-created", "stuck-unreadable", "parked-unknown"),
+                         "sites/harbor.html#leaf-Issue-8")}
+
+
+@pytest.mark.parametrize("shape", h.SHAPES["fires"])
+def test_fire_shapes(shape):
+    """Each part of a fire in its own element; a leaf links only to a page that was written."""
+    t = draw((shape,))
+    (row,) = find(t, "li", ["fire"])
+    parts = [words(t, i) for i in find(t, None, ["part"], within=row)]
+    assert parts == FIRE_ROWS[shape]
+    assert t.elements[row]["attrs"]["data-kind"] == " ".join(h.SHAPES["fires"][shape]["kinds"])
+    links = [t.elements[i]["attrs"]["href"] for i in find(t, "a", within=row)]
+    assert links == ([LINKS[shape]] if shape in LINKS else [])
+
+
+def test_below_the_fires():
+    """The reasons, the sources with nothing to read, the update, both counts, and no week plan yet."""
+    t = draw(("listed",), sources=("list-not-configured", "p0-absent", "stuck-not-read"), record="failed",
+             parked={"harbor": ("Issue-3", "Issue-4"), "quarry": ("Issue-1",)})
+    reasons = [UPDATE_ROWS["failed"][1], SOURCE_ROWS["list-not-configured"], SOURCE_ROWS["stuck-not-read"]]
+    assert [words(t, i) for i in children(t, by_id(t, "reasons"))] == reasons
+    assert [words(t, i) for i in children(t, by_id(t, "absent"))] == ["quarry: no WBS.md"]
+    assert words(t, by_id(t, "update")) == f"data root last updated {FAILED_AT}"
+    figures = {el["attrs"]["data-figure"]: i for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]}
+    assert list(figures) == ["stuck-no-open-leaf", "stuck-parked"]
+    assert all(t.elements[i]["attrs"]["data-source"] for i in figures.values())
+    none, parked = figures.values()
+    assert words(t, none) == f"0 STUCK markers on issues with no open leaf, {HERE}"
+    assert words(t, find(t, "p", within=parked)[0]) == f"3 STUCK markers on parked issues, {HERE}"
+    assert [words(t, i) for i in find(t, "summary", within=parked)] == ["harbor: 2", "quarry: 1"]
+    assert [[words(t, i) for i in find(t, "li", within=one)] for one in find(t, "details", within=parked)] == [
+        ["Issue-3", "Issue-4"], ["Issue-1"]]
+    order = ("reasons", "absent", "update", "warm-up")
+    assert words(t, by_id(t, "warm-up")) == "no week plan yet"
+    assert [by_id(t, one) for one in order] == sorted(by_id(t, one) for one in order)
+    assert by_id(t, "update") < none < parked < by_id(t, "warm-up")
+
+
+def test_no_update_line_without_a_time():
+    for parts in ({"record": None}, {"record": "failed-never"}, {"sample": True}):
+        assert not [el for el in draw(**parts).elements if el["attrs"].get("id") == "update"]
+
+
+def test_one_marker_is_one_marker():
+    assert "1 STUCK marker on issues with no open leaf" in "".join(draw(no_leaf={"harbor": ("Issue-3",)}).visible)
+
+
+# --- the sheet --------------------------------------------------------------------------------
+
+TEMPLATE = ROOT / "gantry" / "templates" / "daily.html"
+
+
+def sheet():
+    """The page's own rules, with no comment, those inside a media query too."""
+    css = strip_comments(page_style(TEMPLATE.read_text(encoding="utf-8")))
+    top = blocks(re.sub(r"\{\{[A-Z_]+\}\}", "", css))
+    return [one for prelude, body in top for one in (blocks(body) if prelude.startswith("@") else [(prelude, body)])]
+
+
+def test_page_css():
+    """AC6: 16 px text, 44 px targets, nothing wider than 320 px, long words wrapped, no script that runs."""
+    rules = sheet()
+    assert "16px" in rule(rules, "body")["font"] and rule(rules, "body")["overflow-wrap"] == "anywhere"
+    for prelude, body in rules:
+        for prop, given in decls(body).items():
+            sizes = [float(n) * (16 if unit == "rem" else 1) for n, unit in re.findall(r"([\d.]+)(px|rem)", given)]
+            if prop in ("font", "font-size"):
+                assert re.findall(r"[\d.]+(?:em|%|pt|vw)\b", given) == [] and min(sizes, default=16) >= 16, prelude
+            if prop in ("width", "min-width"):
+                assert max(sizes, default=0) <= 320, prelude
+    for selector in ("main a", "summary"):
+        assert rule(rules, selector)["min-height"] == "44px"
+    page = view.render_daily(h.value(many(7)))
+    t = tree(page)
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
+    assert not find(t, "link")
+    assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
+
+
+# --- what #330 can rely on, and the fallback page ---------------------------------------------
+
+
+def contract(page):
+    """What docs/daily-screen.md says that the page carries for its script."""
+    t = tree(page)
+    body, (h1,), (main,) = t.elements[find(t, "body")[0]]["attrs"], find(t, "h1"), find(t, "main")
+    banner = by_id(t, "banner")
+    assert children(t, main)[0] == banner and children(t, h1) == []
+    assert t.elements[banner]["attrs"] == {"id": "banner", "role": "alert"} and text_of(t, banner) == ""
+    assert page.count(nav.SLOT) == 1
+    return body, t.elements[h1]["attrs"]["data-state"], text_of(t, h1)
+
+
+def test_contract_for_the_script():
+    given = {"data-built-at": "2026-01-20T07:45:00+01:00", "data-interval-minutes": "15"}
+    clear, unclear = (view.render_daily(h.value(record=one)) for one in ("fresh", "missing"))
+    assert contract(clear) == (given, "unchecked", "cannot confirm: this page has not checked its age")
+    assert contract(unclear) == (given, "cannot-confirm", f"cannot confirm: {NO_RECORD}")
+    assert '<ul id="reasons"></ul>' in clear and f'<ul id="reasons"><li>{NO_RECORD}</li></ul>' in unclear
+    failed = fallback(("p0",), record="missing", interval=30)
+    text = "cannot confirm: the daily page could not be built"
+    assert contract(failed) == ({**given, "data-interval-minutes": "30"}, "cannot-confirm", text)
+    assert contract(fallback(built=None, newer=None))[0] == {"data-interval-minutes": "15"}
+    for page in (view.render_daily(h.value(sample=True)), fallback(sample=True)):
+        assert contract(page)[0] == {}
+    assert 'id="reasons"' not in failed and "#reasons" not in "".join(
+        el["attrs"].get("href", "") for el in tree(failed).elements)
+    rules = sheet()
+    for selector in ("#banner:empty", "#reasons:empty", "#every-reason"):
+        assert rule(rules, selector)["display"] == "none"
+    for state in ("cannot-confirm", "fires-unconfirmed"):
+        assert rule(rules, f'[data-state="{state}"] + #every-reason')["display"] != "none"
+
+
+def test_the_fallback_page_holds_no_record_text():
+    page = fallback(("p0",), record="failed", newer=("quarry",), sources=("p0-not-read",))
+    assert_no_external_resources(page)
+    assert assert_page_safe(page, []) == {"fallback": True}
+    said = " ".join("".join(tree(page).visible).split())
+    assert said == f"Daily screen cannot confirm: the daily page could not be built {h.STAMP}"
+
+
+def test_the_stamps():
+    """The standard stamp once, at the foot; in sample mode it is the top line, and the page holds no build time."""
+    for sample, stamp in ((False, h.STAMP), (True, h.SAMPLE_STAMP)):
+        t = draw(sample=sample)
+        assert [text_of(t, i) for i in find(t, None, ["stamp"])] == [stamp]
+    page = view.render_daily(h.value(sample=True, record="failed"))
+    assert "UTC" not in page and "07:4" not in page and "git" not in page
+
+
+# --- record text is text ----------------------------------------------------------------------
+
+
+def hostile(text):
+    """(the value with `text` in every place a record can put it, the texts it is part of there)."""
+    given = {
+        "fires": (h.fire("listed", why=[text]), h.fire("bad-entry", why=[text]), h.fire("not-a-site", site_as_written=text),
+                  h.fire("merged", site=text, leaf_key=text, title=text, why=["P0 leaf", f"step 9 {text}: {text}"]),
+                  h.fire("p0-no-title", site=text, leaf_key=text), h.fire("leaf-unknown", issue=text)),
+        "sources": (("p0_leaf", text, "not_read", text), ("stuck", text, "absent", text), (text, None, "not_read", None)),
+        "record": h.update("failed", failed_step={"index": 1, "program": text, "reason": "exit 1"}),
+        "newer": (text,), "pages": (text,), "parked": {text: (text,)}, "no_leaf": {text: (text,)},
+    }
+    assert given["record"].status == "ok"  # the reader takes any program name
+    return h.value(**given), [
+        text, f"@{text} (not a site here)", f"step 9 {text}: {text}", f"{text}: P0 leaves not read: {text}",
+        f"{text}: {text}", f"{text} not read", f"{text}: WBS.md is newer than devagent's data",
+        UPDATE_ROWS["failed"][1].replace("step 2 (git): exit 128", f"step 1 ({text}): exit 1")]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("text", HOSTILE)
+def test_hostile_strings(node, tmp_path, text):
+    value, planted = hostile(text)
+    page = view.render_daily(value)
+    assert assert_page_safe(page, planted) == value
+    assert_no_external_resources(page)
+    path = tmp_path / "daily.html"
+    path.write_bytes(page.encode("utf-8"))
+    with open_page(path) as opened:
+        toggles = opened.query("details")
+        assert len(toggles) == 2 and not any("open" in one.attrs for one in toggles)
+        for i in range(len(toggles)):
+            opened.click(("summary", i))
+        assert all("open" in one.attrs for one in opened.query("details"))
+        assert opened.planted_nodes(planted) == Planted([], [], [])
+
+
+def test_an_unescaped_string_is_found(monkeypatch):
+    """The control: the same page with one sink that does not escape."""
+    value, planted = hostile(HOSTILE[2])
+    monkeypatch.setattr(view, "esc", str)
+    with pytest.raises(AssertionError, match="page breaks the page rules"):
+        assert_page_safe(view.render_daily(value), planted)
+
+
+def test_it_draws_from_json_alone():
+    value = h.value(tuple(h.SHAPES["fires"]), record="failed", parked={"harbor": ("Issue-3",)})
+    page = view.render_daily(value)
+    assert view.render_daily(json.loads(json.dumps(value))) == page
+    assert assert_page_safe(page, []) == value
