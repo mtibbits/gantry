@@ -1134,10 +1134,11 @@ def test_fr9_owns_the_p0_match():
 SNAPSHOT_DOC = ROOT / "docs" / "live-snapshot.md"
 # One claim in the same words in each home, so a home that drifts fails here.
 SNAPSHOT_CLAIM = (
-    "Only `gantry snapshot` reads without an installation config. It finds devagent's folder through the environment "
-    "or the home folder, and reads devagent's config, the state files and planning folders of the projects it is "
-    "given, and the session list that `claude agents --json` prints. No other command finds devagent's folder by "
-    "itself, reads devagent's state files or starts `claude`; the others read only what an installation config names."
+    "Only `gantry snapshot` reads without an installation config. It finds devagent's folder and Claude Code's "
+    "through the environment or the home folder, and reads devagent's config, the state files and planning folders of "
+    "the projects it is given, the session list that `claude agents --json` prints, and a part of the transcript of "
+    "each session in that list. No other command finds either folder by itself, reads devagent's state files or a "
+    "transcript, or starts `claude`; the others read only what an installation config names."
 )
 SNAPSHOT_HOMES = {
     "README.md": lambda text: section(text, "## Your data stays private"),
@@ -1154,10 +1155,26 @@ def test_snapshot_reads_are_stated_in_every_home(name):
     assert SNAPSHOT_CLAIM in _flat(SNAPSHOT_HOMES[name](markdown_text(ROOT / name)))
 
 
+# What the first claim leaves open: a transcript is opened before its project is known (#280).
+TRANSCRIPT_CLAIM = (
+    "It opens the transcript of every listed session, whatever its project, since that is where the issue it works on "
+    "is found. Of a session it finds to be in a project that is not named, it prints the state alone."
+)
+
+
+@pytest.mark.verifies("gantry:SR-3")
+@pytest.mark.parametrize("name", SNAPSHOT_HOMES)
+def test_transcript_reads_are_stated(name):
+    text = markdown_text(ROOT / name)
+    if name != "docs/config.md":  # there it is in a later section
+        text = SNAPSHOT_HOMES[name](text)
+    assert TRANSCRIPT_CLAIM in _flat(text)
+
+
 def test_confine_scan_says_no_other_command_does():
     import test_confine_scan as scan
 
-    for reason in (scan.SNAPSHOT_CLAUDE, scan.SNAPSHOT_STATE, scan.SNAPSHOT_COMMAND):
+    for reason in (scan.SNAPSHOT_CLAUDE, scan.SNAPSHOT_STATE, scan.SNAPSHOT_TRANSCRIPTS, scan.SNAPSHOT_COMMAND):
         assert "gantry snapshot" in reason and ("no other command" in reason or "alone" in reason), reason
 
 
@@ -1193,6 +1210,11 @@ def test_snapshot_doc_commands_parse():
         assert args.command == "snapshot" and args.project, line
     flat = _flat(text)
     assert f"from {cli.TIMEOUT_MIN} to {cli.TIMEOUT_MAX}, {cli.TIMEOUT_DEFAULT} by default" in flat
+    (flags,) = [table.rows for table in md_tables(text) if table.header == ["Flag", "Meaning"]]
+    assert [row[0].strip("`").split()[0] for row in flags] == ["--project", "--machine", "--timeout", "--no-text"]
+    (meaning,) = [row[1] for row in flags if row[0] == "`--no-text`"]
+    for word in ("what sessions said", "names", "waits for", "STUCK"):
+        assert word in meaning, word
 
 
 def test_snapshot_doc_reasons_and_states():
@@ -1203,7 +1225,7 @@ def test_snapshot_doc_reasons_and_states():
 
     text = section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot")
     (rows,) = [table.rows for table in md_tables(text) if table.header == ["What `claude` lists", "State"]]
-    assert [row[1] for row in rows] == ["`needs_operator`", "`working`", "`unknown`"]
+    assert [row[1] for row in rows] == ["`needs_operator`", "`working`", "[the transcript](#what-a-transcript-tells) decides"]
     for says, state in rows[:-1]:
         pairs = re.findall(r"`(status|state)` is `([a-z]+)`", says)
         assert len(pairs) == 2, says
@@ -1215,11 +1237,77 @@ def test_snapshot_doc_reasons_and_states():
         assert reason in reasons and f"`{reason}`" in _flat(text), reason
 
 
+TELLS = "### What a transcript tells"
+
+
+@pytest.mark.verifies("gantry:FR-34")
+def test_snapshot_doc_states_the_transcript_rules():
+    """The page's second state table, against the code: one row stops holding at a time, from the top."""
+    from dataclasses import replace
+    from datetime import datetime, timedelta, timezone
+
+    from gantry import snapshot_writer as sw
+    from gantry.claude_sessions import ClaudeSession
+    from gantry.claude_transcripts import Facts, Job
+    from gantry.live_snapshot import StoppedBefore
+
+    text = section(markdown_text(SNAPSHOT_DOC), TELLS)
+    (rows,) = [table.rows for table in md_tables(text) if table.header == ["What the transcript says", "State"]]
+    now = datetime(2026, 1, 19, 12, tzinfo=timezone.utc)
+    live, silent = Job(now, now), Job(now, now - sw.SILENT_AFTER - timedelta(minutes=1))
+    facts = Facts(last_said="made up", said_at=now, asks=True, answered=True, jobs=(live, silent), project=None,
+                  issue=None, from_start=False, stopped_before=StoppedBefore(9, "implement"), break_dropped=False, last_line_whole=True,
+                  last_activity=now)
+    steps = [facts]
+    for change in ({"asks": False}, {"jobs": (silent,)}, {"stopped_before": None}, {"jobs": ()}, {"answered": False}):
+        steps.append(replace(steps[-1], **change))
+    found = ClaudeSession(id=None, name=None, cwd=None, state="unknown", waiting_for=None, at_rest=True)
+    assert [row[1] for row in rows] == [f"`{sw._doing(found, step, now)[0]}`" for step in steps]
+    assert rows[-1][0] == "anything else"
+    for row, words in zip(rows, ("asks", "within three hours", "phase break", "longer", "operator's last message")):
+        assert words in row[0], words
+
+
+@pytest.mark.verifies("gantry:EI-14")
+def test_snapshot_doc_states_what_is_read():
+    from datetime import timedelta
+
+    from gantry import claude_transcripts as ct
+    from gantry import snapshot_writer as sw
+
+    text = _flat(section(markdown_text(SNAPSHOT_DOC), TELLS))
+    mb = 1024 * 1024
+    assert f"the first {ct.START_BYTES // mb} MB and the last {ct.END_BYTES // mb} MB" in text
+    assert (ct.START_BYTES % mb, ct.END_BYTES % mb) == (0, 0)
+    assert sw.SILENT_AFTER == timedelta(hours=3) and "three hours" in text
+    assert f"the last {sw.SAID_CHARACTERS:,} characters" in text
+    for phrase in ("2.1.211 to 2.1.358", "made up", "`CLAUDE_CONFIG_DIR`", "no promised interface"):
+        assert phrase in text, phrase
+    whole = _flat(section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot"))
+    assert f"{sw.CLAUDE_SHARE:.0%} of it" in whole and f"{sw.TRANSCRIPT_SHARE:.0%} of it" in whole
+
+
+@pytest.mark.verifies("gantry:FR-34")
+def test_snapshot_doc_states_the_asks_rule():
+    """Each example on the page, judged by the code; `\\n` in one is a line end."""
+    from gantry.claude_transcripts import asks
+
+    text = section(markdown_text(SNAPSHOT_DOC), TELLS)
+    (rows,) = [table.rows for table in md_tables(text) if table.header == ["The message ends with", "Asks"]]
+    assert {row[1] for row in rows} == {"yes", "no"} and len(rows) >= 6
+    for example, verdict in rows:
+        said = example.strip("`").strip(" ").replace("\\n", "\n")
+        assert asks("The crane is up.\n\n" + said) == (verdict == "yes"), example
+
+
 def test_snapshot_doc_states_its_limits():
     text = _flat(section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot"))
-    for phrase in ("private text", "ssh", "a session of its own", "Python 3.13", "does not answer", "#280",
+    for phrase in ("private text", "ssh", "a session of its own", "Python 3.13", "does not answer",
                    "Exit 0", "Exit 2", "Gantry itself changes nothing", "`DA_HOME`", "larger than 8 MB",
-                   "another project's too", "outside its `worktree_root`"):
+                   "another project's too", "outside its `worktree_root`", "typed by hand", "may be an old one",
+                   "is missed", "a timer of its own", "no question mark", "in devagent's form", "by its folder alone",
+                   "ended with its session's process", "a list of options after it", "said for the other project",
+                   "or a session's transcript names", "in a linked subfolder"):
         assert phrase in text, phrase
 
 
@@ -1229,5 +1317,6 @@ def test_no_stale_snapshot_statement():
     for path in paths:
         text = _flat(markdown_text(path))
         for stale in ("#279 adds", "nothing here reads the environment", "is the only Gantry code that reads them",
-                      "No default config is ever read"):
+                      "No default config is ever read", "reads no transcript", "#280 reads them",
+                      "It opens nothing of any other project"):
             assert stale not in text, (path.name, stale)

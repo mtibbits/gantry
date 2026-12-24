@@ -148,9 +148,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   installation's private network until it is stopped, answering only
   requests addressed to it
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
-- `gantry snapshot --project <name>` prints one machine's Claude sessions and
-  devagent state, for the projects you name, as JSON. It runs on the machine
-  where the work is, takes no config and itself changes nothing
+- `gantry snapshot --project <name>` prints one machine's Claude sessions,
+  what each is doing and devagent's state, for the projects you name, as JSON.
+  It runs on the machine where the work is, takes no config and itself changes
+  nothing
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
@@ -284,13 +285,18 @@ holds only the tool, its documentation and made-up sample data.
   repository and is named on every run; there is no default location
   ([docs/config.md](docs/config.md)). There is one exception.
   Only `gantry snapshot` reads without an installation config. It finds
-  devagent's folder through the environment or the home folder, and reads
-  devagent's config, the state files and planning folders of the projects it
-  is given, and the session list that `claude agents --json` prints. No other
-  command finds devagent's folder by itself, reads devagent's state files or
-  starts `claude`; the others read only what an installation config names.
+  devagent's folder and Claude Code's through the environment or the home
+  folder, and reads devagent's config, the state files and planning folders of
+  the projects it is given, the session list that `claude agents --json`
+  prints, and a part of the transcript of each session in that list. No other
+  command finds either folder by itself, reads devagent's state files or a
+  transcript, or starts `claude`; the others read only what an installation
+  config names. It opens the transcript of every listed session, whatever its
+  project, since that is where the issue it works on is found. Of a session it
+  finds to be in a project that is not named, it prints the state alone.
 - What `gantry snapshot` prints is private: session names, what a session
-  waits for, and whole checklists and STUCK files. It goes to standard output
+  waits for, the end of what each one last said (`--no-text` leaves that out),
+  and whole checklists and STUCK files. It goes to standard output
   and nowhere else, so where it ends up is your choice
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - A build opens files only under the roots that config names, plus its own

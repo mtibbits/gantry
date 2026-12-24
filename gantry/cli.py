@@ -2,7 +2,7 @@
 [--output-dir DIR]`, `gantry portfolio --config FILE`, `gantry fires
 --config FILE`, `gantry refresh --config FILE`, `gantry serve --config FILE`
 and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
-[--timeout SECONDS]`.
+[--timeout SECONDS] [--no-text]`.
 
 `gantry build` builds every configured site's page, the week view
 (<output_dir>/week.html, #38), the lane board when the config names a lane
@@ -23,7 +23,7 @@ portfolio file the config names, without building (#22); `gantry fires`
 checks the fires list, without building (#30). There is no default
 config location: `--config` is required, and no command looks for a config
 in the environment or the home folder. `gantry snapshot` takes no config: it
-alone finds devagent's folder and `claude` through the environment.
+alone finds devagent's folder, Claude Code's and `claude` through the environment.
 
 `--output-dir DIR` (#35) replaces the config's `output_dir` for the run, a
 relative DIR resolving against the working directory; a refusal of its value
@@ -194,9 +194,10 @@ def _parser():
     snapshot = commands.add_parser(
         "snapshot",
         help="print this machine's Claude sessions and devagent state for the projects you name",
-        description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, and "
-        "each named project's devagent checklists, STUCK files and dependencies. It takes no config, finds "
-        "devagent's folder as devagent does, and changes nothing. The output is private. "
+        description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, what "
+        "a part of each one's transcript tells, the end of its last message included, and each named project's "
+        "devagent checklists, STUCK files and dependencies. It takes no config, finds devagent's folder and "
+        "Claude Code's as they do, and changes nothing. The output is private. "
         "Exit 0 with a snapshot, which names each part it could not read; 1 when it could not be written; 2 for a "
         "usage error; 130 on Ctrl+C.",
     )
@@ -220,6 +221,11 @@ def _parser():
         default=TIMEOUT_DEFAULT,
         metavar="SECONDS",
         help=f"the time limit for the whole run, {TIMEOUT_MIN} to {TIMEOUT_MAX} (default: %(default)s)",
+    )
+    snapshot.add_argument(
+        "--no-text",
+        action="store_true",
+        help="leave out what sessions said; names, what a session waits for and STUCK texts stay",
     )
     _add_config(portfolio)
     _add_config(fires)
@@ -617,8 +623,8 @@ def _write_snapshot(data):
 
 
 def _snapshot(args):
-    # Imported here: no other command starts claude or looks for devagent's folder,
-    # so no other command loads what does.
+    # Imported here: no other command starts claude or looks for devagent's folder or
+    # Claude Code's, so no other command loads what does.
     import socket
 
     from gantry.devagent_state import UnknownProject
@@ -630,7 +636,8 @@ def _snapshot(args):
     if not ID_TOKEN_RE.fullmatch(machine):
         _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
     try:
-        snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout)
+        snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout,
+                                 text=not args.no_text)
     except UnknownProject as e:
         _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
     data = to_json(snapshot)

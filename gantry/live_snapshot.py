@@ -36,9 +36,13 @@ PARTS = {
     "dependencies": ("site",),
     "checklist": ("site", "issue"),
     "stuck": ("site", "issue"),
+    "stopped_before": ("site",),
+    "transcripts": (),
 }
 # The parts that are an issue's own record: an issue cannot be listed and lack one.
 RECORD_PARTS = ("checklist", "stuck")
+# The parts that are about sessions alone: with one of them, every issue's record is still there.
+HIDE_NO_RECORD = ("stopped_before", "transcripts")
 
 READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
 STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)

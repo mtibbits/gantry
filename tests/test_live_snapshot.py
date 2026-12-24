@@ -137,7 +137,7 @@ def test_unknown_fields_are_ignored():
 
 
 def test_unknown_part_is_kept():
-    # Beside the record of the issue it names (#280 names a text it dropped this way).
+    # And one that is no record of the issue it names may stand beside that record.
     entry = {"part": "stopped_before", "site": "harbor", "issue": "Issue-6", "reason": "does not fit"}
     got = snapshot_of(document(not_read=[entry, {"part": "later", "reason": "r"}]))
     assert got.not_read == (ls.NotRead("stopped_before", "does not fit", "harbor", "Issue-6"),

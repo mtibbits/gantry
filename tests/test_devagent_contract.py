@@ -296,6 +296,8 @@ CITES = (
     ("scripts/lib/question-actions.sh", 177, 178,
      r"printf 'Kind:        question\nStep:        %s %s\nReason:      %s\nLast good:   %s\nCreated:     %s\n\n'"),
     ("scripts/resume.sh", 53, 56, 'checklist_find_glyph_line "$checklist" P'),
+    ("scripts/next.sh", 381, 381, 'echo "PHASE BREAK before step $cur ($name): the chain stops'),
+    ("scripts/next.sh", 428, 428, 'echo "dispatch: $project/$active — step $cur ($name), $_backing"'),
     ("scripts/lib/log.sh", 17, 19, "message must be a single line"),
     ("scripts/lib/log.sh", 24, 24, 'line="- $(_log_now)  ${step}: ${msg}"'),
     ("scripts/lib/log.sh", 35, 58, "in_log = ($0 ~ /^## Log/) ? 1 : 0"),
@@ -381,6 +383,35 @@ def test_cited_devagent_lines_hold():
     for path, first, last, needle in CITES:
         lines = (checkout / path).read_bytes().decode("utf-8").split("\n")
         assert any(needle in line for line in lines[first - 1:last]), (path, first, last, needle)
+
+
+@pytest.mark.parametrize("pin", list(hd.PINS))
+def test_next_lines_at_both_pins(pin):
+    """gantry/claude_transcripts.py reads two lines that next.sh prints (#280): each is filled in and read back."""
+    from gantry.claude_transcripts import Ends, facts_of
+    from gantry.live_snapshot import StoppedBefore
+    from helpers_transcripts import NEXT, NOW, at, bash, encoded
+
+    source = (hd.require_devagent(pin=pin) / "scripts" / "next.sh").read_bytes().decode("utf-8")
+    values = {"$project": "harbor", "$active": "Issue-6", "$cur": "9", "$name": "implement", "$_backing": "skill-backed"}
+
+    def printed(start):
+        (template,) = [line.strip()[len('echo "'):-1] for line in source.split("\n")
+                       if line.strip().startswith(f'echo "{start}')]
+        for variable, value in values.items():
+            template = template.replace(variable, value)
+        assert "$" not in template, template
+        return template
+
+    def facts(*lines):
+        ends = Ends((), tuple(encoded(bash(NEXT, "\n".join(lines) + "\n", at(5))).splitlines()))
+        return facts_of(ends, NOW, lambda: False)
+
+    handed = facts(printed("dispatch: "))
+    assert (handed.project, handed.issue, handed.stopped_before) == ("harbor", "Issue-6", None)
+    stopped = facts(printed("dispatch: "), printed("PHASE BREAK "))
+    assert (stopped.stopped_before, stopped.break_dropped) == (StoppedBefore(9, "implement"), False)
+    assert stopped.issue == "Issue-6"
 
 
 def workflow_steps(text):
