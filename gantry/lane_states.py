@@ -12,13 +12,15 @@ from datetime import datetime
 
 from gantry.crosssite import issue_holders
 from gantry.deps import classify, inside, open_sources, refs
-from gantry.devagent_records import StuckMarker, is_parked
+from gantry.devagent_records import QUESTION, StuckMarker, is_parked, stuck_kind
 from gantry.live_snapshot import PARTS, READ, Session
 from gantry.model import Row
 
 NEW, IN_PROGRESS, PARKED, FINISHED = "new", "in_progress", "parked", "finished"
 STATUSES = (NEW, IN_PROGRESS, PARKED, FINISHED)
 
+# Which session a lane is on, when several hold an issue: the first of these states.
+SESSION_ORDER = ("working", "waiting_on_job", "needs_operator", "idle", "unknown")
 STARTED_STATES = frozenset({"in_progress", "stuck", "blocked_external"})  # Leaf.state of a leaf that was started
 
 PAST_WHY = "only an old snapshot of {machine} has them"
@@ -57,9 +59,26 @@ class LaneSession:
 
 
 @dataclass(frozen=True)
+class IssueRef:
+    site: str
+    issue: str
+
+
+@dataclass(frozen=True)
+class NextIssue:
+    site: str
+    issue: str
+    status: str  # new, in_progress or parked
+    # The machines whose list of the site's recorded dependencies was never read: with any, there may be more.
+    dependencies_not_read: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class LaneState:
     name: str
     machine: str
+    on: IssueRef | None  # the issue its session works on, or else the first one that was started
+    next: NextIssue | None
     issues: tuple[IssueState, ...]  # in the plan's order
     sessions: tuple[LaneSession, ...]  # by machine, then in the snapshot's order
 
@@ -81,14 +100,41 @@ def _sessions(machines, last_read):
                 yield LaneSession(name, snapshot.taken_at, result.status != READ, session)
 
 
-def _recorded(machines, last_read) -> dict[tuple[str, str], dict[str, None]]:
-    """{(site, issue): its entries}: every machine's recorded dependencies, joined."""
-    entries = {}
+def _covers(snapshot, site) -> bool | None:
+    """Whether the snapshot holds the site's recorded dependencies; None when it could not be read, or when the
+    machine could not tell."""
+    for part in snapshot.not_read:
+        if part.site == site and (part.part == "dependencies" or part.part == "state" and site not in snapshot.projects
+                                  ) or part.part not in PARTS and part.site in (None, site):
+            return None
+    return site in snapshot.projects
+
+
+def _recorded(machines, last_read, sites):
+    """({(site, issue): its entries}, {site: the machines whose list was never read}): the dependencies that
+    every machine recorded, joined. The last snapshot read stands in for a list that the current one lacks. When
+    no machine covers a site, its list is not known, so all are named."""
+    entries, lacking, covered = {}, {site: [] for site in sites}, set()
     for name, result in machines.items():
-        snapshot = result.snapshot or last_read.get(name)
-        for record in () if snapshot is None else snapshot.dependencies:
-            entries.setdefault((record.site, record.issue), {}).update(dict.fromkeys(record.depends_on))
-    return entries
+        left = set(lacking)
+        for snapshot in (result.snapshot, last_read.get(name)):
+            if snapshot is None or not left:
+                continue
+            for record in snapshot.dependencies:
+                if record.site in left:
+                    entries.setdefault((record.site, record.issue), {}).update(dict.fromkeys(record.depends_on))
+            covers = {site: _covers(snapshot, site) for site in left}
+            covered.update(site for site in left if covers[site])
+            left = {site for site in left if covers[site] is None}
+        for site in left:
+            lacking[site].append(name)
+    return entries, {site: tuple(names if site in covered else machines) for site, names in lacking.items()}
+
+
+def _current(result) -> bool:
+    """Whether the machine's sessions are known as they are now."""
+    return (result is not None and result.status == READ
+            and all(part.part != "sessions" for part in result.snapshot.not_read))
 
 
 def _hidden(result, site, issue) -> str | None:
@@ -196,6 +242,58 @@ def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
                       stuck, stuck is not None and record.source.past, tuple(waits.values()))
 
 
+# --- a lane -----------------------------------------------------------------------------------
+
+
+def _blocked_outside(state, checklist, leaf) -> bool:
+    """Whether the issue waits for something that is not an issue. A held question also leaves its step at `?`."""
+    if checklist is None:
+        return leaf is not None and leaf.state == "blocked_external"
+    return (checklist.next_step is not None and checklist.next_step.glyph == "?"
+            and not (state.stuck is not None and stuck_kind(state.stuck) == QUESTION))
+
+
+class _Lane:
+    """One lane while its state is worked out."""
+
+    def __init__(self, lane, machines, sites, issues, sessions):
+        self.lane, self.machines, self.issues, self.sessions = lane, machines, issues, sessions
+        self.by_key = {(issue.site, issue.issue): issue for issue in issues}
+        self.place = {key: i for i, key in enumerate(self.by_key)}
+        self.outside = {key for key, issue in self.by_key.items() if issue.status != FINISHED
+                        and _blocked_outside(issue, sites.checklist(*key), sites.leaf(*key))}
+        # A session that was left open on a finished or parked issue works on nothing.
+        self.holding = sorted((s for s in sessions if s.session.state != "idle"
+                               or self.issue_of(s).status not in (FINISHED, PARKED)), key=self.rank)
+        self.live = [s for s in self.holding if _current(machines[s.machine])]
+
+    def issue_of(self, session) -> IssueState:
+        return self.by_key[session.session.site, session.session.issue]
+
+    def rank(self, session):
+        return (SESSION_ORDER.index(session.session.state), self.place[session.session.site, session.session.issue])
+
+    def on(self) -> IssueState | None:
+        for session in self.live or self.holding:
+            return self.issue_of(session)
+        return next((issue for issue in self.issues if issue.status == IN_PROGRESS and not issue.held_back), None)
+
+    def next(self) -> IssueState | None:
+        if not _current(self.machines.get(self.lane.machine)):
+            return None  # its files there were not read, or a session may already be on it
+        held = {(s.session.site, s.session.issue) for s in self.holding}
+        return next((issue for key, issue in self.by_key.items() if issue.status != FINISHED
+                     and not issue.held_back and issue.has_leaf and issue.stuck is None and issue.not_known is None
+                     and key not in self.outside and key not in held and not issue.waits_for), None)
+
+    def state(self, lacking) -> LaneState:
+        on, following = self.on(), self.next()
+        return LaneState(
+            self.lane.name, self.lane.machine, on and IssueRef(on.site, on.issue),
+            following and NextIssue(following.site, following.issue, following.status, lacking[following.site]),
+            self.issues, self.sessions)
+
+
 # --- the board --------------------------------------------------------------------------------
 
 
@@ -214,10 +312,10 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     placed = {}
     for session in _sessions(machines, last_read):
         placed.setdefault(lane_of.get((session.session.site, session.session.issue)), []).append(session)
-    sites, recorded = _Sites(sites, records), _recorded(machines, last_read)
-    lanes = []
+    recorded, lacking = _recorded(machines, last_read, {site for site, _ in lane_of})
+    sites, lanes = _Sites(sites, records), []
     for i, lane in enumerate(plan.lanes):
         issues = tuple(_issue(lane, planned, machines.get(lane.machine), sites, recorded, lane_of)
                        for planned in lane.issues)
-        lanes.append(LaneState(lane.name, lane.machine, issues, tuple(placed.get(i, ()))))
+        lanes.append(_Lane(lane, machines, sites, issues, tuple(placed.get(i, ()))).state(lacking))
     return LaneBoard(tuple(lanes), tuple(placed.get(None, ())))

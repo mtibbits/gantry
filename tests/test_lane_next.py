@@ -190,6 +190,129 @@ def test_waits_agree_with_the_worksite_page(tmp_path):
     assert compared > 20
 
 
+# --- the next issue ---------------------------------------------------------------------------
+
+
+def next_of(got):
+    return got.next and (got.next.issue, got.next.status, got.next.dependencies_not_read)
+
+
+@pytest.mark.parametrize("content, options", [
+    ([], {"lanes": h.lane(h.held(6), 7)}),
+    ([h.record(6, stuck=h.STUCK)], {}),
+    ([h.record(6, h.PARKED, h.QUESTION)], {}),
+    ([h.record(6), h.session("working", 6)], {}),
+    ([h.record(6), h.session("idle", 6)], {}),
+    ([h.record(6, h.OUTSIDE)], {}),
+    ([h.record(6, h.DONE)], {}),
+    ([], {"glyphs": {6: "?"}}),
+    ([], {"glyphs": {6: "x"}}),
+    ([], {"sites": {"harbor": h.site(h.leaf(7))}}),
+    ([], {"sites": {"harbor": h.site(h.leaf(6, depends_on="Issue-8"), h.leaf(7), h.leaf(8))}}),
+    ([], {"not_read": [UNREAD]}),
+], ids=["held-back", "stuck", "question", "working", "stopped", "outside", "finished-checklist", "outside-by-leaf",
+        "finished-leaf", "no-leaf", "waits", "unread"])
+def test_each_bar_to_being_next(content, options):
+    options = dict(options)
+    lanes, not_read = options.pop("lanes", h.lane(6, 7)), options.pop("not_read", ())
+    assert next_of(h.one(lanes, h.read("gannet", *content, not_read=not_read), **options)) == ("Issue-7", "new", ())
+    assert next_of(h.one(h.lane(6, 7))) == ("Issue-6", "new", ())
+
+
+@pytest.mark.parametrize("text, glyph, want", [
+    (None, " ", "new"), (h.OPEN, " ", "in_progress"), (h.PARKED, " ", "parked"), (None, "P", "parked")])
+def test_a_next_issue_says_what_it_is(text, glyph, want):
+    content = [] if text is None else [h.record(6, text)]
+    assert next_of(h.one(h.lane(6), h.read("gannet", *content), glyphs={6: glyph})) == ("Issue-6", want, ())
+
+
+@pytest.mark.parametrize("gannet", [
+    h.old("gannet"), h.missing("gannet"), h.read("gannet", not_read=[("sessions", "no list")])],
+    ids=["old", "missing", "no-sessions"])
+def test_no_next_when_the_lanes_machine_is_not_current(gannet):
+    last = [h.snapshot("gannet")]
+    assert h.one(h.lane(6), gannet, last_read=last).next is None
+    assert next_of(h.one(h.lane(6), gannet, h.read("tern"), last_read=last)) is None
+    assert next_of(h.one(h.lane(6), h.read("gannet"), h.read("tern"))) == ("Issue-6", "new", ())
+
+
+WAITS = {"waits": [(6, "Issue-8")]}
+
+
+@pytest.mark.parametrize("machines, last", [
+    ([h.read("gannet", **WAITS)], []),
+    ([h.read("gannet"), h.read("tern", **WAITS)], []),
+    ([h.read("gannet"), h.old("tern", **WAITS)], []),
+    ([h.read("gannet"), h.missing("tern")], [h.snapshot("tern", **WAITS)]),
+    ([h.read("gannet", not_read=[("dependencies", "no file", "harbor")])], [h.snapshot("gannet", **WAITS)]),
+], ids=["own-machine", "another", "old", "last-read", "list-not-read"])
+def test_a_dependency_recorded_only_with_depends(machines, last):
+    assert next_of(h.one(h.lane(6, 7), *machines, last_read=last))[0] == "Issue-7"
+    closed = {"harbor": h.site(h.leaf(6), h.leaf(7), h.leaf(8, "x"))}
+    assert next_of(h.one(h.lane(6, 7), *machines, last_read=last, sites=closed))[0] == "Issue-6"
+
+
+NO_LIST = [("dependencies", "no file", "harbor")]
+
+
+@pytest.mark.parametrize("tern, last, want", [
+    (h.missing("tern"), [], ("tern",)),
+    (h.missing("tern"), [h.snapshot("tern")], ()),
+    (h.old("tern"), [], ()),
+    (h.read("tern", not_read=NO_LIST), [], ("tern",)),
+    (h.read("tern", not_read=NO_LIST), [h.snapshot("tern", not_read=NO_LIST)], ("tern",)),
+    (h.read("tern", not_read=NO_LIST), [h.snapshot("tern")], ()),
+    (h.read("tern", projects=["quarry"]), [], ()),
+    (h.read("tern", projects=["quarry"], not_read=[STATE]), [], ("tern",)),
+    (h.read("tern", not_read=[STATE]), [], ()),
+    (h.read("tern", not_read=[("weather", "no mast")]), [], ("tern",)),
+    (h.read("tern", not_read=[("weather", "no mast", "quarry")]), [], ()),
+], ids=["missing", "missing-with-last", "old", "not-read", "never-read", "not-read-with-last", "not-covered",
+        "cannot-tell", "covered-without-state", "unknown-part", "unknown-part-elsewhere"])
+def test_dependencies_that_may_be_incomplete(tern, last, want):
+    assert next_of(h.one(h.lane(6), h.read("gannet"), tern, last_read=last)) == ("Issue-6", "new", want)
+
+
+def test_dependencies_that_no_machine_gives():
+    # gannet lists the issue, so that its records are known; neither machine says that it covers harbor.
+    gannet = h.read("gannet", h.record(6), projects=["quarry"])
+    got = h.one(h.lane(6), gannet, h.read("tern", projects=["quarry"]))
+    assert next_of(got) == ("Issue-6", "in_progress", ("gannet", "tern"))
+
+
+# --- the issue a lane is on -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("content, want", [
+    ([h.record(6), h.record(7), h.session("idle", 6), h.session("working", 7)], 7),
+    ([h.record(6), h.record(7), h.session("needs_operator", 6), h.session("waiting_on_job", 7)], 7),
+    ([h.record(6), h.record(7), h.session("idle", 6), h.session("needs_operator", 7)], 7),
+    ([h.record(6), h.record(7), h.session("unknown", 6), h.session("idle", 7)], 7),
+    ([h.record(6), h.record(7), h.session("working", 7), h.session("working", 6)], 6),
+    ([h.record(6), h.record(7, h.DONE), h.session("working", 7)], 7),
+    ([h.record(6), h.record(7, h.DONE), h.session("idle", 7)], 6),
+    ([h.record(6), h.record(7, h.PARKED), h.session("idle", 7)], 6),
+    ([h.record(6, h.DONE), h.record(7, h.PARKED), h.record(9)], 9),
+    ([h.record(7, h.PARKED)], None),
+    ([], None),
+], ids=["working", "job", "asks", "unknown-last", "lane-order", "finished-but-busy", "left-open-finished",
+        "left-open-parked", "first-started", "parked-only", "none"])
+def test_what_a_lane_is_on(content, want):
+    got = h.one(h.lane(6, 7, h.held(8), 9), h.read("gannet", h.record(8), *content))
+    assert (got.on and (got.on.site, got.on.issue)) == (want and ("harbor", f"Issue-{want}"))
+
+
+def test_a_session_left_open_on_a_parked_issue_does_not_hold_it():
+    got = h.one(h.lane(6), h.read("gannet", h.record(6, h.PARKED), h.session("idle", 6)))
+    assert (got.on, next_of(got)) == (None, ("Issue-6", "parked", ()))
+
+
+def test_a_current_session_puts_the_lane_on_its_issue_before_a_past_one():
+    tern = h.old("tern", h.session("working", 6))
+    assert h.one(h.lane(6, 7), h.read("gannet", h.record(7), h.session("idle", 7)), tern).on.issue == "Issue-7"
+    assert h.one(h.lane(6, 7), h.read("gannet", h.record(7)), tern).on.issue == "Issue-6"
+
+
 # --- purity -----------------------------------------------------------------------------------
 
 
