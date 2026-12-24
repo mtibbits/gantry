@@ -426,6 +426,12 @@ class ChecklistState:
         return self.parked_step is not None
 
 
+def is_parked(leaf_state: str | None, checklist: ChecklistState | None) -> bool:
+    """Whether an issue is parked: by its first leaf's state, or by its checklist. None: it has no such
+    leaf, or no checklist that was read. The fires and the lanes (#286) both ask here."""
+    return leaf_state == "parked" or (checklist is not None and checklist.parked)
+
+
 def _steps(lines) -> list[Step]:
     steps = []
     for line in lines:

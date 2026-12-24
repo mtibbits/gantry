@@ -26,7 +26,7 @@ NO_ISSUE = "{site}'s WBS.md has no issue: id {issue!r}"
 WAITING = frozenset({"open", "absent", "unresolved"})
 
 
-def _holders(data):
+def issue_holders(data):
     """{issue: node} for each issue's first holder: its key is its issue (#8)."""
     return {node.issue: node for node in (*data.leaves, *data.rows)
             if node.issue is not None and node.key == node.issue}
@@ -100,7 +100,7 @@ def resolve_foreign(sites, inputs, reasons):
     built when it was read and has no reason.
     """
     names = {s.name for s in sites}
-    holders = {name: _holders(found.data) for name, found in inputs.items()}
+    holders = {name: issue_holders(found.data) for name, found in inputs.items()}
     resolved, foreign = {}, {}
     for name, found in inputs.items():
         resolved[name], foreign[name] = _resolve_site(name, found, names, inputs, reasons, holders)
