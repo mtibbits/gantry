@@ -1,9 +1,10 @@
 """devagent's per-issue records, read (#31). docs/devagent-formats.md states the rules.
 
 The one Gantry module that reads devagent's STUCK markers, checklists and
-plans. The three text readers (read_stuck, read_checklist, read_plan) take
-text and never raise on any str; read_checklist also reads a committed
-version passed in as text. The two file-level readers (read_issue_records,
+plans. The four text readers (read_stuck, read_checklist, read_log,
+read_plan) take text and never raise on any str; read_checklist also reads a
+committed version passed in as text. No build calls read_log: it is for the
+live pages' choice between two copies of an issue (#285). The two file-level readers (read_issue_records,
 read_site_records) read through gantry.roots and follow no link. Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),
 and keeps the SiteRecords on its result; the pages' workflow phase rows
@@ -33,7 +34,8 @@ from gantry.roots import OutsideRoots, list_confined, read_bytes_confined
 # non-ASCII digits.
 KEY_RE = re.compile(r"(Step|Reason|Last good|Created):[ \t]*(.*)")  # fullmatch
 STUCK_STEP_RE = re.compile(r"([0-9]{1,9})[ \t]+(.+)")  # fullmatch
-LOCAL_MINUTES_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}")  # fullmatch
+# The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
+LOCAL_MINUTES_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2} (?:[01][0-9]|2[0-3]):[0-5][0-9]")  # fullmatch
 ISO_OFFSET_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}")  # fullmatch
 
 LOCAL_MINUTES = "local_minutes"
@@ -120,7 +122,7 @@ class StuckMarker:
 @dataclass(frozen=True)
 class KindMarker(StuckMarker):
     """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the lane board or
-    the Do list (#285, #286, #296), its first callers, land."""
+    the Do list (#286, #296), its first callers, land."""
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
@@ -140,7 +142,7 @@ class Option:
 class QuestionMarker(KindMarker):
     """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
     the options, and `problems` names it; `body` still holds its text. The fires read `number` and
-    `answered`; the other parts' shape is provisional until #285, #286 and #296, their first callers, land."""
+    `answered`; the other parts' shape is provisional until #286 and #296, their first callers, land."""
 
     number: str | None  # as written: "01"
     question: str | None
@@ -161,10 +163,10 @@ def _key(line: str, name: str) -> str | None:
 
 
 def parse_created(value: str) -> tuple[datetime | None, str]:
-    """(created, created_format) for a STUCK `Created:` value."""
+    """(created, created_format) for a STUCK `Created:` value. A log entry's time has the local form too."""
     try:
         if LOCAL_MINUTES_RE.fullmatch(value):
-            return datetime.strptime(value, "%Y-%m-%d %H:%M"), LOCAL_MINUTES
+            return datetime.fromisoformat(value), LOCAL_MINUTES
         if ISO_OFFSET_RE.fullmatch(value):
             return datetime.fromisoformat(value), ISO_OFFSET
     except ValueError:
@@ -474,6 +476,42 @@ def read_checklist(text: str) -> ChecklistState:
         problems=tuple(problems),
         steps=tuple(active),
     )
+
+
+LOG_PREFIX = "## Log"
+# No two neighbouring repeats match the same character, so one long line takes linear time.
+LOG_ENTRY_RE = re.compile(
+    r"- ([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})[ \t]+([^: \t][^:]*):[ \t]*(.*)")  # fullmatch
+
+
+@dataclass(frozen=True, slots=True)
+class LogEntry:
+    """One line of a checklist's log. The parts are None when the line does not have devagent's form."""
+
+    text: str  # the line, as written
+    at: datetime | None  # the writer's local time, naive; None also for a time that does not exist
+    step: str | None
+    message: str | None
+
+
+def _log_entry(line: str) -> LogEntry:
+    match = LOG_ENTRY_RE.fullmatch(line)
+    if match is None:
+        return LogEntry(line, None, None, None)
+    time, step, message = match.groups()
+    return LogEntry(line, parse_created(time)[0], step, message)
+
+
+def read_log(text: str) -> tuple[LogEntry, ...]:
+    """The entries of a checklist's log, in file order: every line that is not blank in a section whose
+    heading starts `## Log`, to the next line starting `## `."""
+    entries, in_log = [], False
+    for line in text_lines(text):
+        if line.startswith("## "):
+            in_log = line.startswith(LOG_PREFIX)
+        elif in_log and not _blank(line):
+            entries.append(_log_entry(line))
+    return tuple(entries)
 
 
 # --- plans -----------------------------------------------------------------------------------

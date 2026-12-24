@@ -297,6 +297,8 @@ CITES = (
      r"printf 'Kind:        question\nStep:        %s %s\nReason:      %s\nLast good:   %s\nCreated:     %s\n\n'"),
     ("scripts/resume.sh", 53, 56, 'checklist_find_glyph_line "$checklist" P'),
     ("scripts/lib/log.sh", 17, 19, "message must be a single line"),
+    ("scripts/lib/log.sh", 24, 24, 'line="- $(_log_now)  ${step}: ${msg}"'),
+    ("scripts/lib/log.sh", 35, 58, "in_log = ($0 ~ /^## Log/) ? 1 : 0"),
     ("scripts/lib/log.sh", 60, 60, "chmod --reference="),
     ("scripts/lib/wbs-tracker.py", 172, 172, 'PROGRESS_GLYPHS = {"x", "~"}'),
     ("scripts/lib/wbs-tracker.py", 201, 201, "if any(g in PROGRESS_GLYPHS for g in glyphs):"),

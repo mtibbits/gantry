@@ -337,9 +337,9 @@ case's own: UC-3 needs QA-1.
   ([the rules](worksite-page.md#the-estimates-file)), so a change to that
   format follows Gantry's version rule.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
-  step and the plan's next task, read through one named adapter. Each is
-  read as the build machine can read it; how per-machine state reaches that
-  machine is EI-12.
+  step and log, and the plan's next task, read through one named adapter.
+  Each is read as the build machine can read it; how per-machine state
+  reaches that machine is EI-12.
 - EI-5: devagent's per-issue actuals: agent time, operator time and tokens,
   and how busy time and tokens divide.
   Each is read as the build machine can read it; how per-machine state

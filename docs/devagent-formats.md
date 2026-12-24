@@ -177,7 +177,10 @@ reaches the planning repository only at the cleanup of its own issue, on
 the machine that wrote it; the cleanup of another issue leaves it out. A
 STUCK marker written on another machine is invisible here until then, and
 devagent never commits one that is deleted before that cleanup. How such
-records reach the build machine is outside Gantry. `/devagent:status`
+records reach the build machine is outside Gantry. For the live pages alone,
+a machine's snapshot brings them ([which copy
+counts](live-snapshot.md#which-copy-of-an-issue-counts)); a build still sees
+only its own copy. `/devagent:status`
 reads a STUCK marker only for each project's active issue, from its own
 machine's state (`scripts/status.sh:28-51`); Gantry reads every issue
 folder.
@@ -323,7 +326,7 @@ the header's, and costs only itself; its text is still in `body`:
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
 parts or `body` yet, so their shape is provisional until the lane board and
-the Do list land (#285, #286, #296).
+the Do list land (#286, #296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is
@@ -383,6 +386,29 @@ The `Active revision:` header is not read.
 The same function reads a working-copy file and a committed version passed
 in as text: the time thieves (#29) read each WIP leaf's committed checklist
 through it.
+
+### The log
+
+devagent adds one line to the `## Log` section for each thing it does:
+`- <time>  <step>: <message>` (`scripts/lib/log.sh:24`). It adds each at the
+section's end and changes no line that is there
+(`scripts/lib/log.sh:35-58`), so of two copies of one checklist, the one whose
+log holds the other's lines and more is the newer ([which copy
+counts](live-snapshot.md#which-copy-of-an-issue-counts)). The time is the
+writer's local time to the minute, with no zone.
+
+`read_log(text)` never raises. It returns one `LogEntry` for each line that is
+not blank in a section whose heading starts `## Log`, up to the next line that
+starts `## `, in file order:
+
+- `text`: the line as written.
+- `at`: its time, with no zone; `step`: the text before the first colon after
+  it; `message`: the rest.
+
+A line of another form, such as one written by hand, is still an entry: only
+its `text` is set. A time that does not exist, such as `2026-02-30 09:30` or
+`24:00`, gives `at` `None`, and the step and the message are read all the same.
+No build reads the log.
 
 ## Plans
 
