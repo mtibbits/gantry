@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{TITLE}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* The lane board (#288). Every length of the board is a multiple of --u, and gantry/views/lanes.py places the
+   arrows by the same numbers: change both. */
+:root {
+  color-scheme: light dark;
+  --u: 1px;
+  --bg: #f3f4f6; --sheet: #ffffff; --ink: #18202c; --muted: #5d6878; --rule: #d6dbe3; --link: #3a55c9;
+  --loud: #a8260f; --loud-ink: #ffffff;
+  --f-display: "Arial Narrow", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --f-mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root { --bg: #0f131a; --sheet: #161c25; --ink: #e5e9ef; --muted: #98a3b3; --rule: #2b3442; --link: #8fa3ff;
+          --loud: #ff8a75; --loud-ink: #1b0904; }
+}
+{{LEAF_COLOURS}}
+{{PHASE_CSS}}
+{{NAV_CSS}}
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--f-body); }
+.wrap { padding: 8px 20px 24px; }
+h1 { font: 600 1.3rem/1.2 var(--f-display); margin: 0 0 4px; }
+h2, p, ul { margin: 0; }
+a { color: var(--link); }
+.label { color: var(--muted); font-size: .8rem; }
+.machines { list-style: none; padding: 0; margin: 0 0 6px; }
+.list { margin-top: 14px; }
+.list h2 { font-size: .95rem; }
+.list ul { padding-left: 1.1rem; }
+
+.frame { overflow-x: auto; }
+.board { position: relative; width: calc(1468 * var(--u)); border-top: 1px solid var(--rule);
+         print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.arrows { position: absolute; left: 0; top: 0; width: 100%; height: auto; }
+.arrows .wait { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.arrows .wait-end { fill: var(--muted); }
+.lane { display: flex; border-bottom: calc(1 * var(--u)) solid var(--rule); }
+.head { position: relative; flex: none; box-sizing: border-box; width: calc(374 * var(--u));
+        min-height: calc(86 * var(--u)); padding: calc(4 * var(--u)) calc(12 * var(--u)); }
+/* A line that does not fit is cut, and its tooltip has the whole text. */
+.head p, .box .facts { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+                       overflow-wrap: anywhere; }
+.machines li, .head .lane-name, .box .name, .box .id, .box .next { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.head .lane-name { height: calc(18 * var(--u)); font: 600 calc(14 * var(--u))/calc(18 * var(--u)) var(--f-body); }
+.lane-name span { font-weight: 400; color: var(--muted); }
+.head .why { max-height: calc(32 * var(--u)); font-size: calc(12.5 * var(--u)); line-height: calc(16 * var(--u)); }
+.head .more { max-height: calc(28 * var(--u)); font-size: calc(11 * var(--u)); line-height: calc(14 * var(--u));
+              color: var(--muted); }
+
+/* The state: a word, and a cue that is not colour. The class is on the block that says the state, so the words for
+   an old snapshot have a cue of their own. */
+.now::before, .late::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; }
+.l-needs_you::before { border-left: calc(6 * var(--u)) solid var(--loud); }
+.l-needs_you .word { background: var(--loud); color: var(--loud-ink); text-transform: uppercase;
+                 padding: 0 calc(5 * var(--u)); border-radius: calc(3 * var(--u)); }
+.l-unknown::before { border-left: calc(5 * var(--u)) dotted var(--muted); }
+.l-idle .word, .l-blocked .word { text-decoration: underline; }
+.l-working .word, .l-waiting .word, .l-empty .word { color: var(--muted); }
+
+.line { display: flex; height: calc(86 * var(--u)); box-sizing: border-box; padding-top: calc(6 * var(--u)); }
+.line .none { color: var(--muted); font-size: calc(12.5 * var(--u)); line-height: calc(74 * var(--u)); }
+.box { position: relative; flex: none; box-sizing: border-box; background: var(--sheet);
+       width: calc(166 * var(--u)); height: calc(74 * var(--u)); margin-right: calc(12 * var(--u));
+       padding: calc(2 * var(--u)) calc(5 * var(--u)); border: calc(1 * var(--u)) solid var(--muted);
+       border-radius: calc(4 * var(--u)); font-size: calc(11 * var(--u)); }
+.box .top { display: flex; gap: calc(6 * var(--u)); height: calc(16 * var(--u)); line-height: calc(16 * var(--u)); }
+.box .id { font: 600 calc(12 * var(--u))/calc(16 * var(--u)) var(--f-mono); }
+.box .next { flex: 0 999 auto; margin-left: auto; font-weight: 700; } /* it is cut before the id is */
+.box .name { height: calc(14 * var(--u)); line-height: calc(14 * var(--u)); }
+.box .steps { display: flex; align-items: center; gap: calc(4 * var(--u)); height: calc(14 * var(--u));
+              font-size: calc(10 * var(--u)); line-height: calc(14 * var(--u)); white-space: nowrap; }
+.box .ph-svg { flex: none; width: calc(62 * var(--u)); height: calc(10 * var(--u)); }
+.box .status.stuck { font-weight: 700; }
+.box .facts { height: calc(24 * var(--u)); font-size: calc(10 * var(--u)); line-height: calc(12 * var(--u));
+              color: var(--muted); }
+.held { position: relative; flex: none; box-sizing: border-box; background: var(--bg);
+        width: calc(14 * var(--u)); height: calc(74 * var(--u)); margin-right: calc(12 * var(--u));
+        writing-mode: vertical-rl; text-align: center; font-size: calc(11 * var(--u));
+        line-height: calc(14 * var(--u)); color: var(--muted); }
+.gone { display: none; }
+
+/* No @page size, since Chrome hides its Layout choice while a page sets one: print it on its side. */
+@media print {
+  @page { margin: 10mm; }
+  :root { --u: .62px; }
+  body { background: var(--sheet); font-size: 8px; }
+  .held { background: var(--sheet); }
+  .wrap { padding: 0; }
+  .frame { overflow: visible; }
+  .lane { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<nav></nav>
+<main class="wrap">
+  <h1>{{TITLE}}</h1>
+  {{STAMP}}
+  {{BODY}}
+</main>
+<script type="application/json" id="gantry-data">{{DATA}}</script>
+<script id="gantry-page">{{PAGE_JS}}</script>
+</body>
+</html>

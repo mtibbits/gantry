@@ -180,10 +180,10 @@ reaches the planning repository only at the cleanup of its own issue, on
 the machine that wrote it; the cleanup of another issue leaves it out. A
 STUCK marker written on another machine is invisible here until then, and
 devagent never commits one that is deleted before that cleanup. How such
-records reach the build machine is outside Gantry. For the live pages alone,
+records reach the build machine is outside Gantry. For the lane board alone,
 a machine's snapshot brings them ([which copy
-counts](live-snapshot.md#which-copy-of-an-issue-counts)); a build still sees
-only its own copy. `/devagent:status`
+counts](live-snapshot.md#which-copy-of-an-issue-counts)); every other page still
+sees only the build's own copy. `/devagent:status`
 reads a STUCK marker only for each project's active issue, from its own
 machine's state (`scripts/status.sh:28-51`); Gantry reads every issue
 folder.
@@ -328,8 +328,8 @@ the header's, and costs only itself; its text is still in `body`:
 
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
-parts or `body` yet, so their shape is provisional until the lane board and
-the Do list land (#288, #296).
+parts or `body` yet, so their shape is provisional until the Do list
+lands (#296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is
@@ -411,7 +411,7 @@ starts `## `, in file order:
 A line of another form, such as one written by hand, is still an entry: only
 its `text` is set. A time that does not exist, such as `2026-02-30 09:30` or
 `24:00`, gives `at` `None`, and the step and the message are read all the same.
-No build reads the log.
+A build reads the log only for the lane board.
 
 **A merge that waits.** When devagent's merge step cannot merge yet, it leaves
 its row at `?` and logs why, in one of two forms: `waiting (<rule>): <reason>`

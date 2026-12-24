@@ -67,8 +67,7 @@ New entries are files in changelog.d/; README's "Versioning & releases" says how
   (docs/live-snapshot.md), and a strict reader, `gantry/live_snapshot.py`.
   The installation config gains two optional tables, and `config_version`
   stays 2: `[machine.<name>]`, whose `file` names a machine's snapshot, and
-  `[live]`, whose `max_age_seconds` (120 by default) says when one is old. No
-  command reads a snapshot yet and no page changes.
+  `[live]`, whose `max_age_seconds` (120 by default) says when one is old.
 - `gantry snapshot --project <name>` prints one machine's live snapshot: its
   Claude sessions, as `claude agents --json` lists them, and the devagent
   checklists, STUCK files and recorded dependencies of the projects you name.
@@ -83,8 +82,7 @@ New entries are files in changelog.d/; README's "Versioning & releases" says how
   order: a TOML format (docs/lane-plan.md) and its reader,
   `gantry/lane_plan.py`. A bad lane or entry is a named problem and never hides
   the lanes that can be read. The installation config gains the optional key
-  `lane_plan`, and `config_version` stays 2. No command reads a lane plan yet
-  and no page changes.
+  `lane_plan`, and `config_version` stays 2.
 - Gantry reads a question devagent holds for the operator (devagent 3.5.0 and
   later): its step, one-line reason and time, and its number, question,
   impediment, evidence and options, each option with its id, text, tags and
@@ -100,12 +98,18 @@ New entries are files in changelog.d/; README's "Versioning & releases" says how
 - A rule for which copy of an issue's checklist and STUCK file counts, a
   machine's or the planning repository's, and `gantry/live_records.py`, which
   applies it (docs/live-snapshot.md). The checklist's log says which copy is
-  newer, and `read_log` in `gantry/devagent_records.py` reads it. It is for the
-  live pages: no command uses it yet and no page changes.
+  newer, and `read_log` in `gantry/devagent_records.py` reads it. The lane
+  board uses it.
 - Rules for each lane's state, the issue it is on, its next issue and what needs
   the operator (docs/lane-board.md), and `gantry/lane_states.py`, which applies
-  them to the lane plan, the machines' snapshots and the issues' records. No
-  command uses it yet and no page changes.
+  them to the lane plan, the machines' snapshots and the issues' records.
+- The lane board, `lanes.html`: one row for each lane of the lane plan, with what
+  it is doing, whether it needs you and why, its open issues in order with a link
+  to each, and an arrow to an issue in another lane that waits for one of them.
+  The page writes each snapshot's age, and a lane says so when the snapshot it
+  rests on gets old while the page is open. `gantry build` writes the page, and
+  links it from the navigation bar and the index, only when the config has the
+  `lane_plan` key; without the key nothing changes (docs/lane-board.md#the-page).
 - Every page of a full build starts with a navigation bar that links the index,
   the week plan, the strategic page and the traceability matrix, and marks the
   page you are on. A worksite page marks the index. The bar stays in view while
@@ -136,8 +140,7 @@ New entries are files in changelog.d/; README's "Versioning & releases" says how
   `gantry/lane_board.py` reads the lane plan, the machines' snapshots and the
   issues' records, and gives each lane, issue, machine, session, problem and
   notice as the page will show it. A record that could not be read is named and
-  never looks like new work (docs/lane-board.md#the-pages-value). No command
-  uses it yet and no page changes: the page is #288.
+  never looks like new work (docs/lane-board.md#the-pages-value).
 
 ### Changed
 

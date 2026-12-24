@@ -94,11 +94,11 @@ def test_problem_sites_listed_run_exits_0(tmp_path, capsys):
     # Its own status agrees with the document's: the line shows the document's words and reason (#12).
     assert f"gantry: warning: site {NODIR} is not built: no devdoc_dir: {hp.UNSET_REASON}" in err
     assert f"gantry: warning: site {BAD_NAME} is not built: name does not match [A-Za-z0-9][A-Za-z0-9_.-]*" in err
-    # The paths of the pages, the week view (#38), strategic.html (#23), rtm.html and rtm.csv (#73), the
+    # The paths of the pages, the week view (#38), lanes.html (#288), strategic.html (#23), rtm.html and rtm.csv (#73), the
     # index and the plan file, then the in-trace sample sites' trace lines (#20, #71), then the fires line
     # (#32): marsh's WBS.md and each problem site's P0 and STUCK sources are not read.
     lines = captured.out.splitlines()
-    assert len(lines) == len(READABLE) + 9
+    assert len(lines) == len(READABLE) + 10
     assert lines[-1] == "fires: 9; sources not fully read: 5"
 
 
@@ -174,10 +174,10 @@ def test_unmatched_site_table_warns(tmp_path, capsys):
     captured = capsys.readouterr()
     assert "gantry: warning:" in captured.err
     assert f"site.{FERRY}" in captured.err
-    # The paths of the pages, the week view (#38), strategic.html (#23), rtm.html and rtm.csv (#73), the
+    # The paths of the pages, the week view (#38), lanes.html (#288), strategic.html (#23), rtm.html and rtm.csv (#73), the
     # index and the plan file, then the in-trace sample sites' trace lines (#20, #71), then the fires line (#32).
     lines = captured.out.splitlines()
-    assert len(lines) == len(READABLE) + 9
+    assert len(lines) == len(READABLE) + 10
     assert lines[-1] == "fires: 9; sources not fully read: 1"
 
 

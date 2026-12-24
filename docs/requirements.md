@@ -156,6 +156,9 @@ acknowledging a security report within seven days (BRule-6).
 - UC-10: An operator reviews a past week to see where its time went: on
   which machines issues were worked on, and which issues waited for an
   answer. {needs: [FR-32]}
+- UC-11: An operator with several Claude sessions at work sees what each lane
+  is doing, which lane needs them and why, and what it takes next.
+  {needs: [FR-35]}
 
 ## System requirements
 
@@ -305,6 +308,11 @@ acknowledging a security report within seven days (BRule-6).
   projects it is given. It names each part it could not read, changes nothing
   itself, ends within its time limit and, unless it is killed, leaves no
   process it started behind. {refines: SR-3}
+- FR-35: The lane board shows one row for each lane of the operator's lane
+  plan (EI-13): its state in words with the reason, its open issues in order,
+  and an arrow to each issue in another lane that waits for one of them. The
+  lanes that need the operator stand out most. A lane whose state rests on a
+  snapshot that is no longer current says so. {refines: SR-7}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.

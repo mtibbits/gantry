@@ -6,7 +6,7 @@ A lane is one place where a Claude session works through issues in order. The
 operator writes the plan by hand, so a fault in it is a named problem, never an
 exception, and never hides the lanes that can be read. The file is read
 through the run's roots only, afresh at every call. docs/lane-plan.md is the
-format's contract. No command calls this yet.
+format's contract. The lane board (gantry/lane_board.py) calls this.
 
 A lane's name and an issue's note come back exactly as written, markup and
 control characters included: a page that shows one escapes it. A problem's

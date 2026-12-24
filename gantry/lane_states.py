@@ -2,9 +2,9 @@
 
     decide_lanes(plan, records, machines, reference, last_read=..., sites=...) -> LaneBoard
 
-The lane board (#288) and the Do list (#296) both ask here whether a lane needs the operator, so that they
+The lane board (gantry/lane_board.py) and the Do list (#296) both ask here whether a lane needs the operator, so that they
 agree. It is pure: it opens no file, reads no clock and changes nothing it is given. docs/lane-board.md states
-the rules. No command calls it yet. Text comes back as it was written: a page that shows it escapes it.
+the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
 from dataclasses import dataclass

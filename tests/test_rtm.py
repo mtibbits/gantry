@@ -1024,7 +1024,7 @@ def test_full_build_writes_and_prints_both(tmp_path, monkeypatch):
     assert (out / rtm.PAGE).is_file() and (out / rtm.CSV_FILE).is_file()
     paths = [line for line in stdout.splitlines() if line.startswith(str(out))]
     sites = [p for p in paths if p.startswith(str(out / "sites"))]
-    assert paths == sites + [str(out / name) for name in ("week.html", "strategic.html", "rtm.html", "rtm.csv",
+    assert paths == sites + [str(out / name) for name in ("week.html", "lanes.html", "strategic.html", "rtm.html", "rtm.csv",
                                                           "index.html", "week-plan.json")]
 
 

@@ -5,8 +5,10 @@ Everything is on the site `harbor` and the machine `gannet` unless a test says o
 by its number: 6 is harbor's Issue-6.
 """
 
+import json
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import helpers_portfolio as hp
 
@@ -22,6 +24,24 @@ TAKEN = NOW - timedelta(minutes=1)
 LONG_AGO = NOW - timedelta(hours=9)
 SITES = ("harbor", "quarry")
 REASON = "a reason"
+LIVE = Path(__file__).resolve().parent.parent / "samples" / "live"
+
+
+def without_sample_times(page):
+    """The text of the sample's lane board without the times that the sample's snapshot files give: any other
+    time on it would come from the clock. Both snapshots' own times must be there."""
+    files = [json.loads(path.read_bytes()) for path in LIVE.glob("*.json")]
+    given = {one["taken_at"] for one in files}
+    assert len(given) == 2 and all(shown_time(at) in page for at in given)
+    given |= {session["since"] for one in files for session in one["sessions"] if "since" in session}
+    for at in given:
+        page = page.replace(shown_time(at), "")
+    return page
+
+
+def shown_time(at):
+    """A snapshot file's time as a page writes it."""
+    return f"{at[:10]} {at[11:16]} UTC"
 
 
 def name(issue):

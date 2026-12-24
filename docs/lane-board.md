@@ -4,9 +4,9 @@ A **lane** is one place where a Claude session works through issues in order
 ([lane-plan.md](lane-plan.md)). This page states how Gantry decides, for each
 lane, what state it is in, whether it needs you, which issue it is on and which
 comes next. `decide_lanes` in `gantry/lane_states.py` applies the rules. The
-lane board (#288) and the Do list (#296) both ask it, so that they agree.
-
-No command calls it yet, and no page shows its result.
+lane board, `lanes.html`, shows its result, and the Do list (#296) will ask it
+too, so that they agree. `gantry build` writes [the page](#the-page) when the
+installation config names a lane plan.
 
 ```
 decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
@@ -237,8 +237,7 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 
 `gantry/lane_board.py` puts everything the lane board shows into one plain value:
 objects, lists, texts, numbers, true, false and null, which can be written as
-JSON. The page is drawn from it alone (#288). Until that page lands, the shape
-may change, and no command makes the value.
+JSON. The page is drawn from it alone.
 
 - `read_lanes(result, config, sites, now)` does the reading, once, after a
   build's pages are drawn. With no `lane_plan` in the config it reads nothing
@@ -330,7 +329,7 @@ or has no form in UTC.
 | `href` | the address of its leaf, from the output folder | `no_link` is set |
 | `no_link` | why it has no link, below | `href` is set |
 | `note` | the plan's note | none is written |
-| `status` | `new`, `in_progress` or `parked` | its records are not known, or its checklist has no step or an unknown glyph, and nothing says that it was started |
+| `status` | `new`, `in_progress` or `parked` | its records are not known, or its checklist has no step, no step in its last revision, or an unknown glyph, and nothing says that it was started |
 | `held_back` | whether the plan holds it back | |
 | `stuck` | `question` or `stuck`: what its STUCK file is | the copy that counts has none |
 | `not_known` | why its records are not known | they are known |
@@ -418,10 +417,189 @@ and the page escapes it.
   no current snapshot. That machine's `kind` says so.
 - An issue can be `not_known` although a copy of its files was read, and its
   `phases` then come from that copy. [The states](#the-states) lists the cases.
-- An issue whose `not_known` is null can have a checklist with no step, or with a
-  glyph that devagent does not write. Its `phases` are then unknown, with the
+- An issue whose `not_known` is null can have a checklist with no step, with no
+  step in its last revision, or with a glyph that devagent does not write. Its `phases` are then unknown, with the
   reason in `why`, and `decide_lanes` can still offer it as the next issue. A step
   name that Gantry does not know also leaves `phases` unknown, but not `status`.
+
+## The page
+
+`gantry build` writes `<output_dir>/lanes.html` when the config has the
+`lane_plan` key. With no such key there is no page, no link to one, and no other
+change. A lane plan that cannot be read still gives a page: it shows the problem
+and no lane. `gantry/views/lanes.py` draws the page from
+[the value](#the-pages-value) and
+nothing else. In the texts below, a word in braces is a place for a name, a time
+or another text.
+
+At the top, one line for each machine says how old its snapshot is. Under it is
+one row for each lane, in the plan's order: the lane's name and machine, its
+state and why, and its open issues in boxes. The plan's held-back issues come
+last, after a divider that says `held back`. A row holds six boxes, and a seventh
+starts another line. A line that does not fit is cut, and its tooltip has the
+whole text.
+
+### The words of a row
+
+| State's key | Word | Cue beside color |
+|---|---|---|
+| `needs_you` | `needs you` | a filled badge in capitals, and a solid bar at the left |
+| `unknown` | `unknown` | a dotted bar at the left |
+| `idle` | `idle` | underlined |
+| `blocked` | `blocked` | underlined |
+| `working` | `working` | muted |
+| `waiting` | `waiting` | muted |
+| `empty` | `empty` | muted |
+
+After the word comes the `reason` of the value. The second line says since when,
+and how many more things need you: `since 2026-01-20 09:00 UTC; 2 more`.
+
+An unknown state says no time. When it rests on the lane's own machine, and that
+is one that only a server reads, its word is `not read by a build`, and its reason
+is `only the server reads {machine}; the issues and phases are the planning
+copy's`.
+
+A state that another machine gave is kept when the lane's own machine has no
+current snapshot, and the second line then says `{machine} has no current
+snapshot.`
+
+For the lane's own machine, and for each one that the state rests on, the second
+line also says what it was doing when its snapshot is old or gone:
+
+- `Last heard from {machine} at {at}: {what}.` Here `{what}` names each session on
+  the lane's issues, as in `a session was idle on Issue-6`. It is `no session was
+  on its issues` when there was none, and `its sessions could not be read` when
+  the snapshot says so.
+- `What it was doing is not known: {machine} was never heard from.`
+- `{machine}'s sessions were read in part: {what}.` This is for a recent snapshot
+  that could not read all its sessions, and only when it gave one.
+
+| Session's state | Words |
+|---|---|
+| `working` | `working` |
+| `waiting_on_job` | `waiting for its own background job` |
+| `needs_operator` | `waiting for you` |
+| `idle` | `idle` |
+| `unknown` | `in a state that is not known` |
+
+### The words of a box
+
+A box has the issue's id, which links to its leaf, and `next` when it is the
+lane's next issue; its title; its [phases](worksite-page.md) and its status; and
+what else is known of it.
+
+| Status in the value | Words |
+|---|---|
+| `stuck` is `question` | `holds a question` |
+| `stuck` is `stuck` | `stuck` |
+| `new` | `new` |
+| `in_progress` | `in progress` |
+| `parked` | `parked` |
+| null | `status not known` |
+
+An issue that is next with no known status has `next, but its status is not known`.
+The last line of a box has, in this order, those that apply:
+
+- `no leaf, so no link`, `its site is not built, so no link` or `its site has no
+  page, so no link`
+- `records not known: {why}`, else `phases not known: {why}` and `only an old copy
+  of its records`
+- `waits for {issues}`
+- `{machine}'s list of dependencies was not read`, on the next issue
+- the lane plan's note
+
+An issue that waits for one in another lane also has a dashed arrow from that one.
+An arrow that skips a lane passes through a gap between its boxes, and arrows from
+different issues stand apart there.
+A lane with nothing open says `no open issue`, and a plan with no lane `The lane
+plan gives no lane.`
+
+### The words of a machine
+
+| Machine's kind | Line |
+|---|---|
+| `current` | `{name}: snapshot taken {at}` |
+| `in_part` | `{name}: snapshot taken {at}, read in part; not read: {parts}` |
+| `old` | `{name}: old snapshot, taken {at}` |
+| `last_read` | `{name}: no snapshot now ({reason}); the last one read was taken {at}` |
+| `never` | `{name}: no snapshot ({reason})` |
+| `by_server` | `{name}: not read by a build` |
+
+After `{at}` stands the snapshot's age. The sample has a fixed one: `40 seconds
+before the sample's time`. On every other page the script writes it, by the clock
+of the device that shows the page: `40 seconds ago`.
+
+### When a snapshot gets old
+
+The page's script looks at each snapshot's age every second, and when a hidden
+page is shown again. A snapshot is late when it is more than `limit` seconds old,
+or as far ahead of the device's clock. Its line then says `now old`, or `after
+this device's time: check the clocks`.
+
+A lane whose state rests on a late snapshot turns `unknown`. Its reason is `a
+snapshot that the state rests on is no longer current: {machines}`, which names
+every machine that the state rests on, and its second line keeps the state from
+before: `Before that: {word}: {reason}`. A lane whose own machine is late, but whose
+state rests on others, keeps its state and says `{machine}'s snapshot is no longer
+current.` Neither shows a next issue.
+
+Nothing else changes until the page is built again and loaded again. The sample's
+page never changes.
+
+### Below the lanes
+
+| Notice | Line under "Issue records" |
+|---|---|
+| `conflict` | `{issue}: the copy in {source} has parted from the one used` |
+| `left_over` | `{issue}: a STUCK file is left over in {source}; no machine has it any more` |
+| `unused_stuck` | `{issue}: a STUCK file in {source} is not used: {why}` |
+
+Here `{source}` is a machine's snapshot, its old snapshot, or the planning copy.
+
+| Why | Words |
+|---|---|
+| `older` | `a newer copy counts` |
+| `same_log` | `another copy with the same log counts` |
+| `parted` | `the copies have parted` |
+| `not_read` | `a part of the copy was not read` |
+
+The other two lists are the lane plan's problems, and the sessions whose issue is
+not known or in no lane. A session without a name is `a session with no name`. An
+empty list is left out.
+
+### Who may see it
+
+**The page is private.** It and the data block in it hold the names of sessions,
+what they wait for and the lane plan's notes. Keep the output folder as private as
+a snapshot. What a session last said is not in it.
+
+A build deletes nothing. After you take the `lane_plan` key out, delete the
+`lanes.html` of an earlier `gantry build` yourself: no page links to it, but it is
+still there. `gantry refresh` leaves it out of the new pages, but the generation
+before them still has it until the next refresh that swaps new pages in.
+
+### What the page does not say
+
+- A page that `gantry build` writes is a picture of one moment. When a snapshot
+  passes `[live] max_age_seconds`, 120 seconds unless the config says otherwise,
+  the lanes that rest on it turn `unknown` and stay so until a page from a newer
+  build is loaded. A server that keeps the page current comes with #290.
+- An open page looks again at the age of the snapshots and at nothing else. A
+  merge step that reaches its 30 minutes there does not turn to `needs you`.
+- A config that pins `as_of` outside sample mode judges each snapshot at 00:00 UTC
+  of that day, but the page's script uses the device's clock. Such lanes turn
+  `unknown` as soon as the page opens.
+- The words of a late lane are fixed when the page is built. They name every
+  machine that the state rests on, not only the late one.
+- Two devices whose clocks differ can show the same page differently.
+- With scripts off, no age is shown and no lane turns `unknown`: the page still
+  gives the time at which each snapshot was taken.
+- Text that is cut to fit has its whole text only in a tooltip, which needs a
+  mouse. On a phone, open the issue's link instead.
+- Seven lanes fit a window of 1536 by 780 without scrolling when each has at most
+  six open issues and there are at most three machines. Each further machine takes
+  one more line.
+- Print it on its side (landscape): the page asks for no paper size.
 
 ## Known limits
 
