@@ -12,16 +12,18 @@ from datetime import datetime, timedelta, timezone
 import helpers_daily as h
 import helpers_portfolio as hp
 import pytest
-from helpers_config import DOCUMENT_TIME_NS, run_main, write_site_tree
+from helpers_config import DOCUMENT_TIME_NS, demo_build, run_main, write_site_tree
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
+from sample_roles import UNREADABLE as UNREADABLE_SITE
+from sample_roles import UNREADABLE_REASON
 from test_leaf_pane import blocks, decls, rule
 from test_leafbox import page_style
 from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
-from gantry import build, fires, refresh
+from gantry import build, fires, refresh, stamp
 from gantry.config import load_config
 from gantry.views import daily as view
 from gantry.views import nav, worksite
@@ -516,3 +518,46 @@ def test_a_build_on_the_real_clock(tmp_path):
     assert code == 0, stderr
     data = assert_page_safe((tmp_path / "out" / "daily.html").read_bytes().decode("utf-8"), [])
     assert (data["state"], data["reasons"]) == ("unchecked", [])
+
+
+# --- sample mode ------------------------------------------------------------------------------
+
+
+def daily_in(out):
+    page = (out / "daily.html").read_bytes().decode("utf-8")
+    return page, assert_page_safe(page, [])
+
+
+def assert_sample_page(page, data):
+    """One stamp, and nothing that a script would need to work out an age."""
+    assert page.count('<p class="label stamp">') == 1 and data["stamp"].startswith("sample data as of ")
+    assert "data-built-at" not in page and "data-interval-minutes" not in page
+    assert re.findall(r"<script[^>]*>", page) == ['<script type="application/json" id="gantry-data">']
+
+
+def test_demo_daily_page(tmp_path, monkeypatch):
+    """The demo's page, from the index's link to the source it could not read."""
+    code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    index = tree((out / "index.html").read_bytes().decode("utf-8"))
+    links = find(index, "a", within=by_id(index, "view-links"))
+    assert "daily.html" in [index.elements[i]["attrs"].get("href") for i in links]
+    page, data = daily_in(out)
+    assert_sample_page(page, data)
+    counted = re.fullmatch(r"fires: (\d+); sources not fully read: 1", stdout.splitlines()[-1])
+    assert len(data["fires"]) == int(counted[1]) > view.FIRST_FIRES
+    assert data["state"] == "fires-unconfirmed"
+    assert data["reasons"] == [f"{UNREADABLE_SITE}: P0 leaves not read: {UNREADABLE_REASON}"]  # not valid UTF-8
+    # The parked count is a zero in the demo: no sample issue is both parked and stuck.
+    totals = {one["figure"]: one["total"] for one in data["counts"]}
+    assert totals["stuck-no-open-leaf"] > 0 and totals["stuck-parked"] == 0
+    assert all(f'data-figure="{figure}"' in page for figure in totals)
+
+
+def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
+    monkeypatch.setattr(stamp, "sample_dir", lambda: tmp_path)
+    code, _, stderr = run_main("--config", str(install(tmp_path)))
+    assert code == 0, stderr
+    page, data = daily_in(tmp_path / "out")
+    assert_sample_page(page, data)
+    assert (data["state"], data["headline"], data["reasons"]) == ("none", "nothing on fire", [])

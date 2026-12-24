@@ -7,7 +7,7 @@ is built at run time from tmp_path.
 
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePath
 
 import pytest
@@ -18,7 +18,10 @@ from gantry.config import load_config
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, literal, written_bytes
+from helpers_demo import clean_clone, run_child, stderr_of
+from helpers_devagent import require_devagent
 from helpers_docs import section
+from helpers_history import require_git
 from helpers_lanes import without_sample_times
 from sample_roles import BUSY, SMALL
 from test_build import report_kinds, wbs_warnings
@@ -189,6 +192,21 @@ def test_outside_root_stamp_has_time(tmp_path):
     stamped = [path for path in paths if Path(path).name != "rtm.csv"]
     assert len(stamped) == 10
     assert all(expected in Path(path).read_bytes().decode("utf-8") for path in stamped)
+
+
+def test_daily_page_same_on_two_days(tmp_path):
+    """The demo's daily page holds no build time and no age (#34): two demo builds a year apart, each in its
+    own process so that the clock is set before gantry is imported, write the same bytes."""
+    require_devagent()
+    require_git()
+    clone = clean_clone(tmp_path)
+    pages = []
+    for day in (date(2026, 11, 7), date(2027, 11, 8)):
+        ran = run_child(clone, day, "main")
+        assert ran.returncode == 0, stderr_of(ran)
+        pages.append((clone / "samples" / "out" / "daily.html").read_bytes())
+    assert pages[0] == pages[1]
+    assert SAMPLE_STAMP.format(date="2026-01-20").encode("utf-8") in pages[0]
 
 
 # --- the data-time line (#12) -----------------------------------------------------------
