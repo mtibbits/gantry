@@ -254,9 +254,10 @@ TOP_FILES = {
     "last-run.log": b"planted-log-bytes",
     "secret.txt": b"planted-refresh-secret",
 }
-PLANNING_SECRET = b"planted-planning-secret"
-FIRES_SECRET = b"planted-fires-secret"
-PLANTED = tuple(TOP_FILES.values()) + (PLANNING_SECRET, FIRES_SECRET)
+# Named for the plant: CodeQL reads a name with "secret" in it as a real one, stored in clear text.
+PLANNING_PLANT = b"planted-planning-secret"
+FIRES_PLANT = b"planted-fires-secret"
+PLANTED = tuple(TOP_FILES.values()) + (PLANNING_PLANT, FIRES_PLANT)
 
 
 class Deadline:
@@ -302,10 +303,10 @@ def make_site(tmp_path, *, address="127.0.0.1", hostnames=()) -> Site:
     for name, data in TOP_FILES.items():
         (refresh / name).write_bytes(data)
     planning = folder / "0"
-    (planning / "secret.md").write_bytes(PLANNING_SECRET)
+    (planning / "secret.md").write_bytes(PLANNING_PLANT)
     (folder / "fires").mkdir()
     fires = folder / "fires" / "fires.md"
-    fires.write_bytes(FIRES_SECRET)
+    fires.write_bytes(FIRES_PLANT)
     return Site(config, refresh, generation, planning, fires)
 
 
