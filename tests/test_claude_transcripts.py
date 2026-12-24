@@ -766,22 +766,26 @@ def test_times(written, expected):
 
 # --- cost ------------------------------------------------------------------------------------------------
 
+# Processor seconds, so that a busy machine does not count. Each case takes about one; work that
+# grows with the square of these sizes would take minutes.
+LINEAR = 20
+
 
 @pytest.mark.parametrize("text", ["?" * (4 * MB), "?)" * (2 * MB), "`" * (4 * MB), "` " * (2 * MB), "`a``b" * (MB // 2),
                                   "```\n" * MB, "\n" * (4 * MB), "a\n" * (2 * MB)],
                          ids=["marks", "closers", "backquotes", "spans", "runs", "fences", "blank", "lines"])
 def test_hostile_message_is_linear(text):
-    begun = time.monotonic()
+    begun = time.process_time()
     facts(says(text, at(5)))
-    assert time.monotonic() - begun < 2
+    assert time.process_time() - begun < LINEAR
 
 
 @pytest.mark.parametrize("command", ['sh "' * (MB // 4), "sh '" * (MB // 4), "sh " * (MB // 3), "bash next.s" * (MB // 11)],
                          ids=["double", "single", "words", "nearly"])
 def test_hostile_command_is_linear(command):
-    begun = time.monotonic()
+    begun = time.process_time()
     facts(bash(command, RAN, at(5)))
-    assert time.monotonic() - begun < 2
+    assert time.process_time() - begun < LINEAR
 
 
 def test_late_stops_the_facts():
