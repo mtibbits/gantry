@@ -174,9 +174,9 @@ def _no_link(planned, pages) -> str | None:
 
 def _issue(lane, planned, state, record, places, pages) -> dict:
     no_link, leaf = _no_link(planned, pages), planned.leaf
-    looks = _phases(record and record.checklist, state.not_known)
-    # `new` says only that nothing says otherwise. Records that were not read, or make no sense, do not support it.
-    unsure = state.not_known is not None or looks is not None and looks["why"] is not None
+    checklist = record and record.checklist
+    # `new` says only that nothing says otherwise. Records that were not read, or have problems, do not support it.
+    unsure = state.not_known is not None or checklist is not None and bool(checklist.problems)
     return {
         "site": state.site,
         "issue": state.issue,
@@ -190,7 +190,7 @@ def _issue(lane, planned, state, record, places, pages) -> dict:
         "stuck": None if state.stuck is None else stuck_need(state.stuck),
         "not_known": state.not_known,
         "past": record is not None and record.source is not None and record.source.past,
-        "phases": looks,
+        "phases": _phases(checklist, state.not_known),
         "waits_for": [{"text": wait.text, "at": places.get((wait.site, wait.issue))} for wait in state.waits_for],
     }
 

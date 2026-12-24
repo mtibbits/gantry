@@ -330,7 +330,7 @@ or has no form in UTC.
 | `href` | the address of its leaf, from the output folder | `no_link` is set |
 | `no_link` | why it has no link, below | `href` is set |
 | `note` | the plan's note | none is written |
-| `status` | `new`, `in_progress` or `parked` | its records are not known or its checklist makes no sense, and nothing says that it was started |
+| `status` | `new`, `in_progress` or `parked` | its records are not known, or its checklist has no step or an unknown glyph, and nothing says that it was started |
 | `held_back` | whether the plan holds it back | |
 | `stuck` | `question` or `stuck`: what its STUCK file is | the copy that counts has none |
 | `not_known` | why its records are not known | they are known |
@@ -406,8 +406,9 @@ No path of this run's own folders is in it: each is replaced by its config key.
 Two kinds of path stay. One is any path outside this run's own folders, on this
 machine or another, such as in what a session waits for. The other is one of
 this run's paths that a lane plan problem shows escaped, as with a letter
-outside ASCII or a backslash, as on the other pages. A character that UTF-8 cannot write is shown as its code, `\udc80`. All
-other text is as it was written, and the page escapes it.
+outside ASCII or a backslash, as on the other pages. A character that UTF-8
+cannot write is shown as its code, `\udc80`. All other text is as it was written,
+and the page escapes it.
 
 ### What the value does not say
 
@@ -417,9 +418,10 @@ other text is as it was written, and the page escapes it.
   no current snapshot. That machine's `kind` says so.
 - An issue can be `not_known` although a copy of its files was read, and its
   `phases` then come from that copy. [The states](#the-states) lists the cases.
-- An issue whose `not_known` is null can have a checklist that makes no sense:
-  its `phases` are then unknown, with the reason in `why`. `decide_lanes` can
-  still offer it as the next issue.
+- An issue whose `not_known` is null can have a checklist with no step, or with a
+  glyph that devagent does not write. Its `phases` are then unknown, with the
+  reason in `why`, and `decide_lanes` can still offer it as the next issue. A step
+  name that Gantry does not know also leaves `phases` unknown, but not `status`.
 
 ## Known limits
 

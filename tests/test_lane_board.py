@@ -390,6 +390,9 @@ PAIRS = {
     "a checklist with an odd glyph, started": (
         [h.read("gannet", h.record(6, h.checklist("x pull", "/ draft")))], [], [], "in_progress", None, False,
         unknown("checklist.md has a step glyph devagent does not write")),
+    "a sound checklist with a step name Gantry does not know": (
+        [h.read("gannet", h.record(6, h.checklist("  pull", "  brandnew")))], [], [], "new", None, False,
+        unknown("step 1 has a name this Gantry does not know")),
     "the machine's state unread, no copy": (
         [h.read("gannet", not_read=[("state", "a reason", "harbor")])], [], [], None, "a reason", False,
         unknown("a reason")),
