@@ -71,6 +71,16 @@ def operator_shapes(text, time):
             "sdk": [operator_sdk(text, time)], "answer": [*operator_answers(text, time)]}
 
 
+def api_error(time):
+    """Claude Code's own line where a turn broke off."""
+    return says("API Error: made up", time, model="<synthetic>", isApiErrorMessage=True)
+
+
+def interrupted(time, tool=False):
+    """What Claude Code writes when the operator stops a turn."""
+    return user([{"type": "text", "text": f"[Request interrupted by user{' for tool use' if tool else ''}]"}], time)
+
+
 # --- tools ----------------------------------------------------------------------------------
 
 _calls = iter(range(1, 10**9))

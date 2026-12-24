@@ -97,15 +97,24 @@ class DevagentState:
         project that was not named, or of two projects, it is in none. The issue is
         known only in a worktree itself, recorded for that one issue."""
         folder = resolved_for_comparison(folder) if folder is not None else None
-        if folder is None:
-            return None, None
-        holding = next((outer for outer in (folder, *folder.parents) if outer in self._claims), None)
+        holding = self._holding(folder)
         claims = self._claims.get(holding, ())
         names = {name for name, _ in claims}
         if len(names) != 1:
             return None, None
         issues = {issue for _, issue in claims if issue is not None}
         return names.pop(), issues.pop() if holding == folder and len(issues) == 1 else None
+
+    def _holding(self, resolved) -> PurePath | None:
+        """The deepest recorded folder that holds a resolved one."""
+        if resolved is None:
+            return None
+        return next((outer for outer in (resolved, *resolved.parents) if outer in self._claims), None)
+
+    def may_be_others(self, folder) -> bool:
+        """Whether `folder` is in one of a project that was not named, perhaps beside a named one's claim."""
+        resolved = resolved_for_comparison(folder) if folder is not None else None
+        return (None, None) in self._claims.get(self._holding(resolved), ())
 
     def shares_planning(self, project) -> bool:
         """Whether the project's planning folder is also that of one that was not named."""

@@ -225,7 +225,9 @@ of exactly one issue works on that issue. For any other session, the
 transcript decides: the last step that devagent's `next` handed to it names a
 project and an issue, wherever the session runs. When that project is not
 named, the session has a state and nothing else, even in a named project's
-folder.
+folder. When only the start of a large transcript names an issue, it may be an
+old one, so it does not take a session out of a folder of a project that is not
+named.
 
 With no such step in the part that was read, the session is in the project of
 its folder and has no issue, even while one is active: devagent does not say
@@ -251,14 +253,16 @@ fits decides:
 | a background job has not ended, and was last heard of within three hours | `waiting_on_job` |
 | its devagent chain stopped at a phase break, and `claude` says it is at rest | `idle` |
 | a background job has not ended, and was last heard of longer ago | `unknown` |
-| `claude` says it is at rest, and the operator's last message and an answer to it were read | `idle` |
+| `claude` says it is at rest, the operator's last message was read, and the session's answer ended with a message | `idle` |
 | anything else | `unknown` |
 
 `claude` says that a session is at rest when its `status` is `idle`, or its
 `state` is `done`, `failed` or `stopped`. A question, a phase break or a
 running job counts wherever the operator's last message is. Only the fifth row
-needs that message, and there a last line that does not parse, such as one
-still being written, gives `unknown`.
+needs that message. There, a last line that does not parse, such as one still
+being written, gives `unknown`. So does an answer that broke off: a tool call,
+its result or an API error follows the session's last message. An answer that
+the operator interrupted is over.
 
 **A message asks** when a line of its last paragraph has a question mark at
 the end of a word. Code does not count. In these examples `\n` is a line end:
@@ -270,6 +274,7 @@ the end of a word. Code does not count. In these examples `\n` is a line end:
 | `Is that right (the second beam)?` | yes |
 | `Pick one:\n- the first beam?\n- the second beam.` | yes |
 | `Shall I go on?\n\nThe beam is up.` | no |
+| `Which beam?\n\n- the first\n- the second` | no |
 | `See /list?page=2 for the beams.` | no |
 | `Tell me which beam to lift.` | no |
 
@@ -295,10 +300,11 @@ of the subfolders of Claude Code's `projects` folder. That folder is in
 `CLAUDE_CONFIG_DIR` when it is not empty, else in `.claude` in the home folder.
 Gantry reads the first 1 MB and the last 8 MB of the file, or the whole file
 when it is no larger than 8 MB. The first part is asked only for the issue, and
-only when the last part names none. A line larger than the last part is not
-read, so its session is `unknown`. Links are not followed. A session with no
-transcript yet leaves no entry in `not_read`; one whose transcript could not be
-read does.
+only when the last part names none. A last line larger than the last part is
+not read, so its session is `unknown`. Links are not followed. A transcript that
+could not be read leaves an entry in `not_read`, and so does one that is not
+found while it may be in a linked subfolder. A session with no transcript yet
+leaves none.
 
 The format is Claude Code's own and no promised interface. One module,
 `gantry/claude_transcripts.py`, knows it, and skips a line it does not
@@ -317,9 +323,9 @@ issue's: it starts with `Issue-`, or ends in a hyphen and a number.
 Where the folders of a named project and an unnamed one overlap, the unnamed
 one stays private. A planning folder that both use is not searched for STUCK
 files, since nobody can tell whose one is. The project's `state` is then in
-`not_read` with `its folder is another project's too`, and only the issues its
-own state names are read. A folder of the unnamed project inside the planning
-folder is not taken for an issue. When both projects are named, an issue that is
+`not_read` with `its folder is another project's too`, and only the issues that
+its own state or a session's transcript names are read. A folder of the unnamed
+project inside the planning folder is not taken for an issue. When both projects are named, an issue that is
 stuck in a planning folder they share is listed under each.
 
 `checklist.md` and `STUCK` are read twice, and the pair counts only when both
@@ -368,14 +374,20 @@ two seconds may therefore leave too little time for `claude`.
   `worktree_root`, or a folder of its in the config cannot be used, a session
   there counts as the named project's, and is printed with its name.
 - An issue is known only from devagent's own `next` run, not from a step command
-  typed by hand. When the part read from the end names none, the one from the
-  start of the transcript may be an old one.
+  typed by hand.
+- Of a transcript over 9 MB, a part in the middle is not read. When a session
+  went on to another project's issue there, it is placed by the issue that the
+  start names, which may be an old one, or by its folder. A session that now
+  works on an unnamed project's issue can then be printed as a named one's,
+  with its name and what it said for the other project.
 - A job that started in the part that was not read is missed when the
   operator's last message was read, and the session may then read as `idle`.
 - A job that ended with its session's process, and reported no end, reads as
   running for up to three hours.
 - A session with a timer of its own, or whose last message is a request with
-  no question mark, reads as `idle`.
+  no question mark, reads as `idle`. So does one whose question has a list of
+  options after it, as a paragraph of its own, or whose later message no longer
+  asks.
 - A line in devagent's form that a command prints in the same run as `next.sh`
   is taken for devagent's.
 - A session whose transcript was not read is placed by its folder alone. One

@@ -1255,7 +1255,7 @@ def test_snapshot_doc_states_the_transcript_rules():
     now = datetime(2026, 1, 19, 12, tzinfo=timezone.utc)
     live, silent = Job(now, now), Job(now, now - sw.SILENT_AFTER - timedelta(minutes=1))
     facts = Facts(last_said="made up", said_at=now, asks=True, answered=True, jobs=(live, silent), project=None,
-                  issue=None, stopped_before=StoppedBefore(9, "implement"), break_dropped=False, last_line_whole=True,
+                  issue=None, from_start=False, stopped_before=StoppedBefore(9, "implement"), break_dropped=False, last_line_whole=True,
                   last_activity=now)
     steps = [facts]
     for change in ({"asks": False}, {"jobs": (silent,)}, {"stopped_before": None}, {"jobs": ()}, {"answered": False}):
@@ -1305,7 +1305,8 @@ def test_snapshot_doc_states_its_limits():
                    "Exit 0", "Exit 2", "Gantry itself changes nothing", "`DA_HOME`", "larger than 8 MB",
                    "another project's too", "outside its `worktree_root`", "typed by hand", "may be an old one",
                    "is missed", "a timer of its own", "no question mark", "in devagent's form", "by its folder alone",
-                   "ended with its session's process"):
+                   "ended with its session's process", "a list of options after it", "said for the other project",
+                   "or a session's transcript names", "in a linked subfolder"):
         assert phrase in text, phrase
 
 

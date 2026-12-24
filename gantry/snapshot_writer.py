@@ -133,12 +133,15 @@ def _place(found, facts, state) -> tuple[str | None, str | None]:
     """The (project, issue) the session is in, None for what is not known; a project that was not named is none.
 
     An issue that the folder settles stands. Otherwise the issue its transcript
-    names decides, and otherwise the project of the folder."""
+    names decides, and otherwise the project of the folder. An issue from the
+    start of a transcript may be an old one, so it never takes a session out of
+    the folder of a project that was not named."""
     site, issue = state.owner_of(found.cwd)
     if issue is not None or facts is None or facts.issue is None:
         return site, issue
     if any(project.name == facts.project for project in state.projects):
-        return facts.project, facts.issue
+        if not (facts.from_start and state.may_be_others(found.cwd)):
+            return facts.project, facts.issue
     return None, None
 
 

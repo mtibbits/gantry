@@ -29,12 +29,14 @@ from helpers_transcripts import (
     STATES,
     agent_job,
     agent_resumed,
+    api_error,
     at,
     bash,
     calls,
     dispatch,
     encoded,
     flat,
+    interrupted,
     job_restated,
     job_stopped,
     line,
@@ -305,6 +307,13 @@ def test_linked_folder_is_passed_over(made):
     assert ends(OTHER_SESSION).end == (b"other",)  # once, not in two folders
 
 
+def test_file_that_a_linked_folder_may_hold_is_unreadable(made):
+    made.transcript(OTHER_SESSION, b"other", folder="-a")
+    assert read() == (None, ct.MISSING)
+    link_dir(projects(made) / "-a", projects(made) / "-linked")
+    assert read() == (None, ct.UNREADABLE)
+
+
 def test_file_swapped_for_a_link_before_the_open(made, monkeypatch):
     other = made.transcript(OTHER_SESSION, b"other", folder="-a")
     mine = made.transcript(SESSION, b"mine", folder="-b")
@@ -375,7 +384,8 @@ def facts(*records, start=(), tail=b"", late=never, now=NOW):
 
 
 NOTHING = Facts(last_said=None, said_at=None, asks=False, answered=False, jobs=(), project=None,
-                issue=None, stopped_before=None, break_dropped=False, last_line_whole=True, last_activity=None)
+                issue=None, from_start=False, stopped_before=None, break_dropped=False, last_line_whole=True,
+                last_activity=None)
 
 
 def when(minutes=0):
@@ -395,6 +405,38 @@ def test_last_message_that_states():
 def test_last_message_that_asks():
     assert facts(operator(ORDER, at(9)), says(STATES, at(8)), says(ASKS, at(7))) == replace(
         NOTHING, last_said=ASKS, said_at=when(7), asks=True, answered=True, last_activity=when(7))
+
+
+WORK = calls("Read", {}, at(7), {})
+# {what follows a message of the session: whether its turn was over there}
+AFTER_A_MESSAGE = {
+    "nothing": ([], True),
+    "a call with no result": ([WORK[0]], False),
+    "a question with no answer": ([calls("AskUserQuestion", {}, at(7), {})[0]], False),
+    "a call and its result": ([WORK], False),
+    "a result alone": ([WORK[1]], False),
+    "an error": ([api_error(at(7))], False),
+    "work, then an error": ([WORK, api_error(at(6))], False),
+    "work, then a message": ([WORK, says(STATES, at(6))], True),
+    "an error, then a message": ([api_error(at(7)), says(STATES, at(6))], True),
+    "an interrupt": ([interrupted(at(7))], True),
+    "an interrupted call": ([WORK, interrupted(at(6), tool=True)], True),
+    "Claude Code's own words": ([says("No response requested.", at(7), model="<synthetic>", isApiErrorMessage=False)], True),
+    "a subagent's work": ([{**record, "isSidechain": True} for record in WORK], True),
+}
+
+
+@pytest.mark.parametrize("case", AFTER_A_MESSAGE)
+def test_answer_that_broke_off(case):
+    lines, over = AFTER_A_MESSAGE[case]
+    assert facts(operator(ORDER, at(9)), says(STATES, at(8)), lines).answered is over
+
+
+def test_interrupt_is_no_answer():
+    """The operator stopped a turn in which the session had said nothing; only Claude Code's own line is one."""
+    assert not facts(operator(ORDER, at(9)), WORK, interrupted(at(6))).answered
+    forged = operator("[Request interrupted by user]", at(6))
+    assert not facts(operator(ORDER, at(9)), says(STATES, at(8)), WORK, forged).answered
 
 
 @pytest.mark.parametrize("shape", ["typed", "queued", "sdk", "answer"])
@@ -581,12 +623,12 @@ def test_issue_named_only_at_the_start():
     found = facts(says(STATES, at(8)), start=[dispatch("harbor", "Issue-6", at(90)), says(ASKS, at(80)),
                                               shell_job("j1", at(80)), phase_break(at(80)), operator(ORDER, at(80))])
     assert found == replace(NOTHING, last_said=STATES, said_at=when(8), last_activity=when(8), project="harbor",
-                            issue="Issue-6")
+                            issue="Issue-6", from_start=True)
 
 
 def test_issue_at_the_end_wins_over_the_start():
     found = facts(dispatch("harbor", "Issue-7", at(8)), start=[dispatch("harbor", "Issue-6", at(90))])
-    assert found.issue == "Issue-7"
+    assert (found.issue, found.from_start) == ("Issue-7", False)
 
 
 @pytest.mark.parametrize("output", ["", "dispatch: harbor — step 9 (implement)", "dispatch: /Issue-6 — step 9 (x)",
@@ -821,4 +863,5 @@ def test_no_fixture_file_holds_a_transcript():
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) in speaks:
                 said |= {n.value for n in ast.walk(node.args[0]) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
-    assert said <= {"made up ", "dispatch: harbor/Issue-6 — step 9 (implement)"}, said
+    assert said <= {"made up ", "dispatch: harbor/Issue-6 — step 9 (implement)",
+                    "[Request interrupted by user]", "No response requested.", "API Error: made up"}, said

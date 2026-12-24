@@ -81,7 +81,7 @@ class Transcripts:
         folder = claude_folder(environ)
         self._projects = None if folder is None else folder / "projects"
         self._listed = False
-        self._roots, self._folders = None, ()
+        self._roots, self._folders, self._linked = None, (), False
 
     def _list_once(self) -> bool:
         """Whether the folder of transcripts can be used; it is listed at the first call only."""
@@ -94,12 +94,13 @@ class Transcripts:
             else:
                 self._roots = roots
                 self._folders = tuple(e.name for e in entries if e.is_dir and not e.is_link)
+                self._linked = any(e.is_link for e in entries)
         self._listed = True
         return self._roots is not None
 
     def _find(self, name) -> tuple[PurePath | None, str | None]:
         """(the one file of this name in the subfolders, None), or (None, why there is none)."""
-        found, refused = [], False
+        found, refused = [], self._linked  # what is behind a link is not looked at, and may be the file
         for folder in self._folders:
             path = self._projects / folder / name
             try:
@@ -149,6 +150,9 @@ BREAK_HEAD = "PHASE BREAK before step "
 BREAK_STEP = re.compile(r"([1-9][0-9]?) \(([A-Za-z0-9-]{1,40})\)(?::.*)?")  # used with fullmatch
 STEP_COMMANDS = "devagent:"
 
+# The line Claude Code writes, with no sender, when the operator stops a turn.
+INTERRUPTS = ("[Request interrupted by user]", "[Request interrupted by user for tool use]")
+
 NEWS = re.compile(r"<task-notification>\s*<task-id>")
 JOB_ID = re.compile(r"<task-id>([^<>\s]{1,100})</task-id>")
 JOB_STATUS = re.compile(r"<status>([a-z]+)</status>")
@@ -174,10 +178,11 @@ class Facts:
     last_said: str | None  # the session's last message, whole
     said_at: datetime | None
     asks: bool  # that message asks, and no word of the operator follows it
-    answered: bool  # the operator's last word was read, and the session spoke after it
+    answered: bool  # the operator's last word was read, the session spoke after it, and its turn ended there
     jobs: tuple[Job, ...]
     project: str | None  # set together with `issue`: the last one devagent handed a step of
     issue: str | None
+    from_start: bool  # the issue comes from the start part, so the session may have gone on to another
     stopped_before: StoppedBefore | None  # of a phase break that nothing has ended
     break_dropped: bool  # there is such a break, and its step does not have the known form
     last_line_whole: bool  # False too when there is no line at all
@@ -234,7 +239,9 @@ class _Reader:
         self.now = now
         self.last_said = self.said_at = None
         self.open_message = False  # no word of the operator has followed the last message
-        self.operator_seen = self.answered = False
+        self.operator_seen = False
+        self.spoke = False  # the session has, since the operator's last word
+        self.turn_over = True  # False while work, or an error, follows the last message
         self.calls = {}  # {the id of a tool call: (tool, input)}
         self.jobs = {}  # {id: Job}
         self.over = set()  # the ids of jobs that ended: late news does not revive one
@@ -242,6 +249,10 @@ class _Reader:
         self.stopped_before, self.break_dropped = None, False
         self.last_line_whole = False
         self.last_activity = None
+
+    @property
+    def answered(self) -> bool:
+        return self.operator_seen and self.spoke and self.turn_over
 
     def read(self, lines, late) -> bool:
         """Whether all lines were read in time."""
@@ -276,17 +287,20 @@ class _Reader:
 
     def _session_line(self, record, time):
         message = _dict(record.get("message"))
-        if message.get("model") == "<synthetic>" or record.get("isVirtual"):
-            return  # Claude Code's own words
+        if message.get("model") == "<synthetic>" or record.get("isVirtual"):  # Claude Code's own words
+            if record.get("isApiErrorMessage") is True:
+                self.turn_over = False
+            return
         content = message.get("content")
         for block in content if isinstance(content, list) else ():
             block = _dict(block)
             if block.get("type") == "text" and _text(block.get("text")):
                 self.last_said, self.said_at, self.open_message = block["text"], time, True
-                self.answered = self.operator_seen
+                self.spoke = self.turn_over = True
                 self.last_activity = _later(self.last_activity, time)
             elif block.get("type") == "tool_use":
                 self._call(block)
+                self.turn_over = False
                 self.last_activity = _later(self.last_activity, time)
 
     def _user_line(self, record, time):
@@ -296,6 +310,7 @@ class _Reader:
         block = _first_block(content)
         if block.get("type") == "tool_result":
             self.last_activity = _later(self.last_activity, time)
+            self.turn_over = False
             self._result(block.get("tool_use_id"), _dict(record.get("toolUseResult")), time)
             return
         sender = _dict(record.get("origin")).get("kind")
@@ -303,6 +318,8 @@ class _Reader:
             self._operator(time)
         elif sender == "task-notification":
             self._news(content if isinstance(content, str) else block.get("text"), time)
+        elif "origin" not in record and (content if isinstance(content, str) else block.get("text")) in INTERRUPTS:
+            self.turn_over = True
 
     def _attachment(self, attachment, time):
         kind = attachment.get("type")
@@ -318,7 +335,7 @@ class _Reader:
                 self._ended(attachment.get("taskId"))
 
     def _operator(self, time):
-        self.operator_seen, self.answered, self.open_message = True, False, False
+        self.operator_seen, self.spoke, self.open_message = True, False, False
         self._end_break()
         self.last_activity = _later(self.last_activity, time)
 
@@ -405,11 +422,13 @@ def facts_of(ends: Ends, now: datetime, late) -> Facts | None:
     if not end.read(ends.end, late):
         return None
     project, issue = end.named
+    from_start = False
     if issue is None and ends.start:
         start = _Reader(now)
         if not start.read(ends.start, late):
             return None
         project, issue = start.named
+        from_start = issue is not None
     return Facts(
         last_said=end.last_said,
         said_at=end.said_at,
@@ -418,6 +437,7 @@ def facts_of(ends: Ends, now: datetime, late) -> Facts | None:
         jobs=tuple(end.jobs.values()),
         project=project,
         issue=issue,
+        from_start=from_start,
         stopped_before=end.stopped_before,
         break_dropped=end.break_dropped,
         last_line_whole=end.last_line_whole,

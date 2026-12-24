@@ -31,9 +31,12 @@ from helpers_transcripts import (
     SENTENCES,
     SESSION,
     STATES,
+    api_error,
     at,
+    bash,
     dispatch,
     encoded,
+    interrupted,
     line,
     news,
     operator,
@@ -540,6 +543,11 @@ IDLE_CASES = {
         {"since": when(4)}),
     "an unknown line type": ([*BEGUN, says(STATES, at(5)), line("made-up-type", at(4))], "idle", {"since": when(5)}),
     "subagent lines": ([*BEGUN, says(STATES, at(5)), says(ASKS, at(4), isSidechain=True)], "idle", {"since": when(5)}),
+    "an error after the last message": ([*BEGUN, says(STATES, at(5)), api_error(at(4))], "unknown", {}),
+    "work after the last message": ([*BEGUN, says(STATES, at(5)), bash("ls", "", at(4))], "unknown", {}),
+    "an error after a question": ([*BEGUN, says(ASKS, at(5)), api_error(at(4))], "needs_operator", {"since": when(5)}),
+    "interrupted at work": ([*BEGUN, says(STATES, at(5)), bash("ls", "", at(4)), interrupted(at(3))], "idle",
+                            {"since": when(5)}),
     "an empty file": ([], "unknown", {}),
     "none of the fields": ([{"made": "up"}, {}], "unknown", {}),
     "a last line larger than the end part": ([*BEGUN, says(STATES, at(5)), PAD], "unknown", {}),
@@ -641,6 +649,21 @@ def test_whose_session(then, tmp_path):
     then.write_state("harbor", active="Issue-7", worktree=str(folder))
     for named in (mine, theirs):
         assert place(session(folder, named)) == ("harbor", "Issue-7")
+
+
+@pytest.mark.verifies("gantry:FR-34")
+def test_issue_from_the_start_alone_does_not_move_a_session_out_of_an_unnamed_project(then, tmp_path):
+    """The session may have changed project in the part that was not read."""
+    def session(cwd, projects=("harbor",)):
+        return seen(tmp_path, idle(cwd), projects=projects).sessions[0]
+
+    then.transcript(SESSION, dispatch("harbor", "Issue-6", at(60)), PAD, says(ASKS, at(5)))
+    assert session(then.source("quarry")) == Session("needs_operator")
+    # Controls: a folder that says nothing else, a named project's, and the issue named in the part from the end.
+    assert place(session(tmp_path)) == place(session(then.source("harbor"))) == ("harbor", "Issue-6")
+    assert place(session(then.source("quarry"), ("harbor", "quarry"))) == ("harbor", "Issue-6")
+    then.transcript(SESSION, PAD, dispatch("harbor", "Issue-6", at(6)), says(ASKS, at(5)))
+    assert place(session(then.source("quarry"))) == ("harbor", "Issue-6")
 
 
 @pytest.mark.verifies("gantry:FR-34")
