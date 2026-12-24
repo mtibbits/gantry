@@ -2033,9 +2033,15 @@ summary and the warnings, as shown.
 Every page a full build writes starts with the same bar (#292,
 `gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
 this build, in this order: `Index`, `Week plan`, `Strategic` and
-`Traceability`. The page's own entry is marked in bold, with a rule under it
-and `aria-current="page"`. A worksite page marks `Index`, which lists it,
-with `aria-current="true"`.
+`Traceability`, and last `Look-back` when the build wrote
+[look-back pages](look-back.md) (#300). The page's own entry is marked in
+bold, with a rule under it and `aria-current="page"`. A worksite page marks
+`Index`, which lists it, with `aria-current="true"`.
+
+`Look-back` opens the page of the newest finished week: the newest week that
+is over at the build's reference time. That page marks the entry with
+`aria-current="page"`. The page of any other week marks it with
+`aria-current="true"`, as the entry that leads to it.
 
 - **What it links.** The bar links each view that the build could render, so
   a view with no page has no link. A view that could not be written keeps its
@@ -2060,8 +2066,10 @@ with `aria-current="true"`.
 A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
 template, and its render and write in `write_all`. The daily page (#34) and
 the lane board (#288) are each one more row. The look-back pages (#300) have
-file names that change with the week, so #300 decides how the bar names them.
-`BuildResult.views` holds the files that rendered.
+file names that change with the week, so they are no row of `nav.VIEWS`: the
+build passes the file of the newest finished week to `nav.place`, as
+`BuildResult.look_back_newest`. `BuildResult.views` holds the files that
+rendered.
 
 ## Every site and the index
 

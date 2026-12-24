@@ -18,6 +18,7 @@
   :root { --bg: #0f131a; --sheet: #161c25; --ink: #e5e9ef; --muted: #98a3b3; --rule: #2b3442; --link: #8fa3ff;
           --p1: #274a75; --p2: #6b5115; --p3: #2b5c33; --p4: #5a3a72; --p5: #4a5361; }
 }
+{{NAV_CSS}}
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--f-body); }
 .wrap { max-width: 92rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; background: var(--sheet); min-height: 100vh; }
 h1 { font: 600 2rem/1.2 var(--f-display); margin: .25rem 0; }
@@ -71,7 +72,7 @@ td:first-child { min-width: 13rem; }
 .marked { outline: 2px solid var(--link); }
 /* A bar's row, over the half of the window that the bar is not in. */
 #detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto; background: var(--sheet); border: solid var(--link); border-width: 2px 0; padding: 0 1.25rem; z-index: 1; }
-#detail.top { top: 0; bottom: auto; }
+#detail.top { top: var(--nav, 0px); bottom: auto; }
 .gone { display: none; }
 /* On a landscape page the time and the timeline fill the first page, and the table starts the next. */
 @media print {
@@ -84,7 +85,7 @@ td:first-child { min-width: 13rem; }
   .plate { overflow: visible; }
   #timeline { max-width: 100%; height: auto; max-height: 4.0in; }
   #legend { font-size: .75rem; }
-  #hint, #detail { display: none; }
+  #hint, #detail, #weeks { display: none; }
   #finished { break-before: page; }
   tr { break-inside: avoid; }
   th, td { font-size: 7.5pt; padding: .15rem .25rem; }
@@ -93,9 +94,11 @@ td:first-child { min-width: 13rem; }
 </style>
 </head>
 <body>
+<nav></nav>
 <main class="wrap">
   {{STAMP}}
   <h1>{{TITLE}}</h1>
+  <p class="label" id="weeks"></p>
   {{BODY}}
 </main>
 <script type="application/json" id="gantry-data">{{DATA}}</script>

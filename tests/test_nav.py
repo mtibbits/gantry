@@ -222,6 +222,23 @@ def test_bar_markup():
         '<a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
 
 
+def test_bar_links_the_look_back():
+    """The bar's last entry opens the newest finished week's look-back page (#300)."""
+    newest, other = "look-back-week-20261116T0000.html", "look-back-week-20261109T0000.html"
+    assert nav.bar(ALL_VIEWS, "week.html", newest) == nav.bar(ALL_VIEWS, "week.html").replace(
+        "</nav>", f'<a href="{newest}">Look-back</a></nav>')
+    assert nav.bar(ALL_VIEWS, newest, newest).endswith(f'<a href="{newest}" aria-current="page">Look-back</a></nav>')
+    assert nav.bar(ALL_VIEWS, other, newest).endswith(f'<a href="{newest}" aria-current="true">Look-back</a></nav>')
+    for current in (newest, other):
+        assert nav.bar(ALL_VIEWS, current, newest).count("aria-current") == 1
+    in_sites = nav.bar(ALL_VIEWS, None, newest)
+    assert in_sites.endswith(f'<a href="../{newest}">Look-back</a></nav>') and in_sites.count("aria-current") == 1
+    assert nav.bar((), None, newest) == f'<nav aria-label="Views"><a href="../{newest}">Look-back</a></nav>'
+    assert nav.place(f"a{nav.SLOT}b", (), "index.html", newest) == f'a<nav aria-label="Views"><a href="{newest}">Look-back</a></nav>b'
+    for current in (None, "week.html", "index.html"):
+        assert nav.bar(ALL_VIEWS, current, None) == nav.bar(ALL_VIEWS, current)
+
+
 def test_bar_leaves_out_a_view_not_given():
     assert page_links(nav.bar(("rtm.html", "index.html"), "rtm.html")) == ["index.html", "rtm.html"]
     assert nav.bar((), None) == "" == nav.bar((), "week.html")
@@ -358,7 +375,7 @@ def test_docs_describe_the_bar():
     doc = (ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
     (section,) = re.findall(r"^## The navigation bar\n(.*?)(?=^## )", doc, re.M | re.S)
     text = " ".join(section.split())
-    for label in (label for _, label in nav.VIEWS):
+    for label in (*(label for _, label in nav.VIEWS), nav.LOOK_BACK):
         assert f"`{label}`" in text, label
     for said in ('aria-current="page"', 'aria-current="true"', "`--site`", "44 px", "not printed",
                  "A view that could not be written keeps its link"):

@@ -236,6 +236,14 @@ folder's top level. It works no figure out again. The page's title is
 None for the zone of the machine that runs it. The caller always names it, as
 the result's own times are in UTC. The page has:
 
+- **The navigation bar**, first, and under the title **links to the weeks
+  on each side**, as `Week before, from {start}` and
+  `Week after, from {start}`, such as `Week before, from Mon 2026-11-09 00:00`.
+  The page is drawn with an empty place for each, and the build fills both
+  as it writes the page (`nav.place` and `place_weeks`). A week with no page
+  has no link, and with neither link the line is left out. `{start}` is the
+  day and time the week opens at, as the config names it. The links are not
+  printed.
 - **The time shown**, as `{start} to {end}`, or
   `{start} to {end}, not over yet` for an open stretch.
 - **Its zone**, as `24-hour times, at offset {offset}`. When the clock

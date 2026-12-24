@@ -18,12 +18,21 @@ from gantry.links import leaf_href
 from gantry.look_back import LOCAL
 from gantry.phases import PHASE_NAMES
 from gantry.render import Markup, embed_json, esc, fill, hours_text, hundredths, num
+from gantry.views import nav
 from gantry.views.leafbox import ELLIPSIS
 from gantry.views.strategic import DATA_TIME, STATE_REASONS, coverage_line
 from gantry.views.week import WEEKDAY_NAMES
 from gantry.views.worksite import _count_line, _script, _text
 
 TITLE = "Look-back"
+# The links to the pages of the weeks on each side (#300), under the heading; {start} is the local time
+# that week opens at, as the config names it.
+WEEK_BEFORE = "Week before, from {start}"
+WEEK_AFTER = "Week after, from {start}"
+WEEKS_JOIN = " \u00b7 "
+# The one empty place a page holds for those links: place_weeks fills or removes it as the build writes
+# the page, because a page is drawn before the build knows which weeks get a page.
+WEEKS_SLOT = '<p class="label" id="weeks"></p>'
 RANGE = "{start} to {end}"
 RANGE_OPEN = RANGE + ", not over yet"
 ZONE = "24-hour times, at offset {offset}"
@@ -108,7 +117,7 @@ OUT_DAMAGED = ("{n} damaged time records dropped, so busy and waiting hours can 
 OUT_DAMAGED_ONE = OUT_DAMAGED.replace("{n} damaged time records", "1 damaged time record")
 
 # Every text of the page's own but PHASE's pattern and the singular forms, as docs/look-back.md gives it.
-WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
+WORDS = (TITLE, WEEK_BEFORE, WEEK_AFTER, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
          BUILD_MACHINE_NAMED, FINISHED, FINISHED_NONE, LEFT_OUT, BUSY, BUSY_NONE, WAITING, WAITING_NONE, NO_ISSUE,
          NO_ISSUE_NONE, HIGH, WAITING_NOTE, MADE_NOTE, HIGH_NOTE, TIMELINE, TIMELINE_TABLE, UNFINISHED, UNKNOWN,
          ELSEWHERE, AND_ELSEWHERE, NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT,
@@ -591,8 +600,34 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
 
     `zone` is the zone that days and times are written in, a tzinfo, or None for the zone of the machine
     that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the time that the actuals
-    were made is left out."""
-    return fill(render.asset("templates/look_back.html"), TITLE=TITLE, STAMP=render.stamp_html(stamp),
+    were made is left out. The page holds two empty slots, which the build fills as it writes the page:
+    nav.SLOT for the navigation bar and WEEKS_SLOT for the links to other weeks (place_weeks)."""
+    return fill(render.asset("templates/look_back.html"), NAV_CSS=nav.css(), TITLE=TITLE,
+                STAMP=render.stamp_html(stamp),
                 BODY=Markup(_body(_Page(look, zone), sample_mode)),
                 DATA=embed_json({"stamp": stamp, "look": _data(look, sample_mode)}),
                 PAGE_JS=_script("static/look_back.js"))
+
+
+# --- the pages of several weeks (#300) ------------------------------------------------------------
+
+
+def week_file(opens) -> str:
+    """The file of the look-back page of the week that opens at this local time. The name holds the time
+    as the config gives it, so it stays the same from build to build and a bookmark keeps working."""
+    return f"{nav.LOOK_BACK_PREFIX}{opens:%Y%m%dT%H%M}.html"
+
+
+def _week_link(words, week) -> str:
+    start = f"{_day_text(week.opens)} {week.opens:%H:%M}"
+    return f'<a href="{esc(week_file(week.opens))}">{esc(words.format(start=start))}</a>'
+
+
+def place_weeks(page, before, after) -> str:
+    """`page` with its one WEEKS_SLOT filled: a link to the page of the week `before` and of the week
+    `after`, each a WeekSpan that has a page or None. With neither, the slot is removed."""
+    if page.count(WEEKS_SLOT) != 1:
+        raise ValueError(f"a look-back page must hold one {WEEKS_SLOT}, not {page.count(WEEKS_SLOT)}")
+    links = [_week_link(words, week) for words, week in ((WEEK_BEFORE, before), (WEEK_AFTER, after))
+             if week is not None]
+    return page.replace(WEEKS_SLOT, f'<p class="label" id="weeks">{WEEKS_JOIN.join(links)}</p>' if links else "")
