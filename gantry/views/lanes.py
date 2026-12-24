@@ -173,7 +173,7 @@ def _head(lane, machines) -> str:
     name, rests_on = lane["machine"], lane["rests_on"]
     word, reason, more = _state(lane, machines)
     own_late = late = ""
-    if machines[name]["kind"] in FRESH and name not in rests_on:
+    if name not in rests_on:
         own_late = f'<span class="own-late gone">{esc(OWN_LATE.format(machine=name))} </span>'
     if any(machines[one]["kind"] in FRESH for one in rests_on):
         late = _block("late l-unknown gone", STATE_WORDS["unknown"], LATE_WHY.format(machines=", ".join(rests_on)),

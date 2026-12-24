@@ -161,6 +161,10 @@ def test_sessions_read_in_part():
                       "gannet's sessions were read in part: a session was idle on Issue-6.")
     t = draw(h.lane(6), h.read("gannet", not_read=[SESSIONS_UNREAD]))
     assert row(t) == ("unknown", "gannet could not read its sessions: a reason", "")
+    # Another part that was not read says nothing about the sessions.
+    unread = ("checklist", "a reason", "harbor", "Issue-9")
+    t = draw(h.lane(6), h.read("gannet", h.session("working", 6), not_read=[unread]))
+    assert row(t) == ("working", "a session is working on Issue-6", f"since {LONG_AT}")
 
 
 @pytest.mark.parametrize("own, last, told", [
@@ -175,6 +179,20 @@ def test_a_state_from_another_machine_is_kept(own, last, told):
     t = draw(h.lane(6), own, h.read("plover", h.session("working", 6)), last_read=[last] if last else [])
     assert row(t) == ("working", "a session is working on Issue-6 (on plover)",
                       f"since {LONG_AT}. gannet has no current snapshot.{told}")
+
+
+def test_unknown_from_another_machine_keeps_its_reason():
+    """The lane's own machine is one that only the server reads, but the state does not come from it."""
+    t = draw(h.lane(6), h.missing("gannet", BY_SERVER), h.read("plover", h.session("unknown", 6, name="crane")))
+    word, why, _ = row(t)
+    assert word == "unknown" and "crane" in why and "(on plover)" in why
+
+
+def test_an_unknown_lane_counts_no_needs():
+    stuck = [h.record(n, stuck=h.QUESTION) for n in (6, 7)]
+    got = value(h.lane(6, 7), h.missing("gannet"), planning=stuck)
+    assert (got["lanes"][0]["state"], got["lanes"][0]["needs"]) == ("unknown", 2)
+    assert row(tree(view.render_lanes(got)))[2] == "What it was doing is not known: gannet was never heard from."
 
 
 def test_needs_you_second_line():
@@ -358,6 +376,15 @@ def test_an_arrow_runs_from_the_issue_to_the_one_that_waits():
     assert box(t, 1)["facts"] == "waits for Issue-1, Issue-17, no crane at all"
 
 
+def test_an_arrow_to_a_line_after_the_divider():
+    """Only the line that has the divider is moved by it."""
+    lanes = [h.lane(1, title="a"), h.lane(2, *(h.held(n) for n in range(10, 17)), title="b")]
+    t = draw(lanes, h.read("gannet", waits=[(16, "Issue-1")]))
+    ((_, _, x, y),) = ends(t)
+    left, top = corner(view.LINE + view.RULE, 7, 1)
+    assert (x, y) == (left + view.BOX / 2, top) and left == view.HEAD + view.BOX + view.GAP
+
+
 def test_no_arrow_without_a_wait_on_another_lane():
     lanes = [h.lane(1, 2, title="a"), h.lane(3, title="b")]
     t = draw(lanes, h.read("gannet", waits=[(2, "Issue-1", "Issue-3")]), glyphs={3: "x"})
@@ -385,6 +412,16 @@ def test_the_sheet_and_the_code_agree_on_the_geometry():
     assert sum(lines) + 2 * units(".box", "padding")[0] + 2 == view.BOX_HIGH  # its border is 1 at each edge
     head = units(".head .lane-name", "height") + units(".head .why", "max-height") + units(".head .more", "max-height")
     assert sum(head) + 2 * units(".head", "padding")[0] == view.LINE
+
+
+def test_a_line_that_does_not_fit_is_cut():
+    rules = [(selectors(prelude), decls(body)) for prelude, body in sheet()]
+    for selector in (".head .lane-name", ".box .name", ".box .id", ".box .next"):
+        assert any(selector in names and (one.get("white-space"), one.get("overflow")) == ("nowrap", "hidden")
+                   for names, one in rules), selector
+    for selector in (".head p", ".box .facts"):
+        assert any(selector in names and (one.get("-webkit-line-clamp"), one.get("overflow")) == ("2", "hidden")
+                   for names, one in rules), selector
 
 
 def test_the_print_rules():

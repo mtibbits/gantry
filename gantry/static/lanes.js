@@ -52,5 +52,4 @@
   setInterval(update, 1000);
   // A phone stops the timers of a page it does not show.
   document.addEventListener("visibilitychange", update);
-  window.addEventListener("pageshow", update);
 }());

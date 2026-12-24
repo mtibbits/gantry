@@ -87,6 +87,15 @@ def test_own_machine_late_state_from_another(tmp_path):
         assert shown(page, 0) == ("working", False, True)
 
 
+def test_own_machine_late_hides_the_next_issue(tmp_path):
+    got = live(h.lane(6, 7), h.read("gannet"), h.read("plover", h.session("needs_operator", 6), taken_at=h.NOW))
+    assert (got["lanes"][0]["rests_on"], got["lanes"][0]["next"]["issue"]) == (["plover"], "Issue-7")
+    with opened(tmp_path, got, OLD_AT) as page:
+        assert shown(page, 0) == ("needs you", True, False)
+        page.advance(1)
+        assert shown(page, 0) == ("needs you", False, True)
+
+
 def test_a_new_clock_reading_can_bring_it_back(tmp_path):
     with opened(tmp_path, two_lanes(), OLD_AT + timedelta(hours=1)) as page:
         assert shown(page, 0) == ("unknown", False, False)
