@@ -410,6 +410,7 @@ COMMANDS = {
     "portfolio": ("portfolio",),
     "fires": ("fires",),
     "refresh": ("refresh",),
+    "serve": ("serve",),
 }
 
 
@@ -421,7 +422,9 @@ def command_runs(demo_runs, tmp_path_factory):
     nothing left there from an earlier run; "allowed" the folders outside samples/ it writes to.
 
     The control of `refresh` has its own config, the copy's plus a refresh folder: the sample sets
-    none, so only there does the command go past its config and run the job.
+    none, so only there does the command go past its config and run the job. `serve` stops at its
+    missing address in every run, since a server that starts does not end by itself: what it reads
+    for a request is tests/test_serve.py's to judge (#64).
 
     Asks for demo_runs, whose trees are captured by then: `site` writes the real samples/out, so it
     runs only in the worker that holds demo_runs' claim to it."""
@@ -522,7 +525,8 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
 
 # --- the other commands, and the build's flags ---------------------------------------------
 
-COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh"]  # written out: a name dropped from COMMANDS fails
+# Written out: a name dropped from COMMANDS fails.
+COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh", "serve"]
 
 
 def test_every_command_and_flag_is_run():
@@ -542,7 +546,7 @@ def test_every_command_and_flag_is_run():
 @pytest.mark.parametrize("name", COMMAND_NAMES)
 def test_every_command_reads_only_samples_and_the_package(command_runs, demo_runs, name):
     baseline, planted = command_runs[name]["baseline"], command_runs[name]["planted"]
-    assert planted.code == (1 if name == "refresh" else 0)
+    assert planted.code == (1 if name in ("refresh", "serve") else 0)
     assert planted.record["hook_errors"] == 0
     allowed = command_runs[name]["allowed"]
     found = violations(planted.record, **demo_kwargs(demo_runs["folders"].values(), allowed))
@@ -564,11 +568,16 @@ def test_sample_refresh_stops_at_its_missing_folder(command_runs):
     assert b"[refresh] dir is not set" in command_runs["refresh"]["planted"].stderr
 
 
+def test_sample_serve_stops_at_its_missing_address(command_runs):
+    for run in ("baseline", "planted", "control"):
+        assert b"[serve] address is not set" in command_runs["serve"][run].stderr
+
+
 @pytest.mark.parametrize("name", COMMAND_NAMES)
 def test_every_command_control_outside_the_sample_directory_is_seen(command_runs, demo_runs, name):
     """The same commands over the samples copy: what each one reads there is reported."""
     control, copy = command_runs[name]["control"], demo_runs["copy"]
-    assert control.code == 0
+    assert control.code == (1 if name == "serve" else 0)
     assert control.record["hook_errors"] == 0
     refresh = copy.parent / "refresh"
     expected = {
@@ -577,6 +586,7 @@ def test_every_command_control_outside_the_sample_directory_is_seen(command_runs
         "portfolio": [copy / "gantry.sample.toml", copy / "portfolio.md"],
         "fires": [copy / "gantry.sample.toml", copy / "fires.md"],
         "refresh": [copy / "refresh.toml", refresh / "update.json"],
+        "serve": [copy / "gantry.sample.toml"],
     }[name]
     found = violations(control.record, **demo_kwargs(demo_runs["folders"].values()))
     assert {canon(path) for path in expected} <= outside_paths(found, control.record)
