@@ -1941,6 +1941,13 @@ def test_build_prints_failed_thieves(tmp_path, monkeypatch):
     assert again == code
     added = [line for line in after.splitlines() if line not in before.splitlines()]
     assert added == ["gantry: warning: site b: thieves not derived: RuntimeError"]
+    # A strategic page that was not written has no panel to warn about.
+    page = tmp_path / "tree" / "out" / "strategic.html"
+    page.unlink()
+    page.mkdir()
+    code, _, stderr = run_main("--config", str(config_path))
+    assert code == 1 and "cannot write strategic.html: " in stderr
+    assert "thieves not derived" not in stderr
 
 
 # --- devagent's declared capacity (#39) ----------------------------------------------------------

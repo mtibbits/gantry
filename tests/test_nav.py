@@ -178,11 +178,29 @@ def test_index_first_render_error_stands(tmp_path, monkeypatch):
     out = tmp_path / "out"
     block(out, "sites/beta.html")
     events = spy(monkeypatch, {"index.html": lambda n: OSError(5, "first") if n == 1 else None})
-    _, written, index_error = write_all(build_all(load_config(config)))
+    result, written, index_error = write_all(build_all(load_config(config)))
     assert events.count("index.html") == 1
     assert "first" in index_error
     assert not (out / "index.html").exists()
     assert [path.name for path in written] == ["alpha.html", "week.html", "strategic.html", "rtm.html", "rtm.csv"]
+    others = [view for view in ALL_VIEWS if view != "index.html"]
+    assert list(result.views) == others
+    assert {rel: bar_files(text) for rel, text in written_pages(out).items()} == dict.fromkeys(
+        ["sites/alpha.html", *others], others)
+
+
+def test_index_second_render_error_is_reported(tmp_path, monkeypatch):
+    config = two_sites(tmp_path)
+    out = tmp_path / "out"
+    block(out, "sites/beta.html")
+    events = spy(monkeypatch, {"index.html": lambda n: OSError(5, "again") if n == 2 else None})
+    code, stdout, stderr = run_main("--config", str(config))
+    assert code == 1
+    assert events.count("index.html") == 2
+    (error,) = [line for line in stderr.splitlines() if line.startswith("gantry: error: ")]
+    assert "index.html: " in error and "again" in error
+    assert str(out / "week.html") in stdout.splitlines() and str(out / "index.html") not in stdout.splitlines()
+    assert not (out / "index.html").exists()
 
 
 def test_index_render_fault_writes_no_page(tmp_path, monkeypatch):

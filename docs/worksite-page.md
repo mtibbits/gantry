@@ -1106,10 +1106,10 @@ reads `Hover over a leaf, tap it or tab to it to see its details here.`
   nothing pinned, writes nothing.
 - **Layout.** From 900 px wide the pane is a sticky right-hand column 320 px
   wide beside the page, below the [navigation bar](#the-navigation-bar),
-  scrolling on its own when it is taller than the window. Below 900 px it is a bar fixed to the bottom of the window, at
-  most 45% of its height, shown only while a leaf is pinned, and the page
-  gains as much padding at its foot so its last lines scroll clear. In
-  print the pane is hidden.
+  scrolling on its own when it is taller than the window. Below 900 px it is
+  a bar fixed to the bottom of the window, at most 45% of its height, shown
+  only while a leaf is pinned, and the page gains as much padding at its
+  foot so its last lines scroll clear. In print the pane is hidden.
 - **Hidden work.** A page whose work section is hidden (`This site has no
   leaves.` and the other status lines) has no pane and no status element.
 
@@ -2219,11 +2219,11 @@ path. Seven more lines can follow on stderr:
 
 `gantry build --config FILE --site NAME` writes only that site's page to
 `<output_dir>/sites/<NAME>.html`, with no navigation bar, and no index and no
-plan, and prints the page's absolute path, then that site's `trace <site>:` line when the full build
-would print one, in the same form. Outside sample mode, when the site's
-`WBS.md` was modified
-in a later second than the portfolio JSON's `generated_at`, the page carries
-the full build's report line and stderr then has the full build's
+plan, and prints the page's absolute path, then that site's `trace <site>:`
+line when the full build would print one, in the same form. Outside sample
+mode, when the site's `WBS.md` was modified in a later second than the
+portfolio JSON's `generated_at`, the page carries the full build's report
+line and stderr then has the full build's
 `gantry: warning: site <NAME>: WBS.md was modified after the portfolio JSON
 was written: …` line; the exit code is unchanged. It reads the portfolio JSON (that site's project), that
 site's inputs and devagent records (the site list still checks each
