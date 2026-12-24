@@ -259,10 +259,8 @@ class BuildResult:
     # The sites whose WBS.md is newer than the portfolio JSON (wbs_newer), one with no page too, in config
     # order; None means not checked.
     newer_sites: tuple[str, ...] | None = None
-    # Set by write_all when the daily page could not be made or written, as week_error is. daily_missing is
-    # true only when no daily.html was written: after a render fault the fallback page is there to be linked.
+    # Set by write_all when the daily page could not be made or written, as week_error is.
     daily_error: str | None = None
-    daily_missing: bool = False
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
     views: tuple[str, ...] = ()
@@ -848,8 +846,8 @@ def write_all(result):
     whose second render fails is not written.
 
     The daily page is the one view that is written after a failed render: its fixed
-    fallback page takes its place, and `daily_error` says why. `daily_missing` is set
-    when no daily.html was written, and the index then has no link to it.
+    fallback page takes its place, and `daily_error` says why. The index has no
+    link to it only when no daily.html was written.
 
     A strategic page that cannot be made or written sets the returned
     result's `strategic_error`, and the index gets no headline or shares, and no
@@ -874,7 +872,7 @@ def write_all(result):
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
     daily_text, error = _render_daily(result)
-    result = replace(result, daily_error=error, daily_missing=daily_text is None)
+    result = replace(result, daily_error=error)
     history, plain = {}, {}
     for file, render, error_field, _ in PLAIN_VIEWS:
         plain[file], error = render(result)
@@ -883,7 +881,7 @@ def write_all(result):
     result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
-    index_text, index_error = _render_index(result, slots)
+    index_text, index_error = _render_index(result, slots, daily_text is not None)
     rendered = {nav.INDEX: index_text, daily.PAGE: daily_text, **plain,
                 views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
@@ -912,8 +910,6 @@ def write_all(result):
             written.append(out / daily.PAGE)
         else:
             result, daily_text = replace(result, daily_error=error), None
-    if daily_text is None:
-        result, stale = replace(result, daily_missing=True), True
     for file, render, error_field, form in PLAIN_VIEWS:
         text = plain[file]
         if text is None:
@@ -945,8 +941,8 @@ def write_all(result):
         if error is not None:
             result, stale = replace(result, rtm_error=error), True
     if index_text is not None:
-        if stale:
-            index_text, index_error = _render_index(result, slots)
+        if stale or daily_text is None:
+            index_text, index_error = _render_index(result, slots, daily_text is not None)
         if index_text is not None:
             index_error = _write_view(result, out, nav.INDEX, index_text, INDEX_WRITE_ERROR)
         if index_error is None:
@@ -978,13 +974,14 @@ def _render_daily(result):
         return None, error
 
 
-def _render_index(result, slots):
+def _render_index(result, slots, daily_page):
     """(the index's text, None), or (None, why it cannot be written).
 
     `slots` is index_slots' value, {} without a strategic page. The list of views holds each
-    one the result has no error for, and the reason in place of the matrix's link. Only a file
-    error is caught."""
-    links = (None if result.daily_missing else daily.LINK, _week_link(result), _lanes_link(result))
+    one the result has no error for, and the reason in place of the matrix's link. `daily_page`
+    says whether there is a daily.html to link: after a render fault its fallback page is there. Only
+    a file error is caught."""
+    links = (daily.LINK if daily_page else None, _week_link(result), _lanes_link(result))
     view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     try:
@@ -1163,6 +1160,7 @@ def write_marker(roots, out, code):
 
 def write_page(roots, folder, name, text):
     """Write <folder>/<name>.html under the output root, through a temporary
-    file and a rename (write_confined): no partial page."""
+    file and a rename (write_confined): no partial page. A lone surrogate, which a record or
+    a file name can hold and UTF-8 cannot, is written as its code, such as \\udcff."""
     mkdir_confined(roots, folder, key="output_dir")
-    write_confined(roots, folder / f"{name}.html", text.encode("utf-8"), key="output_dir")
+    write_confined(roots, folder / f"{name}.html", text.encode("utf-8", "backslashreplace"), key="output_dir")

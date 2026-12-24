@@ -346,8 +346,6 @@ def test_links_agree_with_helpers(demo_out):
     links = check_demo.links(demo_out)
     compared = 0
     for page, href, problem in links:
-        if href.startswith("#"):
-            continue
         assert (problem is None) == lands(demo_out, page, href), (page, href, problem)
         compared += 1
     assert compared >= 9

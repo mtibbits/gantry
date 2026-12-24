@@ -38,9 +38,7 @@ def source(shape):
 
 
 def update(shape, **changes):
-    """What the reader gives for a record of this shape; `missing` is no record, None no [refresh] dir."""
-    if shape is None:
-        return None
+    """What the reader gives for a record of this shape; `missing` is no record."""
     if shape == "missing":
         return UpdateRead("missing", None, "no update.json yet")
     return parse_update_record(json.dumps({**RECORD, **SHAPES["updates"][shape], **changes}).encode("utf-8"))
@@ -48,13 +46,14 @@ def update(shape, **changes):
 
 def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, interval=15, pages=("harbor",),
            parked=None, no_leaf=None, built=BUILT):
-    """A BuildResult with these shapes; `fires` and `record` also take values already made."""
+    """A BuildResult with these shapes; `fires` and `record` also take values already made,
+    and `record` None, for no [refresh] dir."""
     fires = tuple(fire(one) if isinstance(one, str) else one for one in fires)
     report = FireReport(fires, tuple(source(one) for one in sources), parked or {}, no_leaf or {})
-    config = SimpleNamespace(refresh=SimpleNamespace(dir=None, interval_minutes=interval))
+    config = SimpleNamespace(refresh=SimpleNamespace(interval_minutes=interval))
     return BuildResult(config, (), (), {}, {name: "" for name in pages}, (), SAMPLE_STAMP if sample else STAMP, None,
                        fires=report, sample_mode=sample, built_at=built, newer_sites=newer,
-                       update=update(record) if record is None or isinstance(record, str) else record)
+                       update=update(record) if isinstance(record, str) else record)
 
 
 def value(*args, **parts):

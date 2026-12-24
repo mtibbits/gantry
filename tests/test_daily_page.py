@@ -18,9 +18,11 @@ from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
+from test_build import view_links
 from test_leaf_pane import blocks, decls, rule
 from test_leafbox import page_style
 from test_samples import ROOT
+from test_week_page import children
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
@@ -186,10 +188,6 @@ def fallback(*args, **parts):
 def words(t, i):
     """An element's text, with its runs of whitespace as one space."""
     return " ".join(text_of(t, i).split())
-
-
-def children(t, i):
-    return [n for n, el in enumerate(t.elements) if el["parent"] == i]
 
 
 def rows(t, ident):
@@ -385,7 +383,7 @@ def test_the_stamps():
 # --- record text is text ----------------------------------------------------------------------
 
 
-def hostile(text, pages=None):
+def hostile(text):
     """(the value with `text` in every place a record can put it, the texts it is part of there)."""
     given = {
         "fires": (h.fire("listed", why=[text]), h.fire("bad-entry", why=[text]), h.fire("not-a-site", site_as_written=text),
@@ -393,7 +391,7 @@ def hostile(text, pages=None):
                   h.fire("p0-no-title", site=text, leaf_key=text), h.fire("leaf-unknown", issue=text)),
         "sources": (("p0_leaf", text, "not_read", text), ("stuck", text, "absent", text), (text, None, "not_read", None)),
         "record": h.update("failed", failed_step={"index": 1, "program": text, "reason": "exit 1"}),
-        "newer": (text,), "pages": (text,) if pages is None else pages, "parked": {text: (text,)}, "no_leaf": {text: (text,)},
+        "newer": (text,), "pages": (text,), "parked": {text: (text,)}, "no_leaf": {text: (text,)},
     }
     assert given["record"].status == "ok"  # the reader takes any program name
     return h.value(**given), [
@@ -418,16 +416,6 @@ def test_hostile_strings(node, tmp_path, text):
             opened.click(("summary", i))
         assert all("open" in one.attrs for one in opened.query("details"))
         assert opened.planted_nodes(planted) == Planted([], [], [])
-
-
-def test_a_lone_surrogate_is_escaped():
-    """A file name or a record can hold one, and no page with it can be written; it is shown as the lanes page shows it."""
-    kept = "a\u00a0b\u200dc\U0001f525"
-    value, _ = hostile("x\udcff" + kept, pages=())  # a site with such a leaf key has no page: its render fails
-    page = view.render_daily(value)
-    page.encode("utf-8")
-    assert value == hostile("x\\udcff" + kept, pages=())[0]
-    assert text_of(tree(page), by_id(tree(page), "fires")).count("x\\udcff" + kept) >= 5
 
 
 def test_an_unescaped_string_is_found(monkeypatch):
@@ -475,7 +463,6 @@ def make_newer(folder):
 def spoil_wbs(folder):
     """alpha's WBS.md is not UTF-8, and devagent's document says so."""
     (folder / "0" / "WBS.md").write_bytes(BAD.text)
-    os.utime(folder / "0" / "WBS.md", ns=(DOCUMENT_TIME_NS, DOCUMENT_TIME_NS))
     hp.rewrite_document(folder, lambda doc: hp.site_document({"alpha": BAD, "beta": SITE}))
 
 
@@ -531,8 +518,7 @@ def test_fail_closed_builds(tmp_path, monkeypatch, fault, reasons):
     fault(tmp_path, monkeypatch)
     result, _, error = build.write_all(build.build_all(config, now=NOW))
     assert error is None and result.daily_error is None
-    page = (tmp_path / "out" / "daily.html").read_bytes().decode("utf-8")
-    data = assert_page_safe(page, [])
+    page, data = daily_in(tmp_path / "out")
     assert data["reasons"] == reasons
     assert data["state"] == ("unchecked" if not reasons else "fires-unconfirmed" if data["fires"] else "cannot-confirm")
     assert "nothing on fire" not in page
@@ -543,7 +529,7 @@ def test_a_build_on_the_real_clock(tmp_path):
     config = install(tmp_path, now=datetime.now(timezone.utc))
     code, _, stderr = run_main("--config", str(config))
     assert code == 0, stderr
-    data = assert_page_safe((tmp_path / "out" / "daily.html").read_bytes().decode("utf-8"), [])
+    _, data = daily_in(tmp_path / "out")
     assert (data["state"], data["reasons"]) == ("unchecked", [])
 
 
@@ -562,8 +548,8 @@ def test_a_folder_name_that_is_not_utf8_leaves_the_build_whole(tmp_path):
     code, _, stderr = run_main("--config", str(config))
     assert code == 0, stderr
     page, data = daily_in(tmp_path / "out")
-    assert [one["sites"] for one in data["counts"] if one["total"]] == [[{"site": "alpha", "issues": ["Issue-9\\udcff"]}]]
-    assert "Issue-9\\udcff" in page and (tmp_path / "out" / "index.html").is_file()
+    assert [one["total"] for one in data["counts"]] == [1, 0]
+    assert "<li>Issue-9\\udcff</li>" in page and (tmp_path / "out" / "index.html").is_file()
 
 
 # --- the document -----------------------------------------------------------------------------
@@ -604,9 +590,7 @@ def test_demo_daily_page(tmp_path, monkeypatch):
     """The demo's page, from the index's link to the source it could not read."""
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    index = tree((out / "index.html").read_bytes().decode("utf-8"))
-    links = find(index, "a", within=by_id(index, "view-links"))
-    assert "daily.html" in [index.elements[i]["attrs"].get("href") for i in links]
+    assert view.LINK in view_links(out)
     page, data = daily_in(out)
     assert_sample_page(page, data)
     counted = re.fullmatch(r"fires: (\d+); sources not fully read: 1", stdout.splitlines()[-1])

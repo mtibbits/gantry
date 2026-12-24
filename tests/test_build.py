@@ -29,6 +29,7 @@ from helpers_config import (
     lands,
     page_ids,
     page_links,
+    replace_bytes,
     run_main,
     sample_build,
     sample_projects,
@@ -1333,6 +1334,20 @@ def test_no_home_defers_to_32():
     # Read CHANGELOG.md: a release compiles changelog.d/32.added.md into it and deletes the file.
     entry = " ".join((ROOT / "CHANGELOG.md").read_bytes().decode("utf-8").split())
     assert "last stdout line" in entry and "even when the build exits 1" in entry
+
+
+def test_text_utf8_cannot_hold_is_written_as_its_code(tmp_path):
+    """An epic's title or a file name can hold a lone surrogate (#34): it stops no page, and other text is kept."""
+    kept = "a\u00a0b\u200dc\U0001f525"
+    wbs = f"- [ ] Pump {kept}\n  - [ ] Prime it {{issue: Issue-1}}\n"
+    source = hp.source(wbs.encode("utf-8"), hp.node(f"Pump {kept}", hp.node("Prime it", issue="Issue-1")))
+    config = write_site_tree(tmp_path, {"alpha": source})
+    document = tmp_path / "portfolio.json"
+    replace_bytes(document, f"Pump {kept}", f"Pump \\udcff {kept}")
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    page = (tmp_path / "out" / "sites" / "alpha.html").read_bytes().decode("utf-8")
+    assert f"Pump \\udcff {kept}" in page
 
 
 # --- the daily page (#34) ----------------------------------------------------------------------

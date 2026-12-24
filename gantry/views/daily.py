@@ -6,7 +6,7 @@ in sample mode: outside it a clear build says that the page has not checked its 
 docs/daily-screen.md, "The page", states the states, the words and the rules.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from gantry.fires import OK_STATUSES
 from gantry.links import leaf_href
@@ -103,17 +103,16 @@ def _source_text(status) -> str:
 # --- the value --------------------------------------------------------------------------------
 
 
-def _build_time(built_at, local):
-    """The build time in the zone every time on the page is shown in: `local`, or the build machine's offset then."""
-    here = built_at.astimezone(local)
-    return here.astimezone(timezone(here.utcoffset()))
+def _record(result):
+    """The update record, or None when there is none or it could not be read."""
+    return None if result.update is None else result.update.record
 
 
-def _last_update(update, built):
+def _last_update(record, built):
     """When data was last updated, in the build time's zone, or None."""
-    if update is None or update.record is None or update.record.last_ok_at is None:
+    if record is None or record.last_ok_at is None:
         return None
-    return datetime.fromisoformat(update.record.last_ok_at).astimezone(built.tzinfo)
+    return datetime.fromisoformat(record.last_ok_at).astimezone(built.tzinfo)
 
 
 def _update_reason(update, built, last) -> str | None:
@@ -136,10 +135,10 @@ def _update_reason(update, built, last) -> str | None:
     return None
 
 
-def _stamp(update, built, last) -> str:
+def _stamp(record, built, last) -> str:
     if last is not None:
         data = DATA_UPDATED.format(time=f"{last:%H:%M}" if last.date() == built.date() else f"{last:%Y-%m-%d %H:%M}")
-    elif update is not None and update.record is not None and not update.record.ok:
+    elif record is not None and not record.ok:
         data = DATA_NEVER
     else:
         data = DATA_UNKNOWN
@@ -188,34 +187,24 @@ def _freshness(result, local) -> tuple[dict, list[str]]:
     not made raises, so that it never reads as a check that found nothing."""
     if result.built_at is None or result.newer_sites is None:
         raise ValueError("the build time and the sites with a newer WBS.md are required outside sample mode")
-    built = _build_time(result.built_at, local)
-    last = _last_update(result.update, built)
+    built = result.built_at.astimezone(local)
+    record = _record(result)
+    last = _last_update(record, built)
     reason = _update_reason(result.update, built, last)
-    said = {"stamp": _stamp(result.update, built, last), "foot": result.stamp, "built_at": built.isoformat(),
+    said = {"stamp": _stamp(record, built, last), "foot": result.stamp, "built_at": built.isoformat(),
             "interval_minutes": _interval(result), "updated": UPDATED.format(time=_time(last)) if last else None}
     return said, ([] if reason is None else [reason]) + [WBS_NEWER.format(site=site) for site in result.newer_sites]
 
 
 def _interval(result) -> int:
-    record = None if result.update is None else result.update.record
+    record = _record(result)
     return result.config.refresh.interval_minutes if record is None else record.interval_minutes
-
-
-def _writable(item):
-    """The finished value with no text that UTF-8 cannot write: a file name or a record can hold a lone
-    surrogate, and a page with one would stop the build (the lanes page does the same)."""
-    if isinstance(item, str):
-        return item.encode("utf-8", "backslashreplace").decode("utf-8")
-    if isinstance(item, list):
-        return [_writable(one) for one in item]
-    if isinstance(item, dict):
-        return {key: _writable(one) for key, one in item.items()}
-    return item
 
 
 def daily_value(result, *, local=None) -> dict:
     """The page's value, from a BuildResult: plain, so that JSON holds it. `local` is the zone of the times
-    shown (None: the build machine's). In sample mode it holds no time of the build and nothing of the update."""
+    shown (None: the build machine's offset at the build). In sample mode it holds no time of the build and
+    nothing of the update."""
     if result.sample_mode:
         said, reasons = {"stamp": result.stamp, "foot": None, "built_at": None, "interval_minutes": None,
                 "updated": None}, []
@@ -224,12 +213,11 @@ def daily_value(result, *, local=None) -> dict:
     report = result.fires
     reasons += _source_reasons(report)
     state, headline = _headline(report.fires, reasons, result.sample_mode)
-    return _writable({
-        "state": state, "headline": headline, **said, "reasons": reasons,
-        "fires": [_fire(one, result.pages) for one in report.fires],
-        "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
-        "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
-                   _count("stuck-parked", report.stuck_parked)]})
+    return {"state": state, "headline": headline, **said, "reasons": reasons,
+            "fires": [_fire(one, result.pages) for one in report.fires],
+            "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
+            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
+                       _count("stuck-parked", report.stuck_parked)]}
 
 
 # --- the page ---------------------------------------------------------------------------------
@@ -306,6 +294,6 @@ def fallback_page(result, *, local=None) -> str:
     if not result.sample_mode:
         interval = _interval(result)
         if result.built_at is not None:
-            built = _build_time(result.built_at, local).isoformat()
+            built = result.built_at.astimezone(local).isoformat()
     main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(result.stamp)
     return _page(main, {"fallback": True}, built, interval)
