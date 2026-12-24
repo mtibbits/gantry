@@ -79,7 +79,7 @@ reword it and that test together. -->
 | `fires_check_days` | integer, 1 or more (a float or a boolean is refused) | no | `3` | an open fire this many whole days old is flagged "still a fire?"; it is here and not in the portfolio file's `[thresholds]` because the fires list is a fail-closed source, whose flag must not depend on a portfolio file being configured or readable | #30 |
 | `[requirements]` | table | no | none | settings for requirements files | #15 |
 | `[site.<name>]` | table | no | none | per-site overrides, keyed by the devagent `[project.<name>]` table name | #7 |
-| `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
+| `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads the update record in its `dir`, a read-only root, and its `interval_minutes`, both for [the daily page](daily-screen.md#what-stops-confirmation) | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |

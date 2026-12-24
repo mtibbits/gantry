@@ -194,6 +194,7 @@ def test_outside_root_stamp_has_time(tmp_path):
     assert all(expected in Path(path).read_bytes().decode("utf-8") for path in stamped)
 
 
+@pytest.mark.verifies("gantry:QA-4")
 def test_daily_page_same_on_two_days(tmp_path):
     """The demo's daily page holds no build time and no age (#34): two demo builds a year apart, each in its
     own process so that the clock is set before gantry is imported, write the same bytes."""

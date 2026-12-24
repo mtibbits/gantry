@@ -385,7 +385,7 @@ def test_the_stamps():
 # --- record text is text ----------------------------------------------------------------------
 
 
-def hostile(text):
+def hostile(text, pages=None):
     """(the value with `text` in every place a record can put it, the texts it is part of there)."""
     given = {
         "fires": (h.fire("listed", why=[text]), h.fire("bad-entry", why=[text]), h.fire("not-a-site", site_as_written=text),
@@ -393,7 +393,7 @@ def hostile(text):
                   h.fire("p0-no-title", site=text, leaf_key=text), h.fire("leaf-unknown", issue=text)),
         "sources": (("p0_leaf", text, "not_read", text), ("stuck", text, "absent", text), (text, None, "not_read", None)),
         "record": h.update("failed", failed_step={"index": 1, "program": text, "reason": "exit 1"}),
-        "newer": (text,), "pages": (text,), "parked": {text: (text,)}, "no_leaf": {text: (text,)},
+        "newer": (text,), "pages": (text,) if pages is None else pages, "parked": {text: (text,)}, "no_leaf": {text: (text,)},
     }
     assert given["record"].status == "ok"  # the reader takes any program name
     return h.value(**given), [
@@ -420,6 +420,16 @@ def test_hostile_strings(node, tmp_path, text):
         assert opened.planted_nodes(planted) == Planted([], [], [])
 
 
+def test_a_lone_surrogate_is_escaped():
+    """A file name or a record can hold one, and no page with it can be written; it is shown as the lanes page shows it."""
+    kept = "a\u00a0b\u200dc\U0001f525"
+    value, _ = hostile("x\udcff" + kept, pages=())  # a site with such a leaf key has no page: its render fails
+    page = view.render_daily(value)
+    page.encode("utf-8")
+    assert value == hostile("x\\udcff" + kept, pages=())[0]
+    assert text_of(tree(page), by_id(tree(page), "fires")).count("x\\udcff" + kept) >= 5
+
+
 def test_an_unescaped_string_is_found(monkeypatch):
     """The control: the same page with one sink that does not escape."""
     value, planted = hostile(HOSTILE[2])
@@ -439,6 +449,7 @@ def test_it_draws_from_json_alone():
 
 NOW = datetime(2026, 1, 13, 9, 30, tzinfo=timezone.utc)
 SITE = hp.fixture_source("page")
+BAD = hp.source(b"\xff\xfe")
 
 
 def write_record(folder, now, **changes):
@@ -447,11 +458,11 @@ def write_record(folder, now, **changes):
     (folder / "refresh" / "update.json").write_bytes(json.dumps({**record, **changes}).encode("utf-8"))
 
 
-def install(folder, alpha=SITE, listed=b"", now=NOW):
+def install(folder, now=NOW):
     """The config of two sites, an empty fires list and a fresh update record: a build of it confirms everything."""
-    config = write_site_tree(folder, {"alpha": alpha, "beta": SITE}, tail='\n[refresh]\ndir = "refresh"\n',
+    config = write_site_tree(folder, {"alpha": SITE, "beta": SITE}, tail='\n[refresh]\ndir = "refresh"\n',
                              fires_list='"fires.md"')
-    (folder / "fires.md").write_bytes(listed)
+    (folder / "fires.md").write_bytes(b"")
     write_record(folder, now)
     return config
 
@@ -459,6 +470,13 @@ def install(folder, alpha=SITE, listed=b"", now=NOW):
 def make_newer(folder):
     when = DOCUMENT_TIME_NS + 60 * 10**9
     os.utime(folder / "0" / "WBS.md", ns=(when, when))
+
+
+def spoil_wbs(folder):
+    """alpha's WBS.md is not UTF-8, and devagent's document says so."""
+    (folder / "0" / "WBS.md").write_bytes(BAD.text)
+    os.utime(folder / "0" / "WBS.md", ns=(DOCUMENT_TIME_NS, DOCUMENT_TIME_NS))
+    hp.rewrite_document(folder, lambda doc: hp.site_document({"alpha": BAD, "beta": SITE}))
 
 
 def fail_render(monkeypatch):
@@ -470,6 +488,11 @@ def fail_render(monkeypatch):
         return real(m, **kw)
 
     monkeypatch.setattr(worksite, "render_model", render_model)
+
+
+def daily_in(out):
+    page = (out / "daily.html").read_bytes().decode("utf-8")
+    return page, assert_page_safe(page, [])
 
 
 def shown_here(at):
@@ -485,6 +508,9 @@ CLOSED = {
     "no planning directory": (lambda folder, patch: shutil.rmtree(folder / "0"), [
         "alpha: P0 leaves not read: " + build.DISAGREE.format(doc="WBS.md read", own="no planning directory"),
         "alpha: STUCK markers not read: planning directory does not exist"]),
+    "a WBS.md not valid UTF-8": (lambda folder, patch: spoil_wbs(folder), [
+        "alpha: P0 leaves not read: WBS.md unreadable: WBS.md could not be read: "
+        "UnicodeDecodeError: invalid start byte at byte 0"]),
     "a fires list not read": (lambda folder, patch: (folder / "fires.md").write_bytes(b"\xff\xfe"), [
         "fires list not read: fires_list: the fires list is not valid UTF-8 at byte 0"]),
     "a bad entry": (lambda folder, patch: (folder / "fires.md").write_bytes(b"- [?] what\n"), [
@@ -521,6 +547,25 @@ def test_a_build_on_the_real_clock(tmp_path):
     assert (data["state"], data["reasons"]) == ("unchecked", [])
 
 
+def test_a_folder_name_that_is_not_utf8_leaves_the_build_whole(tmp_path):
+    """A STUCK marker in such a folder is counted, under a name the page can hold, and every page is written."""
+    config = install(tmp_path, now=datetime.now(timezone.utc))
+    folder = os.fsencode(tmp_path / "0") + b"/Issue-9\xff"
+    try:
+        os.mkdir(folder)
+    except OSError:
+        pytest.skip("this file system takes no name that is not UTF-8")
+    with open(folder + b"/STUCK", "wb") as marker:
+        marker.write(b"Reason: no crane\n")
+    if b"Issue-9\xff" not in os.listdir(os.fsencode(tmp_path / "0")):
+        pytest.skip("this file system changed the name")
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    page, data = daily_in(tmp_path / "out")
+    assert [one["sites"] for one in data["counts"] if one["total"]] == [[{"site": "alpha", "issues": ["Issue-9\\udcff"]}]]
+    assert "Issue-9\\udcff" in page and (tmp_path / "out" / "index.html").is_file()
+
+
 # --- the document -----------------------------------------------------------------------------
 
 
@@ -546,11 +591,6 @@ def test_doc_states_the_page():
 
 
 # --- sample mode ------------------------------------------------------------------------------
-
-
-def daily_in(out):
-    page = (out / "daily.html").read_bytes().decode("utf-8")
-    return page, assert_page_safe(page, [])
 
 
 def assert_sample_page(page, data):

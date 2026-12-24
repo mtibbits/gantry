@@ -1292,6 +1292,9 @@ def test_build_fires_fault_degrades(tmp_path, monkeypatch):
     assert code == 0, stderr
     assert without_strategic(written(out)) == without_strategic(written(out2))
     assert b"incomplete: fires step not read" in written(out2)["strategic.html"]
+    # The daily page (#34) is no fallback: it names the failed step.
+    assert ('<h1 data-state="cannot-confirm">cannot confirm: fires not read: fires step failed: RuntimeError</h1>'
+            in daily_page(out2)) and '<ul id="reasons">' in daily_page(out2)
     assert stdout.splitlines()[-1] == "fires: 0; sources not fully read: 1"
     assert "gantry: warning: fires not collected: fires step failed: RuntimeError" in stderr.splitlines()
     result = build_all(load_config(faulty / "gantry.sample.toml"), samples=faulty)

@@ -201,6 +201,18 @@ def _interval(result) -> int:
     return result.config.refresh.interval_minutes if record is None else record.interval_minutes
 
 
+def _writable(item):
+    """The finished value with no text that UTF-8 cannot write: a file name or a record can hold a lone
+    surrogate, and a page with one would stop the build (the lanes page does the same)."""
+    if isinstance(item, str):
+        return item.encode("utf-8", "backslashreplace").decode("utf-8")
+    if isinstance(item, list):
+        return [_writable(one) for one in item]
+    if isinstance(item, dict):
+        return {key: _writable(one) for key, one in item.items()}
+    return item
+
+
 def daily_value(result, *, local=None) -> dict:
     """The page's value, from a BuildResult: plain, so that JSON holds it. `local` is the zone of the times
     shown (None: the build machine's). In sample mode it holds no time of the build and nothing of the update."""
@@ -212,11 +224,12 @@ def daily_value(result, *, local=None) -> dict:
     report = result.fires
     reasons += _source_reasons(report)
     state, headline = _headline(report.fires, reasons, result.sample_mode)
-    return {"state": state, "headline": headline, **said, "reasons": reasons,
-            "fires": [_fire(one, result.pages) for one in report.fires],
-            "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
-            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
-                       _count("stuck-parked", report.stuck_parked)]}
+    return _writable({
+        "state": state, "headline": headline, **said, "reasons": reasons,
+        "fires": [_fire(one, result.pages) for one in report.fires],
+        "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
+        "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf),
+                   _count("stuck-parked", report.stuck_parked)]})
 
 
 # --- the page ---------------------------------------------------------------------------------
