@@ -709,6 +709,25 @@ says that the part was not fully read. On Windows, devagent's scripts run in
 Git Bash and may record a folder in its spelling, where the drive is a first
 folder of one letter. Gantry reads that letter as the drive, on Windows only.
 
+### Two lines of `next.sh`
+
+`gantry snapshot` takes two more things from devagent, out of a session's
+[transcript](live-snapshot.md#what-a-transcript-tells): two lines that
+`scripts/next.sh` prints when the session runs it. Its module is
+`gantry/claude_transcripts.py`, and `test_next_lines_at_both_pins` holds it to
+both pinned releases.
+
+- `dispatch: <project>/<issue> — step <n> (<name>), …` hands over a step
+  (`scripts/next.sh:428`). It names the project and the issue the session works
+  on. devagent 3.5.0 and 5.0.0 print the same line.
+- `PHASE BREAK before step <n> (<name>): …` ends a chain
+  (`scripts/next.sh:381`). The step's number must be from 1 to 99, and its name
+  1 to 40 letters, digits and hyphens. Any other is dropped, and the snapshot
+  says that a step was not read.
+
+Only the output of a command that runs `next.sh` counts. Nothing else on
+either line is kept.
+
 ## Fixtures and the contract test
 
 The STUCK and checklist fixtures under

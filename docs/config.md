@@ -49,11 +49,12 @@ python -m gantry snapshot --project <name>
 It prints one machine's live snapshot, on the machine where the work runs
 ([writing one](live-snapshot.md#writing-one-gantry-snapshot)).
 Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder through the environment or the home folder, and reads
-devagent's config, the state files and planning folders of the projects it is
-given, and the session list that `claude agents --json` prints. No other
-command finds devagent's folder by itself, reads devagent's state files or
-starts `claude`; the others read only what an installation config names.
+devagent's folder and Claude Code's through the environment or the home
+folder, and reads devagent's config, the state files and planning folders of
+the projects it is given, the session list that `claude agents --json` prints,
+and a part of the transcript of each session in that list. No other command
+finds either folder by itself, reads devagent's state files or a transcript,
+or starts `claude`; the others read only what an installation config names.
 
 ## Keys
 
@@ -281,9 +282,13 @@ read**, from the working directory, the home folder or the environment.
 
 `gantry snapshot` has roots of its own, all read-only: devagent's
 `config.toml`, the two state files of each project it is given, and that
-project's planning directory. It opens nothing of any other project. It
-compares the folder each session runs in with the projects' folders, which
-resolves those paths and opens none of them.
+project's planning directory, and Claude Code's folder of transcripts,
+`projects` in `CLAUDE_CONFIG_DIR` or in `.claude` in the home folder.
+It opens the transcript of every listed session, whatever its project, since
+that is where the issue it works on is found. Of a session it finds to be in a
+project that is not named, it prints the state alone. It compares the folder
+each session runs in with the projects' folders, which resolves those paths
+and opens none of them.
 
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing;

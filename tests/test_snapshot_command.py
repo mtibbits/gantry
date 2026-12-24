@@ -84,7 +84,7 @@ def snapshot(*args, env, cwd):
 BOTH = ("--project", "harbor", "--project", "quarry", "--machine", "gannet")
 
 
-@pytest.mark.verifies("gantry:EI-12", "gantry:FR-33")
+@pytest.mark.verifies("gantry:EI-12", "gantry:FR-33", "gantry:FR-34")
 def test_output_passes_the_reader(made, tmp_path):
     write_transcripts(made)
     env, marker = healthy(tmp_path, made)

@@ -175,20 +175,28 @@ gantry snapshot --project harbor --machine gannet --timeout 30 > gannet.json
 | `--project <name>` | a project in devagent's config; required, and repeated for more than one |
 | `--machine <name>` | the machine's name. It must equal the reader's `[machine.<name>]` table, or the reader refuses the snapshot. The default is the host name up to its first dot |
 | `--timeout <seconds>` | the time limit, a whole number from 1 to 600, 10 by default |
+| `--no-text` | leave out what sessions said, and set `text_left_out`. Session names, what a session waits for and STUCK texts stay |
 
-**The output is private text**: session names, what a session waits for, and
-whole checklists and STUCK files. Keep it out of public places: a public
+**The output is private text**: session names, what a session waits for, the
+end of what it last said, and whole checklists and STUCK files. With
+`--no-text` it is still private. Keep it out of public places: a public
 repository, a CI log, a chat.
 
 ### What it reads and starts
 
 Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder through the environment or the home folder, and reads
-devagent's config, the state files and planning folders of the projects it is
-given, and the session list that `claude agents --json` prints. No other
-command finds devagent's folder by itself, reads devagent's state files or
-starts `claude`; the others read only what an installation config names.
+devagent's folder and Claude Code's through the environment or the home
+folder, and reads devagent's config, the state files and planning folders of
+the projects it is given, the session list that `claude agents --json` prints,
+and a part of the transcript of each session in that list. No other command
+finds either folder by itself, reads devagent's state files or a transcript,
+or starts `claude`; the others read only what an installation config names.
 
+- It opens the transcript of every listed session, whatever its project, since
+  that is where the issue it works on is found. Of a session it finds to be in
+  a project that is not named, it prints the state alone.
+  [What a transcript tells](#what-a-transcript-tells) says how much of it is
+  read.
 - devagent's folder is `DA_HOME` when that is not empty, else
   `.claude/devagent` in the home folder. [The formats](devagent-formats.md#config-state-and-dependencies)
   of what is read there are devagent's own.
@@ -210,22 +218,93 @@ A session is in the project whose folder holds the folder it runs in: the
 source folder, the planning folder, or the worktree of an issue. Links are
 followed first, and the deepest such folder decides. When that is a folder of a
 project that is not named, or of two projects at once, the session has a state
-and nothing else.
+and nothing else, unless its transcript names an issue of a named project.
 
-Its issue is known only when it runs in the very folder that devagent recorded
-as the worktree of exactly one issue. A session in the project folder has no
-issue, even while one is active: devagent does not say which session works on
-it, and the command does not guess.
+A session that runs in the very folder that devagent recorded as the worktree
+of exactly one issue works on that issue. For any other session, the
+transcript decides: the last step that devagent's `next` handed to it names a
+project and an issue, wherever the session runs. When that project is not
+named, the session has a state and nothing else, even in a named project's
+folder.
+
+With no such step in the part that was read, the session is in the project of
+its folder and has no issue, even while one is active: devagent does not say
+which session works on it, and the command does not guess.
 
 | What `claude` lists | State |
 |---|---|
 | `status` is `waiting`, or `state` is `blocked` | `needs_operator` |
 | `status` is `busy`, or `state` is `working` | `working` |
-| anything else, an idle session included | `unknown` |
+| anything else, an idle session included | [the transcript](#what-a-transcript-tells) decides |
 
-The first row that fits decides. This version reads no transcript, so it never
-writes `idle` or `waiting_on_job`, and leaves out `since`, `job_started`,
-`last_activity`, `last_said` and `stopped_before` (#280 reads them).
+The first row that fits decides, so what `claude` reports wins over the
+transcript.
+
+### What a transcript tells
+
+For a session that `claude` calls neither waiting nor busy, the first row that
+fits decides:
+
+| What the transcript says | State |
+|---|---|
+| the session's last message asks, and the operator has not spoken since | `needs_operator` |
+| a background job has not ended, and was last heard of within three hours | `waiting_on_job` |
+| its devagent chain stopped at a phase break, and `claude` says it is at rest | `idle` |
+| a background job has not ended, and was last heard of longer ago | `unknown` |
+| `claude` says it is at rest, and the operator's last message and an answer to it were read | `idle` |
+| anything else | `unknown` |
+
+`claude` says that a session is at rest when its `status` is `idle`, or its
+`state` is `done`, `failed` or `stopped`. A question, a phase break or a
+running job counts wherever the operator's last message is. Only the fifth row
+needs that message, and there a last line that does not parse, such as one
+still being written, gives `unknown`.
+
+**A message asks** when a line of its last paragraph has a question mark at
+the end of a word. Code does not count. In these examples `\n` is a line end:
+
+| The message ends with | Asks |
+|---|---|
+| `Shall I go on?` | yes |
+| `Shall I go on? I can also wait.` | yes |
+| `Is that right (the second beam)?` | yes |
+| `Pick one:\n- the first beam?\n- the second beam.` | yes |
+| `Shall I go on?\n\nThe beam is up.` | no |
+| `See /list?page=2 for the beams.` | no |
+| `Tell me which beam to lift.` | no |
+
+**The operator's words** are what the operator typed, at once or while the
+session was busy, and the answer picked for a question the session asked. A
+subagent's lines are neither the operator's nor the session's. The lines that
+Claude Code writes in the user's name, such as news of a background job or the
+summary after a compaction, are not the operator's.
+
+**A phase break** counts until the operator speaks or the session runs
+another devagent step. In a session that `claude` calls busy it does not count
+either. `stopped_before` gives the step's number and name and nothing else of
+the line, and no command: a transcript holds text from files and web pages.
+
+**The other keys.** `since` is the time of the session's last message, and is
+left out when the state is `unknown` or came from `claude`. `job_started` is the earliest known start among the
+jobs heard of within three hours. `last_said` is the last 2,000 characters of
+the session's last message, whatever its state. No time is later than
+`taken_at`.
+
+**What is read.** A session's transcript is the file named after its id in one
+of the subfolders of Claude Code's `projects` folder. That folder is in
+`CLAUDE_CONFIG_DIR` when it is not empty, else in `.claude` in the home folder.
+Gantry reads the first 1 MB and the last 8 MB of the file, or the whole file
+when it is no larger than 8 MB. The first part is asked only for the issue, and
+only when the last part names none. A line larger than the last part is not
+read, so its session is `unknown`. Links are not followed. A session with no
+transcript yet leaves no entry in `not_read`; one whose transcript could not be
+read does.
+
+The format is Claude Code's own and no promised interface. One module,
+`gantry/claude_transcripts.py`, knows it, and skips a line it does not
+understand. When what it needs is missing, the state is `unknown`, never
+`idle`. The transcripts in Gantry's tests are made up, after shapes measured in
+Claude Code 2.1.211 to 2.1.358.
 
 ### The issues, and a pair that changes
 
@@ -251,8 +330,10 @@ times. When it still changes, neither text is given, and both parts are in
 ### Time and exit codes
 
 The time limit covers the whole run. `claude` gets at most 70% of it, and when
-it has not ended by then it is stopped, with every process it started. An issue
-that is not read in time is in `not_read`, with `the time limit was reached`.
+it has not ended by then it is stopped, with every process it started. Transcripts are
+read one after another until 85% of it has passed, and the issues get the rest.
+What is not read in time, transcripts or an issue, is in `not_read`, with
+`the time limit was reached`.
 
 - Exit 0: a snapshot was printed. That includes one with parts in `not_read`:
   with `claude` missing, failing or hanging, the rest is still there.
@@ -286,6 +367,20 @@ two seconds may therefore leave too little time for `claude`.
   one of its worktrees lies inside a named project's folder and outside its
   `worktree_root`, or a folder of its in the config cannot be used, a session
   there counts as the named project's, and is printed with its name.
+- An issue is known only from devagent's own `next` run, not from a step command
+  typed by hand. When the part read from the end names none, the one from the
+  start of the transcript may be an old one.
+- A job that started in the part that was not read is missed when the
+  operator's last message was read, and the session may then read as `idle`.
+- A job that ended with its session's process, and reported no end, reads as
+  running for up to three hours.
+- A session with a timer of its own, or whose last message is a request with
+  no question mark, reads as `idle`.
+- A line in devagent's form that a command prints in the same run as `next.sh`
+  is taken for devagent's.
+- A session whose transcript was not read is placed by its folder alone. One
+  that works on an unnamed project's issue in a named project's folder is then
+  printed with its name.
 - macOS is not tested. There it needs Python 3.13 or later to stop `claude`
   safely, and with an older one it does not start it.
 - Whether `claude agents --json` may leave a background service of Claude

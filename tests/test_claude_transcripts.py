@@ -3,6 +3,7 @@
 Every transcript is made up (helpers_transcripts), under a made-up home folder.
 """
 
+import ast
 import os
 import time
 from dataclasses import replace
@@ -55,7 +56,9 @@ from helpers_transcripts import (
     user,
     write,
 )
-from test_samples import ROOT
+from test_samples import ROOT, git_work_tree, ls_files
+
+pytestmark = pytest.mark.verifies("gantry:EI-14")
 
 MB = 1024 * 1024
 
@@ -647,6 +650,7 @@ def test_later_phase_break_replaces_an_earlier_one():
     assert found.stopped_before == StoppedBefore(9, "implement") and not found.break_dropped
 
 
+@pytest.mark.verifies("gantry:FR-34")
 def test_made_up_phase_break_gives_no_text():
     for lines in (says(BREAK, at(8)), bash("cat notes.txt", BREAK, at(8)), phase_break(at(8), "x " + BREAK),
                   user(BREAK, at(8)), calls("mcp__made_up__lift", {"command": NEXT}, at(8), {"stdout": BREAK})):
@@ -798,3 +802,19 @@ def test_one_module_knows_the_format():
         text = path.read_text(encoding="utf-8")
         for word in ("toolUseResult", "isSidechain", "task-notification", "PHASE BREAK"):
             assert (word in text) == (path.name == "claude_transcripts.py"), (path.name, word)
+
+
+def test_no_fixture_file_holds_a_transcript():
+    """No transcript is committed, and what the made-up ones say is SENTENCES or stands here."""
+    if git_work_tree(ROOT):
+        assert ls_files(ROOT, "--", "*.jsonl") == []
+    speaks = {"says", "operator", "operator_queued", "operator_sdk", "operator_answers"}
+    said = set()
+    for path in sorted((ROOT / "tests").glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "helpers_transcripts" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) in speaks:
+                said |= {n.value for n in ast.walk(node.args[0]) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert said <= {"made up ", "dispatch: harbor/Issue-6 — step 9 (implement)"}, said

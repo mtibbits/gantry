@@ -166,11 +166,13 @@ acknowledging a security report within seven days (BRule-6).
 - SR-3: An installation reads and writes only its own data. Every data root
   comes from the installation's config, which lives outside the repository.
   Only `gantry snapshot` reads without an installation config. It finds
-  devagent's folder through the environment or the home folder, and reads
-  devagent's config, the state files and planning folders of the projects it
-  is given, and the session list that `claude agents --json` prints. No other
-  command finds devagent's folder by itself, reads devagent's state files or
-  starts `claude`; the others read only what an installation config names.
+  devagent's folder and Claude Code's through the environment or the home
+  folder, and reads devagent's config, the state files and planning folders of
+  the projects it is given, the session list that `claude agents --json`
+  prints, and a part of the transcript of each session in that list. No other
+  command finds either folder by itself, reads devagent's state files or a
+  transcript, or starts `claude`; the others read only what an installation
+  config names.
 - SR-4: Gantry plans with two shared resources, agent lanes and the
   operator's attention, each of them one pool across all sites.
 - SR-5: Gantry stores the requirements trace and shows it. It does not judge
@@ -305,6 +307,9 @@ acknowledging a security report within seven days (BRule-6).
   projects it is given. It names each part it could not read, changes nothing
   itself, ends within its time limit and, unless it is killed, leaves no
   process it started behind. {refines: SR-3}
+- FR-34: `gantry snapshot` says of each listed session whether it works, needs
+  the operator, waits for its own background job or is idle, and `unknown`
+  when it cannot tell. It takes no command from a transcript. {refines: SR-6}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
@@ -381,6 +386,10 @@ case's own: UC-3 needs QA-1.
   on which machines, and which issues each takes in which order, in a format
   Gantry defines ([the format](lane-plan.md)). A bad entry is named, and never
   hides the lanes that can be read.
+- EI-14: Claude Code's session list, `claude agents --json`, and its
+  transcripts. The transcripts are no promised interface: one module knows
+  their format, and skips a line it does not understand
+  ([what is taken from them](live-snapshot.md#what-a-transcript-tells)).
 
 ## Constraints
 

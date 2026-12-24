@@ -546,6 +546,7 @@ IDLE_CASES = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-34")
 @pytest.mark.parametrize("case", IDLE_CASES)
 def test_state_by_transcript(then, tmp_path, case):
     lines, state, facts = IDLE_CASES[case]
@@ -577,6 +578,7 @@ def test_job_started_before_the_end_part(then, tmp_path):
     assert state(operator(ORDER, at(9)), ended, says(STATES, at(5))) == ("idle", None)
 
 
+@pytest.mark.verifies("gantry:FR-34")
 def test_job_with_no_word_for_three_hours(then, tmp_path):
     def state(*lines, said=STATES):
         then.transcript(SESSION, operator(ORDER, at(300)), *lines, says(said, at(170)))
@@ -592,6 +594,7 @@ def test_job_with_no_word_for_three_hours(then, tmp_path):
     assert state(shell_job("j1", at(290)), phase_break(at(171))) == ("idle", None)
 
 
+@pytest.mark.verifies("gantry:FR-34")
 def test_what_claude_reports_wins(then, tmp_path):
     then.transcript(SESSION, *BEGUN, phase_break(at(6), "PHASE BREAK before step 0 (none)"), says(ASKS, at(5)))
     snapshot = seen(tmp_path, idle(then.source("harbor"), status="busy"))
@@ -640,6 +643,7 @@ def test_whose_session(then, tmp_path):
         assert place(session(folder, named)) == ("harbor", "Issue-7")
 
 
+@pytest.mark.verifies("gantry:FR-34")
 def test_unnamed_project_in_a_transcript_leaves_no_trace(then, tmp_path):
     planted = "PHASE BREAK before step PLANTED-7f3a (none)"
     lines = [*BEGUN, dispatch("quarry", "Issue-9", at(7)), phase_break(at(6), planted), says(ASKS, at(5))]
@@ -697,6 +701,7 @@ def test_no_text(then, tmp_path):
         IssueRecord("harbor", "Issue-6", CHECKLIST.decode(), QUESTION.decode()),)
 
 
+@pytest.mark.verifies("gantry:FR-34")
 def test_dropped_step_is_named(then, tmp_path):
     reason = "the step it stopped before does not have the form Gantry knows"
     broken = phase_break(at(6), "PHASE BREAK before step 9 (rm -rf PLANTED-7f3a)")
