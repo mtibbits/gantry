@@ -384,6 +384,9 @@ PAIRS = {
         unknown("checklist.md has no step line")),
     "an empty checklist, planning's": (
         [h.read("gannet")], [h.record(6, "")], [], None, None, False, unknown("checklist.md has no step line")),
+    "a checklist with no step in its last revision": (
+        [h.read("gannet", h.record(6, h.NEW.split("## Log")[0] + "## Revision 2\n"))], [], [], None, None, False,
+        unknown("checklist.md has no step after its last revision heading")),
     "a checklist with an odd glyph": (
         [h.read("gannet", h.record(6, h.checklist("/ pull", "  draft")))], [], [], None, None, False,
         unknown("checklist.md has a step glyph devagent does not write")),

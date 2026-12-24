@@ -1,0 +1,298 @@
+"""The lane board's page, lanes.html (#288): one row for each lane, with its state in words and its open issues.
+
+It is drawn from the plain value of gantry/lane_board.py and from nothing else, so that a server can draw the same
+page from JSON (#290). docs/lane-board.md, "The page", states the words and the rules. The rows have a fixed
+geometry, so the arrows are placed here and need no script.
+"""
+
+from datetime import datetime
+
+from gantry.phases import PhaseRow
+from gantry.render import Markup, asset, embed_json, esc, fill, num, stamp_html
+from gantry.views import leafbox, nav
+from gantry.views.worksite import _script
+
+PAGE, TITLE = "lanes.html", "Lane board"
+LINK = (TITLE, PAGE)
+
+# The geometry, in the sheet's unit --u; the sheet repeats each number. A lane is its head and its lines of boxes.
+HEAD, BOX, BOX_HIGH, GAP, DIVIDER, LINE, RULE = 374, 166, 74, 12, 26, 86, 1
+PER_LINE = 6
+WIDTH = HEAD + PER_LINE * (BOX + GAP) + DIVIDER
+
+FRESH = ("current", "in_part")  # the kinds of machine whose snapshot is recent, and can get old
+
+STATE_WORDS = {"unknown": "unknown", "needs_you": "needs you", "working": "working", "waiting": "waiting",
+               "idle": "idle", "blocked": "blocked", "empty": "empty"}
+MACHINE_WORDS = {
+    "current": "{name}: snapshot taken {at}",
+    "in_part": "{name}: snapshot taken {at}, read in part; not read: {parts}",
+    "old": "{name}: old snapshot, taken {at}",
+    "last_read": "{name}: no snapshot now ({reason}); the last one read was taken {at}",
+    "never": "{name}: no snapshot ({reason})",
+    "by_server": "{name}: not read by a build",
+}
+SESSION_WORDS = {"working": "working", "waiting_on_job": "waiting for its own background job",
+                 "needs_operator": "waiting for you", "idle": "idle", "unknown": "in a state that is not known"}
+NO_LINK_WORDS = {"no_leaf": "no leaf, so no link", "not_built": "its site is not built, so no link",
+                 "not_written": "its site has no page, so no link"}
+STATUS_WORDS = {"question": "holds a question", "stuck": "stuck", "new": "new", "in_progress": "in progress",
+                "parked": "parked"}
+NOTICE_WORDS = {
+    "conflict": "{issue}: the copy in {source} has parted from the one used",
+    "left_over": "{issue}: a STUCK file is left over in {source}; no machine has it any more",
+    "unused_stuck": "{issue}: a STUCK file in {source} is not used: {why}",
+}
+NOTICE_REASONS = {"older": "a newer copy counts", "same_log": "another copy with the same log counts",
+                  "parted": "the copies have parted", "not_read": "a part of the copy was not read"}
+
+SERVER_ONLY = "not read by a build"  # the state word of a lane whose own machine only the server reads
+SERVER_ONLY_WHY = "only the server reads {machine}; the issues and phases are the planning copy's"
+NOT_CURRENT = "{machine} has no current snapshot."
+LAST_HEARD = "Last heard from {machine} at {at}: {what}."
+NEVER_HEARD = "What it was doing is not known: {machine} was never heard from."
+IN_PART_HEARD = "{machine}'s sessions were read in part: {what}."
+NO_SESSION, SESSIONS_UNREAD = "no session was on its issues", "its sessions could not be read"
+OWN_LATE = "{machine}'s snapshot is no longer current."
+LATE_WHY = "a snapshot that the state rests on is no longer current: {machines}"
+LATE_BEFORE = "Before that: {word}: {reason}"
+NEXT, NEXT_UNSURE, NO_STATUS = "next", "next, but its status is not known", "status not known"
+OLD_COPY = "only an old copy of its records"
+HELD_BACK, NO_ISSUE, NO_LANE = "held back", "no open issue", "The lane plan gives no lane."
+NO_NAME = "a session with no name"
+
+
+# --- words ------------------------------------------------------------------------------------
+
+
+def _time(at) -> str:
+    return f"{at[:10]} {at[11:16]} UTC"
+
+
+def age_words(seconds) -> str:
+    """An age in the largest of days, hours and minutes of which there are two; static/lanes.js says the same."""
+    if seconds < 1:
+        return "just now"
+    for size, unit in ((86400, "days"), (3600, "hours"), (60, "minutes")):
+        if seconds >= 2 * size:
+            return f"{seconds // size} {unit}"
+    return f"{seconds} second{'' if seconds == 1 else 's'}"
+
+
+def _sample_age(value, taken_at) -> str:
+    taken, reference = (datetime.fromisoformat(at) for at in (taken_at, value["reference"]))
+    seconds = int((reference - taken).total_seconds())
+    if seconds < 1:
+        return f", {'after' if seconds else 'at'} the sample's time"
+    return f", {age_words(seconds)} before the sample's time"
+
+
+def _machine_line(value, machine) -> str:
+    at, parts = machine["taken_at"], []
+    if at is not None:
+        age = esc(_sample_age(value, at)) if value["sample"] else ""
+        at = f'{_time(at)}<span class="age">{age}</span>'
+    for part in machine["not_read"]:
+        about = " ".join(part[key] for key in ("part", "site", "issue") if part[key] is not None)
+        parts.append(f"{about}: {part['reason']}")
+    return MACHINE_WORDS[machine["kind"]].format(
+        name=esc(machine["name"]), reason=esc(machine["reason"]), parts=esc("; ".join(parts)), at=at)
+
+
+def _doing(session) -> str:
+    return f"{'was ' if session['past'] else ''}{SESSION_WORDS[session['state']]}"
+
+
+def _heard(machine, sessions) -> str | None:
+    """What a lane's sessions on a machine were doing when it was last heard from, if its snapshot is not whole."""
+    name, kind = machine["name"], machine["kind"]
+    if kind in ("current", "by_server"):
+        return None
+    if kind == "never":
+        return NEVER_HEARD.format(machine=name)
+    told = "; ".join(f"a session {'' if one['past'] else 'is '}{_doing(one)} on {one['shown']}"
+                     for one in sessions if one["machine"] == name)
+    unread = any(part["part"] == "sessions" for part in machine["not_read"])
+    if kind == "in_part":
+        return IN_PART_HEARD.format(machine=name, what=told) if told and unread else None
+    what = told or (SESSIONS_UNREAD if unread else NO_SESSION)
+    return LAST_HEARD.format(machine=name, at=_time(machine["taken_at"]), what=what)
+
+
+def _state(lane, machines) -> tuple[str, str, str]:
+    """(state word, reason, second line) of a lane, as long as no snapshot gets old."""
+    name, rests_on = lane["machine"], lane["rests_on"]
+    word, reason, known = STATE_WORDS[lane["state"]], lane["reason"], lane["state"] != "unknown"
+    kind = machines[name]["kind"]
+    if kind == "by_server" and not known and name in rests_on:
+        word, reason = SERVER_ONLY, SERVER_ONLY_WHY.format(machine=name)
+    first = [f"since {_time(lane['since'])}"] if known and lane["since"] else []
+    if lane["needs"] > 1 and lane["state"] == "needs_you":
+        first.append(f"{lane['needs'] - 1} more")
+    told = [_heard(machines[one], lane["sessions"]) for one in dict.fromkeys([name, *rests_on])]
+    if kind not in FRESH and name not in rests_on:
+        told.insert(0, NOT_CURRENT.format(machine=name))
+    told = " ".join(one for one in told if one)
+    return word, reason, ". ".join(part for part in ("; ".join(first), told) if part)
+
+
+def _facts(issue, lane, following) -> list[str]:
+    phases = issue["phases"]
+    facts = [NO_LINK_WORDS[issue["no_link"]]] if issue["no_link"] else []
+    if issue["not_known"] is not None:
+        facts.append(f"records not known: {issue['not_known']}")
+    else:
+        if phases is not None and phases["why"] is not None:
+            facts.append(f"phases not known: {phases['why']}")
+        if issue["past"]:
+            facts.append(OLD_COPY)
+    if issue["waits_for"]:
+        facts.append(f"waits for {', '.join(wait['text'] for wait in issue['waits_for'])}")
+    if following:
+        facts += [f"{machine}'s list of dependencies was not read" for machine in lane["next_unsure"]]
+    return facts + ([issue["note"]] if issue["note"] else [])
+
+
+# --- a lane -----------------------------------------------------------------------------------
+
+
+def _cut(tag, name, text, inner=None) -> str:
+    """A line that the sheet cuts to fit, with its whole text as the tooltip."""
+    return f'<{tag} class="{name}" title="{esc(text)}">{esc(text) if inner is None else inner}</{tag}>'
+
+
+def _block(classes, word, reason, more, before="") -> str:
+    return (f'<div class="{classes}">'
+            + _cut("p", "why", f"{word}: {reason}", f'<b class="word">{esc(word)}</b> {esc(reason)}')
+            + _cut("p", "more", more, before + esc(more)) + "</div>")
+
+
+def _head(lane, machines) -> str:
+    """The lane's name and its state. A lane that rests on a recent snapshot also has the words for when that gets
+    old, hidden; the script only switches between the two."""
+    name, rests_on = lane["machine"], lane["rests_on"]
+    word, reason, more = _state(lane, machines)
+    own_late = late = ""
+    if machines[name]["kind"] in FRESH and name not in rests_on:
+        own_late = f'<span class="own-late gone">{esc(OWN_LATE.format(machine=name))} </span>'
+    if any(machines[one]["kind"] in FRESH for one in rests_on):
+        late = _block("late l-unknown gone", STATE_WORDS["unknown"], LATE_WHY.format(machines=", ".join(rests_on)),
+                      LATE_BEFORE.format(word=word, reason=reason))
+    title = _cut("h2", "lane-name", f"{lane['name']} on {name}", f"{esc(lane['name'])} <span>on {esc(name)}</span>")
+    now = _block(f"now l-{'needs' if lane['state'] == 'needs_you' else lane['state']}", word, reason, more, own_late)
+    return f'<div class="head">{title}{now}{late}</div>'
+
+
+def _box(issue, lane) -> str:
+    following = lane["next"] == {"site": issue["site"], "issue": issue["issue"]}
+    status = issue["stuck"] or issue["status"]
+    shown = esc(issue["shown"])
+    if issue["href"] is not None:
+        shown = f'<a href="{esc(issue["href"])}">{shown}</a>'
+    top = _cut("span", "id", issue["shown"], shown)
+    if following:
+        top += " " + _cut("span", "next", NEXT if status else NEXT_UNSURE)
+    phases = issue["phases"]
+    row = leafbox.phase_svg(PhaseRow(tuple(phases["looks"]), phases["why"])) if phases else ""
+    words = STATUS_WORDS[status] if status else NO_STATUS
+    marked = " stuck" if issue["stuck"] else ""
+    return (f'<div class="box"><p class="top">{top}</p>{_cut("p", "name", issue["title"] or "")}'
+            f'<p class="steps">{row}<span class="status{marked}">{esc(words)}</span></p>'
+            f'{_cut("p", "facts", "; ".join(_facts(issue, lane, following)))}</div>')
+
+
+def _held_at(lane) -> int | None:
+    """The place of the lane's first held-back issue: the divider stands before it."""
+    return next((n for n, issue in enumerate(lane["issues"]) if issue["held_back"]), None)
+
+
+def _lines(lane) -> str:
+    boxes, held_at = [_box(issue, lane) for issue in lane["issues"]], _held_at(lane)
+    if held_at is not None:
+        boxes[held_at] = f'<div class="held">{HELD_BACK}</div>{boxes[held_at]}'
+    lines = ["".join(boxes[n:n + PER_LINE]) for n in range(0, len(boxes), PER_LINE)]
+    return "".join(f'<div class="line">{line}</div>' for line in lines or [f'<p class="none">{NO_ISSUE}</p>'])
+
+
+# --- the arrows -------------------------------------------------------------------------------
+
+
+def _tops(lanes) -> list[int]:
+    """Where each lane starts, and where the last one ends."""
+    tops = [0]
+    for lane in lanes:
+        tops.append(tops[-1] + max(1, -(-len(lane["issues"]) // PER_LINE)) * LINE + RULE)
+    return tops
+
+
+def _corner(lane, top, place) -> tuple[int, int]:
+    """The top left of the box at `place` of a lane that starts at `top`."""
+    line, column = divmod(place, PER_LINE)
+    held_at = _held_at(lane)
+    shift = DIVIDER if held_at is not None and line * PER_LINE <= held_at <= place else 0
+    return HEAD + column * (BOX + GAP) + shift, top + line * LINE + (LINE - BOX_HIGH) // 2
+
+
+def _arrows(lanes) -> str:
+    """An arrow from each issue to the one that waits for it in another lane, all under the boxes."""
+    tops, paths = _tops(lanes), []
+    for n, lane in enumerate(lanes):
+        for place, issue in enumerate(lane["issues"]):
+            for at in (wait["at"] for wait in issue["waits_for"]):
+                if at is None or at[0] == n:
+                    continue
+                (x1, y1), (x2, y2) = _corner(lanes[at[0]], tops[at[0]], at[1]), _corner(lane, tops[n], place)
+                x1, x2 = x1 + BOX / 2, x2 + BOX / 2
+                y1, y2 = (y1 + BOX_HIGH, y2) if at[0] < n else (y1, y2 + BOX_HIGH)
+                middle = num((y1 + y2) / 2)
+                paths.append(f'<path class="wait" d="M{num(x1)},{num(y1)} C{num(x1)},{middle} {num(x2)},{middle} '
+                             f'{num(x2)},{num(y2)}" marker-end="url(#wait-end)"/>')
+    if not paths:
+        return ""
+    return (f'<svg class="arrows" viewBox="0 0 {WIDTH} {tops[-1]}" aria-hidden="true"><defs>'
+            '<marker id="wait-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
+            f'orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z"/></marker></defs>{"".join(paths)}</svg>')
+
+
+# --- the page ---------------------------------------------------------------------------------
+
+
+def _notice(notice) -> str:
+    source = "the planning copy"
+    if notice["machine"] is not None:
+        source = f"{notice['machine']}'s {'old ' if notice['past'] else ''}snapshot"
+    return NOTICE_WORDS[notice["kind"]].format(
+        issue=f"{notice['site']}:{notice['issue']}", source=source, why=NOTICE_REASONS.get(notice["why"]))
+
+
+def _session(session) -> str:
+    about = session["shown"] or session["site"]
+    return (f"{session['name'] or NO_NAME} on {session['machine']}{f' ({about})' if about else ''}: {_doing(session)}"
+            + (f": {session['waiting_for']}" if session["waiting_for"] else ""))
+
+
+def _list(ident, heading, items) -> str:
+    """A list below the lanes, or nothing when it is empty."""
+    rows = "".join(f"<li>{esc(item)}</li>" for item in items)
+    return f'<section class="list" id="{ident}"><h2>{heading}</h2><ul>{rows}</ul></section>' if rows else ""
+
+
+def _body(value) -> str:
+    machines, lanes = {machine["name"]: machine for machine in value["machines"]}, value["lanes"]
+    said = "".join(f'<li id="machine-{n}">{_machine_line(value, one)}</li>' for n, one in enumerate(value["machines"]))
+    rows = "".join(f'<section class="lane" id="lane-{n}">{_head(lane, machines)}<div class="issues">{_lines(lane)}'
+                   "</div></section>" for n, lane in enumerate(lanes))
+    board = (f'<div class="frame"><div class="board">{_arrows(lanes)}{rows}</div></div>' if lanes
+             else f'<p class="none">{NO_LANE}</p>')
+    problems = [f"{one['where']}: {one['message']}" if one["where"] else one["message"] for one in value["problems"]]
+    return ((f'<ul class="machines">{said}</ul>' if said else "") + board
+            + _list("problems", "Problems in the lane plan", problems)
+            + _list("records", "Issue records", map(_notice, value["notices"]))
+            + _list("sessions", "Sessions in no lane", map(_session, value["sessions"])))
+
+
+def render_lanes(value) -> str:
+    """The page, from the value of gantry/lane_board.py or from what JSON gives back for it."""
+    return fill(asset("templates/lanes.html"), LEAF_COLOURS=leafbox.colours(), PHASE_CSS=leafbox.phases_css(),
+                NAV_CSS=nav.css(), TITLE=TITLE, STAMP=stamp_html(value["stamp"]), BODY=Markup(_body(value)),
+                DATA=embed_json(value), PAGE_JS=_script("static/lanes.js"))
