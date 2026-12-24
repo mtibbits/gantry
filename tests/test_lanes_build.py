@@ -7,8 +7,8 @@ from datetime import datetime, timezone
 
 import pytest
 from helpers_config import copy_samples, demo_build, lands, replace_bytes, run_main, written_bytes
-from helpers_docs import markdown_text
-from test_build import BUILD_HOMES
+from helpers_docs import markdown_text, section
+from test_build import BUILD_HOMES, heading_slugs
 from test_lanes_page import box, items, machine_line, row
 from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
@@ -22,6 +22,8 @@ KEY = 'lane_plan = "lane-plan.toml"\n'
 BAR_ENTRY = '<a href="{up}lanes.html"{current}>Lanes</a>'
 INDEX_ENTRY = '<li><a href="lanes.html">Lane board</a></li>'
 NOT_BUILT = "its site has no page, so no link"
+
+pytestmark = pytest.mark.verifies("gantry:FR-35")
 
 
 def built(tmp_path, monkeypatch, copy=None):
@@ -252,6 +254,25 @@ def test_a_live_build_has_ages_for_the_script(tmp_path):
 
 def test_the_bar_has_the_lane_board():
     assert [file for file, _ in nav.VIEWS] == ["index.html", "week.html", "lanes.html", "strategic.html", "rtm.html"]
+
+
+def test_doc_states_the_page():
+    text = markdown_text(ROOT / "docs" / "lane-board.md")
+    page = " ".join(section(text, "## The page").split())
+    for phrase in ("With no such key there is no page, no link to one, and no other change",
+                   "A lane plan that cannot be read still gives a page", "**The page is private.**"):
+        assert phrase in page, phrase
+    limits = " ".join(section(text, "### What the page does not say").split())
+    for phrase in ("is a picture of one moment", "120 seconds unless the config says otherwise",
+                   "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens"):
+        assert phrase in limits, phrase
+    assert {"the-page", "the-pages-value", "what-the-page-does-not-say"} <= heading_slugs(text)
+
+
+def test_readme_names_the_lane_board():
+    text = " ".join(markdown_text(ROOT / "README.md").split())
+    assert "- **Lane board**: one row for each place where a Claude session works" in text
+    assert "the lane board `lanes.html` when the config names a lane plan" in text
 
 
 def test_the_builds_homes_name_the_lane_board():

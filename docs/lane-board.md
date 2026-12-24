@@ -564,8 +564,23 @@ The other two lists are the lane plan's problems, and the sessions whose issue i
 not known or in no lane. A session without a name is `a session with no name`. An
 empty list is left out.
 
+### Who may see it
+
+**The page is private.** It and the data block in it hold the names of sessions,
+what they wait for and the lane plan's notes. Keep the output folder as private as
+a snapshot. What a session last said is not in it.
+
 ### What the page does not say
 
+- A page that `gantry build` writes is a picture of one moment. When a snapshot
+  passes `[live] max_age_seconds`, 120 seconds unless the config says otherwise,
+  the lanes that rest on it turn `unknown` and stay so until a page from a newer
+  build is loaded. A server that keeps the page current comes with #290.
+- An open page looks again at the age of the snapshots and at nothing else. A
+  merge step that reaches its 30 minutes there does not turn to `needs you`.
+- A config that pins `as_of` outside sample mode judges each snapshot at 00:00 UTC
+  of that day, but the page's script uses the device's clock. Such lanes turn
+  `unknown` as soon as the page opens.
 - The words of a late lane are fixed when the page is built. They name every
   machine that the state rests on, not only the late one.
 - Two devices whose clocks differ can show the same page differently.

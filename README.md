@@ -126,7 +126,8 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
   week view `week.html`, the lane board `lanes.html` when the config names a
-  lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), the strategic page (`strategic.html`), the
+  lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), the
+  strategic page (`strategic.html`), the
   requirements traceability matrix (`rtm.html`, with a spreadsheet copy
   `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the

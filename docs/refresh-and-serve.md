@@ -88,7 +88,8 @@ the programs the update list names. In order, it:
    is retried for 2 seconds; when it still fails, the live generation stays,
    the new one is deleted and the record says `swap failed`). A build that
    exits 1 on purpose (no site page was written, say) is swapped in: its
-   pages say why. Any other build (no
+   pages say why. So is one that could not make the lane board: its other
+   pages are new, and it has no `lanes.html`. Any other build (no
    marker, a marker that does not match, another exit code, a crash after
    the index, a timeout) leaves the live generation as it was, and its own
    generation is deleted.
@@ -129,7 +130,8 @@ they are pointed (the data clones).
   newline).
 - `generations/<id>`: one folder per generation, each a complete output
   folder (`index.html`, `sites/`, `week.html`, `lanes.html` when there is a lane
-  plan, `strategic.html`, `rtm.html`, `rtm.csv`, `week-plan.json`, `build.json`). An id is the run's UTC time and a random
+  plan, `strategic.html`, `rtm.html`, `rtm.csv`, `week-plan.json`,
+  `build.json`). An id is the run's UTC time and a random
   suffix, such as `20261119T124503Z-0a1b2c3d`, made only of ASCII letters,
   digits and `-`, and never reused. The live generation and the one before
   it are kept.
@@ -293,6 +295,11 @@ schtasks /Create /TN "Gantry refresh" /SC MINUTE /MO 15 /TR "\"<python>\" -P -m 
 
 A run the scheduler starts while the last one is still going is skipped
 (exit 0), so a slow run is never doubled.
+
+The lane board gets old faster than that. Its lanes turn `unknown` when their
+snapshot is more than `[live] max_age_seconds` old, 120 seconds by default, so
+with a run every 15 minutes most of them say `unknown` most of the time
+([lane-board.md](lane-board.md#what-the-page-does-not-say)).
 
 ## The update list
 

@@ -31,6 +31,8 @@ AT, LONG_AT = "2026-01-20 11:59 UTC", "2026-01-20 03:00 UTC"  # h.TAKEN and h.LO
 AGE, LONG_AGE = "60 seconds before the sample's time", "9 hours before the sample's time"
 SESSIONS_UNREAD = ("sessions", "a reason")
 
+pytestmark = pytest.mark.verifies("gantry:FR-35")
+
 
 def draw(*args, **parts):
     return tree(view.render_lanes(value(*args, **parts)))

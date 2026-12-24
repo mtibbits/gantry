@@ -19,6 +19,8 @@ from gantry.views import lanes as view
 LIMIT = 120  # what test_lane_board's value() gives
 OLD_AT = h.TAKEN + timedelta(seconds=LIMIT)  # the last instant at which h.TAKEN is current
 
+pytestmark = pytest.mark.verifies("gantry:FR-35")
+
 
 def live(*args, **parts):
     return {**value(*args, **parts), "sample": False}
