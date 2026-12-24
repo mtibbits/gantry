@@ -30,6 +30,7 @@ STATUSES = (NEW, IN_PROGRESS, PARKED, FINISHED)
 
 # Which session a lane is on, when several hold an issue: the first of these states.
 SESSION_ORDER = ("working", "waiting_on_job", "needs_operator", "idle", "unknown")
+BUSY = ("working", "waiting_on_job", "unknown")  # the states of a session that is, or may be, at work
 STARTED_STATES = frozenset({"in_progress", "stuck", "blocked_external"})  # Leaf.state of a leaf that was started
 
 PERSON_RULES = frozenset({"2", "5", "6", "8"})  # the merge step's rules that wait for a person
@@ -140,12 +141,20 @@ class LaneBoard:
 # --- what the machines say --------------------------------------------------------------------
 
 
+def _lists_sessions(snapshot) -> bool:
+    return all(part.part != "sessions" for part in snapshot.not_read)
+
+
 def _sessions(machines, last_read):
+    """Every session. The last snapshot read completes a list that the current one lacks or has in part."""
     for name, result in machines.items():
-        snapshot = result.snapshot or last_read.get(name)
-        if snapshot is not None:
-            for session in snapshot.sessions:
-                yield LaneSession(name, snapshot.taken_at, result.status != READ, session)
+        snapshot, last = result.snapshot, last_read.get(name)
+        listed = () if snapshot is None else snapshot.sessions
+        for session in listed:
+            yield LaneSession(name, snapshot.taken_at, result.status != READ, session)
+        if last not in (None, snapshot) and (snapshot is None or not _lists_sessions(snapshot)):
+            ids = {session.id for session in listed} - {None}
+            yield from (LaneSession(name, last.taken_at, True, one) for one in last.sessions if one.id not in ids)
 
 
 def _may_concern(part, site) -> bool:
@@ -187,8 +196,7 @@ def _recorded(machines, last_read, sites):
 
 def _current(result) -> bool:
     """Whether the machine's sessions are known as they are now."""
-    return (result is not None and result.status == READ
-            and all(part.part != "sessions" for part in result.snapshot.not_read))
+    return result is not None and result.status == READ and _lists_sessions(result.snapshot)
 
 
 def _hidden(result, site, issue) -> str | None:
@@ -317,6 +325,9 @@ class _Lane:
                                or self.by_key[self.key(s)].status not in (FINISHED, PARKED)),
                               key=lambda s: (SESSION_ORDER.index(s.session.state), self.place[self.key(s)]))
         self.live = [s for s in self.holding if _current(machines[s.machine])]
+        # The sessions that say what the lane does: a current one before all that are not.
+        self.telling = self.live or self.holding
+        self.busy = {self.key(s) for s in self.telling if s.session.state in BUSY}
 
     @staticmethod
     def key(session):
@@ -331,9 +342,8 @@ class _Lane:
 
     def on(self):
         """The key of the issue the lane is on, or None."""
-        sessions = self.live or self.holding
-        if sessions:
-            return self.key(sessions[0])
+        if self.telling:
+            return self.key(self.telling[0])
         return next((key for key, issue in self.open.items() if issue.status == IN_PROGRESS and not issue.held_back),
                     None)
 
@@ -348,21 +358,20 @@ class _Lane:
 
     def needs(self, reference) -> tuple[Need, ...]:
         found = [*self.record_needs(reference), *self.session_needs()]
-        for past in (False, True):  # what an old snapshot says does not hide that a session has stopped now
+        for sessions in (self.live, self.holding):  # what is not current does not hide that one has stopped now
             # One thing to do for an issue, not two; and an issue that waits, or that another session is on, has
             # not stopped.
-            told = {(need.site, need.issue) for need in found if past or not need.past} | self.outside
-            told |= {self.key(s) for s in self.holding if s.session.state != "idle" and (past or not s.past)}
-            for one in self.holding:
+            told = {(need.site, need.issue) for need in found if sessions is self.holding or not need.past}
+            told |= self.outside | {self.key(s) for s in sessions if s.session.state != "idle"}
+            for one in sessions:
                 key = self.key(one)
-                if (one.past is past and one.session.state == "idle" and key not in told
-                        and self.open[key].not_known is None and not self.other_lanes(self.open[key])):
+                if (one.session.state == "idle" and key not in told and self.open[key].not_known is None
+                        and not self.other_lanes(self.open[key])):
                     told.add(key)
-                    found.append(Need(STOPPED, *key, one.machine, one.session.since, past, None))
+                    found.append(Need(STOPPED, *key, one.machine, one.session.since, one.past, None))
         return tuple(sorted(found, key=lambda need: (NEEDS.index(need.kind), self.place[need.site, need.issue])))
 
     def record_needs(self, reference):
-        busy = any(s.session.state in ("working", "waiting_on_job", "unknown") for s in self.holding)
         for key, issue in self.open.items():
             if issue.stuck is not None:
                 kind = QUESTION if stuck_kind(issue.stuck) == QUESTION else STUCK
@@ -373,7 +382,7 @@ class _Lane:
                 (rule, at), source = self.merges[key], self.records[key].source
                 if rule in PERSON_RULES:
                     yield Need(MERGE, *key, source.machine, at, source.past, rule)
-                elif (at is not None and reference - at >= MERGE_AGAIN_AFTER and not busy
+                elif (at is not None and reference - at >= MERGE_AGAIN_AFTER and not self.busy
                       and not self.other_lanes(issue)):
                     yield Need(MERGE_AGAIN, *key, source.machine, at, source.past, rule)
 
@@ -383,7 +392,8 @@ class _Lane:
             asks = session.state == "needs_operator"
             if (session.stopped_before is not None and self.by_key[key].status not in (FINISHED, PARKED)
                     and (session.state == "idle" or asks and not session.waiting_for)):
-                yield Need(PHASE_BREAK, *key, one.machine, session.since, one.past, None)
+                if key not in self.busy:  # else another session carried it on
+                    yield Need(PHASE_BREAK, *key, one.machine, session.since, one.past, None)
             elif asks:
                 yield Need(ASKED, *key, one.machine, session.since, one.past, None)
 
@@ -401,12 +411,12 @@ class _Lane:
         result = self.machines.get(name)
         if result is None:
             return NO_SNAPSHOT_WHY.format(machine=name, reason=NOT_CONFIGURED), None
-        snapshot = result.snapshot or self.last_read.get(name)
-        since = None if snapshot is None else snapshot.taken_at
+        now, last = result.snapshot, self.last_read.get(name)
         if result.status != READ:
-            return NO_SNAPSHOT_WHY.format(machine=name, reason=result.reason), since
-        why = next(part.reason for part in snapshot.not_read if part.part == "sessions")
-        return NO_SESSIONS_WHY.format(machine=name, reason=why), since
+            snapshot = now or last
+            return NO_SNAPSHOT_WHY.format(machine=name, reason=result.reason), snapshot and snapshot.taken_at
+        why = next(part.reason for part in now.not_read if part.part == "sessions")
+        return NO_SESSIONS_WHY.format(machine=name, reason=why), (last or now).taken_at
 
     def not_known(self):
         """(reason, since) for the first session or issue that is not known, or None."""
@@ -461,7 +471,8 @@ class _Lane:
         for one in self.live:
             if one.session.state in WORKING_WHY:
                 reason = WORKING_WHY[one.session.state].format(issue=self.name(self.key(one), one.machine))
-                return WORKING, reason, one.session.job_started or one.session.since
+                job = one.session.job_started if one.session.state == "waiting_on_job" else None
+                return WORKING, reason, job or one.session.since
         found = self.not_known()
         if found:
             return UNKNOWN, *found
@@ -506,8 +517,8 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     """The state of every lane of `plan` at `reference`, an aware time.
 
     `records` is what live_records.prefer_records gives and `machines` what live_snapshot.read_machines gives.
-    `last_read` is {machine: Snapshot}, the last one that was read from each; it counts for a machine that has
-    no snapshot now. `sites` is {site: SiteData}, None for a site that was not built."""
+    `last_read` is {machine: Snapshot}, the last one that was read from each; it completes what the machine does
+    not give now. `sites` is {site: SiteData}, None for a site that was not built."""
     if reference.utcoffset() is None:
         raise ValueError("reference must be an aware time")
     lane_of = {}

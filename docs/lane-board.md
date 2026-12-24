@@ -18,7 +18,9 @@ decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
 - `machines`: each machine's snapshot, from `read_machines`.
 - `reference`: the time that ages are measured from. It must have a zone.
 - `last_read`: the last snapshot that was read from each machine. It stands in
-  for a machine that gives none now.
+  for a machine that gives none now, and completes a list of sessions or
+  dependencies that the current one could not read. Pass the last one that could
+  read its sessions: with one that could not, what the lane was doing is lost.
 - `sites`: each site's leaves and rows, or `None` for a site that was not built.
 
 It opens no file, reads no clock and changes nothing it is given.
@@ -75,7 +77,7 @@ Each thing is returned, in this order, and the first one gives the reason.
 | `stuck` | an open issue has another STUCK file, and is neither parked nor held back |
 | `asked` | a session asked something |
 | `stopped` | a session is idle on an open issue that is not parked and does not wait, and nothing else about the issue needs you |
-| `phase_break` | a session's chain stopped at a phase break, and its issue is neither finished nor parked |
+| `phase_break` | a session's chain stopped at a phase break, its issue is neither finished nor parked, and no other session carried it on |
 | `merge` | an open issue has a pull request that you must merge |
 | `merge_again` | an open issue's merge step has to be run again |
 
@@ -83,8 +85,10 @@ Each thing is returned, in this order, and the first one gives the reason.
   issue may have started after it.
 - At a phase break, a session that names what it waits for has `asked`.
 - A session has not `stopped` while another one that is not idle holds the same
-  issue. What an old snapshot says does not hide that a session on a current
-  machine has.
+  issue. A phase break is over once another one that is working or unknown holds
+  it.
+- Only a session on a current machine can hide a need in that way, when the lane
+  has one. What an old snapshot shows hides nothing then.
 - A STUCK file that is no need is still in the result, with its issue.
 
 A need from an old snapshot, or from the last one read, is marked `past`. It
@@ -96,8 +100,8 @@ log](devagent-formats.md#the-log)). The last such entry counts. Rules 2, 5, 6
 and 8 wait for a person: that is `merge`, on a parked or held-back issue too.
 For any other rule the issue waits, but devagent does not check again by
 itself. So it becomes `merge_again` when it is 30 minutes or more after the
-entry, no session of the lane is working or unknown, and the issue waits for no
-other lane.
+entry, no session of the lane is working or unknown (one on a current machine
+decides, when there is one), and the issue waits for no other lane.
 
 ## The issue a lane is on
 
@@ -221,6 +225,9 @@ question, a STUCK file's reason or what a session said: those are in the fields.
   `since` when its time has no zone, and such a wait never becomes `merge_again`.
 - Records that only an old snapshot holds are not known, even when the planning
   copy has the same log.
+- When a machine other than the lane's own gives no snapshot or could not read
+  its sessions, and no session of the lane was ever read from it, nothing says
+  so: the lane does not depend on it. A session there goes unseen.
 
 ## Known limits
 
