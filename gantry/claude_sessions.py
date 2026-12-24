@@ -22,6 +22,7 @@ from gantry.strict_json import NotJson, RepeatedKey, loads
 
 ARGUMENTS = ("agents", "--json")
 MAX_OUTPUT_BYTES = 1024 * 1024
+AT_REST = ("done", "failed", "stopped")  # what `state` says of a background session that has ended
 POLL_SECONDS = 0.01
 
 NOT_FOUND = "claude was not found on PATH"
@@ -47,6 +48,7 @@ class ClaudeSession:
     name: str | None
     waiting_for: str | None
     cwd: str | None
+    at_rest: bool  # claude's own word that it does nothing now; whether it finished or asked, a transcript tells
 
 
 @dataclass(frozen=True)
@@ -68,7 +70,7 @@ def _state(entry) -> str:
         return "needs_operator"
     if entry.get("status") == "busy" or entry.get("state") == "working":
         return "working"
-    return "unknown"  # idle too: whether it finished or asked something is #280's to say
+    return "unknown"  # idle too: gantry.snapshot_writer asks the session's transcript
 
 
 def _session(entry) -> ClaudeSession:
@@ -79,6 +81,7 @@ def _session(entry) -> ClaudeSession:
         name=_text(entry.get("name")),
         waiting_for=_text(entry.get("waitingFor")) if state == "needs_operator" else None,
         cwd=_text(entry.get("cwd")),
+        at_rest=state == "unknown" and (entry.get("status") == "idle" or entry.get("state") in AT_REST),
     )
 
 

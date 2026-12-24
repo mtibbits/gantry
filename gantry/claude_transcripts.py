@@ -174,8 +174,7 @@ class Facts:
     last_said: str | None  # the session's last message, whole
     said_at: datetime | None
     asks: bool  # that message asks, and no word of the operator follows it
-    operator_seen: bool
-    answered: bool  # the session spoke after the operator's last word
+    answered: bool  # the operator's last word was read, and the session spoke after it
     jobs: tuple[Job, ...]
     project: str | None  # set together with `issue`: the last one devagent handed a step of
     issue: str | None
@@ -415,7 +414,6 @@ def facts_of(ends: Ends, now: datetime, late) -> Facts | None:
         last_said=end.last_said,
         said_at=end.said_at,
         asks=end.open_message and asks(end.last_said),
-        operator_seen=end.operator_seen,
         answered=end.answered,
         jobs=tuple(end.jobs.values()),
         project=project,

@@ -371,7 +371,7 @@ def facts(*records, start=(), tail=b"", late=never, now=NOW):
     return ct.facts_of(Ends(ct._split(encoded(*start)), end), now, late)
 
 
-NOTHING = Facts(last_said=None, said_at=None, asks=False, operator_seen=False, answered=False, jobs=(), project=None,
+NOTHING = Facts(last_said=None, said_at=None, asks=False, answered=False, jobs=(), project=None,
                 issue=None, stopped_before=None, break_dropped=False, last_line_whole=True, last_activity=None)
 
 
@@ -387,18 +387,18 @@ def job(started, heard=None):
 
 def test_last_message_that_states():
     assert facts(operator(ORDER, at(9)), says(STATES, at(8))) == replace(
-        NOTHING, last_said=STATES, said_at=when(8), operator_seen=True, answered=True, last_activity=when(8))
+        NOTHING, last_said=STATES, said_at=when(8), answered=True, last_activity=when(8))
 
 
 def test_last_message_that_asks():
     assert facts(operator(ORDER, at(9)), says(STATES, at(8)), says(ASKS, at(7))) == replace(
-        NOTHING, last_said=ASKS, said_at=when(7), asks=True, operator_seen=True, answered=True, last_activity=when(7))
+        NOTHING, last_said=ASKS, said_at=when(7), asks=True, answered=True, last_activity=when(7))
 
 
 @pytest.mark.parametrize("shape", ["typed", "queued", "sdk", "answer"])
 def test_answered_question_no_longer_asks(shape):
     found = facts(operator(ORDER, at(9)), says(ASKS, at(8)), operator_shapes(ANSWER, at(7))[shape])
-    assert found == replace(NOTHING, last_said=ASKS, said_at=when(8), operator_seen=True, last_activity=when(7))
+    assert found == replace(NOTHING, last_said=ASKS, said_at=when(8), last_activity=when(7))
 
 
 @pytest.mark.parametrize("text, verdict", [
@@ -449,15 +449,14 @@ def test_asks_rule(text, verdict):
 ])
 def test_lines_in_the_users_name_are_not_the_operators(record):
     without = facts(says(ASKS, at(8)))
-    assert without.asks and not without.operator_seen
+    assert without.asks
     assert facts(says(ASKS, at(8)), record) == without
 
 
 @pytest.mark.parametrize("result", ["made-up refusal", {"answers": {}}, {"answers": "yes"}, None])
 def test_question_that_was_not_answered(result):
     """The tool's result came back, but the operator chose nothing."""
-    found = facts(says(ASKS, at(8)), calls("AskUserQuestion", {}, at(5), result))
-    assert found.asks and not found.operator_seen
+    assert facts(says(ASKS, at(8)), calls("AskUserQuestion", {}, at(5), result)).asks
 
 
 def test_claude_codes_own_messages_are_not_the_sessions():

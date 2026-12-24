@@ -379,6 +379,14 @@ def test_a_marker_is_not_left_over_unless_every_machine_says_so(machines, last_r
     assert held_by(got.stuck) == PLANNING and got.left_over is None
 
 
+@pytest.mark.parametrize("part", [NotRead("transcripts", "x"), NotRead("stopped_before", "x", KEY[0], KEY[1])],
+                         ids=lambda part: part.part)
+def test_left_over_stuck_survives_a_part_that_hides_no_record(part):
+    """A STUCK file is found without any transcript, so the machine has still said that there is none."""
+    got = one(planning(record(PLANNING, [A], stuck=True)), machine("gannet", not_read=[part]), TERN)
+    assert got.stuck is None and held_by(got.left_over) == PLANNING
+
+
 def test_an_unread_issue_of_another_site_is_left_out():
     foreign = missed(key=("ferry", "Issue-6"))
     session = Session("idle", site="ferry", issue="Issue-6")

@@ -9,17 +9,38 @@ import json
 import os
 import re
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from gantry import claude_sessions, devagent_records, devagent_state
+from gantry import claude_sessions, claude_transcripts, devagent_records, devagent_state
 from gantry import snapshot_writer as sw
-from gantry.live_snapshot import Dependency, IssueRecord, NotRead, Session
+from gantry.live_snapshot import READ, Dependency, IssueRecord, MachineSnapshot, NotRead, Session, StoppedBefore
 from helpers_config import literal
 from helpers_links import link_dir, symlink
+import helpers_lanes as h
 from helpers_snapshot import CHECKLIST, WINDOWS, claude_stand_in, made_up_home, read_back
+from helpers_transcripts import (
+    ANSWER,
+    ASKS,
+    NOW,
+    ORDER,
+    OTHER_SESSION,
+    SENTENCES,
+    SESSION,
+    STATES,
+    at,
+    dispatch,
+    encoded,
+    line,
+    news,
+    operator,
+    phase_break,
+    says,
+    shell_job,
+)
 
 PLANTED = "PLANTED-7f3a"
 QUESTION = b"Kind: question\r\nReason: Two berths fit.\r\n\r\n## Question\r\n\r\nWhich berth?\r\n"
@@ -38,13 +59,13 @@ def entry(cwd, **keys):
             "status": "busy", "cwd": str(cwd), **keys}
 
 
-def written(tmp_path, entries, projects=("harbor",)) -> bytes:
+def written(tmp_path, entries, projects=("harbor",), text=True) -> bytes:
     """The bytes of a snapshot taken while claude lists `entries`."""
     listing = tmp_path / "listing.json"
     listing.write_bytes(json.dumps(entries).encode("utf-8"))
     env = claude_stand_in(tmp_path / "bin", f"print(open({str(listing)!r}).read())\n")
     environ = {**os.environ, **env}
-    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, seconds=60))
+    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, seconds=60, text=text))
 
 
 def take(tmp_path, entries=(), projects=("harbor",)):
@@ -458,6 +479,299 @@ def test_unnamed_projects_planning_folder_is_no_issue(made, tmp_path, monkeypatc
     assert ("harbor", "quarry") in issues(take(tmp_path, projects=("harbor", "quarry")))
 
 
+# --- what a transcript tells -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def then(made, monkeypatch):
+    """The made-up home, with the clock at NOW: at(9) is nine minutes ago."""
+    monkeypatch.setattr(sw, "_now", lambda: NOW)
+    return made
+
+
+def idle(cwd, session_id=SESSION, **keys):
+    return entry(cwd, **{"status": "idle", "sessionId": session_id, **keys})
+
+
+def seen(tmp_path, *entries, projects=("harbor",), **keys):
+    return read_back(written(tmp_path, list(entries), projects, **keys), NOW)
+
+
+def when(minutes=0):
+    return NOW - timedelta(minutes=minutes)
+
+
+PAD = line("made-up-type", at(50), pad="x" * claude_transcripts.END_BYTES)  # all before it is not in the end part
+BEGUN = [operator(ORDER, at(60)), says(STATES, at(55))]
+BROKEN = StoppedBefore(9, "implement")
+
+# {fixture: (lines, state, the other facts the session then has)}. The session is one that claude calls idle.
+IDLE_CASES = {
+    "asks": ([*BEGUN, says(ASKS, at(5))], "needs_operator", {"since": when(5)}),
+    "asks, the operator before the end part": ([*BEGUN, PAD, says(ASKS, at(5))], "needs_operator", {"since": when(5)}),
+    "states": ([*BEGUN, says(STATES, at(5))], "idle", {"since": when(5)}),
+    "states, the operator before the end part": ([*BEGUN, PAD, says(STATES, at(5))], "unknown", {}),
+    "no answer yet": ([*BEGUN, operator(ORDER, at(5))], "unknown", {}),
+    "a job running": ([*BEGUN, shell_job("j1", at(9)), says(STATES, at(5))], "waiting_on_job",
+                      {"since": when(5), "job_started": when(9)}),
+    "a job running, the operator before the end part": (
+        [*BEGUN, PAD, shell_job("j1", at(9)), says(STATES, at(5))], "waiting_on_job",
+        {"since": when(5), "job_started": when(9)}),
+    "two jobs running": ([*BEGUN, shell_job("j1", at(9)), shell_job("j2", at(8)), says(STATES, at(5))],
+                         "waiting_on_job", {"since": when(5), "job_started": when(9)}),
+    "a job running, and asks": ([*BEGUN, shell_job("j1", at(9)), says(ASKS, at(5))], "needs_operator",
+                                {"since": when(5)}),
+    "the job finished": ([*BEGUN, shell_job("j1", at(9)), news("j1", time=at(6), status="completed"),
+                          says(STATES, at(5))], "idle", {"since": when(5)}),
+    "a phase break": ([*BEGUN, phase_break(at(6)), says(STATES, at(5))], "idle",
+                      {"since": when(5), "stopped_before": BROKEN}),
+    "a phase break, the operator before the end part": (
+        [*BEGUN, PAD, phase_break(at(6)), says(STATES, at(5))], "idle", {"since": when(5), "stopped_before": BROKEN}),
+    "a phase break with a bad step, the operator before the end part": (
+        [*BEGUN, PAD, phase_break(at(6), "PHASE BREAK before step 0 (none)"), says(STATES, at(5))], "idle",
+        {"since": when(5)}),
+    "a phase break, and asks": ([*BEGUN, phase_break(at(6)), says(ASKS, at(5))], "needs_operator",
+                                {"since": when(5), "stopped_before": BROKEN}),
+    "a phase break and a running job": ([*BEGUN, shell_job("j1", at(9)), phase_break(at(6)), says(STATES, at(5))],
+                                        "waiting_on_job",
+                                        {"since": when(5), "job_started": when(9), "stopped_before": BROKEN}),
+    "a phase break the operator has answered": (
+        [*BEGUN, phase_break(at(7)), says(STATES, at(6)), operator(ORDER, at(5)), says(STATES, at(4))], "idle",
+        {"since": when(4)}),
+    "an unknown line type": ([*BEGUN, says(STATES, at(5)), line("made-up-type", at(4))], "idle", {"since": when(5)}),
+    "subagent lines": ([*BEGUN, says(STATES, at(5)), says(ASKS, at(4), isSidechain=True)], "idle", {"since": when(5)}),
+    "an empty file": ([], "unknown", {}),
+    "none of the fields": ([{"made": "up"}, {}], "unknown", {}),
+    "a last line larger than the end part": ([*BEGUN, says(STATES, at(5)), PAD], "unknown", {}),
+}
+
+
+@pytest.mark.parametrize("case", IDLE_CASES)
+def test_state_by_transcript(then, tmp_path, case):
+    lines, state, facts = IDLE_CASES[case]
+    then.transcript(SESSION, *lines)
+    session, = seen(tmp_path, idle(then.source("harbor"))).sessions
+    assert session.state == state
+    assert {key: getattr(session, key) for key in ("since", "job_started", "stopped_before")
+            if getattr(session, key) is not None} == facts
+
+
+@pytest.mark.parametrize("said, state", [(STATES, "unknown"), (ASKS, "needs_operator")])
+def test_truncated_last_line_is_never_idle(then, tmp_path, said, state):
+    lines = [*BEGUN, says(said, at(5))]
+    then.transcript(SESSION, *lines, tail=encoded(says(ASKS, at(4)))[:-9])
+    session, = seen(tmp_path, idle(then.source("harbor"))).sessions
+    assert (session.state, session.last_said) == (state, said)
+
+
+def test_job_started_before_the_end_part(then, tmp_path):
+    def state(*lines):
+        then.transcript(SESSION, *BEGUN, shell_job("j1", at(52)), PAD, *lines)
+        session, = seen(tmp_path, idle(then.source("harbor"))).sessions
+        return session.state, session.job_started
+
+    assert state(says(STATES, at(5))) == ("unknown", None)
+    assert state(news("j1", time=at(6)), says(STATES, at(5))) == ("waiting_on_job", None)
+    ended = news("j1", time=at(6), status="completed")
+    assert state(ended, says(STATES, at(5))) == ("unknown", None)
+    assert state(operator(ORDER, at(9)), ended, says(STATES, at(5))) == ("idle", None)
+
+
+def test_job_with_no_word_for_three_hours(then, tmp_path):
+    def state(*lines, said=STATES):
+        then.transcript(SESSION, operator(ORDER, at(300)), *lines, says(said, at(170)))
+        session, = seen(tmp_path, idle(then.source("harbor"))).sessions
+        return session.state, session.job_started
+
+    assert state(shell_job("j1", at(179))) == ("waiting_on_job", when(179))
+    assert state(shell_job("j1", at(181))) == ("unknown", None)
+    assert state(shell_job("j1", at(290)), news("j1", time=at(175))) == ("waiting_on_job", when(290))
+    assert state(shell_job("j1", at(290)), shell_job("j2", at(175))) == ("waiting_on_job", when(175))
+    assert state(shell_job("j1", "no time")) == ("unknown", None)
+    assert state(shell_job("j1", at(290)), said=ASKS) == ("needs_operator", None)
+    assert state(shell_job("j1", at(290)), phase_break(at(171))) == ("idle", None)
+
+
+def test_what_claude_reports_wins(then, tmp_path):
+    then.transcript(SESSION, *BEGUN, phase_break(at(6), "PHASE BREAK before step 0 (none)"), says(ASKS, at(5)))
+    snapshot = seen(tmp_path, idle(then.source("harbor"), status="busy"))
+    session, = snapshot.sessions
+    assert (session.state, session.stopped_before, session.since) == ("working", None, None)
+    assert (session.last_said, session.last_activity) == (ASKS, when(5)) and snapshot.not_read == ()
+    then.transcript(SESSION, *BEGUN, phase_break(at(6)), says(STATES, at(5)))
+    session, = seen(tmp_path, idle(then.source("harbor"), status="busy")).sessions
+    assert (session.state, session.stopped_before) == ("working", None)
+    session, = seen(tmp_path, idle(then.source("harbor"), status="waiting", waitingFor="permission prompt")).sessions
+    assert (session.state, session.waiting_for, session.since) == ("needs_operator", "permission prompt", None)
+
+
+@pytest.mark.parametrize("said, state", [(STATES, "unknown"), (ASKS, "needs_operator")])
+def test_word_that_does_not_mean_rest(then, tmp_path, said, state):
+    then.transcript(SESSION, *BEGUN, phase_break(at(6)), says(said, at(5)))
+    session, = seen(tmp_path, idle(then.source("harbor"), status="made-up")).sessions
+    assert session.state == state
+
+
+def place(session):
+    return session.site, session.issue
+
+
+def test_whose_session(then, tmp_path):
+    def session(cwd, *lines, projects=("harbor",)):
+        then.transcript(SESSION, *BEGUN, *lines, says(STATES, at(5)))
+        return seen(tmp_path, idle(cwd), projects=projects).sessions[0]
+
+    mine, theirs = dispatch("harbor", "Issue-6", at(6)), dispatch("quarry", "Issue-9", at(6))
+    assert place(session(then.source("harbor"), mine)) == ("harbor", "Issue-6")
+    assert session(then.source("harbor"), theirs) == Session("idle")
+    for elsewhere in (tmp_path, then.source("quarry")):
+        found = session(elsewhere, mine)
+        assert place(found) == ("harbor", "Issue-6") and found.name == "harbor crane" and found.last_said == STATES
+    assert session(tmp_path) == session(then.source("quarry")) == Session("idle")
+    assert place(session(then.source("harbor"))) == ("harbor", None)
+    assert session(then.source("harbor"), dispatch("not-in-the-config", "Issue-6", at(6))) == Session("idle")
+    # Control: with both named, the transcript's project counts.
+    both = ("harbor", "quarry")
+    assert place(session(then.source("harbor"), theirs, projects=both)) == ("quarry", "Issue-9")
+    # An issue that the folder settles stands, whatever the transcript names.
+    folder = then.worktree("harbor", "Issue-7")
+    then.write_state("harbor", active="Issue-7", worktree=str(folder))
+    for named in (mine, theirs):
+        assert place(session(folder, named)) == ("harbor", "Issue-7")
+
+
+def test_unnamed_project_in_a_transcript_leaves_no_trace(then, tmp_path):
+    planted = "PHASE BREAK before step PLANTED-7f3a (none)"
+    lines = [*BEGUN, dispatch("quarry", "Issue-9", at(7)), phase_break(at(6), planted), says(ASKS, at(5))]
+    then.transcript(SESSION, *lines)
+    then.write_issue("quarry", "Issue-9", CHECKLIST, QUESTION)
+    entries = [idle(then.source("harbor"), name="stone cutter")]
+    data = written(tmp_path, entries)
+    assert read_back(data, NOW).sessions == (Session("needs_operator"),) and read_back(data, NOW).not_read == ()
+    traces = (b"quarry", b"Issue-9", ASKS.encode(), b"stone cutter", b"stopped_before", b"Which berth")
+    assert [trace for trace in traces if trace in data] == []
+    both = written(tmp_path, entries, ("harbor", "quarry"))
+    assert [trace for trace in traces if trace not in both] == []  # the control
+
+
+def test_issue_found_only_in_a_transcript(then, tmp_path):
+    then.write_state("harbor", active="Issue-6")
+    then.write_issue("harbor", "Issue-8", CHECKLIST, QUESTION)
+    then.transcript(SESSION, *BEGUN, dispatch("harbor", "Issue-8", at(6)), says(STATES, at(5)))
+    then.transcript(OTHER_SESSION, dispatch("harbor", "Issue-4", at(60)), PAD, says(STATES, at(5)))
+    then.write_issue("harbor", "Issue-4", CHECKLIST)
+    snapshot = seen(tmp_path, idle(then.source("harbor")), idle(tmp_path, OTHER_SESSION))
+    assert [place(session) for session in snapshot.sessions] == [("harbor", "Issue-8"), ("harbor", "Issue-4")]
+    assert issues(snapshot) == {("harbor", "Issue-4"): (CHECKLIST.decode(), None), ("harbor", "Issue-6"): (None, None),
+                                ("harbor", "Issue-8"): (CHECKLIST.decode(), QUESTION.decode())}
+
+
+def test_last_said_keeps_the_end(then, tmp_path):
+    def said(text):
+        then.transcript(SESSION, *BEGUN, says(text, at(5)))
+        return seen(tmp_path, idle(then.source("harbor"))).sessions[0].last_said
+
+    whole = "a" + "b" * 1999
+    assert said(whole) == whole
+    assert said("x" + whole) == whole
+    hostile = "<script>\ud800\x1b[31m\u2028\r\n\N{LATIN SMALL LETTER E WITH ACUTE}</script>"
+    assert said(hostile) == hostile
+
+
+def test_no_text(then, tmp_path):
+    then.write_state("harbor", active="Issue-6")
+    then.write_issue("harbor", "Issue-6", CHECKLIST, QUESTION)
+    then.transcript(SESSION, *BEGUN, dispatch("harbor", "Issue-6", at(8)), phase_break(at(7)), says(ASKS, at(5)))
+    then.transcript(OTHER_SESSION, operator(ORDER, at(9)), says(ASKS, at(8)), operator(ANSWER, at(7)), says(STATES, at(6)))
+    entries = [idle(then.source("harbor"), status="waiting", waitingFor="permission prompt"),
+               idle(then.source("harbor"), OTHER_SESSION)]
+    bare, full = written(tmp_path, entries, text=False), written(tmp_path, entries)
+    assert [text for text in SENTENCES if text.encode() in bare] == []
+    assert ASKS.encode() in full and STATES.encode() in full  # the control
+    without, whole = read_back(bare, NOW), read_back(full, NOW)
+    assert without.text_left_out is True and whole.text_left_out is False
+    assert [session.last_said for session in whole.sessions] == [ASKS, STATES]
+    assert without.sessions == tuple(replace(session, last_said=None) for session in whole.sessions)
+    assert without.sessions[0].stopped_before == BROKEN and without.sessions[0].waiting_for == "permission prompt"
+    assert without.issues == whole.issues == (
+        IssueRecord("harbor", "Issue-6", CHECKLIST.decode(), QUESTION.decode()),)
+
+
+def test_dropped_step_is_named(then, tmp_path):
+    reason = "the step it stopped before does not have the form Gantry knows"
+    broken = phase_break(at(6), "PHASE BREAK before step 9 (rm -rf PLANTED-7f3a)")
+    then.transcript(SESSION, *BEGUN, broken, says(STATES, at(5)))
+    then.transcript(OTHER_SESSION, *BEGUN, dispatch("harbor", "Issue-6", at(7)), broken, says(STATES, at(5)))
+    data = written(tmp_path, [idle(then.source("harbor")), idle(then.source("harbor"), OTHER_SESSION)])
+    snapshot = read_back(data, NOW)
+    assert PLANTED.encode() not in data
+    assert [(s.state, s.stopped_before) for s in snapshot.sessions] == [("idle", None)] * 2
+    assert snapshot.not_read == (NotRead("stopped_before", reason, "harbor"),
+                                 NotRead("stopped_before", reason, "harbor", "Issue-6"))
+
+
+def test_no_time_is_after_taken_at(made, tmp_path, monkeypatch):
+    """A transcript is read after the time the snapshot gives as its own, and may be newer."""
+    clock = iter([NOW, *[NOW + timedelta(minutes=2)] * 9])
+    monkeypatch.setattr(sw, "_now", lambda: next(clock))
+    made.transcript(SESSION, *BEGUN, shell_job("j1", at(-1)), says(STATES, at(-1)))
+    session, = seen(tmp_path, idle(made.source("harbor"))).sessions
+    assert session.state == "waiting_on_job"
+    assert session.since == session.last_activity == session.job_started == NOW
+
+
+def test_transcripts_not_read_are_named(then, tmp_path, monkeypatch):
+    both = [idle(then.source("harbor")), idle(then.source("harbor"), OTHER_SESSION)]
+
+    def unread():
+        snapshot = seen(tmp_path, *both)
+        return [(part.part, part.reason, part.site) for part in snapshot.not_read], [s.state for s in snapshot.sessions]
+
+    folder = "Claude Code's folder of transcripts could not be read"
+    assert unread() == ([("transcripts", folder, None)], ["unknown"] * 2)
+    then.transcript(OTHER_SESSION, *BEGUN)
+    assert unread() == ([], ["unknown", "idle"])  # a session that has said nothing has no file yet
+    then.transcript(SESSION, *BEGUN, folder="-a")
+    then.transcript(SESSION, *BEGUN, folder="-b")
+    assert unread() == ([("transcripts", "1 of 2 transcripts could not be read", None)], ["unknown", "idle"])
+
+
+@pytest.mark.parametrize("where", ["lines", "facts_of"])
+def test_no_time_left_for_the_transcripts(then, tmp_path, monkeypatch, where):
+    then.write_state("harbor", active="Issue-6")
+    then.write_issue("harbor", "Issue-6", CHECKLIST)
+    then.transcript(SESSION, *BEGUN)
+    clock = iter([0.0, 0.0, *([50.0] if where == "facts_of" else []), *[52.0] * 50])  # 85% of the 60 seconds are 51
+    monkeypatch.setattr(sw, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    snapshot = seen(tmp_path, idle(then.source("harbor")))
+    assert snapshot.not_read == (NotRead("transcripts", "the time limit was reached"),)
+    assert snapshot.sessions == (Session("unknown", id=SESSION, name="harbor crane", site="harbor"),)
+    assert issues(snapshot) == {("harbor", "Issue-6"): (CHECKLIST.decode(), None)}
+
+
+def test_lanes_read_the_states(then, tmp_path):
+    """The lane rules (gantry/lane_states.py) take from a real snapshot what it is meant to tell them."""
+    then.write_state("harbor", active="Issue-6")
+    then.write_issue("harbor", "Issue-6", h.OPEN.encode())
+
+    def lane(*lines):
+        then.transcript(SESSION, *BEGUN, dispatch("harbor", "Issue-6", at(20)), *lines)
+        # The second session has an id in two folders: one transcript is not read.
+        for folder in ("-a", "-b"):
+            then.transcript(OTHER_SESSION, folder=folder)
+        snapshot = seen(tmp_path, idle(then.source("harbor")), idle(tmp_path, OTHER_SESSION))
+        assert [part.part for part in snapshot.not_read][:1] == ["transcripts"]
+        got = h.decide(h.lane(6), MachineSnapshot("gannet", READ, snapshot, None), reference=NOW).lanes[0]
+        assert [issue.not_known for issue in got.issues] == [None]
+        return [need.kind for need in got.needs], got.state, got.since
+
+    assert lane(says(ASKS, at(5))) == (["asked"], "needs_you", when(5))
+    assert lane(says(STATES, at(5)))[0] == ["stopped"]
+    assert lane(phase_break(at(6)), says(STATES, at(5)))[0] == ["phase_break"]
+    assert lane(shell_job("j1", at(9)), says(STATES, at(5))) == ([], "working", when(9))
+    assert lane(phase_break(at(6), "PHASE BREAK before step 0 (none)"), says(STATES, at(5)))[0] == ["stopped"]
+
+
 # --- time, and claude ---------------------------------------------------------------------------------
 
 
@@ -480,7 +794,7 @@ def test_claude_gets_its_share_of_the_time(made, monkeypatch, limit, seconds, gr
         return claude_sessions.SessionList((), None)
 
     monkeypatch.setattr(sw, "list_sessions", listed)
-    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ), seconds=limit)
+    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ), seconds=limit, text=True)
     (kw,) = given
     assert kw["cwd"] == str(made.home) and kw["grace"] == pytest.approx(grace)
     assert kw["seconds"] == pytest.approx(seconds)  # 70% of the limit, less the second that has passed
@@ -546,6 +860,13 @@ def test_every_not_read_reason_is_fixed_text(made, tmp_path):
     data = written(tmp_path, {"no": "list"}, projects=("harbor", "quarry"))
     reasons = {n.reason for n in read_back(data).not_read}
     assert len(reasons) == 8, reasons
+    in_harbor = [idle(made.source("harbor"))]
+    reasons |= {n.reason for n in take(tmp_path, in_harbor).not_read}
+    made.transcript(SESSION, phase_break(at(5), "PHASE BREAK before step PLANTED-7f3a"))
+    reasons |= {n.reason for n in take(tmp_path, in_harbor).not_read}
+    made.transcript(SESSION, folder="-twice")
+    reasons |= {n.reason for n in take(tmp_path, in_harbor).not_read}
+    assert len(reasons) == 11, reasons
     texts = [*claude_sessions.REASONS, *devagent_state.REASONS, *devagent_records.REASONS, *sw.REASONS]
     known = re.compile("|".join(re.sub(r"\\\{[a-z]+\\\}", "[^/\\\\\\\\]+", re.escape(text)) for text in texts))
     assert [r for r in reasons if not known.fullmatch(r)] == []

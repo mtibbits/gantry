@@ -52,9 +52,9 @@ def path_only(*folders):
     return {**kept, "PATH": os.pathsep.join(map(str, folders))}
 
 
-def read_back(data):
-    """The snapshot in `data`, taken on `gannet`, as the format's own reader gives it."""
-    result = read_snapshot(data, "gannet", datetime.now(timezone.utc), sites=["harbor", "quarry"],
+def read_back(data, reference=None):
+    """The snapshot in `data`, taken on `gannet`, as the format's own reader gives it at `reference`, or now."""
+    result = read_snapshot(data, "gannet", reference or datetime.now(timezone.utc), sites=["harbor", "quarry"],
                            max_age_seconds=300)
     assert result.status == READ, result.reason
     return result.snapshot

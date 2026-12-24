@@ -154,6 +154,8 @@ Every key is required. An issue comes at most once.
 | `dependencies` | `site` | the project's recorded dependencies |
 | `checklist` | `site` and `issue` | the issue's `checklist.md` |
 | `stuck` | `site` and `issue` | the issue's `STUCK` file |
+| `stopped_before` | `site` | the step a session stopped before, which does not have the known form; `issue` is there when it is known |
+| `transcripts` | nothing | the transcripts of one session or more |
 
 An issue whose `checklist` or `stuck` part was not read is not in `issues`: it
 is **unknown**, not free of STUCK. A part with another name is kept as it is.
@@ -408,8 +410,9 @@ Nothing calls either yet.
   read in full and covers the issue's project.
 
 **Read in full** means: the machine's status is `read`, and its `not_read` is
-empty, down to a part of a project that this installation does not have. At
-least one machine must be configured, since with none nobody has said that the
+empty, down to a part of a project that this installation does not have. The
+parts `stopped_before` and `transcripts` do not count: they are about sessions,
+and a STUCK file is found without them. At least one machine must be configured, since with none nobody has said that the
 STUCK file is gone.
 
 An issue that a session works on, and that is in neither `issues` nor
