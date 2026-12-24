@@ -194,7 +194,8 @@ starts `claude`; the others read only what an installation config names.
   found on `PATH`. A relative entry in `PATH` is passed over. A command run over
   ssh often has a shorter `PATH` than a terminal, and the snapshot then says
   `claude was not found on PATH`.
-- It changes nothing, and follows no link in a planning folder.
+- Gantry itself changes nothing, and follows no link in a planning folder.
+  `claude` may write files of its own, as any run of it does.
 - Of a project that is not named it prints nothing, but for a session's state,
   and the project's name and the issue's number when a named project's recorded
   dependency holds them. A name that is not in devagent's config is an error,
@@ -229,6 +230,13 @@ writes `idle` or `waiting_on_job`, and leaves out `since`, `job_started`,
 folder has a STUCK file, and every issue that a listed session is tied to. An
 issue with no folder has two `null` texts.
 
+Where the folders of a named project and an unnamed one overlap, the unnamed
+one stays private. A planning folder that both use is not searched for STUCK
+files, since nobody can tell whose one is. The project's `state` is then in
+`not_read` with `its folder is another project's too`, and only the issues its
+own state names are read. A folder of the unnamed project inside the planning
+folder is not taken for an issue.
+
 `checklist.md` and `STUCK` are read twice, and the pair counts only when both
 readings are the same. When they differ, the pair is read again, up to three
 times. When it still changes, neither text is given, and both parts are in
@@ -249,12 +257,21 @@ that is not read in time is in `not_read`, with `the time limit was reached`.
 
 - On Linux, a process that `claude` started in a session of its own is not
   stopped. On Windows, neither is one started in the moment before `claude` is
-  tied to its job object. When Gantry itself is killed, nothing stops `claude`.
+  tied to its job object. When Gantry itself is ended by a signal other than
+  Ctrl+C, as `timeout` and a service manager do, nothing stops `claude`: use
+  `--timeout` instead.
+- A snapshot larger than 8 MB is printed, but the reader refuses it. Large
+  checklists and STUCK files in many issues at once can make one: name fewer
+  projects then.
 - A folder on a drive that does not answer can hold the command past its time
   limit, since the system gives no way to end such a read.
 - A session is placed by its folder. When a project's folder in devagent's
   config cannot be used, the project's `state` is in `not_read`, and its
   sessions may have a state only.
+- An unnamed project's folders are known from devagent's config alone. When
+  one of its worktrees lies inside a named project's folder and outside its
+  `worktree_root`, or a folder of its in the config cannot be used, a session
+  there counts as the named project's, and is printed with its name.
 - macOS is not tested. There it needs Python 3.13 or later to stop `claude`
   safely, and with an older one it does not start it.
 - Whether `claude agents --json` may leave a background service of Claude

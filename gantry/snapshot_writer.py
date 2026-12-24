@@ -61,7 +61,8 @@ ISSUE_PREFIX = "Issue-"  # an entry of this name that cannot be looked into may 
 CHANGED = "changed while it was read"
 TIME_LIMIT = "the time limit was reached"
 FILE_TOO_LARGE = "{name} is larger than {limit} bytes"
-REASONS = (CHANGED, TIME_LIMIT, FILE_TOO_LARGE)
+SHARED = "its folder is another project's too"  # one that was not named
+REASONS = (CHANGED, TIME_LIMIT, FILE_TOO_LARGE, SHARED)
 
 # The part of the format each file is.
 PARTS = {CHECKLIST_FILE: "checklist", STUCK_FILE: "stuck"}
@@ -74,6 +75,10 @@ def _now() -> datetime:
 
 def _why(e: Exception) -> str:
     return error_reason(e) or UNKNOWN_ERROR
+
+
+def _same(a, b) -> bool:
+    return is_within(a, b) and is_within(b, a)
 
 
 # --- the sessions ---------------------------------------------------------------------------
@@ -100,7 +105,7 @@ def _placed(found, state) -> Session:
     if len(owners) != 1 or None in owners:
         return alone
     (project,) = owners.values()
-    issues = {issue for tree, issue in project.worktrees if is_within(folder, tree) and is_within(tree, folder)}
+    issues = {issue for tree, issue in project.worktrees if _same(folder, tree)}
     return Session(found.state, id=found.id, name=found.name, waiting_for=found.waiting_for, site=project.name,
                    issue=issues.pop() if len(issues) == 1 else None)
 
@@ -180,11 +185,12 @@ def _decoded(name, value):
 # --- one project's issues -----------------------------------------------------------------------
 
 
-def _stuck_issues(roots, planning, site, late) -> tuple[set, str | None]:
+def _stuck_issues(roots, planning, site, foreign, late) -> tuple[set, str | None]:
     """(the issues with a STUCK file, None), or (those found, why the planning folder was not read in full).
 
     An issue's folder that is a link or cannot be opened counts too: it is then
-    read, and named as not read, instead of being passed over in silence."""
+    read, and named as not read, instead of being passed over in silence. One that
+    is `foreign`, a folder of a project that was not named, is no issue."""
     found = set()
     try:
         entries = list_confined(roots, planning, key=KEY, site=site)
@@ -195,7 +201,7 @@ def _stuck_issues(roots, planning, site, late) -> tuple[set, str | None]:
     except (OSError, ValueError, OutsideRoots) as e:
         return found, PLANNING_CANNOT_LIST.format(error=_why(e))
     for entry in entries:
-        if not ISSUE_RE.fullmatch(entry.name) or not (entry.is_dir or entry.is_link):
+        if not ISSUE_RE.fullmatch(entry.name) or not (entry.is_dir or entry.is_link) or foreign(entry.name):
             continue
         if late():
             return found, TIME_LIMIT
@@ -214,27 +220,41 @@ def _stuck_issues(roots, planning, site, late) -> tuple[set, str | None]:
     return found, None
 
 
-def _read_issues(project, tied, roots, late) -> tuple[list, list]:
-    """(IssueRecords, NotReads) of one project: its issues that are active, parked, stuck or `tied` to a session."""
+def _read_issues(project, tied, state, late) -> tuple[list, list]:
+    """(IssueRecords, NotReads) of one project: its issues that are active, parked, stuck or `tied` to a session.
+
+    Nothing of a project that was not named is read, where the two projects' folders
+    overlap: a planning folder they share is not searched for STUCK files, since
+    nobody can tell whose one is, and a folder of the other's own is no issue."""
     records, not_read = [], list(project.not_read)
     reasons = {part.part: part.reason for part in not_read}
     issues, unread = {*project.parked, *tied, *([project.active] if project.active else [])}, None
-    if project.planning is None:
+    planning = resolved_for_comparison(project.planning) if project.planning is not None else None
+
+    def foreign(issue):
+        return any(_same(planning / issue, other) for other in state.other_folders)
+
+    if planning is None:
         unread = reasons["state"]  # the config did not give the folder
     else:
-        stuck, fault = _stuck_issues(roots, project.planning, project.name, late)
+        if any(_same(planning, other) for other in state.other_planning):
+            stuck, fault = set(), SHARED
+        else:
+            stuck, fault = _stuck_issues(state.roots, project.planning, project.name, foreign, late)
         issues |= stuck
         if fault is not None:
             if "state" not in reasons:
                 not_read.append(NotRead("state", fault, project.name))
-            unread = fault if fault != TIME_LIMIT else None
+            unread = fault if fault not in (TIME_LIMIT, SHARED) else None
     for issue in sorted(issues):
         if unread is not None:
             pair = dict.fromkeys(PARTS, _Fault(unread))
+        elif foreign(issue):
+            pair = dict.fromkeys(PARTS, _Fault(SHARED))
         elif late():
             pair = dict.fromkeys(PARTS, _Fault(TIME_LIMIT))
         else:
-            pair = _read_pair(roots, os.path.join(project.planning, issue), project.name)
+            pair = _read_pair(state.roots, os.path.join(project.planning, issue), project.name)
         faults = [NotRead(PARTS[name], value.reason, project.name, issue)
                   for name, value in pair.items() if isinstance(value, _Fault)]
         if faults:
@@ -273,7 +293,7 @@ def take_snapshot(projects, *, machine: str, environ, seconds: float = DEFAULT_S
         not_read.append(NotRead("sessions", listed.problem))
     for project in state.projects:
         tied = {s.issue for s in sessions if s.site == project.name and s.issue is not None}
-        records, faults = _read_issues(project, tied, state.roots, lambda: time.monotonic() >= started + seconds)
+        records, faults = _read_issues(project, tied, state, lambda: time.monotonic() >= started + seconds)
         issues += records
         not_read += faults
     return Snapshot(

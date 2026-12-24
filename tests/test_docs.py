@@ -1220,7 +1220,8 @@ def test_snapshot_doc_reasons_and_states():
 def test_snapshot_doc_states_its_limits():
     text = _flat(section(markdown_text(SNAPSHOT_DOC), "## Writing one: gantry snapshot"))
     for phrase in ("private text", "ssh", "a session of its own", "Python 3.13", "does not answer", "#280",
-                   "Exit 0", "Exit 2", "changes nothing", "`DA_HOME`"):
+                   "Exit 0", "Exit 2", "Gantry itself changes nothing", "`DA_HOME`", "larger than 8 MB",
+                   "another project's too", "outside its `worktree_root`"):
         assert phrase in text, phrase
 
 

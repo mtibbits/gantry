@@ -109,7 +109,17 @@ def test_runs_only_agents_json(tmp_path):
             json.dump([sys.argv[1:], os.getcwd(), sys.stdin.read()], handle)
         print("[]")
     """)
-    assert run(tmp_path, env) == SessionList((), None)
+    # This process has something to read, as over ssh: claude must not be given it.
+    given = tmp_path / "given"
+    given.write_bytes(b"typed by the caller")
+    kept = os.dup(0)
+    with open(given, "rb") as handle:
+        os.dup2(handle.fileno(), 0)
+    try:
+        assert run(tmp_path, env) == SessionList((), None)
+    finally:
+        os.dup2(kept, 0)
+        os.close(kept)
     argv, cwd, stdin = json.loads(seen.read_bytes())
     assert argv == ["agents", "--json"] and stdin == ""
     assert os.path.samefile(cwd, tmp_path / "home")
@@ -207,17 +217,18 @@ subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"], stdout=sy
 
 
 @pytest.mark.skipif(WINDOWS, reason="a POSIX process group; Windows has no foreground group to leave")
-def test_interrupt_stops_the_tree(tmp_path, monkeypatch):
+@pytest.mark.parametrize("moment", ["_Drain", "_leader_exited"], ids=["just-started", "waiting"])
+def test_interrupt_stops_the_tree(tmp_path, monkeypatch, moment):
     env, beat = with_grandchild(tmp_path, "time.sleep(60)")
 
-    def interrupted(proc):
+    def interrupted(_):
         deadline = time.monotonic() + 30
         while not (beat.exists() and beat.stat().st_size):
             assert time.monotonic() < deadline
             time.sleep(0.02)
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(cs, "_leader_exited", interrupted)
+    monkeypatch.setattr(cs, moment, interrupted)
     with pytest.raises(KeyboardInterrupt):
         run(tmp_path, env)
     assert_heartbeat_stopped(beat)
@@ -240,6 +251,31 @@ def test_no_waitid_starts_nothing(tmp_path, monkeypatch):
     monkeypatch.delattr(os, "waitid")
     assert run(tmp_path, env) == SessionList((), "claude cannot be run safely on this system")
     assert not marker.exists()
+
+
+def test_refused_kill_is_no_fault(monkeypatch):
+    """Windows may refuse to kill a process that the job is already ending; the run goes on to wait for it."""
+    class Ending:
+        pid = 0
+
+        def poll(self):
+            return None
+
+        def kill(self):
+            raise PermissionError(5, "Access is denied")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "name", "nt")
+        cs._stop_tree(Ending(), None)
+
+
+@pytest.mark.skipif(not WINDOWS, reason="job objects are Windows'")
+def test_child_is_tied_before_anything_else(tmp_path, monkeypatch):
+    order, assign, drain = [], cs._Job.assign, cs._Drain
+    monkeypatch.setattr(cs._Job, "assign", lambda job, proc: order.append("assign") or assign(job, proc))
+    monkeypatch.setattr(cs, "_Drain", lambda pipe: order.append("drain") or drain(pipe))
+    assert run(tmp_path, claude_stand_in(tmp_path / "bin", PRINT)).problem is None
+    assert order == ["assign", "drain"]
 
 
 @pytest.mark.skipif(not WINDOWS, reason="job objects are Windows'")

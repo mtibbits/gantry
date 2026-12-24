@@ -171,8 +171,11 @@ def _stop_tree(proc, job):
     if job is not None:
         job.stop()
     if os.name == "nt":
-        if proc.poll() is None:
-            proc.kill()  # the job did not hold it
+        if proc.poll() is None:  # the job did not hold it, or is still ending it
+            try:
+                proc.kill()
+            except OSError:
+                pass  # it is ending already; the caller waits for it
         return
     try:
         os.killpg(proc.pid, signal.SIGKILL)
@@ -180,9 +183,9 @@ def _stop_tree(proc, job):
         pass  # nothing is left in the group
 
 
-def _watch(proc, job, drain, end) -> str | None:
+def _watch(proc, tied, drain, end) -> str | None:
     """Wait until claude ends by itself (None), or for the reason to stop it."""
-    if job is not None and not job.assign(proc) and not _leader_exited(proc):
+    if not tied and not _leader_exited(proc):
         return NOT_TIED
     while not _leader_exited(proc):
         if drain.too_large:
@@ -215,10 +218,12 @@ def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
         if job is not None:
             job.stop()
         return SessionList((), NOT_STARTED)
-    drain = _Drain(proc.stdout)
+    drain = None
     try:
+        tied = job is None or job.assign(proc)  # first: a child started before it is not in the job
+        drain = _Drain(proc.stdout)
         drain.start()
-        problem = _watch(proc, job, drain, end)
+        problem = _watch(proc, tied, drain, end)
     finally:
         _stop_tree(proc, job)
         end = time.monotonic() + grace
@@ -226,9 +231,9 @@ def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
             proc.wait(timeout=grace)
         except subprocess.TimeoutExpired:
             pass
-        if drain.ident is not None:
+        if drain is not None and drain.ident is not None:
             drain.join(max(0.0, end - time.monotonic()))
-        if not drain.is_alive():
+        if drain is None or not drain.is_alive():
             proc.stdout.close()
     if problem is None:
         if drain.too_large:

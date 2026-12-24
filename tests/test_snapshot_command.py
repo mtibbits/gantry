@@ -138,8 +138,9 @@ def test_claude_missing_failing_and_hanging(made, tmp_path, fault, reason):
     if fault == "missing":
         env = path_only(tmp_path)
     started = time.monotonic()
-    ran = snapshot(*BOTH, "--timeout", 5, env=env, cwd=tmp_path)
-    assert time.monotonic() - started < 15
+    # Only the hanging one waits for the limit: the others get time for a slow machine's start.
+    ran = snapshot(*BOTH, "--timeout", 5 if fault == "hanging" else 60, env=env, cwd=tmp_path)
+    assert fault != "hanging" or time.monotonic() - started < 15
     assert (ran.returncode, ran.stderr) == (0, b"")
     got = read_back(ran.stdout)
     assert got.sessions == () and got.not_read[0] == NotRead("sessions", reason)

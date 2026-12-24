@@ -74,6 +74,7 @@ class DevagentState:
     # The resolved source, planning and worktree folders of every other project
     # in the config, so that a session there is never taken for a named one's.
     other_folders: tuple[PurePath, ...]
+    other_planning: tuple[PurePath, ...]  # of those, the planning folders
     roots: Roots  # read-only: the files read here, and each named project's planning folder
 
 
@@ -267,16 +268,16 @@ def _read_project(name, entry, reason, home, roots) -> tuple[ProjectState, Roots
                         tuple(d for d in dependencies if d.depends_on), reader.not_read), roots
 
 
-def _other_folders(entry, home) -> list:
-    """The folders of a project that was not named, from the config alone."""
+def _other_folders(entry, home) -> dict:
+    """{key: folder} of a project that was not named, from the config alone."""
     if not isinstance(entry, dict):
-        return []
+        return {}
     source = entry.get("source_dir")
     trees = entry.get("worktree_root") or (f"{source}-wt" if isinstance(source, str) and source else None)
-    found = []
-    for value in (source, entry.get("devdoc_dir"), trees):
+    found = {}
+    for key, value in (("source_dir", source), ("devdoc_dir", entry.get("devdoc_dir")), ("worktree_root", trees)):
         try:
-            found.append(_comparable_folder(_config_folder(value, home)))
+            found[key] = _comparable_folder(_config_folder(value, home))
         except _Unusable:
             pass  # devagent cannot find that folder either
     return found
@@ -303,5 +304,9 @@ def read_state(names, environ) -> DevagentState:
     for name in names:
         project, roots = _read_project(name, entries.get(name), reason, home, roots)
         projects.append(project)
-    others = [folder for name, entry in entries.items() if name not in names for folder in _other_folders(entry, home)]
-    return DevagentState(tuple(projects), tuple(dict.fromkeys(others)), roots)
+    others = [_other_folders(entry, home) for name, entry in entries.items() if name not in names]
+    return DevagentState(
+        tuple(projects),
+        other_folders=tuple(dict.fromkeys(folder for found in others for folder in found.values())),
+        other_planning=tuple(dict.fromkeys(found["devdoc_dir"] for found in others if "devdoc_dir" in found)),
+        roots=roots)

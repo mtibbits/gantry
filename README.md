@@ -143,7 +143,7 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - `gantry snapshot --project <name>` prints one machine's Claude sessions and
   devagent state, for the projects you name, as JSON. It runs on the machine
-  where the work is, takes no config and changes nothing
+  where the work is, takes no config and itself changes nothing
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 

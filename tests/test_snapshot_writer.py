@@ -345,6 +345,47 @@ def test_one_folder_of_two_projects_is_neither(made, tmp_path):
         assert take(tmp_path, [entry(made.source("harbor"))], projects).sessions == (Session("working"),)
 
 
+def quarry_plans_in(made, folder):
+    folder.mkdir(exist_ok=True)
+    made.text["quarry"] = (f"[project.quarry]\nsource_dir = {literal(made.source('quarry'))}\n"
+                           f"devdoc_dir = {literal(folder)}\n")
+    made.write_config()
+
+
+def test_stuck_issue_in_a_planning_folder_shared_with_an_unnamed_project_stays_private(made, tmp_path):
+    """Nobody can tell whose a STUCK folder there is, so only the issues harbor's own state names are read."""
+    quarry_plans_in(made, made.planning("harbor"))
+    made.write_state("harbor", active="Issue-6")
+    made.write_issue("harbor", "Issue-6", CHECKLIST)
+    made.write_issue("harbor", "Issue-3", CHECKLIST, PLANTED.encode())
+    data = written(tmp_path, [])
+    snapshot = read_back(data)
+    assert PLANTED.encode() not in data and b"Issue-3" not in data
+    assert issues(snapshot) == {("harbor", "Issue-6"): (CHECKLIST.decode(), None)}
+    assert snapshot.not_read == (NotRead("state", "its folder is another project's too", "harbor"),)
+    # Control: with both named there is nobody to keep it from.
+    assert ("harbor", "Issue-3") in issues(take(tmp_path, projects=("harbor", "quarry")))
+
+
+def test_unnamed_projects_planning_folder_is_no_issue(made, tmp_path, monkeypatch):
+    inner = made.planning("harbor") / "quarry"
+    quarry_plans_in(made, inner)
+    (inner / "STUCK").write_bytes(PLANTED.encode())
+    looked, real = [], sw.entry_confined
+    monkeypatch.setattr(sw, "entry_confined", lambda roots, path, **kw: looked.append(str(path)) or real(roots, path, **kw))
+    data = written(tmp_path, [])
+    assert PLANTED.encode() not in data and read_back(data).not_read == () and read_back(data).issues == ()
+    assert [path for path in looked if str(inner) in path] == []
+    # An issue of that very name, in harbor's own state, is not read either.
+    made.write_state("harbor", active="quarry")
+    data = written(tmp_path, [])
+    assert PLANTED.encode() not in data and [path for path in looked if str(inner) in path] == []
+    assert read_back(data).not_read == tuple(
+        NotRead(part, "its folder is another project's too", "harbor", "quarry") for part in ("checklist", "stuck"))
+    # Control: with quarry named, its folder is looked into.
+    assert ("harbor", "quarry") in issues(take(tmp_path, projects=("harbor", "quarry")))
+
+
 # --- time, and claude ---------------------------------------------------------------------------------
 
 

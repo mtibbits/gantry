@@ -302,9 +302,9 @@ acknowledging a security report within seven days (BRule-6).
   and for each issue that finished, its phases, its waits for the operator
   and its parked time. What was not measured is said. {refines: SR-4}
 - FR-33: `gantry snapshot` writes one machine's live snapshot (EI-12) for the
-  projects it is given. It names each part it could not read, changes nothing,
-  ends within its time limit and leaves no process it started behind.
-  {refines: SR-3}
+  projects it is given. It names each part it could not read, changes nothing
+  itself, ends within its time limit and, unless it is killed, leaves no
+  process it started behind. {refines: SR-3}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
