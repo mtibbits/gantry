@@ -7,16 +7,19 @@ portfolio JSON already holds a STUCK marker's step, reason and time, Gantry
 takes them from there
 ([What comes from the portfolio JSON](#what-comes-from-the-portfolio-json)).
 The warm-up list (#33) will read a line of context per planned task from the
-plans (provisional). These are
-devagent's internal formats, which devagent owns and may change, so one
-module, `gantry/devagent_records.py`, is the only Gantry code that reads
-them. This page lists every format it depends on, the devagent source lines
-each mirrors, what it does with each malformed case, and how a contract test
-notices when devagent's writers change shape.
+plans (provisional). These are devagent's internal formats, which devagent
+owns and may change, so one module, `gantry/devagent_records.py`, is the only
+Gantry code that parses them. `gantry snapshot` copies two of them,
+`checklist.md` and `STUCK`, into a [live snapshot](live-snapshot.md) without
+parsing either. This page lists every format it depends on, the devagent
+source lines each mirrors, what it does with each malformed case, and how a
+contract test notices when devagent's writers change shape.
 
-One format on this page is not a per-issue record: the capacity declaration
-in devagent's config, which a module of its own reads for the week plan
-([The capacity declaration](#the-capacity-declaration)).
+Two formats on this page are not per-issue records, and a module of its own
+reads each: the capacity declaration in devagent's config, for the week plan
+([The capacity declaration](#the-capacity-declaration)), and devagent's state
+files, for the live snapshot
+([Config, state and dependencies](#config-state-and-dependencies)).
 
 **A planning directory is private data.** The records in this repository
 (`samples/<site>/Issue-N/`, `tests/fixtures/devagent_records/` and the week
@@ -670,6 +673,41 @@ no line from devagent and no place in its document. Gantry reads it like any oth
 Gantry's plan, and a broken rule in that table makes the declaration
 invalid for Gantry, though devagent's reader accepts the config. A test
 pins the difference.
+
+## Config, state and dependencies
+
+`gantry snapshot` alone reads devagent's state files (#279). Its module is
+`gantry/devagent_state.py`, and `test_state_formats_of_devagent` holds it to
+devagent's own writers at both pinned releases. devagent's folder is `DA_HOME`
+when that is not empty, else `.claude/devagent` in the home folder
+(`scripts/lib/paths.sh:9-11`).
+
+**`config.toml`.** Of each `[project.<name>]` table, `source_dir`, `devdoc_dir`
+and `worktree_root`. With no `worktree_root`, or an empty one, a project's
+worktrees are in `<source_dir>-wt` (`scripts/lib/config.sh:50-54`).
+
+**`state/<project>.toml`.** What is in work on this machine. A file that does
+not exist means nothing is.
+
+- `active_issue` is the active issue, and an empty string is none.
+- Each key of `[parked]` is a parked issue (`scripts/lib/state.sh:388-392`).
+  Each key of `[displaced]` is one that a pull or a resume parked to make room
+  (`scripts/lib/state.sh:411-415`). Gantry reads both as parked.
+- `worktree_path` and `spike_worktree_path` are kept for each issue, in its
+  `[context.<issue>]` table. A key there counts, even when it is empty. Without
+  it, the top-level value is the active issue's, and any other issue has none
+  (`scripts/lib/state.sh:169-172`).
+- An issue's id holds letters, digits, `_` and `-` only
+  (`scripts/lib/state.sh:189-194`).
+
+**`state/<project>.depends.toml`.** One table per issue that waits, whose
+`depends_on` lists what it waits for (`scripts/lib/depends.sh:3-5`), as
+`<issue>` or `<project>:<issue>`. Gantry copies each entry as written.
+
+One entry of a wrong shape is left out and the rest is kept, and the snapshot
+says that the part was not fully read. On Windows, devagent's scripts run in
+Git Bash and may record a folder in its spelling, where the drive is a first
+folder of one letter. Gantry reads that letter as the drive, on Windows only.
 
 ## Fixtures and the contract test
 

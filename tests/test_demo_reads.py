@@ -1,7 +1,7 @@
 """No gantry command over the sample config reads outside the sample directory
 and the package (#43, #119).
 
-Every gantry command is run, `build` once plain (`demo_runs`) and once with each
+Every gantry command that takes a config is run, `build` once plain (`demo_runs`) and once with each
 of its flags (`command_runs`, which has the other commands too). Each runs in a
 child process (`python -P -B`, PYTHONPATH the gantry root) through
 tests/demo_reads_runner.py, which installs an audit hook before gantry is
@@ -9,7 +9,8 @@ imported. The child's working directory, home folder and lookup variables
 (`LOOKUP_NAMES`) hold planted configs, at the file names `plant` writes. One
 pure classifier, `violations`, judges the sample runs, the control runs over a
 copy of the samples, and a table of synthetic controls. Every path is built at
-run time.
+run time. `gantry snapshot` takes no config and does look for devagent's folder
+(#279): it is run over the planted folders on its own.
 """
 
 import argparse
@@ -525,6 +526,8 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
 
 # --- the other commands, and the build's flags ---------------------------------------------
 
+# `gantry snapshot` takes no --config, so it is not one of COMMANDS: test_snapshot_reads_only_devagents_home.
+SNAPSHOT_FLAGS = ("--help", "--project", "--machine", "--timeout")
 # Written out: a name dropped from COMMANDS fails.
 COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh", "serve"]
 
@@ -538,7 +541,7 @@ def test_every_command_and_flag_is_run():
            for option in action.option_strings if option.startswith("--")}
     run = {(argv[0], option) for argv in COMMANDS.values()
            for option in ("--help", "--config", *(arg for arg in argv if arg.startswith("--")))}
-    assert has == run
+    assert has == run | {("snapshot", option) for option in SNAPSHOT_FLAGS}
     assert set(COMMANDS) == set(COMMAND_NAMES)
 
 
@@ -562,6 +565,24 @@ def test_planted_builds_write_their_pages_without_the_plant(command_runs, name, 
     written = command_runs[name]["written"]
     assert set(pages) <= set(written)
     assert [path for path, blob in written.items() if SENTINEL in path or SENTINEL_BYTES in blob] == []
+
+
+def test_snapshot_reads_only_devagents_home(tmp_path):
+    """Of the planted folders, only the one DA_HOME names: no installation config, no home folder (#279)."""
+    folders, _ = plant(tmp_path / "p")
+    (tmp_path / "no-programs").mkdir()
+    env = {**planted_env(folders), "PATH": str(tmp_path / "no-programs")}
+    record_file = tmp_path / "record.json"
+    ran = launch([record_file, ROOT, "snapshot", "--project", SENTINEL, "--machine", "gannet"],
+                 cwd=folders["cwd"], env=env)
+    record = read_record(ran, record_file)
+    assert record["hook_errors"] == 0 and json.loads(ran.stdout)["projects"] == [SENTINEL]
+    others = [folder for name, folder in folders.items() if name != "da_home"]
+    found = violations(record, allowed=[PACKAGE, folders["da_home"]], planted=others, by_name={})
+    assert found == [], describe(found)
+    # Control: the spy saw the config it did read.
+    seen = violations(record, allowed=[PACKAGE], planted=folders.values(), by_name={})
+    assert canon(folders["da_home"] / "config.toml") in {canon(_path(item, record)) for _, item in seen}
 
 
 def test_sample_refresh_stops_at_its_missing_folder(command_runs):
@@ -907,8 +928,10 @@ def lookup_name_hits(folder):
 
 @pytest.mark.verifies("gantry:SR-3")
 def test_no_gantry_module_names_a_default_lookup_variable():
+    """But one: `gantry snapshot` alone finds devagent's folder by itself, and only through DA_HOME (#279)."""
     assert len([p for p in PACKAGE.rglob("*.py") if "__pycache__" not in p.parts]) >= 20
-    assert lookup_name_hits(PACKAGE) == {}
+    assert {path: set(names) for path, names in lookup_name_hits(PACKAGE).items()} == {
+        "devagent_state.py": {"DA_HOME"}}
 
 
 @pytest.mark.parametrize("name", LOOKUP_NAMES)

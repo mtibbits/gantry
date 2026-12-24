@@ -1,4 +1,5 @@
-"""The refresh job's fixtures, shared by tests/test_refresh.py (#35) and tests/test_serve.py (#64).
+"""The refresh job's fixtures, shared by tests/test_refresh.py (#35), tests/test_serve.py (#64)
+and the live snapshot's tests (#279).
 
 A plain module, not a test module; `stand_in` is a pytest fixture, so a test module
 that uses it imports it by name.
@@ -6,6 +7,7 @@ that uses it imports it by name.
 
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,36 @@ def script(folder, name, body):
     path = folder / f"{name}.py"
     path.write_bytes(textwrap.dedent(body).encode("utf-8"))
     return path
+
+
+# A grandchild that appends a byte to a file every 50 ms for at most 60 s.
+BEAT = """
+    import sys, time
+    with open(sys.argv[1], "ab", buffering=0) as handle:
+        for _ in range(1200):
+            handle.write(b".")
+            time.sleep(0.05)
+"""
+# A step that starts BEAT as its own child, then sleeps.
+PARENT = """
+    import subprocess, sys, time
+    subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])
+    time.sleep(60)
+"""
+
+
+def heartbeat_step(tmp_path):
+    """(argv, heartbeat file): a step whose grandchild beats until it is stopped."""
+    beat = tmp_path / "beat"
+    argv = [sys.executable, str(script(tmp_path, "parent", PARENT)), str(script(tmp_path, "beat", BEAT)), str(beat)]
+    return argv, beat
+
+
+def assert_heartbeat_stopped(beat):
+    assert beat.exists() and beat.stat().st_size > 0
+    size = beat.stat().st_size
+    time.sleep(1)
+    assert beat.stat().st_size == size
 
 
 # The build's stand-in: `<mode> --output-dir <generation>`, run in [refresh] dir.

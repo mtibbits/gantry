@@ -49,8 +49,8 @@ and how to try the demo.
   draws it, which no build writes yet.
 - [live-snapshot.md](live-snapshot.md): the live snapshot, one machine
   described at one moment: its format, what the reader accepts, refuses and
-  reports, and whether an issue's records come from a machine or the
-  planning repository.
+  reports, whether an issue's records come from a machine or the
+  planning repository, and how `gantry snapshot` writes one.
 - [lane-plan.md](lane-plan.md): the lane plan, the operator's file of lanes
   and the issues each takes: its format, and what the reader leaves out, keeps
   and reports.
@@ -62,7 +62,8 @@ and how to try the demo.
   (STUCK markers, checklists, plans) that Gantry reads, the devagent source
   lines and pinned release each mirrors, and the contract test that pins them;
   and the capacity declaration in devagent's config, its keys, the rule
-  strings Gantry mirrors and the test that holds Gantry to devagent's reader.
+  strings Gantry mirrors and the test that holds Gantry to devagent's reader;
+  and devagent's state and dependency files.
 - [demo.md](demo.md): the public demo built from the fictional samples, how it
   is checked, and how its Pages deploy is guarded.
 - [commit-check.md](commit-check.md): the commit check that checks what is

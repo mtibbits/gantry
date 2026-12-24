@@ -143,6 +143,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   installation's private network until it is stopped, answering only
   requests addressed to it
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
+- `gantry snapshot --project <name>` prints one machine's Claude sessions and
+  devagent state, for the projects you name, as JSON. It runs on the machine
+  where the work is, takes no config and itself changes nothing
+  ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
 <!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below. -->
@@ -273,7 +277,17 @@ holds only the tool, its documentation and made-up sample data.
 
 - Every data path comes from an installation config that lives outside this
   repository and is named on every run; there is no default location
-  ([docs/config.md](docs/config.md)).
+  ([docs/config.md](docs/config.md)). There is one exception.
+  Only `gantry snapshot` reads without an installation config. It finds
+  devagent's folder through the environment or the home folder, and reads
+  devagent's config, the state files and planning folders of the projects it
+  is given, and the session list that `claude agents --json` prints. No other
+  command finds devagent's folder by itself, reads devagent's state files or
+  starts `claude`; the others read only what an installation config names.
+- What `gantry snapshot` prints is private: session names, what a session
+  waits for, and whole checklists and STUCK files. It goes to standard output
+  and nowhere else, so where it ends up is your choice
+  ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - A build opens files only under the roots that config names, plus its own
   package files, and checks this on every access; the linked section also
   says where git, reading a site's history repository, may read above them
@@ -293,6 +307,8 @@ holds only the tool, its documentation and made-up sample data.
   listens only on the address your installation config names, answers only
   requests addressed to it, and opens no connection of its own
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
+  `gantry snapshot` runs `claude agents --json`, which may connect as Claude
+  Code does, and opens no connection of its own.
 - A commit check, in CI and as an optional local hook, checks what is
   committed here for real pages, configs, local paths and, in the local
   hook, private names; what it can and cannot catch is in
@@ -505,7 +521,7 @@ on fail. An installation depends on:
   where a change that bumps `record_version` is a break
   ([the update record](docs/refresh-and-serve.md#the-update-record));
 - a command's contract: `gantry build`, `gantry portfolio`, `gantry fires`,
-  `gantry refresh`, `gantry serve` and `/gantry:build`;
+  `gantry refresh`, `gantry serve`, `gantry snapshot` and `/gantry:build`;
 - the tools it runs on: raising a stated oldest supported version of a tool
   under [Supported versions](#supported-versions) is a break.
 

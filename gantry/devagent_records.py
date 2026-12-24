@@ -1,11 +1,12 @@
 """devagent's per-issue records, read (#31). docs/devagent-formats.md states the rules.
 
-The one Gantry module that reads devagent's STUCK markers, checklists and
-plans. The four text readers (read_stuck, read_checklist, read_log,
-read_plan) take text and never raise on any str; read_checklist also reads a
-committed version passed in as text. No build calls read_log: it is for the
-live pages' choice between two copies of an issue (#285). The two file-level readers (read_issue_records,
-read_site_records) read through gantry.roots and follow no link. Callers:
+The one Gantry module that parses devagent's STUCK markers, checklists and
+plans; gantry/snapshot_writer.py copies the first two unparsed (#279). The
+four text readers (read_stuck, read_checklist, read_log, read_plan) take text
+and never raise on any str; read_checklist also reads a committed version
+passed in as text. No build calls read_log: it is for the live pages' choice
+between two copies of an issue (#285). The two file-level readers
+(read_issue_records, read_site_records) read through gantry.roots and follow no link. Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),
 and keeps the SiteRecords on its result; the pages' workflow phase rows
 (gantry.phases, #173) and the fire collector (#32) read them, a --site build
@@ -665,14 +666,14 @@ def _why(e: Exception) -> str:
     return error_reason(e) or UNKNOWN_ERROR
 
 
-def _list(roots, path, site):
+def _list(roots, path, site, key=KEY):
     """list_confined, tried twice on FileNotFoundError: an entry devagent
     renames away while the folder is listed must not read as a missing
     folder."""
     try:
-        return list_confined(roots, path, key=KEY, site=site)
+        return list_confined(roots, path, key=key, site=site)
     except FileNotFoundError:
-        return list_confined(roots, path, key=KEY, site=site)
+        return list_confined(roots, path, key=key, site=site)
 
 
 def _all_unreadable(issue: str, reason: str) -> IssueRecords:

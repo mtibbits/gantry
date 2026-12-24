@@ -36,8 +36,24 @@ that live build on the installation's private network until it is
 interrupted ([serving](refresh-and-serve.md#serving-the-pages)).
 
 There is **no default config location**: no home-folder lookup, no
-environment variable and no fallback. A run with no `--config` is a usage
-error (exit 2) naming the flag.
+environment variable and no fallback. A run of any of these commands with no
+`--config` is a usage error (exit 2) naming the flag.
+
+One command takes no installation config, and refuses `--config`:
+
+```
+gantry snapshot --project <name>
+python -m gantry snapshot --project <name>
+```
+
+It prints one machine's live snapshot, on the machine where the work runs
+([writing one](live-snapshot.md#writing-one-gantry-snapshot)).
+Only `gantry snapshot` reads without an installation config. It finds
+devagent's folder through the environment or the home folder, and reads
+devagent's config, the state files and planning folders of the projects it is
+given, and the session list that `claude agents --json` prints. No other
+command finds devagent's folder by itself, reads devagent's state files or
+starts `claude`; the others read only what an installation config names.
 
 ## Keys
 
@@ -239,7 +255,7 @@ A run opens files only under its **roots**, checked each time Gantry opens,
 lists, stats, writes or deletes a file, not only when it reads the config.
 Every file access in Gantry goes through one module, `gantry/roots.py`.
 
-**What a root is.** A run's roots are:
+**What a root is.** The roots of a run with an installation config are:
 
 - the installation config itself and the devagent config it names;
 - the value of every path key (every key whose kind is a path, a path or
@@ -260,21 +276,29 @@ Every file access in Gantry goes through one module, `gantry/roots.py`.
 
 The roots grow as the config is read: the run first reads only the file
 given with `--config`, then only the devagent config that file names, and
-only then the planning directories. **No default config is ever read**, from
-the working directory, the home folder or the environment.
+only then the planning directories. **No default installation config is ever
+read**, from the working directory, the home folder or the environment.
+
+`gantry snapshot` has roots of its own, all read-only: devagent's
+`config.toml`, the two state files of each project it is given, and that
+project's planning directory. It opens nothing of any other project. It
+compares the folder each session runs in with the projects' folders, which
+resolves those paths and opens none of them.
 
 **Writable roots** depend on the command. `gantry build` may write only under
-`output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
-writes only under its `[refresh] dir`, and `gantry serve` writes
-nothing. Every other root is read-only. A write, rename or removal must act
-below some writable root: at a root's own path it would change the folder
-above. Creating the root folder is the one exception. A root inside a writable
-root is an ordinary path of the outer one. A writable
+`output_dir`; `gantry portfolio` and `gantry fires` write nothing;
+`gantry refresh` writes only under its `[refresh] dir`, and `gantry serve` and
+`gantry snapshot` write nothing. Every other root is read-only. A write,
+rename or removal must act below some writable root: at a root's own path it
+would change the folder above. Creating the root folder is the one exception.
+A root inside a writable root is an ordinary path of the outer one. A writable
 root may not equal or contain an input root (either config file, a planning
-directory, a site's `history` directory or the package directory): that is a config error, exit 1, naming the key
-(`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
-`fires_list`, `lane_plan`, `requirements`, `estimates`, `verification`, a machine's `file`) are not input
-roots for this rule: one may sit inside `output_dir`, and a build can then overwrite it.
+directory, a site's `history` directory or the package directory): that is a
+config error, exit 1, naming the key (`output_dir`, or `refresh.dir` for
+`gantry refresh`) and every input it holds. The files the other path keys name
+(`portfolio_file`, `fires_list`, `lane_plan`, `requirements`, `estimates`,
+`verification`, a machine's `file`) are not input roots for this rule: one may
+sit inside `output_dir`, and a build can then overwrite it.
 This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
 with `key 'output_dir' contains the config file itself`. Point `output_dir` at a
@@ -429,8 +453,9 @@ pages, the index, the reasons and the errors. The page's durations use
 | 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
-`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so does
-`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)).
+`gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do
+`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)) and
+`gantry snapshot` ([its exit codes](live-snapshot.md#time-and-exit-codes)).
 
 ## Supported platforms
 

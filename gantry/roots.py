@@ -351,6 +351,18 @@ def is_within(inner, outer) -> bool:
     return _within(canon(inner), canon(outer))
 
 
+def resolved_for_comparison(path) -> PurePath | None:
+    """`path` with its links followed, in `_comparable` form, or None for a relative
+    path or one that cannot be resolved. Two of them are one folder when they are
+    equal. For comparison only: it opens nothing and admits nothing, so a folder
+    outside every root may be given (#279)."""
+    try:
+        text = _text(path)
+        return PurePath(_comparable(os.path.realpath(text))) if os.path.isabs(text) else None
+    except (OSError, ValueError):
+        return None
+
+
 def program_on_path(name, environ) -> bool:
     """Whether `name` is an executable on `environ`'s PATH, as a child process
     started with that environment would find it (#28; a missing PATH is os.defpath,

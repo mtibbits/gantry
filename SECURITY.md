@@ -8,10 +8,18 @@ credentials and, with a supported git (see the README's Support section),
 itself opens no network connection; `gantry refresh` runs the update
 commands the installation config lists, which connect only where the
 operator points them. `gantry serve` listens only on the address the
-installation config names, answers only requests addressed to it, and opens
-no connection of its own. The data it guards is the operator's own: what is in
-their records, and which projects they run. That is the surface this policy
-covers.
+installation config names, answers only requests addressed to it, and opens no
+connection of its own. `gantry snapshot` runs `claude agents --json`, which
+may connect as Claude Code does, and opens no connection of its own. The data
+it guards is the operator's own: what is in their records, and which projects
+they run. That is the surface this policy covers.
+
+Only `gantry snapshot` reads without an installation config. It finds
+devagent's folder through the environment or the home folder, and reads
+devagent's config, the state files and planning folders of the projects it is
+given, and the session list that `claude agents --json` prints. No other
+command finds devagent's folder by itself, reads devagent's state files or
+starts `claude`; the others read only what an installation config names.
 
 ## Supported versions
 
@@ -49,7 +57,13 @@ report.
 - **File access outside the configured roots.** Anything that lets a config
   value, a link or a record make Gantry read or write outside the roots an
   installation config names, or read a git repository the config does not
-  point it at ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)).
+  point it at
+  ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)). So does
+  anything that makes `gantry snapshot` change a file, open a file of a
+  project it was not given, or print more of one than a session's state, the
+  name and issue number in a recorded dependency, and the cases that its page
+  states under [Limits](docs/live-snapshot.md#limits), and anything that makes
+  another command read what only that one may.
 - **Private data reaching the public.** Anything that lets real data into
   this repository or its Pages site: the demo build reading outside the
   samples, or a gap in the commit check
@@ -63,7 +77,8 @@ report.
   `allowed-tools` grant in `commands/build.md`.
 - **Network use.** Anything that makes a Gantry command, run with supported
   tools, open an outbound network connection, or listen for one, except as
-  the next item sets out for `gantry serve`.
+  the next item sets out for `gantry serve`. What `claude` itself connects to,
+  when `gantry snapshot` starts it, is Claude Code's.
 - **The page server.** Anything that makes `gantry serve` listen on an
   address the installation config does not name, answer a request whose
   `Host` it should refuse, or serve anything but a file of the live build
