@@ -98,6 +98,21 @@ def test_snapshot_requirement():
     assert "`gantry snapshot`" in reqs["gantry:SR-3"].text and "`gantry snapshot`" in reqs["gantry:FR-33"].text
 
 
+def test_session_requirements():
+    """#280's own: what each session is doing, and the format it is read from."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-34"].refines) == "gantry:SR-6"
+    assert "`gantry snapshot`" in reqs["gantry:FR-34"].text and "takes no command" in normalised(reqs["gantry:FR-34"].text)
+    assert "no promised interface" in normalised(reqs["gantry:EI-14"].text)
+
+
+def test_lane_board_requirement():
+    """#288's own: the lane board, and the use case it serves."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-35"].refines) == "gantry:SR-7"
+    assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35"]
+
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

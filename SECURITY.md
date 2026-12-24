@@ -15,11 +15,15 @@ it guards is the operator's own: what is in their records, and which projects
 they run. That is the surface this policy covers.
 
 Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder through the environment or the home folder, and reads
-devagent's config, the state files and planning folders of the projects it is
-given, and the session list that `claude agents --json` prints. No other
-command finds devagent's folder by itself, reads devagent's state files or
-starts `claude`; the others read only what an installation config names.
+devagent's folder and Claude Code's through the environment or the home
+folder, and reads devagent's config, the state files and planning folders of
+the projects it is given, the session list that `claude agents --json` prints,
+and a part of the transcript of each session in that list. No other command
+finds either folder by itself, reads devagent's state files or a transcript,
+or starts `claude`; the others read only what an installation config names. It
+opens the transcript of every listed session, whatever its project, since that
+is where the issue it works on is found. Of a session it finds to be in a
+project that is not named, it prints the state alone.
 
 ## Supported versions
 
@@ -60,10 +64,13 @@ report.
   point it at
   ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)). So does
   anything that makes `gantry snapshot` change a file, open a file of a
-  project it was not given, or print more of one than a session's state, the
-  name and issue number in a recorded dependency, and the cases that its page
-  states under [Limits](docs/live-snapshot.md#limits), and anything that makes
-  another command read what only that one may.
+  project it was not given (the transcripts of listed sessions aside), or
+  print more of one than a session's state, the name and issue number in a
+  recorded dependency, and the cases that its page states under
+  [Limits](docs/live-snapshot.md#limits). So does anything that makes another
+  command read what only that one may, and anything that brings a
+  transcript's text into a session that has a state only, into
+  `stopped_before` or into a reason in `not_read`.
 - **Private data reaching the public.** Anything that lets real data into
   this repository or its Pages site: the demo build reading outside the
   samples, or a gap in the commit check

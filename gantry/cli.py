@@ -2,17 +2,18 @@
 [--output-dir DIR]`, `gantry portfolio --config FILE`, `gantry fires
 --config FILE`, `gantry refresh --config FILE`, `gantry serve --config FILE`
 and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
-[--timeout SECONDS]`.
+[--timeout SECONDS] [--no-text]`.
 
 `gantry build` builds every configured site's page, the week view
-(<output_dir>/week.html, #38), the look-back pages of the last weeks when the config has a
+(<output_dir>/week.html, #38), the lane board when the config names a lane
+plan (<output_dir>/lanes.html, #288), the look-back pages of the last weeks when the config has a
 `[look_back]` table (<output_dir>/look-back-week-<start>.html, #300), the strategic page
 (<output_dir>/strategic.html, #23), the requirements traceability matrix
 (<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
 warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
-`--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
-from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
+`--site` it builds that one page, no week view, no lane board, no strategic page, no index and
+no plan, reading that site from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
 the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
 page whose site is in the trace, whose trace report has an entry (#20) or that
@@ -23,7 +24,7 @@ portfolio file the config names, without building (#22); `gantry fires`
 checks the fires list, without building (#30). There is no default
 config location: `--config` is required, and no command looks for a config
 in the environment or the home folder. `gantry snapshot` takes no config: it
-alone finds devagent's folder and `claude` through the environment.
+alone finds devagent's folder, Claude Code's and `claude` through the environment.
 
 `--output-dir DIR` (#35) replaces the config's `output_dir` for the run, a
 relative DIR resolving against the working directory; a refusal of its value
@@ -43,9 +44,10 @@ docs/refresh-and-serve.md). Exit codes:
 - 1: a config error, or devagent's portfolio JSON missing, unreadable, not
   JSON or of another schema major (nothing is written); the full build wrote no site page (the index is still
   written) or cannot write the index or the output folder, the week page
-  cannot be rendered or written, a look-back page cannot be rendered or
-  written or the look-back weeks cannot be worked out, the plan file cannot be
-  written, or strategic.html cannot be made or written; `--site` names no
+  cannot be rendered or written, lanes.html cannot be made or written, a
+  look-back page cannot be rendered or written or the look-back weeks cannot
+  be worked out, the plan file cannot be written, or strategic.html cannot be
+  made or written; `--site` names no
   site, a case clash, a site that cannot be built, a render error or a page
   that cannot be written; `portfolio` found an entry (an advisory one
   included), or the config sets no portfolio_file; `fires` read the fires
@@ -140,21 +142,24 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     build = commands.add_parser(
         "build",
-        help="build every site's worksite page, the week view, the strategic page and the index, or one site's page",
+        help="build every site's worksite page, the week view, the lane board, the strategic page and the index, or "
+             "one site's page",
         description="Build every site an installation config names: each site's page to "
-        "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then, with a "
+        "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
+        "the lane board to <output_dir>/lanes.html when the config names a lane plan, then, with a "
         "[look_back] table, <output_dir>/look-back-week-<start>.html for each week, then "
         "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
         "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
         "strategic page with its reason. With --site, build only that site's page: no week view, no "
-        "strategic page, no index and no plan.",
+        "lane board, no strategic page, no index and no plan.",
     )
     _add_config(build)
     build.add_argument(
         "--site",
         metavar="NAME",
-        help="build only that site's worksite page, and no week view, no strategic page, no index and no plan",
+        help="build only that site's worksite page, and no week view, no lane board, no strategic page, "
+             "no index and no plan",
     )
     build.add_argument(
         "--output-dir",
@@ -193,9 +198,10 @@ def _parser():
     snapshot = commands.add_parser(
         "snapshot",
         help="print this machine's Claude sessions and devagent state for the projects you name",
-        description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, and "
-        "each named project's devagent checklists, STUCK files and dependencies. It takes no config, finds "
-        "devagent's folder as devagent does, and changes nothing. The output is private. "
+        description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, what "
+        "a part of each one's transcript tells, the end of its last message included, and each named project's "
+        "devagent checklists, STUCK files and dependencies. It takes no config, finds devagent's folder and "
+        "Claude Code's as they do, and changes nothing. The output is private. "
         "Exit 0 with a snapshot, which names each part it could not read; 1 when it could not be written; 2 for a "
         "usage error; 130 on Ctrl+C.",
     )
@@ -219,6 +225,11 @@ def _parser():
         default=TIMEOUT_DEFAULT,
         metavar="SECONDS",
         help=f"the time limit for the whole run, {TIMEOUT_MIN} to {TIMEOUT_MAX} (default: %(default)s)",
+    )
+    snapshot.add_argument(
+        "--no-text",
+        action="store_true",
+        help="leave out what sessions said; names, what a session waits for and STUCK texts stay",
     )
     _add_config(portfolio)
     _add_config(fires)
@@ -412,17 +423,14 @@ def _build_all(config, *, marker=False):
         count = sum(1 for entry in result.plan.report if entry["kind"] == CAPACITY_INVALID)
         print(CAPACITY_INVALID_LINE.format(count="1 violation" if count == 1 else f"{count} violations"),
               file=sys.stderr)
-    if result.week_error is not None:
-        print(f"gantry: error: {_flagged(result.week_error, marker)}", file=sys.stderr)
-    for error in result.look_back_errors:
-        # A look-back page that could not be drawn or written, or the weeks not worked out (#300).
+    # Each of these makes the exit code 1. A view's is "cannot render" or "cannot write", and the index then has no
+    # link to it; without the strategic page it has no headline or shares either (#23). A look-back line is a page
+    # that could not be drawn or written, or the weeks not worked out (#300).
+    plan_line = None if plan_error is None else f"cannot write {PLAN_FILE}: {plan_error}"
+    errors = [error for error in (result.week_error, result.lanes_error, *result.look_back_errors, plan_line,
+                                  result.strategic_error) if error is not None]
+    for error in errors:
         print(f"gantry: error: {_flagged(error, marker)}", file=sys.stderr)
-    if plan_error is not None:
-        print(f"gantry: error: cannot write {PLAN_FILE}: {_flagged(plan_error, marker)}", file=sys.stderr)
-    if result.strategic_error is not None:
-        # "cannot render" or "cannot write", as the week view's line; the index has no headline or shares, and
-        # its own list of views no link (#23).
-        print(f"gantry: error: {_flagged(result.strategic_error, marker)}", file=sys.stderr)
     if index_error is not None:
         # The index, or the output folder itself, cannot be written: no marker.
         print(f"gantry: error: cannot write {index}: {_flagged(index_error, marker)}", file=sys.stderr)
@@ -431,8 +439,7 @@ def _build_all(config, *, marker=False):
         print("gantry: error: no site page was written", file=sys.stderr)
         code = 1
     else:
-        code = 0 if (plan_error is None and result.week_error is None and result.strategic_error is None
-                     and not result.look_back_errors) else 1
+        code = 1 if errors else 0
     if marker:
         # The last write: after the plan file, never printed (the fires line stays last on stdout).
         try:
@@ -621,8 +628,8 @@ def _write_snapshot(data):
 
 
 def _snapshot(args):
-    # Imported here: no other command starts claude or looks for devagent's folder,
-    # so no other command loads what does.
+    # Imported here: no other command starts claude or looks for devagent's folder or
+    # Claude Code's, so no other command loads what does.
     import socket
 
     from gantry.devagent_state import UnknownProject
@@ -634,7 +641,8 @@ def _snapshot(args):
     if not ID_TOKEN_RE.fullmatch(machine):
         _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
     try:
-        snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout)
+        snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout,
+                                 text=not args.no_text)
     except UnknownProject as e:
         _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
     data = to_json(snapshot)

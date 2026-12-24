@@ -199,7 +199,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     assert text_of(t, headline) == HEADLINE
     assert attrs["data-source"] and attrs["data-unestimated"] == "1"
     assert headline_and_links((out / "index.html").read_bytes().decode("utf-8"))[1] == [
-        ("Week view", "week.html"), ("Strategic page", "strategic.html"),
+        ("Week view", "week.html"), ("Lane board", "lanes.html"), ("Strategic page", "strategic.html"),
         ("Requirements traceability matrix", "rtm.html"), LOOK_BACK_INDEX_LINK]
     page = tree((out / "strategic.html").read_bytes().decode("utf-8"))
     lines = site_lines(t)
@@ -601,8 +601,8 @@ def test_demo_index_links_week_view(tmp_path, monkeypatch):
 
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    assert index_view_links(out) == [("Week view", "week.html"), ("Strategic page", "strategic.html"),
-        ("Requirements traceability matrix", "rtm.html"), LOOK_BACK_INDEX_LINK]
+    assert index_view_links(out) == [("Week view", "week.html"), ("Lane board", "lanes.html"),
+        ("Strategic page", "strategic.html"), ("Requirements traceability matrix", "rtm.html"), LOOK_BACK_INDEX_LINK]
     assert lands(out, "index.html", "week.html")
 
 

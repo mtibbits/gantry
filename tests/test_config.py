@@ -871,7 +871,7 @@ def test_config_doc_machine_rows():
     for name, (kind, default) in expected.items():
         cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
         assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#278", cells
-    assert "no command reads" in _doc_row("file") and "#282" in _doc_row("file")
+    assert "only when `lane_plan` is set" in _doc_row("file") and "#282" in _doc_row("file")
 
 
 # --- lane_plan (#283) ----------------------------------------------------------------
@@ -885,10 +885,9 @@ def test_lane_plan_is_optional(tmp_path):
 
 
 def test_config_doc_lane_plan_row():
-    # docs/config.md's editor note names this test: the row changes when a command reads the plan.
     cells = [cell.strip() for cell in _doc_row("lane_plan").split("|")[1:-1]]
     assert (cells[1], cells[2], cells[3], cells[5]) == ("path", "no", "none", "#283")
-    assert "(lane-plan.md)" in cells[4] and "no command reads it yet" in cells[4]
+    assert "(lane-plan.md)" in cells[4] and "without it there is no such page" in cells[4]
 
 
 # --- the [serve] table (#64) --------------------------------------------------------

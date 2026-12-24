@@ -247,19 +247,20 @@ def written_files(out):
 def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
-    assert written_files(out) == sorted(["index.html", "strategic.html", "week.html", "week-plan.json", "rtm.html",
-                                         "rtm.csv", *LOOK_BACKS, *(f"sites/{s}.html" for s in READABLE)])
+    assert written_files(out) == sorted(["index.html", "strategic.html", "week.html", "lanes.html", "week-plan.json",
+                                         "rtm.html", "rtm.csv", *LOOK_BACKS, *(f"sites/{s}.html" for s in READABLE)])
     printed = stdout.splitlines()
     # The fires line is last (#32).
     assert printed[-1] == DEMO_FIRES_LINE
     printed = printed[:-1]
     projects = [p for p in sample_projects() if p in READABLE]
-    # The paths (the week view, #38, then the look-back pages newest first, #300, then strategic.html,
-    # #23, then rtm.html and rtm.csv, #73, before the index; the plan file last, #61), then the
+    # The paths (the week view, #38, then the lane board, #288, the look-back pages newest first, #300,
+    # strategic.html, #23, rtm.html and rtm.csv, #73, before the index; the plan file last, #61), then the
     # in-trace sample sites' trace lines (#20, #71), in config order.
     assert printed[:-2] == [str(out / "sites" / f"{s}.html") for s in projects] + [
-        str(out / "week.html"), *(str(out / name) for name in LOOK_BACKS), str(out / "strategic.html"),
-        str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"), str(out / "week-plan.json")]
+        str(out / "week.html"), str(out / "lanes.html"), *(str(out / name) for name in LOOK_BACKS),
+        str(out / "strategic.html"), str(out / "rtm.html"), str(out / "rtm.csv"), str(out / "index.html"),
+        str(out / "week-plan.json")]
     assert [line.partition(": ")[0] for line in printed[-2:]] == [f"trace {OWN_UNIT}", f"trace {SMALL}"]
     printed = printed[:-2]
     assert all(os.path.isabs(line) for line in printed)
@@ -268,11 +269,11 @@ def test_demo_build_writes_index_and_pages(tmp_path, monkeypatch):
 def test_index_links_every_written_page(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     links = set(content_links((out / "index.html").read_bytes().decode("utf-8")))
-    # Each site page, the week view (#38), the strategic page (#23), the traceability matrix (#73) and
-    # the look-back page of the newest finished week (#300), which links the other weeks.
+    # Each site page, the week view (#38), the lane board (#288), the strategic page (#23), the traceability
+    # matrix (#73) and the look-back page of the newest finished week (#300), which links the other weeks.
     assert links == ({f"sites/{p.name}" for p in (out / "sites").iterdir()}
-                     | {"week.html", "strategic.html", "rtm.html", LOOK_BACKS[1]})
-    assert len(links) == 8
+                     | {"week.html", "lanes.html", "strategic.html", "rtm.html", LOOK_BACKS[1]})
+    assert len(links) == 9
 
 
 @pytest.mark.verifies("gantry:SR-6")
@@ -459,8 +460,8 @@ def test_every_link_lands(tmp_path, monkeypatch):
         links = page_links(text)
         counts[rel] = len(links)
         assert all(lands(out, rel, href) for href in links), rel
-    # The subject set cannot quietly empty: the index links 4 pages and the
-    # week view (#38) and the strategic page, the week view links each leaf
+    # The subject set cannot quietly empty: the index links 4 pages, the
+    # week view (#38), the lane board (#288), the strategic page and the matrix, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
     # twice, #23), in its band, the milestone leaf and the week view (#24),
     # and the leaf of each issue worked in the effort window (#25: harbor's
@@ -472,9 +473,11 @@ def test_every_link_lands(tmp_path, monkeypatch):
     # strategic page links each of its five weekly rows' pages, and each look-back page links the week
     # before it and the week after it; the week of 2026-01-05 links its one finished issue's leaf twice.
     bar = len(nav.VIEWS) + 1
-    assert bar == 5
-    assert counts.pop("index.html") == 8 + bar
+    assert bar == 6
+    assert counts.pop("index.html") == 9 + bar
     assert counts.pop("week.html") > 0  # counted off the plan file in test_week_page_links_land
+    # The lane board (#288): one link in the box of each open issue, lane by lane; the last lane has none.
+    assert counts.pop("lanes.html") == 3 + 3 + 2 + 3 + 2 + 2 + 0 + bar
     assert counts.pop("strategic.html") == 7 + 6 + len(LOOK_BACKS) + bar
     assert [counts.pop(name) - bar for name in LOOK_BACKS] == [1, 2, 2 + 2, 2, 1]
     # The traceability matrix (#73): its CSV, the 24 serving leaves of its requirement rows and the
@@ -511,7 +514,7 @@ def test_encoded_key_anchor_and_href_land(tmp_path):
 def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
-    assert len(pages) == 8 + len(LOOK_BACKS)
+    assert len(pages) == 9 + len(LOOK_BACKS)
     for rel, text in pages.items():
         assert_no_external_resources(text)
         assert_page_safe(text, [])
@@ -526,6 +529,8 @@ STDERR_FORMS = (
     "gantry: error: cannot write week-plan.json: <reason>",
     "gantry: error: cannot render week.html: <type>: <message>",
     "gantry: error: cannot write week.html: <reason>",
+    "gantry: error: cannot render lanes.html: <type>: <message>",
+    "gantry: error: cannot write lanes.html: <reason>",
     "gantry: error: cannot render strategic.html: <type>: <message>",
     "gantry: error: cannot write strategic.html: <reason>",
     "gantry: error: no site page was written",
@@ -587,7 +592,8 @@ def test_unwritable_sites_folder_still_writes_index(tmp_path, monkeypatch):
     (copy / "out" / "sites").write_bytes(b"a file, not a folder")
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
     weeks = "".join(f"{out / name}\n" for name in LOOK_BACKS)
-    assert (code, stdout) == (1, f"{out / 'week.html'}\n{weeks}{out / 'strategic.html'}\n{out / 'rtm.html'}\n{out / 'rtm.csv'}\n{out / 'index.html'}\n"
+    assert (code, stdout) == (1, f"{out / 'week.html'}\n{out / 'lanes.html'}\n{weeks}{out / 'strategic.html'}\n{out / 'rtm.html'}\n"
+                                 f"{out / 'rtm.csv'}\n{out / 'index.html'}\n"
                                  f"{out / 'week-plan.json'}\n{DEMO_FIRES_LINE}\n")
     lines = stderr.splitlines()
     for name in READABLE:
@@ -1067,10 +1073,11 @@ def test_build_homes_name_the_plan_file(capsys):
         assert "plan file cannot be written" in text, rel
         assert "strategic.html cannot be made or written" in text, rel
     readme = " ".join((ROOT / "README.md").read_bytes().decode("utf-8").split())
-    assert ("its page paths (`index.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`, "
+    assert ("its page paths (`index.html`, `lanes.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`, "
             "`look-back-week-<start>.html`)") in readme
     doc = " ".join((ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").split())
-    assert "Ten more lines can follow on stderr" in doc  # three of them a look-back page's (#300)
+    # two of them the lane board's (#288), three a look-back page's (#300)
+    assert "Twelve more lines can follow on stderr" in doc
     for rel in ("docs/worksite-page.md", "docs/config.md", "commands/build.md", "gantry/cli.py"):
         text = " ".join((ROOT / rel).read_bytes().decode("utf-8").split())
         assert "the week page cannot be rendered or written" in text, rel
@@ -1401,9 +1408,9 @@ def test_demo_writes_week_page(tmp_path, monkeypatch):
     text = (out / "week.html").read_bytes().decode("utf-8")
     assert '<p class="label stamp">sample data as of 2026-01-20</p>' in text
     printed = stdout.splitlines()
-    # The look-back pages (#300), the strategic page (#23), then rtm.html and rtm.csv (#73), are written
-    # between the week view and the index.
-    assert printed.index(str(out / "week.html")) + len(LOOK_BACKS) + 4 == printed.index(str(out / "index.html"))
+    # The lane board (#288), the look-back pages (#300), the strategic page (#23), then rtm.html and rtm.csv
+    # (#73), are written between the week view and the index.
+    assert printed.index(str(out / "week.html")) + len(LOOK_BACKS) + 5 == printed.index(str(out / "index.html"))
 
 
 def view_links(out):

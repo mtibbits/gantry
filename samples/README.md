@@ -75,11 +75,12 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   JSON. The file's own `generated_at` is a placeholder.
 - `lane-plan.toml`: the sample installation's lane plan (#283), in
   [Gantry's format](../docs/lane-plan.md), named by the `lane_plan` key of
-  `gantry.sample.toml`. Its four lanes run on the three sample machines. Two
-  share a name on different machines, one works on two sites, one issue is
-  held back and one is finished. Each issue is a leaf of its site, so the
-  plan has no problem; keep it so when a sample `WBS.md` changes. No command
-  reads it yet.
+  `gantry.sample.toml`. Its seven lanes run on two of the three sample
+  machines, one in each state the lane board can show. Two share a name on
+  different machines, one works on two sites, three issues are held back, and
+  one lane is finished. Each issue is a leaf of its site, so the
+  plan has no problem; keep it so when a sample `WBS.md` changes. A build
+  draws its lanes on `lanes.html`.
 - `live/`: the live snapshots of two made-up machines (#278), in
   [Gantry's format](../docs/live-snapshot.md), named by the
   `[machine.<name>]` tables of `gantry.sample.toml`. Ages count from the
@@ -90,8 +91,8 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   read. Its two harbor records are the text of `harbor/Issue-13` and
   `harbor/Issue-6`; change those files and the snapshot together.
   `tern.json` was taken almost two hours before, so it is old. The third
-  machine, `plover`, names a file that does not exist on purpose. No command
-  reads this folder yet.
+  machine, `plover`, names a file that does not exist on purpose. A build
+  reads this folder for `lanes.html`.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
   Its `[look_back]` table (#300) asks for the look-back pages of the week

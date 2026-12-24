@@ -33,6 +33,30 @@ issues = ["Issue-9", "Issue-8"]
 
 [[lane]]
 name = "lamp"
-machine = "plover"
+machine = "gannet"
 sites = ["lighthouse"]
 issues = ["Issue-7", "Issue-12", "Issue-10"]
+
+# The first is at its merge step, and the second waits for one of the lane above.
+[[lane]]
+name = "keeper"
+machine = "gannet"
+sites = ["lighthouse"]
+issues = ["Issue-9", "Issue-8"]
+
+# Nothing here can start: every issue is held back.
+[[lane]]
+name = "water"
+machine = "gannet"
+sites = ["orchard"]
+issues = [
+  {issue = "Issue-5", held_back = true, note = "After the thaw."},
+  {issue = "Issue-6", held_back = true},
+]
+
+# All finished: the lane has no open issue.
+[[lane]]
+name = "quay"
+machine = "gannet"
+sites = ["harbor"]
+issues = ["Issue-3", "Issue-4", "Issue-5"]

@@ -9,7 +9,7 @@ from gantry import build
 from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.render import embed_json, esc
-from gantry.views import nav, rtm, strategic, week
+from gantry.views import lanes, nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
 from sample_roles import LOOK_BACKS
@@ -22,6 +22,7 @@ from test_worksite_page import by_id, find, tree
 # The views write_all renders: {file: (the module it calls the renderer through, the renderer)}.
 RENDERERS = {
     "week.html": (week, "render_week"),
+    "lanes.html": (lanes, "render_lanes"),
     "strategic.html": (strategic, "render_strategic"),
     "rtm.html": (rtm, "render_rtm"),
     "index.html": (build, "render_index"),
@@ -29,12 +30,30 @@ RENDERERS = {
 
 
 ALL_VIEWS = tuple(file for file, _ in nav.VIEWS)
+LANES = b"""lane_plan_version = 1
+
+[[lane]]
+name = "first"
+machine = "gannet"
+sites = ["alpha"]
+issues = ["Issue-1"]
+
+[[lane]]
+name = "second"
+machine = "gannet"
+sites = ["beta"]
+issues = ["Issue-1"]
+"""
 
 
 def two_sites(tmp_path):
-    """The config of an installation with two built sites, alpha and beta; its output is <tmp_path>/out."""
+    """The config of an installation with two built sites, alpha and beta, and a lane on each, so that every
+    view renders; its output is <tmp_path>/out."""
     page = hp.fixture_source("page")
-    return write_site_tree(tmp_path, {"alpha": page, "beta": page})
+    config = write_site_tree(tmp_path, {"alpha": page, "beta": page}, tail='[machine.gannet]\nfile = "gannet.json"\n',
+                             lane_plan='"lanes.toml"')
+    (tmp_path / "lanes.toml").write_bytes(LANES)
+    return config
 
 
 def block(out, file):
@@ -130,7 +149,7 @@ def test_site_write_failure_renders_the_views_again(tmp_path, monkeypatch):
         assert not [href for href in page_links(read(out, file)) if href.startswith("sites/beta.html")], file
 
 
-@pytest.mark.parametrize("file, code", [("week.html", 1), ("strategic.html", 1), ("rtm.html", 0)])
+@pytest.mark.parametrize("file, code", [("week.html", 1), ("lanes.html", 1), ("strategic.html", 1), ("rtm.html", 0)])
 def test_second_render_failure_is_reported(tmp_path, monkeypatch, file, code):
     config = two_sites(tmp_path)
     out = tmp_path / "out"
@@ -167,9 +186,9 @@ def test_index_keeps_its_list_when_the_matrix_is_not_written(tmp_path, file):
     out = tmp_path / "out"
     block(out, file)
     assert run_main("--config", str(config))[0] == 0
-    first, second, third = [text for text, _ in index_items(out)]
-    assert (first, second) == (week.LINK[0], strategic.VIEW_LINK[0])
-    assert third.startswith(f"RTM not built: cannot write {file}: ")
+    *others, last = [text for text, _ in index_items(out)]
+    assert others == [week.LINK[0], lanes.LINK[0], strategic.VIEW_LINK[0]]
+    assert last.startswith(f"RTM not built: cannot write {file}: ")
     t = tree(read(out, "index.html"))
     assert find(t, None, within=by_id(t, "headline"))
 
@@ -183,7 +202,8 @@ def test_index_first_render_error_stands(tmp_path, monkeypatch):
     assert events.count("index.html") == 1
     assert "first" in index_error
     assert not (out / "index.html").exists()
-    assert [path.name for path in written] == ["alpha.html", "week.html", "strategic.html", "rtm.html", "rtm.csv"]
+    assert [path.name for path in written] == ["alpha.html", "week.html", "lanes.html", "strategic.html", "rtm.html",
+                                                  "rtm.csv"]
     others = [view for view in ALL_VIEWS if view != "index.html"]
     assert list(result.views) == others
     assert {rel: bar_files(text) for rel, text in written_pages(out).items()} == dict.fromkeys(
@@ -217,10 +237,10 @@ def test_index_render_fault_writes_no_page(tmp_path, monkeypatch):
 def test_bar_markup():
     assert nav.bar(ALL_VIEWS, "week.html") == (
         '<nav aria-label="Views"><a href="index.html">Index</a><a href="week.html" aria-current="page">Week plan</a>'
-        '<a href="strategic.html">Strategic</a><a href="rtm.html">Traceability</a></nav>')
+        '<a href="lanes.html">Lanes</a><a href="strategic.html">Strategic</a><a href="rtm.html">Traceability</a></nav>')
     assert nav.bar(ALL_VIEWS, None) == (
         '<nav aria-label="Views"><a href="../index.html" aria-current="true">Index</a><a href="../week.html">Week plan</a>'
-        '<a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
+        '<a href="../lanes.html">Lanes</a><a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
 
 
 def test_bar_links_the_look_back():
@@ -246,7 +266,7 @@ def test_bar_leaves_out_a_view_not_given():
 
 
 def test_views_are_the_files_the_views_write():
-    assert ALL_VIEWS == (nav.INDEX, week.PAGE, strategic.STRATEGIC_FILE, rtm.PAGE)
+    assert ALL_VIEWS == (nav.INDEX, week.PAGE, lanes.PAGE, strategic.STRATEGIC_FILE, rtm.PAGE)
 
 
 def test_place_needs_exactly_one_slot():
@@ -315,7 +335,7 @@ def test_every_page_of_the_sample_build_has_the_bar(sample_pages):
         assert all(lands(out, rel, href) for href, _ in links), rel
 
 
-@pytest.mark.parametrize("file", ["week.html", "strategic.html", "rtm.html"])
+@pytest.mark.parametrize("file", ["week.html", "lanes.html", "strategic.html", "rtm.html"])
 def test_a_view_that_did_not_render_has_no_link(tmp_path, monkeypatch, file):
     config = two_sites(tmp_path)
     spy(monkeypatch, {file: lambda n: ValueError("x")})

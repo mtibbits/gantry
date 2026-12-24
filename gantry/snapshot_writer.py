@@ -1,18 +1,19 @@
 """One machine's live snapshot, taken and written (#279).
 
-    take_snapshot(projects, machine=..., environ=..., seconds=...) -> Snapshot
+    take_snapshot(projects, machine=..., environ=..., seconds=..., text=...) -> Snapshot
     to_json(snapshot) -> bytes
 
-take_snapshot joins claude's list of sessions (gantry.claude_sessions) with
-devagent's records of the named projects (gantry.devagent_state) and the
-checklist.md and STUCK file of each issue in work there. It changes nothing.
+take_snapshot joins claude's list of sessions (gantry.claude_sessions) and what
+each one's transcript says (gantry.claude_transcripts) with devagent's records
+of the named projects (gantry.devagent_state) and the checklist.md and STUCK
+file of each issue in work there. It changes nothing.
 What cannot be read is named in the snapshot's `not_read`, and the rest is
 kept. A session outside the named projects is a state and nothing else.
 docs/live-snapshot.md states the rules, and the format, which
 gantry.live_snapshot reads.
 
-`gantry snapshot` is the only caller. What each session is doing (#280) and
-the machine service (#281) build on these two, and may still change them.
+`gantry snapshot` is the only caller. The machine service (#281) builds on these
+two, and may still change them.
 """
 
 import json
@@ -23,6 +24,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 
 from gantry.claude_sessions import list_sessions
+from gantry.claude_transcripts import LATE, MISSING, NO_FACTS, NO_FOLDER, Transcripts, facts_of
 from gantry.devagent_records import (
     CHECKLIST_FILE,
     FILE_CANNOT_READ,
@@ -40,7 +42,7 @@ from gantry.devagent_records import (
     _why,
 )
 from gantry.devagent_state import ISSUE_RE, KEY, RETRY_SECONDS, devagent_home, read_state
-from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot
+from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot, time_text
 from gantry.roots import (
     OutsideRoots,
     entry_confined,
@@ -48,8 +50,13 @@ from gantry.roots import (
 )
 
 # Of the time limit: claude's share, counted from the start, and what ending it may
-# take after that, never more than a second. The rest is left for the files.
+# take after that, never more than a second. Transcripts are read until their share,
+# counted from the start too, is over. The rest is left for the issues.
 CLAUDE_SHARE, GRACE_SHARE, GRACE_SECONDS = 0.7, 0.1, 1.0
+TRANSCRIPT_SHARE = 0.85
+
+SAID_CHARACTERS = 2000  # of a session's last message, its end
+SILENT_AFTER = timedelta(hours=3)  # a background job with no word for this long may be gone
 
 MAX_FILE_BYTES = 1024 * 1024
 REPLACING_REFUSES = os.name == "nt"  # Windows refuses a file while devagent replaces it
@@ -61,7 +68,10 @@ CHANGED = "changed while it was read"
 TIME_LIMIT = "the time limit was reached"
 FILE_TOO_LARGE = "{name} is larger than {limit} bytes"
 SHARED = "its folder is another project's too"  # one that was not named
-REASONS = (CHANGED, TIME_LIMIT, FILE_TOO_LARGE, SHARED)
+NO_TRANSCRIPTS = "Claude Code's folder of transcripts could not be read"
+SOME_TRANSCRIPTS = "{bad} of {total} transcripts could not be read"
+UNKNOWN_STEP = "the step it stopped before does not have the form Gantry knows"
+REASONS = (CHANGED, TIME_LIMIT, FILE_TOO_LARGE, SHARED, NO_TRANSCRIPTS, SOME_TRANSCRIPTS, UNKNOWN_STEP)
 
 # The part of the format each file is.
 PARTS = {CHECKLIST_FILE: "checklist", STUCK_FILE: "stuck"}
@@ -75,12 +85,86 @@ def _now() -> datetime:
 # --- the sessions ---------------------------------------------------------------------------
 
 
-def _placed(found, state) -> Session:
-    """The session with its project and issue, or its state alone when it is in no named project."""
+def _read_transcripts(sessions, environ, late) -> tuple[list, tuple]:
+    """([each session's facts], NotReads), read one after another until `late`."""
+    transcripts, facts, faults = Transcripts(environ), [], []
+    for session in sessions:
+        known = None
+        ends, fault = transcripts.lines(session.id, late)
+        if fault is None:
+            known = facts_of(ends, _now(), late)
+            fault = LATE if known is None else None
+        facts.append(known or NO_FACTS)
+        if fault not in (None, MISSING):  # a session that has said nothing has no transcript yet
+            faults.append(fault)
+    if not faults:
+        return facts, ()
+    if NO_FOLDER in faults:
+        reason = NO_TRANSCRIPTS
+    elif LATE in faults:
+        reason = TIME_LIMIT
+    else:
+        reason = SOME_TRANSCRIPTS.format(bad=len(faults), total=len(sessions))
+    return facts, (NotRead("transcripts", reason),)
+
+
+def _doing(found, facts, now) -> tuple[str, datetime | None, datetime | None]:
+    """(what the session is doing, since when, when its background job started): the
+    table in docs/live-snapshot.md, "What a transcript tells", from the top.
+
+    What claude reports wins. A session is idle only when claude says that it is at
+    rest and nothing that was not read could say otherwise."""
+    if found.state != "unknown":
+        return found.state, None, None
+    if facts.asks:
+        return "needs_operator", facts.said_at, None
+    running = [job for job in facts.jobs if job.heard is not None and now - job.heard <= SILENT_AFTER]
+    if running:
+        started = min((job.started for job in running if job.started is not None), default=None)
+        return "waiting_on_job", facts.said_at, started
+    if found.at_rest and (facts.stopped_before is not None or facts.break_dropped):
+        return "idle", facts.said_at, None
+    if found.at_rest and not facts.jobs and facts.answered and facts.last_line_whole:
+        return "idle", facts.said_at, None
+    return "unknown", None, None
+
+
+def _place(found, facts, state) -> tuple[str | None, str | None]:
+    """The (project, issue) the session is in, None for what is not known; a project that was not named is none.
+
+    A transcript that names a project that was not named is about that project,
+    wherever the session runs. Otherwise an issue that the folder settles stands,
+    then the issue the transcript names, then the project of the folder. An issue
+    from the start of a transcript may be an old one, so it never takes a session
+    out of the folder of a project that was not named."""
     site, issue = state.owner_of(found.cwd)
+    if facts.issue is None:
+        return site, issue
+    if all(project.name != facts.project for project in state.projects):
+        return None, None
+    if issue is not None:
+        return site, issue
+    if facts.from_start and state.may_be_others(found.cwd):
+        return None, None
+    return facts.project, facts.issue
+
+
+def _session(found, facts, state, taken, text) -> tuple[Session, tuple]:
+    """(the session, NotReads). In no named project it is a state and nothing else."""
+    doing, since, job_started = _doing(found, facts, _now())
+    site, issue = _place(found, facts, state)
     if site is None:
-        return Session(found.state)
-    return Session(found.state, id=found.id, name=found.name, waiting_for=found.waiting_for, site=site, issue=issue)
+        return Session(doing), ()
+
+    def known(time):  # a transcript is read after `taken`, and may be newer
+        return None if time is None else min(time, taken)
+
+    stopped = doing != "working"  # a busy session has gone on
+    session = Session(doing, id=found.id, name=found.name, waiting_for=found.waiting_for, since=known(since),
+                      job_started=known(job_started), site=site, issue=issue, last_activity=known(facts.last_activity),
+                      last_said=facts.last_said[-SAID_CHARACTERS:] if text and facts.last_said else None,
+                      stopped_before=facts.stopped_before if stopped else None)
+    return session, (NotRead("stopped_before", UNKNOWN_STEP, site, issue),) if stopped and facts.break_dropped else ()
 
 
 # --- one issue's two files --------------------------------------------------------------------
@@ -249,21 +333,29 @@ def _working_folder(environ) -> str | None:
     return None if devagent is None else str(devagent)
 
 
-def take_snapshot(projects, *, machine: str, environ, seconds: float) -> Snapshot:
+def take_snapshot(projects, *, machine: str, environ, seconds: float, text: bool) -> Snapshot:
     """This machine's snapshot, covering `projects`, within about `seconds`.
 
-    `machine` is the name the reader's [machine.<name>] table gives it. Raises
+    `machine` is the name the reader's [machine.<name>] table gives it. `text`
+    says whether what sessions said is in it. Raises
     gantry.devagent_state.UnknownProject, before claude is started, and
     nothing else for a fault of what it reads."""
-    started, taken = time.monotonic(), _now()
+    started, now = time.monotonic(), _now()
+    taken = now.astimezone(timezone.utc).replace(microsecond=0)
     state = read_state(projects, environ)
     listed = list_sessions(environ, cwd=_working_folder(environ),
                            seconds=max(0.0, started + CLAUDE_SHARE * seconds - time.monotonic()),
                            grace=min(GRACE_SECONDS, GRACE_SHARE * seconds))
-    sessions = tuple(_placed(found, state) for found in listed.sessions)
-    issues, not_read = [], []
+    facts, unread = _read_transcripts(listed.sessions, environ,
+                                      lambda: time.monotonic() >= started + TRANSCRIPT_SHARE * seconds)
+    sessions, issues, not_read = [], [], []
     if listed.problem is not None:
         not_read.append(NotRead("sessions", listed.problem))
+    not_read += unread
+    for found, known in zip(listed.sessions, facts):
+        session, dropped = _session(found, known, state, taken, text)
+        sessions.append(session)
+        not_read += dropped
     for project in state.projects:
         tied = {s.issue for s in sessions if s.site == project.name and s.issue is not None}
         records, faults = _read_issues(project, tied, state, lambda: time.monotonic() >= started + seconds)
@@ -271,11 +363,11 @@ def take_snapshot(projects, *, machine: str, environ, seconds: float) -> Snapsho
         not_read += faults
     return Snapshot(
         machine=machine,
-        taken_at=taken.astimezone(timezone.utc).replace(microsecond=0),
-        utc_offset_minutes=taken.utcoffset() // timedelta(minutes=1),
+        taken_at=taken,
+        utc_offset_minutes=now.utcoffset() // timedelta(minutes=1),
         projects=tuple(project.name for project in state.projects),
-        text_left_out=False,  # nothing is left out on purpose: no session's text is read yet (#280)
-        sessions=sessions,
+        text_left_out=not text,
+        sessions=tuple(sessions),
         issues=tuple(issues),
         dependencies=tuple(d for project in state.projects for d in project.dependencies),
         not_read=tuple(not_read),
@@ -286,7 +378,7 @@ def _plain(value):
     """The value as JSON holds it. A record gives the fields that are known: an
     absent key and null mean the same where a key is optional."""
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+        return time_text(value)
     if is_dataclass(value):
         return {f.name: _plain(getattr(value, f.name)) for f in fields(value) if getattr(value, f.name) is not None}
     return value

@@ -96,16 +96,24 @@ class DevagentState:
         The deepest recorded folder that holds it decides. When that is one of a
         project that was not named, or of two projects, it is in none. The issue is
         known only in a worktree itself, recorded for that one issue."""
-        folder = resolved_for_comparison(folder) if folder is not None else None
-        if folder is None:
-            return None, None
-        holding = next((outer for outer in (folder, *folder.parents) if outer in self._claims), None)
-        claims = self._claims.get(holding, ())
+        here, claims = self._claims_on(folder)
         names = {name for name, _ in claims}
         if len(names) != 1:
             return None, None
         issues = {issue for _, issue in claims if issue is not None}
-        return names.pop(), issues.pop() if holding == folder and len(issues) == 1 else None
+        return names.pop(), issues.pop() if here and len(issues) == 1 else None
+
+    def may_be_others(self, folder) -> bool:
+        """Whether `folder` is in one of a project that was not named, perhaps beside a named one's claim."""
+        return (None, None) in self._claims_on(folder)[1]
+
+    def _claims_on(self, folder) -> tuple[bool, set]:
+        """(whether `folder` is a recorded folder itself, the claims on the deepest recorded folder that holds it)."""
+        resolved = resolved_for_comparison(folder) if folder is not None else None
+        for outer in (resolved, *resolved.parents) if resolved is not None else ():
+            if outer in self._claims:
+                return outer == resolved, self._claims[outer]
+        return False, set()
 
     def shares_planning(self, project) -> bool:
         """Whether the project's planning folder is also that of one that was not named."""

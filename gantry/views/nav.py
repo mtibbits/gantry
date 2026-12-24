@@ -14,9 +14,11 @@ from gantry.render import esc, sheet
 SLOT = "<nav></nav>"
 LABEL = "Views"
 INDEX = "index.html"
-# Each view's file and its words in the bar, in the bar's order. The words are short: these four fit a
-# phone 390 px wide. With the look-back entry (#300) the bar is wider than that, and scrolls sideways.
-VIEWS = ((INDEX, "Index"), ("week.html", "Week plan"), ("strategic.html", "Strategic"), ("rtm.html", "Traceability"))
+# Each view's file and its words in the bar, in the bar's order. The words are short: Index, Week plan, Strategic
+# and Traceability fit a phone 390 px wide. With Lanes and the look-back entry (#300) the bar is wider than that,
+# and scrolls sideways.
+VIEWS = ((INDEX, "Index"), ("week.html", "Week plan"), ("lanes.html", "Lanes"), ("strategic.html", "Strategic"),
+         ("rtm.html", "Traceability"))
 SHEET = "templates/nav.css"
 # The look-back pages' entry (#300), after VIEWS: its file changes from week to week, so it is passed.
 LOOK_BACK = "Look-back"

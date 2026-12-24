@@ -8,8 +8,8 @@ takes bytes, not a path, so a snapshot fetched from a machine (#282) reads
 like a file. It never raises on any bytes. read_machines reads the file of
 every `[machine.<name>]` table, under the run's roots only. Neither reads a
 clock: the reference time is passed. docs/live-snapshot.md is the format's
-contract. No command calls either yet; gantry/snapshot_writer.py writes the
-format (#279).
+contract. The lane board (gantry/lane_board.py) reads them in a build;
+gantry/snapshot_writer.py writes the format (#279).
 
 Every string comes back exactly as the snapshot holds it, markup, control
 characters and lone surrogates included: a page that shows one escapes it.
@@ -36,12 +36,19 @@ PARTS = {
     "dependencies": ("site",),
     "checklist": ("site", "issue"),
     "stuck": ("site", "issue"),
+    "stopped_before": ("site",),
+    "transcripts": (),
 }
 # The parts that are an issue's own record: an issue cannot be listed and lack one.
 RECORD_PARTS = ("checklist", "stuck")
+# The parts that are about sessions alone: with one of them, every issue's record is still there.
+HIDE_NO_RECORD = ("stopped_before", "transcripts")
 
 READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
 STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
+
+# The reason of a missing machine that only the server reads. No config can name one before #282.
+BY_SERVER = "not read by a build"
 
 LABEL = "the snapshot"
 NOT_JSON = "the snapshot is not valid JSON: {reason}"
@@ -55,6 +62,12 @@ TOO_OLD = "the snapshot was taken {n} seconds before the reference time; the lim
 
 # Used with fullmatch. The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
+
+
+def time_text(at: datetime) -> str:
+    """An aware time as the format writes it. Not by strftime: its %Y does not pad an early year on every
+    Python. OverflowError when UTC cannot hold it."""
+    return at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
 
 
 @dataclass(frozen=True)

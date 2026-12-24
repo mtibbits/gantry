@@ -326,7 +326,7 @@ def test_demo_output_passes(demo_out, capsys):
     assert check_demo.check(demo_out) == []
     assert check_demo.main([str(demo_out)]) == 0
     out = capsys.readouterr()
-    assert out.out.splitlines() == ["check_demo: ok: 13 pages, 4 site pages, 16 expected entries"]
+    assert out.out.splitlines() == ["check_demo: ok: 14 pages, 4 site pages, 17 expected entries"]
     assert out.err == ""
 
 
@@ -362,6 +362,7 @@ def test_expected_list_is_well_formed():
         ("view", "strategic.html", None, 23, "required"),
         ("view", "daily.html", None, 34, "pending"),
         ("view", "week.html", None, 38, "required"),
+        ("view", "lanes.html", None, 288, "required"),
         ("data", "week-plan.json", None, 61, "required"),
         ("view", "rtm.html", None, 73, "required"),
         ("data", "rtm.csv", None, 73, "required"),

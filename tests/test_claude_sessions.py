@@ -19,7 +19,7 @@ from helpers_snapshot import WINDOWS, claude_stand_in, path_only, with_grandchil
 PLANTED = "PLANTED-7f3a"
 ENTRY = {"kind": "interactive", "pid": 7, "sessionId": "s-1", "name": "harbor crane", "cwd": "harbor",
          "startedAt": 1, "status": "busy"}
-ONE = [ClaudeSession("working", "s-1", "harbor crane", None, "harbor")]
+ONE = [ClaudeSession("working", "s-1", "harbor crane", None, "harbor", at_rest=False)]
 UNKNOWN_FORM = "{bad} of {total} sessions have a form Gantry does not know"
 
 
@@ -51,20 +51,41 @@ def test_state_table(keys, state):
     assert [s.state for s in result.sessions] == [state]
 
 
+@pytest.mark.parametrize("keys, at_rest", [
+    ({"status": "idle"}, True),
+    ({"state": "done"}, True),
+    ({"state": "failed"}, True),
+    ({"state": "stopped"}, True),
+    ({"status": "idle", "state": "done"}, True),
+    ({"status": "idle", "state": "working"}, False),
+    ({"status": "idle", "state": "blocked"}, False),
+    ({"status": "busy", "state": "done"}, False),
+    ({"status": "waiting"}, False),
+    ({"status": "thinking"}, False),
+    ({"state": "paused"}, False),
+    ({"status": ["idle"]}, False),
+    ({}, False),
+], ids=str)
+def test_at_rest_words(keys, at_rest):
+    """Only a word that is known to mean rest does: any other leaves the session's state unknown."""
+    session, = read([{"sessionId": "s-1", **keys}]).sessions
+    assert session.at_rest is at_rest
+
+
 def test_waiting_session_says_what_for():
     session, = read([{**ENTRY, "status": "waiting", "waitingFor": "permission prompt"}]).sessions
-    assert session == ClaudeSession("needs_operator", "s-1", "harbor crane", "permission prompt", "harbor")
+    assert session == ClaudeSession("needs_operator", "s-1", "harbor crane", "permission prompt", "harbor", at_rest=False)
     assert read([{**ENTRY, "waitingFor": "permission prompt"}]).sessions[0].waiting_for is None
 
 
 def test_blocked_background_session_without_a_process():
     result = read([{"id": "b-2", "kind": "background", "state": "blocked", "cwd": "quarry", "startedAt": 1}])
-    assert result == SessionList((ClaudeSession("needs_operator", "b-2", None, None, "quarry"),), None)
+    assert result == SessionList((ClaudeSession("needs_operator", "b-2", None, None, "quarry", at_rest=False),), None)
 
 
 def test_wrong_types_and_empty_texts_read_as_not_known():
     entry = {"sessionId": 3, "id": "", "name": ["x"], "cwd": None, "status": "waiting", "waitingFor": ""}
-    assert read([entry]).sessions == (ClaudeSession("needs_operator", None, None, None, None),)
+    assert read([entry]).sessions == (ClaudeSession("needs_operator", None, None, None, None, at_rest=False),)
 
 
 @pytest.mark.parametrize("data", [

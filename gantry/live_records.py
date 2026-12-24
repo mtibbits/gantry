@@ -6,7 +6,7 @@ An issue's two files exist on the machine where the work runs, and in the planni
 push. For each issue this picks one copy, uses it whole, and names every other one. The checklist's log says
 which copy is newer, since devagent only adds to it: never a file time, and never a snapshot's time.
 
-It is pure: it opens no file, reads no clock and changes nothing it is given. Only the live pages use it.
+It is pure: it opens no file, reads no clock and changes nothing it is given. Only the lane board uses it.
 docs/live-snapshot.md states the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from gantry.devagent_records import ChecklistState, LogEntry, StuckMarker, read_checklist, read_log, read_stuck
-from gantry.live_snapshot import READ, RECORD_PARTS, IssueRecord, NotRead
+from gantry.live_snapshot import HIDE_NO_RECORD, READ, RECORD_PARTS, IssueRecord, NotRead
 
 # Why a copy is not the one used, against the one that is: its log holds less, or the same, or each log has
 # an entry the other lacks, or one of its files could not be read.
@@ -161,9 +161,11 @@ def _sources(planning, machines, last_read):
 
 
 def _projects_read_in_full(machines) -> frozenset[str]:
-    """The projects that every configured machine covers, when each was read now and lacks nothing. With no
-    machine there is none: nobody has said that a STUCK file is gone."""
-    if not machines or any(result.status != READ or result.snapshot.not_read for result in machines.values()):
+    """The projects that every configured machine covers, when each was read now and lacks nothing that could
+    hide a STUCK file. With no machine there is none: nobody has said that a STUCK file is gone."""
+    if not machines or any(result.status != READ or any(part.part not in HIDE_NO_RECORD
+                                                        for part in result.snapshot.not_read)
+                           for result in machines.values()):
         return frozenset()
     return frozenset.intersection(*(frozenset(result.snapshot.projects) for result in machines.values()))
 

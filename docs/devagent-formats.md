@@ -180,10 +180,10 @@ reaches the planning repository only at the cleanup of its own issue, on
 the machine that wrote it; the cleanup of another issue leaves it out. A
 STUCK marker written on another machine is invisible here until then, and
 devagent never commits one that is deleted before that cleanup. How such
-records reach the build machine is outside Gantry. For the live pages alone,
+records reach the build machine is outside Gantry. For the lane board alone,
 a machine's snapshot brings them ([which copy
-counts](live-snapshot.md#which-copy-of-an-issue-counts)); a build still sees
-only its own copy. `/devagent:status`
+counts](live-snapshot.md#which-copy-of-an-issue-counts)); every other page still
+sees only the build's own copy. `/devagent:status`
 reads a STUCK marker only for each project's active issue, from its own
 machine's state (`scripts/status.sh:28-51`); Gantry reads every issue
 folder.
@@ -328,8 +328,8 @@ the header's, and costs only itself; its text is still in `body`:
 
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
-parts or `body` yet, so their shape is provisional until the lane board and
-the Do list land (#288, #296).
+parts or `body` yet, so their shape is provisional until the Do list
+lands (#296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is
@@ -411,7 +411,7 @@ starts `## `, in file order:
 A line of another form, such as one written by hand, is still an entry: only
 its `text` is set. A time that does not exist, such as `2026-02-30 09:30` or
 `24:00`, gives `at` `None`, and the step and the message are read all the same.
-No build reads the log.
+A build reads the log only for the lane board.
 
 **A merge that waits.** When devagent's merge step cannot merge yet, it leaves
 its row at `?` and logs why, in one of two forms: `waiting (<rule>): <reason>`
@@ -708,6 +708,25 @@ One entry of a wrong shape is left out and the rest is kept, and the snapshot
 says that the part was not fully read. On Windows, devagent's scripts run in
 Git Bash and may record a folder in its spelling, where the drive is a first
 folder of one letter. Gantry reads that letter as the drive, on Windows only.
+
+### Two lines of `next.sh`
+
+`gantry snapshot` takes two more things from devagent, out of a session's
+[transcript](live-snapshot.md#what-a-transcript-tells): two lines that
+`scripts/next.sh` prints when the session runs it. Its module is
+`gantry/claude_transcripts.py`, and `test_next_lines_at_both_pins` holds it to
+both pinned releases.
+
+- `dispatch: <project>/<issue> — step <n> (<name>), …` hands over a step
+  (`scripts/next.sh:428`). It names the project and the issue the session works
+  on. devagent 3.5.0 and 5.0.0 print the same line.
+- `PHASE BREAK before step <n> (<name>): …` ends a chain
+  (`scripts/next.sh:381`). The step's number must be from 1 to 99, and its name
+  1 to 40 letters, digits and hyphens. Any other is dropped, and the snapshot
+  says that a step was not read.
+
+Only the output of a command that runs `next.sh` counts. Nothing else on
+either line is kept.
 
 ## Fixtures and the contract test
 
