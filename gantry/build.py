@@ -871,7 +871,7 @@ def write_all(result):
         else:
             result, stale = replace(result, week_error=error), True
     if drawn:
-        if failed:
+        if stale:
             # A site whose page failed must leave the weeks, or their links to its leaves would not land.
             drawn, errors = _draw_look_backs(result, plan, tuple(drawn))
             look_back_errors += errors
