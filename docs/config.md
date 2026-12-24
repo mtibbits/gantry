@@ -83,6 +83,7 @@ reword it and that test together when a command reads the plan. -->
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); no command reads it yet, so it changes no page | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
+| `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
 
 Keys of a `[site.<name>]` table:
 
@@ -124,6 +125,13 @@ Keys of the `[serve]` table:
 
 `gantry serve` also needs `[refresh] dir`, the folder it serves the live build
 from; without it, or without `address`, it exits 1 naming the missing key.
+
+Keys of the `[look_back]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `week_start` | a string: a day and a 24-hour time with one space between, such as `"friday 09:00"`; the day is a full English name in any case, the hour is `00` to `23` and the minute `00` to `59` (a short name, `24:00`, a missing time or a space before or after is refused) | no | `"monday 00:00"` | the local day and time at which a look-back week starts. Local time is the build machine's, as for `as_of`; in [sample mode](demo.md) it is UTC. When the time is one that the clock skips on that day, the week starts within the hour of it: the file name and the links between weeks give the time written here, and the page's own heading gives the instant, so the two can differ on that one week | #300 |
+| `weeks` | an integer from 1 to 26 (a float or a boolean is refused) | no | `4` | how many weeks before the week in progress get a page; a build writes one page more than this, for the week in progress | #300 |
 
 Keys of the `[requirements]` table:
 
@@ -516,14 +524,15 @@ A later issue that needs a key adds it, in its own change, to:
 1. the key registry in `gantry/config.py` (`KEYS`, `SITE_KEYS` for a
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
    table, `REFRESH_KEYS` for a key of the `[refresh]` table, `MACHINE_KEYS`
-   for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table, or
-   `SERVE_KEYS` for a key of the `[serve]` table), with its
+   for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table,
+   `SERVE_KEYS` for a key of the `[serve]` table, or `LOOK_BACK_KEYS` for
+   a key of the `[look_back]` table), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,
    `RefreshSettings` for a `[refresh]` key, `MachineSettings` for a
-   per-machine key, `LiveSettings` for a `[live]` key, or `ServeSettings`
-   for a `[serve]` key) that
+   per-machine key, `LiveSettings` for a `[live]` key, `ServeSettings`
+   for a `[serve]` key, or `LookBackSettings` for a `[look_back]` key) that
    `load_config` fills; a path key is resolved there like the
    others (a test checks every registry key has its field);
 3. a row in the tables above, whose Owner cell is the registry's owner
