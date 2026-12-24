@@ -52,6 +52,7 @@ from gantry.roots import (
 CLAUDE_SHARE, GRACE_SHARE, GRACE_SECONDS = 0.7, 0.1, 1.0
 
 MAX_FILE_BYTES = 1024 * 1024
+REPLACING_REFUSES = os.name == "nt"  # Windows refuses a file while devagent replaces it
 REREADS = 3  # how often a pair that changed while it was read is read again
 # An entry of such a name that cannot be looked into may hide a STUCK file.
 ISSUE_LIKE_RE = re.compile(r"Issue-.*|.*-[0-9]+")
@@ -90,6 +91,7 @@ class _Fault:
     """Why something was not read; two readings with the same fault are equal."""
 
     reason: str
+    refused: bool = False  # the system refused the reading, perhaps for a moment only
 
 
 def _read_file(roots, folder, name, site):
@@ -105,7 +107,7 @@ def _read_file(roots, folder, name, site):
     except FileNotFoundError:
         return None
     except (OSError, ValueError, OutsideRoots) as e:
-        return _Fault(FILE_CANNOT_READ.format(name=name, error=_why(e)))
+        return _Fault(FILE_CANNOT_READ.format(name=name, error=_why(e)), refused=True)
     if len(data) > MAX_FILE_BYTES:
         return _Fault(FILE_TOO_LARGE.format(name=name, limit=MAX_FILE_BYTES))
     return data
@@ -138,8 +140,8 @@ def _read_pair(roots, folder, site) -> dict:
 
     before = reading()
     for _ in range(1 + REREADS):
-        if any(isinstance(value, _Fault) for value in before.values()):
-            time.sleep(RETRY_SECONDS)  # Windows refuses a file that is being replaced at that moment
+        if REPLACING_REFUSES and any(isinstance(value, _Fault) and value.refused for value in before.values()):
+            time.sleep(RETRY_SECONDS)
         pair = reading()
         if pair == before:
             return {name: _decoded(name, value) for name, value in pair.items()}

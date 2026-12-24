@@ -201,7 +201,7 @@ def _parser():
         action="append",
         metavar="NAME",
         help="a project in devagent's config; repeat it for more. Of any other project it prints a session's state, "
-        "and what docs/live-snapshot.md lists under Limits",
+        "the name and issue number in a recorded dependency, and what docs/live-snapshot.md states under Limits",
     )
     snapshot.add_argument(
         "--machine",
@@ -582,6 +582,34 @@ def _serve(args):
     return run(config)
 
 
+def _drop(stream):
+    """Close a stream that cannot be written: Python would try again at exit, and end with a code of its own."""
+    try:
+        stream.close()
+    except OSError:
+        pass
+
+
+def _snapshot_line(text):
+    """One line about the snapshot, on standard error when somebody reads it."""
+    if sys.stderr is None:
+        return
+    try:
+        print(f"gantry: {text}", file=sys.stderr, flush=True)
+    except OSError:
+        _drop(sys.stderr)
+
+
+def _write_snapshot(data):
+    if sys.stdout is None:
+        raise OSError("standard output is closed")
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    else:  # a caller's StringIO
+        sys.stdout.write(data.decode("ascii"))
+
+
 def _snapshot(args):
     # Imported here: no other command starts claude or looks for devagent's folder,
     # so no other command loads what does.
@@ -599,24 +627,16 @@ def _snapshot(args):
         snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout)
     except UnknownProject as e:
         _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
-    except KeyboardInterrupt:  # claude is stopped by now
-        return 130
     data = to_json(snapshot)
     if len(data) > MAX_BYTES:
-        print(f"gantry: warning: the snapshot is larger than {MAX_BYTES} bytes, and its reader will refuse it: "
-              "name fewer projects", file=sys.stderr)
+        _snapshot_line(f"warning: the snapshot is larger than {MAX_BYTES} bytes, and its reader will refuse it: "
+                       "name fewer projects")
     try:
-        if hasattr(sys.stdout, "buffer"):
-            sys.stdout.buffer.write(data)
-            sys.stdout.buffer.flush()
-        else:  # a caller's StringIO
-            sys.stdout.write(data.decode("ascii"))
+        _write_snapshot(data)
     except OSError as e:
-        try:
-            sys.stdout.close()  # else Python tries once more at exit, and prints a traceback
-        except OSError:
-            pass
-        print(f"gantry: error: the snapshot was not written: {one_line(error_reason(e))}", file=sys.stderr)
+        if sys.stdout is not None:
+            _drop(sys.stdout)
+        _snapshot_line(f"error: the snapshot was not written: {one_line(error_reason(e))}")
         return 1
     return 0
 
@@ -624,7 +644,10 @@ def _snapshot(args):
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "snapshot":
-        return _snapshot(args)
+        try:
+            return _snapshot(args)
+        except KeyboardInterrupt:  # claude is stopped by now
+            return 130
     if args.command == "portfolio":
         return _portfolio(args)
     if args.command == "fires":

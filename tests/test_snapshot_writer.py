@@ -272,11 +272,19 @@ def test_pair_changed_every_time_is_not_read(changing, tmp_path):
     assert len(readings) == 5
 
 
+def waits(monkeypatch, windows=True):
+    """The waits between two readings, recorded and not waited, as on Windows or elsewhere."""
+    waited = []
+    monkeypatch.setattr(sw, "REPLACING_REFUSES", windows)
+    monkeypatch.setattr(sw, "time", SimpleNamespace(monotonic=time.monotonic, sleep=waited.append))
+    return waited
+
+
 def test_file_refused_for_a_moment_is_read(made, tmp_path, monkeypatch):
     """Windows refuses a file that devagent is replacing; the second reading waits for that to pass."""
     made.write_state("harbor", active="Issue-6")
     made.write_issue("harbor", "Issue-6", CHECKLIST)
-    real, waited = sw.read_bytes_confined, []
+    real, waited = sw.read_bytes_confined, waits(monkeypatch)
 
     def refused(roots, path, **kw):
         if not waited:
@@ -284,10 +292,23 @@ def test_file_refused_for_a_moment_is_read(made, tmp_path, monkeypatch):
         return real(roots, path, **kw)
 
     monkeypatch.setattr(sw, "read_bytes_confined", refused)
-    monkeypatch.setattr(sw, "time", SimpleNamespace(monotonic=time.monotonic, sleep=waited.append))
     snapshot = take(tmp_path)
     assert snapshot.not_read == () and issues(snapshot) == {("harbor", "Issue-6"): (CHECKLIST.decode(), None)}
     assert waited == [devagent_state.RETRY_SECONDS]
+
+
+@pytest.mark.parametrize("windows, refused", [(True, False), (False, True)], ids=["no-file", "not-windows"])
+def test_no_wait_that_cannot_help(made, tmp_path, monkeypatch, windows, refused):
+    made.write_state("harbor", active="Issue-6")
+    folder = made.write_issue("harbor", "Issue-6", CHECKLIST)
+    if refused:
+        def refuse(*args, **kw):
+            raise PermissionError(13, "in use")
+        monkeypatch.setattr(sw, "read_bytes_confined", refuse)
+    else:
+        (folder / "STUCK").mkdir()
+    waited = waits(monkeypatch, windows)
+    assert [n.issue for n in take(tmp_path).not_read] == ["Issue-6"] and waited == []
 
 
 def test_file_swapped_for_a_link_after_the_check_is_not_followed(made, tmp_path, monkeypatch):

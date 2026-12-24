@@ -177,12 +177,17 @@ def test_changes_nothing_in_the_home_folder(made, tmp_path, case):
     assert picture(made.home) != before
 
 
-def test_output_that_cannot_be_written(made, tmp_path):
+@pytest.mark.parametrize("both", [False, True], ids=["output", "output-and-errors"])
+def test_output_that_cannot_be_written(made, tmp_path, both):
     env, _ = healthy(tmp_path, made)
     kept = {k: v for k, v in os.environ.items() if k.upper() != "PATH"}
     ran = subprocess.Popen([sys.executable, "-P", "-m", "gantry", "snapshot", *BOTH], cwd=tmp_path,
-                           env={**kept, **env, "PYTHONPATH": str(ROOT)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                           env={**kept, **env, "PYTHONPATH": str(ROOT)}, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT if both else subprocess.PIPE)
     ran.stdout.close()  # as a pipe's reader that has ended does
+    if both:
+        assert ran.wait(60) == 1
+        return
     with ran.stderr:
         error = ran.stderr.read().decode("utf-8")
     assert ran.wait(60) == 1
@@ -196,6 +201,28 @@ def test_interrupt_is_quiet(made, monkeypatch, capsys):
     monkeypatch.setattr(snapshot_writer, "take_snapshot", interrupted)
     assert cli.main(["snapshot", "--project", "harbor", "--machine", "gannet"]) == 130
     assert capsys.readouterr() == ("", "")
+
+
+class Interrupted:
+    """A standard output on which Ctrl+C arrives during the write."""
+
+    buffer = property(lambda self: self)
+
+    def write(self, data):
+        raise KeyboardInterrupt
+
+
+@pytest.mark.parametrize("stream, code, says", [
+    (Interrupted(), 130, ""),
+    (None, 1, "gantry: error: the snapshot was not written: standard output is closed\n"),
+], ids=["interrupted", "closed-from-the-start"])
+def test_output_that_ends_early(made, tmp_path, monkeypatch, capsys, stream, code, says):
+    env, _ = healthy(tmp_path, made)
+    monkeypatch.setenv("PATH", env["PATH"])
+    with monkeypatch.context() as patched:
+        patched.setattr(sys, "stdout", stream)
+        got = cli.main(["snapshot", "--project", "harbor", "--machine", "gannet"])
+    assert (got, capsys.readouterr().err) == (code, says)
 
 
 def test_output_the_reader_refuses_is_named(made, tmp_path, monkeypatch, capsysbinary):

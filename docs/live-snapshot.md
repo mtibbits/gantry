@@ -259,7 +259,8 @@ that is not read in time is in `not_read`, with `the time limit was reached`.
   is on standard output is not whole.
 - Exit 2: a usage error, such as a project that is not in devagent's config.
   Nothing is on standard output.
-- Exit 130: Ctrl+C. `claude` is stopped first, and nothing is printed.
+- Exit 130: Ctrl+C. `claude` is stopped first. What is on standard output, if
+  the writing had begun, is not whole.
 
 A whole run took about a second on the one machine measured. A limit of one or
 two seconds may therefore leave too little time for `claude`.
