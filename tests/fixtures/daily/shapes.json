@@ -23,7 +23,7 @@
     "list-not-read": ["fires_list", null, "not_read", "fires_list: not valid UTF-8"],
     "list-problems": ["fires_list", null, "read_with_problems", "fires list report entries: 2"],
     "p0-read": ["p0_leaf", "harbor", "read", null],
-    "p0-absent": ["p0_leaf", "quarry", "absent", "no WBS.md"],
+    "p0-absent": ["p0_leaf", "quarry", "absent", "no WBS.md in the planning directory"],
     "p0-not-read": ["p0_leaf", "quarry", "not_read", "WBS.md is not valid UTF-8"],
     "p0-problems": ["p0_leaf", "harbor", "read_with_problems", "WBS.md lines not read as leaves: 1"],
     "p0-no-reason": ["p0_leaf", "quarry", "not_read", null],

@@ -125,6 +125,7 @@ claude --plugin-dir <clone>
 What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
+  daily page `daily.html` ([docs/daily-screen.md](docs/daily-screen.md)), the
   week view `week.html`, the lane board `lanes.html` when the config names a
   lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), the
   strategic page (`strategic.html`), the
@@ -524,7 +525,7 @@ on fail. An installation depends on:
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
-- the output folder: its page paths (`index.html`, `lanes.html`, `rtm.html`,
+- the output folder: its page paths (`daily.html`, `index.html`, `lanes.html`, `rtm.html`,
   `strategic.html`, `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
   columns), and `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));

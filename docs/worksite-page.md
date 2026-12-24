@@ -2017,7 +2017,8 @@ and has no link. The index has three slots. The strategic page fills two
 (`#headline`), the largest share gap ending with the binding resource, and
 one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
-(`#view-links`) holds "Week view", to `week.html`
+(`#view-links`) holds "Daily screen", to `daily.html`
+([the daily screen](daily-screen.md)), "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), "Lane board", to
 `lanes.html` ([the lane board](lane-board.md#the-page)), when the config names
 a lane plan, and "Strategic page", to `strategic.html`, each when the build
@@ -2034,8 +2035,8 @@ summary and the warnings, as shown.
 
 Every page a full build writes starts with the same bar (#292,
 `gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
-this build, in this order: `Index`, `Week plan`, `Lanes`, `Strategic` and
-`Traceability`. The page's own entry is marked in bold, with a rule under it
+this build, in this order: `Index`, `Daily`, `Week plan`, `Lanes`,
+`Strategic` and `Traceability`. The page's own entry is marked in bold, with a rule under it
 and `aria-current="page"`. A worksite page marks `Index`, which lists it,
 with `aria-current="true"`.
 
@@ -2060,8 +2061,7 @@ with `aria-current="true"`.
   printed.
 
 A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
-template, and its render and write in `write_all`. The daily page (#34) is one
-more row. The look-back pages (#300) have
+template, and its render and write in `write_all`. The look-back pages (#300) have
 file names that change with the week, so #300 decides how the bar names them.
 `BuildResult.views` holds the files that rendered.
 
@@ -2080,11 +2080,12 @@ page, with unknown rows), then resolves the foreign
 entries across them ([Foreign entries](#foreign-entries)), then renders each
 site it read, each in its own `try`; after a render failure it re-resolves
 and re-renders the pages that wait on or link to the failed site. It then
-renders the week view, the lane board, the strategic page, the requirements
-traceability matrix and the index, each once, before it writes any page
+renders the daily page, the week view, the lane board, the strategic page, the
+requirements traceability matrix and the index, each once, before it writes any page
 (#292). Then it
 writes `<output_dir>/sites/<name>.html` for
-each site, then the week view, `<output_dir>/week.html`
+each site, then the daily page, `<output_dir>/daily.html`
+([daily-screen.md](daily-screen.md)), then the week view, `<output_dir>/week.html`
 ([week-plan.md](week-plan.md#the-week-view-page)), then, only when the config
 has the `lane_plan` key, the lane board, `<output_dir>/lanes.html`
 ([lane-board.md](lane-board.md#the-page)), then the strategic page,
@@ -2095,11 +2096,13 @@ the requirements traceability matrix, `<output_dir>/rtm.csv` and then
 [the navigation bar](#the-navigation-bar). After a file that cannot be
 written, each of those views still to be written is rendered again, so it
 reports the failure; one that cannot be rendered the second time is reported
-and not written, and one that failed the first time is not tried again. It then
+and not written, and one that failed the first time is not tried again. The
+daily page is the exception: when it cannot be rendered, a fixed fallback page
+that confirms nothing is written in its place. It then
 writes the week plan to `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints
 one absolute path per file it wrote: the pages in config order, then
-`week.html`, then `lanes.html`, then the strategic page, then `rtm.html` and
+`daily.html`, then `week.html`, then `lanes.html`, then the strategic page, then `rtm.html` and
 `rtm.csv` (both
 or neither), then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
 trace report has an item, in config order, one line
@@ -2182,12 +2185,21 @@ the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
 failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
-path. Nine more lines can follow on stderr:
+path. Eleven more lines can follow on stderr:
 
 - `gantry: error: cannot write <index path>: <reason>`: the index cannot be
   written. When the output folder itself cannot be made, this is the only
   error line (the not-built lines still come first), and nothing is written;
   when `output_dir` is a file, the reason is `output_dir is not a folder`;
+- `gantry: error: cannot render daily.html: <type>: <message>`, or
+  `gantry: error: cannot render daily.html: <type>` when the message is
+  empty: the daily page (#34) cannot be rendered. Its fallback page is
+  written in its place, its path is printed and the index links it;
+- `gantry: error: cannot write daily.html: <reason>`: the daily page cannot be
+  written. Either daily line names no path, comes after the not-built lines
+  and before the week view's, and is not attempted when the output folder
+  itself cannot be made. After a write failure the index has no "Daily screen"
+  link, and a `daily.html` left by an earlier build is not deleted;
 - `gantry: error: cannot render week.html: <type>: <message>`, or
   `gantry: error: cannot render week.html: <type>` when the message is
   empty: the week view (#38) cannot be rendered;
@@ -2226,8 +2238,8 @@ path. Nine more lines can follow on stderr:
 
 | Exit | When |
 |---|---|
-| 0 | the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
-| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
+| 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
+| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
 | 2 | a usage error, such as a missing `--config` |
 
 ### One site: `--site`

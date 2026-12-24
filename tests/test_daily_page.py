@@ -4,11 +4,15 @@ docs/daily-screen.md, "The page", states the states and the words.
 """
 
 import json
+import os
 import re
-from datetime import timedelta
+import shutil
+from datetime import datetime, timedelta, timezone
 
 import helpers_daily as h
+import helpers_portfolio as hp
 import pytest
+from helpers_config import DOCUMENT_TIME_NS, run_main, write_site_tree
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from test_leaf_pane import blocks, decls, rule
@@ -17,9 +21,10 @@ from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
-from gantry import fires, refresh
+from gantry import build, fires, refresh
+from gantry.config import load_config
 from gantry.views import daily as view
-from gantry.views import nav
+from gantry.views import nav, worksite
 
 UNREAD_RECORD = "the data-root update record could not be read"
 NO_RECORD = "no data-root update recorded"
@@ -264,7 +269,7 @@ def test_below_the_fires():
              parked={"harbor": ("Issue-3", "Issue-4"), "quarry": ("Issue-1",)})
     reasons = [UPDATE_ROWS["failed"][1], SOURCE_ROWS["list-not-configured"], SOURCE_ROWS["stuck-not-read"]]
     assert [words(t, i) for i in children(t, by_id(t, "reasons"))] == reasons
-    assert [words(t, i) for i in children(t, by_id(t, "absent"))] == ["quarry: no WBS.md"]
+    assert [words(t, i) for i in children(t, by_id(t, "absent"))] == ["quarry: no WBS.md in the planning directory"]
     assert words(t, by_id(t, "update")) == f"data root last updated {FAILED_AT}"
     figures = {el["attrs"]["data-figure"]: i for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]}
     assert list(figures) == ["stuck-no-open-leaf", "stuck-parked"]
@@ -425,3 +430,89 @@ def test_it_draws_from_json_alone():
     page = view.render_daily(value)
     assert view.render_daily(json.loads(json.dumps(value))) == page
     assert assert_page_safe(page, []) == value
+
+
+# --- real builds, outside sample mode ---------------------------------------------------------
+
+NOW = datetime(2026, 1, 13, 9, 30, tzinfo=timezone.utc)
+SITE = hp.fixture_source("page")
+
+
+def write_record(folder, now, **changes):
+    record = {**h.RECORD, "attempted_at": now.isoformat(), "last_ok_at": (now - timedelta(minutes=1)).isoformat()}
+    (folder / "refresh").mkdir(exist_ok=True)
+    (folder / "refresh" / "update.json").write_bytes(json.dumps({**record, **changes}).encode("utf-8"))
+
+
+def install(folder, alpha=SITE, listed=b"", now=NOW):
+    """The config of two sites, an empty fires list and a fresh update record: a build of it confirms everything."""
+    config = write_site_tree(folder, {"alpha": alpha, "beta": SITE}, tail='\n[refresh]\ndir = "refresh"\n',
+                             fires_list='"fires.md"')
+    (folder / "fires.md").write_bytes(listed)
+    write_record(folder, now)
+    return config
+
+
+def make_newer(folder):
+    when = DOCUMENT_TIME_NS + 60 * 10**9
+    os.utime(folder / "0" / "WBS.md", ns=(when, when))
+
+
+def fail_render(monkeypatch):
+    real = worksite.render_model
+
+    def render_model(m, **kw):
+        if m["site"] == "alpha":
+            raise ValueError("no page")
+        return real(m, **kw)
+
+    monkeypatch.setattr(worksite, "render_model", render_model)
+
+
+def shown_here(at):
+    """A time as the page shows it: in this machine's zone."""
+    here = at.astimezone()
+    offset = here.strftime("%z")
+    return f"{here:%Y-%m-%d %H:%M} (UTC{offset[:3]}:{offset[3:5]})"
+
+
+NEWER = "alpha: WBS.md is newer than devagent's data"
+CLOSED = {
+    "clear": (lambda folder, patch: None, []),
+    "no planning directory": (lambda folder, patch: shutil.rmtree(folder / "0"), [
+        "alpha: P0 leaves not read: " + build.DISAGREE.format(doc="WBS.md read", own="no planning directory"),
+        "alpha: STUCK markers not read: planning directory does not exist"]),
+    "a fires list not read": (lambda folder, patch: (folder / "fires.md").write_bytes(b"\xff\xfe"), [
+        "fires list not read: fires_list: the fires list is not valid UTF-8 at byte 0"]),
+    "a bad entry": (lambda folder, patch: (folder / "fires.md").write_bytes(b"- [?] what\n"), [
+        "fires list read with problems: fires list report entries: 1"]),
+    "a failed update": (lambda folder, patch: write_record(
+        folder, NOW, ok=False, failed_step={"index": 1, "program": "git", "reason": "exit 1"}), [
+            "the data-root update failed at step 1 (git): exit 1; data last updated "
+            + shown_here(NOW - timedelta(minutes=1))]),
+    "a newer WBS.md": (lambda folder, patch: make_newer(folder), [NEWER]),
+    "a newer WBS.md, no page": (lambda folder, patch: (make_newer(folder), fail_render(patch)), [NEWER]),
+}
+
+
+@pytest.mark.verifies("gantry:QA-3")
+@pytest.mark.parametrize("fault, reasons", CLOSED.values(), ids=CLOSED)
+def test_fail_closed_builds(tmp_path, monkeypatch, fault, reasons):
+    config = load_config(install(tmp_path))
+    fault(tmp_path, monkeypatch)
+    result, _, error = build.write_all(build.build_all(config, now=NOW))
+    assert error is None and result.daily_error is None
+    page = (tmp_path / "out" / "daily.html").read_bytes().decode("utf-8")
+    data = assert_page_safe(page, [])
+    assert data["reasons"] == reasons
+    assert data["state"] == ("unchecked" if not reasons else "fires-unconfirmed" if data["fires"] else "cannot-confirm")
+    assert "nothing on fire" not in page
+
+
+def test_a_build_on_the_real_clock(tmp_path):
+    """The control through the command line: nothing stops confirmation but the page's own age."""
+    config = install(tmp_path, now=datetime.now(timezone.utc))
+    code, _, stderr = run_main("--config", str(config))
+    assert code == 0, stderr
+    data = assert_page_safe((tmp_path / "out" / "daily.html").read_bytes().decode("utf-8"), [])
+    assert (data["state"], data["reasons"]) == ("unchecked", [])

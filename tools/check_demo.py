@@ -57,7 +57,7 @@ EXPECTED = (
     Entry("overlay", f"sites/{SMALL}.html", "req-path", 77, "required"),
     Entry("overlay", f"sites/{SMALL}.html", "served-elsewhere", 21, "required"),
     Entry("view", "strategic.html", None, 23, "required"),
-    Entry("view", "daily.html", None, 34, "pending"),
+    Entry("view", "daily.html", None, 34, "required"),
     Entry("view", "week.html", None, 38, "required"),
     Entry("view", "lanes.html", None, 288, "required"),
     Entry("data", "week-plan.json", None, 61, "required"),

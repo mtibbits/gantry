@@ -16,8 +16,8 @@ built sites and devagent's capacity declaration (#39, read once from the
 devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
-write_all renders the week view
-(week.html, #38), the lane board (lanes.html, #288, only with a lane plan), the
+write_all renders the daily page
+(daily.html, #34), the week view (week.html, #38), the lane board (lanes.html, #288, only with a lane plan), the
 strategic page (#23), the requirements traceability
 matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
 those views, each with the navigation bar (#292), and the command line
@@ -91,7 +91,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
-from gantry.views import lanes, nav, rtm
+from gantry.views import daily, lanes, nav, rtm
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -104,6 +104,10 @@ NOT_A_FOLDER = "{what} is not a folder"
 WEEK_WRITE_ERROR = "cannot write week.html: {why}"
 WEEK_RENDER_ERROR = "cannot render week.html: {type}: {message}"
 WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
+# daily.html's, in the same forms (#34). After a render fault the build writes the page's fixed fallback.
+DAILY_WRITE_ERROR = "cannot write daily.html: {why}"
+DAILY_RENDER_ERROR = "cannot render daily.html: {type}: {message}"
+DAILY_RENDER_ERROR_BARE = "cannot render daily.html: {type}"
 # lanes.html's, in the same forms (#288): a fault in reading, deciding or rendering, or a write fault.
 LANES_WRITE_ERROR = "cannot write lanes.html: {why}"
 LANES_RENDER_ERROR = "cannot render lanes.html: {type}: {message}"
@@ -255,6 +259,10 @@ class BuildResult:
     # The sites whose WBS.md is newer than the portfolio JSON (wbs_newer), one with no page too, in config
     # order; None means not checked.
     newer_sites: tuple[str, ...] | None = None
+    # Set by write_all when the daily page could not be made or written, as week_error is. daily_missing is
+    # true only when no daily.html was written: after a render fault the fallback page is there to be linked.
+    daily_error: str | None = None
+    daily_missing: bool = False
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
     views: tuple[str, ...] = ()
@@ -829,8 +837,8 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Render every view once, then write each page, then the week view, lanes.html (#288), strategic.html (#23),
-    rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
+    """Render every view once, then write each page, then daily.html (#34), the week view, lanes.html (#288),
+    strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
@@ -838,6 +846,10 @@ def write_all(result):
     written is rendered again, so it reports the failure. A view whose
     first render failed is not rendered again: its error stands. A view
     whose second render fails is not written.
+
+    The daily page is the one view that is written after a failed render: its fixed
+    fallback page takes its place, and `daily_error` says why. `daily_missing` is set
+    when no daily.html was written, and the index then has no link to it.
 
     A strategic page that cannot be made or written sets the returned
     result's `strategic_error`, and the index gets no headline or shares, and no
@@ -861,6 +873,8 @@ def write_all(result):
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
+    daily_text, error = _render_daily(result)
+    result = replace(result, daily_error=error, daily_missing=daily_text is None)
     history, plain = {}, {}
     for file, render, error_field, _ in PLAIN_VIEWS:
         plain[file], error = render(result)
@@ -870,7 +884,8 @@ def write_all(result):
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
     index_text, index_error = _render_index(result, slots)
-    rendered = {nav.INDEX: index_text, **plain, views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
+    rendered = {nav.INDEX: index_text, daily.PAGE: daily_text, **plain,
+                views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
     result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None))
 
@@ -888,6 +903,17 @@ def write_all(result):
     result = replace(result, pages=pages, summaries=summaries)
 
     stale = bool(failed)  # a view rendered so far may not report the latest failure
+    if stale and result.daily_error is None:
+        daily_text, error = _render_daily(result)
+        result = replace(result, daily_error=error)
+    if daily_text is not None:
+        error = _write_view(result, out, daily.PAGE, daily_text, DAILY_WRITE_ERROR)
+        if error is None:
+            written.append(out / daily.PAGE)
+        else:
+            result, daily_text = replace(result, daily_error=error), None
+    if daily_text is None:
+        result, stale = replace(result, daily_missing=True), True
     for file, render, error_field, form in PLAIN_VIEWS:
         text = plain[file]
         if text is None:
@@ -939,13 +965,26 @@ def _write_view(result, out, file, text, form):
     return None
 
 
+def _render_daily(result):
+    """(the daily page's text, None), or (its fallback page's text, why the page could not be rendered); the
+    text is None when the fallback could not be made either (#34)."""
+    try:
+        return daily.render_daily(daily.daily_value(result)), None
+    except Exception as e:
+        error = render_reason(e, result.roots, (DAILY_RENDER_ERROR, DAILY_RENDER_ERROR_BARE))
+    try:
+        return daily.fallback_page(result), error
+    except Exception:
+        return None, error
+
+
 def _render_index(result, slots):
     """(the index's text, None), or (None, why it cannot be written).
 
     `slots` is index_slots' value, {} without a strategic page. The list of views holds each
     one the result has no error for, and the reason in place of the matrix's link. Only a file
     error is caught."""
-    links = (_week_link(result), _lanes_link(result))
+    links = (None if result.daily_missing else daily.LINK, _week_link(result), _lanes_link(result))
     view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     try:

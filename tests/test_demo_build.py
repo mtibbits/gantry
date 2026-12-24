@@ -490,7 +490,8 @@ def test_two_days_byte_identical(two_days):
     assert strategic_page.count(b'data-figure="effort"') == strategic_page.count(b'data-figure="token"') == 5
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT
-    assert set(first) == ({"index.html", "strategic.html", "week.html", "lanes.html", "week-plan.json", "rtm.html", "rtm.csv"}
+    assert set(first) == ({"daily.html", "index.html", "strategic.html", "week.html", "lanes.html", "week-plan.json", "rtm.html",
+                            "rtm.csv"}
                           | {f"sites/{s}.html" for s in sites})
     for name, data in first.items():
         text = data.decode("utf-8")

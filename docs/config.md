@@ -421,7 +421,8 @@ empty one, is an error: a build with no sites almost always means
 a wrong path.
 
 `gantry build` builds every site: each site's worksite page to
-`<output_dir>/sites/<name>.html`, then the week view,
+`<output_dir>/sites/<name>.html`, then the daily page,
+`<output_dir>/daily.html` ([daily-screen.md](daily-screen.md)), then the week view,
 `<output_dir>/week.html`, then, only with the `lane_plan` key, the lane board,
 `<output_dir>/lanes.html` ([lane-board.md](lane-board.md#the-page)), then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then the requirements
@@ -455,8 +456,8 @@ pages, the index, the reasons and the errors. The page's durations use
 
 | Code | Meaning |
 |---|---|
-| 0 | the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
-| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
+| 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
+| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do

@@ -10,7 +10,8 @@ allowed-tools: Bash(bash "${CLAUDE_PLUGIN_ROOT}/tools/gantry-build.sh"), Bash(ba
 
 Loads the installation config, checks it, and builds every site that
 devagent's config names: each site's worksite page under
-`<output_dir>/sites/`, then the week view, `<output_dir>/week.html`, then,
+`<output_dir>/sites/`, then the daily page, `<output_dir>/daily.html`, then the
+week view, `<output_dir>/week.html`, then,
 when the config names a lane plan, the lane board, `<output_dir>/lanes.html`,
 then the strategic page, `<output_dir>/strategic.html`, then the requirements
 traceability matrix, `<output_dir>/rtm.html` with its spreadsheet copy
@@ -57,11 +58,11 @@ each `'` inside it as `'\''`, and change nothing else.
 - Do not chain other commands before or after it.
 
 Relay the output (stdout and stderr) and the exit status to the user
-unchanged: exit 0 is success, the week view, the lane board when
+unchanged: exit 0 is success, the daily page, the week view, the lane board when
 there is a lane plan, the strategic page, the index and at least one site page were written (sites not built and
 warnings do not change it); 1 is a config error, devagent's portfolio JSON is missing or
 cannot be read (run `/devagent:portfolio`, then build again), no site page was written, the index or the
-output folder cannot be written, the week page cannot be rendered or
+output folder cannot be written, daily.html cannot be made or written, the week page cannot be rendered or
 written, lanes.html cannot be made or written, the plan file cannot be
 written, or strategic.html cannot be
 made or written;

@@ -13,8 +13,8 @@ SLOT = "<nav></nav>"
 LABEL = "Views"
 INDEX = "index.html"
 # Each view's file and its words in the bar, in the bar's order: short, so that the bar fits a phone.
-VIEWS = ((INDEX, "Index"), ("week.html", "Week plan"), ("lanes.html", "Lanes"), ("strategic.html", "Strategic"),
-         ("rtm.html", "Traceability"))
+VIEWS = ((INDEX, "Index"), ("daily.html", "Daily"), ("week.html", "Week plan"), ("lanes.html", "Lanes"),
+         ("strategic.html", "Strategic"), ("rtm.html", "Traceability"))
 SHEET = "templates/nav.css"
 
 
