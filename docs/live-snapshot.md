@@ -325,8 +325,9 @@ one stays private. A planning folder that both use is not searched for STUCK
 files, since nobody can tell whose one is. The project's `state` is then in
 `not_read` with `its folder is another project's too`, and only the issues that
 its own state or a session's transcript names are read. A folder of the unnamed
-project inside the planning folder is not taken for an issue. When both projects are named, an issue that is
-stuck in a planning folder they share is listed under each.
+project inside the planning folder is not taken for an issue. When both
+projects are named, an issue that is stuck in a planning folder they share is
+listed under each.
 
 `checklist.md` and `STUCK` are read twice, and the pair counts only when both
 readings are the same. When they differ, the pair is read again, up to three
