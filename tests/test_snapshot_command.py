@@ -222,10 +222,9 @@ def test_many_large_transcripts_within_the_time_limit(made, tmp_path):
     now = datetime.now(timezone.utc)
     middle = [says("made up " * 100, at(8, now))] * 10_000
     first = made.transcript(session_id(1), operator(ORDER, at(9, now)), middle, says(STATES, at(7, now)))
-    data = first.read_bytes()
-    assert len(data) > 10_000_000
+    assert first.stat().st_size > 10_000_000
     for number in range(2, 21):
-        first.with_name(f"{session_id(number)}.jsonl").write_bytes(data)
+        os.link(first, first.with_name(f"{session_id(number)}.jsonl"))
     listed = json.dumps([{"sessionId": session_id(n), "status": "idle", "cwd": str(made.source("harbor"))}
                          for n in range(1, 21)])
     env = claude_stand_in(tmp_path / "bin", f"print({listed!r})\n")

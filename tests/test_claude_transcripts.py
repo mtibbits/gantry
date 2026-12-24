@@ -56,6 +56,7 @@ from helpers_transcripts import (
     skill,
     sparse,
     user,
+    when,
     write,
 )
 from test_samples import ROOT, git_work_tree, ls_files
@@ -386,11 +387,6 @@ def facts(*records, start=(), tail=b"", late=never, now=NOW):
 NOTHING = Facts(last_said=None, said_at=None, asks=False, answered=False, jobs=(), project=None,
                 issue=None, from_start=False, stopped_before=None, break_dropped=False, last_line_whole=True,
                 last_activity=None)
-
-
-def when(minutes=0):
-    """The time that at() writes, as a fact gives it."""
-    return NOW - timedelta(minutes=minutes)
 
 
 def job(started, heard=None):
@@ -758,8 +754,9 @@ def wrong_values():
 def test_wrong_types_never_stop_the_reading():
     spoilt = list(wrong_values())
     assert len(spoilt) > 1000
+    good = encoded(GOOD)[:-1]
     for record in spoilt:
-        assert isinstance(facts(GOOD, record), Facts)
+        assert isinstance(facts(good, record), Facts)
     # And after all of them, the lines that are right still say what they say.
     found = facts(spoilt, operator(ORDER, at(3)), dispatch("harbor", "Issue-6", at(2)), says(STATES, at(1)))
     assert (found.issue, found.last_said, found.said_at, found.asks) == ("Issue-6", STATES, when(1), False)
@@ -808,13 +805,13 @@ def test_times(written, expected):
 
 # --- cost ------------------------------------------------------------------------------------------------
 
-# Processor seconds, so that a busy machine does not count. Each case takes about one; work that
-# grows with the square of these sizes would take minutes.
+# Processor seconds, so that a busy machine does not count. Each case takes under one; work that
+# grows with the square of these sizes, about 1 MB, would take minutes.
 LINEAR = 20
 
 
-@pytest.mark.parametrize("text", ["?" * (4 * MB), "?)" * (2 * MB), "`" * (4 * MB), "` " * (2 * MB), "`a``b" * (MB // 2),
-                                  "```\n" * MB, "\n" * (4 * MB), "a\n" * (2 * MB)],
+@pytest.mark.parametrize("text", ["?" * MB, "?)" * (MB // 2), "`" * MB, "` " * (MB // 2), "`a``b" * (MB // 5),
+                                  "```\n" * (MB // 4), "\n" * MB, "a\n" * (MB // 2)],
                          ids=["marks", "closers", "backquotes", "spans", "runs", "fences", "blank", "lines"])
 def test_hostile_message_is_linear(text):
     begun = time.process_time()

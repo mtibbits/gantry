@@ -43,6 +43,7 @@ from helpers_transcripts import (
     phase_break,
     says,
     shell_job,
+    when,
 )
 
 PLANTED = "PLANTED-7f3a"
@@ -500,11 +501,7 @@ def seen(tmp_path, *entries, projects=("harbor",), **keys):
     return read_back(written(tmp_path, list(entries), projects, **keys), NOW)
 
 
-def when(minutes=0):
-    return NOW - timedelta(minutes=minutes)
-
-
-PAD = line("made-up-type", at(50), pad="x" * claude_transcripts.END_BYTES)  # all before it is not in the end part
+PAD = encoded(line("made-up-type", at(50), pad="x" * claude_transcripts.END_BYTES))[:-1]  # all before it is not in the end part
 BEGUN = [operator(ORDER, at(60)), says(STATES, at(55))]
 BROKEN = StoppedBefore(9, "implement")
 
@@ -594,6 +591,7 @@ def test_job_with_no_word_for_three_hours(then, tmp_path):
         return session.state, session.job_started
 
     assert state(shell_job("j1", at(179))) == ("waiting_on_job", when(179))
+    assert state(shell_job("j1", at(180))) == ("waiting_on_job", when(180))
     assert state(shell_job("j1", at(181))) == ("unknown", None)
     assert state(shell_job("j1", at(290)), news("j1", time=at(175))) == ("waiting_on_job", when(290))
     assert state(shell_job("j1", at(290)), shell_job("j2", at(175))) == ("waiting_on_job", when(175))

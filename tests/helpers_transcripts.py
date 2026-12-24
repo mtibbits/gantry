@@ -28,6 +28,11 @@ def at(minutes=0, before=NOW):
     return (before - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.250Z")
 
 
+def when(minutes=0):
+    """The time that at() writes, as Gantry gives it."""
+    return NOW - timedelta(minutes=minutes)
+
+
 def line(kind, time, **keys):
     return {"type": kind, "timestamp": time, "isSidechain": False, "sessionId": SESSION, **keys}
 

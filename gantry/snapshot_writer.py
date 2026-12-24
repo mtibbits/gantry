@@ -20,11 +20,11 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass, fields, is_dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
 
 from gantry.claude_sessions import list_sessions
-from gantry.claude_transcripts import LATE, MISSING, NO_FOLDER, Transcripts, facts_of
+from gantry.claude_transcripts import LATE, MISSING, NO_FACTS, NO_FOLDER, Transcripts, facts_of
 from gantry.devagent_records import (
     CHECKLIST_FILE,
     FILE_CANNOT_READ,
@@ -86,7 +86,7 @@ def _now() -> datetime:
 
 
 def _read_transcripts(sessions, environ, late) -> tuple[list, tuple]:
-    """([each session's facts, or None], NotReads), read one after another until `late`."""
+    """([each session's facts], NotReads), read one after another until `late`."""
     transcripts, facts, faults = Transcripts(environ), [], []
     for session in sessions:
         known = None
@@ -94,7 +94,7 @@ def _read_transcripts(sessions, environ, late) -> tuple[list, tuple]:
         if fault is None:
             known = facts_of(ends, _now(), late)
             fault = LATE if known is None else None
-        facts.append(known)
+        facts.append(known or NO_FACTS)
         if fault not in (None, MISSING):  # a session that has said nothing has no transcript yet
             faults.append(fault)
     if not faults:
@@ -114,7 +114,7 @@ def _doing(found, facts, now) -> tuple[str, datetime | None, datetime | None]:
 
     What claude reports wins. A session is idle only when claude says that it is at
     rest and nothing that was not read could say otherwise."""
-    if found.state != "unknown" or facts is None:
+    if found.state != "unknown":
         return found.state, None, None
     if facts.asks:
         return "needs_operator", facts.said_at, None
@@ -137,7 +137,7 @@ def _place(found, facts, state) -> tuple[str | None, str | None]:
     start of a transcript may be an old one, so it never takes a session out of
     the folder of a project that was not named."""
     site, issue = state.owner_of(found.cwd)
-    if issue is not None or facts is None or facts.issue is None:
+    if issue is not None or facts.issue is None:
         return site, issue
     if any(project.name == facts.project for project in state.projects):
         if not (facts.from_start and state.may_be_others(found.cwd)):
@@ -145,26 +145,22 @@ def _place(found, facts, state) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _session(found, facts, state, taken, text) -> tuple[Session, NotRead | None]:
-    """The session, and its part that was not read. In no named project it is a state and nothing else."""
+def _session(found, facts, state, taken, text) -> tuple[Session, tuple]:
+    """(the session, NotReads). In no named project it is a state and nothing else."""
     doing, since, job_started = _doing(found, facts, _now())
     site, issue = _place(found, facts, state)
     if site is None:
-        return Session(doing), None
+        return Session(doing), ()
 
     def known(time):  # a transcript is read after `taken`, and may be newer
         return None if time is None else min(time, taken)
 
-    session = Session(doing, id=found.id, name=found.name, waiting_for=found.waiting_for, since=known(since),
-                      job_started=known(job_started), site=site, issue=issue)
-    if facts is None:
-        return session, None
     stopped = doing != "working"  # a busy session has gone on
-    session = replace(session, last_activity=known(facts.last_activity),
+    session = Session(doing, id=found.id, name=found.name, waiting_for=found.waiting_for, since=known(since),
+                      job_started=known(job_started), site=site, issue=issue, last_activity=known(facts.last_activity),
                       last_said=facts.last_said[-SAID_CHARACTERS:] if text and facts.last_said else None,
                       stopped_before=facts.stopped_before if stopped else None)
-    dropped = stopped and facts.break_dropped
-    return session, NotRead("stopped_before", UNKNOWN_STEP, site, issue) if dropped else None
+    return session, (NotRead("stopped_before", UNKNOWN_STEP, site, issue),) if stopped and facts.break_dropped else ()
 
 
 # --- one issue's two files --------------------------------------------------------------------
@@ -355,7 +351,7 @@ def take_snapshot(projects, *, machine: str, environ, seconds: float, text: bool
     for found, known in zip(listed.sessions, facts):
         session, dropped = _session(found, known, state, taken, text)
         sessions.append(session)
-        not_read += [dropped] if dropped is not None else []
+        not_read += dropped
     for project in state.projects:
         tied = {s.issue for s in sessions if s.site == project.name and s.issue is not None}
         records, faults = _read_issues(project, tied, state, lambda: time.monotonic() >= started + seconds)

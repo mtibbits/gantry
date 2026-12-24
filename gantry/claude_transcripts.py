@@ -23,10 +23,12 @@ import os
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import PurePath
 
 from gantry.config import ID_TOKEN_RE, classify_path
 from gantry.devagent_records import _list
+from gantry.devagent_state import ISSUE_RE
 from gantry.live_snapshot import StoppedBefore
 from gantry.roots import OutsideRoots, Roots, add_root, entry_confined, open_confined
 
@@ -80,31 +82,27 @@ class Transcripts:
     def __init__(self, environ):
         folder = claude_folder(environ)
         self._projects = None if folder is None else folder / "projects"
-        self._listed = False
-        self._roots, self._folders, self._linked = None, (), False
 
-    def _list_once(self) -> bool:
-        """Whether the folder of transcripts can be used; it is listed at the first call only."""
-        if not self._listed and self._projects is not None:
-            try:
-                roots = add_root(Roots(()), self._projects, key=KEY, kind="directory", is_input=True)
-                entries = _list(roots, self._projects, None, KEY)
-            except (OSError, ValueError, OutsideRoots):
-                pass
-            else:
-                self._roots = roots
-                self._folders = tuple(e.name for e in entries if e.is_dir and not e.is_link)
-                self._linked = any(e.is_link for e in entries)
-        self._listed = True
-        return self._roots is not None
+    @cached_property
+    def _listing(self) -> tuple[Roots, tuple[str, ...], bool] | None:
+        """(the roots, the subfolders, whether there is a link too), or None when the folder cannot be used."""
+        if self._projects is None:
+            return None
+        try:
+            roots = add_root(Roots(()), self._projects, key=KEY, kind="directory", is_input=True)
+            entries = _list(roots, self._projects, None, KEY)
+        except (OSError, ValueError, OutsideRoots):
+            return None
+        return roots, tuple(e.name for e in entries if e.is_dir and not e.is_link), any(e.is_link for e in entries)
 
     def _find(self, name) -> tuple[PurePath | None, str | None]:
         """(the one file of this name in the subfolders, None), or (None, why there is none)."""
-        found, refused = [], self._linked  # what is behind a link is not looked at, and may be the file
-        for folder in self._folders:
+        roots, folders, refused = self._listing  # what is behind a link is not looked at, and may be the file
+        found = []
+        for folder in folders:
             path = self._projects / folder / name
             try:
-                entry = entry_confined(self._roots, path, key=KEY)
+                entry = entry_confined(roots, path, key=KEY)
             except FileNotFoundError:
                 continue
             except (OSError, ValueError, OutsideRoots):
@@ -124,13 +122,13 @@ class Transcripts:
             return None, MISSING
         if late():
             return None, LATE
-        if not self._list_once():
+        if self._listing is None:
             return None, NO_FOLDER
         path, fault = self._find(f"{session_id}.jsonl")
         if fault is not None:
             return None, fault
         try:
-            with open_confined(self._roots, path, "rb", key=KEY, follow_links=False) as handle:
+            with open_confined(self._listing[0], path, "rb", key=KEY, follow_links=False) as handle:
                 return _read_ends(handle), None
         except FileNotFoundError:
             return None, MISSING
@@ -145,7 +143,8 @@ OLDEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
 # devagent's next.sh names the issue and the step in two of the lines it prints.
 RUNS_NEXT = re.compile(r"""(?:^|[\s;&|(])(?:bash|sh)\s+(?:"[^"\n]*|'[^'\n]*|\S*)\bnext\.sh(?=["'\s;&|)]|$)""")
-DISPATCH = re.compile(r"dispatch: ([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_-]+) (?:\S+ )?step [0-9]+ \([A-Za-z0-9-]+\)")
+DISPATCH = re.compile(
+    rf"dispatch: ({ID_TOKEN_RE.pattern})/({ISSUE_RE.pattern}) (?:\S+ )?step [0-9]+ \([A-Za-z0-9-]+\)")
 BREAK_HEAD = "PHASE BREAK before step "
 BREAK_STEP = re.compile(r"([1-9][0-9]?) \(([A-Za-z0-9-]{1,40})\)(?::.*)?")  # used with fullmatch
 STEP_COMMANDS = "devagent:"
@@ -187,6 +186,10 @@ class Facts:
     break_dropped: bool  # there is such a break, and its step does not have the known form
     last_line_whole: bool  # False too when there is no line at all
     last_activity: datetime | None
+
+
+NO_FACTS = Facts(last_said=None, said_at=None, asks=False, answered=False, jobs=(), project=None, issue=None,
+                 from_start=False, stopped_before=None, break_dropped=False, last_line_whole=False, last_activity=None)
 
 
 def asks(text: str) -> bool:
@@ -240,11 +243,9 @@ class _Reader:
         self.last_said = self.said_at = None
         self.open_message = False  # no word of the operator has followed the last message
         self.operator_seen = False
-        self.spoke = False  # the session has, since the operator's last word
         self.turn_over = True  # False while work, or an error, follows the last message
         self.calls = {}  # {the id of a tool call: (tool, input)}
-        self.jobs = {}  # {id: Job}
-        self.over = set()  # the ids of jobs that ended: late news does not revive one
+        self.jobs = {}  # {id: Job, or None for one that ended: late news does not revive it}
         self.named = (None, None)
         self.stopped_before, self.break_dropped = None, False
         self.last_line_whole = False
@@ -252,7 +253,7 @@ class _Reader:
 
     @property
     def answered(self) -> bool:
-        return self.operator_seen and self.spoke and self.turn_over
+        return self.operator_seen and self.open_message and self.turn_over
 
     def read(self, lines, late) -> bool:
         """Whether all lines were read in time."""
@@ -296,12 +297,12 @@ class _Reader:
             block = _dict(block)
             if block.get("type") == "text" and _text(block.get("text")):
                 self.last_said, self.said_at, self.open_message = block["text"], time, True
-                self.spoke = self.turn_over = True
-                self.last_activity = _later(self.last_activity, time)
+                self.turn_over = True
+                self._active(time)
             elif block.get("type") == "tool_use":
                 self._call(block)
                 self.turn_over = False
-                self.last_activity = _later(self.last_activity, time)
+                self._active(time)
 
     def _user_line(self, record, time):
         if record.get("isMeta") or record.get("isCompactSummary"):
@@ -309,16 +310,17 @@ class _Reader:
         content = _dict(record.get("message")).get("content")
         block = _first_block(content)
         if block.get("type") == "tool_result":
-            self.last_activity = _later(self.last_activity, time)
+            self._active(time)
             self.turn_over = False
             self._result(block.get("tool_use_id"), _dict(record.get("toolUseResult")), time)
             return
+        text = content if isinstance(content, str) else block.get("text")
         sender = _dict(record.get("origin")).get("kind")
         if sender == "human" or ("origin" not in record and record.get("promptSource") == "sdk"):
             self._operator(time)
         elif sender == "task-notification":
-            self._news(content if isinstance(content, str) else block.get("text"), time)
-        elif "origin" not in record and (content if isinstance(content, str) else block.get("text")) in INTERRUPTS:
+            self._news(text, time)
+        elif "origin" not in record and text in INTERRUPTS:
             self.turn_over = True
 
     def _attachment(self, attachment, time):
@@ -335,8 +337,11 @@ class _Reader:
                 self._ended(attachment.get("taskId"))
 
     def _operator(self, time):
-        self.operator_seen, self.spoke, self.open_message = True, False, False
+        self.operator_seen, self.open_message = True, False
         self._end_break()
+        self._active(time)
+
+    def _active(self, time):
         self.last_activity = _later(self.last_activity, time)
 
     # tools
@@ -373,7 +378,7 @@ class _Reader:
                 step = BREAK_STEP.fullmatch(line, len(BREAK_HEAD))
                 self.stopped_before = StoppedBefore(int(step[1]), step[2]) if step else None
                 self.break_dropped = step is None
-            elif (named := DISPATCH.match(line)) and ID_TOKEN_RE.fullmatch(named[1]):
+            elif named := DISPATCH.match(line):
                 self.named = named.groups()
                 self._end_break()
 
@@ -384,21 +389,19 @@ class _Reader:
 
     def _started(self, job, time):
         """A job starts, or an agent that had not ended is spoken to again."""
-        if isinstance(job, str) and job not in self.jobs:
+        if isinstance(job, str) and self.jobs.get(job) is None:
             self.jobs[job] = Job(time, time)
-            self.over.discard(job)
         else:
             self._heard(job, time)
 
     def _heard(self, job, time):
-        if isinstance(job, str) and job not in self.over:
-            known = self.jobs.get(job, Job(None, None))
+        known = self.jobs.get(job, Job(None, None)) if isinstance(job, str) else None
+        if known is not None:
             self.jobs[job] = Job(known.started, _later(known.heard, time))
 
     def _ended(self, job):
         if isinstance(job, str):
-            self.jobs.pop(job, None)
-            self.over.add(job)
+            self.jobs[job] = None
 
     def _news(self, text, time):
         """What Claude Code tells the session of its jobs. The head alone counts: a job's own text follows it."""
@@ -434,7 +437,7 @@ def facts_of(ends: Ends, now: datetime, late) -> Facts | None:
         said_at=end.said_at,
         asks=end.open_message and asks(end.last_said),
         answered=end.answered,
-        jobs=tuple(end.jobs.values()),
+        jobs=tuple(job for job in end.jobs.values() if job is not None),
         project=project,
         issue=issue,
         from_start=from_start,
