@@ -14,8 +14,8 @@ import pytest
 
 from gantry import claude_sessions as cs
 from gantry.claude_sessions import ClaudeSession, SessionList, list_sessions, parse_sessions
-from helpers_refresh import BEAT, assert_heartbeat_stopped, script
-from helpers_snapshot import WINDOWS, claude_stand_in, path_only
+from helpers_refresh import assert_heartbeat_stopped, script
+from helpers_snapshot import WINDOWS, claude_stand_in, path_only, with_grandchild
 
 PLANTED = "PLANTED-7f3a"
 ENTRY = {"kind": "interactive", "pid": 7, "sessionId": "s-1", "name": "harbor crane", "cwd": "harbor",
@@ -154,20 +154,6 @@ def test_relative_path_entry_never_runs(tmp_path, monkeypatch):
 
 
 # --- stopping the tree --------------------------------------------------------------------
-
-
-def with_grandchild(tmp_path, after):
-    """(environment, heartbeat file): a claude whose own child beats, and which then runs `after`.
-    The child holds claude's standard output open."""
-    beat = tmp_path / "beat"
-    child = [sys.executable, str(script(tmp_path, "beat", BEAT)), str(beat)]
-    return claude_stand_in(tmp_path / "bin", f"""
-import os, subprocess, sys, time
-subprocess.Popen({child!r}, stdout=sys.stdout)
-while not (os.path.exists({str(beat)!r}) and os.path.getsize({str(beat)!r})):
-    time.sleep(0.02)
-{after}
-"""), beat
 
 
 def test_hang_is_stopped_with_its_tree(tmp_path):

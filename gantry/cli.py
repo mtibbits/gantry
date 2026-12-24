@@ -1,6 +1,8 @@
 """The gantry command line: `gantry build --config FILE [--site NAME]
 [--output-dir DIR]`, `gantry portfolio --config FILE`, `gantry fires
---config FILE`, `gantry refresh --config FILE` and `gantry serve --config FILE`.
+--config FILE`, `gantry refresh --config FILE`, `gantry serve --config FILE`
+and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
+[--timeout SECONDS]`.
 
 `gantry build` builds every configured site's page, the week view
 (<output_dir>/week.html, #38), the strategic page
@@ -19,7 +21,8 @@ sources not fully read (#32, docs/daily-screen.md). `gantry portfolio` checks th
 portfolio file the config names, without building (#22); `gantry fires`
 checks the fires list, without building (#30). There is no default
 config location: `--config` is required, and nothing here reads the
-environment or the home folder to find one.
+environment or the home folder to find one. `gantry snapshot` takes no config:
+it alone finds devagent's folder and `claude` through the environment.
 
 `--output-dir DIR` (#35) replaces the config's `output_dir` for the run, a
 relative DIR resolving against the working directory; a refusal of its value
@@ -58,6 +61,11 @@ anything else, including a config error or a config with no
 docs/refresh-and-serve.md). It exits 0 on Ctrl+C or SIGTERM; 1 for a config
 error, an address it may not bind, a config with no `[serve] address` or no
 `[refresh] dir`, or an address it cannot listen on; 2 for a usage error.
+
+`gantry snapshot` (#279) prints this machine's live snapshot of the named
+projects (gantry/snapshot_writer.py, docs/live-snapshot.md). It exits 0 when
+it printed one, parts that could not be read included: the snapshot names
+them; 2 for a usage error, a name that is not in devagent's config included.
 """
 
 import argparse
@@ -89,7 +97,7 @@ from gantry.build import (
     write_page,
     why_not_written,
 )
-from gantry.config import ConfigError, error_reason, load_config
+from gantry.config import ID_TOKEN_RE, ConfigError, error_reason, load_config
 from gantry.fires_list import entry_age, fires_reference, read_fires_list, still_a_fire
 from gantry.planner import CAPACITY_INVALID, INVALID, PLAN_FILE, plan_to_json, write_plan
 from gantry.portfolio_file import PORTFOLIO_LABEL, SECTIONS, format_entry, read_portfolio_file, report_entries
@@ -100,6 +108,9 @@ from gantry.stamp import stamp_text
 from gantry.trace import counts_line, load_catalog
 from gantry.views.index import devagent_unplaced
 
+# The snapshot's time limit, in seconds (#279): the least, the most and the default.
+TIMEOUT_MIN, TIMEOUT_MAX, TIMEOUT_DEFAULT = 1, 600, 10
+MACHINE_NAME = "must be a name of letters, digits, '.', '_' or '-', starting with a letter or digit"
 # The full build's last stdout line (#32): how many fires, and how many sources
 # were not fully read. It names no fire; docs/daily-screen.md#fires states it.
 FIRES_LINE = "fires: {n}; sources not fully read: {m}"
@@ -173,11 +184,51 @@ def _parser():
         "[serve] port until interrupted, answering only requests addressed to it. Exit 0 on Ctrl+C or "
         "SIGTERM; 1 for a config error or an address it cannot listen on.",
     )
+    snapshot = commands.add_parser(
+        "snapshot",
+        help="print this machine's Claude sessions and devagent state for the projects you name",
+        description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, and "
+        "each named project's devagent checklists, STUCK files and dependencies. It takes no config, finds "
+        "devagent's folder as devagent does, and changes nothing. The output is private. "
+        "Exit 0 with a snapshot, which names each part it could not read; 2 for a usage error.",
+    )
+    snapshot.add_argument(
+        "--project",
+        required=True,
+        action="append",
+        metavar="NAME",
+        help="a project in devagent's config; repeat it for more. Nothing of any other project is printed",
+    )
+    snapshot.add_argument(
+        "--machine",
+        type=_machine,
+        metavar="NAME",
+        help="this machine's name in the reader's [machine.<name>] table (default: the host name up to its first dot)",
+    )
+    snapshot.add_argument(
+        "--timeout",
+        type=_timeout,
+        default=TIMEOUT_DEFAULT,
+        metavar="SECONDS",
+        help=f"the time limit for the whole run, {TIMEOUT_MIN} to {TIMEOUT_MAX} (default: %(default)s)",
+    )
     _add_config(portfolio)
     _add_config(fires)
     _add_config(refresh_command)
     _add_config(serve_command)
     return parser
+
+
+def _machine(text):
+    if not ID_TOKEN_RE.fullmatch(text):
+        raise argparse.ArgumentTypeError(MACHINE_NAME)
+    return text
+
+
+def _timeout(text):
+    if not (text.isascii() and text.isdigit() and len(text) < 5 and TIMEOUT_MIN <= int(text) <= TIMEOUT_MAX):
+        raise argparse.ArgumentTypeError(f"must be a whole number from {TIMEOUT_MIN} to {TIMEOUT_MAX}")
+    return int(text)
 
 
 def _add_config(command):
@@ -527,8 +578,36 @@ def _serve(args):
     return run(config)
 
 
+def _snapshot(args):
+    # Imported here: no other command starts claude or looks for devagent's folder,
+    # so no other command loads what does.
+    import socket
+
+    from gantry.devagent_state import UnknownProject
+    from gantry.snapshot_writer import take_snapshot, to_json
+
+    _utf8_streams()
+    machine = args.machine or socket.gethostname().split(".", 1)[0]
+    if not ID_TOKEN_RE.fullmatch(machine):
+        _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
+    try:
+        snapshot = take_snapshot(tuple(dict.fromkeys(args.project)), machine=machine, environ=os.environ,
+                                 seconds=args.timeout)
+    except UnknownProject as e:
+        _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
+    data = to_json(snapshot)
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+    else:  # a caller's StringIO
+        sys.stdout.write(data.decode("ascii"))
+    return 0
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
+    if args.command == "snapshot":
+        return _snapshot(args)
     if args.command == "portfolio":
         return _portfolio(args)
     if args.command == "fires":

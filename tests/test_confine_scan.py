@@ -207,6 +207,10 @@ SNAPSHOT_STATE = (
     "gantry snapshot reads devagent's own folder and the named projects' planning folders, with no "
     "installation config (#279); no other command does"
 )
+SNAPSHOT_COMMAND = (
+    "gantry snapshot alone finds devagent's folder and claude through the environment, and names "
+    "the machine (#279)"
+)
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
     ("gantry/wbs_history.py", "subprocess.DEVNULL"): Admit(1, f"git's stdin: {WBS_GIT}"),
@@ -246,6 +250,9 @@ EXCEPTIONS = {
     ("gantry/serve.py", "signal.signal"): Admit(2, SERVE),
     ("gantry/serve.py", "signal.SIGINT"): Admit(1, SERVE),
     ("gantry/serve.py", "signal.SIGTERM"): Admit(1, SERVE),
+    ("gantry/cli.py", "os.environ"): Admit(1, SNAPSHOT_COMMAND),
+    ("gantry/cli.py", "socket"): Admit(1, SNAPSHOT_COMMAND),
+    ("gantry/cli.py", "socket.gethostname"): Admit(1, SNAPSHOT_COMMAND),
     ("gantry/claude_sessions.py", "subprocess.Popen"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "subprocess.PIPE"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "subprocess.DEVNULL"): Admit(2, SNAPSHOT_CLAUDE),

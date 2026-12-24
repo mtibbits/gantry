@@ -9,7 +9,7 @@ import os
 import sys
 
 from helpers_config import literal
-from helpers_refresh import script
+from helpers_refresh import BEAT, script
 
 WINDOWS = os.name == "nt"
 
@@ -25,6 +25,20 @@ def claude_stand_in(folder, body):
         launcher.write_bytes(f"#!/bin/sh\nexec '{sys.executable}' '{path}' \"$@\"\n".encode("utf-8"))
         launcher.chmod(0o755)
     return path_only(folder)
+
+
+def with_grandchild(tmp_path, after):
+    """(environment, heartbeat file): a claude whose own child beats, and which then runs `after`.
+    The child holds claude's standard output open."""
+    beat = tmp_path / "beat"
+    child = [sys.executable, str(script(tmp_path, "beat", BEAT)), str(beat)]
+    return claude_stand_in(tmp_path / "bin", f"""
+import os, subprocess, sys, time
+subprocess.Popen({child!r}, stdout=sys.stdout)
+while not (os.path.exists({str(beat)!r}) and os.path.getsize({str(beat)!r})):
+    time.sleep(0.02)
+{after}
+"""), beat
 
 
 def path_only(*folders):
