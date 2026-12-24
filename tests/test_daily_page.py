@@ -13,6 +13,7 @@ import helpers_daily as h
 import helpers_portfolio as hp
 import pytest
 from helpers_config import DOCUMENT_TIME_NS, demo_build, run_main, write_site_tree
+from helpers_docs import section
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
@@ -518,6 +519,30 @@ def test_a_build_on_the_real_clock(tmp_path):
     assert code == 0, stderr
     data = assert_page_safe((tmp_path / "out" / "daily.html").read_bytes().decode("utf-8"), [])
     assert (data["state"], data["reasons"]) == ("unchecked", [])
+
+
+# --- the document -----------------------------------------------------------------------------
+
+
+def in_the_doc(text):
+    """A text of the module as the document writes it: <name> where the module fills in a value."""
+    return re.sub(r"\{(\w+)\}", r"<\1>", text)
+
+
+def test_doc_states_the_page():
+    """Every state, headline, reason and note the page can show is in "The page", word for word."""
+    doc = (ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8")
+    text = " ".join(section(doc, "## The page").split())
+    said = [*view.HEADLINES, *(headline for state, headline in view.HEADLINES.items() if state != "fires"),
+            view.FALLBACK, view.NO_RECORD, view.RECORD_NOT_READ, view.UPDATE_FAILED, view.UPDATE_OLD,
+            view.RECORD_NO_TIME, view.RECORD_AFTER_BUILD, view.WBS_NEWER, *view.SOURCE_WORDS.values(),
+            *view.STATUS_WORDS.values(), view.OTHER_STATUS, view.NO_SOURCES, view.STAMP, view.DATA_UPDATED,
+            view.DATA_NEVER, view.DATA_UNKNOWN, view.AGE_UNKNOWN, view.TODAY, view.UNDER_A_MINUTE, view.NO_SITE,
+            view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
+            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NO_WEEK_PLAN]
+    assert [one for one in map(in_the_doc, said) if one not in text] == []
+    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "#330", "provisional"):
+        assert name in text, name
 
 
 # --- sample mode ------------------------------------------------------------------------------

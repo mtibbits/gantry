@@ -294,8 +294,8 @@ Gantry never runs it.
   step, reason and time from here, except a question's, which come from its
   file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
-  `next_step` and `next_step_number` are read for the warm-up list and the
-  daily screen (#33, #34) and used by no build output yet: the phase rows
+  `next_step` and `next_step_number` are read for the warm-up list (#33) and
+  used by no build output yet: the phase rows
   read the checklist itself. `checklist` is `absent` also for a refused
   issue and for a folder or checklist devagent could not read. The map is
   read-only.
@@ -2018,7 +2018,7 @@ and has no link. The index has three slots. The strategic page fills two
 one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
 (`#view-links`) holds "Daily screen", to `daily.html`
-([the daily screen](daily-screen.md)), "Week view", to `week.html`
+([the daily page](daily-screen.md#the-page)), "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), "Lane board", to
 `lanes.html` ([the lane board](lane-board.md#the-page)), when the config names
 a lane plan, and "Strategic page", to `strategic.html`, each when the build
@@ -2085,7 +2085,7 @@ requirements traceability matrix and the index, each once, before it writes any 
 (#292). Then it
 writes `<output_dir>/sites/<name>.html` for
 each site, then the daily page, `<output_dir>/daily.html`
-([daily-screen.md](daily-screen.md)), then the week view, `<output_dir>/week.html`
+([daily-screen.md](daily-screen.md#the-page)), then the week view, `<output_dir>/week.html`
 ([week-plan.md](week-plan.md#the-week-view-page)), then, only when the config
 has the `lane_plan` key, the lane board, `<output_dir>/lanes.html`
 ([lane-board.md](lane-board.md#the-page)), then the strategic page,

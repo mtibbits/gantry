@@ -210,7 +210,8 @@ forms:
 }
 ```
 
-A reader (#34's daily page; `gantry.refresh.read_update_record(roots, path)`)
+A reader (the daily page, [daily-screen.md](daily-screen.md#what-stops-confirmation);
+`gantry.refresh.read_update_record(roots, path)`)
 gets one of four statuses, and never an exception:
 
 - `ok`: a well-formed version-1 record;

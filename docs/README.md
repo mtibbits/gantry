@@ -36,9 +36,10 @@ and how to try the demo.
   refresh folder, the update record, its exit codes, scheduling it, the
   update list, serving the pages, starting the server at boot, who can
   reach the pages and first-day failures.
-- [daily-screen.md](daily-screen.md): the daily screen; today the fires
-  every full build collects across sites, what each status means, and the
-  `fires:` line the build prints.
+- [daily-screen.md](daily-screen.md): the daily screen: the fires every
+  full build collects across sites, what each status means, the `fires:` line
+  the build prints, and the page, `daily.html`: what it shows and what stops
+  it from confirming that nothing is on fire.
 - [week-plan.md](week-plan.md): how Gantry estimates each leaf's attention
   need, how the build plans the week from the portfolio file's capacity or
   the capacity devagent's config declares, what `week-plan.json` holds and
