@@ -69,14 +69,35 @@ jobs:
       # -std=gnu17: git 2.45.0 does not build as C23, GCC 15's default (its
       # unreachable() clashes with C23's); the NO_* switches drop what the suite
       # never uses.
+      # `fetch` tries a download and its checksum together, since curl exits 0
+      # when a server answers with a page in place of the tarball. Its https-only
+      # rule covers redirects too (GitHub redirects to a second host). It exits
+      # instead of returning, so no caller can go on to unpack. Its report gives
+      # the media type and hex: `file`'s own description quotes the file, and so
+      # could put a workflow command in the log.
       - shell: bash
         run: |
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/zlib.tar.gz" "https://zlib.net/fossils/zlib-$FLOOR_ZLIB.tar.gz"
-          echo "$FLOOR_ZLIB_SHA256  $RUNNER_TEMP/zlib.tar.gz" | sha256sum -c -
+          fetch() {
+            local sha="$1" out="$2" url="$3" try
+            for try in 1 2 3; do
+              rm -f "$out"
+              if curl -fsSL --proto '=https' --tlsv1.2 -o "$out" "$url" && echo "$sha  $out" | sha256sum -c -; then
+                return 0
+              fi
+              echo "fetch: try $try of 3 failed: $url"
+            done
+            if [ -e "$out" ]; then
+              echo "fetch: the last try left $(stat -c %s "$out") bytes of type $(file -b --mime-type "$out"); the first 1024, in hex:"
+              od -An -v -tx1 -w32 -N 1024 "$out"
+            else
+              echo "fetch: the last try left no file"
+            fi
+            exit 1
+          }
+          fetch "$FLOOR_ZLIB_SHA256" "$RUNNER_TEMP/zlib.tar.gz" "https://github.com/madler/zlib/releases/download/v$FLOOR_ZLIB/zlib-$FLOOR_ZLIB.tar.gz"
           tar -xzf "$RUNNER_TEMP/zlib.tar.gz" -C "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP/zlib-$FLOOR_ZLIB" && ./configure --prefix="$RUNNER_TEMP/zlib" && make -j"$(nproc)" install)
-          curl -fsSL --proto '=https' --tlsv1.2 -o "$RUNNER_TEMP/git.tar.xz" "https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"
-          echo "$FLOOR_GIT_SHA256  $RUNNER_TEMP/git.tar.xz" | sha256sum -c -
+          fetch "$FLOOR_GIT_SHA256" "$RUNNER_TEMP/git.tar.xz" "https://www.kernel.org/pub/software/scm/git/git-$FLOOR_GIT.tar.xz"
           tar -xJf "$RUNNER_TEMP/git.tar.xz" -C "$RUNNER_TEMP"
           make -C "$RUNNER_TEMP/git-$FLOOR_GIT" -j"$(nproc)" prefix="$RUNNER_TEMP/git-floor" ZLIB_PATH="$RUNNER_TEMP/zlib" CFLAGS="-O2 -std=gnu17" NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 NO_PYTHON=1 NO_OPENSSL=1 install
           for dir in $(type -ap git | xargs -n1 dirname | sort -u); do sudo rm -f "$dir"/git "$dir"/git-*; done
