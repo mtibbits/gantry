@@ -9,25 +9,26 @@ value", states the shape. The page (#288) is drawn from the value alone. No comm
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 
-from gantry.devagent_records import LISTED, NOT_READ, PRESENT, QUESTION, read_issue_texts, stuck_kind
+from gantry.devagent_records import LISTED, PRESENT, read_issue_texts
 from gantry.fires import fire_reference
-from gantry.lane_plan import LEAVES_UNKNOWN, LanePlan, read_lane_plan
-from gantry.lane_states import FINISHED, NEW, STUCK, LaneBoard, decide_lanes, shown_issue
+from gantry.lane_plan import LEAVES_UNKNOWN, NO_LEAF, LanePlan, read_lane_plan
+from gantry.lane_states import FINISHED, NEW, LaneBoard, decide_lanes, shown_issue, stuck_need
 from gantry.links import leaf_href
 from gantry.live_records import PlanningRecords, prefer_records
-from gantry.live_snapshot import BY_SERVER, READ, IssueRecord, NotRead, read_machines
+from gantry.live_snapshot import BY_SERVER, READ, RECORD_PARTS, IssueRecord, NotRead, read_machines, time_text
 from gantry.milestone import site_leaves
-from gantry.phases import WHY_NOT_READ, WHY_SKIPPED, checklist_row, unknown_row
-from gantry.stamp import public_text
+from gantry.phases import WHY_NOT_READ, checklist_row, unknown_row, why_unread
+from gantry.stamp import label_paths, path_labels
 
 # How a machine's snapshot stands: recent and whole, recent with parts that were not read, too old, only the last
 # one read is left, none was ever read, or only the server reads it.
 KINDS = CURRENT, IN_PART, OLD, LAST_READ, NEVER, SERVER_ONLY = (
     "current", "in_part", "old", "last_read", "never", "by_server")
 # Why an issue has no link: its site has no such leaf, was not built, or has no page.
-NO_LINKS = NO_LEAF, NOT_BUILT, NOT_WRITTEN = "no_leaf", "not_built", "not_written"
+NOT_BUILT, NOT_WRITTEN = "not_built", "not_written"
+NO_LINKS = NO_LEAF, NOT_BUILT, NOT_WRITTEN
 # Copies of an issue's files that have parted; a STUCK that only the planning copy still has; one in an unused copy.
 NOTICES = CONFLICT, LEFT_OVER, UNUSED_STUCK = "conflict", "left_over", "unused_stuck"
 
@@ -52,24 +53,21 @@ def planning_records(roots, sites, site_records, keys, taken_at) -> PlanningReco
 
     A second read is made only for a folder that the build's own records (`site_records`) hold, so an id that is
     no folder's name is never used as a path. An issue whose files could not be read is named, never left out."""
-    problems = {site.name: site.problem for site in sites}
-    planning_dirs = {site.name: site.planning_dir for site in sites}
-    issues, not_read = [], []
+    entries, issues, not_read = {site.name: site for site in sites}, [], []
     for site, issue in sorted(keys):
-        records, why = site_records.get(site), None
-        if records is None:
-            why = WHY_NOT_READ.format(reason=problems[site])
-        elif records.status == NOT_READ:
-            why = WHY_NOT_READ.format(reason=records.reason)
-        elif issue in records.skipped:
-            why = WHY_SKIPPED.format(reason=records.skipped[issue])
+        records, unread = site_records.get(site), {}
+        if records is None:  # the site has no planning directory
+            why = WHY_NOT_READ.format(reason=entries[site].problem)
+        else:
+            why = why_unread(records, issue)
+        if why is not None:
+            unread = dict.fromkeys(RECORD_PARTS, why)
         elif issue in records.issues:
-            texts = read_issue_texts(roots, planning_dirs[site], issue, site=site)
+            texts = read_issue_texts(roots, entries[site].planning_dir, issue, site=site)
             if texts is not None:
                 issues.append(IssueRecord(site, issue, texts.checklist, texts.stuck))
-                not_read.extend(NotRead(part, reason, site, issue) for part, reason in texts.not_read.items())
-        if why is not None:
-            not_read.extend(NotRead(part, why, site, issue) for part in ("checklist", "stuck"))
+                unread = texts.not_read
+        not_read.extend(NotRead(part, reason, site, issue) for part, reason in unread.items())
     return PlanningRecords(taken_at, tuple(issues), tuple(not_read))
 
 
@@ -82,6 +80,7 @@ def _keys(plan, machines, site_records, names) -> set:
             named = (*result.snapshot.issues, *result.snapshot.not_read, *result.snapshot.sessions)
             keys.update((one.site, one.issue) for one in named)
     for site, records in site_records.items():
+        # Not one that could not be read: it has nothing to show for an issue that no lane or snapshot names.
         keys.update((site, issue) for issue, record in records.issues.items()
                     if record.stuck.status in (PRESENT, LISTED))
     return {(site, issue) for site, issue in keys if site in names and issue is not None}
@@ -110,11 +109,8 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
 
 def _time(at) -> str | None:
     """An aware time in UTC; None for one that has no form there, such as the first hour of year 1 east of it."""
-    if at is None:
-        return None
     try:
-        # Not strftime: its %Y does not pad an early year on every Python.
-        return at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+        return None if at is None else time_text(at)
     except OverflowError:
         return None
 
@@ -177,9 +173,7 @@ def _no_link(planned, pages) -> str | None:
 
 
 def _issue(lane, planned, state, record, places, pages) -> dict:
-    no_link, leaf, stuck = _no_link(planned, pages), planned.leaf, None
-    if state.stuck is not None:
-        stuck = QUESTION if stuck_kind(state.stuck) == QUESTION else STUCK
+    no_link, leaf = _no_link(planned, pages), planned.leaf
     return {
         "site": state.site,
         "issue": state.issue,
@@ -191,7 +185,7 @@ def _issue(lane, planned, state, record, places, pages) -> dict:
         # `new` says only that nothing says otherwise, which unread records do not support.
         "status": None if state.status == NEW and state.not_known is not None else state.status,
         "held_back": state.held_back,
-        "stuck": stuck,
+        "stuck": None if state.stuck is None else stuck_need(state.stuck),
         "not_known": state.not_known,
         "past": record is not None and record.source is not None and record.source.past,
         "phases": _phases(record and record.checklist, state.not_known),
@@ -235,15 +229,15 @@ def _notices(records):
                    "why": why}
 
 
-def _public(item, roots):
+def _public(item, labels):
     """The finished value with no root's path in its text, and none that UTF-8 cannot write."""
     if isinstance(item, str):
-        return public_text(item, roots).encode("utf-8", "backslashreplace").decode("utf-8")
+        return label_paths(item, labels).encode("utf-8", "backslashreplace").decode("utf-8")
     if isinstance(item, list):
-        return [_public(one, roots) for one in item]
+        return [_public(one, labels) for one in item]
     if isinstance(item, dict):
         # An address is ASCII by its making, and a root such as /harbor is a part of sites/harbor.html.
-        return {key: one if key == "href" else _public(one, roots) for key, one in item.items()}
+        return {key: one if key == "href" else _public(one, labels) for key, one in item.items()}
     return item
 
 
@@ -264,4 +258,4 @@ def lane_value(inputs, *, roots, stamp, sample, limit, pages) -> dict:
         "sessions": [_session(one) for one in inputs.board.sessions],
         "problems": [{"where": problem.where, "message": problem.message} for problem in inputs.plan.problems],
         "notices": list(_notices(inputs.records)),
-    }, roots)
+    }, path_labels(roots))

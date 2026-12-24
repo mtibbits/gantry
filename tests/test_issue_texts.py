@@ -9,6 +9,7 @@ from gantry import snapshot_writer
 from gantry.live_snapshot import RECORD_PARTS
 from helpers_config import roots_around
 from helpers_links import symlink
+from test_build import spy_on
 
 CHECKLIST = "## Revision 1\n\n- [x]  0. pull\n- [~]  2. draft\n\n## Log\n- 2026-01-19 09:00  pull: done\n"
 STUCK = "Step:        2 draft\nReason:      no crane\nLast good:   0 pull\nCreated:     2026-01-19T09:30:00+00:00\n"
@@ -38,14 +39,13 @@ def texts(folder):
 
 def spy_on_reads(monkeypatch, before=lambda name: None):
     """The names of the files opened from now on, in order; `before` runs ahead of each reading."""
-    opened, real = [], dr.read_bytes_confined
+    opened = []
 
-    def spy(roots, path, **kw):
+    def note(roots, path, **kw):
         opened.append(os.path.basename(path))
         before(opened[-1])
-        return real(roots, path, **kw)
 
-    monkeypatch.setattr(dr, "read_bytes_confined", spy)
+    spy_on(monkeypatch, dr, "read_bytes_confined", before=note)
     return opened
 
 

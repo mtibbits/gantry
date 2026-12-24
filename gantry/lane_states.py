@@ -269,6 +269,11 @@ def shown_issue(lane, site, issue) -> str:
     return issue if lane.sites == (site,) else f"{site}:{issue}"
 
 
+def stuck_need(marker) -> str:
+    """The need that a STUCK marker is: a held question, or another stop."""
+    return QUESTION if stuck_kind(marker) == QUESTION else STUCK
+
+
 def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
     site, issue = key = planned.site, planned.issue
     leaf, record, checklist = sites.leaf(*key), sites.records.get(key), sites.checklist(*key)
@@ -300,7 +305,7 @@ def _blocked_outside(state, checklist, leaf) -> bool:
     if checklist is None:
         return leaf is not None and leaf.state == "blocked_external"
     return (checklist.next_step is not None and checklist.next_step.glyph == WAITING_GLYPH
-            and not (state.stuck is not None and stuck_kind(state.stuck) == QUESTION))
+            and not (state.stuck is not None and stuck_need(state.stuck) == QUESTION))
 
 
 class _Lane:
@@ -377,7 +382,7 @@ class _Lane:
         busy = any(s.session.state in BUSY for s in self.now or self.holding)
         for key, issue in self.open.items():
             if issue.stuck is not None:
-                kind = QUESTION if stuck_kind(issue.stuck) == QUESTION else STUCK
+                kind = stuck_need(issue.stuck)
                 if kind == QUESTION or issue.status != PARKED and not issue.held_back:
                     source = self.records[key].source
                     yield Need(kind, *key, source.machine, source.aware(issue.stuck.created), source.past, None)

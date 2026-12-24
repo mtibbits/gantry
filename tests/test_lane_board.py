@@ -17,16 +17,16 @@ import pytest
 from helpers_config import copy_samples, replace_bytes
 from helpers_docs import markdown_text, section
 from helpers_links import symlink
+from test_build import spy_on
 from test_samples import md_tables
 
 from gantry import devagent_records as dr
 from gantry import lane_board as lb
 from gantry import lane_states, live_snapshot, phases
-from gantry.actuals import leaf_issues
 from gantry.build import build_all
 from gantry.config import load_config
-from gantry.lane_plan import LEAVES_UNKNOWN, NO_LEAF, PLAN_UNREADABLE, LanePlan, LaneProblem
-from gantry.live_records import NOT_READ, OLDER, PARTED, SAME_LOG, PlanningRecords, prefer_records
+from gantry.lane_plan import PLAN_UNREADABLE, LaneProblem
+from gantry.live_records import NOT_READ, OLDER, PARTED, SAME_LOG
 from gantry.live_snapshot import BY_SERVER, MachineSnapshot, NotRead
 from gantry.roots import Root, Roots
 
@@ -41,27 +41,9 @@ CI = "waiting (16): tests: pending"
 A, B, C = (h.entry(f"entry {n}", 100 - n, step="draft") for n in range(3))
 
 
-def inputs(lanes, *machines, planning=(), unread=(), last_read=(), sites=None, glyphs=None, problems=(),
-           reference=h.NOW):
-    """What read_lanes gives for these. An issue has its leaf, or why it has none, as read_lane_plan sets them.
-    With no machine given, gannet is read and holds nothing; harbor alone is built."""
-    lanes = [lanes] if not isinstance(lanes, list) else lanes
-    found = {m.machine: m for m in machines or (h.read("gannet"),)}
-    last = {s.machine: s for s in last_read}
-    data = {"harbor": h.leaves_for(lanes, glyphs or {}), "quarry": None, **(sites or {})}
-    leaves = {name: leaf_issues(one) for name, one in data.items() if one is not None}
-
-    def matched(planned):
-        leaf = leaves.get(planned.site, {}).get(planned.issue)
-        why = None if leaf else NO_LEAF if planned.site in leaves else LEAVES_UNKNOWN
-        return replace(planned, leaf=leaf, unmatched=why)
-
-    lanes = tuple(replace(lane, issues=tuple(map(matched, lane.issues))) for lane in lanes)
-    plan = LanePlan(lanes, tuple(problems), True)
-    records = prefer_records(PlanningRecords(h.LONG_AGO, tuple(planning), tuple(unread)), found, last_read=last,
-                             sites=tuple(data))
-    board = lane_states.decide_lanes(plan, records, found, reference, last_read=last, sites=data)
-    return lb.LaneInputs(plan, found, last, records, reference, board)
+def inputs(*args, **parts):
+    """What read_lanes gives for these."""
+    return lb.LaneInputs(*h.decide_parts(*args, **parts))
 
 
 def value(*args, roots=NO_ROOTS, pages=("harbor", "quarry"), **parts):
@@ -307,12 +289,12 @@ STANDS = [
     (h.old("gannet"), None, "old", LONG_AGO, h.REASON, []),
     (h.missing("gannet"), h.snapshot("gannet", not_read=[PART], taken_at=h.LONG_AGO), "last_read", LONG_AGO, h.REASON,
      [PART_SHOWN]),
-    (MachineSnapshot("gannet", live_snapshot.MISSING, None, BY_SERVER), h.snapshot("gannet"), "last_read", TAKEN,
+    (h.missing("gannet", BY_SERVER), h.snapshot("gannet"), "last_read", TAKEN,
      BY_SERVER, []),
     (h.missing("gannet"), None, "never", None, h.REASON, []),
     (MachineSnapshot("gannet", live_snapshot.UNREADABLE, None, h.REASON), None, "never", None, h.REASON, []),
     (MachineSnapshot("gannet", live_snapshot.UNKNOWN_VERSION, None, h.REASON), None, "never", None, h.REASON, []),
-    (MachineSnapshot("gannet", live_snapshot.MISSING, None, BY_SERVER), None, "by_server", None, BY_SERVER, []),
+    (h.missing("gannet", BY_SERVER), None, "by_server", None, BY_SERVER, []),
 ]
 
 
@@ -328,7 +310,7 @@ def test_each_way_a_snapshot_can_stand():
 @pytest.mark.parametrize("own, kind, past", [
     (h.old("gannet", h.session("idle", 6)), "old", [True]),
     (h.missing("gannet"), "never", []),
-    (MachineSnapshot("gannet", live_snapshot.MISSING, None, BY_SERVER), "by_server", []),
+    (h.missing("gannet", BY_SERVER), "by_server", []),
     (h.read("gannet", not_read=[("sessions", "a reason")]), "in_part", []),
 ])
 def test_a_state_from_another_machine(own, kind, past):
@@ -518,13 +500,8 @@ def test_a_folder_that_is_gone_is_no_unread_record(tmp_path, after):
 
 def spy(monkeypatch, name):
     """The paths that devagent_records passes to its function `name` from now on."""
-    asked, real = [], getattr(dr, name)
-
-    def called(roots, path, **kw):
-        asked.append(Path(path))
-        return real(roots, path, **kw)
-
-    monkeypatch.setattr(dr, name, called)
+    asked = []
+    spy_on(monkeypatch, dr, name, before=lambda roots, path, **kw: asked.append(Path(path)))
     return asked
 
 

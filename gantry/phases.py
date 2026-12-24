@@ -86,6 +86,15 @@ def checklist_row(state: dr.ChecklistState) -> PhaseRow:
     return PhaseRow(tuple(looks), None)
 
 
+def why_unread(records: dr.SiteRecords, issue: str) -> str | None:
+    """Why the issue's folder could not be read, or None: it was read, or there is none."""
+    if records.status != dr.READ:
+        return WHY_NOT_READ.format(reason=records.reason)
+    if issue in records.skipped:
+        return WHY_SKIPPED.format(reason=records.skipped[issue])
+    return None
+
+
 def leaf_row(records: dr.SiteRecords, issue: str | None) -> PhaseRow | None:
     """The row of the leaf whose `issue:` value is `issue`, from its site's
     records; None when the leaf has no issue value, no folder (also one
@@ -94,10 +103,9 @@ def leaf_row(records: dr.SiteRecords, issue: str | None) -> PhaseRow | None:
         raise TypeError(f"leaf_row needs SiteRecords, not {type(records).__name__}")
     if issue is None:
         return None
-    if records.status != dr.READ:
-        return unknown_row(WHY_NOT_READ.format(reason=records.reason))
-    if issue in records.skipped:
-        return unknown_row(WHY_SKIPPED.format(reason=records.skipped[issue]))
+    why = why_unread(records, issue)
+    if why is not None:
+        return unknown_row(why)
     folder = records.issues.get(issue)
     if folder is None or folder.checklist.status == dr.ABSENT:
         return None

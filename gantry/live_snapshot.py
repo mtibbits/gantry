@@ -60,6 +60,12 @@ TOO_OLD = "the snapshot was taken {n} seconds before the reference time; the lim
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
 
 
+def time_text(at: datetime) -> str:
+    """An aware time as the format writes it. Not by strftime: its %Y does not pad an early year on every
+    Python. OverflowError when UTC cannot hold it."""
+    return at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
+
+
 @dataclass(frozen=True)
 class StoppedBefore:
     """The step before which a session's devagent chain stopped at a phase break."""

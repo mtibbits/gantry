@@ -5,12 +5,14 @@ Everything is on the site `harbor` and the machine `gannet` unless a test says o
 by its number: 6 is harbor's Issue-6.
 """
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import helpers_portfolio as hp
 
 from gantry import live_snapshot as ls
-from gantry.lane_plan import Lane, LaneIssue, LanePlan
+from gantry.actuals import leaf_issues
+from gantry.lane_plan import LEAVES_UNKNOWN, NO_LEAF, Lane, LaneIssue, LanePlan
 from gantry.lane_states import decide_lanes
 from gantry.live_records import PlanningRecords, prefer_records
 from gantry.live_snapshot import Dependency, IssueRecord, MachineSnapshot, NotRead, Session, Snapshot, StoppedBefore
@@ -97,8 +99,8 @@ def old(machine, *content, **parts):
     return MachineSnapshot(machine, ls.OLD, snapshot(machine, *content, **{"taken_at": LONG_AGO, **parts}), REASON)
 
 
-def missing(machine):
-    return MachineSnapshot(machine, ls.MISSING, None, REASON)
+def missing(machine, reason=REASON):
+    return MachineSnapshot(machine, ls.MISSING, None, reason)
 
 
 # --- lanes, sites and the call ----------------------------------------------------------------
@@ -130,14 +132,32 @@ def leaves_for(lanes, glyphs):
     return site(*(leaf(i, glyphs.get(i, " ")) for i in issues))
 
 
-def decide(lanes, *machines, planning=(), last_read=(), sites=None, glyphs=None, reference=NOW):
-    """The board for one lane or a list of them. With no machine given, gannet is read and holds nothing."""
+def _matched(planned, data):
+    """The issue with its leaf, or why it has none, as read_lane_plan gives it."""
+    built = data.get(planned.site) is not None
+    leaf = leaf_issues(data[planned.site]).get(planned.issue) if built else None
+    return replace(planned, leaf=leaf, unmatched=None if leaf else NO_LEAF if built else LEAVES_UNKNOWN)
+
+
+def decide_parts(lanes, *machines, planning=(), unread=(), last_read=(), sites=None, glyphs=None, problems=(),
+                 reference=NOW):
+    """(plan, machines, last read, records, reference, board) for one lane or a list of them. With no machine given,
+    gannet is read and holds nothing."""
     lanes = list(lanes) if isinstance(lanes, (list, tuple)) else [lanes]
     found = {m.machine: m for m in machines or (read("gannet"),)}
     last = {s.machine: s for s in last_read}
     data = {"harbor": leaves_for(lanes, glyphs or {}), "quarry": None, **(sites or {})}
-    records = prefer_records(PlanningRecords(LONG_AGO, tuple(planning), ()), found, last_read=last, sites=tuple(data))
-    return decide_lanes(LanePlan(tuple(lanes), (), True), records, found, reference, last_read=last, sites=data)
+    lanes = tuple(replace(one, issues=tuple(_matched(planned, data) for planned in one.issues)) for one in lanes)
+    plan = LanePlan(lanes, tuple(problems), True)
+    records = prefer_records(PlanningRecords(LONG_AGO, tuple(planning), tuple(unread)), found, last_read=last,
+                             sites=tuple(data))
+    board = decide_lanes(plan, records, found, reference, last_read=last, sites=data)
+    return plan, found, last, records, reference, board
+
+
+def decide(*args, **options):
+    """decide_parts' board."""
+    return decide_parts(*args, **options)[-1]
 
 
 def one(lanes, *machines, **options):
