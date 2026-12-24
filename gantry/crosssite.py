@@ -11,7 +11,7 @@ docs/worksite-page.md states the rules.
 from dataclasses import replace
 from functools import partial
 
-from gantry.deps import inside, open_sources, refs
+from gantry.deps import inside, issue_holders, open_sources, refs
 from gantry.links import leaf_href
 from gantry.model import ForeignOutcome, ReportEntry, Row, report_order
 
@@ -24,12 +24,6 @@ NOT_BUILT = "{site} is not built: {reason}"
 NO_ISSUE = "{site}'s WBS.md has no issue: id {issue!r}"
 # The outcomes a waiting leaf shows; a satisfied entry needs no box.
 WAITING = frozenset({"open", "absent", "unresolved"})
-
-
-def issue_holders(data):
-    """{issue: node} for each issue's first holder: its key is its issue (#8)."""
-    return {node.issue: node for node in (*data.leaves, *data.rows)
-            if node.issue is not None and node.key == node.issue}
 
 
 def _first_open_under(data, row):

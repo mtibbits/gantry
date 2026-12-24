@@ -14,7 +14,7 @@ import helpers_lanes as h
 from helpers_devagent import require_devagent
 from helpers_docs import markdown_text, section
 from page_safety import HOSTILE as HOSTILE_TEXTS
-from test_fires import fake_result, folder, present, site_records, stuck
+from test_fires import GONE, fake_result, folder, present, site_records, stuck
 from test_fires import leaf as fires_leaf
 from test_fires import site as fires_site
 from test_samples import md_tables
@@ -22,6 +22,7 @@ from test_samples import md_tables
 from gantry import devagent_records as dr
 from gantry import lane_states as ls
 from gantry.lane_states import NEEDS, STATES, STATUSES
+from gantry.model import STATE_GLYPHS
 
 pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-13")
 
@@ -265,15 +266,13 @@ def test_a_stuck_file_on_a_parked_or_held_back_issue(lane, text):
 
 def test_the_lanes_and_the_fires_agree():
     texts = {"none": None, "plain": h.STUCK, "question": h.QUESTION}
-    states = {" ": "pending", "~": "in_progress", "!": "stuck", "?": "blocked_external", "P": "parked", "x": "done",
-              "-": "skipped"}
     cases = fired = 0
-    for (glyph, state), checklist, marker in itertools.product(states.items(), (None, h.OPEN, h.PARKED), texts.values()):
+    for (glyph, state), checklist, marker in itertools.product(STATE_GLYPHS.items(), (None, h.OPEN, h.PARKED), texts.values()):
         content = [h.record(6, checklist, marker)]
         got = h.one(h.lane(6), h.read("gannet", *content), glyphs={6: glyph})
         report = stuck(fake_result(fires_site("harbor", [fires_leaf("Issue-6", state)])), {"harbor": site_records(folder(
-            "Issue-6", dr.Record(dr.ABSENT, None, None) if marker is None else present(dr.read_stuck(marker)),
-            dr.Record(dr.ABSENT, None, None) if checklist is None else present(dr.read_checklist(checklist))))})
+            "Issue-6", GONE if marker is None else present(dr.read_stuck(marker)),
+            GONE if checklist is None else present(dr.read_checklist(checklist))))})
         needs = [kind for kind in kinds(got) if kind in ("question", "stuck")]
         assert len(needs) == len(report.fires), (state, checklist, marker)
         cases, fired = cases + 1, fired + len(needs)
@@ -531,7 +530,7 @@ def test_generated_lanes_keep_the_promises():
         machine, last = make(*content, *sessions)
         got = h.one(h.lane(6, h.held(7) if back else 7), machine, last_read=last, sites=sites)
         case = (how, state, first, second, back)
-        assert got.state in STATES, case
+        assert got.state in STATES and "None" not in got.reason, case
         if how != "read":
             assert got.state == "unknown" and got.next is None, case
         elif state == "unknown":
@@ -603,8 +602,7 @@ def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
     assert len(calls) == len(re.findall(r"^(?!#)(?!_wait\(\)).*?\b_wait (?:[0-9]|read)", text, re.M))
     for rule, reason, own in calls:
         logged = own or f"waiting ({rule}): {reason}"
-        match = ls.WAITING_RE.match(logged)
-        assert (match and match[1]) == rule or logged.startswith(ls.ACCEPTED) and rule == ls.ACCEPTED_RULE
+        assert dr.last_merge_wait(dr.read_log(h.merging(logged)))[0] == rule
 
 
 # --- the docs page ----------------------------------------------------------------------------

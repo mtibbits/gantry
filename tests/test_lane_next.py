@@ -14,8 +14,7 @@ from helpers_config import sample_build
 
 from gantry import devagent_records as dr
 from gantry import fires, lane_states
-from gantry.crosssite import issue_holders
-from gantry.deps import inside
+from gantry.deps import inside, issue_holders
 from gantry.lane_plan import Lane, LaneIssue, LanePlan
 from gantry.model import Row
 from test_fires import PARKED, UNPARKED, fake_result, folder, leaf, site, site_records, stuck
