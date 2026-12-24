@@ -521,8 +521,7 @@ def last_weeks(week_start, count, reference, zone) -> tuple:
     change is 167 or 169 hours long and still starts and ends at the configured time. ValueError for a
     reference with no zone; OverflowError or ValueError at the calendar's edges, and OSError from the
     machine's own zone."""
-    if reference.tzinfo is None or reference.utcoffset() is None:
-        raise ValueError("the reference time has no zone")
+    reference = _utc(reference)
     day = reference.astimezone(zone).date()
     opens = datetime.combine(day - timedelta(days=(day.weekday() - week_start.weekday) % 7), week_start.at)
     if _instant_of(opens, zone) >= reference:

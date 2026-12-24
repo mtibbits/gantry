@@ -38,7 +38,7 @@ import json
 import math
 import stat
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from gantry import actuals, binding, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
@@ -871,14 +871,14 @@ def write_all(result):
         else:
             result, stale = replace(result, week_error=error), True
     if drawn:
-        if stale:
+        if failed:
             # A site whose page failed must leave the weeks, or their links to its leaves would not land.
             drawn, errors = _draw_look_backs(result, plan, tuple(drawn))
             look_back_errors += errors
         kept, paths, errors = _write_look_backs(result, out, drawn)
         written += paths
         look_back_errors += errors
-        stale = stale or bool(errors) or len(kept) != len(result.look_backs)
+        stale = stale or bool(errors)
         result = replace(result, look_backs=kept, look_back_errors=tuple(look_back_errors))
     if strategic_text is not None:
         if stale:
@@ -928,10 +928,10 @@ def _render_index(result, slots):
     link = _week_link(result)
     view_links = ([] if link is None else [link]) + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
-    finished = [span for span in result.look_backs if not span.open]
-    if finished:
+    newest = _newest_week(result.look_backs)
+    if newest is not None:
         # Last, and to a week that has a page: one that failed is never passed off as the newest (#300).
-        view_links.append(views_look_back.index_link(finished[0]))
+        view_links.append(views_look_back.index_link(newest))
     try:
         return render_index(result, **{**slots, "view_links": view_links}), None
     except (OSError, OutsideRoots) as e:
@@ -954,21 +954,23 @@ class _LookBackPlan:
     zone: object
 
 
+def _newest_week(weeks):
+    """The newest of `weeks` that is over, or None."""
+    return next((span for span in weeks if not span.open), None)
+
+
 def newest_finished(weeks) -> str | None:
     """The file of the newest of `weeks` that is over, or None."""
-    return next((views_look_back.week_file(span.opens) for span in weeks if not span.open), None)
+    newest = _newest_week(weeks)
+    return None if newest is None else views_look_back.week_file(newest.opens)
 
 
 def _look_back_links(result):
-    """The strategic page's links to the weeks that have a page so far, or None with none. A week's row
-    there is a week from Monday at 00:00, so its rows can link only look-back weeks that start then."""
+    """The strategic page's links to the weeks that have a page so far, or None with none."""
     if not result.look_backs:
         return None
-    start = result.config.look_back.week_start
-    by_monday = {}
-    if (start.weekday, start.at) == (0, time()):
-        by_monday = {span.opens.date(): views_look_back.week_file(span.opens) for span in result.look_backs}
-    return views_strategic.LookBackLinks(by_monday, newest_finished(result.look_backs))
+    by_opens = {span.opens: views_look_back.week_file(span.opens) for span in result.look_backs}
+    return views_strategic.LookBackLinks(by_opens, newest_finished(result.look_backs))
 
 
 def _look_back_plan(result):
@@ -988,6 +990,12 @@ def _look_back_plan(result):
     return _LookBackPlan(weeks, reference, zone), []
 
 
+def _look_back_render_reason(result, error, file):
+    """The error clause of a look-back page that could not be drawn."""
+    return render_reason(error, result.roots, (LOOK_BACK_RENDER_ERROR.format(file=file),
+                                               LOOK_BACK_RENDER_ERROR_BARE.format(file=file)))
+
+
 def _draw_look_backs(result, plan, weeks):
     """({week: its page's text} in `weeks`' order, [an error clause for each week that could not be
     drawn]). The pages are of the result's built sites, so a site whose page failed is in none. Each
@@ -1001,8 +1009,7 @@ def _draw_look_backs(result, plan, weeks):
             drawn[span] = views_look_back.render_look_back(look, zone=plan.zone, stamp=result.stamp,
                                                            sample_mode=result.sample_mode)
         except Exception as e:
-            errors.append(render_reason(e, result.roots, (LOOK_BACK_RENDER_ERROR.format(file=file),
-                                                          LOOK_BACK_RENDER_ERROR_BARE.format(file=file))))
+            errors.append(_look_back_render_reason(result, e, file))
     return drawn, errors
 
 
@@ -1026,8 +1033,7 @@ def _write_look_backs(result, out, drawn):
                 error = _write_view(result, out, file, views_look_back.place_weeks(drawn[span], *sides),
                                     LOOK_BACK_WRITE_ERROR)
             except ValueError as e:  # the page does not hold its one slot
-                error = render_reason(e, result.roots, (LOOK_BACK_RENDER_ERROR.format(file=file),
-                                                        LOOK_BACK_RENDER_ERROR_BARE.format(file=file)))
+                error = _look_back_render_reason(result, e, file)
             if error is None:
                 links[span] = sides
             else:

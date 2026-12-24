@@ -127,7 +127,7 @@ _LOOK_BACK_KEYS_BY_NAME = {key.name: key for key in LOOK_BACK_KEYS}
 # fullmatch. Any case of the day is taken.
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 WEEK_START_RE = re.compile(
-    r"(monday|tuesday|wednesday|thursday|friday|saturday|sunday) ([01][0-9]|2[0-3]):([0-5][0-9])",
+    rf"({'|'.join(WEEKDAYS)}) ([01][0-9]|2[0-3]):([0-5][0-9])",
     re.ASCII | re.IGNORECASE,
 )
 

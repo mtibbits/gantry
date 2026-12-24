@@ -726,7 +726,7 @@ def pace_note(left_out) -> str:
 class LookBackLinks(NamedTuple):
     """The look-back pages a build wrote (#300), as the strategic page links them."""
 
-    by_monday: dict  # {a week's Monday: its page's href}; empty unless a look-back week starts on Monday at 00:00
+    by_opens: dict  # {the local time a week opens at: its page's href}
     newest: str | None  # the href of the newest finished week's page
 
 
@@ -751,17 +751,20 @@ def _pace_body(model, kind, rows, reason, note, links=None) -> str:
 def _pace_all(model, look_backs=None) -> Markup:
     """The block across built sites, under the totals; nothing when the build attached none.
 
-    `look_backs` is a LookBackLinks or None. Each row whose week has a look-back page links it. When
-    no row does and there is a finished week's page, one link to the newest stands after the block's
-    note or reason, or alone in the block's place when the build attached none."""
+    `look_backs` is a LookBackLinks or None. Each row whose week has a look-back page links it: a row is
+    a week from Monday at 00:00, so only a look-back week that opens then is a row's. When no row links
+    and there is a finished week's page, one link to the newest stands after the block's note or reason,
+    or alone in the block's place when the build attached none."""
     newest = None if look_backs is None else look_backs.newest
     one = "" if newest is None else f'<p class="label"><a href="{esc(newest)}">{esc(LOOK_BACK_NEWEST)}</a></p>'
     if model.effort is None or model.pace_all is None:
         return Markup(one)
     found = model.pace_all
     reason = pace_all_reason(model)
-    links = {} if look_backs is None or reason is not None else look_backs.by_monday
-    if any(row.monday in links for row in found.weeks):
+    by_opens = {} if look_backs is None or reason is not None else look_backs.by_opens
+    opens = {row.monday: datetime.datetime.combine(row.monday, datetime.time()) for row in found.weeks}
+    links = {monday: by_opens[at] for monday, at in opens.items() if at in by_opens}
+    if links:
         one = ""
     body = _pace_body(model, "pace-all", found.weeks, reason, pace_note(found.left_out), links)
     return Markup(f'<section id="pace-all" class="effort"><p class="label">{esc(PACE_ALL_HEADING)}</p>'

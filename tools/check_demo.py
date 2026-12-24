@@ -293,17 +293,21 @@ def _is_look_back(rel) -> bool:
     return "/" not in rel and rel.startswith(LOOK_BACK_PREFIX) and rel.endswith(".html")
 
 
+def _own_targets(page) -> set:
+    """The files a page's own links lead to, in the output folder. The bar's links are not its own."""
+    return {posixpath.normpath(unquote(h.partition("#")[0])) for h in page.content_links if not _is_external(h)}
+
+
 def _look_back_chain(targets, pages) -> set:
     """The look-back pages reached from the ones the index links, through look-back pages' own links
     only (#300): each week's page links the week before it and the week after it, and the index links
     one week. The bar's links do not count, as on the index."""
     reached = {rel for rel in targets if _is_look_back(rel)}
-    queue = sorted(reached)
+    queue = list(reached)
     while queue:
         page = pages.get(queue.pop())
-        for href in (page.content_links if page is not None else ()):
-            rel = posixpath.normpath(unquote(href.partition("#")[0]))
-            if not _is_external(href) and _is_look_back(rel) and rel not in reached:
+        for rel in (_own_targets(page) if page is not None else ()):
+            if _is_look_back(rel) and rel not in reached:
                 reached.add(rel)
                 queue.append(rel)
     return reached
@@ -327,7 +331,7 @@ def _site_findings(sites, files, pages):
     targets = set()
     if index is not None:
         # The bar links every view on every page (#292), so its links are not the index's own.
-        targets = {posixpath.normpath(unquote(h.partition("#")[0])) for h in index.content_links if not _is_external(h)}
+        targets = _own_targets(index)
         for name in sorted(NOT_BUILT & sites):
             if not index.names_unlinked(name):
                 findings.append(f"index.html: does not name the NOT_BUILT site {name}")

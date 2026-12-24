@@ -36,16 +36,16 @@ def bar(views, current, look_back=None) -> str:
     go up one folder, and it marks the index's entry, which lists it. `look_back` is the file of
     the newest finished week's look-back page, or None when there is none: the last entry. That
     page marks it as itself, and the page of another week marks it as the entry that lists it."""
+    entries = [(file, label) for file, label in VIEWS if file in views]
     up, marked, mark = ("../", INDEX, "true") if current is None else ("", current, "page")
-    links = []
-    for file, label in VIEWS:
-        if file in views:
-            attr = f' aria-current="{mark}"' if file == marked else ""
-            links.append(f'<a href="{up}{file}"{attr}>{esc(label)}</a>')
     if look_back is not None:
-        other_week = current is not None and current != look_back and current.startswith(LOOK_BACK_PREFIX)
-        attr = ' aria-current="page"' if current == look_back else ' aria-current="true"' if other_week else ""
-        links.append(f'<a href="{up}{esc(look_back)}"{attr}>{esc(LOOK_BACK)}</a>')
+        entries.append((look_back, LOOK_BACK))
+        if current is not None and current != look_back and current.startswith(LOOK_BACK_PREFIX):
+            marked, mark = look_back, "true"
+    links = []
+    for file, label in entries:
+        attr = f' aria-current="{mark}"' if file == marked else ""
+        links.append(f'<a href="{up}{esc(file)}"{attr}>{esc(label)}</a>')
     return f'<nav aria-label="{LABEL}">{"".join(links)}</nav>' if links else ""
 
 
