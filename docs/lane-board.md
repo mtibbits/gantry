@@ -4,9 +4,9 @@ A **lane** is one place where a Claude session works through issues in order
 ([lane-plan.md](lane-plan.md)). This page states how Gantry decides, for each
 lane, what state it is in, whether it needs you, which issue it is on and which
 comes next. `decide_lanes` in `gantry/lane_states.py` applies the rules. The
-lane board (#288) and the Do list (#296) both ask it, so that they agree.
-
-No command calls it yet, and no page shows its result.
+lane board, `lanes.html`, shows its result, and the Do list (#296) will ask it
+too, so that they agree. `gantry build` writes [the page](#the-page) when the
+installation config names a lane plan.
 
 ```
 decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
@@ -237,8 +237,7 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 
 `gantry/lane_board.py` puts everything the lane board shows into one plain value:
 objects, lists, texts, numbers, true, false and null, which can be written as
-JSON. The page is drawn from it alone (#288). Until that page lands, the shape
-may change, and no command makes the value.
+JSON. The page is drawn from it alone.
 
 - `read_lanes(result, config, sites, now)` does the reading, once, after a
   build's pages are drawn. With no `lane_plan` in the config it reads nothing
@@ -425,7 +424,11 @@ and the page escapes it.
 
 ## The page
 
-`gantry/views/lanes.py` draws `lanes.html` from [the value](#the-pages-value) and
+`gantry build` writes `<output_dir>/lanes.html` when the config has the
+`lane_plan` key. With no such key there is no page, no link to one, and no other
+change. A lane plan that cannot be read still gives a page: it shows the problem
+and no lane. `gantry/views/lanes.py` draws the page from
+[the value](#the-pages-value) and
 nothing else. In the texts below, a word in braces is a place for a name, a time
 or another text.
 

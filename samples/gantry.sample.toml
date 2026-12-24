@@ -27,7 +27,7 @@ requirements = "orchard/requirements.md"
 # This file does not exist on purpose: a site whose results are not there yet.
 verification = "orchard/results-pytest.xml"
 
-# Live snapshots of made-up machines (#278); no page shows them yet.
+# Live snapshots of made-up machines (#278), for the lane board (#288).
 [machine.gannet]
 file = "live/gannet.json"
 

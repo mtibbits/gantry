@@ -9,8 +9,9 @@ It also says [which copy of an issue counts](#which-copy-of-an-issue-counts): a
 machine's, or the planning repository's.
 
 This page is the contract for whatever writes a snapshot.
-[`gantry snapshot`](#writing-one-gantry-snapshot) writes one. No command reads
-a snapshot yet, and no page shows one.
+[`gantry snapshot`](#writing-one-gantry-snapshot) writes one, and
+`gantry build` reads one for each configured machine when the config names a lane
+plan, and shows it on the [lane board](lane-board.md#the-page).
 
 **A snapshot holds private text**, what sessions said included. Keep it out of
 public places, and never commit one. The two in
@@ -370,9 +371,10 @@ runs, and in the planning repository as of the last push. The planning copy can
 show an old step and miss a question that was just held. An old snapshot can
 show less than the planning copy already has. `prefer_records` in
 `gantry/live_records.py` picks one copy for each issue, and says where it came
-from. Only the live pages use it: a build reads the planning copy alone, as
-before. `decide_lanes` ([lane-board.md](lane-board.md)) takes its result.
-`gantry/lane_board.py` calls both, and no command calls that yet.
+from. Only the lane board uses it: every other page a build writes reads the
+planning copy alone. `decide_lanes` ([lane-board.md](lane-board.md)) takes its
+result.
+`gantry/lane_board.py` calls both, once in each build that has a lane plan.
 
 ### The rules
 

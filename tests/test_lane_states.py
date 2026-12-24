@@ -747,7 +747,7 @@ def test_doc_states_the_rules():
             "An issue with no leaf counts as open, and is never the next issue",
             "It never decides the state",
             "A dependency that matches no leaf counts as not closed",
-            "No command calls it yet"):
+            "`gantry build` writes [the page](#the-page) when"):
         assert phrase in text, phrase
     said = section(markdown_text(DOC), "## What the result does not say")
     assert len(re.findall(r"^- ", said, re.M)) == 6

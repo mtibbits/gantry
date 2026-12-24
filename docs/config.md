@@ -81,7 +81,7 @@ reword it and that test together when a command reads the plan. -->
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
-| `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); no command reads it yet, so it changes no page | #283 |
+| `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 
 Keys of a `[site.<name>]` table:
@@ -106,7 +106,7 @@ Keys of a `[machine.<name>]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `file` | path | yes | none | the machine's live snapshot, a JSON file; one that does not exist is a **missing** snapshot, not a config error. Today no command reads it, and it changes no page; #282 adds an address beside it. It is a root all the same: a copy of the sample config that names a file outside the samples is not [sample mode](#where-a-build-may-read-and-write), and a path that cannot be resolved stops the run | #278 |
+| `file` | path | yes | none | the machine's live snapshot, a JSON file; one that does not exist is a **missing** snapshot, not a config error. `gantry build` reads it for the [lane board](lane-board.md#the-page), and only when `lane_plan` is set; #282 adds an address beside it. It is a root all the same: a copy of the sample config that names a file outside the samples is not [sample mode](#where-a-build-may-read-and-write), and a path that cannot be resolved stops the run | #278 |
 
 Keys of the `[live]` table:
 
@@ -134,8 +134,8 @@ Keys of the `[requirements]` table:
 A path is a TOML string. The **Owner** column names the issue that reads the
 key. Every key is type-checked, accepted and resolved now. `fires_list`
 changes no page and no file the build writes: the build reads it only for
-its fires, which change the last line it prints (#32). No command reads
-`lane_plan` yet, but it is a root like every other path key: a copy of the
+its fires, which change the last line it prints (#32).
+`lane_plan` is a root like every other path key: a copy of the
 sample config that names a lane plan outside the samples is not in
 [sample mode](worksite-page.md#the-build-stamp-and-sample-mode).
 
@@ -417,7 +417,8 @@ a wrong path.
 
 `gantry build` builds every site: each site's worksite page to
 `<output_dir>/sites/<name>.html`, then the week view,
-`<output_dir>/week.html`, then the strategic page,
+`<output_dir>/week.html`, then, only with the `lane_plan` key, the lane board,
+`<output_dir>/lanes.html` ([lane-board.md](lane-board.md#the-page)), then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then the requirements
 traceability matrix, `<output_dir>/rtm.csv` and `<output_dir>/rtm.html`
 ([rtm.md](rtm.md)), then `<output_dir>/index.html`, which
@@ -449,8 +450,8 @@ pages, the index, the reasons and the errors. The page's durations use
 
 | Code | Meaning |
 |---|---|
-| 0 | the week view, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
-| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
+| 0 | the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
+| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do

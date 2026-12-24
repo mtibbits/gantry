@@ -30,6 +30,9 @@ Every number on those pages comes from records already kept.
   tasks to start warming up on (planned).
 - **Week view**: the week plan as a page, laid out over the operator's
   attention. See [The week view page](docs/week-plan.md#the-week-view-page).
+- **Lane board**: one row for each place where a Claude session works through
+  issues in order: what it is doing, whether it needs you and why, and what it
+  takes next. See [The page](docs/lane-board.md#the-page).
 - **Requirements trace**: an overlay on worksite pages linking each leaf to
   the requirements it satisfies. See
   [Reading the trace](docs/worksite-page.md#reading-the-trace).
@@ -122,7 +125,8 @@ claude --plugin-dir <clone>
 What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
-  week view `week.html`, the strategic page (`strategic.html`), the
+  week view `week.html`, the lane board `lanes.html` when the config names a
+  lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), the strategic page (`strategic.html`), the
   requirements traceability matrix (`rtm.html`, with a spreadsheet copy
   `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the
@@ -513,8 +517,8 @@ on fail. An installation depends on:
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
-- the output folder: its page paths (`index.html`, `rtm.html`, `strategic.html`,
-  `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
+- the output folder: its page paths (`index.html`, `lanes.html`, `rtm.html`,
+  `strategic.html`, `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
   columns), and `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));
 - the refresh folder: `current`, `generations/<id>` and `update.json`,

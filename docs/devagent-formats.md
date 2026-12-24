@@ -328,8 +328,8 @@ the header's, and costs only itself; its text is still in `body`:
 
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
-parts or `body` yet, so their shape is provisional until the lane board and
-the Do list land (#288, #296).
+parts or `body` yet, so their shape is provisional until the Do list
+lands (#296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is

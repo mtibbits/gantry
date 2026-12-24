@@ -6,7 +6,6 @@ docs/lane-plan.md against the code. docs/lane-plan.md states the rules.
 
 import json
 import re
-import shutil
 import tomllib
 from dataclasses import replace
 from pathlib import Path
@@ -20,7 +19,7 @@ from gantry.lane_plan import read_lane_plan
 from gantry.milestone import site_leaves
 from gantry.model import Leaf
 from gantry.sites import config_roots
-from helpers_config import copy_samples, demo_build, sample_build, write_config, written_bytes
+from helpers_config import sample_build, write_config
 from helpers_docs import markdown_text, section
 from helpers_links import symlink
 from test_samples import md_tables
@@ -590,10 +589,20 @@ SAMPLE_LANES = [
     ("stone", "tern", ("quarry",), [
         ("quarry", "Issue-9", False, None, "Calibrate the weighbridge", "pending"),
         ("quarry", "Issue-8", False, None, "Reopen the weighbridge", "pending")]),
-    ("lamp", "plover", ("lighthouse",), [
+    ("lamp", "gannet", ("lighthouse",), [
         ("lighthouse", "Issue-7", False, None, "Record a nightly check", "pending"),
         ("lighthouse", "Issue-12", False, None, "Order the blank pages", "pending"),
         ("lighthouse", "Issue-10", False, None, "Print the log pages", "pending")]),
+    ("keeper", "gannet", ("lighthouse",), [
+        ("lighthouse", "Issue-9", False, None, "Train the relief keeper", "pending"),
+        ("lighthouse", "Issue-8", False, None, "Bind the first logbook", "pending")]),
+    ("water", "gannet", ("orchard",), [
+        ("orchard", "Issue-5", True, "After the thaw.", "Dig the trench", "pending"),
+        ("orchard", "Issue-6", True, None, "Lay the drip lines", "pending")]),
+    ("quay", "gannet", ("harbor",), [
+        ("harbor", "Issue-3", False, None, "Survey the quay wall", "done"),
+        ("harbor", "Issue-4", False, None, "Order the crane rails", "done"),
+        ("harbor", "Issue-5", False, None, "Pour the crane footings", "done")]),
 ]
 
 
@@ -606,22 +615,6 @@ def test_the_sample_plan_loads(tmp_path):
         (i.site, i.issue, i.held_back, i.note, i.leaf.title, i.leaf.state) for i in one.issues])
         for one in result.lanes] == SAMPLE_LANES
     assert all(one.complete for one in result.lanes)
-
-
-def test_the_sample_plan_changes_no_output(tmp_path, monkeypatch):
-    copy = copy_samples(tmp_path)
-    config = copy / "gantry.sample.toml"
-    code, out, *printed = demo_build(tmp_path, monkeypatch, copy=copy)
-    pages = written_bytes(out)
-    assert code == 0 and len(pages) >= 8
-    text = config.read_bytes().decode("utf-8")
-    line = 'lane_plan = "lane-plan.toml"\n'
-    assert text.count(line) == 1
-    config.write_bytes(text.replace(line, "").encode("utf-8"))
-    shutil.rmtree(out)
-    code, out, *printed_without = demo_build(tmp_path, monkeypatch, copy=copy)
-    assert code == 0 and written_bytes(out) == pages
-    assert printed_without == printed
 
 
 # --- docs/lane-plan.md ------------------------------------------------------------------------
@@ -655,7 +648,7 @@ def test_doc_lists_every_key_and_problem():
 
 def test_doc_states_the_operators_part():
     text = " ".join(markdown_text(DOC).split())
-    assert "No command reads a lane plan yet" in text and "**A lane plan is private.**" in text
+    assert "`gantry build` draws the lanes on a page of their own" in text and "**A lane plan is private.**" in text
     assert "`tools/commit_check.py` does not look for one" in text
     assert "Only a complete lane may be called empty." in text
     assert "A plan with no lanes may be called empty only when it has no problems." in text

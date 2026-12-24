@@ -5,13 +5,14 @@ and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
 [--timeout SECONDS]`.
 
 `gantry build` builds every configured site's page, the week view
-(<output_dir>/week.html, #38), the strategic page
+(<output_dir>/week.html, #38), the lane board when the config names a lane
+plan (<output_dir>/lanes.html, #288), the strategic page
 (<output_dir>/strategic.html, #23), the requirements traceability matrix
 (<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
 warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
-`--site` it builds that one page, no week view, no strategic page, no index and no plan, reading that site
-from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
+`--site` it builds that one page, no week view, no lane board, no strategic page, no index and
+no plan, reading that site from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
 the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
 page whose site is in the trace, whose trace report has an entry (#20) or that
@@ -42,8 +43,8 @@ docs/refresh-and-serve.md). Exit codes:
 - 1: a config error, or devagent's portfolio JSON missing, unreadable, not
   JSON or of another schema major (nothing is written); the full build wrote no site page (the index is still
   written) or cannot write the index or the output folder, the week page
-  cannot be rendered or written, the plan file cannot be written, or
-  strategic.html cannot be made or written; `--site` names no
+  cannot be rendered or written, lanes.html cannot be made or written, the
+  plan file cannot be written, or strategic.html cannot be made or written; `--site` names no
   site, a case clash, a site that cannot be built, a render error or a page
   that cannot be written; `portfolio` found an entry (an advisory one
   included), or the config sets no portfolio_file; `fires` read the fires
@@ -138,20 +139,23 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     build = commands.add_parser(
         "build",
-        help="build every site's worksite page, the week view, the strategic page and the index, or one site's page",
+        help="build every site's worksite page, the week view, the lane board, the strategic page and the index, or "
+             "one site's page",
         description="Build every site an installation config names: each site's page to "
         "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
+        "the lane board to <output_dir>/lanes.html when the config names a lane plan, then "
         "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
         "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
         "strategic page with its reason. With --site, build only that site's page: no week view, no "
-        "strategic page, no index and no plan.",
+        "lane board, no strategic page, no index and no plan.",
     )
     _add_config(build)
     build.add_argument(
         "--site",
         metavar="NAME",
-        help="build only that site's worksite page, and no week view, no strategic page, no index and no plan",
+        help="build only that site's worksite page, and no week view, no lane board, no strategic page, "
+             "no index and no plan",
     )
     build.add_argument(
         "--output-dir",
@@ -411,6 +415,8 @@ def _build_all(config, *, marker=False):
               file=sys.stderr)
     if result.week_error is not None:
         print(f"gantry: error: {_flagged(result.week_error, marker)}", file=sys.stderr)
+    if result.lanes_error is not None:
+        print(f"gantry: error: {_flagged(result.lanes_error, marker)}", file=sys.stderr)
     if plan_error is not None:
         print(f"gantry: error: cannot write {PLAN_FILE}: {_flagged(plan_error, marker)}", file=sys.stderr)
     if result.strategic_error is not None:
@@ -425,7 +431,8 @@ def _build_all(config, *, marker=False):
         print("gantry: error: no site page was written", file=sys.stderr)
         code = 1
     else:
-        code = 0 if plan_error is None and result.week_error is None and result.strategic_error is None else 1
+        errors = (plan_error, result.week_error, result.lanes_error, result.strategic_error)
+        code = 0 if all(error is None for error in errors) else 1
     if marker:
         # The last write: after the plan file, never printed (the fires line stays last on stdout).
         try:
