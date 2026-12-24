@@ -7,9 +7,13 @@ the totals and what was not measured, from the sites' leaves and the actuals par
 portfolio JSON (gantry.portfolio_json's ActualsInput). It draws nothing and decides no words of a page.
 docs/look-back.md states the rules.
 
+    last_weeks(week_start, count, reference, zone) -> (WeekSpan, ...)
+
+gives the weeks that a build writes a page for (#300): the week in progress and `count` before it.
+
 Nothing here reads a file or the clock: every time is passed. Times are compared and subtracted in UTC
 only: Python subtracts two times that share a zone by their wall clocks, which loses the hour of a
-clock change.
+clock change. A zone of None asks the machine for its own zone, which reads its settings and no clock.
 """
 
 from dataclasses import dataclass, replace
@@ -478,3 +482,54 @@ def look_back(sites, actuals, start, end, reference) -> LookBack:
         sum(_unmeasured(issue) for issue in issues),
         sum(not _unmeasured(issue) and any(map(_unmeasured, issue.machines)) for issue in issues),
         sum(slot.spans.dropped for slot in actuals.issues.values() if slot.spans is not None)))
+
+
+# --- the weeks a build writes (#300) -------------------------------------------------------------
+
+WEEK = timedelta(days=7)
+
+
+class WeekSpan(NamedTuple):
+    """One week that a build writes a page for."""
+
+    opens: datetime  # the configured local day and time at which the week starts, with no zone: its name
+    start: datetime  # that time as an instant, in UTC
+    end: datetime  # the next week's start, in UTC
+    open: bool  # it ends after the reference time
+
+
+def _instant_of(local: datetime, zone) -> datetime:
+    """A local time with no zone, as an instant in UTC. `zone` None is the machine's own zone, which
+    raises OSError on Windows for a time its C library does not cover."""
+    return (local if zone is None else local.replace(tzinfo=zone)).astimezone(timezone.utc)
+
+
+def reference_time(as_of, built, zone) -> datetime:
+    """The time the look-back weeks are counted back from: `built`, the time of the build, when the config
+    pins no date (`as_of` None), else the local midnight that ends the `as_of` day."""
+    if as_of is None:
+        return built
+    return _instant_of(datetime.combine(as_of + timedelta(days=1), time()), zone)
+
+
+def last_weeks(week_start, count, reference, zone) -> tuple:
+    """The week in progress at `reference` and the `count` weeks before it, newest first.
+
+    `week_start` has a `weekday` (0 for Monday) and a time `at`, both local to `zone`. The week in progress
+    is the one whose start is before the reference time, never at it, so no week has no length. Starts are
+    stepped in whole calendar days and each is turned into an instant on its own: a week across a clock
+    change is 167 or 169 hours long and still starts and ends at the configured time. ValueError for a
+    reference with no zone; OverflowError or ValueError at the calendar's edges, and OSError from the
+    machine's own zone."""
+    if reference.tzinfo is None or reference.utcoffset() is None:
+        raise ValueError("the reference time has no zone")
+    day = reference.astimezone(zone).date()
+    opens = datetime.combine(day - timedelta(days=(day.weekday() - week_start.weekday) % 7), week_start.at)
+    if _instant_of(opens, zone) >= reference:
+        opens -= WEEK
+    weeks, end = [], _instant_of(opens + WEEK, zone)
+    for _ in range(count + 1):
+        start = _instant_of(opens, zone)
+        weeks.append(WeekSpan(opens, start, end, end > reference))
+        opens, end = opens - WEEK, start
+    return tuple(weeks)
