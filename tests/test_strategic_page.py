@@ -530,6 +530,15 @@ def test_strategic_doc_states_texts():
     assert SERVING in " ".join(doc.split())
 
 
+def test_look_back_links_give_no_count():
+    """A week's row and its look-back page can differ by an issue (docs/look-back.md), so the links to the
+    look-back pages (#300) name no number."""
+    from gantry.views import strategic as view
+
+    for text in (view.LOOK_BACK_WEEK, view.LOOK_BACK_NEWEST):
+        assert text in view.STRATEGIC_TEXTS and not any(c.isdigit() or c in "{}" for c in text), text
+
+
 def test_strategic_doc_states_the_band():
     """The ten milestone states, each its own backticked list item, in STATES order (Imp B3: `reached`
     is matched at an item's start, never inside `not reached`)."""

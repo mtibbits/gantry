@@ -22,6 +22,7 @@ docs/strategic-page.md states the page.
 """
 
 import datetime
+from typing import NamedTuple
 
 from gantry import actuals, binding, render, thieves
 from gantry.links import leaf_href
@@ -130,6 +131,11 @@ PACE_LEFT_OUT = ", leaving out {count} whose finished issues cannot be dated her
 SITES = "{n} sites"
 SITE_ONE = "1 site"
 PACE_NO_SITE = "no data: no site's finished issues can be dated here"
+# The links to the look-back pages (#300): on a week's row of the block across built sites, or once when
+# no row can link. Neither gives a count: a row and its look-back page can differ by an issue
+# (docs/look-back.md).
+LOOK_BACK_WEEK = "look-back of this week"
+LOOK_BACK_NEWEST = "Look-back of the newest finished week"
 # A week row's second line (#235): how the busy time and the tokens of its issues divide, each part
 # its value or its reason (gantry.actuals' NO_BUSY_* and NO_TOKEN_* texts). Each share is half up.
 SPLIT_TIME = "tests {tests}%, CI {ci}%, model {model}% of busy time"
@@ -195,7 +201,7 @@ STRATEGIC_TEXTS = (
     NO_SITE_EVENTS, NO_SITE_SESSIONS, ACTUALS_UNSEEN, ISSUE_ROW, ISSUE_ACTUALS, ISSUE_NO_ACTUALS, ATTENTION,
     ATTENTION_NONE, MONTH_TO_DATE, FINISHED_UNSEEN, FINISHED_UNDATED, SOURCE_ACTUALS, SOURCE_EFFORT_GAP,
     PACE_HEADING, PACE_ALL_HEADING, WEEK, WEEK_TO_DATE, PACE, PACE_NONE, PACE_NOTE, PACE_LEFT_OUT, SITES, SITE_ONE,
-    PACE_NO_SITE, SPLIT_TIME, SPLIT_TOKENS, SPLIT,
+    PACE_NO_SITE, SPLIT_TIME, SPLIT_TOKENS, SPLIT, LOOK_BACK_WEEK, LOOK_BACK_NEWEST,
     MILESTONE_TITLE, MILESTONE_NOT_KNOWN, MILESTONE_NOT_CONFIGURED, MILESTONE_NOT_READABLE,
     MILESTONE_UNKNOWN_PROJECT, MILESTONE_NOT_BUILT, MILESTONE_NO_LEAF, MILESTONE_REACHED, MILESTONE_SKIPPED,
     MILESTONE_NOT_REACHED, MILESTONE_DUPLICATES, BINDING_POOL, BINDING_NONE, BINDING_NO_DATA,
@@ -717,29 +723,49 @@ def pace_note(left_out) -> str:
     return PACE_NOTE + PACE_LEFT_OUT.format(count=_count_line(left_out, SITES, SITE_ONE))
 
 
-def _pace_body(model, kind, rows, reason, note) -> str:
+class LookBackLinks(NamedTuple):
+    """The look-back pages a build wrote (#300), as the strategic page links them."""
+
+    by_monday: dict  # {a week's Monday: its page's href}; empty unless a look-back week starts on Monday at 00:00
+    newest: str | None  # the href of the newest finished week's page
+
+
+def _pace_body(model, kind, rows, reason, note, links=None) -> str:
     """A weekly block's rows and their note, or the one reason in their place, with no note. A row that
-    is not `none` holds its second line (split_text) under its figure."""
+    is not `none` holds its second line (split_text) under its figure. With `links`, {a Monday: href},
+    a row of such a week has a link after its figure and outside it, so the figure's text is the same."""
     if reason is not None:
         return _p(figure(kind, reason, SOURCE_ACTUALS))
 
     def item(row):
         split = split_text(row)
         below = "" if split is None else f'<p class="split">{figure(SPLIT_KIND[kind], split, SOURCE_ACTUALS)}</p>'
-        return f"<li>{figure(kind, pace_text(row, model.as_of), SOURCE_ACTUALS)}{below}</li>"
+        href = (links or {}).get(row.monday)
+        link = "" if href is None else f' <a href="{esc(href)}">{esc(LOOK_BACK_WEEK)}</a>'
+        return f"<li>{figure(kind, pace_text(row, model.as_of), SOURCE_ACTUALS)}{link}{below}</li>"
 
     items = "".join(item(row) for row in rows)
     return f'<ul class="pace">{items}</ul><p class="label">{esc(note)}</p>'
 
 
-def _pace_all(model) -> Markup:
-    """The block across built sites, under the totals; nothing when the build attached none."""
+def _pace_all(model, look_backs=None) -> Markup:
+    """The block across built sites, under the totals; nothing when the build attached none.
+
+    `look_backs` is a LookBackLinks or None. Each row whose week has a look-back page links it. When
+    no row does and there is a finished week's page, one link to the newest stands after the block's
+    note or reason, or alone in the block's place when the build attached none."""
+    newest = None if look_backs is None else look_backs.newest
+    one = "" if newest is None else f'<p class="label"><a href="{esc(newest)}">{esc(LOOK_BACK_NEWEST)}</a></p>'
     if model.effort is None or model.pace_all is None:
-        return Markup("")
+        return Markup(one)
     found = model.pace_all
-    body = _pace_body(model, "pace-all", found.weeks, pace_all_reason(model), pace_note(found.left_out))
+    reason = pace_all_reason(model)
+    links = {} if look_backs is None or reason is not None else look_backs.by_monday
+    if any(row.monday in links for row in found.weeks):
+        one = ""
+    body = _pace_body(model, "pace-all", found.weeks, reason, pace_note(found.left_out), links)
     return Markup(f'<section id="pace-all" class="effort"><p class="label">{esc(PACE_ALL_HEADING)}</p>'
-                  f'{body}</section>')
+                  f'{body}{one}</section>')
 
 
 def _pace_weeks(rows, reason) -> list[dict]:
@@ -892,10 +918,11 @@ def _data(result, model, week_link) -> dict:
     }
 
 
-def render_strategic(result, model, *, week_link) -> str:
+def render_strategic(result, model, *, week_link, look_backs=None) -> str:
     """The strategic page for a BuildResult and its StrategicModel, as one HTML text.
 
-    `week_link` is the week view's (label, href), or None when there is none or it has failed so far."""
+    `week_link` is the week view's (label, href), or None when there is none or it has failed so far.
+    `look_backs` is the LookBackLinks of the look-back pages this build has (#300), or None with none."""
     return fill(
         render.asset("templates/strategic.html"),
         NAV_CSS=nav.css(),
@@ -910,7 +937,7 @@ def render_strategic(result, model, *, week_link) -> str:
         TOTALS=Markup(_totals(model)),
         OFF_PAGE=Markup(_off_page(model)),
         FIRES_NO_SITE=_fires_no_site(model),
-        PACE_ALL=_pace_all(model),
+        PACE_ALL=_pace_all(model, look_backs),
         GROUPS=Markup("".join(_group(model, g) for g in model.groups)),
         REPORT_HEADING=REPORT_HEADING,
         REPORT=Markup(_report(model)),

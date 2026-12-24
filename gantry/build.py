@@ -38,7 +38,7 @@ import json
 import math
 import stat
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from gantry import actuals, binding, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
@@ -951,6 +951,18 @@ def newest_finished(weeks) -> str | None:
     return next((views_look_back.week_file(span.opens) for span in weeks if not span.open), None)
 
 
+def _look_back_links(result):
+    """The strategic page's links to the weeks that have a page so far, or None with none. A week's row
+    there is a week from Monday at 00:00, so its rows can link only look-back weeks that start then."""
+    if not result.look_backs:
+        return None
+    start = result.config.look_back.week_start
+    by_monday = {}
+    if (start.weekday, start.at) == (0, time()):
+        by_monday = {span.opens.date(): views_look_back.week_file(span.opens) for span in result.look_backs}
+    return views_strategic.LookBackLinks(by_monday, newest_finished(result.look_backs))
+
+
 def _look_back_plan(result):
     """(the plan, []), or (None, []) with no `[look_back]` table, or (None, [the error clause]) when the
     weeks cannot be worked out. Any exception is caught, as the views' renders catch theirs: the machine's
@@ -1089,7 +1101,8 @@ def _render_strategic(result, history):
             history.update(site_history(result, limits["neglect"]))
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)
         model = thieves.attach(model, by_site, thieves.fires_without_site(result.fires))
-        text = views_strategic.render_strategic(result, model, week_link=_week_link(result))
+        text = views_strategic.render_strategic(result, model, week_link=_week_link(result),
+                                                look_backs=_look_back_links(result))
         slots = views_strategic.index_slots(model)
         failed = {name: got.failed for name, got in by_site.items() if got.failed is not None}
     except Exception as e:

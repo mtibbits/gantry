@@ -83,7 +83,7 @@ reword it and that test together when a command reads the plan. -->
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); no command reads it yet, so it changes no page | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
-| `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
+| `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
 
 Keys of a `[site.<name>]` table:
 

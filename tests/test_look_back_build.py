@@ -17,12 +17,14 @@ from gantry.config import load_config
 from gantry.look_back import last_weeks
 from gantry.views import look_back as view
 from gantry.views import nav
+from gantry.views import strategic as strategic_view
 from helpers_config import content_links, lands, page_links, run_main, write_site_tree
 from helpers_look_back import G, merge, spans
+from helpers_strategic import page_data
 from test_look_back import Eastern, work
 from test_look_back_page import has_id, said, week_links
 from test_nav import bar_links, block, read
-from test_worksite_page import tree
+from test_worksite_page import by_id, find, tree
 
 UTC = timezone.utc
 TABLE = "\n[look_back]\n"
@@ -398,3 +400,109 @@ def test_page_of_a_week_whose_start_is_skipped(tmp_path, monkeypatch):
     assert abs(start.replace(tzinfo=None) - datetime(2026, 3, 8, 2, 30)) <= timedelta(hours=1)
     assert said(tree(read(out, skipped)), "range").startswith(f"Sun 2026-03-08 {start:%H:%M} to ")
     assert re.fullmatch(r"Sun 2026-03-01 02:30 to Sun 2026-03-08 [0-9]{2}:[0-9]{2}", said(tree(read(out, older)), "range"))
+
+
+# --- the strategic page's links ---------------------------------------------------------------------
+
+OCT19 = "look-back-week-20261019T0000.html"
+
+
+def strategic_links(out):
+    """(the href of each row of the block across built sites, None for a row with no link, or None when
+    the block has no rows; every href of a row link on the whole page; the single link's hrefs)."""
+    page = read(out, "strategic.html")
+    t = tree(page)
+    rows = None
+    if has_id(t, "pace-all") and find(t, "li", within=by_id(t, "pace-all")):
+        rows = []
+        for li in find(t, "li", within=by_id(t, "pace-all")):
+            hrefs = [t.elements[a]["attrs"]["href"] for a in find(t, "a", within=li)]
+            assert len(hrefs) <= 1
+            rows.append(hrefs[0] if hrefs else None)
+    by_text = {}
+    for el in t.elements:
+        if el["tag"] == "a":
+            by_text.setdefault("".join(el["text"]), []).append(el["attrs"]["href"])
+    return (rows, by_text.get(strategic_view.LOOK_BACK_WEEK, []), by_text.get(strategic_view.LOOK_BACK_NEWEST, []))
+
+
+def figures(out):
+    """Every figure on the strategic page, as (kind, text)."""
+    t = tree(read(out, "strategic.html"))
+    return [(el["attrs"]["data-figure"], "".join(el["text"])) for el in t.elements if "data-figure" in el["attrs"]]
+
+
+def test_week_rows_link_their_look_back(tmp_path):
+    assert run_main("--config", str(install(tmp_path, tail=TABLE)))[0] == 0  # the default: four weeks
+    out = tmp_path / "out"
+    assert weeks_written(out) == [W16, W09, W02, OCT26, OCT19]
+    rows, row_links, single = strategic_links(out)
+    mondays = [week["monday"] for week in page_data(read(out, "strategic.html"))["pace_all"]["weeks"]]
+    assert len(mondays) == 8 and mondays == sorted(mondays) and mondays[-1] == "2026-11-16"
+    want = [None] * 3 + [f"look-back-week-{monday.replace('-', '')}T0000.html" for monday in mondays[3:]]
+    assert rows == want and sorted(want[3:], reverse=True) == weeks_written(out)
+    # Only the block across built sites links its rows: a panel's rows are one site's.
+    assert sorted(row_links) == sorted(want[3:]) and single == []
+    assert all(lands(out, "strategic.html", href) for href in row_links)
+
+
+@pytest.mark.parametrize("week_start, newest", [("friday 09:00", "look-back-week-20261106T0900.html"),
+                                                 ("monday 00:01", "look-back-week-20261109T0001.html")])
+def test_another_week_start_gives_one_link(tmp_path, week_start, newest):
+    config = install(tmp_path, tail=TABLE + f'week_start = "{week_start}"\n')
+    assert run_main("--config", str(config))[0] == 0
+    out = tmp_path / "out"
+    rows, row_links, single = strategic_links(out)
+    assert rows == [None] * 8 and row_links == [] and single == [newest]
+    assert lands(out, "strategic.html", newest) and index_link(out)[1] == newest
+
+
+def test_no_actuals_gives_one_link(tmp_path):
+    assert run_main("--config", str(install(tmp_path, slots=None)))[0] == 0
+    out = tmp_path / "out"
+    assert strategic_links(out) == (None, [], [W09])
+    t = tree(read(out, "strategic.html"))
+    (link,) = [i for i, el in enumerate(t.elements) if el["tag"] == "a" and el["attrs"]["href"] == W09
+               and "".join(el["text"]) == strategic_view.LOOK_BACK_NEWEST]
+    assert by_id(t, "pace-all") in __import__("test_worksite_page").ancestors(t, link)
+
+
+def test_no_built_site_gives_one_link(tmp_path):
+    """The block across built sites is absent with no built site. The issue's one link has no such
+    condition, so it stands where the block would."""
+    config = write_site_tree(tmp_path, {"alpha": None}, tail=TABLE + "weeks = 2\n", as_of="2026-11-17")
+    run_main("--config", str(config))
+    out = tmp_path / "out"
+    assert weeks_written(out) == [W16, W09, W02]
+    assert not has_id(tree(read(out, "strategic.html")), "pace-all")
+    assert strategic_links(out) == (None, [], [W09])
+
+
+def test_no_finished_week_no_link(tmp_path, monkeypatch):
+    config = install(tmp_path, tail=TABLE + 'week_start = "friday 09:00"\nweeks = 2\n')
+    spy(monkeypatch, lambda n: RuntimeError("no ink") if n > 1 else None)  # only the week in progress is drawn
+    assert run_main("--config", str(config))[0] == 1
+    out = tmp_path / "out"
+    assert weeks_written(out) == ["look-back-week-20261113T0900.html"]
+    assert strategic_links(out) == ([None] * 8, [], []) and index_link(out) is None
+    assert look_back_link(read(out, "index.html")) is None
+
+
+def test_a_week_that_was_not_written_has_no_row_link(tmp_path):
+    config = install(tmp_path, tail=TABLE)
+    out = tmp_path / "out"
+    block(out, W02)
+    assert run_main("--config", str(config))[0] == 1
+    rows, row_links, single = strategic_links(out)
+    assert sorted(row_links, reverse=True) == [W16, W09, OCT26, OCT19] and single == []
+    assert rows[-3:] == [None, W09, W16]
+
+
+def test_the_links_change_no_figure(tmp_path):
+    """The link gives no count, and stands outside the figure it follows: a reader of the figures gets
+    the same text with and without it."""
+    for name, tail in (("with", TABLE), ("without", "")):
+        assert run_main("--config", str(install(tmp_path / name, tail=tail)))[0] == 0
+    assert figures(tmp_path / "with" / "out") == figures(tmp_path / "without" / "out")
+    with_data, without = (page_data(read(tmp_path / name / "out", "strategic.html")) for name in ("with", "without"))
+    assert with_data["pace_all"] and {**with_data, "stamp": None} == {**without, "stamp": None}  # the data block
