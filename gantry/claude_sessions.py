@@ -1,0 +1,242 @@
+"""Claude Code's own list of the machine's sessions (#279).
+
+    list_sessions(environ, cwd=..., seconds=..., grace=...) -> SessionList
+    parse_sessions(data) -> SessionList
+
+list_sessions runs `claude agents --json`, the one program `gantry snapshot`
+starts, for at most `seconds`, and stops it and every process it left behind on
+every way out, within `grace` more. It never raises for a fault of claude: the
+result says what is wrong, in fixed words that quote neither its output nor a
+path. docs/live-snapshot.md states the rules, and what a stop cannot reach.
+"""
+
+import os
+import signal
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+
+from gantry.roots import find_program
+from gantry.strict_json import NotJson, RepeatedKey, loads
+
+ARGUMENTS = ("agents", "--json")
+MAX_OUTPUT_BYTES = 1024 * 1024
+POLL_SECONDS = 0.01
+
+NOT_FOUND = "claude was not found on PATH"
+NOT_STARTED = "claude could not be started"
+EXITED = "claude exited with code {code}"
+TIMED_OUT = "claude did not answer within the time limit"
+TOO_LARGE = "claude's output is larger than {limit} bytes"
+NOT_ENDED = "claude's output did not end"
+NOT_A_LIST = "claude's output is not a JSON list"
+UNKNOWN_FORM = "{bad} of {total} sessions have a form Gantry does not know"
+NOT_TIED = "claude was stopped: its child processes could not be tied to it"
+NOT_SAFE = "claude cannot be run safely on this system"
+REASONS = (NOT_FOUND, NOT_STARTED, EXITED, TIMED_OUT, TOO_LARGE, NOT_ENDED, NOT_A_LIST, UNKNOWN_FORM, NOT_TIED,
+           NOT_SAFE)
+
+
+@dataclass(frozen=True)
+class ClaudeSession:
+    """One entry of the list, before it is tied to a project. None means "not known"."""
+
+    state: str  # one of live_snapshot.STATES
+    id: str | None
+    name: str | None
+    waiting_for: str | None
+    cwd: str | None
+
+
+@dataclass(frozen=True)
+class SessionList:
+    sessions: tuple[ClaudeSession, ...]
+    problem: str | None  # one of REASONS, filled; None when the whole list was read
+
+
+# --- the list -------------------------------------------------------------------------
+
+
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _state(entry) -> str:
+    """`status` is a live process's; `state` is a background session's, with a process or without."""
+    if entry.get("status") == "waiting" or entry.get("state") == "blocked":
+        return "needs_operator"
+    if entry.get("status") == "busy" or entry.get("state") == "working":
+        return "working"
+    return "unknown"  # idle too: whether it finished or asked something is #280's to say
+
+
+def _session(entry) -> ClaudeSession:
+    state = _state(entry)
+    return ClaudeSession(
+        state=state,
+        id=_text(entry.get("sessionId")) or _text(entry.get("id")),
+        name=_text(entry.get("name")),
+        waiting_for=_text(entry.get("waitingFor")) if state == "needs_operator" else None,
+        cwd=_text(entry.get("cwd")),
+    )
+
+
+def parse_sessions(data: bytes) -> SessionList:
+    """The list in claude's output; an entry that is no object is counted, and the others are kept."""
+    try:
+        entries = loads(data)
+    except (NotJson, RepeatedKey):
+        entries = None
+    if not isinstance(entries, list):
+        return SessionList((), NOT_A_LIST)
+    sessions = tuple(_session(entry) for entry in entries if isinstance(entry, dict))
+    bad = len(entries) - len(sessions)
+    return SessionList(sessions, UNKNOWN_FORM.format(bad=bad, total=len(entries)) if bad else None)
+
+
+# --- the process tree -----------------------------------------------------------------
+
+
+class _Drain(threading.Thread):
+    """Reads the child's output, so that a full pipe never blocks it; stops past the limit.
+
+    A daemon: a process that outlived the stop can hold the pipe open, and then
+    neither a join nor a close would return."""
+
+    def __init__(self, pipe):
+        super().__init__(daemon=True)
+        self.pipe, self.chunks, self.held, self.too_large = pipe, [], 0, False
+
+    def run(self):
+        while not self.too_large and (chunk := self.pipe.read(65536)):
+            self.chunks.append(chunk)
+            self.held += len(chunk)
+            self.too_large = self.held > MAX_OUTPUT_BYTES
+
+
+class _Job:
+    """A Windows job object: it holds a process and every child it starts from then on.
+
+    Not taskkill, as the refresh job uses: that is a second program, and it
+    cannot find the children of a parent that has ended."""
+
+    TERMINATE, SET_QUOTA = 0x0001, 0x0100  # the rights AssignProcessToJobObject needs
+
+    def __init__(self):
+        import ctypes  # Windows only: elsewhere there is no kernel32
+
+        handle, number, flag = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int
+        self.kernel = ctypes.WinDLL("kernel32")
+        for name, result, arguments in (
+            ("CreateJobObjectW", handle, (handle, handle)),
+            ("OpenProcess", handle, (number, flag, number)),
+            ("AssignProcessToJobObject", flag, (handle, handle)),
+            ("TerminateJobObject", flag, (handle, number)),
+            ("CloseHandle", flag, (handle,)),
+        ):
+            function = getattr(self.kernel, name)
+            function.restype, function.argtypes = result, arguments
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+
+    def assign(self, proc) -> bool:
+        """Whether the job holds `proc` now. Its number is its own: `proc` keeps the process's handle open."""
+        opened = self.kernel.OpenProcess(self.TERMINATE | self.SET_QUOTA, 0, proc.pid)
+        if not opened:
+            return False
+        try:
+            return bool(self.handle and self.kernel.AssignProcessToJobObject(self.handle, opened))
+        finally:
+            self.kernel.CloseHandle(opened)
+
+    def stop(self):
+        if self.handle:
+            self.kernel.TerminateJobObject(self.handle, 1)
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
+
+
+def _leader_exited(proc) -> bool:
+    """Whether claude itself has ended. On POSIX it is not reaped yet, so its
+    number, which is its group's too, cannot be reused before the group is stopped."""
+    if os.name == "nt":
+        return proc.poll() is not None
+    try:
+        return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:  # this process ignores SIGCHLD, so the system has reaped it
+        return True
+
+
+def _stop_tree(proc, job):
+    if job is not None:
+        job.stop()
+    if os.name == "nt":
+        if proc.poll() is None:
+            proc.kill()  # the job did not hold it
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass  # nothing is left in the group
+
+
+def _watch(proc, job, drain, end) -> str | None:
+    """Wait until claude ends by itself (None), or for the reason to stop it."""
+    if job is not None and not job.assign(proc) and not _leader_exited(proc):
+        return NOT_TIED
+    while not _leader_exited(proc):
+        if drain.too_large:
+            break
+        if time.monotonic() >= end:
+            return TIMED_OUT
+        time.sleep(POLL_SECONDS)
+    return None
+
+
+def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
+    """The machine's sessions as claude lists them, or why they were not read.
+
+    `environ` finds the program and becomes its environment. It runs in `cwd`
+    for at most `seconds`; ending what is left of it then takes at most `grace`."""
+    program = find_program("claude", environ)
+    if program is None:
+        return SessionList((), NOT_FOUND)
+    if cwd is None:
+        return SessionList((), NOT_STARTED)
+    if os.name != "nt" and getattr(os, "waitid", None) is None:
+        return SessionList((), NOT_SAFE)  # macOS before Python 3.13
+    end = time.monotonic() + seconds
+    job = _Job() if os.name == "nt" else None
+    try:
+        proc = subprocess.Popen([program, *ARGUMENTS], cwd=str(cwd), env=dict(environ), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
+                                start_new_session=(os.name != "nt"))
+    except (OSError, ValueError):
+        if job is not None:
+            job.stop()
+        return SessionList((), NOT_STARTED)
+    drain = _Drain(proc.stdout)
+    try:
+        drain.start()
+        problem = _watch(proc, job, drain, end)
+    finally:
+        _stop_tree(proc, job)
+        end = time.monotonic() + grace
+        try:
+            proc.wait(timeout=grace)
+        except subprocess.TimeoutExpired:
+            pass
+        if drain.ident is not None:
+            drain.join(max(0.0, end - time.monotonic()))
+        if not drain.is_alive():
+            proc.stdout.close()
+    if problem is None:
+        if drain.too_large:
+            problem = TOO_LARGE.format(limit=MAX_OUTPUT_BYTES)
+        elif proc.returncode != 0:
+            problem = EXITED.format(code=proc.returncode)
+        elif drain.is_alive():
+            problem = NOT_ENDED
+    if problem is not None:
+        return SessionList((), problem)
+    return parse_sessions(b"".join(drain.chunks))

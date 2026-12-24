@@ -32,7 +32,8 @@ import helpers_devagent as hd
 from helpers.run_aggregator import command as aggregator_command
 from helpers_config import copy_samples, literal, toml_commands, write_config, write_site_tree, written_bytes
 from helpers_links import link_dir, symlink
-from helpers_refresh import installation, live, rdir, script, stand_in  # noqa: F401  # stand_in: a fixture
+from helpers_refresh import (  # noqa: F401  # stand_in: a fixture
+    assert_heartbeat_stopped, heartbeat_step, installation, live, rdir, script, stand_in)
 from test_samples import ROOT, git_env
 
 import sample_portfolio as SP  # noqa: E402
@@ -201,36 +202,6 @@ def test_reader_of_a_folder_is_unreadable(tmp_path):
 
 
 # --- Task 4: one step, its timeout and the tree kill -----------------------------------
-
-# A grandchild that appends a byte to a file every 50 ms for at most 60 s.
-BEAT = """
-    import sys, time
-    with open(sys.argv[1], "ab", buffering=0) as handle:
-        for _ in range(1200):
-            handle.write(b".")
-            time.sleep(0.05)
-"""
-# A step that starts BEAT as its own child, then sleeps.
-PARENT = """
-    import subprocess, sys, time
-    subprocess.Popen([sys.executable, sys.argv[1], sys.argv[2]])
-    time.sleep(60)
-"""
-
-
-def heartbeat_step(tmp_path):
-    """(argv, heartbeat file): a step whose grandchild beats until it is stopped."""
-    beat = tmp_path / "beat"
-    argv = [sys.executable, str(script(tmp_path, "parent", PARENT)), str(script(tmp_path, "beat", BEAT)), str(beat)]
-    return argv, beat
-
-
-def assert_heartbeat_stopped(beat):
-    assert beat.exists() and beat.stat().st_size > 0
-    size = beat.stat().st_size
-    time.sleep(1)
-    assert beat.stat().st_size == size
-
 
 def test_step_exit_codes(tmp_path):
     talk = script(tmp_path, "talk", """

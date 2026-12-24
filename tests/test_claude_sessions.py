@@ -1,0 +1,280 @@
+"""gantry/claude_sessions.py (#279): `claude agents --json` started, bounded, stopped and read.
+
+The program is always a stand-in under tmp_path (helpers_snapshot.claude_stand_in); no test
+runs the real one.
+"""
+
+import json
+import os
+import signal
+import sys
+import time
+
+import pytest
+
+from gantry import claude_sessions as cs
+from gantry.claude_sessions import ClaudeSession, SessionList, list_sessions, parse_sessions
+from helpers_refresh import BEAT, assert_heartbeat_stopped, script
+from helpers_snapshot import WINDOWS, claude_stand_in, path_only
+
+PLANTED = "PLANTED-7f3a"
+ENTRY = {"kind": "interactive", "pid": 7, "sessionId": "s-1", "name": "harbor crane", "cwd": "harbor",
+         "startedAt": 1, "status": "busy"}
+ONE = [ClaudeSession("working", "s-1", "harbor crane", None, "harbor")]
+UNKNOWN_FORM = "{bad} of {total} sessions have a form Gantry does not know"
+
+
+def read(entries) -> SessionList:
+    return parse_sessions(json.dumps(entries).encode("utf-8"))
+
+
+# --- the list -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("keys, state", [
+    ({"status": "waiting"}, "needs_operator"),
+    ({"state": "blocked"}, "needs_operator"),
+    ({"status": "busy", "state": "blocked"}, "needs_operator"),
+    ({"status": "busy"}, "working"),
+    ({"state": "working"}, "working"),
+    ({"status": "idle", "state": "working"}, "working"),
+    ({"status": "idle"}, "unknown"),
+    ({"state": "done"}, "unknown"),
+    ({"state": "failed"}, "unknown"),
+    ({"state": "stopped"}, "unknown"),
+    ({"status": "thinking"}, "unknown"),
+    ({}, "unknown"),
+    ({"status": ["busy"]}, "unknown"),
+], ids=str)
+def test_state_table(keys, state):
+    result = read([{"sessionId": "s-1", **keys}])
+    assert result.problem is None
+    assert [s.state for s in result.sessions] == [state]
+
+
+def test_waiting_session_says_what_for():
+    session, = read([{**ENTRY, "status": "waiting", "waitingFor": "permission prompt"}]).sessions
+    assert session == ClaudeSession("needs_operator", "s-1", "harbor crane", "permission prompt", "harbor")
+    assert read([{**ENTRY, "waitingFor": "permission prompt"}]).sessions[0].waiting_for is None
+
+
+def test_blocked_background_session_without_a_process():
+    result = read([{"id": "b-2", "kind": "background", "state": "blocked", "cwd": "quarry", "startedAt": 1}])
+    assert result == SessionList((ClaudeSession("needs_operator", "b-2", None, None, "quarry"),), None)
+
+
+def test_wrong_types_and_empty_texts_read_as_not_known():
+    entry = {"sessionId": 3, "id": "", "name": ["x"], "cwd": None, "status": "waiting", "waitingFor": ""}
+    assert read([entry]).sessions == (ClaudeSession("needs_operator", None, None, None, None),)
+
+
+@pytest.mark.parametrize("data", [
+    b"", b"{}", b"null", b'[{"status": "busy"}', b'["\xff"]', b'[{"id": "a", "id": "b"}]', b"[NaN]",
+    b"[" * 200 + b"]" * 200,
+], ids=["empty", "object", "null", "cut-off", "not-utf8", "key-twice", "nan", "deep"])
+def test_parse_refuses(data):
+    assert parse_sessions(data) == SessionList((), "claude's output is not a JSON list")
+
+
+def test_an_empty_list_is_whole():
+    assert parse_sessions(b"[]\n") == SessionList((), None)
+
+
+def test_unknown_entries_are_counted_and_the_rest_kept():
+    result = read([ENTRY, 3, PLANTED])
+    assert list(result.sessions) == ONE
+    assert result.problem == UNKNOWN_FORM.format(bad=2, total=3)
+
+
+# --- the program --------------------------------------------------------------------------
+
+PRINT = f"print({json.dumps([ENTRY])!r}, flush=True)\n"
+
+
+def run(tmp_path, environ, seconds=60, grace=5):
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    return list_sessions(environ, cwd=home, seconds=seconds, grace=grace)
+
+
+def test_reads_the_list(tmp_path):
+    assert run(tmp_path, claude_stand_in(tmp_path / "bin", PRINT)) == SessionList(tuple(ONE), None)
+
+
+def test_runs_only_agents_json(tmp_path):
+    seen = tmp_path / "seen.json"
+    env = claude_stand_in(tmp_path / "bin", f"""
+        import json, os, sys
+        with open({str(seen)!r}, "w") as handle:
+            json.dump([sys.argv[1:], os.getcwd(), sys.stdin.read()], handle)
+        print("[]")
+    """)
+    assert run(tmp_path, env) == SessionList((), None)
+    argv, cwd, stdin = json.loads(seen.read_bytes())
+    assert argv == ["agents", "--json"] and stdin == ""
+    assert os.path.samefile(cwd, tmp_path / "home")
+
+
+def test_missing_program(tmp_path):
+    (tmp_path / "bin").mkdir()
+    assert run(tmp_path, path_only(tmp_path / "bin")) == SessionList((), "claude was not found on PATH")
+
+
+def test_program_that_cannot_start(tmp_path):
+    (tmp_path / "bin").mkdir()
+    broken = tmp_path / "bin" / ("claude.exe" if WINDOWS else "claude")
+    broken.write_bytes(b"\x01\x02 no program\n")
+    broken.chmod(0o755)
+    assert run(tmp_path, path_only(tmp_path / "bin")) == SessionList((), "claude could not be started")
+
+
+def test_no_folder_to_run_in(tmp_path):
+    marker = tmp_path / "ran"
+    env = claude_stand_in(tmp_path / "bin", f"open({str(marker)!r}, 'w').close()\nprint('[]')\n")
+    result = list_sessions(env, cwd=None, seconds=60, grace=5)
+    assert result == SessionList((), "claude could not be started") and not marker.exists()
+
+
+def test_exit_code_is_reported(tmp_path):
+    env = claude_stand_in(tmp_path / "bin", PRINT + f"""
+import sys
+print({PLANTED!r}, file=sys.stderr)
+sys.exit(3)
+""")
+    assert run(tmp_path, env) == SessionList((), "claude exited with code 3")
+
+
+def test_relative_path_entry_never_runs(tmp_path, monkeypatch):
+    marker = tmp_path / "ran"
+    env = claude_stand_in(tmp_path / "bin", f"open({str(marker)!r}, 'w').close()\nprint('[]')\n")
+    monkeypatch.chdir(tmp_path / "bin")
+    assert run(tmp_path, {**env, "PATH": "."}).problem == "claude was not found on PATH"
+    assert not marker.exists()
+    assert run(tmp_path, env).problem is None and marker.exists()  # the control
+
+
+# --- stopping the tree --------------------------------------------------------------------
+
+
+def with_grandchild(tmp_path, after):
+    """(environment, heartbeat file): a claude whose own child beats, and which then runs `after`.
+    The child holds claude's standard output open."""
+    beat = tmp_path / "beat"
+    child = [sys.executable, str(script(tmp_path, "beat", BEAT)), str(beat)]
+    return claude_stand_in(tmp_path / "bin", f"""
+import os, subprocess, sys, time
+subprocess.Popen({child!r}, stdout=sys.stdout)
+while not (os.path.exists({str(beat)!r}) and os.path.getsize({str(beat)!r})):
+    time.sleep(0.02)
+{after}
+"""), beat
+
+
+def test_hang_is_stopped_with_its_tree(tmp_path):
+    env, beat = with_grandchild(tmp_path, "time.sleep(60)")
+    started = time.monotonic()
+    result = run(tmp_path, env, seconds=4, grace=1)
+    assert time.monotonic() - started < 10
+    assert result == SessionList((), "claude did not answer within the time limit")
+    assert_heartbeat_stopped(beat)
+
+
+def test_leftover_child_is_stopped_after_a_good_exit(tmp_path):
+    env, beat = with_grandchild(tmp_path, PRINT)
+    started = time.monotonic()
+    result = run(tmp_path, env, seconds=50)
+    assert time.monotonic() - started < 30
+    assert result == SessionList(tuple(ONE), None)
+    assert_heartbeat_stopped(beat)
+
+
+def test_failing_exit_stops_its_tree(tmp_path):
+    env, beat = with_grandchild(tmp_path, "sys.exit(1)")
+    assert run(tmp_path, env) == SessionList((), "claude exited with code 1")
+    assert_heartbeat_stopped(beat)
+
+
+def test_output_over_the_limit_is_stopped(tmp_path):
+    env = claude_stand_in(tmp_path / "bin", """
+        import sys
+        while True:
+            sys.stdout.write("x" * 65536)
+    """)
+    started = time.monotonic()
+    result = run(tmp_path, env, seconds=60)
+    assert time.monotonic() - started < 40
+    assert result == SessionList((), f"claude's output is larger than {cs.MAX_OUTPUT_BYTES} bytes")
+    assert cs.MAX_OUTPUT_BYTES == 1024 * 1024
+
+
+@pytest.mark.skipif(WINDOWS, reason="a session of its own is POSIX's; a job object holds every child")
+def test_output_held_open_by_a_child_of_another_session(tmp_path):
+    # The one child that is not stopped (docs/live-snapshot.md): it must not hold the command up.
+    env = claude_stand_in(tmp_path / "bin", PRINT + """
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"], stdout=sys.stdout, start_new_session=True)
+""")
+    started = time.monotonic()
+    result = run(tmp_path, env, grace=0.5)
+    assert time.monotonic() - started < 7
+    assert result == SessionList((), "claude's output did not end")
+
+
+@pytest.mark.skipif(WINDOWS, reason="a POSIX process group; Windows has no foreground group to leave")
+def test_interrupt_stops_the_tree(tmp_path, monkeypatch):
+    env, beat = with_grandchild(tmp_path, "time.sleep(60)")
+
+    def interrupted(proc):
+        deadline = time.monotonic() + 30
+        while not (beat.exists() and beat.stat().st_size):
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cs, "_leader_exited", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, env)
+    assert_heartbeat_stopped(beat)
+
+
+@pytest.mark.skipif(WINDOWS, reason="SIGCHLD is POSIX's")
+def test_reads_the_list_when_child_signals_are_ignored(tmp_path):
+    env = claude_stand_in(tmp_path / "bin", PRINT)
+    before = signal.signal(signal.SIGCHLD, signal.SIG_IGN)
+    try:
+        assert run(tmp_path, env) == SessionList(tuple(ONE), None)
+    finally:
+        signal.signal(signal.SIGCHLD, before)
+
+
+@pytest.mark.skipif(WINDOWS, reason="os.waitid is POSIX's")
+def test_no_waitid_starts_nothing(tmp_path, monkeypatch):
+    marker = tmp_path / "ran"
+    env = claude_stand_in(tmp_path / "bin", f"open({str(marker)!r}, 'w').close()\nprint('[]')\n")
+    monkeypatch.delattr(os, "waitid")
+    assert run(tmp_path, env) == SessionList((), "claude cannot be run safely on this system")
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(not WINDOWS, reason="job objects are Windows'")
+def test_failed_assignment_kills_the_child(tmp_path, monkeypatch):
+    held = []
+
+    def refuse(job, proc):
+        held.append(proc)
+        return False
+
+    monkeypatch.setattr(cs._Job, "assign", refuse)
+    result = run(tmp_path, claude_stand_in(tmp_path / "bin", "import time\ntime.sleep(60)\n"))
+    assert result == SessionList((), "claude was stopped: its child processes could not be tied to it")
+    assert held[0].poll() is not None
+
+
+@pytest.mark.skipif(not WINDOWS, reason="job objects are Windows'")
+def test_failed_assignment_after_a_good_exit_keeps_the_list(tmp_path, monkeypatch):
+    def too_late(job, proc):
+        proc.wait(30)
+        return False
+
+    monkeypatch.setattr(cs._Job, "assign", too_late)
+    assert run(tmp_path, claude_stand_in(tmp_path / "bin", PRINT)) == SessionList(tuple(ONE), None)
