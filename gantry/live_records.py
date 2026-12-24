@@ -11,7 +11,7 @@ docs/live-snapshot.md states the rules. Text comes back as it was written: a pag
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from gantry.devagent_records import ChecklistState, LogEntry, StuckMarker, read_checklist, read_log, read_stuck
 from gantry.live_snapshot import READ, RECORD_PARTS, IssueRecord, NotRead
@@ -46,6 +46,14 @@ class Source:
     taken_at: datetime
     utc_offset_minutes: int | None  # the zone of the log's times; None for the planning copy, which has no record of it
     past: bool  # from a snapshot that is old, or the last one read from a machine that gives none now
+
+    def aware(self, at) -> datetime | None:
+        """A time from this copy. One with no zone is local to the machine; the planning copy's zone is not known."""
+        if at is None or at.utcoffset() is not None:
+            return at
+        if self.utc_offset_minutes is None:
+            return None
+        return at.replace(tzinfo=timezone(timedelta(minutes=self.utc_offset_minutes)))
 
 
 @dataclass(frozen=True)

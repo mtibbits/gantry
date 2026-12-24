@@ -514,7 +514,7 @@ def test_the_function_is_pure(monkeypatch):
     assert (plan, machines, last) == before
 
 
-# The modules that use the choice. Only the live pages may (#285): #286 and those pages add themselves here.
+# The modules that use the choice. Only the live pages may (#285), and they add themselves here.
 LIVE_USERS = frozenset()
 
 

@@ -326,7 +326,7 @@ the header's, and costs only itself; its text is still in `body`:
 The fires use the number and whether the question is answered
 ([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
 parts or `body` yet, so their shape is provisional until the lane board and
-the Do list land (#286, #296).
+the Do list land (#288, #296).
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is
@@ -409,6 +409,14 @@ A line of another form, such as one written by hand, is still an entry: only
 its `text` is set. A time that does not exist, such as `2026-02-30 09:30` or
 `24:00`, gives `at` `None`, and the step and the message are read all the same.
 No build reads the log.
+
+**A merge that waits.** When devagent's merge step cannot merge yet, it leaves
+its row at `?` and logs why, in one of two forms: `waiting (<rule>): <reason>`
+(`scripts/mergemr.sh:143`), whose rule is a number or `read`, or, when the merge
+was accepted and the pull request is still open, `merge accepted <url> ...`
+(`scripts/mergemr.sh:741-742`), which is rule 19. It logs a repeated wait only
+when the text changes. [lane-board.md](lane-board.md#what-needs-you) says which
+rules wait for a person.
 
 ## Plans
 

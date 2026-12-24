@@ -30,7 +30,8 @@ STEP_PHASES = {
 LOOK_WORDS = {"done": "done", "current": "current", "stuck": "stuck", "parked": "parked",
               "blocked": "blocked outside", "ahead": "ahead", "none": "not in this workflow", "unknown": "unknown"}
 LOOKS = tuple(LOOK_WORDS)
-GLYPH_LOOKS = {" ": "current", "~": "current", dr.STUCK_GLYPH: "stuck", dr.PARKED_GLYPH: "parked", "?": "blocked"}
+GLYPH_LOOKS = {" ": "current", "~": "current", dr.STUCK_GLYPH: "stuck", dr.PARKED_GLYPH: "parked",
+               dr.WAITING_GLYPH: "blocked"}
 
 WHY_NOT_READ = "devagent records not read: {reason}"  # SiteRecords.reason
 WHY_SKIPPED = "issue folder {reason}"  # a SiteRecords.skipped value, e.g. "is a link"

@@ -39,6 +39,19 @@ def inside(node, row):
     return node.outline.startswith(row.outline + ".")
 
 
+def issue_holders(data):
+    """{issue: node} for each issue's first holder: its key is its issue (#8)."""
+    return {node.issue: node for node in (*data.leaves, *data.rows)
+            if node.issue is not None and node.key == node.issue}
+
+
+def passed_over(leaf, source, target) -> bool:
+    """Whether the leaf does not wait for the node that an entry of `source` names: the leaf itself, a row above
+    it, or, for a row's own entry, a node inside that row."""
+    return (target.key == leaf.key or isinstance(target, Row) and inside(leaf, target)
+            or isinstance(source, Row) and inside(target, source))
+
+
 def _report(report, site, line, kind, **fields):
     report.append(ReportEntry(site, line, kind, MESSAGES[kind].format(line=line, **fields)))
 
@@ -172,13 +185,10 @@ def resolve(site, leaves, rows, by_issue):
 
     links = set()
     for leaf in open_leaves:
-        above = {row.key for row in lineages[leaf.key]}
         for source in open_sources(leaf, row_at):
             for key in named[source.key]:
                 target = by_key[key]
-                if key == leaf.key or key in above:
-                    continue
-                if isinstance(source, Row) and inside(target, source):
+                if passed_over(leaf, source, target):
                     continue
                 if isinstance(target, Row):
                     links.update((t, leaf.key) for t in open_under[key])

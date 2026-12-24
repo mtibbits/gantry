@@ -122,7 +122,7 @@ class StuckMarker:
 @dataclass(frozen=True)
 class KindMarker(StuckMarker):
     """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the lane board or
-    the Do list (#286, #296), its first callers, land."""
+    the Do list (#288, #296), its first callers, land."""
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
@@ -142,7 +142,7 @@ class Option:
 class QuestionMarker(KindMarker):
     """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
     the options, and `problems` names it; `body` still holds its text. The fires read `number` and
-    `answered`; the other parts' shape is provisional until #286 and #296, their first callers, land."""
+    `answered`; the other parts' shape is provisional until #288 and #296, their first callers, land."""
 
     number: str | None  # as written: "01"
     question: str | None
@@ -397,6 +397,7 @@ DONE_GLYPHS = "x-"
 PROGRESS_GLYPHS = "x~"
 PARKED_GLYPH = "P"
 STUCK_GLYPH = "!"
+WAITING_GLYPH = "?"
 
 CHECKLIST_NO_STEPS = "checklist_no_steps"
 CHECKLIST_ACTIVE_BLOCK_EMPTY = "checklist_active_block_empty"
@@ -424,6 +425,12 @@ class ChecklistState:
     @property
     def parked(self) -> bool:
         return self.parked_step is not None
+
+
+def is_parked(leaf_state: str | None, checklist: ChecklistState | None) -> bool:
+    """Whether an issue is parked: by its first leaf's state, or by its checklist. None: it has no such
+    leaf, or no checklist that was read. The fires and the lanes (#286) both ask here."""
+    return leaf_state == "parked" or (checklist is not None and checklist.parked)
 
 
 def _steps(lines) -> list[Step]:
@@ -512,6 +519,22 @@ def read_log(text: str) -> tuple[LogEntry, ...]:
         elif in_log and not _blank(line):
             entries.append(_log_entry(line))
     return tuple(entries)
+
+
+# What the merge step logs when it leaves its row at WAITING_GLYPH: its rule, or a line of its own for rule 19.
+MERGE_STEP = "mergemr"
+MERGE_WAIT_RE = re.compile(r"waiting \(([0-9]{1,3}|read)\):")  # match
+MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
+
+
+def last_merge_wait(log) -> tuple[str | None, datetime | None]:
+    """(rule, time as written) of the last run that left the merge step waiting; None for what is not known."""
+    for entry in reversed(log):
+        if entry.step == MERGE_STEP:
+            match = MERGE_WAIT_RE.match(entry.message)
+            if match or entry.message.startswith(MERGE_ACCEPTED):
+                return match[1] if match else MERGE_ACCEPTED_RULE, entry.at
+    return None, None
 
 
 # --- plans -----------------------------------------------------------------------------------

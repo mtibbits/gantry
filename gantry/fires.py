@@ -38,6 +38,7 @@ from gantry.devagent_records import (
     QuestionMarker,
     document_stuck,
     document_stuck_usable,
+    is_parked,
     read_issue_records,
     stuck_kind,
 )
@@ -455,7 +456,7 @@ class StuckSource(PerSiteSource):
                 no_leaf.append(issue)
             elif folder.stuck.status == PRESENT and stuck_kind(folder.stuck.value) == QUESTION:
                 found.append(self.fire(context, name, issue, leaf, folder))
-            elif leaf.state == "parked" or (checklist.status == PRESENT and checklist.value.parked):
+            elif is_parked(leaf.state, checklist.value if checklist.status == PRESENT else None):
                 parked.append(issue)
             elif checklist.status == UNREADABLE:
                 found.append(self.fire(context, name, issue, leaf, folder, PARKED_UNKNOWN_WHY, "parked_unknown"))
