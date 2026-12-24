@@ -17,10 +17,11 @@ decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
   ([which copy counts](live-snapshot.md#which-copy-of-an-issue-counts)).
 - `machines`: each machine's snapshot, from `read_machines`.
 - `reference`: the time that ages are measured from. It must have a zone.
-- `last_read`: the last snapshot that was read from each machine. It stands in
-  for a machine that gives none now, and completes a list of sessions or
-  dependencies that the current one could not read. Pass the last one that could
-  read its sessions: with one that could not, what the lane was doing is lost.
+- `last_read`: the last snapshot from each machine that could read its sessions.
+  It stands in for a machine that gives none now, and completes a list of
+  sessions or dependencies that the current one could not read. All of these come
+  from this one snapshot. With one that could not read its sessions, an issue
+  that the machine works on may be offered as the next one.
 - `sites`: each site's leaves and rows, or `None` for a site that was not built.
 
 It opens no file, reads no clock and changes nothing it is given.
@@ -87,8 +88,9 @@ Each thing is returned, in this order, and the first one gives the reason.
 - A session has not `stopped` while another one that is not idle holds the same
   issue. A phase break is over once another one that is working or unknown holds
   it.
-- Only a session on a current machine can hide a need in that way, when the lane
-  has one. What an old snapshot shows hides nothing then.
+- When the lane has a session on a current machine, only such a session can hide
+  a stop or a phase break. What an old snapshot shows hides nothing then, nor
+  does a session that a machine lists now although it could not read them all.
 - A STUCK file that is no need is still in the result, with its issue.
 
 A need from an old snapshot, or from the last one read, is marked `past`. It
@@ -100,8 +102,8 @@ log](devagent-formats.md#the-log)). The last such entry counts. Rules 2, 5, 6
 and 8 wait for a person: that is `merge`, on a parked or held-back issue too.
 For any other rule the issue waits, but devagent does not check again by
 itself. So it becomes `merge_again` when it is 30 minutes or more after the
-entry, no session of the lane is working or unknown (one on a current machine
-decides, when there is one), and the issue waits for no other lane.
+entry, no session of the lane is working or unknown, and the issue waits for no
+other lane. A session that is past counts here only when the lane has no other.
 
 ## The issue a lane is on
 
@@ -228,6 +230,8 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 - When a machine other than the lane's own gives no snapshot or could not read
   its sessions, and no session of the lane was ever read from it, nothing says
   so: the lane does not depend on it. A session there goes unseen.
+- A session with no id can be in `sessions` twice, now and past, when its machine
+  could read only a part of its list.
 
 ## Known limits
 

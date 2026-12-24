@@ -387,6 +387,23 @@ def test_an_old_session_does_not_hide_that_one_has_stopped_now(state):
             assert kinds(got, past=True) == (["asked"] if state == "needs_operator" else [])
 
 
+@pytest.mark.parametrize("text, mine, state", [
+    (h.OPEN, h.session("working", 7), "working"), (h.merging(CI, minutes=10), h.session("idle", 7), "waiting")])
+def test_what_is_past_does_not_hide_a_stop_that_a_partly_read_machine_gives(text, mine, state):
+    """gannet's session is on Issue-7, and tern's stopped on Issue-6 now, whatever is past there."""
+    def of(*tern, others=(), last=()):
+        part = h.read("tern", h.record(6), *tern, not_read=[("sessions", "no list")])
+        return h.one(h.lane(7, 6), h.read("gannet", h.record(7, text), mine), part, *others, last_read=last)
+
+    stopped, busy = h.session("idle", 6, id="a1"), h.session("working", 6, id="b2")
+    assert of().state == state
+    for got in (of(stopped), of(stopped, last=[h.snapshot("tern", busy)]),
+                of(stopped, others=[h.old("heron", h.record(6), busy)])):
+        assert (got.state, got.reason) == (
+            "needs_you", "the session on Issue-6 (on tern) stopped, and the issue is not finished")
+    assert of(stopped, busy).needs == ()  # the other one is not past
+
+
 def test_a_session_stopped_on_an_issue_that_waits_in_its_own_lane():
     got = h.one(h.lane(6, 7), h.read("gannet", h.record(6), STOPPED, waits=[(6, "Issue-7")]))
     assert (got.state, kinds(got)) == ("needs_you", ["stopped"])
@@ -408,6 +425,10 @@ def test_an_old_session_holds_back_merge_again_only_when_no_current_one_says_mor
     assert (got.state, kinds(got)) == ("needs_you", ["merge_again"])
     got = h.one(h.lane(6), h.read("gannet", late), old)
     assert (got.state, got.reason, got.needs) == ("unknown", "tern gives no current snapshot: a reason", ())
+    # One that heron lists now counts, although heron could not read them all.
+    part = h.read("heron", late, h.session(state, 6), not_read=[("sessions", "no list")])
+    got = h.one(h.lane(6), h.read("gannet", late, h.session("idle", 6)), part, old)
+    assert (got.state, got.reason, got.needs) == ("waiting", "Issue-6 waits at its merge step (rule 16)", ())
 
 
 @pytest.mark.parametrize("content", [[], [STOPPED], [h.session("idle", 7)]], ids=["alone", "beside-idle", "idle-parked"])
@@ -462,6 +483,9 @@ def test_a_phase_break_that_another_session_carried_on(state, want):
     # An old snapshot does not say that the work goes on now.
     got = h.one(h.lane(6), h.read("gannet", h.record(6), AT_BREAK), h.old("tern", h.record(6), h.session(state, 6)))
     assert (got.state, kinds(got)) == ("needs_you", ["phase_break"])
+    # With nothing newer, what the old one shows counts.
+    got = h.one(h.lane(6), h.old("gannet", h.record(6), AT_BREAK, h.session(state, 6)))
+    assert (got.state, "phase_break" in kinds(got, past=True)) == ("unknown", want == "needs_you")
 
 
 # --- what is past -----------------------------------------------------------------------------
@@ -604,7 +628,7 @@ def test_generated_lanes_keep_the_promises():
     assert (count, seen) == (5 * 6 * 7 * 7 * 2, set(STATES))
 
 
-def test_a_second_machine_that_is_not_current_never_changes_what_a_current_one_says():
+def test_a_second_machine_that_is_not_current_on_the_same_issue():
     """gannet's session on Issue-6 beside tern's, which comes from a snapshot that does not say what is so now."""
     not_current = {
         "old": lambda *c: (h.old("tern", *c), []),
@@ -625,6 +649,9 @@ def test_a_second_machine_that_is_not_current_never_changes_what_a_current_one_s
         held = mine is not None and not (mine == "idle" and parked)
         if held and how == "part" and theirs == "needs_operator":  # it asks now, whatever else was not read
             assert got.state == "needs_you" and "asked" in kinds(got), case
+        elif held and how == "part" and "merge_again" in kinds(alone) and theirs in ls.BUSY:  # it is at work now
+            left = [kind for kind in kinds(alone) if kind != "merge_again"]
+            assert (got.state, kinds(got)) == ("needs_you" if left else "waiting", left), case
         elif held:  # gannet's session holds the issue
             assert (got.state, got.reason, got.since, kinds(got)) == (
                 alone.state, alone.reason, alone.since, kinds(alone)), case
@@ -723,9 +750,9 @@ def test_doc_states_the_rules():
             "No command calls it yet"):
         assert phrase in text, phrase
     said = section(markdown_text(DOC), "## What the result does not say")
-    assert len(re.findall(r"^- ", said, re.M)) == 5
+    assert len(re.findall(r"^- ", said, re.M)) == 6
     for phrase in ("changes no lane", "read once", "has no `since`", "only an old snapshot holds",
-                   "was ever read from it"):
+                   "was ever read from it", "with no id"):
         assert phrase in " ".join(said.split()), phrase
     limits = section(markdown_text(DOC), "## Known limits")
     assert len(re.findall(r"^- ", limits, re.M)) == 3

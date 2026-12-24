@@ -85,7 +85,7 @@ class IssueState:
 class LaneSession:
     machine: str
     seen_at: datetime  # when its snapshot was taken
-    past: bool  # from a snapshot that is old, or the last one read from a machine that gives none now
+    past: bool  # from a snapshot that is old, or the last one read, for what the machine does not give now
     session: Session  # as the snapshot has it
 
 
@@ -327,6 +327,7 @@ class _Lane:
         self.live = [s for s in self.holding if _current(machines[s.machine])]
         # The sessions that say what the lane does: a current one before all that are not.
         self.telling = self.live or self.holding
+        self.now = [s for s in self.holding if not s.past]  # the live ones, and those in a list read in part
         self.busy = {self.key(s) for s in self.telling if s.session.state in BUSY}
 
     @staticmethod
@@ -358,7 +359,8 @@ class _Lane:
 
     def needs(self, reference) -> tuple[Need, ...]:
         found = [*self.record_needs(reference), *self.session_needs()]
-        for sessions in (self.live, self.holding):  # what is not current does not hide that one has stopped now
+        # What is less current does not hide that a session has stopped.
+        for sessions in (self.live, self.now, self.holding):
             # One thing to do for an issue, not two; and an issue that waits, or that another session is on, has
             # not stopped.
             told = {(need.site, need.issue) for need in found if sessions is self.holding or not need.past}
@@ -372,6 +374,7 @@ class _Lane:
         return tuple(sorted(found, key=lambda need: (NEEDS.index(need.kind), self.place[need.site, need.issue])))
 
     def record_needs(self, reference):
+        busy = any(s.session.state in BUSY for s in self.now or self.holding)
         for key, issue in self.open.items():
             if issue.stuck is not None:
                 kind = QUESTION if stuck_kind(issue.stuck) == QUESTION else STUCK
@@ -382,7 +385,7 @@ class _Lane:
                 (rule, at), source = self.merges[key], self.records[key].source
                 if rule in PERSON_RULES:
                     yield Need(MERGE, *key, source.machine, at, source.past, rule)
-                elif (at is not None and reference - at >= MERGE_AGAIN_AFTER and not self.busy
+                elif (at is not None and reference - at >= MERGE_AGAIN_AFTER and not busy
                       and not self.other_lanes(issue)):
                     yield Need(MERGE_AGAIN, *key, source.machine, at, source.past, rule)
 
@@ -517,8 +520,8 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     """The state of every lane of `plan` at `reference`, an aware time.
 
     `records` is what live_records.prefer_records gives and `machines` what live_snapshot.read_machines gives.
-    `last_read` is {machine: Snapshot}, the last one that was read from each; it completes what the machine does
-    not give now. `sites` is {site: SiteData}, None for a site that was not built."""
+    `last_read` is {machine: Snapshot}, the last one from each that could read its sessions; it completes what the
+    machine does not give now. `sites` is {site: SiteData}, None for a site that was not built."""
     if reference.utcoffset() is None:
         raise ValueError("reference must be an aware time")
     lane_of = {}
