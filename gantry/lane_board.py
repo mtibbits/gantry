@@ -174,6 +174,9 @@ def _no_link(planned, pages) -> str | None:
 
 def _issue(lane, planned, state, record, places, pages) -> dict:
     no_link, leaf = _no_link(planned, pages), planned.leaf
+    looks = _phases(record and record.checklist, state.not_known)
+    # `new` says only that nothing says otherwise. Records that were not read, or make no sense, do not support it.
+    unsure = state.not_known is not None or looks is not None and looks["why"] is not None
     return {
         "site": state.site,
         "issue": state.issue,
@@ -182,13 +185,12 @@ def _issue(lane, planned, state, record, places, pages) -> dict:
         "href": leaf_href(state.site, leaf.key, from_top=True) if no_link is None else None,
         "no_link": no_link,
         "note": planned.note,
-        # `new` says only that nothing says otherwise, which unread records do not support.
-        "status": None if state.status == NEW and state.not_known is not None else state.status,
+        "status": None if state.status == NEW and unsure else state.status,
         "held_back": state.held_back,
         "stuck": None if state.stuck is None else stuck_need(state.stuck),
         "not_known": state.not_known,
         "past": record is not None and record.source is not None and record.source.past,
-        "phases": _phases(record and record.checklist, state.not_known),
+        "phases": looks,
         "waits_for": [{"text": wait.text, "at": places.get((wait.site, wait.issue))} for wait in state.waits_for],
     }
 

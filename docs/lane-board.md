@@ -262,7 +262,7 @@ or has no form in UTC.
 | `reference` | the time that ages are measured from | |
 | `limit` | the age in seconds past which a snapshot is old | |
 | `machines` | every configured machine, in the config's order | none is configured |
-| `lanes` | every lane, in the plan's order | no lane could be read |
+| `lanes` | every lane, in the plan's order | the plan has none, or none could be read |
 | `sessions` | the sessions whose issue is not known or in no lane | there is none |
 | `problems` | the lane plan's problems, in its order | there is none |
 | `notices` | what you should know of the copies of issues' files | there is nothing |
@@ -305,7 +305,7 @@ or has no form in UTC.
 | `reason` | why, in one line | |
 | `since` | since when | that is not known |
 | `on` | a ref to the issue it is on, which can be a finished one | it is on none |
-| `next` | a ref to the next issue | there is none, or its machine is not current |
+| `next` | a ref to the next issue | there is none, or its machine's snapshot is missing or old, or could not read its sessions |
 | `next_unsure` | the machines whose list of dependencies was never read | `next` is null, or each was read |
 | `needs` | how many things need you now; past ones are not counted | |
 | `rests_on` | the machines whose snapshots gave the state | |
@@ -330,7 +330,7 @@ or has no form in UTC.
 | `href` | the address of its leaf, from the output folder | `no_link` is set |
 | `no_link` | why it has no link, below | `href` is set |
 | `note` | the plan's note | none is written |
-| `status` | `new`, `in_progress` or `parked` | its records are not known, and nothing says that it was started |
+| `status` | `new`, `in_progress` or `parked` | its records are not known or its checklist makes no sense, and nothing says that it was started |
 | `held_back` | whether the plan holds it back | |
 | `stuck` | `question` or `stuck`: what its STUCK file is | the copy that counts has none |
 | `not_known` | why its records are not known | they are known |
@@ -403,10 +403,10 @@ What a session last said, the text and options of a question, and a STUCK file's
 reason are never in it. A session's name and what it waits for are.
 
 No path of this run's own folders is in it: each is replaced by its config key.
-Two kinds of path are not found. One is a path on another machine, in a
-session's text. The other is one of this run's paths that a lane plan problem
-shows escaped, as with a letter outside ASCII or a backslash, as on the other
-pages. A character that UTF-8 cannot write is shown as its code, `\udc80`. All
+Two kinds of path stay. One is any path outside this run's own folders, on this
+machine or another, such as in what a session waits for. The other is one of
+this run's paths that a lane plan problem shows escaped, as with a letter
+outside ASCII or a backslash, as on the other pages. A character that UTF-8 cannot write is shown as its code, `\udc80`. All
 other text is as it was written, and the page escapes it.
 
 ### What the value does not say
@@ -415,8 +415,11 @@ other text is as it was written, and the page escapes it.
   that the machine reports every site of its lanes.
 - An issue whose `not_known` is null can still have newer files on a machine with
   no current snapshot. That machine's `kind` says so.
-- An issue can be `not_known` although a copy of its files was read: when the
-  lane's own machine is current and does not report the issue's site.
+- An issue can be `not_known` although a copy of its files was read, and its
+  `phases` then come from that copy. [The states](#the-states) lists the cases.
+- An issue whose `not_known` is null can have a checklist that makes no sense:
+  its `phases` are then unknown, with the reason in `why`. `decide_lanes` can
+  still offer it as the next issue.
 
 ## Known limits
 

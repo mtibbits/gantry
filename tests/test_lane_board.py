@@ -4,10 +4,13 @@ Most values come from helpers_lanes' records and machines, through the real pref
 The rest are read from a damaged copy of the samples, as a build reads them.
 """
 
+import builtins
+import copy as copies
 import json
 import os
 import re
 import shutil
+import types
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePath
@@ -195,6 +198,31 @@ def test_the_page_facts():
         "built then", False, 77, "2026-01-20T12:00:00Z")
 
 
+def test_the_value_is_made_from_its_inputs_alone(monkeypatch):
+    class NoClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            raise AssertionError("the function read the clock")
+
+        utcnow = today = now
+
+    def no_open(*args, **kwargs):
+        raise AssertionError("the function opened a file")
+
+    board = full_board()
+    given = inputs(board["lanes"], *board["machines"], **board["parts"])
+    before = copies.deepcopy(given)
+    frozen = replace(given, **{name: types.MappingProxyType(getattr(given, name))
+                               for name in ("machines", "last_read", "records")})
+    monkeypatch.setattr(lb, "datetime", NoClock)
+    monkeypatch.setattr(live_snapshot, "datetime", NoClock)
+    monkeypatch.setattr(builtins, "open", no_open)
+    got = lb.lane_value(frozen, roots=NO_ROOTS, pages=("harbor", "quarry"), **PAGE)
+    monkeypatch.undo()
+    assert got == full_value()
+    assert given == before
+
+
 # --- lanes and issues -------------------------------------------------------------------------
 
 
@@ -351,6 +379,17 @@ PAIRS = {
         unknown("a reason")),
     "a STUCK alone": (
         [h.read("gannet", h.record(6, None, h.STUCK))], [], [], "new", None, False, None),
+    "a checklist with no step, a machine's": (
+        [h.read("gannet", h.record(6, "<<<<<<< HEAD\n"))], [], [], None, None, False,
+        unknown("checklist.md has no step line")),
+    "an empty checklist, planning's": (
+        [h.read("gannet")], [h.record(6, "")], [], None, None, False, unknown("checklist.md has no step line")),
+    "a checklist with an odd glyph": (
+        [h.read("gannet", h.record(6, h.checklist("/ pull", "  draft")))], [], [], None, None, False,
+        unknown("checklist.md has a step glyph devagent does not write")),
+    "a checklist with an odd glyph, started": (
+        [h.read("gannet", h.record(6, h.checklist("x pull", "/ draft")))], [], [], "in_progress", None, False,
+        unknown("checklist.md has a step glyph devagent does not write")),
     "the machine's state unread, no copy": (
         [h.read("gannet", not_read=[("state", "a reason", "harbor")])], [], [], None, "a reason", False,
         unknown("a reason")),
@@ -469,15 +508,21 @@ def stuck_is_a_link(copy):
     symlink("elsewhere", copy / "quarry" / "Issue-3" / "STUCK")
 
 
-@pytest.mark.parametrize("damage", [folder_is_gone, folder_is_a_file, no_devdoc_dir, issue_is_a_link,
-                                    checklist_is_not_utf8, stuck_is_a_link])
-def test_records_that_were_not_read_are_not_new_work(tmp_path, damage):
+@pytest.mark.parametrize("damage, why", [
+    (folder_is_gone, "devagent records not read: planning directory does not exist"),
+    (folder_is_a_file, "devagent records not read: planning directory is not a directory"),
+    (no_devdoc_dir, "devagent records not read: portfolio JSON out of date or disagreeing with Gantry: "),
+    (issue_is_a_link, "issue folder is a link"),
+    (checklist_is_not_utf8, "checklist.md is not valid UTF-8 at byte 0"),
+    (stuck_is_a_link, "STUCK is a link"),
+])
+def test_records_that_were_not_read_are_not_new_work(tmp_path, damage, why):
     copy = copy_samples(tmp_path)
     empty_machines(copy)
     write_plan(copy, ("stone", "gannet", ["quarry"], ["Issue-3"]))
     damage(copy)
     got = value_of(*read(copy))["lanes"][0]["issues"][0]
-    assert got["issue"] == "Issue-3" and got["not_known"]
+    assert got["issue"] == "Issue-3" and got["not_known"].startswith(why)
     assert (got["status"], got["phases"]) == (None, unknown(got["not_known"]))
     assert str(tmp_path) not in got["not_known"]
 
