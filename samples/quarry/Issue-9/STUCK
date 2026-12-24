@@ -1,4 +1,29 @@
+Kind:        question
 Step:        4 scope
 Reason:      The calibration weights are on loan to another site.
 Last good:   2 draft
 Created:     2026-01-14T08:00:00+00:00
+
+## Question
+
+Wait for the calibration weights, or calibrate with loaded trucks? The
+weighbridge cannot open before one of them is done.
+
+## Impediment
+
+The plan calibrates the weighbridge with the site's own weights. They are on
+loan to another site, and nobody has said when they come back.
+
+## Options
+
+- `wait` (recommended) Wait until the weights are back, and keep the plan as it is.
+- `trucks` Calibrate now with trucks weighed at the harbor, and check again with the weights.
+
+## Evidence
+
+The loan book lists the weights as out since 5 January, with no return date.
+
+## How to answer
+
+/devagent:answer quarry Issue-9 01 wait
+Other options: trucks

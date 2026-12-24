@@ -123,7 +123,8 @@ def counts(result) -> dict:
         found["linked"] += len(site_records.skipped)
         for issue in site_records.issues.values():
             found["stuck"] += issue.stuck.status == "present"  # opened and present
-            found["stuck_listed"] += issue.stuck.status == "listed"  # documented, not opened (#202)
+            # documented, and not read from disk: not opened, or opened and unreadable (#202, #284)
+            found["stuck_listed"] += issue.stuck.status == "listed"
             found["checklists"] += issue.checklist.status == "present"
             found["plans_present"] += issue.plan.status == "present"
             found["plans_listed"] += issue.plan.status == "listed"

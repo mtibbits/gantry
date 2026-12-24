@@ -738,9 +738,12 @@ def test_field_lists():
                                      "issue_facts", "issue_facts_skipped"]
     assert names(ActualsInput) == ["wired", "generated_at", "issues", "report"]
     assert names(IssueActuals) == ["hosts", "operator_s", "agent_wall_s", "tokens", "events", "agent_busy_s", "tests_s",
-                                   "ci_s", "model_s", "fable_tokens"]
-    assert names(EventRow) == ["at", "event"]
-    for cls in (DevagentEntry, ProjectInput, PortfolioInput, ActualsInput, IssueActuals, EventRow):
+                                   "ci_s", "model_s", "fable_tokens", "spans"]
+    assert names(EventRow) == ["at", "event", "step", "revision"]
+    assert names(pj.IssueSpans) == ["busy", "waiting", "dropped"]
+    assert names(pj.HostSpan) == ["host", "start", "end"]
+    for cls in (DevagentEntry, ProjectInput, PortfolioInput, ActualsInput, IssueActuals, EventRow, pj.IssueSpans,
+                pj.HostSpan):
         assert cls.__dataclass_params__.frozen
     got = mapped()
     assert isinstance(got.projects, tuple) and isinstance(got.devagent_report, tuple)
@@ -1675,6 +1678,84 @@ def test_actuals_slots_read(tmp_path):
             item["actuals"] = None
     bare = map_document(doc)
     assert dict(bare.actuals.issues) == {} and dataclasses.replace(got, actuals=bare.actuals) == bare
+
+
+def _read_slot(**kwargs):
+    """The IssueActuals of (ids, Issue-3) with a slot of these fields."""
+    doc = hp.with_actuals(hp.written_doc(), {("ids", "Issue-3"): hp.slot(**kwargs)})
+    return map_document(doc).actuals.issues["ids", "Issue-3"]
+
+
+def test_steps_and_revisions_read():
+    at = "2026-11-02T09:15:00-05:00"
+    got = _read_slot(events=((at, "step_done", "s", "draft", 1), (at, "step_done", "s"), (at, "step_done", "s", "", 0),
+                             (at, "step_done", "s", 7, True), (at, "step_done", "s", None, None),
+                             (at, "step_done", "s", "ship", -1), (at, "step_done", "s", ["ship"], "2"),
+                             (at, "step_done", "s", "ship", 1.0), (at, "revision_started", "s", "ship", 10**9)))
+    # Both are kept, a revision of 0 included; absent, null or of another shape is None and refuses nothing.
+    assert [(row.step, row.revision) for row in got.events] == [
+        ("draft", 1), (None, None), (None, 0), (None, None), (None, None), ("ship", None), (None, None),
+        ("ship", None), ("ship", None)]
+    assert {(row.at, row.event) for row in got.events} == {(at, "step_done"), (at, "revision_started")}
+
+
+def _utc(*parts):
+    return datetime(*parts, tzinfo=timezone.utc)
+
+
+def _span(start="2026-11-10T14:00:00Z", end="2026-11-10T15:30:00Z", host="laptop"):
+    return {"start": start, "end": end, "host": host}
+
+
+GOOD_SPAN = pj.HostSpan("laptop", _utc(2026, 11, 10, 14), _utc(2026, 11, 10, 15, 30))
+
+
+def test_spans_read(tmp_path):
+    later = _span("2026-11-10T16:00:00-05:00", "2026-11-10T21:00:00Z", "tower")
+    spans = {"busy": [later, _span()], "waiting": [_span()], "other": [7]}
+    doc = hp.with_actuals(hp.written_doc(), {("ids", "Issue-3"): hp.slot(spans=spans)})
+    want = pj.IssueSpans((pj.HostSpan("tower", _utc(2026, 11, 10, 21), _utc(2026, 11, 10, 21)), GOOD_SPAN),
+                         (GOOD_SPAN,), 0)  # in the document's order; a span of no length is kept
+    for got in (map_document(doc), hp.read_doc(tmp_path, doc)):
+        kept = got.actuals.issues["ids", "Issue-3"].spans
+        assert kept == want
+        assert {span.start.tzinfo for span in kept.busy} == {timezone.utc}
+    # Not measured is None; measured with no wait is an empty tuple.
+    assert _read_slot().spans is None and _read_slot(spans=None).spans is None
+    assert _read_slot(time=None).spans is None
+    assert _read_slot(spans={"busy": [_span()], "waiting": []}).spans == pj.IssueSpans((GOOD_SPAN,), (), 0)
+
+
+@pytest.mark.parametrize("bad", ["laptop", ["2026-11-10T14:00:00Z", "2026-11-10T15:30:00Z"], None, 7,
+                                 {"start": "2026-11-10T14:00:00Z", "end": "2026-11-10T15:30:00Z"},
+                                 _span(host=""), _span(host=3), _span(start="yesterday"), _span(end="2026-11-10"),
+                                 _span(end=None), _span(start=1768089547), _span(end="2026-11-10T13:59:59Z")])
+def test_a_damaged_span_is_dropped_and_counted(bad):
+    assert _read_slot(spans={"busy": [bad, _span()], "waiting": [bad]}).spans == pj.IssueSpans((GOOD_SPAN,), None, 2)
+
+
+@pytest.mark.parametrize("spans, want", [
+    ([_span()], pj.IssueSpans(None, None, 1)), ("busy", pj.IssueSpans(None, None, 1)), (7, pj.IssueSpans(None, None, 1)),
+    ({"busy": _span(), "waiting": [_span()]}, pj.IssueSpans(None, (GOOD_SPAN,), 1)),
+    ({"busy": [_span()], "waiting": None}, pj.IssueSpans((GOOD_SPAN,), None, 1)),
+    ({"busy": [_span()]}, pj.IssueSpans((GOOD_SPAN,), None, 1)), ({}, pj.IssueSpans(None, None, 2)),
+    ({"busy": [7, 8], "waiting": []}, pj.IssueSpans(None, (), 2))])
+def test_spans_never_refuse(spans, want):
+    # Another shape than devagent#1343's is not read, is counted, and never refuses the document. A list
+    # that is not there, or that holds nothing readable, is None: only an empty one says there was no time.
+    assert _read_slot(spans=spans).spans == want
+
+
+@pytest.mark.parametrize("text, want", [
+    ("2026-11-10T14:00:00Z", _utc(2026, 11, 10, 14)), ("2026-11-10T09:00:00-05:00", _utc(2026, 11, 10, 14)),
+    ("2026-11-10T09:00-05:00", _utc(2026, 11, 10, 14)), ("2026-11-10 14:00", _utc(2026, 11, 10, 14)),
+    ("2026-11-10T14:00:00", _utc(2026, 11, 10, 14)), ("2026-11-10T14:00:00.5Z", _utc(2026, 11, 10, 14, 0, 0, 500000)),
+    ("2026-11-10", None), ("2026-11-10T24:00:00Z", None), ("2026-02-30T10:00Z", None),
+    ("0001-01-01T00:00+05:00", None), ("2026-11-10T14:00:00Z ", None), ("2026-11-10T14:00:00Z\n", None),
+    ("2026-11-10T14:00:00+99:00", None), ("\u0662\u0660\u0662\u0666-11-10T14:00Z", None), ("", None)])
+def test_instant(text, want):
+    got = pj.instant(text)
+    assert got == want and (got is None or got.tzinfo is timezone.utc)
 
 
 def test_absent_issues_is_no_slots():

@@ -151,6 +151,9 @@ acknowledging a security report within seven days (BRule-6).
   plugin, builds an installation's pages with `/gantry:build`, and later
   takes a new release through the plugin's update path.
   {needs: [SR-8, QA-7, EI-10, BRule-1]}
+- UC-10: An operator reviews a past week to see where its time went: on
+  which machines issues were worked on, and which issues waited for an
+  answer. {needs: [FR-32]}
 
 ## System requirements
 
@@ -205,8 +208,9 @@ acknowledging a security report within seven days (BRule-6).
   any devagent, whatever devagent's `wbs order` does. The match changes
   only with this requirement. {refines: SR-7}
 - FR-10: The daily screen lists fires first: open P0 leaves, stuck markers
-  on open issues that are not parked, and fires-list entries. It says
-  "nothing on fire" only when every source was read and the page is fresh.
+  on open issues that are not parked, questions held for the operator on
+  open issues, parked or not, and fires-list entries. It says "nothing on
+  fire" only when every source was read and the page is fresh.
   {refines: SR-6}
 - FR-11: The warm-up list shows today's planned tasks in order, each with
   its site, its estimate and context from the issue's records: the
@@ -285,6 +289,10 @@ acknowledging a security report within seven days (BRule-6).
   time spent on tests, CI and the model, and the Fable share of the tokens,
   for each site and across sites, week by week, from devagent's per-issue
   actuals. {refines: SR-4}
+- FR-32: The look-back page shows one stretch of past time from devagent's
+  per-issue actuals: on each machine and site, when issues were worked on,
+  and for each issue that finished, its phases, its waits for the operator
+  and its parked time. What was not measured is said. {refines: SR-4}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
@@ -333,7 +341,7 @@ case's own: UC-3 needs QA-1.
 - EI-4: devagent's per-issue records: stuck markers, the checklist's next
   step and the plan's next task, read through one named adapter. Each is
   read as the build machine can read it; how per-machine state reaches that
-  machine is not specified here.
+  machine is EI-12.
 - EI-5: devagent's per-issue actuals: agent time, operator time and tokens,
   and how busy time and tokens divide.
   Each is read as the build machine can read it; how per-machine state
@@ -350,6 +358,14 @@ case's own: UC-3 needs QA-1.
   none.
 - EI-11: A project's test results files: JUnit XML that the project's own
   test runs write. Gantry reads them and runs no test.
+- EI-12: The live snapshot: one machine at one moment, its Claude sessions
+  and its devagent records, as versioned JSON in a format Gantry defines
+  ([the format](live-snapshot.md)). An unknown version is reported, never
+  guessed at.
+- EI-13: The installation's private lane plan: which lanes the operator runs,
+  on which machines, and which issues each takes in which order, in a format
+  Gantry defines ([the format](lane-plan.md)). A bad entry is named, and never
+  hides the lanes that can be read.
 
 ## Constraints
 

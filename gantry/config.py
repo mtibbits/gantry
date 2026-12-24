@@ -1,9 +1,10 @@
 """The installation config: one TOML file that says where an installation's
 data lives (#7). docs/config.md is its reference.
 
-Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS or SERVE_KEYS. A later issue
-adds a key by adding a row here, a field that load_config fills, a row in
-docs/config.md (tests enforce both) and a sample entry.
+Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS,
+MACHINE_KEYS, LIVE_KEYS or SERVE_KEYS. A later issue adds a key by adding a row
+here, a field that load_config fills, a row in docs/config.md (tests enforce
+both) and a sample entry.
 """
 
 import ipaddress
@@ -31,6 +32,8 @@ HOSTNAME_RE = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 class ConfigError(Exception):
     """A config Gantry refuses. The message starts with the file it is about."""
+
+    reason: str | None = None  # read_toml's message without that file, for a report that holds no path
 
 
 class PathError(ValueError):
@@ -61,6 +64,9 @@ KEYS = (
     Key("requirements", "table", False, None, "#15", "`[requirements]`"),
     Key("site", "table", False, None, "#7", "`[site.<name>]`"),
     Key("refresh", "table", False, None, "#35", "`[refresh]`"),
+    Key("machine", "table", False, None, "#278", "`[machine.<name>]`"),
+    Key("live", "table", False, None, "#278", "`[live]`"),
+    Key("lane_plan", "path", False, None, "#283", "`lane_plan`", "file"),
     Key("serve", "table", False, None, "#64", "`[serve]`"),
 )
 
@@ -90,6 +96,15 @@ REFRESH_KEYS = (
     Key("step_timeout_minutes", "int_1_to_1440", False, 10, "#35", "`step_timeout_minutes`"),
 )
 _REFRESH_KEYS_BY_NAME = {key.name: key for key in REFRESH_KEYS}
+
+# One table per machine whose live snapshot Gantry reads (#278, gantry.live_snapshot).
+MACHINE_KEYS = (
+    Key("file", "path", True, None, "#278", "`file`", "file"),
+)
+LIVE_KEYS = (
+    Key("max_age_seconds", "int_1_to_86400", False, 120, "#278", "`max_age_seconds`"),
+)
+_LIVE_KEYS_BY_NAME = {key.name: key for key in LIVE_KEYS}
 
 # The page server's table (#64): only gantry serve reads it. The loader checks each value's
 # kind; gantry serve alone checks that `address` is set and is an address it may bind.
@@ -152,6 +167,20 @@ class RefreshSettings:
 
 
 @dataclass(frozen=True)
+class MachineSettings:
+    """A `[machine.<name>]` table: where the machine's live snapshot is read from."""
+
+    file: PurePath
+
+
+@dataclass(frozen=True)
+class LiveSettings:
+    """The `[live]` table, defaults filled."""
+
+    max_age_seconds: int
+
+
+@dataclass(frozen=True)
 class ServeSettings:
     """The `[serve]` table, defaults filled; `hostnames` keeps the order written."""
 
@@ -176,6 +205,9 @@ class Config:
     sites: dict[str, SiteOverride]
     fires_check_days: int
     refresh: RefreshSettings
+    machines: dict[str, MachineSettings]  # in file order
+    live: LiveSettings
+    lane_plan: PurePath | None  # the operator's lanes (#283), read by gantry.lane_plan
     serve: ServeSettings
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
@@ -243,11 +275,16 @@ def resolve_path(raw: str, base_dir, *, flavour: str) -> PurePath:
 # step_timeout_minutes. update.json's reader holds its recorded interval to
 # the same bound.
 REFRESH_MINUTES_MAX = 1440
+# The most seconds [live] max_age_seconds may name (a day).
+LIVE_SECONDS_MAX = 86400
+
+# The kinds that are an integer from 1 to a limit -> the limit.
+_INT_LIMITS = {"int_1_to_1440": REFRESH_MINUTES_MAX, "int_1_to_86400": LIVE_SECONDS_MAX}
 
 _KIND_TEXT = {
     "int": "an integer",
     "int_min_1": "an integer, 1 or more",
-    "int_1_to_1440": f"an integer from 1 to {REFRESH_MINUTES_MAX}",
+    **{kind: f"an integer from 1 to {limit}" for kind, limit in _INT_LIMITS.items()},
     "commands": "a list of commands, each a non-empty list of strings",
     "path": "a path string",
     "date": "a TOML date (YYYY-MM-DD)",
@@ -312,8 +349,8 @@ def _kind_ok(kind: str, value) -> bool:
         return isinstance(value, int) and not isinstance(value, bool)
     if kind == "int_min_1":
         return _kind_ok("int", value) and value >= 1
-    if kind == "int_1_to_1440":
-        return _kind_ok("int", value) and 1 <= value <= REFRESH_MINUTES_MAX
+    if kind in _INT_LIMITS:
+        return _kind_ok("int", value) and 1 <= value <= _INT_LIMITS[kind]
     if kind == "commands":
         return isinstance(value, list) and all(
             isinstance(command, list) and command and all(isinstance(word, str) for word in command)
@@ -390,15 +427,20 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
 
     `name` is what "cannot read ..." calls the file; `subject` prefixes the
     other messages ("" or "the devagent config "); `key` names it in a refusal.
+    The error's `reason` is the message without the file.
     """
-    file = str(path)
+    def refused(reason):
+        error = ConfigError(f"{path}: {reason}")
+        error.reason = reason
+        return error
+
     text, unread = read_utf8_confined(roots, path, key=key)
     if unread is not None:
         if unread.kind == "not_utf8":
-            raise ConfigError(f"{file}: {subject}is not valid UTF-8 at byte {unread.detail}")
-        raise ConfigError(f"{file}: cannot read {name}: {unread.detail}")
+            raise refused(f"{subject}is not valid UTF-8 at byte {unread.detail}")
+        raise refused(f"cannot read {name}: {unread.detail}")
     if text.startswith(BOM):
-        raise ConfigError(f"{file}: {subject}starts with a UTF-8 byte-order mark; save it without one")
+        raise refused(f"{subject}starts with a UTF-8 byte-order mark; save it without one")
     try:
         return tomllib.loads(text)
     except (ValueError, RecursionError) as e:
@@ -406,7 +448,7 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         # RecursionError: valid TOML nested deeply enough to exhaust the
         # recursion limit while parsing (a few hundred levels, not the limit's
         # number), which portfolio_file._load_settings also catches.
-        raise ConfigError(f"{file}: {subject}is not valid TOML: {e}") from None
+        raise refused(f"{subject}is not valid TOML: {e}") from None
 
 
 def load_config(path) -> Config:
@@ -453,6 +495,22 @@ def load_config(path) -> Config:
     problem = _table_problem(refresh_table, REFRESH_KEYS, "refresh.")
     if problem:
         raise fail(problem)
+
+    live_table = raw.get("live", {})
+    problem = _table_problem(live_table, LIVE_KEYS, "live.")
+    if problem:
+        raise fail(problem)
+
+    machine_tables = raw.get("machine", {})
+    for name, table in machine_tables.items():
+        dotted = f"machine.{name}"
+        if not _kind_ok("id_token", name):
+            raise fail(f"machine name {quoted(name)} must be {_KIND_TEXT['id_token']}")
+        if not _kind_ok("table", table):
+            raise fail(f"key '{dotted}' must be a table, not {describe(table)}")
+        problem = _table_problem(table, MACHINE_KEYS, dotted + ".")
+        if problem:
+            raise fail(problem)
 
     serve_table = raw.get("serve", {})
     problem = _table_problem(serve_table, SERVE_KEYS, "serve.")
@@ -513,6 +571,9 @@ def load_config(path) -> Config:
         for name, table in site_tables.items()
     }
     refresh_dir = resolved("refresh.dir", refresh_table.get("dir"))
+    machines = {name: MachineSettings(file=resolved(f"machine.{name}.file", table["file"]))
+                for name, table in machine_tables.items()}
+    lane_plan = resolved("lane_plan", raw.get("lane_plan"))
     as_of = raw.get("as_of")
     as_of_pinned = as_of is not None
     if as_of is None:
@@ -541,6 +602,11 @@ def load_config(path) -> Config:
             step_timeout_minutes=refresh_table.get(
                 "step_timeout_minutes", _REFRESH_KEYS_BY_NAME["step_timeout_minutes"].default),
         ),
+        machines=machines,
+        live=LiveSettings(
+            max_age_seconds=live_table.get("max_age_seconds", _LIVE_KEYS_BY_NAME["max_age_seconds"].default),
+        ),
+        lane_plan=lane_plan,
         serve=ServeSettings(
             address=serve_table.get("address", _SERVE_KEYS_BY_NAME["address"].default),
             port=serve_table.get("port", _SERVE_KEYS_BY_NAME["port"].default),

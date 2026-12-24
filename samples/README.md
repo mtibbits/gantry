@@ -73,6 +73,25 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   (devagent takes no actuals file more than seven days older than its
   document), and the build reads what devagent copied into the portfolio
   JSON. The file's own `generated_at` is a placeholder.
+- `lane-plan.toml`: the sample installation's lane plan (#283), in
+  [Gantry's format](../docs/lane-plan.md), named by the `lane_plan` key of
+  `gantry.sample.toml`. Its four lanes run on the three sample machines. Two
+  share a name on different machines, one works on two sites, one issue is
+  held back and one is finished. Each issue is a leaf of its site, so the
+  plan has no problem; keep it so when a sample `WBS.md` changes. No command
+  reads it yet.
+- `live/`: the live snapshots of two made-up machines (#278), in
+  [Gantry's format](../docs/live-snapshot.md), named by the
+  `[machine.<name>]` tables of `gantry.sample.toml`. Ages count from the
+  sample's `as_of`, 2026-01-20 00:00 UTC. `gannet.json` was taken 40 seconds
+  before it, so it is current. It holds a session in each state, one session
+  and one issue of a site this installation does not have (`ferry`), a
+  dependency of an issue it does not list, and one checklist it could not
+  read. Its two harbor records are the text of `harbor/Issue-13` and
+  `harbor/Issue-6`; change those files and the snapshot together.
+  `tern.json` was taken almost two hours before, so it is old. The third
+  machine, `plover`, names a file that does not exist on purpose. No command
+  reads this folder yet.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
@@ -101,10 +120,12 @@ public tools (in prose, in the `samples/devagent/` folder name and in
 - `quarry/Issue-N/`: two hand-written devagent issue folders (#32), each a
   `STUCK` marker and a `checklist.md` in the forms devagent's writers use,
   dated before `as_of`. `Issue-20` has a marker in `stuck.sh`'s form and an
-  unparked checklist, and no quarry leaf names it; `Issue-9` (the open leaf
-  "Calibrate the weighbridge") has one in `checklist-stuck.sh`'s form and a
-  parked checklist. The build counts the first under `stuck_no_open_leaf`
-  and the second under `stuck_parked`, so neither is a fire.
+  unparked checklist, and no quarry leaf names it, so the build counts it
+  under `stuck_no_open_leaf` and it is not a fire. `Issue-9` (the open leaf
+  "Calibrate the weighbridge") holds a question for the operator, in
+  `hold.sh`'s form (#284), and a parked checklist, and it is a fire: a
+  question is held even when its issue is parked. Its checklist is parked by
+  hand to show that; `hold.sh` itself leaves the step's row `[?]`.
 - Phase row samples (#173), each on a leaf the worksite network draws, so
   a `--site` build draws its row too: `quarry/Issue-5` (implementing, `~`
   at step 9) and `quarry/Issue-3` (checking, next step 13), each a
@@ -180,7 +201,7 @@ the demo shows record text rendered as text:
 |---|---|---|---|
 | harbor | `BUSY` | well estimated, with model tiers; the busy site | two epics, each with an `issue:` id; a `depends_on` naming a leaf under the other epic; an `est:` range on every open `issue:` leaf but `Issue-7` (`?w`), with each `est_src` form (confirmed, derived, none); P1 to P4 each present, and leaves with no priority; at least 8 open, 5 finished (`x`), one in-progress (`~`) and one skipped (`-`) `issue:` leaf; one open leaf with no `issue:` and a time `est:`, for the demo week plan; a cross-site entry naming quarry's open `Issue-3` (#62); `est: ?w` on `Issue-7`, an open leaf with an estimates row, so it is the sample's unestimated `?w` (#13); the estimates file, with a row for every open `issue:` leaf, one epic row and one finished row; `thinking:`/`checking:` keys equal to their rows on `Issue-6` and `Issue-14`, and `thinking:` alone on `Issue-7`, so those three take their tiers from the portfolio JSON and the rest from the estimates file (#14); eight devagent issue folders (`Issue-N/`): an in-progress checklist, check-box, heading and numbered plans, a parked checklist, a STUCK marker in each `Created:` form on an open leaf, and an issue with no plan (#31), and an issue stuck at step 15 `review` (#173) |
 | orchard | `OWN_UNIT` | `est:` values and a unit of its own | `Nd`, `Nw`, `?w` and the non-time `Npt`; no priority at all; at least three issue-less leaves; a `[project.orchard.step_models]` table in `devagent/config.toml`, whose project-sourced tiers show nowhere because no orchard leaf has a `WBS.md` model key (#14); a `depends_on` entry that is an outline number (`2.1`) and names no issue; cross-site entries: a row naming an open lighthouse leaf and a site not in the installation, a leaf naming a harbor row, and leaves naming bakery, marsh and an issue lighthouse lacks (#68); a requirements file, which puts it in the trace with every requirement unserved, and a `verification` file that does not exist (#71), so its rows read results not read, except `FR-1`, which a lighthouse test fails and so reads failing, and its report lists an unreadable results file (#74) |
-| quarry | `UNESTIMATED` | wholly unestimated; the P0 demo | no `est:` and no estimates file; priorities on some leaves only; an open P0 leaf and the open leaf it depends on (#10); a `depends_on` naming a leaf under another epic; a `depends_on` naming an issue that exists on no site; `h: 0`, `h: 4` and a quoted `h: "2"` on open leaves, and `h: high`, which its panel lists as `bad_h` (#36); cross-site entries: an open harbor leaf whose id quarry also holds, a finished harbor leaf, a harbor outline position and its own `quarry:` prefix (#68); a `satisfies:` naming lighthouse's `FR-2`, the sample foreign leaf (#21); two hand-written issue folders with STUCK markers, one that no leaf names and one on an open leaf whose checklist is parked (#32); two devagent-written checklists, implementing (`Issue-5`) and checking (`Issue-3`), for the phase row (#173) |
+| quarry | `UNESTIMATED` | wholly unestimated; the P0 demo | no `est:` and no estimates file; priorities on some leaves only; an open P0 leaf and the open leaf it depends on (#10); a `depends_on` naming a leaf under another epic; a `depends_on` naming an issue that exists on no site; `h: 0`, `h: 4` and a quoted `h: "2"` on open leaves, and `h: high`, which its panel lists as `bad_h` (#36); cross-site entries: an open harbor leaf whose id quarry also holds, a finished harbor leaf, a harbor outline position and its own `quarry:` prefix (#68); a `satisfies:` naming lighthouse's `FR-2`, the sample foreign leaf (#21); two hand-written issue folders with STUCK markers, one that no leaf names (#32) and one, a held question, on an open leaf whose checklist is parked (#284); two devagent-written checklists, implementing (`Issue-5`) and checking (`Issue-3`), for the phase row (#173) |
 | lighthouse | `SMALL`, `HOSTILE_SITE` | small; the trace demo (#20) | two epics and one top-level leaf with no epic; the hostile title on an open leaf; a requirements file, which puts it in the trace, with `UC`, `SR`, `FR`, `QA` and `CON` items, a use case with `needs:` and an `FR` that `refines:` an `SR`; a second epic, "Keep the lamp log", whose leaves carry `satisfies:` keys: a full box naming four IDs, one of another namespace (`life:BR-1`); a circle naming an `FR` that refines the `SR` a use case needs; a schedule-only leaf naming the `SR` directly; finished leaves serving directly and through refinement; an undefined ID (`lighthouse:FR-90`); untraced open leaves; and an open leaf serving only `QA-1` that a leaf serving `FR-1` waits on, so `FR-1`, `SR-1` and `UC-3` each have an upstream leaf (#77). `UC-2` stays unserved installation-wide; `FR-2` is served only by quarry's `Issue-3` (#21); `FR-3` states a `Threshold:` and an `Objective:`, gated by `Issue-8` and served at objective only by the schedule-only `Issue-11` (`objective: lighthouse:FR-3`), so selecting it splits the path box (#79); a devagent-written checklist waiting at `mergemr` (`Issue-9`) and a hand-written one with a bad glyph (`Issue-12`), for the phase row (#173); two test results files, both read (#71), so its page shows each row's state, notes and linked tests, and its report the verification categories (#74) |
 | bakery | `NO_WBS` | no `WBS.md` | a folder holding only a short `README.md` |
 | marsh | `UNREADABLE` | cannot be read | ordinary node lines, one of whose titles holds a Latin-1 byte that is not valid UTF-8 |
@@ -273,7 +294,7 @@ outside pytest adds `<repo>/tests` to `sys.path` first.
   history is null. A sample `WBS.md` change that finishes or starts an
   issue reviews the file in the same change.
 - Reserved folder names: no site may be named `devagent`, `out`,
-  `history`, `actuals` or `forecast`.
+  `history`, `actuals`, `forecast` or `live`.
 - The history rule: the newest version of each site's sample history is
   its current `WBS.md`, so a change to a sample `WBS.md` reviews
   `samples/history/` in the same change. A glyph edit is a state change at

@@ -3,7 +3,8 @@
 Every .py file under gantry/ is parsed with ast (the walk shared with
 tests/test_source_scan.py) and its imports and names are checked against the
 closed lists below. gantry/roots.py, by that exact path, is parsed for its
-imports only: other modules may not take a file-touching name through it.
+imports only: other modules may not take a file-touching name through it, and
+it is held to the two-origins rule alone.
 The walk is the file system, not git's tracked set, so an untracked .py under
 gantry/ is scanned too, on purpose.
 
@@ -24,6 +25,10 @@ The rules, each a tag on the report it produces (RULES):
 - star: "from M import *" from a file-touching or gantry module.
 - rebind: a file-touching module bound, passed or returned as a value
   ("x = os", "f(os.path)") rather than used as the root of a chain.
+- two-origins: an import that binds a name to another origin than the file's
+  first import of that name, in any scope. The import table holds one origin
+  per name and module, so a refused use could hide behind it. No exception
+  admits it.
 - builtin: any read of the builtin open, __import__, exec or eval, called or
   not. This is stricter than #60's wording: a module that defines its own
   "open" and reads it is refused too (rename it). An attribute (leaf.open), a
@@ -32,19 +37,27 @@ The rules, each a tag on the report it produces (RULES):
 - roots-builder: a call that builds roots (ROOT_BUILDERS): roots come from
   config, so a module cannot make a path readable by naming it a root.
 
-Exceptions (EXCEPTIONS) are keyed by module file and exact name, each with a
-reason. An unlisted module (fcntl, say) is reported at its import under its
-own name, and each use under the name down to its first attribute
-(fcntl.flock): an exception for the import admits only the import, and each
-name used needs its own entry. Two gaps: a bare read of the module
-("x = fcntl") is reported under the module's own name, so the import's
-exception admits it too; and a dotted unlisted module's use is cut to two
+Exceptions (EXCEPTIONS) are keyed by module file and exact name, each with the
+number of uses it admits and a reason. An unlisted module (fcntl, say) is
+reported at its import under its own name, and each use under the name down to
+its first attribute (fcntl.flock): an exception for the import admits only the
+import, and each name used needs its own entry. Two gaps: a bare read of the
+module ("x = fcntl") is reported under the module's own name, so it counts
+toward the import's entry; and a dotted unlisted module's use is cut to two
 parts ("concurrent.futures.ThreadPoolExecutor" is reported as
-"concurrent.futures", the import's name). An exception admits every use of
-its name in its file, however many: its reason records the reviewed use, and
-a new use of that name in that file needs the same review. An exception whose
-module file does not exist, or that removes no report, is stale and fails the
-tree test.
+"concurrent.futures", the import's name).
+
+One use is one report the scan makes, and an entry's reason covers each use it
+counts: a file with more or fewer fails the tree test until every use is
+reviewed and the count is set. An exception whose module file does not exist,
+or that removes no report, is stale and fails the tree test. What a count does
+not see:
+- calls through a from-imported name, or a name bound by assignment
+  ("p = subprocess.run"): the import or the assignment is the one use (a
+  from-import of an unlisted module counts the module once per name);
+- a reviewed use replaced by a different one: the count is unchanged;
+- a roots builder assigned or passed as a value ("p = add_root"): no use at
+  all, since roots-builder reports calls only.
 
 What the scan does not decide, including: getattr with a computed name,
 sys.modules, eval of a built string (each is deliberate evasion: review and
@@ -53,11 +66,9 @@ reference that is not a call, such as dataclasses.replace on a Root;
 fromfile_prefix_chars set by attribute assignment, given positionally or
 through **kwargs; a gantry module that re-binds a file-touching name by
 assignment rather than import; a gantry module bound to another name
-("r = roots", then "r.os" or "r.Roots(...)"); reaches through a plain module's
-or an OPEN_MODULES module's attributes ("argparse._os"), or through
-__builtins__; and a name imported twice in one module with different origins,
-since the import table is per module, not per scope, and the later binding
-wins.
+("r = roots", then "r.os" or "r.Roots(...)"); and reaches through a plain
+module's or an OPEN_MODULES module's attributes ("argparse._os"), or through
+__builtins__.
 """
 
 import ast
@@ -67,6 +78,7 @@ from typing import NamedTuple
 
 import pytest
 
+from helpers_config import append_bytes
 from test_samples import ROOT
 from test_source_scan import package_modules
 
@@ -160,10 +172,16 @@ ROOT_BUILDERS = (
     "gantry.roots.bootstrap_roots",
 )
 
-RULES = ("module", "name", "through-gantry", "star", "rebind", "builtin", "keyword", "roots-builder")
+RULES = ("module", "name", "through-gantry", "star", "rebind", "two-origins", "builtin", "keyword", "roots-builder")
 
-# Exceptions: (module file, exact dotted name) -> reason. An entry for a module
-# that does not exist is stale.
+
+class Admit(NamedTuple):
+    uses: int  # the hits this exception admits: exactly this many
+    why: str
+
+
+# Exceptions: (module file, exact dotted name) -> Admit(uses, why). An entry for a
+# module that does not exist is stale.
 WBS_GIT = (
     "run_git is the module's one child process, limited to the git commands _check_args "
     "admits, with no stdin and a timeout; history reads are bounded by #28's repository "
@@ -182,41 +200,44 @@ SERVE = (
     "is read through gantry/roots.py"
 )
 EXCEPTIONS = {
-    ("gantry/wbs_history.py", "subprocess.run"): f"starts git: {WBS_GIT}",
-    ("gantry/wbs_history.py", "subprocess.DEVNULL"): f"git's stdin: {WBS_GIT}",
-    ("gantry/wbs_history.py", "subprocess.TimeoutExpired"): f"git's timeout: {WBS_GIT}",
-    ("gantry/wbs_history.py", "os.environ"): (
+    ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "subprocess.DEVNULL"): Admit(1, f"git's stdin: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "subprocess.TimeoutExpired"): Admit(1, f"git's timeout: {WBS_GIT}"),
+    ("gantry/wbs_history.py", "os.environ"): Admit(
+        1,
         "read once, in git_env, to build git's environment with every GIT_* name removed "
-        f"and the ceiling set; {WBS_GIT}"
+        f"and the ceiling set; {WBS_GIT}",
     ),
-    ("gantry/config.py", "gantry.roots.bootstrap_roots"): f"the --config file's own root; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.bootstrap_roots"): f"the --config file's own root; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.with_file"): f"the devagent_config file the config names; {FROM_CONFIG}",
-    ("gantry/sites.py", "gantry.roots.add_root"): f"each root key and site planning folder; {FROM_CONFIG}",
-    ("gantry/refresh.py", "subprocess.Popen"): REFRESH,
-    ("gantry/refresh.py", "subprocess.DEVNULL"): REFRESH,
-    ("gantry/refresh.py", "subprocess.STDOUT"): REFRESH,
-    ("gantry/refresh.py", "subprocess.TimeoutExpired"): REFRESH,
-    ("gantry/refresh.py", "os.killpg"): REFRESH,
-    ("gantry/refresh.py", "os.environ"): REFRESH,
-    ("gantry/refresh.py", "signal"): REFRESH,
-    ("gantry/refresh.py", "signal.SIGKILL"): REFRESH,
-    ("gantry/refresh.py", "fcntl"): REFRESH,
-    ("gantry/refresh.py", "fcntl.flock"): REFRESH,
-    ("gantry/refresh.py", "fcntl.LOCK_EX"): REFRESH,
-    ("gantry/refresh.py", "fcntl.LOCK_NB"): REFRESH,
-    ("gantry/refresh.py", "msvcrt"): REFRESH,
-    ("gantry/refresh.py", "msvcrt.locking"): REFRESH,
-    ("gantry/refresh.py", "msvcrt.LK_NBLCK"): REFRESH,
-    ("gantry/serve.py", "http.server.ThreadingHTTPServer"): SERVE,
-    ("gantry/serve.py", "http.server.BaseHTTPRequestHandler"): SERVE,
-    ("gantry/serve.py", "http.server.HTTPServer"): SERVE,
-    ("gantry/serve.py", "socket"): SERVE,
-    ("gantry/serve.py", "socket.AF_INET6"): SERVE,
-    ("gantry/serve.py", "signal"): SERVE,
-    ("gantry/serve.py", "signal.signal"): SERVE,
-    ("gantry/serve.py", "signal.SIGINT"): SERVE,
-    ("gantry/serve.py", "signal.SIGTERM"): SERVE,
+    ("gantry/config.py", "gantry.roots.bootstrap_roots"): Admit(1, f"the --config file's own root; {FROM_CONFIG}"),
+    ("gantry/sites.py", "gantry.roots.bootstrap_roots"): Admit(1, f"the --config file's own root; {FROM_CONFIG}"),
+    ("gantry/sites.py", "gantry.roots.with_file"): Admit(
+        1, f"the devagent_config file the config names; {FROM_CONFIG}"
+    ),
+    ("gantry/sites.py", "gantry.roots.add_root"): Admit(2, f"each root key and site planning folder; {FROM_CONFIG}"),
+    ("gantry/refresh.py", "subprocess.Popen"): Admit(2, REFRESH),
+    ("gantry/refresh.py", "subprocess.DEVNULL"): Admit(4, REFRESH),
+    ("gantry/refresh.py", "subprocess.STDOUT"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "subprocess.TimeoutExpired"): Admit(3, REFRESH),
+    ("gantry/refresh.py", "os.killpg"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "os.environ"): Admit(3, REFRESH),
+    ("gantry/refresh.py", "signal"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "signal.SIGKILL"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.flock"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.LOCK_EX"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "fcntl.LOCK_NB"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt.locking"): Admit(1, REFRESH),
+    ("gantry/refresh.py", "msvcrt.LK_NBLCK"): Admit(1, REFRESH),
+    ("gantry/serve.py", "http.server.ThreadingHTTPServer"): Admit(1, SERVE),
+    ("gantry/serve.py", "http.server.BaseHTTPRequestHandler"): Admit(1, SERVE),
+    ("gantry/serve.py", "http.server.HTTPServer"): Admit(1, SERVE),
+    ("gantry/serve.py", "socket"): Admit(1, SERVE),
+    ("gantry/serve.py", "socket.AF_INET6"): Admit(1, SERVE),
+    ("gantry/serve.py", "signal"): Admit(1, SERVE),
+    ("gantry/serve.py", "signal.signal"): Admit(2, SERVE),
+    ("gantry/serve.py", "signal.SIGINT"): Admit(1, SERVE),
+    ("gantry/serve.py", "signal.SIGTERM"): Admit(1, SERVE),
 }
 
 # Every module the scan must parse: the 27 under gantry/ at 39f4afa, less
@@ -234,7 +255,9 @@ KEPT = frozenset({
     "gantry/estimates_file.py",
     "gantry/fires_list.py",
     "gantry/inputs.py",
+    "gantry/lane_plan.py",
     "gantry/links.py",
+    "gantry/live_snapshot.py",
     "gantry/model.py",
     "gantry/network.py",
     "gantry/planner.py",
@@ -247,6 +270,7 @@ KEPT = frozenset({
     "gantry/serve.py",
     "gantry/sites.py",
     "gantry/stamp.py",
+    "gantry/strict_json.py",
     "gantry/trace.py",
     "gantry/verification.py",
     "gantry/wbs_history.py",
@@ -260,8 +284,8 @@ REMEDY = {
     "module": "it is not on the allow-list in tests/test_confine_scan.py: a module that takes "
     "no file path goes in PLAIN_MODULES with a reason; file access goes through gantry/roots.py",
     "name": "file access goes through gantry/roots.py; a name that touches no file goes in "
-    "ALLOWED_NAMES, or a reviewed use in EXCEPTIONS, on the allow-list in "
-    "tests/test_confine_scan.py with a reason",
+    "ALLOWED_NAMES with a reason, or a reviewed use in EXCEPTIONS as Admit(uses, reason), on the "
+    "allow-list in tests/test_confine_scan.py",
     "through-gantry": "another gantry module took it from a file-touching module: import what "
     "you need from where it is allowed, and file access goes through gantry/roots.py "
     "(allow-list: tests/test_confine_scan.py)",
@@ -270,14 +294,18 @@ REMEDY = {
     "rebind": "a file-touching module used as a value escapes the name check: reach only its "
     "names on the allow-list in tests/test_confine_scan.py; file access goes through "
     "gantry/roots.py",
+    "two-origins": "this module binds the name to two origins, and the scan resolves a name once per "
+    "module, so a refused use can hide behind the other: give each import its own name; file access "
+    "goes through gantry/roots.py (allow-list: tests/test_confine_scan.py). Fix this first: it can "
+    "cause stale and count reports for the same file",
     "builtin": "this builtin reaches files or loads code: file access goes through "
-    "gantry/roots.py; a reviewed use goes in EXCEPTIONS on the allow-list in "
-    "tests/test_confine_scan.py with a reason",
+    "gantry/roots.py; a reviewed use goes in EXCEPTIONS as Admit(uses, reason), on the "
+    "allow-list in tests/test_confine_scan.py",
     "keyword": "it makes argparse open files named on the command line: drop it; file access "
     "goes through gantry/roots.py (allow-list: tests/test_confine_scan.py)",
     "roots-builder": "roots come from config: only gantry/roots.py builds roots, and a "
-    "reviewed caller goes in EXCEPTIONS on the allow-list in tests/test_confine_scan.py "
-    "with a reason",
+    "reviewed caller goes in EXCEPTIONS as Admit(uses, reason), on the allow-list in "
+    "tests/test_confine_scan.py",
 }
 
 
@@ -291,7 +319,8 @@ class Hit(NamedTuple):
 class Report(NamedTuple):
     refused: list  # Hit, exceptions already removed
     parsed: set  # every module file the scan parsed
-    stale: list  # exceptions that removed nothing: (file, name, why)
+    stale: list  # exceptions that removed nothing: (file, name, uses admitted, why)
+    miscounted: list  # exceptions with another number of hits: (file, name, uses admitted, hit lines)
 
 
 def message(hit):
@@ -305,8 +334,19 @@ def not_parsed_message(file):
     )
 
 
-def stale_message(file, name, why):
-    return f"{file}: exception for {name} is stale ({why}): remove it from EXCEPTIONS in tests/test_confine_scan.py"
+def stale_message(file, name, admitted, why):
+    return (
+        f"{file}: exception for {name} is stale ({why}; {admitted} admitted, 0 found): remove it from "
+        "EXCEPTIONS in tests/test_confine_scan.py"
+    )
+
+
+def miscounted_message(file, name, admitted, lines):
+    return (
+        f"{file}: exception for {name}: {admitted} admitted, {len(lines)} found "
+        f"(lines {', '.join(map(str, lines))}): take any added use through gantry/roots.py, or review "
+        "every use and set the count in EXCEPTIONS in tests/test_confine_scan.py"
+    )
 
 
 class Bound(NamedTuple):
@@ -350,28 +390,34 @@ class Package:
 
     def __init__(self, modules):
         self.modules = {name for name, _, _ in modules}
-        self.tables = {name: self.table(tree, package) for name, package, tree in modules}
+        self.bound = {name: self.bindings(tree, package) for name, package, tree in modules}
+        # A name's first import wins; check_origins reports any other origin.
+        self.tables = {
+            module: {name: bound for _, name, bound in reversed(rows)} for module, rows in self.bound.items()
+        }
 
     def known(self, name):
         return name in PLAIN_MODULES or name in TOUCHING_MODULES or name in self.modules
 
-    def table(self, tree, package):
-        table = {}
+    def bindings(self, tree, package):
+        """(line, bound name, Bound) for every import in a module, nested ones too, in source order."""
+        rows = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.asname:
-                        table[alias.asname] = Bound(alias.name, True)
+                        rows.append((alias, alias.asname, Bound(alias.name, True)))
                     else:
                         top = alias.name.split(".")[0]
-                        table[top] = Bound(top, True)
+                        rows.append((alias, top, Bound(top, True)))
             elif isinstance(node, ast.ImportFrom):
                 source = import_from_module(node, package)
                 for alias in node.names:
                     if alias.name != "*":
                         full = f"{source}.{alias.name}"
-                        table[alias.asname or alias.name] = Bound(full, self.known(full))
-        return table
+                        rows.append((alias, alias.asname or alias.name, Bound(full, self.known(full))))
+        rows.sort(key=lambda row: (row[0].lineno, row[0].col_offset))
+        return [(alias.lineno, name, bound) for alias, name, bound in rows]
 
     def split(self, dotted):
         """(longest known module prefix or None, the names after it)."""
@@ -465,6 +511,17 @@ def check_imports(node, package, rules, refuse):
             refuse(alias, full, "module")
 
 
+def check_origins(file, rules):
+    """A Hit for each import that binds a name to another origin than the file's first import of it."""
+    module, _ = module_of(file)
+    first = rules.tables[module]
+    return [
+        Hit(file, line, name, "two-origins")
+        for line, name, bound in rules.bound[module]
+        if bound.origin != first[name].origin
+    ]
+
+
 def check_module(file, tree, rules, hits):
     module, package = module_of(file)
     table = rules.tables[module]
@@ -520,19 +577,28 @@ def scan(pkg_dir, exceptions=EXCEPTIONS):
     prefix = Path(pkg_dir).name
     files = [(f"{prefix}/{rel}", tree) for rel, tree in package_modules(pkg_dir)]
     rules = Package([(*module_of(file), tree) for file, tree in files])
+    # Never excepted, and roots.py is held to it too: other modules' names resolve through its table.
+    refused = [hit for file, _ in files for hit in check_origins(file, rules)]
     hits = []
     for file, tree in files:
         if file != ROOTS_FILE:
             check_module(file, tree, rules, hits)
     parsed = {file for file, _ in files}
-    used = {(hit.file, hit.name) for hit in hits}
-    stale = [
-        (file, name, "its module file does not exist" if file not in parsed else "the module no longer uses this name")
-        for file, name in sorted(exceptions)
-        if file not in parsed or (file, name) not in used
-    ]
-    refused = sorted(hit for hit in hits if (hit.file, hit.name) not in exceptions)
-    return Report(refused, parsed, stale)
+    used = {key: [] for key in exceptions}  # the line of each hit an exception takes; two on one line are two
+    for hit in sorted(hits):
+        if (hit.file, hit.name) in used:
+            used[hit.file, hit.name].append(hit.line)
+        else:
+            refused.append(hit)
+    stale, miscounted = [], []
+    for (file, name), admit in sorted(exceptions.items()):
+        lines = used[file, name]
+        if not lines:
+            why = "the module no longer uses this name" if file in parsed else "its module file does not exist"
+            stale.append((file, name, admit.uses, why))
+        elif len(lines) != admit.uses:
+            miscounted.append((file, name, admit.uses, lines))
+    return Report(sorted(refused), parsed, stale, miscounted)
 
 
 def tree_failures(pkg_dir, exceptions=EXCEPTIONS):
@@ -540,11 +606,12 @@ def tree_failures(pkg_dir, exceptions=EXCEPTIONS):
 
 
 def failures_of(report):
-    """The tree verdict: every refused name, unparsed kept module and stale exception."""
+    """The tree verdict: every refused name, unparsed kept module, and stale or miscounted exception."""
     return (
         [message(hit) for hit in report.refused]
         + [not_parsed_message(file) for file in sorted(KEPT - report.parsed)]
         + [stale_message(*entry) for entry in report.stale]
+        + [miscounted_message(*entry) for entry in report.miscounted]
     )
 
 
@@ -614,6 +681,7 @@ FAILS = (
     Fail("isfile_from", src("from os import path as p", 'p.isfile("x")'), 2, "os.path.isfile", "name"),
     Fail("realpath", src("import os.path as p", 'p.realpath("x")'), 2, "os.path.realpath", "name"),
     Fail("which", src("import shutil", 'shutil.which("x")'), 2, "shutil.which", "name"),
+    Fail("tempfile_use", src("import tempfile", "tempfile.mkstemp()"), 2, "tempfile.mkstemp", "name"),
     Fail("map_open", src("names = []", "list(map(open, names))"), 2, "open", "builtin"),
     Fail("dunder_import", src('__import__("os")'), 1, "__import__", "builtin"),
     Fail("exec_call", src('exec("x = 1")'), 1, "exec", "builtin"),
@@ -783,6 +851,35 @@ FAILS = (
         "gantry.roots.add_root",
         "roots-builder",
     ),
+    # A name bound to two origins (#130): the scan resolves a name once per module, so either could hide a use.
+    *(
+        Fail(f"rebound_{form}", src(*lines), line, "os", "two-origins")
+        for form, line, lines in (
+            ("nested", 3, ("import os", "def f():", "    from gantry import roots as os", 'os.remove("x")')),
+            ("plain", 3, ("import os", "def f():", "    import json as os", 'os.remove("x")')),
+            (
+                "sibling",
+                5,
+                ("def g(p):", "    import os", "    os.remove(p)", "def f():", "    from gantry import roots as os"),
+            ),
+            ("after", 3, ("import os", 'os.remove("x")', "from gantry import roots as os")),
+            (
+                "try",
+                4,
+                (
+                    "try:",
+                    "    import os",
+                    "except ImportError:",
+                    "    from gantry import roots as os",
+                    'os.remove("x")',
+                ),
+            ),
+            ("class", 3, ("import os", "class C:", "    from gantry import roots as os", 'os.remove("x")')),
+            ("one_line", 1, ("import os, json as os", 'os.remove("x")')),
+            # The first import by line is the one kept, not the first one ast.walk meets.
+            ("above", 3, ("def f():", "    from gantry import roots as os", "import os", 'os.remove("x")')),
+        )
+    ),
 )
 
 PASSES = (
@@ -818,6 +915,20 @@ PASSES = (
     # Each re-exports the other's name: the re-export walk must stop, not recurse.
     Pass("cycle_a", src("from gantry.planted_cycle_b import x")),
     Pass("cycle_b", src("from gantry.planted_cycle_a import x")),
+    # The same origin bound again is not a second origin.
+    Pass(
+        "one_origin_twice",
+        src(
+            "import os",
+            "import os.path",
+            "from gantry import roots",
+            "from . import roots",
+            "def f():",
+            "    import os",
+            "    import gantry.roots as roots",
+            'os.path.join("a", "b")',
+        ),
+    ),
 )
 
 
@@ -910,7 +1021,7 @@ def test_every_entry_has_a_reason():
         *TOUCHING_MODULES.values(),
         *ALLOWED_NAMES.values(),
         *(why for inner in OPEN_MODULES.values() for why in inner.values()),
-        *EXCEPTIONS.values(),
+        *(admit.why for admit in EXCEPTIONS.values()),
     ]
     assert all(isinstance(why, str) and why.strip() for why in reasons)
     assert EXCEPTIONS
@@ -918,28 +1029,83 @@ def test_every_entry_has_a_reason():
 
 def test_exception_removes_only_its_own_name(planted):
     two = "gantry/planted_subprocess_two.py"
-    report = scan(planted.copy, {(two, "subprocess.run"): "x"})
+    report = scan(planted.copy, {(two, "subprocess.run"): Admit(1, "x")})
     assert Hit(two, 2, "subprocess.run", "name") not in report.refused
     assert Hit(two, 3, "subprocess.Popen", "name") in report.refused  # same file, same module
     assert Hit("gantry/planted_subprocess_run.py", 2, "subprocess.run", "name") in report.refused
     assert report.stale == []
+    assert report.miscounted == []  # hits count per file: another plant uses the name too
 
 
 def test_exception_for_missing_module_is_stale(planted):
-    failures = tree_failures(planted.copy, {("gantry/absent.py", "os.remove"): "x"})
+    failures = tree_failures(planted.copy, {("gantry/absent.py", "os.remove"): Admit(1, "x")})
     stale = [text for text in failures if "is stale" in text]
     assert len(stale) == 1
     assert stale[0].startswith("gantry/absent.py: exception for os.remove is stale")
     assert "does not exist" in stale[0]
+    assert "1 admitted, 0 found" in stale[0]
 
 
 def test_exception_no_longer_used_is_stale(planted):
     one = "gantry/planted_subprocess_run.py"  # uses subprocess.run only
-    failures = tree_failures(planted.copy, {(one, "subprocess.run"): "x", (one, "subprocess.Popen"): "x"})
+    exceptions = {(one, "subprocess.run"): Admit(1, "x"), (one, "subprocess.Popen"): Admit(1, "x")}
+    failures = tree_failures(planted.copy, exceptions)
     stale = [text for text in failures if "is stale" in text]
     assert len(stale) == 1
     assert stale[0].startswith(f"{one}: exception for subprocess.Popen is stale")
     assert "no longer uses" in stale[0]
+    assert "1 admitted, 0 found" in stale[0]
+
+
+def append_lines(path, *lines):
+    """Append lines to a module in a copy; the line number of the last one."""
+    append_bytes(path, src(*lines))
+    return path.read_bytes().count(b"\n")
+
+
+def test_second_use_of_an_excepted_name_is_reported(tmp_path):
+    copy = copy_package(tmp_path)
+    assert tree_failures(copy) == []
+    history = copy / "wbs_history.py"
+    text = history.read_bytes().decode("utf-8")
+    reviewed = [n for n, line in enumerate(text.split("\n"), 1) if "subprocess.run(" in line]
+    assert len(reviewed) == 1
+    added = append_lines(history, "", "", "def planted():", '    subprocess.run(["x"])')
+    failures = tree_failures(copy)
+    assert len(failures) == 1, failures
+    assert failures[0].startswith(
+        "gantry/wbs_history.py: exception for subprocess.run: "
+        f"1 admitted, 2 found (lines {reviewed[0]}, {added})"
+    )
+
+
+def test_fewer_uses_than_admitted_is_reported(planted):
+    one = "gantry/planted_subprocess_run.py"  # uses subprocess.run once, on line 2
+    failures = tree_failures(planted.copy, {(one, "subprocess.run"): Admit(2, "x")})
+    counted = [text for text in failures if "admitted" in text]
+    assert len(counted) == 1, counted
+    assert counted[0].startswith(f"{one}: exception for subprocess.run: 2 admitted, 1 found (lines 2)")
+
+
+# --- one origin per name ---------------------------------------------------------
+
+
+def test_roots_py_is_held_to_one_origin_per_name(tmp_path):
+    copy = copy_package(tmp_path)
+    line = append_lines(copy / "roots.py", "", "", "def planted():", "    import json as shutil")
+    failures = tree_failures(copy)
+    assert len(failures) == 1, failures
+    assert failures[0].startswith(f"gantry/roots.py:{line}: shutil is refused: this module binds the name to two")
+
+
+def test_no_exception_admits_a_second_origin(tmp_path):
+    copy = copy_package(tmp_path)
+    line = append_lines(copy / "refresh.py", "", "", "def planted():", "    from gantry import roots as signal")
+    key = ("gantry/refresh.py", "signal")  # an excepted name; the count is raised as a miscount report would say
+    failures = tree_failures(copy, {**EXCEPTIONS, key: Admit(2, "x")})
+    found = [text for text in failures if text.startswith(f"gantry/refresh.py:{line}: signal is refused: ")]
+    assert len(found) == 1, failures
+    assert "two origins" in found[0]
 
 
 # --- the kept list ---------------------------------------------------------------

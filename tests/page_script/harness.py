@@ -72,6 +72,14 @@ class Request(NamedTuple):
     api: str
 
 
+class Scroll(NamedTuple):
+    """A scrollIntoView call the page made: its element, whether that is still in the document, and its argument."""
+
+    element: Element
+    connected: bool
+    options: object
+
+
 class Planted(NamedTuple):
     created: list
     violations: list
@@ -155,6 +163,12 @@ def _requests_shape(value):
     return isinstance(value, list) and all(
         isinstance(r, dict) and all(_str_or_none(r.get(k, 0)) for k in ("method", "url", "cache"))
         and isinstance(r.get("api"), str) for r in value)
+
+
+def _scrolls_shape(value):
+    return isinstance(value, list) and all(
+        isinstance(s, dict) and _element_shape(s.get("element")) and isinstance(s.get("connected"), bool)
+        and "options" in s for s in value)
 
 
 def _version_shape(value):
@@ -307,6 +321,10 @@ def _one_of(call, value, allowed):
         raise ValueError(f"{call}: {value!r} must be {', '.join(allowed[:-1])} or {allowed[-1]}")
 
 
+def _element(e):
+    return Element(e["tag"], dict(e["attrs"]), e["classes"], e["text"])
+
+
 def _instant_ms(name, value):
     """A timezone-aware datetime as whole milliseconds since the epoch."""
     if not isinstance(value, datetime) or value.utcoffset() is None:
@@ -319,6 +337,8 @@ class Page(_Driver):
 
     # Whether the page was opened with a controlled clock.
     _clock = False
+    # Whether scrollIntoView is there, and recorded.
+    _scrolls = False
 
     def _need_clock(self, name):
         if not self._clock:
@@ -327,7 +347,7 @@ class Page(_Driver):
     def query(self, selector):
         """The elements matching a CSS selector, in document order."""
         found = self._request({"op": "query", "selector": selector}, shape=_query_shape)
-        return [Element(e["tag"], dict(e["attrs"]), e["classes"], e["text"]) for e in found]
+        return [_element(e) for e in found]
 
     def planted_nodes(self, planted, rules=None):
         """What the planted values became in the live document, and its rule breaks."""
@@ -405,7 +425,14 @@ class Page(_Driver):
     def active(self):
         """The focused element, or None when nothing (or the body) has focus."""
         found = self._request({"op": "active"}, shape=_active_shape)
-        return None if found is None else Element(found["tag"], dict(found["attrs"]), found["classes"], found["text"])
+        return None if found is None else _element(found)
+
+    def scrolls(self):
+        """Every scrollIntoView the page called, in order; each element is read now. Nothing moves."""
+        if not self._scrolls:
+            raise HarnessError("scrolls: the page was opened without record_scrolls")
+        found = self._request({"op": "scrolls"}, shape=_scrolls_shape)
+        return [Scroll(_element(s["element"]), s["connected"], s["options"]) for s in found]
 
     def remember(self, name, selector):
         """Keep, under `name`, the elements the selector matches now; return how many."""
@@ -458,25 +485,30 @@ class Page(_Driver):
 
 
 @contextmanager
-def open_page(path, clock=None):
+def open_page(path, clock=None, record_scrolls=False):
     """Load the page at path into jsdom, run its scripts, and yield a Page.
 
     With clock, a timezone-aware datetime, the page runs on a controlled
-    clock set to that instant. The page's script runs with this process's
-    rights: open only pages Gantry's own templates built.
+    clock set to that instant. With record_scrolls, elements have a
+    scrollIntoView, which jsdom lacks, and scrolls() lists its calls. The
+    page's script runs with this process's rights: open only pages Gantry's
+    own templates built.
     """
-    with _open("open_page", {"path": str(Path(path).resolve())}, clock) as page:
+    with _open("open_page", {"path": str(Path(path).resolve())}, clock, record_scrolls) as page:
         yield page
 
 
 @contextmanager
-def _open(name, source, clock):
+def _open(name, source, clock, record_scrolls):
     """Open source, the open request's path or url field, and yield the Page."""
+    if not isinstance(record_scrolls, bool):
+        raise TypeError(f"{name}: record_scrolls must be True or False, not {record_scrolls!r}")
     ms = None if clock is None else _instant_ms(name, clock)
     page = Page()
     page._clock = ms is not None
+    page._scrolls = record_scrolls
     try:
-        page._request({"op": "open", **source, "clock": ms})
+        page._request({"op": "open", **source, "clock": ms, "scrolls": record_scrolls})
         yield page
     finally:
         page.stop()
@@ -494,13 +526,13 @@ def _loopback(url):
 
 
 @contextmanager
-def open_url(url, clock=None):
+def open_url(url, clock=None, record_scrolls=False):
     """Fetch the page at a loopback http:// URL with GET, load it into jsdom, and yield a Page.
 
     Only http:// on 127.0.0.1 or [::1] (never localhost) with a port of at
     most 65535 is opened, through no proxy; a non-2xx answer or no answer
     raises HarnessError, on open and on reload. The URL is the page's own
-    URL, and clock is as for open_page. open_url runs whatever answers on
+    URL; clock and record_scrolls are as for open_page. open_url runs whatever answers on
     the loopback port, with this process's rights, so it is only for pages
     a test serves itself.
     """
@@ -508,7 +540,7 @@ def open_url(url, clock=None):
         raise TypeError(f"open_url({url!r}): the URL must be a string")
     if not _loopback(url):
         raise HarnessError(f"open_url({url!r}): only an http:// URL on 127.0.0.1 or [::1] is opened")
-    with _open("open_url", {"url": url}, clock) as page:
+    with _open("open_url", {"url": url}, clock, record_scrolls) as page:
         yield page
 
 

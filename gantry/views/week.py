@@ -80,6 +80,10 @@ SHARELESS_DAYS = "{site}: on {days}"
 P0_CAPTION = "P0 leaves"
 HELD_BY = "held by {holders}"
 UNPLANNED_HEAD = "Unplanned leaves"
+# The cycles across sites (#167). A cycle spans two or more sites, so {n} is never 1.
+CYCLES_HEAD = "Cycles across sites"
+CYCLE = "{n} leaves wait on each other, directly or not"
+CYCLE_LEAF = "{site}:{key}"
 BEYOND = "{n} leaves beyond the 10 days"
 BEYOND_ONE = "1 leaf beyond the 10 days"
 BEYOND_BUTTON = "show or hide"
@@ -427,8 +431,24 @@ def _lines(page):
     return f'<section id="lines">{"".join(out)}</section>'
 
 
+def _cycles(page) -> str:
+    """The plan's cross_site_cycle report entries, one group each, in the
+    plan's order; "" without one. The capacity entries are _capacity_notes'.
+    A group gives no reason: a member can be unplanned for an earlier one."""
+    cycles = [entry["leaves"] for entry in page.plan.report if entry["kind"] == planner.CROSS_SITE_CYCLE]
+    if not cycles:
+        return ""
+    groups = []
+    for leaves in cycles:
+        items = "".join(f'<li data-site="{esc(leaf["site"])}" data-leaf="{esc(leaf["key"])}">'
+                        f'{_span("key", CYCLE_LEAF.format(**leaf))} {page.link(leaf["site"], leaf["key"])}</li>'
+                        for leaf in leaves)
+        groups.append(f'<li>{esc(CYCLE.format(n=len(leaves)))}<ul>{items}</ul></li>')
+    return f'<div id="cross-site-cycles"><h3>{esc(CYCLES_HEAD)}</h3><ul>{"".join(groups)}</ul></div>'
+
+
 def _unplanned(page):
-    out = [f"<h2>{esc(UNPLANNED_HEAD)}</h2>"]
+    out = [f"<h2>{esc(UNPLANNED_HEAD)}</h2>", _cycles(page)]
     for i, s in enumerate(page.plan.sites, start=1):
         name = s["name"]
         beyond = [e for e in s["unplanned"] if e["reason"] == BEYOND_HORIZON]

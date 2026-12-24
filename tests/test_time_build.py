@@ -110,7 +110,7 @@ def test_counts_match_the_build(tmp_path, capsys, monkeypatch):
 
 def test_time_build_counts_listed_stuck():
     """`stuck` counts the STUCK markers opened and present; `stuck_listed` the ones the portfolio
-    JSON documents, listed and not opened (#202)."""
+    JSON documents and the build did not read: not opened, or opened and unreadable (#202, #284)."""
     from types import SimpleNamespace
 
     from gantry import devagent_records as dr

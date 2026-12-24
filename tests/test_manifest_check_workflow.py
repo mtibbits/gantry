@@ -3,7 +3,9 @@
 The job checks the plugin manifests with the latest Claude Code CLI on every
 pull request and push to main: `claude plugin validate --strict .` and
 `claude plugin tag --dry-run --force`, with the CLI installed outside the work
-tree and no secret. The file is read with the pages workflow's reader (no
+tree and no secret. Its last step runs the operator's two install commands
+with the oldest supported release, which must equal the README's
+`| Claude Code |` row (#147). The file is read with the pages workflow's reader (no
 second YAML reader). `manifest_check_problems` is the one predicate: the
 committed file must give [], and each mutation row edits a copy of the real
 file and must give the named rule's problem. The rules describe the one job
@@ -16,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from helpers_docs import markdown_text
+from test_docs import _flat, _subsection
 from test_pages_workflow import (
     SHA_LINE,
     USES_RE,
@@ -40,6 +43,28 @@ CLI_SPEC_RE = re.compile(
 INSTALL_PREFIX = 'npm install --prefix "$RUNNER_TEMP/claude-code" '
 COMMANDS = ("claude --version", "claude plugin validate --strict .", "claude plugin tag --dry-run --force")
 COMMAND_STEPS = [{"shell": "bash", "run": command} for command in COMMANDS]
+# The last step: the operator's install at the oldest supported release (#147).
+FLOOR_KEY = "FLOOR_CLAUDE_CODE"
+FLOOR_RE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+FLOOR_INSTALL = ('npm install --prefix "$RUNNER_TEMP/claude-code-floor" --no-audit --no-fund '
+                 f'"{PACKAGE}@${FLOOR_KEY}"')
+FLOOR_EXPORT = ('export PATH="$RUNNER_TEMP/claude-code-floor/node_modules/.bin:$PATH" '
+                'CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config-floor" HOME="$RUNNER_TEMP/claude-home-floor" '
+                'DISABLE_AUTOUPDATER=1')
+FLOOR_VERSION_CHECK = f'test "$(claude --version)" = "${FLOOR_KEY} (Claude Code)"'
+FLOOR_PLUGIN_LINES = ('claude plugin marketplace add "$GITHUB_WORKSPACE"', "claude plugin install gantry@gantry")
+FLOOR_LINES = (
+    FLOOR_INSTALL,
+    FLOOR_EXPORT,
+    'mkdir "$CLAUDE_CONFIG_DIR" "$HOME"',
+    "type -ap claude",
+    "claude --version",
+    'test "$(command -v claude)" = "$RUNNER_TEMP/claude-code-floor/node_modules/.bin/claude"',
+    FLOOR_VERSION_CHECK,
+    *FLOOR_PLUGIN_LINES,
+    FLOOR_VERSION_CHECK,
+)
+FLOOR_STEP = {"shell": "bash", "env": {FLOOR_KEY: "<floor>"}, "run": "\n".join(FLOOR_LINES)}
 JOB = "manifest-check"
 TRIGGERS = {"push": {"branches": "[main]"}, "pull_request": None}
 READ_ONLY = {"contents": "read"}
@@ -66,6 +91,7 @@ EXPECTED_TREE = {
                     'echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude-config" >> "$GITHUB_ENV"',
                     'echo "$RUNNER_TEMP/claude-code/node_modules/.bin" >> "$GITHUB_PATH"'])},
                 *COMMAND_STEPS,
+                FLOOR_STEP,
             ],
         },
     },
@@ -87,14 +113,35 @@ def _as_latest(node):
     return node
 
 
+def _normalized(tree):
+    """_as_latest's copy, with the last step's floor release X.Y.Z read as "<floor>"."""
+    tree = _as_latest(tree)
+    steps = _steps(tree, JOB)
+    env = _get(steps[-1], "env") if steps else None
+    if isinstance(env, dict) and FLOOR_RE.fullmatch(str(env.get(FLOOR_KEY))):
+        env[FLOOR_KEY] = "<floor>"
+    return tree
+
+
+def readme_version_rows(readme, tool):
+    """The README lines of the Supported versions row for `tool`."""
+    return [line for line in readme.split("\n") if line.startswith(f"| {tool} |")]
+
+
+def readme_oldest(readme, tool):
+    """The second cell of `tool`'s row, its oldest supported version; None without one row."""
+    rows = readme_version_rows(readme, tool)
+    return rows[0].split("|")[2].strip() if len(rows) == 1 else None
+
+
 def _job_and_steps(tree):
     jobs, job = _get(tree, "jobs"), _get(tree, "jobs", JOB)
     steps = [s for s in _steps(tree, JOB) if isinstance(s, dict)]
     return jobs if isinstance(jobs, dict) else {}, job if isinstance(job, dict) else {}, steps
 
 
-def manifest_check_problems(text):
-    """Every problem with the workflow's shape, each `<rule>: <what>`; [] when it has none."""
+def manifest_check_problems(text, readme):
+    """Every problem with the workflow's shape and its floor against the README row, each `<rule>: <what>`; [] when it has none."""
     if text is None:
         return ["readable: the workflow file is missing"]
     try:
@@ -107,7 +154,7 @@ def manifest_check_problems(text):
     problems = []
     jobs, job, steps = _job_and_steps(tree)
 
-    where = _tree_difference(_as_latest(tree), EXPECTED_TREE)
+    where = _tree_difference(_normalized(tree), EXPECTED_TREE)
     if where:
         problems.append(f"exact: the workflow departs from the pinned shape at {where}")
 
@@ -142,29 +189,52 @@ def manifest_check_problems(text):
                         "persist-credentials false")
 
     installs = [line for line in lines if line.startswith("npm install")]
-    if len(installs) != 1 or not installs[0].startswith(INSTALL_PREFIX):
+    if len(installs) != 2 or not installs[0].startswith(INSTALL_PREFIX) or installs[1] != FLOOR_INSTALL:
         problems.append(f"outside-tree: the npm install lines are {installs}, not one that starts "
-                        f"{INSTALL_PREFIX.strip()}")
+                        f"{INSTALL_PREFIX.strip()} and then {FLOOR_INSTALL}")
 
     joined = "\n".join(lines)
-    if len(CLI_SPEC_RE.findall(joined)) != 1 or joined.count(PACKAGE) != 1:
-        problems.append(f"cli-release: {PACKAGE} is not named once, at @latest or one exact release")
+    named = [line for line in lines if PACKAGE in line]
+    if len(CLI_SPEC_RE.findall(joined)) != 1 or joined.count(PACKAGE) != 2 or named[-1] != FLOOR_INSTALL:
+        problems.append(f"cli-release: {PACKAGE} is not named once at @latest or one exact release, "
+                        "and then once in the floor step's install")
 
-    if steps[-3:] != COMMAND_STEPS:
-        problems.append(f"commands: the last three steps are not exactly {list(COMMANDS)}")
+    if steps[2:5] != COMMAND_STEPS:
+        problems.append(f"commands: steps 3 to 5 are not exactly {list(COMMANDS)}")
     plugin_lines = [line for line in lines if "claude plugin" in line]
-    if plugin_lines != ["run: " + command for command in COMMANDS[1:]]:
+    if plugin_lines != ["run: " + command for command in COMMANDS[1:]] + list(FLOOR_PLUGIN_LINES):
         problems.append(f"commands: the lines naming `claude plugin` are {plugin_lines}")
 
     if any("continue-on-error" in line for line in lines):
         problems.append("no-bypass: continue-on-error appears")
     if "if" in job or any("if" in step for step in steps):
         problems.append("no-bypass: the job or a step has an `if`")
+
+    floor_step = steps[-1] if steps else {}
+    floor_env = floor_step.get("env") if isinstance(floor_step.get("env"), dict) else {}
+    # An env (npm_config_dry_run, say) could make the floor step install nothing.
+    if any(key in node for node in (tree, job) for key in ("env", "defaults")):
+        problems.append("no-bypass: the workflow or the job sets env or defaults")
+    if set(floor_env) != {FLOOR_KEY}:
+        problems.append(f"no-bypass: the last step's env keys are {sorted(floor_env)}, not exactly [{FLOOR_KEY!r}]")
+
+    floor, oldest = floor_env.get(FLOOR_KEY), readme_oldest(readme, "Claude Code")
+    if not isinstance(floor, str) or not FLOOR_RE.fullmatch(floor) or floor != oldest:
+        problems.append(f"floor-version: {FLOOR_KEY} is {floor!r}, not the X.Y.Z of the README Claude Code "
+                        f"row's oldest, {oldest!r}")
+    if tuple(str(floor_step.get("run")).split("\n")) != FLOOR_LINES:
+        problems.append("floor-commands: the last step's lines are not exactly FLOOR_LINES")
+    if any("env" in step for step in steps[:-1]):
+        problems.append("floor-commands: a step other than the last has an env")
     return problems
 
 
+def readme_text():
+    return markdown_text(ROOT / "README.md")
+
+
 def test_workflow_has_no_problems():
-    assert manifest_check_problems(workflow_text()) == []
+    assert manifest_check_problems(workflow_text(), readme_text()) == []
 
 
 VALIDATE_STEP = "      - shell: bash\n        run: claude plugin validate"
@@ -187,6 +257,16 @@ def after_path_line(line):
 def second_checkout(text):
     checkout = re.search(r"      - uses: actions/checkout@[^\n]+\n", text).group(0)
     return text.replace(VERSION_STEP, checkout + VERSION_STEP, 1)
+
+
+FLOOR_COMMENT = "      # The oldest supported Claude Code"
+FLOOR_ENV_LINE = f"          {FLOOR_KEY}: "  # up to the version, so raising the floor edits no row
+
+
+def floor_step_first(text):
+    """The floor step, its comment included, moved before the `claude --version` step."""
+    start = text.index(FLOOR_COMMENT)
+    return text[:start].replace(VERSION_STEP, text[start:] + VERSION_STEP, 1)
 
 
 # id: (edit, the rule whose problem it must produce)
@@ -230,6 +310,18 @@ MUTATIONS = {
     "job-needs": (sub(TIMEOUT, TIMEOUT + "    needs: [x]\n"), "check-name"),
     "extra-line": (sub(PATH_LINE, PATH_LINE + '          echo x >> "$GITHUB_PATH"\n'), "exact"),
     "mis-nested": (sub(TIMEOUT, "  " + TIMEOUT), "readable"),
+    "floor-version": (sub(FLOOR_ENV_LINE, FLOOR_ENV_LINE + "9"), "floor-version"),
+    "floor-no-path": (sub(f"          {FLOOR_EXPORT}\n", ""), "floor-commands"),
+    "floor-shared-config": (sub("claude-config-floor", "claude-config"), "floor-commands"),
+    "floor-shared-home": (sub(' HOME="$RUNNER_TEMP/claude-home-floor"', ""), "floor-commands"),
+    "floor-unchecked": (sub(f"          {FLOOR_VERSION_CHECK}\n", ""), "floor-commands"),
+    "floor-swallow": (sub("install gantry@gantry", "install gantry@gantry || true"), "commands"),
+    "floor-in-tree": (sub('"$RUNNER_TEMP/claude-code-floor"', '"$GITHUB_WORKSPACE/claude-code-floor"'),
+                      "outside-tree"),
+    "floor-latest": (sub(f'@${FLOOR_KEY}"', '@latest"'), "cli-release"),
+    "floor-first": (floor_step_first, "commands"),
+    "floor-env-bypass": (sub(FLOOR_ENV_LINE, '          npm_config_dry_run: "true"\n' + FLOOR_ENV_LINE), "no-bypass"),
+    "job-env": (sub(TIMEOUT, TIMEOUT + '    env:\n      DISABLE_AUTOUPDATER: "1"\n'), "no-bypass"),
 }
 
 
@@ -247,14 +339,36 @@ def test_mutation_is_caught(case, committed_workflow):
     text = committed_workflow
     mutated = edit(text)
     assert mutated != text, f"{case}: the edit did not change the file"
-    problems = manifest_check_problems(mutated)
+    problems = manifest_check_problems(mutated, readme_text())
     assert any(p.startswith(rule + ": ") for p in problems), problems
 
 
 def test_exact_release_pin_is_accepted():
     text = workflow_text()
     assert text is not None, "the workflow file is missing"
-    assert manifest_check_problems(CLI_SPEC_RE.sub(PACKAGE + "@1.2.3", text)) == []
+    assert manifest_check_problems(CLI_SPEC_RE.sub(PACKAGE + "@1.2.3", text), readme_text()) == []
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_floor_follows_the_readme_row():
+    readme = readme_text()
+    edited = readme.replace("| Claude Code | ", "| Claude Code | 9", 1)
+    assert edited != readme, "the README has no Claude Code row"
+    problems = manifest_check_problems(workflow_text(), edited)
+    assert any(p.startswith("floor-version: ") for p in problems), problems
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_readme_claude_code_row_names_the_floor_check():
+    """The row's version is the floor-version rule's (test_workflow_has_no_problems); this checks its words."""
+    rows = readme_version_rows(readme_text(), "Claude Code")
+    assert len(rows) == 1, rows
+    for part in ("`.github/workflows/manifest-check.yml`", "`claude plugin marketplace add`",
+                 "`claude plugin install gantry@gantry`", "with no login",
+                 "[Checks every release runs](#checks-every-release-runs)", "runs its launcher without asking each time",
+                 "a command chained after the launcher still needs approval"):
+        assert part in rows[0], part
+    assert "Not yet stated" not in rows[0]
 
 
 @pytest.mark.parametrize("spec", ["@latest", "@1.2.3", "@2.10.300"])
@@ -287,6 +401,8 @@ STEP3_LITERALS = (
     f"`{PACKAGE}@<version>`",
     f"`{LATEST}`",
     "records the pin in that issue",
+    f"`{FLOOR_KEY}`",
+    "never raised to make the job pass",
 )
 WORKFLOW_MISSING = "README.md: release step 3 names a workflow file that does not exist"
 WORKFLOW_UNREADABLE = "README.md: release step 3 names a workflow file that cannot be read"
@@ -310,16 +426,16 @@ def step3_problems(readme, workflow):
     return problems
 
 
-def readme_text():
-    return markdown_text(ROOT / "README.md")
+def drop_literal(text, literal):
+    """`text` with `literal` removed once, whitespace-tolerantly."""
+    return re.sub(r"\s+".join(map(re.escape, literal.split())), "", text, count=1)
 
 
 def drop_from_step3(text, literal):
-    """The README with `literal` removed once from step 3's own lines, whitespace-tolerantly."""
+    """The README with `literal` removed once from step 3's own lines."""
     start = text.index("\n3. ", text.index(CUTTING))
     end = text.index("\n4. ", start)
-    pattern = r"\s+".join(map(re.escape, literal.split()))
-    return text[:start] + re.sub(pattern, "", text[start:end], count=1) + text[end:]
+    return text[:start] + drop_literal(text[start:end], literal) + text[end:]
 
 
 def test_readme_step_3_has_no_problems():
@@ -347,3 +463,91 @@ def test_readme_step_3_follows_the_workflow_triggers():
                                                ("name: x\n", WORKFLOW_UNREADABLE)])
 def test_readme_step_3_needs_a_readable_workflow(workflow, problem):
     assert step3_problems(readme_text(), workflow) == [problem]
+
+
+# --- README "Checks every release runs": the plugin check at the oldest Claude Code, and on Windows (#147) ---
+
+RELEASE_CHECKS = "### Checks every release runs"
+RELEASE_FLOOR_LITERALS = (
+    "claude plugin marketplace add mtibbits/gantry",
+    "DISABLE_AUTOUPDATER=1",
+    'CLAUDE_CONFIG_DIR="<cc-config>"',
+    'HOME="<cc-home>"',
+    "without asking to approve the Bash call",
+    "close that shell and delete `<cc>`, `<cc-config>` and `<cc-home>`",
+)
+WINDOWS_RELEASE_LITERALS = (
+    "On Windows, by hand, with the latest Git for Windows",
+    "steps 4 and 5 of the plugin check run too",
+    "a copy of the one prepared on Linux",
+    "`claude --version`, `git --version` and `bash --version` there, run in Git Bash, are recorded",
+)
+# The rule for what a release posts must cover the floor bullet's folders too.
+FLOOR_PLACEHOLDERS = ("`<cc>`", "`<cc-config>`", "`<cc-home>`")
+PATH_RULE_RE = re.compile(r"writes every local path as (.*?), and must pass", re.DOTALL)
+
+
+def release_floor_problems(readme):
+    """Every problem with the floor and Windows bullets, each `<rule>: <what>`; [] when they have none."""
+    # Read whitespace-collapsed: a re-wrap changes nothing.
+    checks = _flat(_subsection(readme, RELEASE_CHECKS))
+    oldest = readme_oldest(readme, "Claude Code")
+    problems = []
+    named = re.findall(re.escape(PACKAGE) + r"@(\d+\.\d+\.\d+)", checks)
+    if named != [oldest]:
+        problems.append(f"release-floor: the {PACKAGE} releases named are {named}, not the README row's {oldest!r} once")
+    problems += [f"release-floor: lacks {literal!r}" for literal in RELEASE_FLOOR_LITERALS if literal not in checks]
+    problems += [f"release-windows: lacks {literal!r}" for literal in WINDOWS_RELEASE_LITERALS if literal not in checks]
+    rule = PATH_RULE_RE.search(checks)
+    missing = [name for name in FLOOR_PLACEHOLDERS if rule is None or name not in rule.group(1)]
+    if missing:
+        problems.append(f"release-paths: the posted-path rule lacks {', '.join(missing)}")
+    return problems
+
+
+def edit_release_checks(text, edit):
+    """The README with `edit` applied to the release checks' own lines."""
+    checks = _subsection(text, RELEASE_CHECKS)
+    assert checks and text.count(checks) == 1
+    return text.replace(checks, edit(checks))
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_checks_have_no_floor_problems():
+    assert release_floor_problems(readme_text()) == []
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_floor_follows_the_row():
+    text = readme_text()
+    edited = edit_release_checks(text, lambda checks: checks.replace(PACKAGE + "@", PACKAGE + "@9"))
+    assert edited != text, "the release checks name no release"
+    problems = release_floor_problems(edited)
+    assert any(p.startswith("release-floor: ") for p in problems), problems
+
+
+@pytest.mark.verifies("gantry:QA-7")
+@pytest.mark.parametrize("literal", RELEASE_FLOOR_LITERALS + WINDOWS_RELEASE_LITERALS)
+def test_release_floor_literal_dropped(literal):
+    text = readme_text()
+    edited = edit_release_checks(text, lambda checks: drop_literal(checks, literal))
+    assert edited != text, f"{literal!r} is not in the release checks"
+    rule = "release-windows" if literal in WINDOWS_RELEASE_LITERALS else "release-floor"
+    assert release_floor_problems(edited) == [f"{rule}: lacks {literal!r}"]
+
+
+@pytest.mark.verifies("gantry:QA-7")
+@pytest.mark.parametrize("name", FLOOR_PLACEHOLDERS)
+def test_release_path_rule_placeholder_dropped(name):
+    text = readme_text()
+    edited = edit_release_checks(
+        text, lambda checks: PATH_RULE_RE.sub(lambda m: m.group(0).replace(name, "", 1), checks, count=1))
+    assert edited != text, f"{name} is not in the posted-path rule"
+    assert release_floor_problems(edited) == [f"release-paths: the posted-path rule lacks {name}"]
+
+
+@pytest.mark.verifies("gantry:QA-7")
+def test_release_checks_run_the_plugin_on_windows():
+    checks = _flat(_subsection(readme_text(), RELEASE_CHECKS))
+    assert [checks.count(literal) for literal in WINDOWS_RELEASE_LITERALS] == [1] * len(WINDOWS_RELEASE_LITERALS)
+    assert not [p for p in release_floor_problems(readme_text()) if p.startswith("release-windows: ")]

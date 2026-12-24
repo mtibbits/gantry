@@ -7,10 +7,14 @@ devagent config), plus the package directory. Each function takes the run's
 `Roots` first and a path second, resolves the path at the moment of use
 (links and junctions followed, `..` collapsed), refuses it unless the result
 lies under a root (for a write, a writable one), and then acts on the
-resolved path it checked, never on the path as given. A refusal raises
-`OutsideRoots`, whose message names the config key or file kind (and the
-site) and never an absolute path. There is no module state, and every value
-handed out that carries a path is a `PurePath`.
+resolved path it checked, never on the path as given. A file root is never
+listed and never writable. A write, rename or removal must act strictly below
+some writable root, because a root's own entry lies in the folder above it;
+only `mkdir_confined` accepts the root itself, to make it (#123). A root inside
+a writable root is an ordinary path of the outer one. A refusal raises
+`OutsideRoots`, whose message names the config key or file kind (and the site)
+and never an absolute path. There is no module state, and every value handed
+out that carries a path is a `PurePath`.
 
 This module imports only the standard library. Under gantry/, roots come
 only from `bootstrap_roots`, `with_file`, `add_root`, `config_roots` (in
@@ -46,6 +50,8 @@ class Root:
     kind: str  # one of KINDS
     writable: bool
     site: str | None = None
+    # Set where the root is built: an input that no writable root may equal or contain (#123).
+    is_input: bool = False
 
 
 @dataclass(frozen=True)
@@ -109,12 +115,44 @@ def _text(path) -> str:
     return text
 
 
+def _comparable(text) -> str:
+    """The form every comparison here uses, of a resolved or normalised path (#123).
+
+    On Windows a path written with the long-path prefix, on a drive or on a
+    network share, compares as the path without it. It is normalised again once
+    the prefix is gone, because `..` is a plain name to Windows under the prefix.
+    Any other form with that prefix (a volume GUID, for example) is only
+    case-normalised, so it compares with its own spelling alone. This text is
+    never opened: the path handed to the operating system keeps its prefix.
+
+    One limit: Windows drops the dots and spaces that end a plain name, but not
+    those of a prefixed one, and this function trims neither. Pass no name that
+    ends in one.
+    """
+    text = os.path.normcase(text)
+    sep = os.path.sep
+    prefix = sep * 2 + "?" + sep
+    # Elsewhere a backslash is a letter of a name, and "//?/" an ordinary path.
+    if sep != "\\" or not text.startswith(prefix):
+        return text
+    rest = text[len(prefix):]
+    share = "unc" + sep
+    if rest.startswith(share):
+        server = rest[len(share):]
+        # A server named "?" or "." would turn into another device form.
+        if server[:1] not in ("", "?", ".", sep):
+            return os.path.normpath(sep * 2 + server)
+    elif "a" <= rest[:1] <= "z" and rest[1:3] == ":" + sep:
+        return os.path.normpath(rest)
+    return text
+
+
 def _canon(text) -> str:
-    return os.path.normcase(os.path.realpath(text))
+    return _comparable(os.path.realpath(text))
 
 
 def _within(inner: str, outer: str) -> bool:
-    """Whether canonical `inner` is `outer` or under it."""
+    """Whether `inner` is `outer` or under it, both in `_comparable` form."""
     try:
         return os.path.commonpath([outer, inner]) == outer
     except ValueError:
@@ -123,37 +161,52 @@ def _within(inner: str, outer: str) -> bool:
 
 
 def _admits(root: Root, canon: str) -> bool:
-    mine = os.path.normcase(str(root.path))
+    mine = _comparable(str(root.path))
     return canon == mine if root.kind == "file" else _within(canon, mine)
 
 
-def _admitting(roots, canon, write):
+def _admits_entry(root: Root, canon: str) -> bool:
+    """`_admits` without the root's own path: the rule for every write."""
+    return _admits(root, canon) and canon != _comparable(str(root.path))
+
+
+def _admits_listing(root: Root, canon: str) -> bool:
+    return root.kind != "file" and _admits(root, canon)
+
+
+def _admitting(roots, path, write, admits=None):
+    """The first root (for a write, the first writable one) that `admits` the
+    resolved `path`, or None. By default a write is admitted only below a root."""
+    if admits is None:
+        admits = _admits_entry if write else _admits
+    canon = _comparable(path)
     for root in roots.roots:
-        if (root.writable or not write) and _admits(root, canon):
+        if (root.writable or not write) and admits(root, canon):
             return root
     return None
 
 
-def _check(roots, path, *, key, site, write=False):
+def _check(roots, path, *, key, site, write=False, admits=None):
     """The resolved path text, or raise OutsideRoots."""
     resolved = os.path.realpath(_text(path))
-    root = _admitting(roots, os.path.normcase(resolved), write)
+    root = _admitting(roots, resolved, write, admits)
     if root is None:
         raise OutsideRoots(key, "write" if write else "read", site)
     return resolved
 
 
 def _check_entry(roots, path, *, key, site):
-    """The resolved folder joined with the path's last part, unresolved, under
+    """The resolved folder joined with the path's last part, unresolved, below
     a writable root, or raise OutsideRoots. A write, rename or removal then
     acts on a link at `path` itself, as os.replace and os.remove do, never on
     what it points at."""
     text = _text(path)
     head, leaf = os.path.split(text)
     if leaf in ("", ".", ".."):
-        return _check(roots, path, key=key, site=site, write=True)
-    resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
-    if _admitting(roots, os.path.normcase(resolved), True) is None:
+        resolved = os.path.realpath(text)
+    else:
+        resolved = os.path.join(os.path.realpath(head or os.curdir), leaf)
+    if _admitting(roots, resolved, True) is None:
         raise OutsideRoots(key, "write", site)
     return resolved
 
@@ -189,29 +242,34 @@ def _refuse_links(roots, path, *, key, site):
         parent, prefix = prefix, os.path.join(prefix, part)
         if part == ".." or not _is_link(prefix):
             continue
-        if _admitting(roots, _canon(parent), False) is not None:
+        if _admitting(roots, os.path.realpath(parent), False) is not None:
             raise LinkRefused(key, "read", site)
 
 
 # --- building roots -------------------------------------------------------------------
 
 
-def _resolved_root(given, *, key, kind, writable=False, site=None) -> Root:
-    """A root at `given` resolved; ValueError for a NUL, OSError from resolution."""
+def _resolved_root(given, *, key, kind, writable=False, site=None, is_input=False) -> Root:
+    """A root at `given` resolved; ValueError for a NUL or a writable file root,
+    OSError from resolution."""
     if kind not in KINDS:
         raise ValueError(f"unknown root kind {kind!r}")
+    if writable and kind == "file":
+        # Its only path is its own: no write is admitted there (`_admits_entry`), and
+        # `mkdir_confined` would make a folder of it.
+        raise ValueError("a file root cannot be writable")
     text = _text(given)
-    return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site)
+    return Root(PurePath(os.path.realpath(text)), PurePath(text), key, kind, writable, site, is_input)
 
 
 def _file_root(given, *, key) -> Root:
-    """A read-only file root, built lexically when it cannot be resolved, so
-    the read then fails into the reader's own message."""
+    """A config file's root: read-only, always an input, and built lexically when
+    it cannot be resolved, so the read then fails into the reader's own message."""
     try:
-        return _resolved_root(given, key=key, kind="file")
+        return _resolved_root(given, key=key, kind="file", is_input=True)
     except (OSError, ValueError):
         text = os.fspath(given)
-        return Root(PurePath(text), PurePath(text), key, "file", False)
+        return Root(PurePath(text), PurePath(text), key, "file", False, is_input=True)
 
 
 def bootstrap_roots(config_path) -> Roots:
@@ -223,13 +281,16 @@ def bootstrap_roots(config_path) -> Roots:
 
 
 def with_file(roots, path, *, key) -> Roots:
-    """`roots` plus one read-only file root."""
+    """`roots` plus a config file's root: one read-only file, always an input."""
     return Roots(roots.roots + (_file_root(path, key=key),))
 
 
-def add_root(roots, path, *, key, kind, writable=False, site=None) -> Roots:
-    """`roots` plus one root; ValueError for a NUL, OSError if it cannot be resolved."""
-    return Roots(roots.roots + (_resolved_root(path, key=key, kind=kind, writable=writable, site=site),))
+def add_root(roots, path, *, key, kind, is_input, writable=False, site=None) -> Roots:
+    """`roots` plus one root; ValueError for a NUL or a writable file root, OSError
+    if it cannot be resolved. `is_input` has no default: a caller that left it out
+    would get a root that a writable one may hold."""
+    return Roots(roots.roots + (_resolved_root(path, key=key, kind=kind, writable=writable, site=site,
+                                               is_input=is_input),))
 
 
 def directory_roots(paths, *, writable=()) -> Roots:
@@ -261,7 +322,7 @@ def sample_dir() -> PurePath:
 
 def package_root() -> Root:
     path = gantry_root() / "gantry"
-    return Root(path, path, PACKAGE_KEY, "package", False)
+    return Root(path, path, PACKAGE_KEY, "package", False, is_input=True)
 
 
 def package_roots() -> Roots:
@@ -275,7 +336,7 @@ def with_package(roots) -> Roots:
 
 def relation(outer: Root, inner: Root) -> str | None:
     """"equals" or "contains" when `outer` is or holds `inner`, else None."""
-    a, b = os.path.normcase(str(outer.path)), os.path.normcase(str(inner.path))
+    a, b = _comparable(str(outer.path)), _comparable(str(inner.path))
     if a == b:
         return "equals"
     return "contains" if _within(b, a) else None
@@ -285,7 +346,7 @@ def is_within(inner, outer) -> bool:
     """Whether `inner` is `outer` or under it, compared as given (normalised and
     case-normalised, not resolved): the caller passes resolved paths (#28)."""
     def canon(path):
-        return os.path.normcase(os.path.normpath(_text(path)))
+        return _comparable(os.path.normpath(_text(path)))
 
     return _within(canon(inner), canon(outer))
 
@@ -349,12 +410,16 @@ def _nofollow(path, flags):
 
 
 def open_confined(roots, path, mode="r", *, key, site=None, follow_links=True, encoding=None):
-    """open() on the resolved path, under a root (for w, a, x or +, a writable one).
+    """open() on the resolved path, under a root (for w, a, x or +, below a writable one).
 
     `follow_links=False` refuses a path with a link component below its root
     with LinkRefused, without opening the target (gantry/devagent_records.py). A
-    write mode opens the refresh job's lock and log (#35).
+    write mode opens the refresh job's lock and log (#35). Text is UTF-8 unless
+    `encoding` says otherwise, never the locale's; newlines are still the host's,
+    so a caller that needs exact bytes opens in binary.
     """
+    if encoding is None and "b" not in mode:
+        encoding = "utf-8"
     write = any(c in mode for c in "wax+")
     resolved = _check(roots, path, key=key, site=site, write=write)
     if not follow_links:
@@ -556,7 +621,7 @@ def list_confined(roots, path, *, key, site=None) -> list[Entry]:
     how an entry is reported: every confined open resolves and checks its own
     path again, so nothing is opened on the listing's word.
     """
-    resolved = _check(roots, path, key=key, site=site)
+    resolved = _check(roots, path, key=key, site=site, admits=_admits_listing)
     with os.scandir(resolved) as it:
         return [_entry(roots, resolved, e.name, e.stat(follow_symlinks=False)) for e in it]
 
@@ -572,7 +637,7 @@ def entry_confined(roots, path, *, key, site=None) -> Entry:
     head, leaf = os.path.split(_text(path))
     if leaf in ("", ".", ".."):
         raise ValueError(f"{_subject(key, site)} has no last part to judge as written")
-    folder = _check(roots, head or os.curdir, key=key, site=site)
+    folder = _check(roots, head or os.curdir, key=key, site=site, admits=_admits_listing)
     return _entry(roots, folder, leaf, os.lstat(os.path.join(folder, leaf)))
 
 
@@ -584,7 +649,7 @@ def _entry(roots, folder, name, lst) -> Entry:
         return Entry(name, stat.S_ISDIR(lst.st_mode), stat.S_ISREG(lst.st_mode), False, False,
                      lst.st_mtime_ns)
     target = os.path.realpath(os.path.join(folder, name))
-    if _admitting(roots, os.path.normcase(target), False) is None:
+    if _admitting(roots, target, False) is None:
         return Entry(name, False, False, True, True)
     try:
         st = os.stat(target)
@@ -639,9 +704,10 @@ def remove_confined(roots, path, *, key, site=None):
 
 def mkdir_confined(roots, path, *, key, site=None):
     """Make the folder and its missing parents. The folder must lie under a
-    writable root; the root's own missing ancestors (a new output_dir's
-    parents) are created too, the one write outside a writable root."""
-    resolved = _check(roots, path, key=key, site=site, write=True)
+    writable root or be one; the root's own missing ancestors (a new
+    output_dir's parents) are created too, the one write outside a writable
+    root."""
+    resolved = _check(roots, path, key=key, site=site, write=True, admits=_admits)
     _makedirs(resolved)
 
 

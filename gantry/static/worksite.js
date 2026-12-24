@@ -2,7 +2,8 @@
 // The worksite page's own script (#9): the leaf details pane (#80), the trace and zoom,
 // and the lane schedule drawn from gantrySchedule.plan. Every record value is
 // inserted as text, or through esc; a class comes from CLASS_SET only; a
-// lookup by key is a Map. Listeners are delegated on document.
+// lookup by key is a Map. Listeners are delegated on document, but for load and
+// hashchange, which only the window gets.
 (function () {
   const ESC = new Map([["&", "&amp;"], ["<", "&lt;"], [">", "&gt;"], ['"', "&quot;"], ["'", "&#39;"]]);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ESC.get(c));
@@ -947,6 +948,56 @@
       if (again !== undefined) again.focus();
     }
   });
+
+  // --- a link to a leaf (#110) --------------------------------------------------
+  // A #leaf-<key> fragment pins the open leaf it names and brings it into view.
+  // The fragment is only compared with the page's own keys.
+
+  const LEAF_LINK = "#leaf-";
+
+  // The open leaf the URL names, percent-decoded as gantry/links.py encodes it, or null.
+  function linkedKey() {
+    if (!location.hash.startsWith(LEAF_LINK)) return null;
+    try {
+      const key = decodeURIComponent(location.hash.slice(LEAF_LINK.length));
+      return leaves.has(key) ? key : null;
+    } catch (e) {
+      return null; // not valid percent encoding
+    }
+  }
+
+  function reveal(el) {
+    if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "center", inline: "nearest" });
+  }
+
+  // The shape a network box shows now: worksite.html's rule that hides the other one, held equal by a test.
+  // Firefox does not scroll to the g itself, which has no box there.
+  function nodeShape(item) {
+    const dot = item.classList.contains("compact") && svg.classList.contains("mode-wave");
+    return item.querySelector(dot ? ".dot-form .dot" : ".full-form .box");
+  }
+
+  // The bar of a leaf only the schedule shows. An open epic draws it twice, in the band and then in the
+  // leaf's own row; grouped by lane it is drawn once. Only a .seg: a priority dot has the leaf's key too.
+  function ownBar(key) {
+    const li = leaves.get(key).lane;
+    if (group === "epic" && !open.has(li)) toggle(li);
+    return Array.from(host.querySelectorAll(".seg")).filter((s) => s.getAttribute("data-item") === key).pop();
+  }
+
+  function followLink() {
+    const key = linkedKey();
+    if (key === null) return;
+    const net = inNet(key);
+    const item = net ? drawnItem(key, null) : ownBar(key);
+    // Pinned first: below 900 px that shows the bottom bar the scroll must clear.
+    pin(item);
+    reveal(net ? nodeShape(item) : item);
+  }
+
+  // At load, not before: a scroll made while the page parses loses to the browser's own scroll to the anchor.
+  window.addEventListener("load", followLink);
+  window.addEventListener("hashchange", followLink);
 
   compute();
   render();

@@ -180,7 +180,10 @@ Every git call goes through one helper, `run_git`:
 - every inherited `GIT_*` environment variable removed, so a hook's
   `GIT_DIR` cannot redirect a read, and only `GIT_CEILING_DIRECTORIES`,
   `GIT_NO_LAZY_FETCH=1` and `GIT_TERMINAL_PROMPT=0` set back, with
-  `LC_ALL=C` so git's messages are not translated;
+  `LC_ALL=C` so git's messages are not translated. In a partial clone, a
+  version whose object git does not hold reads `no data: git failed: …`,
+  and nothing is fetched; `tests/test_partial_clone.py` checks this, at the
+  oldest supported git too (README, Supported versions);
 - run in the history directory to find the repository, then in its top
   level, with every path relative to that top level: `rev-list` takes it
   as the pathspec `:(top,literal)<path>`, `rev-parse` as `<commit>:<path>`,

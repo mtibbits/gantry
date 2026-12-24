@@ -25,16 +25,21 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry import fires_list, priority
+from gantry.config import ID_TOKEN_RE
 from gantry.devagent_records import (
     ABSENT,
     FOLDER_MISSING,
     LISTED,
     PRESENT,
+    QUESTION,
+    QUESTION_ANSWER_DAMAGED,
     READ,
     UNREADABLE,
+    QuestionMarker,
     document_stuck,
     document_stuck_usable,
     read_issue_records,
+    stuck_kind,
 )
 from gantry.sites import NO_WBS
 from gantry.stamp import public_text
@@ -61,6 +66,9 @@ class Fire:
     date_only: bool = False
     age: timedelta | None = None  # never below 0; None exactly when since is None
     still_a_fire: bool | None = None  # None unless "fires_list" is in kinds
+    # The devagent command that finishes an answer which stopped part way (#284), built by finish_command and
+    # never copied from a file. Provisional until the Do list (#296), its first reader, lands.
+    command: str | None = None
 
     @property
     def this_machine(self) -> bool:
@@ -347,15 +355,61 @@ def marker_why(record) -> str:
     return f"{step}: {reason}"
 
 
+# The three parts of the finish command, each used with fullmatch. A site name is devagent's project name; the
+# issue is narrower than a folder's name can be, since devagent's answer.sh takes no `.` in one.
+ANSWER_ISSUE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+ANSWER_NUMBER_RE = re.compile(r"[0-9]{2,4}")
+FINISH_COMMAND = "/devagent:answer {site} {issue} {number} --finish"
+NOT_FINISHED_WHY = "answered, but the answer was not finished"
+FINISH_WHY = "finish it with {command}"
+NO_COMMAND_WHY = "no command, because the {part} is not in the form the command takes"
+OPTIONS_UNKNOWN_WHY = "its options are unknown: STUCK could not be read"
+KIND_UNKNOWN_WHY = "not known whether it is a question: STUCK could not be read"
+
+
+def finish_command(site, issue, number) -> tuple[str | None, str | None]:
+    """(the command that finishes question `number`'s answer, None), or (None, the part that is not in the
+    form the command takes). A refused value is never repeated: it goes into no command and no message."""
+    for part, pattern, value in (("site name", ID_TOKEN_RE, site), ("issue name", ANSWER_ISSUE_RE, issue),
+                                 ("question number", ANSWER_NUMBER_RE, number)):
+        if value is None or pattern.fullmatch(value) is None:
+            return None, part
+    return FINISH_COMMAND.format(site=site, issue=issue, number=number), None
+
+
+def stuck_why(record, site, issue) -> tuple[str, str | None]:
+    """(the marker's text, its finish command or None). A question (#284) says that it is one, with its
+    number, and an answer that stopped part way says how to finish it. A marker whose documented file could
+    not be opened says what is not known; any other reads as marker_why."""
+    why = marker_why(record)
+    if record.status != PRESENT:
+        return why, None
+    marker = record.value
+    if stuck_kind(marker) != QUESTION:
+        return (why if record.reason is None else f"{why}; {KIND_UNKNOWN_WHY}"), None
+    if not isinstance(marker, QuestionMarker):  # the document's: the file was not read
+        return f"question: {why}; {OPTIONS_UNKNOWN_WHY}", None
+    label = "question" if marker.number is None else f"question {marker.number}"
+    if not marker.answered:
+        return f"{label}: {why}", None
+    if QUESTION_ANSWER_DAMAGED in marker.problems:
+        command, part = None, "answer block"
+    else:
+        command, part = finish_command(site, issue, marker.number)
+    how = NO_COMMAND_WHY.format(part=part) if command is None else FINISH_WHY.format(command=command)
+    return f"{label}: {NOT_FINISHED_WHY}; {how}; {why}", command
+
+
 def documented_marker(context, entry, issue, folder):
     """`folder` with its `listed` STUCK replaced by the marker the portfolio JSON holds for
     (site, issue), through document_stuck (#202); any other folder unchanged. A listed STUCK the
-    document holds no usable marker for is read from disk, as every other disagreement is."""
+    document holds no usable marker for is read from disk, as every other disagreement is. The
+    record keeps the reason of a file that had to be opened and could not be read (#284)."""
     if folder.stuck.status != LISTED:
         return folder
     fact = context.result.document.issue_facts.get((entry.name, issue))
     if fact is not None and document_stuck_usable(fact.stuck):
-        return replace(folder, stuck=document_stuck(fact.stuck))
+        return replace(folder, stuck=replace(document_stuck(fact.stuck), reason=folder.stuck.reason))
     disk = read_issue_records(context.result.roots, os.path.join(os.fspath(entry.planning_dir), issue),
                               site=entry.name)
     return replace(folder, stuck=disk.stuck)
@@ -366,7 +420,9 @@ class StuckSource(PerSiteSource):
     outcome, tested in this order: a fire when the site's WBS.md was not read
     (leaf_unknown); the no-open-leaf count when no leaf names the folder or
     the first leaf that does is done or skipped (or the site has no WBS.md);
-    the parked count when that leaf or its checklist is parked; else a fire
+    a fire when it is a question, parked or not (#284: devagent parks an issue
+    it holds, and the question stays open while its file is there); the parked
+    count when that leaf or its checklist is parked; else a fire
     (parked_unknown when the checklist could not be read). A `listed` STUCK
     takes its step, reason and time from the portfolio JSON before any
     outcome is decided (#202; documented_marker)."""
@@ -385,17 +441,20 @@ class StuckSource(PerSiteSource):
         joined = {}
         for leaf in view.leaves:
             joined.setdefault(leaf.issue, leaf)
-        found, parked, no_leaf = [], [], []
+        found, parked, no_leaf, unopened = [], [], [], 0
         for issue in sorted(records.issues):
             folder = documented_marker(context, entry, issue, records.issues[issue])
             if not holds_marker(folder):
                 continue
+            unopened += folder.stuck.status == PRESENT and folder.stuck.reason is not None
             leaf = joined.get(issue)
             checklist = folder.checklist
             if view.wbs == "not_read":
                 found.append(self.fire(context, name, issue, None, folder, LEAF_UNKNOWN_WHY, "leaf_unknown"))
             elif view.wbs == "absent" or leaf is None or leaf.state in FINISHED_STATES:
                 no_leaf.append(issue)
+            elif folder.stuck.status == PRESENT and stuck_kind(folder.stuck.value) == QUESTION:
+                found.append(self.fire(context, name, issue, leaf, folder))
             elif leaf.state == "parked" or (checklist.status == PRESENT and checklist.value.parked):
                 parked.append(issue)
             elif checklist.status == UNREADABLE:
@@ -406,6 +465,8 @@ class StuckSource(PerSiteSource):
         partly = sum(f.unreadable or f.fail_closed == "parked_unknown" or f.since is None for f in found)
         if partly:
             problems.append(f"stuck fires not fully read: {partly}")
+        if unopened:
+            problems.append(f"documented STUCK files not read: {unopened}")
         if records.skipped:
             problems.append(f"linked issue folders not read: {len(records.skipped)}")
         if no_leaf and view.unread_lines:
@@ -421,14 +482,14 @@ class StuckSource(PerSiteSource):
         record = folder.stuck
         created = record.value.created if record.status == PRESENT else None
         since = _in_zone(created, context.reference)
-        why = marker_why(record)
+        why, command = stuck_why(record, site, issue)
         if closed_why is not None:
             why = f"{closed_why}; {why}"
         return Fire(
             kinds=(self.name,), why=(why,), site=site, issue=issue,
             leaf_key=None if leaf is None else leaf.key, title=None if leaf is None else leaf.title,
             unreadable=record.status != PRESENT, fail_closed=fail_closed, since=since,
-            age=_age(since, context.reference),
+            age=_age(since, context.reference), command=command,
         )
 
 
@@ -438,8 +499,8 @@ SOURCES = (FiresListSource(), P0Source(), StuckSource())
 
 def _merge(p0_fires, stuck_fires):
     """(P0 fires, STUCK fires left): a STUCK fire on an open P0 leaf joins
-    that leaf's fire, carrying the marker's time, unreadability and fail-closed
-    value."""
+    that leaf's fire, carrying the marker's time, unreadability, fail-closed
+    value and command."""
     merged = list(p0_fires)
     at = {(f.site, f.leaf_key): i for i, f in enumerate(merged)}
     left = []
@@ -450,7 +511,7 @@ def _merge(p0_fires, stuck_fires):
             continue
         p = merged[i]
         merged[i] = replace(p, kinds=p.kinds + fire.kinds, why=p.why + fire.why, since=fire.since, age=fire.age,
-                            unreadable=fire.unreadable, fail_closed=fire.fail_closed)
+                            unreadable=fire.unreadable, fail_closed=fire.fail_closed, command=fire.command)
     return merged, left
 
 

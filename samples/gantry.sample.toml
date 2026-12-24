@@ -9,6 +9,7 @@ output_dir = "out"
 as_of = 2026-01-20
 portfolio_file = "portfolio.md"
 fires_list = "fires.md"
+lane_plan = "lane-plan.toml"
 
 [site.lighthouse]
 requirements = "lighthouse/requirements.md"
@@ -25,3 +26,14 @@ history = "history/out/orchard"
 requirements = "orchard/requirements.md"
 # This file does not exist on purpose: a site whose results are not there yet.
 verification = "orchard/results-pytest.xml"
+
+# Live snapshots of made-up machines (#278); no page shows them yet.
+[machine.gannet]
+file = "live/gannet.json"
+
+[machine.tern]
+file = "live/tern.json"
+
+# This file does not exist on purpose: a machine with no snapshot.
+[machine.plover]
+file = "live/plover.json"

@@ -23,7 +23,8 @@ The result's `issue_facts` (#202) holds each issue entry's `stuck`, `checklist`,
 `next_step` and `next_step_number`, in every document. A value problem in one
 entry never refuses the document: that entry is not carried, and is named in
 `issue_facts_skipped`. gantry.fires takes a STUCK marker's step, reason and time
-from it (through gantry.devagent_records.document_stuck).
+from it (through gantry.devagent_records.document_stuck), except a question's,
+which gantry.build has read from its file (#284).
 
 Neither entry point raises anything but PortfolioLoadError, whatever the
 file or the document holds: every walk here is a loop, never a recursion, and
@@ -31,10 +32,9 @@ no parent link is followed before it has been checked.
 docs/worksite-page.md states the rules.
 """
 
-import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from types import MappingProxyType
 
 from gantry.config import error_reason
@@ -55,6 +55,7 @@ from gantry.model import (
 )
 from gantry.priority import is_valid
 from gantry.roots import OutsideRoots, read_bytes_confined
+from gantry.strict_json import JSON_DEPTH, NotJson, RepeatedKey, loads  # noqa: F401  # tests read JSON_DEPTH here
 
 SCHEMA_ID = "devagent-portfolio"
 # The schema the pinned devagent release writes (tests/devagent.pin). Another
@@ -65,6 +66,8 @@ SCHEMA_ID = "devagent-portfolio"
 MAJOR, MINOR = 1, 3
 # The minor that added each leaf's `models` (#14).
 MODELS_MINOR = 2
+# The minor that added `kind` to an issue entry's `stuck` (#284).
+KIND_MINOR = 4
 # The minor that added parse_report[].cause (devagent #1271): read only on a consumed entry.
 CAUSE_MINOR = 6
 # The classes of a leaf's `models`, in the document's order (not render's tier names).
@@ -72,10 +75,6 @@ MODEL_KEYS = ("thinking", "checking")
 # The JSON sources a leaf's tiers are read from: a leaf with no `wbs` class has none (#14).
 TIER_SOURCES = ("wbs", "project")
 MAX_DEPTH = 64  # the deepest a node may nest
-# The deepest the JSON text may nest, counted before decoding: since Python 3.14
-# the decoder's own limit is the C stack, so its verdict differs by host and
-# version. A portfolio document nests about 7 deep; every decoder handles 100.
-JSON_DEPTH = 100
 MAX_LINE = 999_999_999
 STATUSES = ("read", "no_wbs", "no_devdoc_dir", "unreadable")
 # Bounded digit groups: int() never sees a long run.
@@ -83,6 +82,12 @@ VERSION_RE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?(?:Z|\+00:00)")
 # The actuals file's own time, as devagent writes it: YYYY-MM-DDTHH:MM:SSZ (used with fullmatch).
 ACTUALS_TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
+# An event row's or a span's time (used with fullmatch, instant). The hour is bounded because newer
+# Pythons read 24:00 and older ones refuse it.
+INSTANT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ](?:[01][0-9]|2[0-3]):[0-5][0-9]"
+                        r"(?::[0-5][0-9](?:\.[0-9]{1,6})?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?")
+# The lists of `time.spans` the reader keeps, in the order of IssueSpans' fields.
+SPAN_KINDS = ("busy", "waiting")
 # The largest number the reader keeps from a slot (seconds, tokens), so no sum of them overflows.
 MAX_AMOUNT = 1e18
 # The kinds of busy time the reader keeps from a slot's `time.kinds` (#235), in the order the strategic
@@ -122,14 +127,6 @@ LOAD_MESSAGES = {
     "version": '{source}: portfolio schema_version "{found}" is not supported: Gantry reads major '
                f"{MAJOR} (schema {MAJOR}.{MINOR})",
     "schema": "{source}: not a portfolio document Gantry can read: {where}: {problem}",
-}
-# Why a file is not JSON, in Gantry's words: the interpreter's own text differs by version and host.
-NOT_JSON = {
-    "syntax": "syntax error at line {line} column {column}",
-    "utf8": "not UTF-8 at byte {byte}",
-    "number": "a number is too long",
-    "depth": "nesting is too deep",
-    "constant": "NaN or Infinity is not JSON",
 }
 GLYPH_LIST = ", ".join(repr(glyph) for glyph in STATE_GLYPHS)
 # Gantry's own texts for the kinds it reports itself (first written by the stopgap parser #12 deleted).
@@ -204,9 +201,30 @@ class ProjectInput:
 
 @dataclass(frozen=True)
 class EventRow:
-    """One dated event of an issue, as devagent wrote it; its `source` is not kept."""
-    at: str  # the event's time as its source wrote it: no one format
+    """One dated event of an issue, as devagent wrote it; its `source` is not kept. `step` and
+    `revision` (devagent#1343) are None when the row has none, or one of another shape."""
+    at: str  # the event's time as its source wrote it: no one format (instant reads it)
     event: str  # devagent's milestones word (opened, step_done, mr_merged ...); the vocabulary is open
+    step: str | None = field(default=None, kw_only=True)  # the checklist step's name, any text
+    revision: int | None = field(default=None, kw_only=True)
+
+
+@dataclass(frozen=True)
+class HostSpan:
+    """One stretch of time on one machine, as devagent recorded it."""
+    host: str  # the machine's name as written
+    start: datetime  # aware, UTC, as `end`; never after it
+    end: datetime
+
+
+@dataclass(frozen=True)
+class IssueSpans:
+    """When an issue was worked on and when it waited for the operator (`time.spans`, devagent#1343),
+    each in the document's order. A list that was not read is None, its time not known: it is not there,
+    it is no list, or nothing in it could be read. An empty one says that there was no such time."""
+    busy: tuple[HostSpan, ...] | None
+    waiting: tuple[HostSpan, ...] | None
+    dropped: int  # the damaged parts that were not read: spans, or a whole list of them
 
 
 @dataclass(frozen=True)
@@ -215,10 +233,10 @@ class IssueActuals:
     and id, an event's source, the raw token counts and a model's id are never
     kept.
 
-    The last five (#235) are read by their own keys, whatever the document's
-    minor; each is None when its key is absent or null, or when `time` or
-    `tokens` is: not known, never 0. `tests_s`, `ci_s` and `model_s` are all
-    None or all numbers: one kind missing from `time.kinds` makes each None."""
+    The last six (#235, and `spans` of #298) are read by their own keys, whatever
+    the document's minor; each is None when its key is absent or null, or when
+    `time` or `tokens` is: not known, never 0. `tests_s`, `ci_s` and `model_s` are
+    all None or all numbers: one kind missing from `time.kinds` makes each None."""
     hosts: tuple[str, ...]  # the distinct sessions[].host, first seen first
     operator_s: int | float | None  # time.operator_s; None when `time` is null
     agent_wall_s: int | float | None  # time.agent_wall_s; None when `time` is null
@@ -229,6 +247,7 @@ class IssueActuals:
     ci_s: int | float | None = field(kw_only=True)  # time.kinds.ci, likewise
     model_s: int | float | None = field(kw_only=True)  # time.kinds.model, likewise
     fable_tokens: int | float | None = field(kw_only=True)  # the sum of tokens.by_model over Fable models (is_fable)
+    spans: IssueSpans | None = field(kw_only=True)  # time.spans; a damaged one never refuses the document (_spans)
 
 
 @dataclass(frozen=True)
@@ -247,10 +266,13 @@ class ActualsInput:
 @dataclass(frozen=True)
 class IssueStuck:
     """An issue entry's `stuck` that is not null: devagent's values verbatim (its STUCK marker's
-    first Step:, Reason: and Created: values, each stripped), any of them None."""
+    first Step:, Reason: and Created: values, each stripped), any of them None. `kind` is its
+    `Kind:` value, "stuck" for a marker with none, from minor KIND_MINOR on; None says it is not
+    known, and the build then opens the file (#284)."""
     step: str | None
     reason: str | None
     since: str | None
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -286,99 +308,14 @@ def _error(kind, source, text=None, **fields):
 # --- load -------------------------------------------------------------------------------------
 
 
-class _Constant(Exception):
-    """NaN, Infinity or -Infinity in the text."""
-
-
-def _refuse_constant(name):
-    raise _Constant(name)
-
-
-class _Repeated(dict):
-    """A JSON object that used a key twice; `key` is the first key it repeated."""
-
-    __slots__ = ("key",)
-
-
-def _pairs(pairs):
-    """An object's pairs as a dict; a _Repeated one when a key came twice."""
-    out, repeated = {}, None
-    for key, value in pairs:
-        if repeated is None and key in out:
-            repeated = key
-        out[key] = value
-    if repeated is None:
-        return out
-    marked = _Repeated(out)
-    marked.key = repeated
-    return marked
-
-
-def _first_repeat(doc):
-    """(where, key) of the first object, in document order, that used a key twice, or None."""
-    stack = [("$", doc)]
-    while stack:
-        where, value = stack.pop()
-        if isinstance(value, _Repeated):
-            return where, value.key
-        if isinstance(value, dict):
-            stack.extend((f"{where}.{key}", child) for key, child in reversed(value.items()))
-        elif isinstance(value, list):
-            stack.extend((f"{where}[{i}]", child) for i, child in reversed(list(enumerate(value))))
-    return None
-
-
-# A string (to its closing quote, or to the end when unterminated) or a bracket.
-_JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"?|[\[\]{}]')
-
-
-def _too_deep(text):
-    """Whether the text nests deeper than JSON_DEPTH; brackets inside strings do not count."""
-    depth = 0
-    for token in _JSON_TOKEN.finditer(text):
-        bracket = token.group()
-        if bracket in ("[", "{"):
-            depth += 1
-            if depth > JSON_DEPTH:
-                return True
-        elif bracket in ("]", "}"):
-            depth -= 1
-    return False
-
-
 def _loads(data, source):
     """The file's bytes as a parsed document: strict UTF-8, strict JSON, no key used twice."""
     try:
-        text = data.decode("utf-8")
-    except UnicodeDecodeError as e:
-        raise _error("not_json", source, reason=NOT_JSON["utf8"].format(byte=e.start)) from None
-    repeated = []
-
-    def pairs(items):
-        out = _pairs(items)
-        if isinstance(out, _Repeated):
-            repeated.append(out)
-        return out
-
-    if _too_deep(text):
-        raise _error("not_json", source, reason=NOT_JSON["depth"])
-    try:
-        doc = json.loads(text, parse_constant=_refuse_constant, object_pairs_hook=pairs)
-    except json.JSONDecodeError as e:
-        reason = NOT_JSON["syntax"].format(line=e.lineno, column=e.colno)
-    except _Constant:
-        reason = NOT_JSON["constant"]
-    except RecursionError:  # not reached past _too_deep; kept so a stack overflow is never a crash
-        reason = NOT_JSON["depth"]
-    except ValueError:
-        # The integer-digit limit: the decoder raises a plain ValueError for it.
-        reason = NOT_JSON["number"]
-    else:
-        if repeated:  # the walk finds the first in document order, which the parse order is not
-            where, key = _first_repeat(doc)
-            raise _error("schema", source, where=where, problem=f"key {key!r} used twice")
-        return doc
-    raise _error("not_json", source, reason=reason)
+        return loads(data)
+    except NotJson as e:
+        raise _error("not_json", source, reason=e.reason) from None
+    except RepeatedKey as e:
+        raise _error("schema", source, where=e.where, problem=f"key {e.key!r} used twice") from None
 
 
 def read_portfolio(roots, path) -> PortfolioInput:
@@ -880,6 +817,57 @@ def _kind_seconds(kinds):
     return tuple(kinds[kind]["main"] + kinds[kind]["subagents"] for kind in SPLIT_KINDS)
 
 
+def instant(text) -> datetime | None:
+    """The moment an event row's `at` or a span's end names, aware and in UTC: a date and a time to the
+    minute or finer (INSTANT_RE), read as UTC when it has no zone. None for any other text, a date
+    alone included."""
+    if not INSTANT_RE.fullmatch(text):
+        return None
+    try:
+        when = datetime.fromisoformat(text)
+        return when.replace(tzinfo=timezone.utc) if when.tzinfo is None else when.astimezone(timezone.utc)
+    except (ValueError, OverflowError):  # no real day or offset, or a moment before year 1 or after 9999
+        return None
+
+
+def _span(value):
+    """One span as a HostSpan, or None when it is damaged: it lacks a machine, a readable start or a
+    readable end, or it ends before it starts."""
+    if not isinstance(value, dict) or not _is_filled(value.get("host")):
+        return None
+    start, end = (instant(text) if isinstance(text, str) else None for text in (value.get("start"), value.get("end")))
+    return HostSpan(value["host"], start, end) if start is not None and end is not None and start <= end else None
+
+
+def _spans(time):
+    """A slot's `time.spans` as IssueSpans, or None when it has none: not measured.
+
+    The one place that knows the shape of devagent#1343, which is not released: it names the two lists
+    and says that each span names its machine, and the key names of a span are assumed here
+    (docs/look-back.md shows them). So nothing in it refuses the document: what does not fit is dropped
+    and counted, one for each span and one for each list, or for the whole value, that is not one."""
+    spans = None if time is None else time.get("spans")
+    if spans is None:
+        return None
+    if not isinstance(spans, dict):
+        return IssueSpans(None, None, 1)
+    kept, dropped = [], 0
+    for kind in SPAN_KINDS:
+        values = spans.get(kind)
+        read = [_span(value) for value in values] if isinstance(values, list) else [None]
+        good = tuple(span for span in read if span is not None)
+        kept.append(good if good or not read else None)
+        dropped += read.count(None)
+    return IssueSpans(*kept, dropped)
+
+
+def _event_row(row):
+    """A checked milestones row; a step or a revision of another shape reads as none."""
+    step, revision = row.get("step"), row.get("revision")
+    return EventRow(row["at"], row["event"], step=step if _is_filled(step) else None,
+                    revision=revision if _is_line(revision, low=0) else None)
+
+
 def _issue_actuals(slot):
     """A checked slot as an IssueActuals."""
     time, tokens, milestones = slot["time"], slot["tokens"], slot["milestones"]
@@ -890,10 +878,11 @@ def _issue_actuals(slot):
         None if time is None else time["operator_s"],
         None if time is None else time["agent_wall_s"],
         None if tokens is None else tokens["total"],
-        None if milestones is None else tuple(EventRow(row["at"], row["event"]) for row in milestones),
+        None if milestones is None else tuple(_event_row(row) for row in milestones),
         agent_busy_s=None if time is None else time.get("agent_busy_s"),
         tests_s=tests_s, ci_s=ci_s, model_s=model_s,
-        fable_tokens=None if by_model is None else _fable_sum(by_model))
+        fable_tokens=None if by_model is None else _fable_sum(by_model),
+        spans=_spans(time))
 
 
 def _slots(doc):
@@ -915,21 +904,24 @@ def _is_text_or_null(value):
     return value is None or isinstance(value, str)
 
 
-def _entry_facts(entry, at):
-    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape."""
+def _entry_facts(entry, at, kinds):
+    """A carrying entry's IssueFacts; _Problem names the first value that is not devagent's shape. A
+    `stuck.kind` that is not text is no problem: it leaves the kind unknown. `kinds`: whether the
+    document's minor has the key."""
     stuck = entry["stuck"]
     _need(stuck is None or isinstance(stuck, dict), f"{at}.stuck", "not an object or null")
     if stuck is not None:
         for key in STUCK_KEYS:
             _need(_is_text_or_null(stuck.get(key, _ABSENT)), f"{at}.stuck.{key}", "not a string or null")
+        kind = stuck.get("kind") if kinds else None
+        stuck = IssueStuck(*(stuck[key] for key in STUCK_KEYS), kind=kind if isinstance(kind, str) else None)
     checklist = entry["checklist"]
     _need(checklist in CHECKLIST_VALUES, f"{at}.checklist",
           "not one of " + ", ".join(CHECKLIST_VALUES))
     _need(_is_text_or_null(entry["next_step"]), f"{at}.next_step", "not a string or null")
     _need(_is_step_number(entry["next_step_number"]), f"{at}.next_step_number",
           f"not an integer from 0 to {MAX_LINE} or null")
-    return IssueFacts(None if stuck is None else IssueStuck(*(stuck[key] for key in STUCK_KEYS)), checklist,
-                      entry["next_step"], entry["next_step_number"])
+    return IssueFacts(stuck, checklist, entry["next_step"], entry["next_step_number"])
 
 
 def _refused(doc):
@@ -941,7 +933,7 @@ def _refused(doc):
             if node["issue"] is not None and (project["project"], node["source_line"]) in lines}
 
 
-def _issue_facts(doc):
+def _issue_facts(doc, minor):
     """({(project, issue): IssueFacts}, skipped) over a checked document's read projects. An entry
     with none of FACT_KEYS carries nothing; one with some but not all, or with a value problem, is
     not carried and is named in `skipped`; a refused issue is not carried, and is named only when
@@ -963,7 +955,7 @@ def _issue_facts(doc):
                 seen.add(issue)
                 missing = next((key for key in FACT_KEYS if key not in entry), None)
                 _need(missing is None, f"{at}.{missing}", f"missing {missing}")
-                found = _entry_facts(entry, at)
+                found = _entry_facts(entry, at, minor >= KIND_MINOR)
             except _Problem as e:
                 skipped.append((name, issue, e.where, e.problem))
                 continue
@@ -1115,6 +1107,6 @@ def map_document(doc, *, source=DEFAULT_SOURCE) -> PortfolioInput:
             data = SiteData((), (), (), (), report, models_ok)
         projects.append(ProjectInput(name, status, reason, data))
     actuals = ActualsInput(wired, actuals_at, MappingProxyType(_slots(doc) if wired else {}), tuple(consumed))
-    facts, skipped = _issue_facts(doc)
+    facts, skipped = _issue_facts(doc, minor)
     return PortfolioInput(tuple(projects), tuple(shown), generated, doc["schema_version"], actuals,
                           MappingProxyType(facts), skipped)

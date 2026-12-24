@@ -249,16 +249,22 @@ Gantry never runs it.
   (`projects[].issues[].actuals`) that is not null, in document order: the
   distinct session hosts, first seen first; `time.operator_s`,
   `time.agent_wall_s` and `tokens.total`, each `None` when its object is
-  null; and the event rows, `at` and `event` only, or `None` when
-  `milestones` is null (the events were not read, which is not an empty
-  list). Five more values say how busy time and tokens divide (#235), each
-  read by its own key, whatever the document's minor, and `None` (not
-  known, never 0) when that key is absent or null, as it is in a slot from
-  an older actuals file: `time.agent_busy_s`; the seconds of the `tests`,
-  `ci` and `model` kinds of `time.kinds`, main and subagents added, all
-  three `None` when one of them is missing from it; and the sum of
-  `tokens.by_model` over the Fable models
+  null; and the event rows, or `None` when `milestones` is null (the
+  events were not read, which is not an empty list). Of a row the reader
+  keeps `at`, `event`, `step` when it is a non-empty string, and
+  `revision` when it is an integer from 0 to 999,999,999 (devagent #1343);
+  either is `None` when it is not. Five more values say how busy time and
+  tokens divide (#235), each read by its own key, whatever the document's
+  minor, and `None` (not known, never 0) when that key is absent or null, as
+  it is in a slot from an older actuals file: `time.agent_busy_s`; the
+  seconds of the `tests`, `ci` and `model` kinds of `time.kinds`, main and
+  subagents added, all three `None` when one of them is missing from it; and
+  the sum of `tokens.by_model` over the Fable models
   ([the match](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)).
+  `spans` (#298) holds the busy and the waiting stretches of
+  `time.spans`, or `None` when that key is absent or null: not measured. A
+  damaged span is dropped and counted there, and never refuses the
+  document ([look-back.md](look-back.md#what-it-reads)).
   The reader never keeps a session's `cwd_slug` or `session`, an
   event's `source`, `tokens.raw`, a model's id, another kind of busy time,
   `projects[].actuals` or `actuals.unassigned`. An issue whose slot is
@@ -273,17 +279,20 @@ Gantry never runs it.
   The strategic page's effort figures (#25) are derived from
   this part, and it is all they read of the actuals
   ([strategic-page.md](strategic-page.md#effort-share-and-attention-per-finished-issue)).
+  The look-back (`gantry/look_back.py`, #298) is its second reader.
 - `issue_facts` (#202): `(project, issue)` to what the reader keeps of
   each issue entry (`projects[].issues[]`) of a read project, in document
   order and in every document, wired or not: `stuck` (`None`, or its
-  `step`, `reason` and `since` as devagent wrote them), `checklist`
+  `step`, `reason` and `since` as devagent wrote them, and its `kind` from
+  schema 1.4 on), `checklist`
   (`absent`, `open` or `complete`), `next_step` and `next_step_number`.
   An entry carries these only when it holds all four keys; one with none
   of them (Gantry's test builder writes such entries) has no entry here.
   An issue devagent refused to read, named by an `issue_not_id` report
   entry on the line of a node that holds it, has none either: its `stuck`
   means "not read", never "no marker". The STUCK fires take a marker's
-  step, reason and time from here
+  step, reason and time from here, except a question's, which come from its
+  file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
   `next_step` and `next_step_number` are read for the warm-up list and the
   daily screen (#33, #34) and used by no build output yet: the phase rows
@@ -332,7 +341,9 @@ null: `time.agent_busy_s`, a number; `time.kinds`, an object, whose `tests`,
 `ci` and `model`, where present, are each an object with the numbers `main`
 and `subagents` (a kind of any other name is not looked at); and
 `tokens.by_model`, an object whose every value, a Fable model's or not, is a
-number. A refusal of one never names the model. A number the reader keeps is
+number. A refusal of one never names the model. A row's `step` and
+`revision` and the slot's `time.spans` (#298) are never a reason to refuse
+the document: a value of another shape is not read. A number the reader keeps is
 an integer or a float, never a boolean, from 0 to 1e18: `1e999` and an
 integer hundreds of digits long are refused like any other, as a `schema`
 error. The two sums it keeps, a kind's main and subagent seconds and the
@@ -362,7 +373,9 @@ a string or null (a missing one too); `checklist` not one of `absent`,
 not a string or null; `next_step_number` not an integer from 0 to
 999999999 or null (a boolean is not an integer); and the entry's `issue`
 not a non-empty string, or used by an earlier carrying entry of the same
-project. Other keys of an entry, and of its `stuck`, are ignored.
+project. A `stuck.kind` that is missing, null or not a string is no
+problem: the kind is then not known. Other keys of an entry, and of its
+`stuck`, are ignored.
 
 ### Names and metadata
 
@@ -1050,13 +1063,13 @@ Resting on a bar, tapping it or tabbing to it pins its leaf in the
 [leaf details pane](#the-leaf-details-pane), which adds the leaf's lane and
 days in the current plan and its role in the schedule.
 
-The scheduler is `gantry/schedule.py`, a plain function over leaf data with
-no page or site code in it. Its line-for-line twin `gantry/static/schedule.js`
-is inlined into the page, and `tests/test_schedule_agreement.py` holds the
-two to the same start, end and lane for every leaf, calling the page's copy
-through the page-script harness. `tools/check_schedulers.py --config FILE
---out DIR` runs the same comparison on real sites; it refuses a `DIR` inside
-the repository and prints only counts.
+The scheduler is `gantry/schedule.py`, a plain function over leaf data with no
+page or site code in it. The page's copy, `gantry/static/schedule.js`, matches
+its `plan` line for line and is inlined into the page, and
+`tests/test_schedule_agreement.py` holds the two to the same start, end and
+lane for every leaf, calling the page's copy through the page-script harness.
+`tools/check_schedulers.py --config FILE --out DIR` runs the same comparison on
+real sites; it refuses a `DIR` inside the repository and prints only counts.
 
 ### The leaf details pane
 
@@ -1065,7 +1078,8 @@ from either the network or the schedule (#80). Until a leaf is pinned it
 reads `Hover over a leaf, tap it or tab to it to see its details here.`
 
 - **What pins.** A mouse or pen resting 300 ms on a box or a bar, a click or
-  tap on one, or focus moving to one. A touch never rests; moving within one
+  tap on one, focus moving to one, or a link to the leaf
+  ([Anchors and links](#anchors-and-links)). A touch never rests; moving within one
   item, or from a bar onto its priority dot, keeps the rest, and leaving the
   item, pinning another way, `Escape`, or a redraw that replaces the item
   cancels it. A chip is not its leaf:
@@ -1782,6 +1796,25 @@ matches the fragment, as written, to the id. `gantry/links.py` builds the
 anchor and both hrefs, so every view uses the same encoding, and the folder
 works opened from disk and under any path prefix.
 
+A fragment that names an open leaf also pins it (#110), as in
+[The leaf details pane](#the-leaf-details-pane), when the page loads and on
+each `hashchange`, and the page's script then scrolls the leaf into view:
+
+- a leaf the network draws: the shape its node shows, its box or its circle,
+  since Firefox by itself stops at the top of the network;
+- a leaf only the schedule shows: the bar in its own row, after opening its
+  epic if that is collapsed. With the schedule grouped by lane, the grouping
+  stays and the leaf's one bar is used.
+
+The item lands in the middle of the window, or below 900 px in the middle of
+the part the pane's bar leaves clear at its full height; near an end of the
+page, as close to that as the page scrolls. The script moves no focus. The
+browser itself focuses a network node that a fragment names, and drops the
+focus for a leaf only the schedule shows, whose anchor cannot take it. A
+finished leaf and a leaf held out by a cycle keep the browser's scroll to
+their anchor, and leave the pin as it is. Any other fragment changes nothing,
+one that is not valid percent encoding included.
+
 ### Printing
 
 Printing a worksite page from the browser puts every figure on paper whole,
@@ -1861,9 +1894,10 @@ Sample mode holds when every root the config names resolves inside the
 sample directory: the Gantry config itself, the devagent config, the
 portfolio JSON (`portfolio_json`), every
 planning directory (`devdoc_dir`) it names, `output_dir`, and each other
-configured path (`portfolio_file`, `fires_list`, and each
+configured path (`portfolio_file`, `fires_list`, `lane_plan`, and each
 `site.<name>.requirements`, `site.<name>.estimates`,
-`site.<name>.history` and each `site.<name>.verification` path). The sample
+`site.<name>.history`, `site.<name>.verification` and
+`machine.<name>.file` path). The sample
 directory is `samples/` in the Gantry source tree the running package was
 loaded from; an installation with no source tree is never in sample mode,
 and a copy of the samples anywhere else is not either. It is the same test
@@ -1911,6 +1945,7 @@ tests use that document's checkers and harness. This page applies them so:
   `esc`, which escapes the same five characters. Lookups by key are `Map`s.
   A leaf element carries `data-item` (a schedule bar's rails, `data-leaf`),
   read with `getAttribute`; no selector is ever built from a record value.
+  The URL's fragment is only compared with the page's own leaf keys.
 - **Controls.** The page follows the harness's control convention: a
   `select[data-control="lanes"]` (1 to 8, default 4); buttons
   `data-control="zoom"` (`wave`, `all`), `group` (`epic`, `lane`) and
@@ -1926,7 +1961,8 @@ tests use that document's checkers and harness. This page applies them so:
   `req-need`, `selecting` and `g-lit`. Verification (#74) adds a button
   `data-control="requirement-tests"` on each row with linked tests, valued
   by the requirement's ID, which only shows or hides that row's list.
-  Listeners are delegated on `document`; there are no inline handlers.
+  Listeners are delegated on `document`, but for `load` and `hashchange`,
+  which only the window gets; there are no inline handlers.
 - **No resource from any URL.** The head opens with
   `<meta charset="utf-8">`, then the CSP meta with the content
   `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`.

@@ -19,6 +19,7 @@ from pathlib import PurePath
 from gantry.config import (
     ID_TOKEN_RE,
     KEYS,
+    MACHINE_KEYS,
     REFRESH_KEYS,
     SITE_KEYS,
     ConfigError,
@@ -190,9 +191,9 @@ def config_roots(config, *, purpose="build"):
     _, parsed = _parse(config, roots)
     writable = WRITABLE[purpose]
 
-    def add(roots, value, dotted, key):
+    def add(roots, value, dotted, key, *, is_input):
         try:
-            return add_root(roots, value, key=dotted, kind=key.root, writable=dotted in writable)
+            return add_root(roots, value, key=dotted, kind=key.root, writable=dotted in writable, is_input=is_input)
         except (OSError, ValueError) as e:
             raise ConfigError(f"{config.path}: key '{dotted}' cannot be resolved: {error_reason(e)}") from None
 
@@ -201,7 +202,7 @@ def config_roots(config, *, purpose="build"):
             continue
         value = getattr(config, key.name)
         if value is not None:
-            roots = add(roots, value, key.name, key)
+            roots = add(roots, value, key.name, key, is_input=False)
     for name, override in config.sites.items():
         for key in SITE_KEYS:
             value = getattr(override, key.name)
@@ -209,16 +210,23 @@ def config_roots(config, *, purpose="build"):
                 continue
             # One root per path, keyed by its label: a list's entries are numbered (#71).
             for label, path in labelled_paths(f"site.{name}.{key.name}", value):
-                roots = add(roots, path, label, key)
+                # A site's directory (`history`, #28) is an input: git reads its repository.
+                roots = add(roots, path, label, key, is_input=key.root == "directory")
     for key in REFRESH_KEYS:
         value = getattr(config.refresh, key.name)
         if key.root is not None and value is not None:
-            roots = add(roots, value, f"refresh.{key.name}", key)
+            roots = add(roots, value, f"refresh.{key.name}", key, is_input=False)
+    for name, machine in config.machines.items():
+        for key in MACHINE_KEYS:
+            value = getattr(machine, key.name)
+            if key.root is not None and value is not None:
+                roots = add(roots, value, f"machine.{name}.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue
         try:
-            roots = add_root(roots, site.planning_dir, key="devdoc_dir", kind="directory", site=site.name)
+            roots = add_root(roots, site.planning_dir, key="devdoc_dir", kind="directory", site=site.name,
+                             is_input=True)
         except (OSError, ValueError):
             pass  # no root: load_sites gives the site its problem
     roots = with_package(roots)
@@ -227,10 +235,7 @@ def config_roots(config, *, purpose="build"):
 
 
 def _check_containment(config, roots):
-    # A `history` directory (#28) is an input: git reads its repository.
-    inputs = [r for r in roots.roots
-              if r.key in (CONFIG_KEY, "devagent_config", "devdoc_dir") or r.kind == "package"
-              or r.key.endswith(".history")]
+    inputs = [r for r in roots.roots if r.is_input]
     for w in roots.roots:
         if not w.writable:
             continue

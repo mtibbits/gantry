@@ -720,14 +720,41 @@ that can use the pool, judged before the charge: a site can use attention
 while it has a ready leaf of rate above 0 with less than a lane's day
 placed that day, and lanes while it has any ready leaf with less than a
 lane's day placed. A site that cannot absorb a minute today accrues
-nothing, so the share it cannot use
-goes to the share sites that can. A site that can absorb a little, such as
-one slow leaf still short of a lane's day, accrues its whole share until
-it cannot: its target can run ahead of anything it will use, and the other
-share sites then sit over their own targets, so their blocks hand over at
-`block_default_hours` while both fit.
+nothing, so the share it cannot use goes to the share sites that can.
 
-| A charge to | In phases | Each share site that can use the pool gains | Each share-less site that can use it gains |
+A site that can absorb only a little does not accrue its whole share of the
+attention charged for `fair_share` work, in phases 5 and 7 (#155). Its
+**headroom** is the attention it could still be charged today: the operator
+minutes its ready leaves of rate above 0 could still take today, each up to
+a lane's day and the lane minutes left, and together, the highest rate
+first, within the day's lane minutes less those the site has taken itself;
+with the start cost of a new block added when its block is not open; or,
+when that is more, what its block must still be charged to reach
+`block_min_hours`. So three slow leaves on two lanes count as two. Over a
+day's charges of those phases, a site's attention target gains at most what
+they have charged it plus its headroom, judged before each charge, unless
+every site of its class that can use attention is at that cap. So each of
+those charges is divided as the table below says, except that a site the
+division would carry past its cap gains only up to it, and the rest goes to
+the other sites of its class that can use attention, by their shares
+(share-less sites equally); what is left when all of them are at their caps
+is divided as the table says. A block's extension reads each site's
+headroom once for each leaf, before placing it.
+
+On a day a slow site cannot use its share, the sites that can use attention
+gain the rest of it, so their blocks can run on past `block_default_hours`
+instead of handing over. That usually makes fewer blocks, but not always:
+targets held closer to what each site is charged can also make two sites
+take turns within a day where one would have run on. The share a site could
+use and was not given carries over in its deficit, so it can wait for a
+later block, or a later day, while another site's block runs on. Attention
+charged for P0 and started work, in phases 1 to 4, is divided as the table
+says, with no cap, and does not count towards one: such a charge can take
+most of a day, and the other sites have no attention left that day to use a
+slow site's part of it. Lane minutes are divided as the table says, with no
+cap.
+
+| A charge to | In phases | Each share site that can use the pool gains (attention in phases 5 and 7 capped as above) | Each share-less site that can use it gains (attention in phases 5 and 7 capped as above) |
 |---|---|---|---|
 | a share site | any | minutes × its share ÷ the shares of those sites | nothing |
 | a share-less site | 1 to 4 | minutes × its share ÷ the shares of those sites | minutes ÷ their number |
@@ -1141,11 +1168,11 @@ know (#39): its `text` is the line devagent's reader writes about it, its
 `leaves` are empty, and these entries keep devagent's order, on a `no_plan`
 plan too. A `cross_site_cycle` entry has a null `text` and names its
 `leaves` in devagent's config order of site, then `WBS.md` order; such
-entries go in the order of their first leaf. The week view lists the
-capacity entries' lines ([The week view page](#the-week-view-page)); no
-view reads a `cross_site_cycle` entry yet (the week view shows cycle leaves
-by their reason), so the shape of `report` stays provisional until one
-does (#167); a kind with another shape changes the pinned shape and this
+entries go in the order of their first leaf. The week view reads all three
+kinds: it lists the capacity entries' lines and shows each
+`cross_site_cycle` entry as a group of its leaves
+([The week view page](#the-week-view-page)). So the shape of `report` is
+settled (#167); a kind with another shape changes the pinned shape and this
 section in the same change.
 
 A planned file, from `tests/fixtures/week_plan/binds_lanes/`, with `days`,
@@ -1489,7 +1516,10 @@ reader takes a missing `measured_ratio` as null. #40 changes no field's
 meaning: `capacity.declared_ratio` was always what devagent declares, and
 which sites take it is each site's `ratio_source`, whose values already
 included `measured`; a reader that decides per site from `ratio_source`
-reads a file written after #40 correctly.
+reads a file written after #40 correctly. #155 changes no field's meaning:
+`attention_hours_target` is still the fair-share target that [Fair share
+between sites](#fair-share-between-sites) defines; its values follow that
+section's cap.
 
 A file written before #39 lacks `capacity`, each day's
 `attention_hours_lost_to_cap` and each report entry's `text`. A reader takes
@@ -1691,6 +1721,17 @@ behind a `show or hide` button. A site with none reads
 `{name}: not built: {reason}`, including a site whose page could not be
 written: its leaves stay in the days, unlinked.
 
+**Cycles across sites.** Directly under the `Unplanned leaves` heading,
+before the first site, the page shows each `cross_site_cycle` entry of the
+plan's `report` as one group (#167), under `Cycles across sites`. A group
+reads `{n} leaves wait on each other, directly or not`, then names each
+leaf as `{site}:{key}` with its title, linked as in the lists below it.
+Groups and leaves keep the plan's order, which is not the order in which
+they wait. A leaf that is unplanned for an earlier reason
+([Unplanned leaves](#unplanned-leaves)) is in its group all the same, and
+its site's list gives that reason. A plan with no such entry shows neither
+the heading nor a group.
+
 **Per site.** Under `Per site`, a table with the columns `site`,
 `share on {weekday} {date}` (the plan's first day; a site with no share
 that day reads `no intended share set`) and each pool, where each pool's
@@ -1732,8 +1773,8 @@ written. A `week.html` from an earlier build is not deleted
 ([docs/worksite-page.md](worksite-page.md#every-site-and-the-index)).
 
 The page reads the plan's file form. Of `report` it renders the lines of
-the two capacity kinds (#39) and no other entry: it shows cycle leaves by
-their reason. #167 will read `report` for its cycles. The capacity entries'
-lines are on the page already, so #167 must not render them a second time.
+the two capacity kinds (#39) above the days, or under the reason on a page
+with no plan, and the `cross_site_cycle` entries under `Unplanned leaves`
+(#167), each entry once.
 The page's embedded data holds the plan, then, per leaf the page names, its
 site, key, title, `est:` value, own priority and model tiers.
