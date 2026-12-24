@@ -1,0 +1,400 @@
+"""The look-back pages a full build writes, and the links to them (#300).
+
+With a `[look_back]` table a build writes one page for the week in progress and one for each of the weeks
+before it, links them to each other, and links the newest finished week from the index and the bar.
+With no table it writes none and every other page keeps its bytes. docs/look-back.md states the rules.
+"""
+
+import re
+from datetime import datetime, timedelta, timezone, tzinfo
+
+import pytest
+
+import helpers_portfolio as hp
+from gantry import build
+from gantry.build import build_all, write_all
+from gantry.config import load_config
+from gantry.look_back import last_weeks
+from gantry.views import look_back as view
+from gantry.views import nav
+from helpers_config import content_links, lands, page_links, run_main, write_site_tree
+from helpers_look_back import G, merge, spans
+from test_look_back import Eastern, work
+from test_look_back_page import has_id, said, week_links
+from test_nav import bar_links, block, read
+from test_worksite_page import tree
+
+UTC = timezone.utc
+TABLE = "\n[look_back]\n"
+W16, W09, W02 = (f"look-back-week-202611{day}T0000.html" for day in ("16", "09", "02"))
+OCT26 = "look-back-week-20261026T0000.html"
+# Each finished in the week of Mon 2026-11-09, UTC: 30 and 54 hours after 05:00Z that Monday.
+SLOTS = {("alpha", "Issue-1"): work(*merge(30), hosts=(G,), spans=spans((20, 24, G))),
+         ("beta", "Issue-1"): work(*merge(54), hosts=(G,))}
+VIEWS = ("index.html", "week.html", "strategic.html", "rtm.html")
+
+
+def done(issue):
+    """A site of one finished leaf."""
+    return hp.source(f"- [x] Task {{issue: {issue}}}\n".encode("utf-8"), hp.node("Task", glyph="x", issue=issue))
+
+
+def install(folder, tail=TABLE + "weeks = 2\n", as_of="2026-11-17", slots=SLOTS):
+    """The config of an installation of two built sites, alpha and beta, each with one finished issue.
+    Its output is <folder>/out. `slots` None leaves the document without actuals."""
+    config = write_site_tree(folder, {"alpha": done("Issue-1"), "beta": done("Issue-1")}, tail=tail, as_of=as_of)
+    if slots is not None:
+        hp.rewrite_document(folder, lambda doc: hp.with_actuals(doc, slots))
+    return config
+
+
+@pytest.fixture(autouse=True)
+def utc_zone(monkeypatch):
+    """Every build here writes its weeks in UTC unless the test names another zone: the machine's own
+    zone would make the file names depend on where the test runs."""
+    monkeypatch.setattr(build, "look_back_zone", lambda sample_mode: UTC)
+
+
+def in_zone(monkeypatch, zone):
+    monkeypatch.setattr(build, "look_back_zone", lambda sample_mode: zone)
+
+
+def weeks_written(out):
+    """The look-back files in the output folder, newest first."""
+    return sorted((p.name for p in out.glob(nav.LOOK_BACK_PREFIX + "*") if p.is_file()), reverse=True)
+
+
+def pages(out):
+    """{path under out: text} of every page written."""
+    return {p.relative_to(out).as_posix(): read(out, p.relative_to(out)) for p in sorted(out.rglob("*.html"))
+            if p.is_file()}
+
+
+def look_back_link(page):
+    """The file the page's bar opens for `Look-back`, or None."""
+    found = [href.removeprefix("../") for href, _ in bar_links(page) if nav.LOOK_BACK_PREFIX in href]
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def index_link(out):
+    """(text, href) of the index's own link to a look-back page, or None."""
+    t = tree(read(out, "index.html"))
+    found = [(text, el["attrs"]["href"]) for el in t.elements if el["tag"] == "a"
+             for text in ["".join(el["text"])] if text.startswith("Look-back, ")]
+    assert len(found) <= 1
+    return found[0] if found else None
+
+
+def errors(err):
+    return [line for line in err.splitlines() if line.startswith("gantry: error: ")]
+
+
+# --- no table ---------------------------------------------------------------------------------------
+
+
+def test_no_table_no_look_back(tmp_path):
+    config = install(tmp_path, tail="")
+    result, written, error = write_all(build_all(load_config(config)))
+    assert error is None and result.look_backs == () and result.look_back_newest is None
+    assert result.look_back_errors == ()
+    out = tmp_path / "out"
+    assert weeks_written(out) == [] and not [path for path in written if "look-back" in path.name]
+    for file, page in pages(out).items():
+        assert "ook-back" not in page and "ook back" not in page, file
+
+
+def test_the_zone_is_utc_in_sample_mode_and_the_machines_otherwise(monkeypatch):
+    monkeypatch.undo()
+    assert build.look_back_zone(True) is timezone.utc and build.look_back_zone(False) is None
+
+
+# --- the weeks and their links ----------------------------------------------------------------------
+
+
+def test_writes_the_week_in_progress_and_the_last_ones(tmp_path):
+    code, stdout, err = run_main("--config", str(install(tmp_path)))
+    out = tmp_path / "out"
+    assert (code, errors(err)) == (0, []) and weeks_written(out) == [W16, W09, W02]
+    # The week in progress ends at the end of the pinned as_of day.
+    assert said(tree(read(out, W16)), "range") == "Mon 2026-11-16 00:00 to Wed 2026-11-18 00:00, not over yet"
+    assert said(tree(read(out, W09)), "range") == "Mon 2026-11-09 00:00 to Mon 2026-11-16 00:00"
+    assert said(tree(read(out, W02)), "range") == "Mon 2026-11-02 00:00 to Mon 2026-11-09 00:00"
+    # Both finished issues are in the one week they finished in.
+    for file, count in ((W16, 0), (W09, 2), (W02, 0)):
+        assert len({href for href in content_links(read(out, file)) if href.startswith("sites/")}) == count, file
+    printed = [line.replace("\\", "/").rsplit("/", 1)[-1] for line in stdout.splitlines()]
+    order = [printed.index(file) for file in ("week.html", W16, W09, W02, "strategic.html")]
+    assert order == sorted(order) and all(printed.count(file) == 1 for file in (W16, W09, W02))
+
+
+def test_the_result_names_the_weeks(tmp_path):
+    result, written, error = write_all(build_all(load_config(install(tmp_path))))
+    assert error is None and result.look_back_errors == ()
+    assert [view.week_file(week.opens) for week in result.look_backs] == [W16, W09, W02]
+    assert [week.open for week in result.look_backs] == [True, False, False]
+    assert result.look_back_newest == W09
+    assert [path.name for path in written if "look-back" in path.name] == [W16, W09, W02]
+
+
+def test_links_between_weeks_land(tmp_path):
+    assert run_main("--config", str(install(tmp_path)))[0] == 0
+    out = tmp_path / "out"
+    before, after = "Week before, from Mon 2026-11-{} 00:00", "Week after, from Mon 2026-11-{} 00:00"
+    assert week_links(read(out, W16)) == [(before.format("09"), W09)]
+    assert week_links(read(out, W09)) == [(before.format("02"), W02), (after.format("16"), W16)]
+    assert week_links(read(out, W02)) == [(after.format("09"), W09)]
+    for file in (W16, W09, W02):
+        missed = [href for href in page_links(read(out, file)) if not lands(out, file, href)]
+        assert missed == [], file
+
+
+def test_the_index_and_the_bar_link_the_newest_finished_week(tmp_path):
+    assert run_main("--config", str(install(tmp_path)))[0] == 0
+    out = tmp_path / "out"
+    assert index_link(out) == ("Look-back, week from Mon 2026-11-09 00:00", W09)
+    assert content_links(read(out, "index.html"))[-1] == W09
+    every = pages(out)
+    assert len(every) == 2 + len(VIEWS) + 3
+    for file, page in every.items():
+        assert look_back_link(page) == W09, file
+        marks = {href.removeprefix("../"): mark for href, mark in bar_links(page)}
+        want = "page" if file == W09 else "true" if file in (W16, W02) else None
+        assert marks[W09] == want, file
+        assert [mark for mark in marks.values() if mark is not None] == [want or ("true" if "/" in file else "page")]
+
+
+def test_a_pinned_last_day_of_a_week_gives_that_week_as_the_newest(tmp_path):
+    # Sunday 2026-11-15 ends at the Monday midnight that the next week starts at.
+    assert run_main("--config", str(install(tmp_path, as_of="2026-11-15")))[0] == 0
+    out = tmp_path / "out"
+    assert weeks_written(out) == [W09, W02, OCT26]
+    assert "not over yet" not in said(tree(read(out, W09)), "range")
+    assert index_link(out) == ("Look-back, week from Mon 2026-11-09 00:00", W09)
+    assert look_back_link(read(out, "index.html")) == W09
+
+
+def test_another_day_and_hour(tmp_path, monkeypatch):
+    in_zone(monkeypatch, timezone(timedelta(hours=-5)))
+    config = install(tmp_path, tail=TABLE + 'week_start = "friday 09:00"\nweeks = 1\n')
+    assert run_main("--config", str(config))[0] == 0
+    out = tmp_path / "out"
+    assert weeks_written(out) == ["look-back-week-20261113T0900.html", "look-back-week-20261106T0900.html"]
+    assert said(tree(read(out, "look-back-week-20261106T0900.html")), "range") == (
+        "Fri 2026-11-06 09:00 to Fri 2026-11-13 09:00")
+    assert index_link(out) == ("Look-back, week from Fri 2026-11-06 09:00", "look-back-week-20261106T0900.html")
+
+
+def test_no_actuals_still_writes_the_weeks(tmp_path):
+    code, _, err = run_main("--config", str(install(tmp_path, slots=None)))
+    out = tmp_path / "out"
+    assert (code, errors(err)) == (0, []) and weeks_written(out) == [W16, W09, W02]
+    for file in (W16, W09, W02):
+        assert said(tree(read(out, file)), "reason").startswith("no data"), file
+    assert index_link(out)[1] == W09
+
+
+def test_older_pages_are_left_and_not_linked(tmp_path):
+    config = install(tmp_path)
+    out = tmp_path / "out"
+    out.mkdir()
+    old = out / "look-back-week-20200106T0000.html"
+    old.write_bytes(b"an older week")
+    assert run_main("--config", str(config))[0] == 0
+    assert old.read_bytes() == b"an older week"
+    for file, page in pages(out).items():
+        if file != old.name:
+            assert old.name not in page, file
+
+
+def test_site_build_writes_no_look_back(tmp_path):
+    assert run_main("--config", str(install(tmp_path)), "--site", "alpha")[0] == 0
+    out = tmp_path / "out"
+    assert weeks_written(out) == [] and "ook-back" not in read(out, "sites/alpha.html")
+
+
+# --- the order of a build ---------------------------------------------------------------------------
+
+
+def spy(monkeypatch, raises=None):
+    """The events of a build, in order: a week's file when its page is drawn, ("write", name) when a file
+    is written. `raises` is a function of the draw's number, from 1: the exception it raises, or None."""
+    events, real = [], view.render_look_back
+
+    def drawn(look, **how):
+        events.append("draw")
+        error = raises(events.count("draw")) if raises else None
+        if error is not None:
+            raise error
+        return real(look, **how)
+
+    monkeypatch.setattr(view, "render_look_back", drawn)
+    real_write = build.write_confined
+
+    def write(roots, path, data, **kwargs):
+        events.append(("write", path.name))
+        return real_write(roots, path, data, **kwargs)
+
+    monkeypatch.setattr(build, "write_confined", write)
+    return events
+
+
+def test_each_week_is_drawn_once_before_any_page_is_written(tmp_path, monkeypatch):
+    config = install(tmp_path)
+    events = spy(monkeypatch)
+    assert run_main("--config", str(config))[0] == 0
+    assert events.count("draw") == 3
+    assert max(i for i, e in enumerate(events) if e == "draw") < min(i for i, e in enumerate(events) if e != "draw")
+    for file in (W16, W09, W02):
+        assert events.count(("write", file)) == 1, file
+
+
+# --- a week that fails ------------------------------------------------------------------------------
+
+
+def test_one_week_that_cannot_be_drawn(tmp_path, monkeypatch):
+    config = install(tmp_path)
+    spy(monkeypatch, lambda n: RuntimeError("no ink") if n == 2 else None)  # the second drawn: the middle week
+    code, _, err = run_main("--config", str(config))
+    out = tmp_path / "out"
+    assert code == 1 and errors(err) == [f"gantry: error: cannot render {W09}: RuntimeError: no ink"]
+    assert weeks_written(out) == [W16, W02]
+    # Neither neighbor links it, and neither links the other across the gap.
+    assert week_links(read(out, W16)) is None and week_links(read(out, W02)) is None
+    assert all((out / file).is_file() for file in (*VIEWS, "sites/alpha.html", "sites/beta.html"))
+    assert index_link(out)[1] == W02
+    for file, page in pages(out).items():
+        assert look_back_link(page) == W02 and W09 not in page, file
+
+
+def test_a_render_error_with_no_message(tmp_path, monkeypatch):
+    config = install(tmp_path)
+    spy(monkeypatch, lambda n: RuntimeError() if n == 3 else None)
+    code, _, err = run_main("--config", str(config))
+    assert code == 1 and errors(err) == [f"gantry: error: cannot render {W02}: RuntimeError"]
+
+
+@pytest.mark.parametrize("failed, links, newest", [
+    (W09, {W16: None, W02: [OCT26], OCT26: [W02]}, W02),
+    (W02, {W16: [W09], W09: [W16], OCT26: None}, W09),
+    (OCT26, {W16: [W09], W09: [W02, W16], W02: [W09]}, W09),
+])
+def test_one_week_that_cannot_be_written(tmp_path, failed, links, newest):
+    config = install(tmp_path, tail=TABLE + "weeks = 3\n")
+    out = tmp_path / "out"
+    block(out, failed)
+    code, stdout, err = run_main("--config", str(config))
+    assert code == 1 and len(errors(err)) == 1 and errors(err)[0].startswith(f"gantry: error: cannot write {failed}: ")
+    assert str(tmp_path) not in errors(err)[0]
+    assert weeks_written(out) == sorted(links, reverse=True) and failed not in stdout
+    for file, want in links.items():
+        got = week_links(read(out, file))
+        assert (got if got is None else sorted(href for _, href in got)) == (want if want is None else sorted(want)), file
+    # The index names a page that is there. The bar was fixed before the first write, so it keeps its link.
+    assert index_link(out)[1] == newest
+    for file in ("index.html", "strategic.html"):
+        assert failed not in content_links(read(out, file)), file
+    assert look_back_link(read(out, "index.html")) == W09
+
+
+def test_a_week_that_fails_the_second_draw(tmp_path, monkeypatch):
+    config = install(tmp_path)
+    out = tmp_path / "out"
+    block(out, "sites/beta.html")
+    events = spy(monkeypatch, lambda n: RuntimeError("second") if n == 5 else None)  # W09, drawn again
+    code, _, err = run_main("--config", str(config))
+    assert events.count("draw") == 6
+    assert code == 1 and f"gantry: error: cannot render {W09}: RuntimeError: second" in errors(err)
+    assert weeks_written(out) == [W16, W02] and events.count(("write", W09)) == 0
+    assert week_links(read(out, W16)) is None and week_links(read(out, W02)) is None
+
+
+def test_a_week_that_failed_its_first_draw_is_not_drawn_again(tmp_path, monkeypatch):
+    config = install(tmp_path)
+    block(tmp_path / "out", "sites/beta.html")
+    events = spy(monkeypatch, lambda n: RuntimeError("first") if n == 2 else None)
+    code, _, err = run_main("--config", str(config))
+    assert events.count("draw") == 5  # three, then the two that drew
+    assert code == 1 and [line for line in errors(err) if "look-back" in line] == [
+        f"gantry: error: cannot render {W09}: RuntimeError: first"]
+
+
+def test_a_failed_site_page_leaves_the_weeks(tmp_path):
+    config = install(tmp_path)
+    out = tmp_path / "out"
+    block(out, "sites/alpha.html")
+    run_main("--config", str(config))
+    assert weeks_written(out) == [W16, W09, W02]
+    issues = [href for href in content_links(read(out, W09)) if href.startswith("sites/")]
+    assert issues and all(href.startswith("sites/beta.html") for href in issues)
+    for file in (W16, W09, W02):
+        assert [href for href in content_links(read(out, file)) if not lands(out, file, href)] == [], file
+
+
+class Broken(tzinfo):
+    """A zone the machine cannot answer for, as Windows' own is for a far year."""
+
+    def utcoffset(self, when):
+        raise OSError(22, "Invalid argument")
+
+
+@pytest.mark.parametrize("zone, as_of, line", [
+    (UTC, "9999-12-31", "gantry: error: cannot work out the look-back weeks: OverflowError: date value out of range"),
+    (Broken(), "2026-11-17", "gantry: error: cannot work out the look-back weeks: OSError: Invalid argument"),
+])
+def test_weeks_that_cannot_be_worked_out(tmp_path, monkeypatch, zone, as_of, line):
+    in_zone(monkeypatch, zone)
+    code, _, err = run_main("--config", str(install(tmp_path, as_of=as_of)))
+    out = tmp_path / "out"
+    assert code == 1 and [e for e in errors(err) if "look-back" in e] == [line]
+    assert weeks_written(out) == [] and all((out / file).is_file() for file in VIEWS)
+    assert index_link(out) is None and look_back_link(read(out, "index.html")) is None
+
+
+def test_weeks_outside_the_machine_clock(tmp_path, monkeypatch):
+    """With the machine's own zone, Windows cannot place a day of 1960 and Linux can. Either the weeks are
+    written, or the one line says why not: no exception leaves the build, and every other view is written."""
+    monkeypatch.undo()
+    code, _, err = run_main("--config", str(install(tmp_path, as_of="1960-01-04", slots=None)))
+    out = tmp_path / "out"
+    assert all((out / file).is_file() for file in VIEWS) and "Traceback" not in err
+    about = [e for e in errors(err) if "look-back" in e]
+    if weeks_written(out):
+        assert len(weeks_written(out)) == 3 and about == []
+    else:
+        assert code == 1 and len(about) == 1
+        assert about[0].startswith("gantry: error: cannot work out the look-back weeks: ")
+
+
+# --- a clock change ---------------------------------------------------------------------------------
+
+
+def test_page_of_the_week_across_a_clock_change(tmp_path, monkeypatch):
+    """The second acceptance criterion, on the page: the week across the change of 2026-11-01 starts and
+    ends at the configured hour."""
+    in_zone(monkeypatch, Eastern())
+    config = install(tmp_path, tail=TABLE + 'week_start = "friday 09:00"\nweeks = 1\n', as_of="2026-11-08")
+    assert run_main("--config", str(config))[0] == 0
+    out = tmp_path / "out"
+    assert weeks_written(out) == ["look-back-week-20261106T0900.html", "look-back-week-20261030T0900.html"]
+    t = tree(read(out, "look-back-week-20261030T0900.html"))
+    assert said(t, "range") == "Fri 2026-10-30 09:00 to Fri 2026-11-06 09:00"
+    assert said(t, "zone") == "24-hour times, at offset -04:00, then -05:00 after the clock change"
+
+
+def test_page_of_a_week_whose_start_is_skipped(tmp_path, monkeypatch):
+    """02:30 on 2026-03-08 is not on this zone's clock. The file and the links keep the configured time,
+    and the page's own heading gives the instant, within the hour of it."""
+    zone = Eastern()
+    in_zone(monkeypatch, zone)
+    config = install(tmp_path, tail=TABLE + 'week_start = "sunday 02:30"\nweeks = 1\n', as_of="2026-03-10")
+    assert run_main("--config", str(config))[0] == 0
+    out = tmp_path / "out"
+    skipped, older = "look-back-week-20260308T0230.html", "look-back-week-20260301T0230.html"
+    assert weeks_written(out) == [skipped, older]
+    assert week_links(read(out, older)) == [("Week after, from Sun 2026-03-08 02:30", skipped)]
+    reference = datetime(2026, 3, 11, tzinfo=zone).astimezone(UTC)
+    start = last_weeks(load_config(config).look_back.week_start, 1, reference, zone)[0].start.astimezone(zone)
+    assert abs(start.replace(tzinfo=None) - datetime(2026, 3, 8, 2, 30)) <= timedelta(hours=1)
+    assert said(tree(read(out, skipped)), "range").startswith(f"Sun 2026-03-08 {start:%H:%M} to ")
+    assert re.fullmatch(r"Sun 2026-03-01 02:30 to Sun 2026-03-08 [0-9]{2}:[0-9]{2}", said(tree(read(out, older)), "range"))

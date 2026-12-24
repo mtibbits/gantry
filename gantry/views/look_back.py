@@ -30,6 +30,8 @@ TITLE = "Look-back"
 WEEK_BEFORE = "Week before, from {start}"
 WEEK_AFTER = "Week after, from {start}"
 WEEKS_JOIN = " \u00b7 "
+# The index's link to the newest finished week, in its list of views.
+INDEX_LINK = "Look-back, week from {start}"
 # The one empty place a page holds for those links: place_weeks fills or removes it as the build writes
 # the page, because a page is drawn before the build knows which weeks get a page.
 WEEKS_SLOT = '<p class="label" id="weeks"></p>'
@@ -618,9 +620,17 @@ def week_file(opens) -> str:
     return f"{nav.LOOK_BACK_PREFIX}{opens:%Y%m%dT%H%M}.html"
 
 
+def _opens_text(week) -> str:
+    return f"{_day_text(week.opens)} {week.opens:%H:%M}"
+
+
 def _week_link(words, week) -> str:
-    start = f"{_day_text(week.opens)} {week.opens:%H:%M}"
-    return f'<a href="{esc(week_file(week.opens))}">{esc(words.format(start=start))}</a>'
+    return f'<a href="{esc(week_file(week.opens))}">{esc(words.format(start=_opens_text(week)))}</a>'
+
+
+def index_link(week) -> tuple:
+    """The (label, href) of the index's link to this week's page."""
+    return INDEX_LINK.format(start=_opens_text(week)), week_file(week.opens)
 
 
 def place_weeks(page, before, after) -> str:

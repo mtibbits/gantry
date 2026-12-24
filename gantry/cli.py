@@ -411,6 +411,9 @@ def _build_all(config, *, marker=False):
               file=sys.stderr)
     if result.week_error is not None:
         print(f"gantry: error: {_flagged(result.week_error, marker)}", file=sys.stderr)
+    for error in result.look_back_errors:
+        # A look-back page that could not be drawn or written, or the weeks not worked out (#300).
+        print(f"gantry: error: {_flagged(error, marker)}", file=sys.stderr)
     if plan_error is not None:
         print(f"gantry: error: cannot write {PLAN_FILE}: {_flagged(plan_error, marker)}", file=sys.stderr)
     if result.strategic_error is not None:
@@ -425,7 +428,8 @@ def _build_all(config, *, marker=False):
         print("gantry: error: no site page was written", file=sys.stderr)
         code = 1
     else:
-        code = 0 if plan_error is None and result.week_error is None and result.strategic_error is None else 1
+        code = 0 if (plan_error is None and result.week_error is None and result.strategic_error is None
+                     and not result.look_back_errors) else 1
     if marker:
         # The last write: after the plan file, never printed (the fires line stays last on stdout).
         try:
