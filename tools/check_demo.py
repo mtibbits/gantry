@@ -59,6 +59,7 @@ EXPECTED = (
     Entry("view", "strategic.html", None, 23, "required"),
     Entry("view", "daily.html", None, 34, "pending"),
     Entry("view", "week.html", None, 38, "required"),
+    Entry("view", "lanes.html", None, 288, "required"),
     Entry("data", "week-plan.json", None, 61, "required"),
     Entry("view", "rtm.html", None, 73, "required"),
     Entry("data", "rtm.csv", None, 73, "required"),

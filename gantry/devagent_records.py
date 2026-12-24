@@ -4,8 +4,8 @@ The one Gantry module that parses devagent's STUCK markers, checklists and
 plans; gantry/snapshot_writer.py copies the first two unparsed (#279). The
 four text readers (read_stuck, read_checklist, read_log, read_plan) take text
 and never raise on any str; read_checklist also reads a committed version
-passed in as text. No build calls read_log: it is for the live pages' choice
-between two copies of an issue (#285). The two file-level readers
+passed in as text. A build calls read_log only for the lane board: for the choice
+between two copies of an issue (#285) and for the merge step (#286). The two file-level readers
 (read_issue_records, read_site_records) read through gantry.roots and follow no link;
 read_issue_texts gives one issue's checklist and STUCK unparsed (#320). Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),
@@ -123,8 +123,8 @@ class StuckMarker:
 
 @dataclass(frozen=True)
 class KindMarker(StuckMarker):
-    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the lane board or
-    the Do list (#288, #296), its first callers, land."""
+    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the Do list
+    (#296), its first caller, lands."""
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
@@ -144,7 +144,7 @@ class Option:
 class QuestionMarker(KindMarker):
     """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
     the options, and `problems` names it; `body` still holds its text. The fires read `number` and
-    `answered`; the other parts' shape is provisional until #288 and #296, their first callers, land."""
+    `answered`; the other parts' shape is provisional until the Do list (#296), their first caller, lands."""
 
     number: str | None  # as written: "01"
     question: str | None

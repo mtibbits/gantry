@@ -5,7 +5,7 @@
 
 read_lanes does all the reading, once per build. lane_value turns that into dicts, lists, texts, numbers, true,
 false and null: it opens no file, reads no clock and changes nothing it is given. docs/lane-board.md, "The page's
-value", states the shape. The page (#288) is drawn from the value alone. No command calls either yet.
+value", states the shape. The page (gantry/views/lanes.py) is drawn from the value alone. gantry/build.py calls both.
 """
 
 from dataclasses import dataclass

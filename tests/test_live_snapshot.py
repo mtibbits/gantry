@@ -618,7 +618,7 @@ def test_doc_says_a_page_escapes_it():
 
 def test_doc_states_the_warnings():
     text = " ".join(markdown_text(DOC).split())
-    for phrase in ("No command reads a snapshot yet", "never commit one", "not free of STUCK", "pins `as_of`",
+    for phrase in ("`gantry build` reads one for each configured machine", "never commit one", "not free of STUCK", "pins `as_of`",
                    f"{ls.MAX_BYTES:,} bytes", f"deeper than {JSON_DEPTH}"):
         assert phrase in text, phrase
 

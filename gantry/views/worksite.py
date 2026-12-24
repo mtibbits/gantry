@@ -883,8 +883,7 @@ def _network_svg(m):
     out = [f'<svg class="net mode-wave" data-control="network-detail" data-control-items viewBox="0 0 {W} {_n(H)}" '
            f'width="{W}" height="{_n(H)}" role="img" aria-label="Dependency network of the open leaves">', "<defs>"]
     for cls in ("arrow", "arrow-crit", "arrow-cross") + (("arrow-foreign",) if fboxes else ()):
-        out.append(f'<marker id="{cls}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" '
-                   f'orient="auto-start-reverse"><path class="{cls}" d="M0,1 L10,5 L0,9 z"/></marker>')
+        out.append(leafbox.arrowhead(cls))
     out.append("</defs>")
     out += lane_parts
     out.append(_text("col-cap", 14, 26, "earliest slot"))
