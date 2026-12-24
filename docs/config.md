@@ -286,17 +286,19 @@ compares the folder each session runs in with the projects' folders, which
 resolves those paths and opens none of them.
 
 **Writable roots** depend on the command. `gantry build` may write only under
-`output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry refresh`
-writes only under its `[refresh] dir`, and `gantry serve` and
-`gantry snapshot` write nothing. Every other root is read-only. A write, rename or removal must act
-below some writable root: at a root's own path it would change the folder
-above. Creating the root folder is the one exception. A root inside a writable
-root is an ordinary path of the outer one. A writable
+`output_dir`; `gantry portfolio` and `gantry fires` write nothing;
+`gantry refresh` writes only under its `[refresh] dir`, and `gantry serve` and
+`gantry snapshot` write nothing. Every other root is read-only. A write,
+rename or removal must act below some writable root: at a root's own path it
+would change the folder above. Creating the root folder is the one exception.
+A root inside a writable root is an ordinary path of the outer one. A writable
 root may not equal or contain an input root (either config file, a planning
-directory, a site's `history` directory or the package directory): that is a config error, exit 1, naming the key
-(`output_dir`, or `refresh.dir` for `gantry refresh`) and every input it holds. The files the other path keys name (`portfolio_file`,
-`fires_list`, `lane_plan`, `requirements`, `estimates`, `verification`, a machine's `file`) are not input
-roots for this rule: one may sit inside `output_dir`, and a build can then overwrite it.
+directory, a site's `history` directory or the package directory): that is a
+config error, exit 1, naming the key (`output_dir`, or `refresh.dir` for
+`gantry refresh`) and every input it holds. The files the other path keys name
+(`portfolio_file`, `fires_list`, `lane_plan`, `requirements`, `estimates`,
+`verification`, a machine's `file`) are not input roots for this rule: one may
+sit inside `output_dir`, and a build can then overwrite it.
 This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
 with `key 'output_dir' contains the config file itself`. Point `output_dir` at a

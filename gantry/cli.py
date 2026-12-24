@@ -65,7 +65,9 @@ error, an address it may not bind, a config with no `[serve] address` or no
 `gantry snapshot` (#279) prints this machine's live snapshot of the named
 projects (gantry/snapshot_writer.py, docs/live-snapshot.md). It exits 0 when
 it printed one, parts that could not be read included: the snapshot names
-them; 2 for a usage error, a name that is not in devagent's config included.
+them; 1 when the snapshot could not be written, such as to a pipe whose reader
+has ended; 2 for a usage error, a name that is not in devagent's config
+included; and 130 on Ctrl+C.
 """
 
 import argparse
@@ -190,14 +192,16 @@ def _parser():
         description="Print one machine's live snapshot as JSON: the sessions `claude agents --json` lists, and "
         "each named project's devagent checklists, STUCK files and dependencies. It takes no config, finds "
         "devagent's folder as devagent does, and changes nothing. The output is private. "
-        "Exit 0 with a snapshot, which names each part it could not read; 2 for a usage error.",
+        "Exit 0 with a snapshot, which names each part it could not read; 1 when it could not be written; 2 for a "
+        "usage error; 130 on Ctrl+C.",
     )
     snapshot.add_argument(
         "--project",
         required=True,
         action="append",
         metavar="NAME",
-        help="a project in devagent's config; repeat it for more. Nothing of any other project is printed",
+        help="a project in devagent's config; repeat it for more. Of any other project it prints a session's state, "
+        "and what docs/live-snapshot.md lists under Limits",
     )
     snapshot.add_argument(
         "--machine",
@@ -584,6 +588,7 @@ def _snapshot(args):
     import socket
 
     from gantry.devagent_state import UnknownProject
+    from gantry.live_snapshot import MAX_BYTES
     from gantry.snapshot_writer import take_snapshot, to_json
 
     _utf8_streams()
@@ -594,12 +599,25 @@ def _snapshot(args):
         snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout)
     except UnknownProject as e:
         _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
+    except KeyboardInterrupt:  # claude is stopped by now
+        return 130
     data = to_json(snapshot)
-    if hasattr(sys.stdout, "buffer"):
-        sys.stdout.buffer.write(data)
-        sys.stdout.buffer.flush()
-    else:  # a caller's StringIO
-        sys.stdout.write(data.decode("ascii"))
+    if len(data) > MAX_BYTES:
+        print(f"gantry: warning: the snapshot is larger than {MAX_BYTES} bytes, and its reader will refuse it: "
+              "name fewer projects", file=sys.stderr)
+    try:
+        if hasattr(sys.stdout, "buffer"):
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+        else:  # a caller's StringIO
+            sys.stdout.write(data.decode("ascii"))
+    except OSError as e:
+        try:
+            sys.stdout.close()  # else Python tries once more at exit, and prints a traceback
+        except OSError:
+            pass
+        print(f"gantry: error: the snapshot was not written: {one_line(error_reason(e))}", file=sys.stderr)
+        return 1
     return 0
 
 

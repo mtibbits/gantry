@@ -57,12 +57,13 @@ report.
 - **File access outside the configured roots.** Anything that lets a config
   value, a link or a record make Gantry read or write outside the roots an
   installation config names, or read a git repository the config does not
-  point it at ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)).
-  So does anything that makes `gantry snapshot` change a file, or open or
-  print anything of a project it was not given, beyond the name and issue
-  number in a recorded dependency
-  ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)),
-  and anything that makes another command read what only that one may.
+  point it at
+  ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)). So does
+  anything that makes `gantry snapshot` change a file, open a file of a
+  project it was not given, or print more of one than a session's state, the
+  name and issue number in a recorded dependency, and the cases that its page
+  states under [Limits](docs/live-snapshot.md#limits), and anything that makes
+  another command read what only that one may.
 - **Private data reaching the public.** Anything that lets real data into
   this repository or its Pages site: the demo build reading outside the
   samples, or a gap in the commit check

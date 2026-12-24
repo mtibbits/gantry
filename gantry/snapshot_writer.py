@@ -17,6 +17,7 @@ the machine service (#281) build on these two, and may still change them.
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, fields, is_dataclass
 from datetime import datetime, timedelta, timezone
@@ -38,7 +39,7 @@ from gantry.devagent_records import (
     _list,
     _why,
 )
-from gantry.devagent_state import ISSUE_RE, KEY, devagent_home, read_state
+from gantry.devagent_state import ISSUE_RE, KEY, RETRY_SECONDS, devagent_home, read_state
 from gantry.live_snapshot import SNAPSHOT_VERSION, IssueRecord, NotRead, Session, Snapshot
 from gantry.roots import (
     OutsideRoots,
@@ -52,7 +53,8 @@ CLAUDE_SHARE, GRACE_SHARE, GRACE_SECONDS = 0.7, 0.1, 1.0
 
 MAX_FILE_BYTES = 1024 * 1024
 REREADS = 3  # how often a pair that changed while it was read is read again
-ISSUE_PREFIX = "Issue-"  # an entry of this name that cannot be looked into may hide a STUCK file
+# An entry of such a name that cannot be looked into may hide a STUCK file.
+ISSUE_LIKE_RE = re.compile(r"Issue-.*|.*-[0-9]+")
 
 CHANGED = "changed while it was read"
 TIME_LIMIT = "the time limit was reached"
@@ -136,6 +138,8 @@ def _read_pair(roots, folder, site) -> dict:
 
     before = reading()
     for _ in range(1 + REREADS):
+        if any(isinstance(value, _Fault) for value in before.values()):
+            time.sleep(RETRY_SECONDS)  # Windows refuses a file that is being replaced at that moment
         pair = reading()
         if pair == before:
             return {name: _decoded(name, value) for name, value in pair.items()}
@@ -178,7 +182,7 @@ def _stuck_issues(project, state, late) -> tuple[set, str | None]:
         if late():
             return found, TIME_LIMIT
         if entry.is_link:
-            if entry.name.startswith(ISSUE_PREFIX):
+            if ISSUE_LIKE_RE.fullmatch(entry.name):
                 found.add(entry.name)
             continue
         try:
@@ -187,7 +191,7 @@ def _stuck_issues(project, state, late) -> tuple[set, str | None]:
         except FileNotFoundError:
             continue
         except (OSError, ValueError, OutsideRoots):
-            if not entry.name.startswith(ISSUE_PREFIX):
+            if not ISSUE_LIKE_RE.fullmatch(entry.name):
                 continue
         found.add(entry.name)
     return found, None

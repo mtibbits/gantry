@@ -275,7 +275,7 @@ holds only the tool, its documentation and made-up sample data.
 
 - Every data path comes from an installation config that lives outside this
   repository and is named on every run; there is no default location
-  ([docs/config.md](docs/config.md)). One command is the exception:
+  ([docs/config.md](docs/config.md)). There is one exception.
   Only `gantry snapshot` reads without an installation config. It finds
   devagent's folder through the environment or the home folder, and reads
   devagent's config, the state files and planning folders of the projects it

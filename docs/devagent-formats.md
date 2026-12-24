@@ -7,13 +7,13 @@ portfolio JSON already holds a STUCK marker's step, reason and time, Gantry
 takes them from there
 ([What comes from the portfolio JSON](#what-comes-from-the-portfolio-json)).
 The warm-up list (#33) will read a line of context per planned task from the
-plans (provisional). These are
-devagent's internal formats, which devagent owns and may change, so one
-module, `gantry/devagent_records.py`, is the only Gantry code that parses
-them. `gantry snapshot` copies two of them, `checklist.md` and `STUCK`, into a
-[live snapshot](live-snapshot.md) without parsing either. This page lists every format it depends on, the devagent source lines
-each mirrors, what it does with each malformed case, and how a contract test
-notices when devagent's writers change shape.
+plans (provisional). These are devagent's internal formats, which devagent
+owns and may change, so one module, `gantry/devagent_records.py`, is the only
+Gantry code that parses them. `gantry snapshot` copies two of them,
+`checklist.md` and `STUCK`, into a [live snapshot](live-snapshot.md) without
+parsing either. This page lists every format it depends on, the devagent
+source lines each mirrors, what it does with each malformed case, and how a
+contract test notices when devagent's writers change shape.
 
 Two formats on this page are not per-issue records, and a module of its own
 reads each: the capacity declaration in devagent's config, for the week plan

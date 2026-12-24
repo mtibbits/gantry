@@ -7,14 +7,13 @@ runs the real one.
 import json
 import os
 import signal
-import sys
 import time
 
 import pytest
 
 from gantry import claude_sessions as cs
 from gantry.claude_sessions import ClaudeSession, SessionList, list_sessions, parse_sessions
-from helpers_refresh import assert_heartbeat_stopped, script
+from helpers_refresh import assert_heartbeat_stopped
 from helpers_snapshot import WINDOWS, claude_stand_in, path_only, with_grandchild
 
 PLANTED = "PLANTED-7f3a"
@@ -99,6 +98,15 @@ def run(tmp_path, environ, seconds=60, grace=5):
 
 def test_reads_the_list(tmp_path):
     assert run(tmp_path, claude_stand_in(tmp_path / "bin", PRINT)) == SessionList(tuple(ONE), None)
+
+
+def test_environment_given_is_the_childs(tmp_path):
+    env = claude_stand_in(tmp_path / "bin", f"""
+import os, sys
+if os.environ.get("BERTH") != "east":
+    sys.exit(3)
+{PRINT}""")
+    assert run(tmp_path, {**env, "BERTH": "east"}).problem is None
 
 
 def test_runs_only_agents_json(tmp_path):

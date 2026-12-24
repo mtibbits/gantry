@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from gantry import cli
+from gantry import cli, live_snapshot, snapshot_writer
 from gantry.live_snapshot import Dependency, NotRead, Session
 from helpers_config import append_bytes
 from helpers_refresh import assert_heartbeat_stopped
@@ -139,8 +139,8 @@ def test_claude_missing_failing_and_hanging(made, tmp_path, fault, reason):
         env = path_only(tmp_path)
     started = time.monotonic()
     # Only the hanging one waits for the limit: the others get time for a slow machine's start.
-    ran = snapshot(*BOTH, "--timeout", 5 if fault == "hanging" else 60, env=env, cwd=tmp_path)
-    assert fault != "hanging" or time.monotonic() - started < 15
+    ran = snapshot(*BOTH, "--timeout", 8 if fault == "hanging" else 60, env=env, cwd=tmp_path)
+    assert fault != "hanging" or time.monotonic() - started < 20
     assert (ran.returncode, ran.stderr) == (0, b"")
     got = read_back(ran.stdout)
     assert got.sessions == () and got.not_read[0] == NotRead("sessions", reason)
@@ -175,6 +175,37 @@ def test_changes_nothing_in_the_home_folder(made, tmp_path, case):
     # Control: one byte more in one file shows.
     append_bytes(made.planning("harbor") / "Issue-6" / "checklist.md", "\n")
     assert picture(made.home) != before
+
+
+def test_output_that_cannot_be_written(made, tmp_path):
+    env, _ = healthy(tmp_path, made)
+    kept = {k: v for k, v in os.environ.items() if k.upper() != "PATH"}
+    ran = subprocess.Popen([sys.executable, "-P", "-m", "gantry", "snapshot", *BOTH], cwd=tmp_path,
+                           env={**kept, **env, "PYTHONPATH": str(ROOT)}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    ran.stdout.close()  # as a pipe's reader that has ended does
+    with ran.stderr:
+        error = ran.stderr.read().decode("utf-8")
+    assert ran.wait(60) == 1
+    assert len(error.splitlines()) == 1 and error.startswith("gantry: error: the snapshot was not written: ")
+
+
+def test_interrupt_is_quiet(made, monkeypatch, capsys):
+    def interrupted(*args, **kw):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(snapshot_writer, "take_snapshot", interrupted)
+    assert cli.main(["snapshot", "--project", "harbor", "--machine", "gannet"]) == 130
+    assert capsys.readouterr() == ("", "")
+
+
+def test_output_the_reader_refuses_is_named(made, tmp_path, monkeypatch, capsysbinary):
+    env, _ = healthy(tmp_path, made)
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setattr(live_snapshot, "MAX_BYTES", 100)
+    assert cli.main(["snapshot", "--project", "harbor", "--machine", "gannet"]) == 0
+    out, err = capsysbinary.readouterr()
+    assert json.loads(out)["machine"] == "gannet"
+    assert b"larger than 100 bytes" in err and b"fewer projects" in err and len(err.splitlines()) == 1
 
 
 def test_default_machine_name(made, tmp_path, monkeypatch, capsysbinary):

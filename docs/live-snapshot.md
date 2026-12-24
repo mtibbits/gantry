@@ -198,8 +198,9 @@ starts `claude`; the others read only what an installation config names.
   `claude` may write files of its own, as any run of it does.
 - Of a project that is not named it prints nothing, but for a session's state,
   and the project's name and the issue's number when a named project's recorded
-  dependency holds them. A name that is not in devagent's config is an error,
-  which does not list the names that are.
+  dependency holds them. [Limits](#limits) states the cases where a session of
+  such a project is taken for a named one's. A name that is not in devagent's
+  config is an error, which does not list the names that are.
 
 ### Which project and issue a session is in
 
@@ -228,14 +229,17 @@ writes `idle` or `waiting_on_job`, and leaves out `since`, `job_started`,
 
 `issues` holds each named project's active and parked issues, every issue whose
 folder has a STUCK file, and every issue that a listed session is tied to. An
-issue with no folder has two `null` texts.
+issue with no folder has two `null` texts. A folder that is a link or cannot be
+opened may hide a STUCK file, so it is in `not_read` when its name looks like an
+issue's: it starts with `Issue-`, or ends in a hyphen and a number.
 
 Where the folders of a named project and an unnamed one overlap, the unnamed
 one stays private. A planning folder that both use is not searched for STUCK
 files, since nobody can tell whose one is. The project's `state` is then in
 `not_read` with `its folder is another project's too`, and only the issues its
 own state names are read. A folder of the unnamed project inside the planning
-folder is not taken for an issue.
+folder is not taken for an issue. When both projects are named, an issue that is
+stuck in a planning folder they share is listed under each.
 
 `checklist.md` and `STUCK` are read twice, and the pair counts only when both
 readings are the same. When they differ, the pair is read again, up to three
@@ -250,8 +254,15 @@ that is not read in time is in `not_read`, with `the time limit was reached`.
 
 - Exit 0: a snapshot was printed. That includes one with parts in `not_read`:
   with `claude` missing, failing or hanging, the rest is still there.
+- Exit 1: the snapshot could not be written, such as to a full disk or to a
+  pipe whose reader has ended. One line on standard error says why, and what
+  is on standard output is not whole.
 - Exit 2: a usage error, such as a project that is not in devagent's config.
   Nothing is on standard output.
+- Exit 130: Ctrl+C. `claude` is stopped first, and nothing is printed.
+
+A whole run took about a second on the one machine measured. A limit of one or
+two seconds may therefore leave too little time for `claude`.
 
 ### Limits
 
@@ -260,9 +271,9 @@ that is not read in time is in `not_read`, with `the time limit was reached`.
   tied to its job object. When Gantry itself is ended by a signal other than
   Ctrl+C, as `timeout` and a service manager do, nothing stops `claude`: use
   `--timeout` instead.
-- A snapshot larger than 8 MB is printed, but the reader refuses it. Large
-  checklists and STUCK files in many issues at once can make one: name fewer
-  projects then.
+- A snapshot larger than 8 MB is printed, with a warning on standard error,
+  but the reader refuses it. Large checklists and STUCK files in many issues
+  at once can make one: name fewer projects then.
 - A folder on a drive that does not answer can hold the command past its time
   limit, since the system gives no way to end such a read.
 - A session is placed by its folder. When a project's folder in devagent's

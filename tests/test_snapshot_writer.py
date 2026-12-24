@@ -8,6 +8,7 @@ with the format's own reader.
 import json
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
@@ -173,31 +174,33 @@ def test_stuck_issue_neither_active_nor_parked(made, tmp_path, issue):
     assert issues(snapshot) == {("harbor", issue): (None, QUESTION.decode())} and snapshot.not_read == ()
 
 
-def test_linked_issue_folder_met_in_the_scan_is_not_read(made, tmp_path):
+@pytest.mark.parametrize("issue", ["Issue-9", "ABC-9"])
+def test_linked_issue_folder_met_in_the_scan_is_not_read(made, tmp_path, issue):
     target = tmp_path / "elsewhere"
     target.mkdir()
     (target / "STUCK").write_bytes(PLANTED.encode())
-    link_dir(target, made.planning("harbor") / "Issue-9")
+    link_dir(target, made.planning("harbor") / issue)
     link_dir(target, made.planning("harbor") / "templates")  # no issue's name: not an issue
     data = written(tmp_path, [])
     reason = "issue folder is a link"
-    assert read_back(data).not_read == (NotRead("checklist", reason, "harbor", "Issue-9"),
-                                        NotRead("stuck", reason, "harbor", "Issue-9"))
+    assert read_back(data).not_read == (NotRead("checklist", reason, "harbor", issue),
+                                        NotRead("stuck", reason, "harbor", issue))
     assert PLANTED.encode() not in data
 
 
 @pytest.mark.skipif(WINDOWS, reason="chmod does not close a folder on Windows")
-def test_issue_folder_that_cannot_be_opened(made, tmp_path):
+@pytest.mark.parametrize("issue", ["Issue-9", "ABC-9"])
+def test_issue_folder_that_cannot_be_opened(made, tmp_path, issue):
     if os.geteuid() == 0:
         pytest.skip("root opens every folder")
-    folder = made.write_issue("harbor", "Issue-9", CHECKLIST, QUESTION)
+    folder = made.write_issue("harbor", issue, CHECKLIST, QUESTION)
     folder.chmod(0)
     try:
         snapshot = take(tmp_path)
     finally:
         folder.chmod(0o755)
     assert snapshot.issues == () and [(n.part, n.issue) for n in snapshot.not_read] == [
-        ("checklist", "Issue-9"), ("stuck", "Issue-9")]
+        ("checklist", issue), ("stuck", issue)]
 
 
 def test_project_whose_planning_folder_is_missing(made, tmp_path):
@@ -267,6 +270,45 @@ def test_pair_changed_every_time_is_not_read(changing, tmp_path):
     assert snapshot.issues == () and snapshot.not_read == (NotRead("checklist", CHANGED, "harbor", "Issue-6"),
                                                            NotRead("stuck", CHANGED, "harbor", "Issue-6"))
     assert len(readings) == 5
+
+
+def test_file_refused_for_a_moment_is_read(made, tmp_path, monkeypatch):
+    """Windows refuses a file that devagent is replacing; the second reading waits for that to pass."""
+    made.write_state("harbor", active="Issue-6")
+    made.write_issue("harbor", "Issue-6", CHECKLIST)
+    real, waited = sw.read_bytes_confined, []
+
+    def refused(roots, path, **kw):
+        if not waited:
+            raise PermissionError(13, "in use")
+        return real(roots, path, **kw)
+
+    monkeypatch.setattr(sw, "read_bytes_confined", refused)
+    monkeypatch.setattr(sw, "time", SimpleNamespace(monotonic=time.monotonic, sleep=waited.append))
+    snapshot = take(tmp_path)
+    assert snapshot.not_read == () and issues(snapshot) == {("harbor", "Issue-6"): (CHECKLIST.decode(), None)}
+    assert waited == [devagent_state.RETRY_SECONDS]
+
+
+def test_file_swapped_for_a_link_after_the_check_is_not_followed(made, tmp_path, monkeypatch):
+    made.write_state("harbor", active="Issue-6")
+    checklist = made.write_issue("harbor", "Issue-6", CHECKLIST) / "checklist.md"
+    target = made.planning("harbor") / "notes.md"  # inside the root, which refuses any other target by itself
+    target.write_bytes(PLANTED.encode())
+    real, checked = sw.entry_confined, []
+
+    def swapped(roots, path, **kw):
+        if os.path.basename(path) != "checklist.md":
+            return real(roots, path, **kw)
+        if not checked:
+            checked.append(real(roots, path, **kw))
+            checklist.unlink()
+            symlink(target, checklist)
+        return checked[0]
+
+    monkeypatch.setattr(sw, "entry_confined", swapped)
+    data = written(tmp_path, [])
+    assert PLANTED.encode() not in data and [n.part for n in read_back(data).not_read] == ["checklist"]
 
 
 def test_checklist_not_utf8(made, tmp_path):
@@ -406,7 +448,8 @@ def test_claude_problem_is_named_and_the_rest_is_kept(made, tmp_path):
     assert len(snapshot.sessions) == 1 and len(snapshot.issues) == 1
 
 
-def test_claude_gets_its_share_of_the_time(made, monkeypatch):
+@pytest.mark.parametrize("limit, seconds, grace", [(10, 6.0, 1.0), (2, 0.4, 0.2)])
+def test_claude_gets_its_share_of_the_time(made, monkeypatch, limit, seconds, grace):
     clock = iter([100.0, 101.0, *[102.0] * 50])
     monkeypatch.setattr(sw, "time", SimpleNamespace(monotonic=lambda: next(clock)))
     given = []
@@ -416,10 +459,10 @@ def test_claude_gets_its_share_of_the_time(made, monkeypatch):
         return claude_sessions.SessionList((), None)
 
     monkeypatch.setattr(sw, "list_sessions", listed)
-    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ), seconds=10)
+    sw.take_snapshot(["harbor"], machine="gannet", environ=dict(os.environ), seconds=limit)
     (kw,) = given
-    assert kw["cwd"] == str(made.home) and kw["grace"] == 1.0
-    assert kw["seconds"] == pytest.approx(6.0)  # 70% of ten seconds, less the one that has passed
+    assert kw["cwd"] == str(made.home) and kw["grace"] == pytest.approx(grace)
+    assert kw["seconds"] == pytest.approx(seconds)  # 70% of the limit, less the second that has passed
 
 
 def test_deadline_passed_before_the_issues(made, tmp_path, monkeypatch):

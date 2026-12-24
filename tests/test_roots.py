@@ -1822,9 +1822,9 @@ def test_resolved_for_comparison(tmp_path):
 
 
 @needs_windows
-def test_resolved_for_comparison_ignores_case_through_is_within(tmp_path):
+def test_resolved_for_comparison_is_equal_in_any_spelling(tmp_path):
     folder = tmp_path / "Harbor"
     folder.mkdir()
-    upper = resolved_for_comparison(str(folder).upper())
-    lower = resolved_for_comparison(str(folder).lower())
-    assert is_within(upper, lower) and is_within(lower, upper)
+    plain = str(folder)
+    spellings = {resolved_for_comparison(text) for text in (plain, plain.upper(), plain.lower(), LONG + plain)}
+    assert len(spellings) == 1  # equal, and one key in a table
