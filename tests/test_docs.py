@@ -1163,9 +1163,7 @@ TRANSCRIPT_CLAIM = (
 
 
 @pytest.mark.verifies("gantry:SR-3")
-@pytest.mark.parametrize("name", [
-    "README.md", "SECURITY.md", "docs/config.md", "docs/live-snapshot.md",
-])
+@pytest.mark.parametrize("name", SNAPSHOT_HOMES)
 def test_transcript_reads_are_stated(name):
     assert TRANSCRIPT_CLAIM in _flat(markdown_text(ROOT / name))
 

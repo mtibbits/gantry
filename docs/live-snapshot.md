@@ -223,11 +223,13 @@ and nothing else, unless its transcript names an issue of a named project.
 A session that runs in the very folder that devagent recorded as the worktree
 of exactly one issue works on that issue. For any other session, the
 transcript decides: the last step that devagent's `next` handed to it names a
-project and an issue, wherever the session runs. When that project is not
-named, the session has a state and nothing else, even in a named project's
-folder. When only the start of a large transcript names an issue, it may be an
-old one, so it does not take a session out of a folder of a project that is not
-named.
+project and an issue, wherever the session runs.
+
+When the last such step is of a project that is not named, the session has a
+state and nothing else, even in a named project's folder or in the worktree of
+its issue. When only the start of a large transcript names an issue, it may be
+an old one, so it does not take a session out of a folder of a project that is
+not named.
 
 With no such step in the part that was read, the session is in the project of
 its folder and has no issue, even while one is active: devagent does not say
@@ -282,7 +284,9 @@ the end of a word. Code does not count. In these examples `\n` is a line end:
 session was busy, and the answer picked for a question the session asked. A
 subagent's lines are neither the operator's nor the session's. The lines that
 Claude Code writes in the user's name, such as news of a background job or the
-summary after a compaction, are not the operator's.
+summary after a compaction, are not the operator's. Nor is a text that Claude
+Code writes in the session's name the session's message, but a call that the
+session makes from inside the REPL tool is the session's own.
 
 **A phase break** counts until the operator speaks or the session runs
 another devagent step. In a session that `claude` calls busy it does not count
@@ -290,10 +294,10 @@ either. `stopped_before` gives the step's number and name and nothing else of
 the line, and no command: a transcript holds text from files and web pages.
 
 **The other keys.** `since` is the time of the session's last message, and is
-left out when the state is `unknown` or came from `claude`. `job_started` is the earliest known start among the
-jobs heard of within three hours. `last_said` is the last 2,000 characters of
-the session's last message, whatever its state. No time is later than
-`taken_at`.
+left out when the state is `unknown` or came from `claude`. `job_started` is
+the earliest known start among the jobs heard of within three hours.
+`last_said` is the last 2,000 characters of the session's last message,
+whatever its state. No time is later than `taken_at`.
 
 **What is read.** A session's transcript is the file named after its id in one
 of the subfolders of Claude Code's `projects` folder. That folder is in
@@ -303,7 +307,8 @@ when it is no larger than 8 MB. The first part is asked only for the issue, and
 only when the last part names none. A last line larger than the last part is
 not read, so its session is `unknown`. Links are not followed. A transcript that
 could not be read leaves an entry in `not_read`, and so does one that is not
-found while it may be in a linked subfolder. A session with no transcript yet
+found while it may be in a linked subfolder, or whose session `claude` lists
+without a whole id. A session with no transcript yet
 leaves none.
 
 The format is Claude Code's own and no promised interface. One module,
@@ -337,10 +342,10 @@ times. When it still changes, neither text is given, and both parts are in
 ### Time and exit codes
 
 The time limit covers the whole run. `claude` gets at most 70% of it, and when
-it has not ended by then it is stopped, with every process it started. Transcripts are
-read one after another until 85% of it has passed, and the issues get the rest.
-What is not read in time, transcripts or an issue, is in `not_read`, with
-`the time limit was reached`.
+it has not ended by then it is stopped, with every process it started.
+Transcripts are read one after another until 85% of it has passed, and the
+issues get the rest. What is not read in time, transcripts or an issue, is in
+`not_read`, with `the time limit was reached`.
 
 - Exit 0: a snapshot was printed. That includes one with parts in `not_read`:
   with `claude` missing, failing or hanging, the rest is still there.
@@ -375,7 +380,11 @@ two seconds may therefore leave too little time for `claude`.
   `worktree_root`, or a folder of its in the config cannot be used, a session
   there counts as the named project's, and is printed with its name.
 - An issue is known only from devagent's own `next` run, not from a step command
-  typed by hand.
+  typed by hand. A session whose last such run was for a named project, and
+  that a typed command then put to work on an unnamed one, is printed as the
+  named project's, with its name and what it said for the other.
+- A background session that has ended is not in `claude`'s list, so it is not
+  in the snapshot either, even when its last message asks.
 - Of a transcript over 9 MB, a part in the middle is not read. When a session
   went on to another project's issue there, it is placed by the issue that the
   start names, which may be an old one, or by its folder. A session that now
@@ -519,9 +528,9 @@ Nothing calls either yet.
 
 **Read in full** means: the machine's status is `read`, and its `not_read` is
 empty, down to a part of a project that this installation does not have. The
-parts `stopped_before` and `transcripts` do not count: they are about sessions,
-and a STUCK file is found without them. At least one machine must be configured, since with none nobody has said that the
-STUCK file is gone.
+parts `stopped_before` and `transcripts` do not count: they are about
+sessions, and a STUCK file is found without them. At least one machine must be
+configured, since with none nobody has said that the STUCK file is gone.
 
 An issue that a session works on, and that is in neither `issues` nor
 `not_read`, counts as not read by that machine.

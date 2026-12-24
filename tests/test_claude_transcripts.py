@@ -36,6 +36,7 @@ from helpers_transcripts import (
     dispatch,
     encoded,
     flat,
+    in_repl,
     interrupted,
     job_restated,
     job_stopped,
@@ -238,7 +239,7 @@ def test_file_is_found_in_any_folder(made):
 def test_other_ids_open_nothing(made, monkeypatch, session_id):
     made.transcript(SESSION, b"mine")
     monkeypatch.setattr(ct, "_list", lambda *a, **k: pytest.fail("the folder was listed"))
-    assert read(session_id) == (None, ct.MISSING)
+    assert read(session_id) == (None, ct.UNREADABLE)  # and not MISSING, which nobody is told of
 
 
 def test_no_file_is_missing(made):
@@ -335,7 +336,7 @@ def test_no_usable_projects_folder(made, monkeypatch):
     environ = dict(os.environ)
     assert read() == (None, ct.NO_FOLDER)  # there is none yet
     assert read(environ={**environ, "CLAUDE_CONFIG_DIR": "relative"}) == (None, ct.NO_FOLDER)
-    assert read("s-1") == (None, ct.MISSING)
+    assert read("s-1") == (None, ct.UNREADABLE)
     projects(made).write_bytes(b"a file in its place")
     assert read() == (None, ct.NO_FOLDER)
     projects(made).unlink()
@@ -465,6 +466,9 @@ def test_answered_question_no_longer_asks(shape):
     ("", False),
     ("\n \n", False),
     ("```\n", False),
+    ("Steps:\n\n- ```sh\n  lift\n  ```\n\nShall I go on?", True), ("1. ~~~\n   lift?\n   ~~~", False),
+    ("> ```\n> lift?\n> ```\n\nShall I go on?", True), ("```lift``` is ready. Shall I go on?", True),
+    ("```\n- ```\nlift?", False),
 ])
 def test_asks_rule(text, verdict):
     assert ct.asks(text) is verdict
@@ -503,6 +507,20 @@ def test_claude_codes_own_messages_are_not_the_sessions():
     before = facts(operator(ORDER, at(9)), says(STATES, at(8)))
     assert facts(operator(ORDER, at(9)), says(STATES, at(8)), says(ASKS, at(7), model="<synthetic>"),
                  says(ASKS, at(6), isVirtual=True)) == before
+
+
+def test_calls_made_in_the_repl_count():
+    """Claude Code marks them virtual and names no model, but the session made them."""
+    lines = [dispatch("harbor", "Issue-6", at(9)), phase_break(at(8)), shell_job("j1", at(7)), agent_job("j2", at(6)),
+             agent_resumed("j3", at(5)), job_stopped("j1", at(4))]
+    assert facts(in_repl(lines)) == facts(lines)
+    found = facts(in_repl(lines))
+    assert (found.issue, found.stopped_before, len(found.jobs)) == ("Issue-6", StoppedBefore(9, "implement"), 2)
+    assert not facts(says(ASKS, at(8)), in_repl(operator_answers(ANSWER, at(7)))).asks
+    assert facts(phase_break(at(8)), in_repl(skill("devagent:draft", at(7)))).stopped_before is None
+    assert not facts(operator(ORDER, at(9)), says(STATES, at(8)), in_repl(WORK)).answered
+    # What such a line says is still Claude Code's own.
+    assert facts(in_repl(says(ASKS, at(8)))) == NOTHING
 
 
 def test_subagent_lines_count_for_nothing():
@@ -811,8 +829,9 @@ LINEAR = 20
 
 
 @pytest.mark.parametrize("text", ["?" * MB, "?)" * (MB // 2), "`" * MB, "` " * (MB // 2), "`a``b" * (MB // 5),
-                                  "```\n" * (MB // 4), "\n" * MB, "a\n" * (MB // 2)],
-                         ids=["marks", "closers", "backquotes", "spans", "runs", "fences", "blank", "lines"])
+                                  "```\n" * (MB // 4), "\n" * MB, "a\n" * (MB // 2),
+                                  "- " * (MB // 2), "> " * (MB // 2), " " * MB],
+                         ids=["marks", "closers", "backquotes", "spans", "runs", "fences", "blank", "lines", "items", "quotes", "spaces"])
 def test_hostile_message_is_linear(text):
     begun = time.process_time()
     facts(says(text, at(5)))

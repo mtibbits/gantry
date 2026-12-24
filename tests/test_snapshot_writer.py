@@ -31,11 +31,13 @@ from helpers_transcripts import (
     SENTENCES,
     SESSION,
     STATES,
+    agent_job,
     api_error,
     at,
     bash,
     dispatch,
     encoded,
+    in_repl,
     interrupted,
     line,
     news,
@@ -87,8 +89,9 @@ def test_session_in_an_issue_worktree(made, tmp_path):
     folder = made.worktree("harbor", "Issue-6")
     made.write_state("harbor", active="Issue-6", worktree=str(folder))
     made.write_issue("harbor", "Issue-6", CHECKLIST, b"Kind: hold\n")
-    snapshot = take(tmp_path, [entry(folder)])
-    assert snapshot.sessions == (Session("working", id="s-1", name="harbor crane", site="harbor", issue="Issue-6"),)
+    made.transcript(SESSION, b"")
+    snapshot = take(tmp_path, [entry(folder, sessionId=SESSION)])
+    assert snapshot.sessions == (Session("working", id=SESSION, name="harbor crane", site="harbor", issue="Issue-6"),)
     assert snapshot.issues == (IssueRecord("harbor", "Issue-6", CHECKLIST.decode(), "Kind: hold\n"),)
     assert snapshot.not_read == () and snapshot.projects == ("harbor",) and snapshot.machine == "gannet"
 
@@ -519,6 +522,8 @@ IDLE_CASES = {
         {"since": when(5), "job_started": when(9)}),
     "two jobs running": ([*BEGUN, shell_job("j1", at(9)), shell_job("j2", at(8)), says(STATES, at(5))],
                          "waiting_on_job", {"since": when(5), "job_started": when(9)}),
+    "a job started in the REPL": ([*BEGUN, *in_repl(agent_job("j1", at(9))), says(STATES, at(5))], "waiting_on_job",
+                                  {"since": when(5), "job_started": when(9)}),
     "a job running, and asks": ([*BEGUN, shell_job("j1", at(9)), says(ASKS, at(5))], "needs_operator",
                                 {"since": when(5)}),
     "the job finished": ([*BEGUN, shell_job("j1", at(9)), news("j1", time=at(6), status="completed"),
@@ -633,6 +638,7 @@ def test_whose_session(then, tmp_path):
     mine, theirs = dispatch("harbor", "Issue-6", at(6)), dispatch("quarry", "Issue-9", at(6))
     assert place(session(then.source("harbor"), mine)) == ("harbor", "Issue-6")
     assert session(then.source("harbor"), theirs) == Session("idle")
+    assert session(then.source("harbor"), *in_repl(theirs)) == Session("idle")
     for elsewhere in (tmp_path, then.source("quarry")):
         found = session(elsewhere, mine)
         assert place(found) == ("harbor", "Issue-6") and found.name == "harbor crane" and found.last_said == STATES
@@ -642,11 +648,24 @@ def test_whose_session(then, tmp_path):
     # Control: with both named, the transcript's project counts.
     both = ("harbor", "quarry")
     assert place(session(then.source("harbor"), theirs, projects=both)) == ("quarry", "Issue-9")
-    # An issue that the folder settles stands, whatever the transcript names.
+    # An issue that the folder settles stands, whatever issue of a named project the transcript names.
     folder = then.worktree("harbor", "Issue-7")
     then.write_state("harbor", active="Issue-7", worktree=str(folder))
-    for named in (mine, theirs):
-        assert place(session(folder, named)) == ("harbor", "Issue-7")
+    assert place(session(folder, mine)) == place(session(folder, theirs, projects=both)) == ("harbor", "Issue-7")
+    assert session(folder, theirs) == Session("idle")
+
+
+@pytest.mark.parametrize("entry", [{"id": "b-2"}, {}], ids=["short", "none"])
+def test_session_whose_id_names_no_transcript_is_counted(then, tmp_path, entry):
+    then.transcript(SESSION, *BEGUN, says(STATES, at(5)))
+    entry = {**entry, "kind": "background", "state": "done", "cwd": str(then.source("harbor"))}
+    snapshot = seen(tmp_path, idle(then.source("harbor")), entry)
+    assert [session.state for session in snapshot.sessions] == ["idle", "unknown"]
+    assert [(n.part, n.reason) for n in snapshot.not_read] == [("transcripts", "1 of 2 transcripts could not be read")]
+    # Control: the form a real entry has, with its short id beside the whole one.
+    entry = {**entry, "id": SESSION[:8], "sessionId": SESSION}
+    snapshot = seen(tmp_path, entry)
+    assert [session.state for session in snapshot.sessions] == ["idle"] and snapshot.not_read == ()
 
 
 @pytest.mark.verifies("gantry:FR-34")
@@ -804,7 +823,8 @@ def test_lanes_read_the_states(then, tmp_path):
 def test_claude_problem_is_named_and_the_rest_is_kept(made, tmp_path):
     made.write_state("harbor", active="Issue-6")
     made.write_issue("harbor", "Issue-6", CHECKLIST)
-    snapshot = take(tmp_path, [entry(made.source("harbor")), 3])
+    made.transcript(SESSION, b"")
+    snapshot = take(tmp_path, [entry(made.source("harbor"), sessionId=SESSION), 3])
     assert snapshot.not_read == (NotRead("sessions", "1 of 2 sessions have a form Gantry does not know"),)
     assert len(snapshot.sessions) == 1 and len(snapshot.issues) == 1
 

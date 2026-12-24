@@ -119,7 +119,7 @@ class Transcripts:
 
         `late()` says whether the time for transcripts is over."""
         if not isinstance(session_id, str) or not SESSION_ID_RE.fullmatch(session_id):
-            return None, MISSING
+            return None, UNREADABLE  # there may be a transcript, and this id does not say which
         if late():
             return None, LATE
         if self._listing is None:
@@ -158,7 +158,8 @@ JOB_STATUS = re.compile(r"<status>([a-z]+)</status>")
 ENDED = ("completed", "failed", "stopped", "killed")
 
 QUESTION = re.compile(r"""[?\N{FULLWIDTH QUESTION MARK}]["')\]*_\u2019\u201d]*(?=\s|$)""")
-FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+# A code fence, perhaps in a quote or a list item: what stands before it, the fence, the rest.
+FENCE = re.compile(r"((?:\s*(?:>|[-*+]\s|[0-9]{1,9}[.)]\s))*)\s*(`{3,}|~{3,})(.*)")
 INLINE_CODE = re.compile(r"`+[^`]*`+")
 
 
@@ -199,11 +200,11 @@ def asks(text: str) -> bool:
     for line in text.split("\n"):
         mark = FENCE.match(line)
         if fence is not None:
-            if mark and mark[1].startswith(fence) and not mark[2].strip():
+            if mark and not mark[1].strip("> \t") and mark[2].startswith(fence) and not mark[3].strip():
                 fence = None
             line = ""
-        elif mark:
-            fence, line = mark[1], ""
+        elif mark and not (mark[2][0] == "`" and "`" in mark[3]):  # that would be code within a line
+            fence, line = mark[2], ""
         if line.strip():
             paragraph.append(line)
         elif paragraph:
@@ -288,14 +289,15 @@ class _Reader:
 
     def _session_line(self, record, time):
         message = _dict(record.get("message"))
-        if message.get("model") == "<synthetic>" or record.get("isVirtual"):  # Claude Code's own words
-            if record.get("isApiErrorMessage") is True:
-                self.turn_over = False
-            return
+        # Text with no model behind it is Claude Code's own. A call is the session's even
+        # then: those it makes from inside the REPL tool are written so.
+        own_words = message.get("model") == "<synthetic>" or record.get("isVirtual")
+        if record.get("isApiErrorMessage") is True:
+            self.turn_over = False
         content = message.get("content")
         for block in content if isinstance(content, list) else ():
             block = _dict(block)
-            if block.get("type") == "text" and _text(block.get("text")):
+            if block.get("type") == "text" and _text(block.get("text")) and not own_words:
                 self.last_said, self.said_at, self.open_message = block["text"], time, True
                 self.turn_over = True
                 self._active(time)

@@ -58,12 +58,12 @@ def write_transcripts(made):
 def listing(made):
     """A claude that lists eight sessions: all in harbor but the seventh, which is in no project's folder."""
     def entry(number, cwd, **keys):
-        return {"sessionId": f"s-{number}", "cwd": str(cwd), "status": "busy", **keys}
+        return {"sessionId": session_id(number), "cwd": str(cwd), "status": "busy", **keys}
     return [entry(1, made.worktree("harbor", "Issue-6")), entry(2, made.source("harbor")),
             entry(3, made.source("harbor"), status="waiting", waitingFor="permission prompt"),
-            {"id": "b-4", "state": "blocked", "cwd": str(made.source("harbor"))},
+            {"id": "b-4", "sessionId": session_id(4), "state": "blocked", "cwd": str(made.source("harbor"))},
             entry(5, made.worktree("harbor", "Issue-8")),
-            *(entry(n, made.home if n == 7 else made.source("harbor"), sessionId=session_id(n), status="idle")
+            *(entry(n, made.home if n == 7 else made.source("harbor"), status="idle")
               for n in (6, 7, 8))]
 
 
@@ -94,11 +94,11 @@ def test_output_passes_the_reader(made, tmp_path):
     got = read_back(ran.stdout)
     assert got.projects == ("harbor", "quarry")  # a name given twice counts once
     assert got.sessions[:5] == (
-        Session("working", id="s-1", site="harbor", issue="Issue-6"),
-        Session("working", id="s-2", site="harbor"),
-        Session("needs_operator", id="s-3", waiting_for="permission prompt", site="harbor"),
-        Session("needs_operator", id="b-4", site="harbor"),
-        Session("working", id="s-5", site="harbor", issue="Issue-8"))
+        Session("working", id=session_id(1), site="harbor", issue="Issue-6"),
+        Session("working", id=session_id(2), site="harbor"),
+        Session("needs_operator", id=session_id(3), waiting_for="permission prompt", site="harbor"),
+        Session("needs_operator", id=session_id(4), site="harbor"),
+        Session("working", id=session_id(5), site="harbor", issue="Issue-8"))
     assert [(s.state, s.site, s.issue, s.last_said) for s in got.sessions[5:]] == [
         ("waiting_on_job", "harbor", None, "The crane stands ready"), ("idle", "harbor", "Issue-4", STATES),
         ("unknown", "harbor", None, None)]
@@ -233,7 +233,10 @@ def test_many_large_transcripts_within_the_time_limit(made, tmp_path):
     assert time.monotonic() - started < 15 and ran.returncode == 0
     got = read_back(ran.stdout)
     assert [i.issue for i in got.issues] == ["Issue-6", "Issue-7"]
-    assert len(got.sessions) == 20 and STATES in {session.last_said for session in got.sessions}
+    said = [session.last_said for session in got.sessions]
+    # How many are read depends on the machine. The others are never passed over in silence.
+    assert len(said) == 20 and STATES in said and set(said) <= {STATES, None}
+    assert [n.reason for n in got.not_read if n.part == "transcripts"] == [snapshot_writer.TIME_LIMIT] * (None in said)
 
 
 @pytest.mark.parametrize("both", [False, True], ids=["output", "output-and-errors"])

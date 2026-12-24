@@ -172,7 +172,9 @@ acknowledging a security report within seven days (BRule-6).
   prints, and a part of the transcript of each session in that list. No other
   command finds either folder by itself, reads devagent's state files or a
   transcript, or starts `claude`; the others read only what an installation
-  config names.
+  config names. It opens the transcript of every listed session, whatever its
+  project, since that is where the issue it works on is found. Of a session it
+  finds to be in a project that is not named, it prints the state alone.
 - SR-4: Gantry plans with two shared resources, agent lanes and the
   operator's attention, each of them one pool across all sites.
 - SR-5: Gantry stores the requirements trace and shows it. It does not judge

@@ -116,6 +116,13 @@ def skill(name, time):
     return calls("Skill", {"skill": name}, time, {"success": True})
 
 
+def in_repl(*records):
+    """The same calls and results, made from inside Claude Code's REPL tool, which writes them in this form."""
+    return [{**record, "isVirtual": True, **({"isApiErrorMessage": False, "message": {
+        **record["message"], "model": "<synthetic>"}} if record["type"] == "assistant" else {})}
+            for record in flat(records)]
+
+
 # --- background jobs --------------------------------------------------------------------------
 
 
