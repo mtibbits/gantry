@@ -1,22 +1,33 @@
 """What a Claude Code transcript says of its session: the one module that knows the format (#280).
 
     Transcripts(environ).lines(session_id, late) -> (Ends, None) or (None, why not)
+    facts_of(ends, now, late) -> Facts
+    asks(text) -> bool
 
 Transcripts finds a session's file in Claude Code's own folder and reads the
 start and a bounded part of the end of it. Nothing is written, no link is
 followed, and a file of another session or of a subagent is never opened.
 
+facts_of says what the lines hold. A fact counts only from a field that Claude
+Code itself writes (who sent a line, which tool ran), never from text that
+merely looks right: a transcript holds text from files and web pages. A line it
+does not understand is skipped. It knows no project and no state of a session:
+gantry.snapshot_writer decides those.
+
 The format is Claude Code's own and no promised interface. docs/live-snapshot.md
 states what is read, how much of it, and what each fact decides.
 """
 
+import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import PurePath
 
-from gantry.config import classify_path
+from gantry.config import ID_TOKEN_RE, classify_path
 from gantry.devagent_records import _list
+from gantry.live_snapshot import StoppedBefore
 from gantry.roots import OutsideRoots, Roots, add_root, entry_confined, open_confined
 
 KEY = "Claude Code's transcripts"  # what a refusal calls every path here
@@ -124,3 +135,293 @@ class Transcripts:
             return None, MISSING
         except (OSError, ValueError, OutsideRoots):
             return None, UNREADABLE
+
+
+# --- the facts ----------------------------------------------------------------------------
+
+LINES_PER_LOOK = 4096  # how often the clock is asked
+OLDEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+# devagent's next.sh names the issue and the step in two of the lines it prints.
+RUNS_NEXT = re.compile(r"""(?:^|[\s;&|(])(?:bash|sh)\s+(?:"[^"\n]*|'[^'\n]*|\S*)\bnext\.sh(?=["'\s;&|)]|$)""")
+DISPATCH = re.compile(r"dispatch: ([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_-]+) (?:\S+ )?step [0-9]+ \([A-Za-z0-9-]+\)")
+BREAK_HEAD = "PHASE BREAK before step "
+BREAK_STEP = re.compile(r"([1-9][0-9]?) \(([A-Za-z0-9-]{1,40})\)(?::.*)?")  # used with fullmatch
+STEP_COMMANDS = "devagent:"
+
+NEWS = re.compile(r"<task-notification>\s*<task-id>")
+JOB_ID = re.compile(r"<task-id>([^<>\s]{1,100})</task-id>")
+JOB_STATUS = re.compile(r"<status>([a-z]+)</status>")
+ENDED = ("completed", "failed", "stopped", "killed")
+
+QUESTION = re.compile(r"""[?\N{FULLWIDTH QUESTION MARK}]["')\]*_\u2019\u201d]*(?=\s|$)""")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})(.*)")
+INLINE_CODE = re.compile(r"`+[^`]*`+")
+
+
+@dataclass(frozen=True)
+class Job:
+    """A background job of the session with no end reported."""
+
+    started: datetime | None  # None when its start was not read
+    heard: datetime | None  # the last word from it
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the lines say. Each fact but the issue comes from the end part alone."""
+
+    last_said: str | None  # the session's last message, whole
+    said_at: datetime | None
+    asks: bool  # that message asks, and no word of the operator follows it
+    operator_seen: bool
+    answered: bool  # the session spoke after the operator's last word
+    jobs: tuple[Job, ...]
+    project: str | None  # set together with `issue`: the last one devagent handed a step of
+    issue: str | None
+    stopped_before: StoppedBefore | None  # of a phase break that nothing has ended
+    break_dropped: bool  # there is such a break, and its step does not have the known form
+    last_line_whole: bool  # False too when there is no line at all
+    last_activity: datetime | None
+
+
+def asks(text: str) -> bool:
+    """Whether a message asks: a line of its last paragraph, code left out, has a
+    question mark at the end of a word."""
+    fence, paragraph, last = None, [], []
+    for line in text.split("\n"):
+        mark = FENCE.match(line)
+        if fence is not None:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = None
+            line = ""
+        elif mark:
+            fence, line = mark[1], ""
+        if line.strip():
+            paragraph.append(line)
+        elif paragraph:
+            paragraph, last = [], paragraph
+    return any(QUESTION.search(INLINE_CODE.sub("", line)) for line in paragraph or last)
+
+
+def _parsed(line: bytes) -> dict | None:
+    try:
+        record = json.loads(line.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value.strip() else None
+
+
+def _first_block(content) -> dict:
+    return _dict(content[0]) if isinstance(content, list) and content else {}
+
+
+def _later(one, other):
+    return max((time for time in (one, other) if time is not None), default=None)
+
+
+class _Reader:
+    """Takes the lines of one part of a transcript in order, and keeps what they say."""
+
+    def __init__(self, now):
+        self.now = now
+        self.last_said = self.said_at = None
+        self.open_message = False  # no word of the operator has followed the last message
+        self.operator_seen = self.answered = False
+        self.calls = {}  # {the id of a tool call: (tool, input)}
+        self.jobs = {}  # {id: Job}
+        self.over = set()  # the ids of jobs that ended: late news does not revive one
+        self.named = (None, None)
+        self.stopped_before, self.break_dropped = None, False
+        self.last_line_whole = False
+        self.last_activity = None
+
+    def read(self, lines, late) -> bool:
+        """Whether all lines were read in time."""
+        for n, line in enumerate(lines):
+            if n % LINES_PER_LOOK == 0 and late():
+                return False
+            record = _parsed(line)
+            self.last_line_whole = record is not None
+            if record is None or record.get("isSidechain"):
+                continue
+            kind, time = record.get("type"), self._time(record.get("timestamp"))
+            if kind == "assistant":
+                self._session_line(record, time)
+            elif kind == "user":
+                self._user_line(record, time)
+            elif kind == "attachment":
+                self._attachment(_dict(record.get("attachment")), time)
+            elif kind == "queue-operation" and record.get("operation") == "enqueue":
+                self._news(record.get("content"), time)
+        return True
+
+    def _time(self, value) -> datetime | None:
+        try:
+            time = datetime.fromisoformat(value)
+            if time.tzinfo is None or not OLDEST <= time <= self.now:
+                return None
+            return time.astimezone(timezone.utc).replace(microsecond=0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    # who speaks
+
+    def _session_line(self, record, time):
+        message = _dict(record.get("message"))
+        if message.get("model") == "<synthetic>" or record.get("isVirtual"):
+            return  # Claude Code's own words
+        content = message.get("content")
+        for block in content if isinstance(content, list) else ():
+            block = _dict(block)
+            if block.get("type") == "text" and _text(block.get("text")):
+                self.last_said, self.said_at, self.open_message = block["text"], time, True
+                self.answered = self.operator_seen
+                self.last_activity = _later(self.last_activity, time)
+            elif block.get("type") == "tool_use":
+                self._call(block)
+                self.last_activity = _later(self.last_activity, time)
+
+    def _user_line(self, record, time):
+        if record.get("isMeta") or record.get("isCompactSummary"):
+            return
+        content = _dict(record.get("message")).get("content")
+        block = _first_block(content)
+        if block.get("type") == "tool_result":
+            self.last_activity = _later(self.last_activity, time)
+            self._result(block.get("tool_use_id"), _dict(record.get("toolUseResult")), time)
+            return
+        sender = _dict(record.get("origin")).get("kind")
+        if sender == "human" or ("origin" not in record and record.get("promptSource") == "sdk"):
+            self._operator(time)
+        elif sender == "task-notification":
+            self._news(content if isinstance(content, str) else block.get("text"), time)
+
+    def _attachment(self, attachment, time):
+        kind = attachment.get("type")
+        if kind == "queued_command":
+            if attachment.get("commandMode") == "task-notification":
+                self._news(attachment.get("prompt"), time)
+            elif _dict(attachment.get("origin")).get("kind") == "human":
+                self._operator(time)
+        elif kind == "task_status":
+            if attachment.get("status") == "running":
+                self._heard(attachment.get("taskId"), time)
+            elif attachment.get("status") in ENDED:
+                self._ended(attachment.get("taskId"))
+
+    def _operator(self, time):
+        self.operator_seen, self.answered, self.open_message = True, False, False
+        self._end_break()
+        self.last_activity = _later(self.last_activity, time)
+
+    # tools
+
+    def _call(self, block):
+        call, given = block.get("id"), _dict(block.get("input"))
+        if isinstance(call, str):
+            self.calls[call] = (block.get("name"), given)
+        if block.get("name") == "Skill" and str(given.get("skill")).startswith(STEP_COMMANDS):
+            self._end_break()
+
+    def _result(self, call, result, time):
+        tool, given = self.calls.get(call, (None, {})) if isinstance(call, str) else (None, {})
+        if tool in ("Bash", "PowerShell"):
+            self._started(result.get("backgroundTaskId"), time)
+            command, output = given.get("command"), result.get("stdout")
+            if isinstance(command, str) and isinstance(output, str) and RUNS_NEXT.search(command):
+                self._next_output(output)
+        elif tool in ("Agent", "Task") and result.get("status") == "async_launched":
+            self._started(result.get("agentId"), time)
+        elif tool == "SendMessage":
+            self._started(result.get("resumedAgentId"), time)
+        elif tool == "Monitor":
+            self._started(result.get("taskId"), time)
+        elif tool == "TaskStop":
+            self._ended(result.get("task_id"))
+        elif tool == "AskUserQuestion" and _dict(result.get("answers")):
+            self._operator(time)
+
+    def _next_output(self, output):
+        for line in output.split("\n"):
+            line = line.removesuffix("\r")
+            if line.startswith(BREAK_HEAD):
+                step = BREAK_STEP.fullmatch(line, len(BREAK_HEAD))
+                self.stopped_before = StoppedBefore(int(step[1]), step[2]) if step else None
+                self.break_dropped = step is None
+            elif (named := DISPATCH.match(line)) and ID_TOKEN_RE.fullmatch(named[1]):
+                self.named = named.groups()
+                self._end_break()
+
+    def _end_break(self):
+        self.stopped_before, self.break_dropped = None, False
+
+    # background jobs
+
+    def _started(self, job, time):
+        """A job starts, or an agent that had not ended is spoken to again."""
+        if isinstance(job, str) and job not in self.jobs:
+            self.jobs[job] = Job(time, time)
+            self.over.discard(job)
+        else:
+            self._heard(job, time)
+
+    def _heard(self, job, time):
+        if isinstance(job, str) and job not in self.over:
+            known = self.jobs.get(job, Job(None, None))
+            self.jobs[job] = Job(known.started, _later(known.heard, time))
+
+    def _ended(self, job):
+        if isinstance(job, str):
+            self.jobs.pop(job, None)
+            self.over.add(job)
+
+    def _news(self, text, time):
+        """What Claude Code tells the session of its jobs. The head alone counts: a job's own text follows it."""
+        if not isinstance(text, str) or not NEWS.match(text):
+            return
+        head = text.partition("<summary>")[0]
+        status = JOB_STATUS.search(head)
+        for job in JOB_ID.findall(head):
+            if status and status[1] in ENDED:
+                self._ended(job)
+            else:
+                self._heard(job, time)
+
+
+def facts_of(ends: Ends, now: datetime, late) -> Facts | None:
+    """What the transcript's two ends say at `now`; None when the time for transcripts ended first.
+
+    The start is asked for the issue alone, when the end names none: anything
+    else there may have ended in the part that was not read."""
+    end = _Reader(now)
+    if not end.read(ends.end, late):
+        return None
+    project, issue = end.named
+    if issue is None and ends.start:
+        start = _Reader(now)
+        if not start.read(ends.start, late):
+            return None
+        project, issue = start.named
+    return Facts(
+        last_said=end.last_said,
+        said_at=end.said_at,
+        asks=end.open_message and asks(end.last_said),
+        operator_seen=end.operator_seen,
+        answered=end.answered,
+        jobs=tuple(end.jobs.values()),
+        project=project,
+        issue=issue,
+        stopped_before=end.stopped_before,
+        break_dropped=end.break_dropped,
+        last_line_whole=end.last_line_whole,
+        last_activity=end.last_activity,
+    )
