@@ -35,16 +35,27 @@ def _label(root) -> str:
     return root.key
 
 
-def public_text(text: str, roots) -> str:
-    """`text` with each root's path, as configured and as resolved, replaced
-    by its label, the longest path first."""
+def path_labels(roots) -> list[tuple[str, str]]:
+    """(path, label) for each root's path, as configured and as resolved, the
+    longest path first: what public_text replaces."""
     pairs = {}
     for root in roots.roots:
         for path in (str(root.given), str(root.path)):
             pairs.setdefault(path, _label(root))
-    for path in sorted(pairs, key=len, reverse=True):
-        text = text.replace(path, pairs[path])
+    return sorted(pairs.items(), key=lambda pair: len(pair[0]), reverse=True)
+
+
+def label_paths(text: str, labels) -> str:
+    """`text` with each path of `labels` (path_labels') replaced by its label."""
+    for path, label in labels:
+        text = text.replace(path, label)
     return text
+
+
+def public_text(text: str, roots) -> str:
+    """`text` with each root's path replaced by its label. For many texts, call
+    path_labels once and label_paths for each."""
+    return label_paths(text, path_labels(roots))
 
 
 def sample_mode(config, *, samples=None, roots=None) -> bool:

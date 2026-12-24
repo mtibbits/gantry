@@ -6,7 +6,8 @@ four text readers (read_stuck, read_checklist, read_log, read_plan) take text
 and never raise on any str; read_checklist also reads a committed version
 passed in as text. No build calls read_log: it is for the live pages' choice
 between two copies of an issue (#285). The two file-level readers
-(read_issue_records, read_site_records) read through gantry.roots and follow no link. Callers:
+(read_issue_records, read_site_records) read through gantry.roots and follow no link;
+read_issue_texts gives one issue's checklist and STUCK unparsed (#320). Callers:
 the full build reads each site once, before its pages (gantry.build.read_records),
 and keeps the SiteRecords on its result; the pages' workflow phase rows
 (gantry.phases, #173) and the fire collector (#32) read them, a --site build
@@ -752,12 +753,13 @@ def _described(record: Record, stuck) -> Record:
 
 
 def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented=False,
-                 newer_than=None, described=None) -> IssueRecords:
+                 newer_than=None, described=None, reader=None) -> IssueRecords:
     """The three records of a folder already known not to be a link. With plans=False the plan
     is never opened: a plain imPlan.md the listing shows is LISTED (#171). With documented=True
     (the portfolio JSON holds this issue's marker, #202) a STUCK that _stuck_listed admits is
     LISTED too, unless `described` (the document's `stuck`, #284) says to open it: then _described
-    decides. Every other STUCK is opened as before."""
+    decides. Every other STUCK is opened as before. A `reader` takes the place of the STUCK and
+    checklist parsers."""
     try:
         listed = _list(roots, folder, site)
     except FileNotFoundError:
@@ -772,8 +774,8 @@ def _read_folder(roots, folder: str, issue: str, site, *, plans=True, documented
         if described is not None:
             stuck = _described(_record(roots, folder, entries, STUCK_FILE, read_stuck, site), described)
     else:
-        stuck = _record(roots, folder, entries, STUCK_FILE, read_stuck, site)
-    checklist = _record(roots, folder, entries, CHECKLIST_FILE, read_checklist, site)
+        stuck = _record(roots, folder, entries, STUCK_FILE, reader or read_stuck, site)
+    checklist = _record(roots, folder, entries, CHECKLIST_FILE, reader or read_checklist, site)
     if plans:
         plan = _record(roots, folder, entries, PLAN_FILE, read_plan, site)
     else:
@@ -819,6 +821,28 @@ def read_issue_records(roots, issue_dir, *, site=None) -> IssueRecords:
         if not entry.is_dir:
             return _all_unreadable(issue, FOLDER_NOT_DIR)
     return _read_folder(roots, folder, issue, site)
+
+
+@dataclass(frozen=True)
+class IssueTexts:
+    """An issue's checklist.md and STUCK as text; None: no such file, or it is in `not_read`."""
+
+    checklist: str | None
+    stuck: str | None
+    not_read: dict[str, str]  # {"checklist" or "stuck": why it could not be read}
+
+
+def read_issue_texts(roots, planning_dir, issue: str, *, site) -> IssueTexts | None:
+    """The two files of one issue folder, unparsed (#320), or None when it has neither or is gone.
+
+    `issue` must be the name of a folder that read_site_records read: that
+    one is a direct subfolder and no link. It is not checked again here."""
+    folder = _read_folder(roots, os.path.join(os.fspath(planning_dir), issue), issue, site, plans=False, reader=str)
+    records = {"checklist": folder.checklist, "stuck": folder.stuck}
+    if all(record.status == ABSENT or record.reason == FOLDER_MISSING for record in records.values()):
+        return None
+    return IssueTexts(folder.checklist.value, folder.stuck.value,
+                      {part: record.reason for part, record in records.items() if record.status == UNREADABLE})
 
 
 def read_site_records(roots, planning_dir, *, site=None, stuck_listed=frozenset(),

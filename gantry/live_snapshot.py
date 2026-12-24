@@ -43,6 +43,9 @@ RECORD_PARTS = ("checklist", "stuck")
 READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
 STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
 
+# The reason of a missing machine that only the server reads. No config can name one before #282.
+BY_SERVER = "not read by a build"
+
 LABEL = "the snapshot"
 NOT_JSON = "the snapshot is not valid JSON: {reason}"
 REPEATED = "the snapshot uses a key twice in one object"
@@ -55,6 +58,12 @@ TOO_OLD = "the snapshot was taken {n} seconds before the reference time; the lim
 
 # Used with fullmatch. The hour is bounded because newer Pythons read 24:00 and older ones refuse it.
 TIME_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z")
+
+
+def time_text(at: datetime) -> str:
+    """An aware time as the format writes it. Not by strftime: its %Y does not pad an early year on every
+    Python. OverflowError when UTC cannot hold it."""
+    return at.astimezone(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds") + "Z"
 
 
 @dataclass(frozen=True)

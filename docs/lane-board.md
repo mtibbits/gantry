@@ -233,6 +233,196 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 - A session with no id can be in `sessions` twice, now and past, when its machine
   could read only a part of its list.
 
+## The page's value
+
+`gantry/lane_board.py` puts everything the lane board shows into one plain value:
+objects, lists, texts, numbers, true, false and null, which can be written as
+JSON. The page is drawn from it alone (#288). Until that page lands, the shape
+may change, and no command makes the value.
+
+- `read_lanes(result, config, sites, now)` does the reading, once, after a
+  build's pages are drawn. With no `lane_plan` in the config it reads nothing
+  and returns `None`.
+- `lane_value(inputs, roots=..., stamp=..., sample=..., limit=..., pages=...)`
+  makes the value. It opens no file and reads no clock.
+
+A build keeps no text of a checklist or a STUCK file, so `read_lanes` reads both
+again for three groups of issues: those in a lane, those that a snapshot names,
+and those with a STUCK file.
+
+Every time is text in UTC, `YYYY-MM-DDTHH:MM:SSZ`, or null when it is not known
+or has no form in UTC.
+
+### The value
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `stamp` | the build's stamp, as every page shows it | |
+| `sample` | whether this is the sample | |
+| `reference` | the time that ages are measured from | |
+| `limit` | the age in seconds past which a snapshot is old | |
+| `machines` | every configured machine, in the config's order | none is configured |
+| `lanes` | every lane, in the plan's order | the plan has none, or none could be read |
+| `sessions` | the sessions whose issue is not known or in no lane | there is none |
+| `problems` | the lane plan's problems, in its order | there is none |
+| `notices` | what you should know of the copies of issues' files | there is nothing |
+
+### A machine
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `name` | its name in the config | |
+| `kind` | how its snapshot stands, below | |
+| `taken_at` | when the snapshot was taken | `never` and `by_server` |
+| `reason` | why there is no current snapshot | `current` and `in_part` |
+| `not_read` | what that snapshot says it could not read | nothing, or there is no snapshot |
+
+| Kind of machine | When |
+|---|---|
+| `current` | its snapshot is recent and was read whole |
+| `in_part` | its snapshot is recent and names parts that it could not read |
+| `old` | its snapshot is older than the limit |
+| `last_read` | it gives none now, and the last one read is used; never in a build |
+| `never` | it gives none, and none is left from before |
+| `by_server` | only a running server reads it, not a build (#282) |
+
+### An unread part
+
+| Key | Holds | When null |
+|---|---|---|
+| `part` | its name ([live-snapshot.md](live-snapshot.md)) | |
+| `reason` | the machine's own reason | |
+| `site` | the site it is about, as the machine wrote it, even one that is not here | it is about no one site |
+| `issue` | the issue it is about | it is about no one issue |
+
+### A lane
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `name` | its name | |
+| `machine` | its own machine | |
+| `state` | one of the [states](#the-states) | |
+| `reason` | why, in one line | |
+| `since` | since when | that is not known |
+| `on` | a ref to the issue it is on, which can be a finished one | it is on none |
+| `next` | a ref to the next issue | there is none, or its machine's snapshot is missing or old, or could not read its sessions |
+| `next_unsure` | the machines whose list of dependencies was never read | `next` is null, or each was read |
+| `needs` | how many things need you now; past ones are not counted | |
+| `rests_on` | the machines whose snapshots gave the state | |
+| `sessions` | the sessions on its issues, finished ones too | there is none |
+| `issues` | its open issues in the plan's order, the held-back ones last | none is open |
+
+### A ref
+
+| Key | Holds |
+|---|---|
+| `site` | the issue's site |
+| `issue` | its id |
+
+### An issue
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `site` | its site | |
+| `issue` | its id | |
+| `shown` | its name in this lane, with its site when the lane has several | |
+| `title` | its leaf's title | it has no leaf, or its site was not built |
+| `href` | the address of its leaf, from the output folder | `no_link` is set |
+| `no_link` | why it has no link, below | `href` is set |
+| `note` | the plan's note | none is written |
+| `status` | `new`, `in_progress` or `parked` | its records are not known, or its checklist has no step or an unknown glyph, and nothing says that it was started |
+| `held_back` | whether the plan holds it back | |
+| `stuck` | `question` or `stuck`: what its STUCK file is | the copy that counts has none |
+| `not_known` | why its records are not known | they are known |
+| `past` | whether the copy that counts comes from an old snapshot, or the last one read | |
+| `phases` | how its five phases look | it has no checklist, and nothing says that one went unread |
+| `waits_for` | what it waits for | nothing |
+
+| No link | When |
+|---|---|
+| `no_leaf` | its site's `WBS.md` does not have it |
+| `not_built` | its site was not built |
+| `not_written` | its site has no page in this build |
+
+### Phases
+
+| Key | Holds | When null |
+|---|---|---|
+| `looks` | five words, one for each phase, as on the [worksite page](worksite-page.md) | |
+| `why` | why they are not known | at least one is known |
+
+### A wait
+
+| Key | Holds | When null |
+|---|---|---|
+| `text` | the issue as the page shows it, or the entry as written | |
+| `at` | `[lane, place]`: where the value's `lanes` and that lane's `issues` have it | no lane draws it |
+
+### A session
+
+| Key | Holds | When null |
+|---|---|---|
+| `machine` | the machine it runs on | |
+| `seen_at` | when that machine's snapshot was taken | |
+| `past` | whether the snapshot is old, or the last one read | |
+| `state` | what it is doing ([live-snapshot.md](live-snapshot.md)) | |
+| `name` | its name | not known |
+| `waiting_for` | what it waits for | not known |
+| `site` | the site it works on | not known |
+| `issue` | the issue it works on | not known |
+| `since` | since when it is in that state | not known |
+| `shown` | its issue's name, as in its lane; with its site when in no lane | `issue` is null |
+
+### A problem
+
+| Key | Holds | When null |
+|---|---|---|
+| `where` | the place in the lane plan | it is about the whole file |
+| `message` | what is wrong ([lane-plan.md](lane-plan.md)) | |
+
+### A notice
+
+| Key | Holds | When null |
+|---|---|---|
+| `kind` | what it is about, below | |
+| `site` | the issue's site | |
+| `issue` | its id | |
+| `machine` | the machine that has the copy | it is the planning copy |
+| `past` | whether the copy comes from an old snapshot, or the last one read | |
+| `why` | why the copy is not the one that counts: `older`, `same_log`, `parted` or `not_read` | `left_over` |
+
+| Kind of notice | When |
+|---|---|
+| `conflict` | the copy and the one that counts have parted: each log has an entry that the other lacks |
+| `left_over` | only the planning copy still has the STUCK file, and every machine shows that it is gone |
+| `unused_stuck` | the copy has a STUCK file that differs from the one that counts |
+
+### What the value leaves out
+
+What a session last said, the text and options of a question, and a STUCK file's
+reason are never in it. A session's name and what it waits for are.
+
+No path of this run's own folders is in it: each is replaced by its config key.
+Two kinds of path stay. One is any path outside this run's own folders, on this
+machine or another, such as in what a session waits for. The other is one of
+this run's paths that a lane plan problem shows escaped, as with a letter
+outside ASCII or a backslash, as on the other pages. A character that UTF-8
+cannot write is shown as its code, `\udc80`. All other text is as it was written,
+and the page escapes it.
+
+### What the value does not say
+
+- `current` says that the snapshot is recent and was read whole. It does not say
+  that the machine reports every site of its lanes.
+- An issue whose `not_known` is null can still have newer files on a machine with
+  no current snapshot. That machine's `kind` says so.
+- An issue can be `not_known` although a copy of its files was read, and its
+  `phases` then come from that copy. [The states](#the-states) lists the cases.
+- An issue whose `not_known` is null can have a checklist with no step, or with a
+  glyph that devagent does not write. Its `phases` are then unknown, with the
+  reason in `why`, and `decide_lanes` can still offer it as the next issue. A step
+  name that Gantry does not know also leaves `phases` unknown, but not `status`.
+
 ## Known limits
 
 - devagent logs a repeated wait only when its text changes. Running the merge
