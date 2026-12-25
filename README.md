@@ -141,7 +141,7 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   ([docs/week-plan.md](docs/week-plan.md)); its last line counts the
   installation's fires, `fires: N; sources not fully read: M`
   ([docs/daily-screen.md](docs/daily-screen.md#fires)). Every page starts with a
-  navigation bar that links the index and the views
+  navigation bar that links the index and the views, and any links of your own
   ([docs/worksite-page.md](docs/worksite-page.md#the-navigation-bar)); `--site <name>`
   builds one site's page, with no bar.
 - `gantry portfolio --config <file>` checks the installation's portfolio
