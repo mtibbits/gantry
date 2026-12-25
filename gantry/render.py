@@ -14,6 +14,7 @@ import math
 import re
 from fractions import Fraction
 
+from gantry.links import home_href
 from gantry.roots import PACKAGE_KEY, package_root, package_roots, read_bytes_confined
 
 
@@ -43,9 +44,18 @@ def esc(x) -> str:
     return html.escape(str(x), quote=True)
 
 
-def stamp_html(stamp: str):
-    """The build stamp's paragraph, or nothing when there is no stamp."""
-    return Markup(f'<p class="label stamp">{esc(stamp)}</p>') if stamp else ""
+HOME_CLASS = "home-link"
+HOME_TEXT = "About Gantry"
+
+
+def stamp_html(stamp: str, *, sample: bool, from_top: bool):
+    """The build stamp's paragraph, or nothing when there is no stamp. In sample mode (`sample`) it
+    ends with the home link (#90), whose href depends on whether the page is `from_top`, at the
+    output folder's top level. Both are always given, so that no view drops the link in silence."""
+    if not stamp:
+        return ""
+    home = f' <a class="{HOME_CLASS}" href="{home_href(from_top=from_top)}">{esc(HOME_TEXT)}</a>' if sample else ""
+    return Markup(f'<p class="label stamp">{esc(stamp)}{home}</p>')
 
 
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z][A-Z0-9_]*)\}\}")

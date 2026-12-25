@@ -106,7 +106,7 @@ def render_index(result, *, headline="", extra=None, view_links=None) -> str:
         render.asset("templates/index.html"),
         NAV_CSS=nav.css(),
         TITLE=TITLE,
-        STAMP=render.stamp_html(result.stamp),
+        STAMP=render.stamp_html(result.stamp, sample=result.sample_mode, from_top=True),
         HEADLINE=headline,
         WARNINGS=Markup("".join(f"<li>{esc(text)}</li>" for _, text in warnings)),
         FINISH_LABEL=FINISH_LABEL.format(lanes=LANES_DEFAULT, label=SCHEDULE_LABEL),

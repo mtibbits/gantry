@@ -1292,9 +1292,10 @@ def _trace_panel(trace, verify=None):
 
 
 def render_page(site, data, *, default_unit_hours, inputs=None, stamp="", trace=None) -> str:
-    """The worksite page for one site's parsed WBS.md, as one HTML text."""
+    """The worksite page for one site's parsed WBS.md, as one HTML text; `stamp` is a plain text. A
+    direct render, which no build makes: never in sample mode."""
     return render_model(page_model(site, data, default_unit_hours=default_unit_hours, inputs=inputs, trace=trace),
-                        stamp=stamp)
+                        stamp=render.stamp_html(stamp, sample=False, from_top=False))
 
 
 def _phase_legend():
@@ -1320,7 +1321,8 @@ def _pane():
 
 
 def render_model(m, *, stamp="") -> str:
-    """The worksite page for a page_model result, as one HTML text; `stamp` is the build stamp, if any."""
+    """The worksite page for a page_model result, as one HTML text; `stamp` is the build stamp's
+    paragraph (render.stamp_html), if any."""
     site = m["site"]
     net = m["network"]
     items = m["schedule"]["items"]
@@ -1349,7 +1351,7 @@ def render_model(m, *, stamp="") -> str:
         NAV_CSS=nav.css(),
         PHASE_LEGEND=_phase_legend(),
         SITE=site,
-        STAMP=render.stamp_html(stamp),
+        STAMP=stamp,
         STATUS=_note(status),
         ESTIMATES=Markup(f'<p class="label">{esc(m["notes"]["estimates"])}</p>') if m["notes"]["estimates"] else "",
         NON_TIME=_note(m["notes"]["non_time"]),

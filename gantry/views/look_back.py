@@ -605,18 +605,18 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
     """The page of a LookBack, for the output folder's top level, as one HTML text.
 
     `zone` is the zone that days and times are written in, a tzinfo, or None for the zone of the machine
-    that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the time that the actuals
-    were made is left out, and so is the note that reads it: that time is when the sample tool ran, and a
-    page that read it would change from one sample document to the next. The page holds two empty slots,
-    which the build fills as it writes the page: nav.SLOT for the navigation bar and WEEKS_SLOT for the
-    links to other weeks (place_weeks)."""
+    that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the stamp links home (#90).
+    The time that the actuals were made is then left out, and so is the note that reads it: that time is
+    when the sample tool ran, and a page that read it would change from one sample document to the next.
+    The page holds two empty slots, which the build fills as it writes the page: nav.SLOT for the
+    navigation bar and WEEKS_SLOT for the links to other weeks (place_weeks)."""
     if sample_mode:
         look = replace(look, coverage=replace(look.coverage, generated_at=None))
     page = _Page(look, zone)
     # The window's title names the week, so tabs, bookmarks and history entries of several weeks differ.
     return fill(render.asset("templates/look_back.html"), NAV_CSS=nav.css(), TITLE=TITLE,
                 PAGE_TITLE=INDEX_LINK.format(start=_day_time(page.local(look.start))),
-                STAMP=render.stamp_html(stamp),
+                STAMP=render.stamp_html(stamp, sample=sample_mode, from_top=True),
                 BODY=Markup(_body(page)),
                 DATA=embed_json({"stamp": stamp, "look": _data(look)}),
                 PAGE_JS=_script("static/look_back.js"))

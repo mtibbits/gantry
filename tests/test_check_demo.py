@@ -18,7 +18,7 @@ import pytest
 import check_demo
 import helpers_devagent as hd
 from gantry.stamp import BUILT_STAMP
-from helpers_config import lands, written_bytes
+from helpers_config import HOME_LINK_CASES, home_links, home_of, lands, write_home_link_case, written_bytes
 from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, LOOK_BACKS, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
@@ -235,9 +235,9 @@ EDITS = {
                               f"index.html: links a page for the NOT_BUILT site {NO_WBS}"),
     "not-built-site-unnamed": (lambda f: sub(f, "index.html", f'<li><span class="name">{NO_WBS}</span>.*?</li>', ""),
                                f"index.html: does not name the NOT_BUILT site {NO_WBS}"),
-    "stamp-missing": (lambda f: swap(f, QUARRY, f'<p class="label stamp">{STAMP}</p>', ""),
+    "stamp-missing": (lambda f: sub(f, QUARRY, f'<p class="label stamp">{STAMP} <a .*?</a></p>', ""),
                       f'{QUARRY}: no stamp "{STAMP}"'),
-    "stamp-wrong-date": (lambda f: swap(f, QUARRY, f'stamp">{STAMP}<', 'stamp">sample data as of 2001-01-01<'),
+    "stamp-wrong-date": (lambda f: swap(f, QUARRY, f'stamp">{STAMP} <', 'stamp">sample data as of 2001-01-01 <'),
                          f'{QUARRY}: no stamp "{STAMP}"'),
     "stamp-twice": (lambda f: insert(f, QUARRY, f'<p class="stamp">{STAMP}</p>'), f'{QUARRY}: no stamp "{STAMP}"'),
     "built-stamp": (lambda f: insert(f, QUARRY, "<p>" + BUILT_STAMP.format(when="2031-05-06 12:00 UTC", date=AS_OF) + "</p>"),
@@ -264,6 +264,19 @@ def test_a_bar_link_is_checked_but_does_not_count_as_the_index_linking_a_page():
     page = check_demo.Page('<nav><a href="week.html">a</a></nav><ul><li><a href="rtm.html">b</a></li></ul>')
     assert page.links == ["week.html", "rtm.html"]
     assert page.content_links == ["rtm.html"]
+
+
+def test_a_home_link_is_not_the_pages_own():
+    page = check_demo.Page('<p class="label stamp">s <a class="home-link" href="../">a</a></p>')
+    assert (page.links, page.content_links, page.home_links) == ([], [], ["../"])
+
+
+@pytest.mark.parametrize("case", list(HOME_LINK_CASES))
+def test_home_link_cases(case, tmp_path):
+    _, _, passes = write_home_link_case(tmp_path, case)
+    found = check_demo.links(tmp_path)
+    assert found, "the case holds no link"
+    assert all(problem is None for _, _, problem in found) is passes
 
 
 def test_only_the_bar_links_the_look_backs(copy, capsys):
@@ -374,9 +387,11 @@ def test_expected_list_is_well_formed():
 
 def test_links_agree_with_helpers(demo_out):
     links = check_demo.links(demo_out)
+    homes = {page: home_links(text_of(demo_out, page)) for page in {page for page, _, _ in links}}
     compared = 0
     for page, href, problem in links:
-        assert (problem is None) == lands(demo_out, page, href), (page, href, problem)
+        home = href in homes[page] and href == home_of(page)
+        assert (problem is None) == (home or lands(demo_out, page, href)), (page, href, problem)
         compared += 1
     assert compared >= 9
 

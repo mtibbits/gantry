@@ -257,7 +257,7 @@ or has no form in UTC.
 | Key | Holds | When null or empty |
 |---|---|---|
 | `stamp` | the build's stamp, as every page shows it | |
-| `sample` | whether this is the sample | |
+| `sample` | whether this is the sample: the page's stamp then ends with the "About Gantry" link | |
 | `reference` | the time that ages are measured from | |
 | `limit` | the age in seconds past which a snapshot is old | |
 | `machines` | every configured machine, in the config's order | none is configured |

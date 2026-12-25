@@ -549,4 +549,5 @@ def render_week(plan, result, stamp) -> str:
             "not_built": [[s.name, s.reason] for s in _not_built(result)]}
     return fill(render.asset("templates/week.html"), LEAF_COLOURS=leafbox.colours(), PHASE_CSS=leafbox.phases_css(),
                 NAV_CSS=nav.css(), TITLE=TITLE,
-                STAMP=render.stamp_html(stamp), BODY=Markup(body), DATA=embed_json(data), PAGE_JS=_script("static/week.js"))
+                STAMP=render.stamp_html(stamp, sample=result.sample_mode, from_top=True), BODY=Markup(body),
+                DATA=embed_json(data), PAGE_JS=_script("static/week.js"))

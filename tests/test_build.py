@@ -22,10 +22,12 @@ from gantry.views.index import FINISH_NO_DATE
 from gantry.build import write_all
 from helpers_config import write_site_tree
 from helpers_config import (
+    HOME_LINK_CASES,
     append_bytes,
     content_links,
     copy_samples,
     demo_build,
+    home_stamp,
     lands,
     page_ids,
     page_links,
@@ -34,6 +36,8 @@ from helpers_config import (
     sample_build,
     sample_projects,
     snapshot,
+    stray_links,
+    write_home_link_case,
     write_site_tree,
     written_bytes,
 )
@@ -455,15 +459,20 @@ def written_pages(out):
             if p.is_file()}
 
 
+@pytest.mark.parametrize("case", list(HOME_LINK_CASES))
+def test_only_the_home_link_leaves_the_folder(case, tmp_path):
+    page, markup, passes = write_home_link_case(tmp_path, case)
+    assert (stray_links(tmp_path, page, markup) == []) is passes
+
+
 @pytest.mark.verifies("gantry:SR-2")
 def test_every_link_lands(tmp_path, monkeypatch):
     _, out, _, _ = demo_build(tmp_path, monkeypatch)
     pages = written_pages(out)
     counts = {}
     for rel, text in pages.items():
-        links = page_links(text)
-        counts[rel] = len(links)
-        assert all(lands(out, rel, href) for href in links), rel
+        counts[rel] = len(page_links(text))
+        assert stray_links(out, rel, text) == [], rel
     # The subject set cannot quietly empty: the index links 4 pages, the
     # week view (#38), the lane board (#288), the strategic page and the matrix, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
@@ -1549,7 +1558,7 @@ def test_demo_writes_week_page(tmp_path, monkeypatch):
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     text = (out / "week.html").read_bytes().decode("utf-8")
-    assert '<p class="label stamp">sample data as of 2026-01-20</p>' in text
+    assert home_stamp("../") in text
     printed = stdout.splitlines()
     # The lane board (#288), the look-back pages (#300), the strategic page (#23), then rtm.html and rtm.csv
     # (#73), are written between the week view and the index.

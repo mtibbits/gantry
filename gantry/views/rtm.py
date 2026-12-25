@@ -401,9 +401,11 @@ def _body(model) -> str:
             "</section>")
 
 
-def render_rtm(model, stamp) -> str:
-    """rtm.html from the model alone (D2): every row present with scripts off."""
-    return fill(render.asset("templates/rtm.html"), NAV_CSS=nav.css(), TITLE=TITLE, STAMP=stamp_html(stamp),
+def render_rtm(model, stamp, *, sample) -> str:
+    """rtm.html from the model alone (D2): every row present with scripts off. `sample` is whether
+    the build is in sample mode, for the stamp."""
+    return fill(render.asset("templates/rtm.html"), NAV_CSS=nav.css(), TITLE=TITLE,
+                STAMP=stamp_html(stamp, sample=sample, from_top=True),
                 BODY=Markup(_body(model)), DATA=embed_json(model), PAGE_JS=_script("static/rtm.js"))
 
 

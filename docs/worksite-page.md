@@ -1793,8 +1793,11 @@ cross-site link, or another view's link from a worksite page), a leaf's
 href is `<name>.html#leaf-<key>`; from a page at the output folder's top
 level, such as the index, it is `sites/<name>.html#leaf-<key>`. A browser
 matches the fragment, as written, to the id. `gantry/links.py` builds the
-anchor and both hrefs, so every view uses the same encoding, and the folder
-works opened from disk and under any path prefix.
+anchor and every href, so every view uses the same encoding, and the folder
+works opened from disk and under any path prefix. The only link that leaves
+the folder is "About Gantry", in the stamp of a page built in sample mode
+([The build stamp and sample mode](#the-build-stamp-and-sample-mode)). A test
+and the demo's check ([demo.md](demo.md)) refuse any other.
 
 A fragment that names an open leaf also pins it (#110), as in
 [The leaf details pane](#the-leaf-details-pane), when the page loads and on
@@ -1864,6 +1867,15 @@ first part, which every built page starts with. In **sample mode** it
 reads `sample data as of {date}` and carries no build time and no data
 time, so two builds of the same sample data on the same as-of date write
 byte-identical files, whenever the aggregator wrote the sample document.
+
+In sample mode the stamp's line ends with a link, **About Gantry**, to the
+folder above the output folder (#90): `../` from a page at the top level,
+`../../` from a page in `sites/`. On the published demo, which is served under
+`/demo/`, that is the public site. In a copy opened from disk it is whatever
+folder holds the output folder, and with `gantry serve` it is the index again,
+because the output folder is the top of what is served. The link is not part
+of the stamp's text or of the data a page embeds. A page outside sample mode
+never has it.
 
 **A `WBS.md` edited after the document is reported.** Gantry never runs
 the aggregator: a `WBS.md` edited after the document was written is not on
