@@ -6,15 +6,17 @@ import re
 import socket
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import pytest
 
+import check_demo
 import page_safety
 from gantry import links
 from gantry.build import build_all, write_all
 from gantry.config import ADDRESS_MAX, CONFIG_VERSION, ConfigError, LinkSettings, load_config
 from gantry.views import nav
-from helpers_config import run_main, write_config
+from helpers_config import demo_build, page_links, run_main, write_config
 from page_safety import (
     CHARSET_META,
     CSP_META,
@@ -25,8 +27,9 @@ from page_safety import (
     page_findings,
 )
 from page_script.harness import open_page, run_function
+from sample_roles import BUSY, LOOK_BACKS, SAMPLE_LINK
 from test_build import written_pages
-from test_nav import ALL_VIEWS, bars, block, spy, two_sites
+from test_nav import ALL_VIEWS, bars, block, sample_pages, spy, two_sites  # noqa: F401  # sample_pages is a fixture
 from test_worksite_page import find, text_of, tree
 
 SL = "/"
@@ -430,3 +433,42 @@ def test_the_build_opens_no_address(tmp_path, monkeypatch):
     monkeypatch.setattr(socket, "getaddrinfo", refused)
     code, _, stderr = run_main("--config", str(installation(tmp_path, *TWO)))
     assert code == 0, stderr
+
+
+# --- the demo ----------------------------------------------------------------------------
+
+
+def test_sample_pages_link_outside_once(sample_pages):
+    """Every page of the sample build leaves the folder once, to the sample's own reserved host."""
+    _, pages = sample_pages
+    assert len(pages) == 9 + len(LOOK_BACKS) == 14
+    for rel, page in pages.items():
+        away = [href for href in page_links(page) if urlsplit(href).scheme or href.startswith(SL)]
+        assert away == [SAMPLE_LINK[1]], rel
+        assert outside_links(page) == shown(SAMPLE_LINK), rel
+    assert urlsplit(SAMPLE_LINK[1]).hostname.endswith(".example")
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("rel", ["index.html", f"sites/{BUSY}.html", "lanes.html"])
+def test_sample_pages_pass_the_harness(node, sample_pages, rel):
+    out, _ = sample_pages
+    with open_page(out / rel) as page:
+        assert violations(page, links=[SAMPLE_LINK[1]]) == []
+        assert violations(page) == [HREF_VIOLATION]
+
+
+def test_demo_check_holds_the_link_to_the_bar(tmp_path, monkeypatch):
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    root = out.parent.parent  # the folder holding the samples copy
+    assert check_demo.check(out, root=root) == []
+    index = out / "index.html"
+    page = index.read_bytes().decode("utf-8")
+    (link,) = re.findall(r'<a href="https:[^>]*>[^<]*</a>', page)
+    for edited in (page.replace("</main>", link + "</main>"), page.replace("monitor.example", "other.example"),
+                   page.replace(' rel="noopener noreferrer"', "")):
+        assert edited != page
+        index.write_bytes(edited.encode("utf-8"))
+        (finding,) = check_demo.check(out, root=root)
+        assert finding.startswith("index.html: may load an external resource: href on <a> is not empty"), finding

@@ -27,7 +27,7 @@ from helpers_config import (content_links, copy_samples, demo_build, lands, page
 from helpers_demo import ROOT, child_env
 from helpers_look_back import G, merge, spans
 from helpers_strategic import page_data
-from sample_roles import LOOK_BACKS
+from sample_roles import LOOK_BACKS, SAMPLE_LINK
 from test_look_back import Eastern, work
 from test_look_back_page import has_id, said, week_links
 from test_nav import bar_links, block, read
@@ -531,14 +531,15 @@ DOCS = ROOT / "docs"
 
 def test_sample_weeks(tmp_path, monkeypatch):
     """The first acceptance criterion: the sample installation's build writes the week in progress and
-    the four before it, and every link lands, from the index and the strategic page too."""
+    the four before it, and every link lands, from the index and the strategic page too; only the
+    installation's own link (#293) leaves the folder."""
     monkeypatch.setattr(build, "look_back_zone", MACHINE_ZONE)
     code, out, _, err = demo_build(tmp_path, monkeypatch)
     assert (code, errors(err)) == (0, [])
     assert weeks_written(out) == SAMPLE_WEEKS
     written = pages(out)
     for rel, text in written.items():
-        assert [href for href in page_links(text) if not lands(out, rel, href)] == [], rel
+        assert [href for href in page_links(text) if not lands(out, rel, href)] == [SAMPLE_LINK[1]], rel
     assert index_link(out)[1] == SAMPLE_WEEKS[1]
     assert look_back_link(written["week.html"]) == SAMPLE_WEEKS[1]
     linked = [href for href in content_links(written["strategic.html"]) if href.startswith(nav.LOOK_BACK_PREFIX)]

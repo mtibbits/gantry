@@ -42,3 +42,8 @@ file = "live/plover.json"
 [look_back]
 week_start = "monday 00:00"
 weeks = 4
+
+# A page of this made-up installation's own, in the navigation bar (#293). The host is reserved and answers nothing.
+[[link]]
+label = "Monitoring (example)"
+address = "https://monitor.example/computers?view=all&range=day"

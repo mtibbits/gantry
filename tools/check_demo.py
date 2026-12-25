@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 
-from page_safety import _scan, assert_no_external_resources, assert_page_safe  # noqa: E402
+from page_safety import _scan, assert_no_external_resources, assert_page_safe, check_links  # noqa: E402
 from sample_roles import HOSTILE_SITE, HOSTILE_TITLE, LOOK_BACKS, NOT_BUILT, SMALL  # noqa: E402
 
 PROG = "check_demo"
@@ -253,13 +253,16 @@ def links(folder):
 
 
 def _sample_inputs(root):
+    """(the sample's as_of, its sites, the addresses its bar may link outside), or None when they cannot be read."""
     import tomllib
 
     def load(parts):
         return tomllib.loads(root.joinpath(*parts).read_bytes().decode("utf-8"))
 
     try:
-        return load(SAMPLE_CONFIG)["as_of"], set(load(DEVAGENT_CONFIG)["project"])
+        config = load(SAMPLE_CONFIG)
+        links = check_links(table["address"] for table in config.get("link", ()))
+        return config["as_of"], set(load(DEVAGENT_CONFIG)["project"]), links
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -344,7 +347,7 @@ def _site_findings(sites, files, pages):
     return findings
 
 
-def _page_findings(rel, page, as_of):
+def _page_findings(rel, page, as_of, links):
     findings = []
     stamp = STAMP_TEXT.format(as_of)
     if page.stamps != [stamp]:
@@ -353,7 +356,7 @@ def _page_findings(rel, page, as_of):
         findings.append(f"{rel}: carries a build time (built stamp)")
     if page.built_at:
         findings.append(f"{rel}: carries a build time (data-built-at)")
-    lines = _assertion_lines(assert_no_external_resources, page.source)
+    lines = _assertion_lines(assert_no_external_resources, page.source, links)
     if lines:
         findings.append(f"{rel}: may load an external resource: " + "; ".join(lines))
     shows = page.shows_title()
@@ -378,15 +381,15 @@ def check(folder, *, root=None, expected=None) -> list:
         return [".: the folder holds no page"]
     inputs = _sample_inputs(root)
     if inputs is None:
-        return [".: cannot read as_of or the sample sites from the sample config"]
-    as_of, sites = inputs
+        return [".: cannot read as_of, the sample sites or the links from the sample config"]
+    as_of, sites, links = inputs
     findings = []
     pages = _read_pages(folder, files, findings)
     findings += [f"{rel}: {problem}" for rel, _, problem in _links(files, dirs, pages) if problem is not None]
     findings += _site_findings(sites, files, pages)
     findings += _expected_findings(expected, files, pages)
     for rel, page in pages.items():
-        findings += _page_findings(rel, page, as_of)
+        findings += _page_findings(rel, page, as_of, links)
     return sorted(set(findings))
 
 

@@ -155,7 +155,8 @@ first finding. Its rules:
   in the folder (exact case, a file and not a folder) and, with a fragment, an
   element with that `id` in it; a bare `#x` names an `id` on the same page; no
   link leaves the folder. A link with a scheme, or one starting with `/`, is
-  the external-resource rule's.
+  the external-resource rule's: the sample's own link is the only one there
+  may be.
 - **The sample sites.** Each sample site the build can read has its page
   `sites/<name>.html`; a NOT_BUILT site (one the build reports and skips) has
   no page, and the index names it in a list item without a link; no page is
@@ -168,7 +169,9 @@ first finding. Its rules:
   `sample data as of <as_of>`. No page carries a build time: no
   `built <date> <time> UTC; data as of` text and no `data-built-at` attribute.
 - **Nothing loads from outside.** Each page passes the page-safety
-  external-resource check (docs/page-safety.md).
+  external-resource check (docs/page-safety.md). The check is given the one
+  address the sample config's `[[link]]` table lists, on the reserved host
+  `monitor.example`, and accepts it in the navigation bar only.
 - **The page rules.** Each page passes the page-safety page rules (allowed
   tags and attributes, one typed embedded-data block).
 - **The hostile title shows as text.** The sample site `lighthouse` plans a

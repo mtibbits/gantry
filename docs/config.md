@@ -170,7 +170,7 @@ sample config that names a lane plan outside the samples is not in
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results, a lane
-plan, three machines and the look-back weeks, plus an optional site table and the `[requirements]` table at its default.
+plan, three machines, the look-back weeks and one link of its own, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -211,6 +211,10 @@ file = "live/plover.json"
 [look_back]
 week_start = "monday 00:00"
 weeks = 4
+
+[[link]]
+label = "Monitoring (example)"
+address = "https://monitor.example/computers?view=all&range=day"
 ```
 
 ## The version rule

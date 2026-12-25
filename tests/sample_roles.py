@@ -41,3 +41,5 @@ LOOK_BACKS = tuple(f"look-back-week-{day}T0000.html"
                    for day in ("20260119", "20260112", "20260105", "20251229", "20251222"))
 # The index's link to the newest finished week, LOOK_BACKS[1], which the bar links too.
 LOOK_BACK_INDEX_LINK = ("Look-back, week from Mon 2026-01-12 00:00", LOOK_BACKS[1])
+# The sample installation's own link (#293), last in every page's bar: the one address that leaves the demo.
+SAMPLE_LINK = ("Monitoring (example)", "https://monitor.example/computers?view=all&range=day")

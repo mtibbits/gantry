@@ -37,7 +37,7 @@ from helpers_config import (
     written_bytes,
 )
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from sample_roles import (BUSY, LOOK_BACKS, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED,
+from sample_roles import (BUSY, LOOK_BACKS, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SAMPLE_LINK, SMALL, UNESTIMATED,
                           UNREADABLE, UNREADABLE_REASON)
 from test_samples import ROOT
 from test_week_page import list_lines, placed_nodes
@@ -458,6 +458,7 @@ def test_every_link_lands(tmp_path, monkeypatch):
     counts = {}
     for rel, text in pages.items():
         links = page_links(text)
+        links.remove(SAMPLE_LINK[1])  # the installation's own link (#293), once on every page
         counts[rel] = len(links)
         assert all(lands(out, rel, href) for href in links), rel
     # The subject set cannot quietly empty: the index links 4 pages, the
@@ -516,7 +517,7 @@ def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     pages = written_pages(out)
     assert len(pages) == 9 + len(LOOK_BACKS)
     for rel, text in pages.items():
-        assert_no_external_resources(text)
+        assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
         assert_page_safe(text, [])
 
 
