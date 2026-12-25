@@ -25,7 +25,8 @@ A page breaks the rules when it holds:
 
 1. a tag not in `allowed_tags`;
 2. an attribute not in `allowed_attrs` (every one is reported, including one
-   on a tag that is itself not allowed);
+   on a tag that is itself not allowed), or a `rel` or `target` on any
+   element but an `a`;
 3. a comment, in any of its forms;
 4. a `script` whose `id` is not in `own_script_ids` (a script with no id
    breaks this rule too).
@@ -53,7 +54,8 @@ The rules live in `tests/page_script/page_rules.json`, a JSON object with
 exactly three keys, each a sorted list of lower-case names:
 
 - `allowed_tags`: element names;
-- `allowed_attrs`: attribute names;
+- `allowed_attrs`: attribute names (`rel` and `target` are listed, and both
+  checkers still refuse them off an `a`: `A_ONLY` in `tests/page_safety.py`);
 - `own_script_ids`: the ids of the page's own script blocks, the embedded
   data among them.
 
@@ -115,8 +117,9 @@ is refused with `TypeError`.
 
 ## `assert_no_external_resources`
 
-`assert_no_external_resources(page)` raises one `AssertionError` listing
-every problem, or returns `None`.
+`assert_no_external_resources(page, links=())` raises one `AssertionError`
+listing every problem, or returns `None`. `links` is for the installation's
+own addresses ([Outside links](#outside-links)).
 
 **URL attributes.** On any element, each of `src`, `href`, `xlink:href`,
 `srcset`, `action`, `formaction`, `poster` and `data` must be empty or a
@@ -126,7 +129,8 @@ by its first token. An `href` on an `a` may also be a relative link: no
 scheme, no leading slash or backslash, no query, and no space or control
 character inside. The page rules allow `a` and `href` for exactly that: the
 index links each site page, a view links a leaf's anchor, and every page's
-navigation bar links the views, only by relative links.
+navigation bar links the views, only by relative links. The one exception is
+an [outside link](#outside-links).
 
 | Passes | Fails |
 |---|---|
@@ -134,8 +138,34 @@ navigation bar links the views, only by relative links.
 | `other.html#leaf-1` on an `a` | a protocol-relative or `file:` URL |
 | `sites/other.html#leaf-1` on an `a` | `data:`, `blob:` or `javascript:` |
 | `../index.html` on an `a` | a root-relative link such as `/x.html` |
+| an address in `links`, on an `a` in the bar | that address anywhere else |
 | | a link with a query, or a backslash |
 | | a relative `src`, such as `a.png` |
+
+### Outside links
+
+An installation may list links of its own for the navigation bar
+([the `[[link]]` tables](config.md), #293). The checker accepts such a link
+only when its caller passes the address in `links`, and only when all of
+these hold:
+
+- the `href`'s raw value, with nothing stripped, is one of `links`;
+- `target` is exactly `_blank`, and `rel`, split at ASCII whitespace, holds
+  both `noopener` and `noreferrer`, so the page's address is not sent on;
+- the `a` stands directly in the bar: the `nav` that opens the body, with
+  only ASCII whitespace before it. A second `nav`, an element inside the
+  bar and the rest of the page are not the bar. For this rule every start tag
+  opens an element, so a link after an unclosed one is refused.
+
+With no `links`, which is the default, every absolute link fails. The
+address must also look like one: `check_links` raises `TypeError` for one
+string or an item that is not a string, and `ValueError` for a string that
+`ADDRESS_PATTERN` does not match in full, so no test can hand a checker
+`javascript:`. The pattern is the config's own, `ADDRESS_PATTERN` in
+`gantry/links.py`; a test holds the two strings equal and runs one table of
+addresses through Python and JavaScript.
+
+### Other ways to load
 
 **Meta, `@import` and `url()`.** A `meta` with an `http-equiv` other than
 the CSP fails (a refresh, for one). `@import` fails in a `style` element or a
@@ -166,7 +196,8 @@ checker is the guard.
 1. Build the page from records that hold every `HOSTILE` string.
 2. `data = assert_page_safe(text, planted)`: the page breaks no rule, and the
    planted values reached the data.
-3. `assert_no_external_resources(text)`.
+3. `assert_no_external_resources(text)`, with `links=` only for a page of an
+   installation that lists links of its own.
 4. Assert on `data`, which is what the page's own script will read.
 
 The two committed pages in `tests/page_script/known_bad/` show each checker
@@ -263,13 +294,17 @@ page with `open_page` (or a served one with `open_url`), works it with
   equal one it rebuilt, which `query` cannot. The harness holds the
   references and writes nothing to the page. It compares elements only, so a
   kept element whose text was rewritten is still the same.
-- `page.planted_nodes(planted, rules=None)` reports three lists:
+- `page.planted_nodes(planted, rules=None, links=())` reports three lists:
   - `created`: each element or attribute a planted value built, because the
     page wrote it as markup. The harness parses each value inertly, as markup
     and inside a double-quoted, single-quoted and unquoted attribute, and
     looks for what that parse builds in the live document.
   - `violations`: each break of the page rules in the live document, in the
-    same shapes as `page_findings` (`rule`, `tag`, `attr`).
+    same shapes as `page_findings` (`rule`, `tag`, `attr`). It has one rule
+    more, `href`: an `href`, on any element, that
+    `assert_no_external_resources` would refuse. `links` works as it does
+    there, so a link the page's own script built is held to the
+    [outside link](#outside-links) rule too.
   - `unrendered`: each planted value that is in neither an attribute value
     nor any text outside `script`, `style` and `template`, and built nothing
     either: the page dropped it.
@@ -519,7 +554,7 @@ end of its stdout and stderr.
 3. `page.drive(...)` through the controls the view offers.
 4. `page.query(...)` to assert on what the page shows.
 5. `page.planted_nodes(HOSTILE)`: `created`, `violations` and `unrendered`
-   are all empty.
+   are all empty; `links=` as for the static checker.
 6. `run_function(path, ...)` for a pure function the page's script exposes.
 
 For a page that checks itself on a timer:
@@ -541,6 +576,10 @@ harness reports the `img` and its handler it built.
 
 ## Limits
 
+- The two checkers differ on one outside link: one written after an unclosed
+  `a` in the bar. A browser's parser closes the first `a`, so the link
+  stands directly in the live bar and the harness accepts it; the static
+  checker refuses it.
 - A script sink such as `innerHTML` is invisible to a static read: a page
   whose own script writes markup passes. The
   [page-script harness](#page-script-harness) covers it.

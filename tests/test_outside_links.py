@@ -1,13 +1,18 @@
 """The installation's own links (#293): the `[[link]]` list, the address grammar, the page
 checkers' one exception for them, and the links in the navigation bar."""
 
+import json
+import re
 import time
 
 import pytest
 
+import page_safety
 from gantry import links
 from gantry.config import ADDRESS_MAX, CONFIG_VERSION, ConfigError, LinkSettings, load_config
 from helpers_config import write_config
+from page_safety import CHARSET_META, CSP_META, assert_no_external_resources, check_links, page_findings
+from page_script.harness import open_page, run_function
 
 SL = "/"
 PROTOCOL_RELATIVE = SL * 2 + "x.example/a"
@@ -133,3 +138,192 @@ def test_pattern_is_linear():
         start = time.process_time()
         assert links.ADDRESS_RE.fullmatch(worst) is None
         assert time.process_time() - start < 2
+
+
+# --- the page checkers (docs/page-safety.md, "Outside links") --------------------------
+
+ADDRESS = "https://x.example/a?b=1&c=2"
+ATTRS = {"href": ADDRESS, "target": "_blank", "rel": "noopener noreferrer"}
+NBSP, CONTROL = chr(0xa0), chr(1)
+HREF_LINE = "href on <a> is not empty or a #fragment (line 1)"
+
+
+def html_page(body, script=""):
+    """A one-line page, so that every finding is on line 1."""
+    script = f'<script id="gantry-page">{script}</script>' if script else ""
+    return (f'<!doctype html><html lang="en"><head>{CHARSET_META}{CSP_META}<title>x</title></head>'
+            f"<body>{body}{script}</body></html>")
+
+
+def anchor(**changes):
+    """The accepted link with some attributes changed; None drops one."""
+    attrs = {**ATTRS, **changes}
+    written = "".join(f' {k}="{v.replace("&", "&amp;")}"' for k, v in attrs.items() if v is not None)
+    return f"<a{written}>x</a>"
+
+
+def in_bar(content):
+    return f'<nav aria-label="Views"><a href="index.html">Index</a>{content}</nav><main></main>'
+
+
+def resource_lines(page, **kwargs):
+    try:
+        assert_no_external_resources(page, **kwargs)
+    except AssertionError as error:
+        return [line.strip() for line in str(error).split("\n")[1:]]
+    return []
+
+
+# One change each from the accepted link in the bar: its attributes.
+BAD_ATTRS = {
+    "another-address": {"href": "https://x.example/b"},
+    "leading-space": {"href": " " + ADDRESS},
+    "leading-control": {"href": CONTROL + ADDRESS},
+    "upper-case-scheme": {"href": ADDRESS.replace("https", "HTTPS")},
+    "no-target": {"target": None},
+    "target-self": {"target": "_self"},
+    "no-rel": {"rel": None},
+    "only-noopener": {"rel": "noopener"},
+    "only-noreferrer": {"rel": "noreferrer"},
+    "no-break-space": {"rel": "noopener" + NBSP + "noreferrer"},
+}
+# The accepted link in the wrong place, as markup.
+BAD_PLACES = {
+    "in-main": in_bar("").replace("<main>", "<main>" + anchor()),
+    "after-the-bar": in_bar("").replace("</nav>", "</nav>" + anchor()),
+    "second-nav": in_bar("").replace("</nav>", "</nav><nav>" + anchor() + "</nav>"),
+    "in-a-span": in_bar("<span>" + anchor() + "</span>"),
+    "in-an-svg": in_bar("<svg>" + anchor() + "</svg>"),
+    "after-an-unclosed-a": in_bar('<a href="week.html">' + anchor()),
+    "text-before-the-bar": "hi" + in_bar(anchor()),
+}
+REFUSED_PAGES = {**{name: in_bar(anchor(**change)) for name, change in BAD_ATTRS.items()}, **BAD_PLACES}
+# The address on another element, after the accepted link in the bar.
+OTHER_ELEMENTS = {"img": "src", "link": "href", "form": "action"}
+
+
+def test_one_pattern():
+    assert page_safety.ADDRESS_PATTERN == links.ADDRESS_PATTERN
+    for name, address, accepted in ADDRESSES:
+        assert (re.fullmatch(page_safety.ADDRESS_PATTERN, address) is not None) == accepted, name
+
+
+def test_pattern_in_javascript(node, tmp_path):
+    page = tmp_path / "judge.html"
+    judge = ('globalThis.gantryTest = { judge: (p, xs) => '
+             'xs.map((x) => new RegExp("^(?:" + p + ")$").test(x)) };')
+    page.write_bytes(html_page("", judge).encode("utf-8"))
+    answers = run_function(page, "gantryTest.judge",
+                           args=(page_safety.ADDRESS_PATTERN, [address for _, address, _ in ADDRESSES]))
+    assert dict(zip([row[0] for row in ADDRESSES], answers, strict=True)) == {row[0]: row[2] for row in ADDRESSES}
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("change", [{}, {"rel": "noreferrer noopener"}, {"href": "https://x.example"},
+                                    {"href": "http://garage:3000"}], ids=["query", "rel-order", "no-path", "http"])
+def test_checker_takes_a_configured_address_in_the_bar(change):
+    page = html_page("\n" + in_bar(anchor(**change)))
+    assert resource_lines(page, links=[{**ATTRS, **change}["href"]]) == []
+    assert page_findings(page) == []
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("name", REFUSED_PAGES)
+def test_checker_refuses(name):
+    assert resource_lines(html_page(REFUSED_PAGES[name]), links=[ADDRESS]) == [HREF_LINE]
+
+
+@pytest.mark.parametrize(("tag", "attr"), OTHER_ELEMENTS.items())
+def test_checker_refuses_the_address_on_another_element(tag, attr):
+    page = html_page(in_bar(anchor() + f'<{tag} {attr}="{ADDRESS.replace("&", "&amp;")}">'))
+    assert resource_lines(page, links=[ADDRESS]) == [HREF_LINE.replace("href on <a>", f"{attr} on <{tag}>")]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+def test_no_addresses_refuses_every_absolute_link():
+    page = html_page(in_bar(anchor()))
+    assert resource_lines(page) == resource_lines(page, links=[]) == [HREF_LINE]
+
+
+def test_check_links_refuses():
+    assert check_links([ADDRESS, ADDRESS]) == frozenset({ADDRESS})
+    for bad in (ADDRESS, [3], [None]):
+        with pytest.raises(TypeError, match="links"):
+            check_links(bad)
+    for bad in ("javascript:x", "index.html", ""):
+        with pytest.raises(ValueError, match=re.escape(repr(bad))):
+            check_links([ADDRESS, bad])
+        with pytest.raises(ValueError):
+            assert_no_external_resources(html_page(""), links=[bad])
+
+
+# Where the page's script puts the link `a`; `nav` is the bar and `main` follows it.
+LIVE_PLACES = {
+    "in-main": "main.append(a);",
+    "after-the-bar": "nav.after(a);",
+    "second-nav": 'const second = document.createElement("nav"); nav.after(second); second.append(a);',
+    "in-a-span": 'const span = document.createElement("span"); nav.append(span); span.append(a);',
+    "in-an-svg": 'const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");'
+                 " nav.append(svg); svg.append(a);",
+    "in-an-a": 'const outer = document.createElement("a"); nav.append(outer); outer.append(a);',
+    "text-before-the-bar": 'nav.before("hi"); nav.append(a);',
+}
+HREF_VIOLATION = ("href", "a", "href")
+LIVE = {
+    "accepted": (ATTRS, "nav.append(a);", []),
+    "accepted-after-space": (ATTRS, 'nav.before("\\n "); nav.append(a);', []),
+    **{name: ({**ATTRS, **change}, "nav.append(a);", [HREF_VIOLATION]) for name, change in BAD_ATTRS.items()},
+    **{name: (ATTRS, place, [HREF_VIOLATION]) for name, place in LIVE_PLACES.items()},
+    "javascript": ({"href": "javascript:x"}, "main.append(a);", [HREF_VIOLATION]),
+    # The page rules already refuse these elements; only an href gets the href rule as well.
+    "img": (ATTRS, "nav.append(a); other('img', 'src');", [("tag", "img", None), ("attribute", "img", "src")]),
+    "form": (ATTRS, "nav.append(a); other('form', 'action');",
+             [("tag", "form", None), ("attribute", "form", "action")]),
+    "link": (ATTRS, "nav.append(a); other('link', 'href');", [("tag", "link", None), ("href", "link", "href")]),
+}
+
+
+def live_page(tmp_path, attrs, place):
+    """A page whose own script builds the link, so a static read sees none of it."""
+    script = f"""
+const nav = document.querySelector("nav"), main = document.querySelector("main");
+const a = document.createElement("a");
+a.textContent = "x";
+for (const [name, value] of {json.dumps([[k, v] for k, v in attrs.items() if v is not None])}) a.setAttribute(name, value);
+function other(tag, name) {{
+  const el = document.createElement(tag);
+  el.setAttribute(name, a.getAttribute("href"));
+  nav.append(el);
+}}
+{place}"""
+    path = tmp_path / "live.html"
+    path.write_bytes(html_page(in_bar(""), script).encode("utf-8"))
+    assert resource_lines(html_page(in_bar(""), script)) == []
+    return path
+
+
+def violations(page, **kwargs):
+    return [(v["rule"], v["tag"], v["attr"]) for v in page.planted_nodes([], **kwargs).violations]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("name", LIVE)
+def test_harness_checks_live_hrefs(node, tmp_path, name):
+    attrs, place, expected = LIVE[name]
+    with open_page(live_page(tmp_path, attrs, place)) as page:
+        assert violations(page, links=[ADDRESS]) == expected
+
+
+def test_harness_refuses_every_absolute_link_by_default(node, tmp_path):
+    with open_page(live_page(tmp_path, *LIVE["accepted"][:2])) as page:
+        assert violations(page) == violations(page, links=[]) == [HREF_VIOLATION]
+
+
+def test_harness_checks_links_before_sending(node, tmp_path, monkeypatch):
+    with open_page(live_page(tmp_path, *LIVE["accepted"][:2])) as page:
+        sent = []
+        monkeypatch.setattr(page, "_request", sent.append)
+        for bad, error in ((ADDRESS, TypeError), ([3], TypeError), (["javascript:x"], ValueError)):
+            with pytest.raises(error):
+                page.planted_nodes([], links=bad)
+    assert sent == []

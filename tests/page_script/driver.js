@@ -542,8 +542,38 @@ function hasRawAncestor(node) {
   return parent !== null && parent.closest("script, style, template") !== null;
 }
 
-function plantedReport(page, planted, rules) {
+const ASCII_SPACE = /[ \t\n\r\f]+/;
+
+// Whether `el` stands directly in the navigation bar: the nav that opens the
+// body, with nothing but ASCII whitespace before it.
+function inBar(document, el) {
+  const bar = document.body === null ? null : document.body.firstElementChild;
+  if (bar === null || tagOf(bar) !== "nav" || el.parentElement !== bar) return false;
+  for (let node = bar.previousSibling; node !== null; node = node.previousSibling) {
+    if (node.nodeType === 3 && node.data.split(ASCII_SPACE).join("") !== "") return false;
+  }
+  return true;
+}
+
+// page_safety's rule for an href, on the live element: empty, a fragment, a
+// relative link on an a, or a configured outside link in the bar (#293).
+function hrefOk(document, el, value, hrefs) {
+  let from = 0;
+  let to = value.length;
+  while (from < to && hrefs.strip.includes(value[from])) from += 1;
+  while (to > from && hrefs.strip.includes(value[to - 1])) to -= 1;
+  const stripped = value.slice(from, to);
+  if (stripped === "" || stripped.startsWith("#")) return true;
+  if (tagOf(el) !== "a") return false;
+  if (new RegExp("^(?:" + hrefs.relative + ")$").test(stripped)) return true;
+  const rel = (el.getAttribute("rel") || "").split(ASCII_SPACE);
+  return hrefs.links.includes(value) && el.getAttribute("target") === "_blank"
+    && rel.includes("noopener") && rel.includes("noreferrer") && inBar(document, el);
+}
+
+function plantedReport(page, { planted, rules, hrefs }) {
   const { document, window } = page;
+  const aOnly = new Set(hrefs.a_only);
   const allowedTags = new Set(rules.allowed_tags);
   const allowedAttrs = new Set(rules.allowed_attrs);
   const ownScriptIds = new Set(rules.own_script_ids);
@@ -578,8 +608,11 @@ function plantedReport(page, planted, rules) {
     const tag = tagOf(node);
     const attrs = attrsOf(node);
     if (!allowedTags.has(tag)) violations.push({ rule: "tag", tag, attr: null });
-    for (const [name] of attrs) {
-      if (!allowedAttrs.has(name)) violations.push({ rule: "attribute", tag, attr: name });
+    for (const [name, value] of attrs) {
+      if (!allowedAttrs.has(name) || (aOnly.has(name) && tag !== "a")) {
+        violations.push({ rule: "attribute", tag, attr: name });
+      }
+      if (name === "href" && !hrefOk(document, node, value, hrefs)) violations.push({ rule: "href", tag, attr: name });
     }
     if (tag === "script") {
       const id = node.getAttribute("id");
@@ -917,7 +950,7 @@ async function handle(request, state) {
     case "same":
       return same(needPage(state), request.name);
     case "planted":
-      return plantedReport(needPage(state), request.planted, request.rules);
+      return plantedReport(needPage(state), request);
     case "drive":
       await drive(needPage(state), request.control, request.value);
       return null;

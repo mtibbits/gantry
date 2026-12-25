@@ -349,8 +349,10 @@ class Page(_Driver):
         found = self._request({"op": "query", "selector": selector}, shape=_query_shape)
         return [_element(e) for e in found]
 
-    def planted_nodes(self, planted, rules=None):
-        """What the planted values became in the live document, and its rule breaks."""
+    def planted_nodes(self, planted, rules=None, links=()):
+        """What the planted values became in the live document, and its rule breaks.
+
+        `links` holds the outside addresses the navigation bar may link (#293)."""
         if isinstance(planted, str):
             raise TypeError("planted must be a collection of strings, not one string")
         planted = list(planted)
@@ -363,6 +365,13 @@ class Page(_Driver):
             "op": "planted",
             "planted": planted,
             "rules": {key: sorted(items) for key, items in checked.items()},
+            # The driver holds no copy of these: page_safety is their one home.
+            "hrefs": {
+                "links": sorted(page_safety.check_links(links)),
+                "relative": page_safety.LINK_RE.pattern,
+                "strip": page_safety.URL_STRIP,
+                "a_only": sorted(page_safety.A_ONLY),
+            },
         }, shape=_planted_shape)
         return Planted(result["created"], result["violations"], result["unrendered"])
 

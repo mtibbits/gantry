@@ -234,6 +234,9 @@ ONE_PER_RULE = [
     ("idless_script", "<script>1</script>", ("script", "script", None), "script id not the page's own: <script>"),
     ("tag", "<details>note</details>", ("tag", "details", None), "tag not allowed: <details>"),
     ("attribute", '<div onclick="x">y</div>', ("attribute", "div", "onclick"), "attribute not allowed: onclick on <div>"),
+    ("rel_on_div", '<div rel="noopener">y</div>', ("attribute", "div", "rel"), "attribute not allowed: rel on <div>"),
+    ("target_on_div", '<div target="_blank">y</div>', ("attribute", "div", "target"),
+     "attribute not allowed: target on <div>"),
 ]
 
 
@@ -553,7 +556,7 @@ def test_page_safety_doc_states_contract():
     assert CSP_META in doc
     names = [
         "HOSTILE", "RULES", "check_rules", "page_findings", "assert_page_safe",
-        "assert_no_external_resources", "CSP_META", "page_rules.json", "tests/page_script/known_bad/",
+        "assert_no_external_resources", "check_links", "links", "CSP_META", "page_rules.json", "tests/page_script/known_bad/",
         *RULE_KEYS, *sorted(URL_ATTRS),
         # The page-script harness (#53).
         "open_page", "drive", "query", "planted_nodes", "run_function", "require_node",
