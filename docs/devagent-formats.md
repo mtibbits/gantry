@@ -890,7 +890,7 @@ it, and otherwise:
 | the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk, and so is a question, whichever the document says ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
 | a STUCK's kind | the document's `stuck.kind` from schema 1.4 on, else the `STUCK` file | the `STUCK` file | a document at a lower schema does not carry it |
 | a question's number, sections, options and answer | the `STUCK` file | the `STUCK` file | the document does not carry them (#284) |
-| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list and the daily screen (#33, #34); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
+| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list (#33); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
 | the phase row (the steps and their glyphs) | the checklist | the checklist | the document carries only the next step, not every step a row shows |
 | the parked state | the leaf's glyph and the checklist | the same | the pinned release's document has no `parked` (devagent writes it from 4.0.0) |
 | checklist progress | the checklist | the checklist | the document does not carry it |

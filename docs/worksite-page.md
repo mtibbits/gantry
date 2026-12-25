@@ -294,8 +294,8 @@ Gantry never runs it.
   step, reason and time from here, except a question's, which come from its
   file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
-  `next_step` and `next_step_number` are read for the warm-up list and the
-  daily screen (#33, #34) and used by no build output yet: the phase rows
+  `next_step` and `next_step_number` are read for the warm-up list (#33) and
+  used by no build output yet: the phase rows
   read the checklist itself. `checklist` is `absent` also for a refused
   issue and for a folder or checklist devagent could not read. The map is
   read-only.
@@ -2017,7 +2017,8 @@ and has no link. The index has three slots. The strategic page fills two
 (`#headline`), the largest share gap ending with the binding resource, and
 one `span.extra` on each site's line, after a ` · `
 separator when it is filled. Its list of links to other views
-(`#view-links`) holds "Week view", to `week.html`
+(`#view-links`) holds "Daily screen", to `daily.html`
+([the daily page](daily-screen.md#the-page)), "Week view", to `week.html`
 ([the week view page](week-plan.md#the-week-view-page)), "Lane board", to
 `lanes.html` ([the lane board](lane-board.md#the-page)), when the config names
 a lane plan, and "Strategic page", to `strategic.html`, each when the build
@@ -2038,8 +2039,8 @@ summary and the warnings, as shown.
 
 Every page a full build writes starts with the same bar (#292,
 `gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
-this build, in this order: `Index`, `Week plan`, `Lanes`, `Strategic` and
-`Traceability`, and last `Look-back` when the build wrote
+this build, in this order: `Index`, `Daily`, `Week plan`, `Lanes`,
+`Strategic` and `Traceability`, and last `Look-back` when the build wrote
 [look-back pages](look-back.md) (#300). The page's own entry is marked in
 bold, with a rule under it and `aria-current="page"`. A worksite page marks
 `Index`, which lists it, with `aria-current="true"`.
@@ -2065,8 +2066,9 @@ is over at the build's reference time. That page marks the entry with
   with it.
 - **On screen.** The bar stays at the top of the window while the page
   scrolls, on one line, and scrolls sideways when the window is narrower than
-  its links: `Index`, `Week plan`, `Strategic` and `Traceability` fit a phone
-  390 px wide, and with `Lanes` and `Look-back` the bar is wider than that. Each link is at least 44 px high. The bar's height is the CSS
+  its links. On a phone 390 px wide it does: `Index`, `Daily`, `Week plan` and
+  `Strategic` fit, and `Traceability` and what follows it do not. Each link is
+  at least 44 px high. The bar's height is the CSS
   variable `--nav`: the page's scroll padding holds it, so a leaf that a link
   jumps to lands below the bar, and the docked details pane starts below it.
   On a page wider than the window, the bar scrolls sideways with the page.
@@ -2074,8 +2076,7 @@ is over at the build's reference time. That page marks the entry with
   printed.
 
 A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
-template, and its render and write in `write_all`. The daily page (#34) is one
-more row. The look-back pages (#300) have
+template, and its render and write in `write_all`. The look-back pages (#300) have
 file names that change with the week, so they are no row of `nav.VIEWS`: the
 build passes the file of the newest finished week to `nav.place`, as
 `BuildResult.look_back_newest`. `BuildResult.views` holds the files that
@@ -2096,12 +2097,13 @@ page, with unknown rows), then resolves the foreign
 entries across them ([Foreign entries](#foreign-entries)), then renders each
 site it read, each in its own `try`; after a render failure it re-resolves
 and re-renders the pages that wait on or link to the failed site. It then
-renders the week view, the lane board, the look-back pages when the config
-has a `[look_back]` table (#300), the strategic page, the requirements
+renders the daily page, the week view, the lane board, the look-back pages
+when the config has a `[look_back]` table (#300), the strategic page, the requirements
 traceability matrix and the index, each once, before it writes any page
 (#292). Then it
 writes `<output_dir>/sites/<name>.html` for
-each site, then the week view, `<output_dir>/week.html`
+each site, then the daily page, `<output_dir>/daily.html`
+([daily-screen.md](daily-screen.md#the-page)), then the week view, `<output_dir>/week.html`
 ([week-plan.md](week-plan.md#the-week-view-page)), then, only when the config
 has the `lane_plan` key, the lane board, `<output_dir>/lanes.html`
 ([lane-board.md](lane-board.md#the-page)), then each look-back page,
@@ -2113,12 +2115,14 @@ the requirements traceability matrix, `<output_dir>/rtm.csv` and then
 `<output_dir>/index.html` ([The index](#the-index)), each with
 [the navigation bar](#the-navigation-bar). After a file that cannot be
 written, each of those views still to be written is rendered again, so it
-reports the failure; one that cannot be rendered the second time is reported
-and not written, and one that failed the first time is not tried again. It then
+reports the failure (after `daily.html`, only the index, which alone shows it); one that cannot be rendered the second time is reported
+and not written, and one that failed the first time is not tried again. The
+daily page is the exception: when it cannot be rendered, a fixed fallback page
+that confirms nothing is written in its place. It then
 writes the week plan to `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). It prints
 one absolute path per file it wrote: the pages in config order, then
-`week.html`, then `lanes.html`, then the look-back pages, newest first, then
+`daily.html`, then `week.html`, then `lanes.html`, then the look-back pages, newest first, then
 the strategic page, then `rtm.html` and `rtm.csv` (both
 or neither), then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
 trace report has an item, in config order, one line
@@ -2201,12 +2205,23 @@ the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
 failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
-path. Twelve more lines can follow on stderr:
+path. Fourteen more lines can follow on stderr:
 
 - `gantry: error: cannot write <index path>: <reason>`: the index cannot be
   written. When the output folder itself cannot be made, this is the only
   error line (the not-built lines still come first), and nothing is written;
   when `output_dir` is a file, the reason is `output_dir is not a folder`;
+- `gantry: error: cannot render daily.html: <type>: <message>`, or
+  `gantry: error: cannot render daily.html: <type>` when the message is
+  empty: the daily page (#34) cannot be rendered. Its fallback page is
+  written in its place, its path is printed and the index links it. When that
+  page cannot be made or written either, the same line goes on with `; ` and
+  why;
+- `gantry: error: cannot write daily.html: <reason>`: the daily page cannot be
+  written. Either daily line names no path, comes after the not-built lines
+  and before the week view's, and is not attempted when the output folder
+  itself cannot be made. After a write failure the index has no "Daily screen"
+  link, and a `daily.html` left by an earlier build is not deleted;
 - `gantry: error: cannot render week.html: <type>: <message>`, or
   `gantry: error: cannot render week.html: <type>` when the message is
   empty: the week view (#38) cannot be rendered;
@@ -2258,9 +2273,15 @@ path. Twelve more lines can follow on stderr:
 
 | Exit | When |
 |---|---|
-| 0 | the week view, the lane board when there is a lane plan, the strategic page, every look-back page the config asks for and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
-| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
+| 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page, every look-back page the config asks for and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
+| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
 | 2 | a usage error, such as a missing `--config` |
+
+### Text that UTF-8 cannot hold
+
+An epic's title or a folder name can hold a character that UTF-8 cannot, such
+as a byte of a name in another encoding. Every page shows it as its code, such
+as `\udcff`, and the build goes on.
 
 ### One site: `--site`
 

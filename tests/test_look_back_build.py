@@ -41,7 +41,7 @@ OCT26 = "look-back-week-20261026T0000.html"
 # Each finished in the week of Mon 2026-11-09, UTC: 30 and 54 hours after 05:00Z that Monday.
 SLOTS = {("alpha", "Issue-1"): work(*merge(30), hosts=(G,), spans=spans((20, 24, G))),
          ("beta", "Issue-1"): work(*merge(54), hosts=(G,))}
-VIEWS = ("index.html", "week.html", "strategic.html", "rtm.html")
+VIEWS = ("index.html", "daily.html", "week.html", "strategic.html", "rtm.html")
 
 
 def done(issue):

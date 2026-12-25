@@ -12,8 +12,8 @@ fictional.
 
 `gantry fires` checks the file ([Checking the file](#checking-the-file)).
 Every full build reads it once and collects its fires
-([daily-screen.md](daily-screen.md#fires)), and the daily page (#34) will
-show them. Gantry never writes to the file.
+([daily-screen.md](daily-screen.md#fires)), and the daily page
+([daily-screen.md](daily-screen.md#the-page)) shows them. Gantry never writes to the file.
 
 ## Entries
 
@@ -301,7 +301,8 @@ flag must not depend on a portfolio file being configured or readable.
 An entry's age is how long the fire has existed, measured from its typed
 date. Age is not freshness: how soon a saved entry reaches a served page
 counts from the save, and belongs to the refresh job
-([refresh-and-serve.md](refresh-and-serve.md)) and the daily page (#34).
+([refresh-and-serve.md](refresh-and-serve.md)) and the daily page
+([daily-screen.md](daily-screen.md#what-stops-confirmation)).
 
 ## The reference time
 
@@ -335,10 +336,11 @@ Reading the file gives one of four statuses:
 The report kinds are `fires_list_unreadable`, `fires_bad_entry`,
 `fires_unclosed_fence`, `fires_unknown_site` and `fires_future_date`.
 
-Only `read` will let the daily screen say "nothing on fire": any of the
+Only `read` lets the daily page say "nothing on fire": any of the
 other three means the list may hold a fire Gantry could not see. The fire
 collector applies that rule ([daily-screen.md](daily-screen.md#statuses-and-nothing-on-fire)),
-and the daily page (#34) will; the strategic page counts its fires
+which is one part of the page's
+([daily-screen.md](daily-screen.md#what-stops-confirmation)); the strategic page counts its fires
 ([time thieves](strategic-page.md#time-thieves), #29) but lists none.
 
 ## Checking the file
@@ -402,5 +404,5 @@ list still reads `read`.
   personal phone or a personal git host.
 - The build machine only reads the file. If the file shares a repository
   with records the build machine also commits to, a pull that cannot
-  fast-forward fails the refresh job's update, which the daily screen will
-  show as a failure rather than hide.
+  fast-forward fails the refresh job's update, which the daily page shows
+  as a failure rather than hides.

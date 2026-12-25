@@ -26,8 +26,10 @@ Every number on those pages comes from records already kept.
   cover only the sessions that reached the build machine, and the page says
   which hosts those are. See
   [docs/strategic-page.md](docs/strategic-page.md).
-- **Daily screen**: for your phone, anything on fire first, then today's
-  tasks to start warming up on (planned).
+- **Daily screen**: for your phone, anything on fire first, and what could not
+  be confirmed. It does not check its own age yet (#330), and today's tasks to
+  start warming up on come later (#33). See
+  [The page](docs/daily-screen.md#the-page).
 - **Week view**: the week plan as a page, laid out over the operator's
   attention. See [The week view page](docs/week-plan.md#the-week-view-page).
 - **Lane board**: one row for each place where a Claude session works through
@@ -130,6 +132,7 @@ claude --plugin-dir <clone>
 What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
+  daily page `daily.html` ([docs/daily-screen.md](docs/daily-screen.md#the-page)), the
   week view `week.html`, the lane board `lanes.html` when the config names a
   lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), a look-back
   page for each of the last weeks when the config asks for them
@@ -532,7 +535,7 @@ on fail. An installation depends on:
   their JUnit XML results files (the JUnit format itself is not Gantry's). Files in
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
-- the output folder: its page paths (`index.html`, `lanes.html`, `rtm.html`,
+- the output folder: its page paths (`daily.html`, `index.html`, `lanes.html`, `rtm.html`,
   `strategic.html`, `sites/<name>.html`, `week.html`,
   `look-back-week-<start>.html`), `rtm.csv` by name only (not its
   columns), and `week-plan.json`, where a change that bumps `plan_version` is a break

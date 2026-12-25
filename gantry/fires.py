@@ -9,7 +9,9 @@ holds no usable marker for is read from disk (#202). Each
 source in the ordered registry SOURCES returns fires and a read status for
 what it read; collect_fires isolates a source that fails, merges an open P0
 leaf with its STUCK fire, orders the fires and builds the report, so
-"nothing on fire" (FireReport.confirmed_none) is never said by accident.
+"nothing on fire" is never said by accident: FireReport.confirmed_none is one
+part of the daily page's rule for it (docs/daily-screen.md, "What stops
+confirmation").
 
 Callers: the daily screen (#34) shows the report; the time thieves (#29)
 count its fires per site and its site-less fires; the warm-up list (#33)
@@ -116,7 +118,7 @@ class FireReport:
 
     @property
     def confirmed_none(self) -> bool:
-        """Nothing on fire, and every source read: the one "nothing on fire"."""
+        """No fires, and every source read: this report's part of the daily page's "nothing on fire" (#34)."""
         return self.all_read and not self.fires
 
     @property

@@ -196,7 +196,7 @@ should hold, with the issue that owns it:
 | `sites/lighthouse.html`, element `req-path` | #77 | `required` |
 | `sites/lighthouse.html`, element `served-elsewhere` | #21 | `required` |
 | `strategic.html` | #23 | `required` |
-| `daily.html` | #34 | `pending` |
+| `daily.html` | #34 | `required` |
 | `week.html` | #38 | `required` |
 | `lanes.html` | #288 | `required` |
 | `week-plan.json` | #61 | `required` |

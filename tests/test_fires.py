@@ -1320,8 +1320,6 @@ def test_doc_names_every_token():
               FIRES_LINE.format(n="N", m="M")]
     assert len(tokens) == 14
     assert [t for t in tokens if f"`{t}`" not in text] == []
-    assert "the-page" not in [line[3:].lower().replace(" ", "-") for line in text.splitlines()
-                              if line.startswith("## ")]
 
 
 # Lines that hide a P0 while every status reads `read` (#12, at the pin's devagent): devagent's parser
