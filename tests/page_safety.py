@@ -326,17 +326,35 @@ def _style_lines(text, line):
     return lines
 
 
+# What may stand before the body without opening it: HEAD_TAGS, and text inside HEAD_TEXT_TAGS.
+HEAD_TEXT_TAGS = frozenset({"title", "style", "script"})
+HEAD_TAGS = HEAD_TEXT_TAGS | {"html", "head", "meta"}
+
+
+def _head_only(events):
+    """Whether these events, all before the body's tag, hold nothing that makes a browser open the body early."""
+    inside = None
+    for e in events:
+        if e.is_start or e.kind == "end":
+            if e.tag not in HEAD_TAGS:
+                return False
+            inside = e.tag if e.kind == "start" else None
+        elif e.kind == "text" and not _blank(e) and inside not in HEAD_TEXT_TAGS:
+            return False
+    return True
+
+
 def _bar_links(events):
     """The indexes of the <a> events that stand directly in the navigation bar: the nav that opens the body.
 
-    Only whitespace may stand between the head's end and the body's tag: a browser opens the body
-    at the first other content. Every start tag counts as opening an element, a void one too, and
-    an end tag that does not close the last one ends the bar."""
+    The head may hold no content, and only whitespace may stand between its end and the body's tag:
+    a browser opens the body at the first content. Every start tag counts as opening an element, a
+    void one too, and an end tag that does not close the last one ends the bar."""
     body = next((i for i, e in enumerate(events) if e.kind == "start" and e.tag == "body"), None)
     if body is None:
         return frozenset()
     before = next((e for e in reversed(events[:body]) if not _blank(e)), None)
-    if before is None or before.kind != "end" or before.tag != "head":
+    if before is None or before.kind != "end" or before.tag != "head" or not _head_only(events[:body]):
         return frozenset()
     start = next((i for i in range(body + 1, len(events)) if not _blank(events[i])), None)
     if start is None or events[start].kind != "start" or events[start].tag != "nav":

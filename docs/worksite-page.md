@@ -2089,14 +2089,16 @@ private page is not sent to the other site. The build never opens an address
 or checks that it answers. With no such table, the bar holds Gantry's own
 links only.
 
-Eight links make the bar wider than any window, so with links of its own a
-page has a few more rules for the bar (`gantry/templates/nav_outside.css`):
+Eight links with long labels make the bar about 2,500 px wide, wider than
+most windows, so with links of its own a page has a few more rules for the
+bar (`gantry/templates/nav_outside.css`):
 
 - the bar stays 45 px high, as `--nav` says, also where the browser shows a
   scrollbar that takes room. The links are then lower than 44 px. A touch
   screen has no such scrollbar;
 - `Tab` brings the whole link into view, and not only its first letters.
-  While the pointer is on the bar this is off, so a wheel can scroll the bar.
+  While the pointer is on the bar this is off, so a wheel can scroll the bar;
+  when the pointer leaves, the bar goes back to the focused link.
 
 These are the only links on a page that leave the installation, and
 [the page checkers](page-safety.md#outside-links) accept each configured

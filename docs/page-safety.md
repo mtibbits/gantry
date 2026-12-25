@@ -155,9 +155,11 @@ these hold:
 - `target` is exactly `_blank`, and `rel`, split at ASCII whitespace, holds
   both `noopener` and `noreferrer`, so the page's address is not sent on;
 - the `a` stands directly in the bar: the `nav` that opens the body, with
-  only ASCII whitespace before it, back to the head's end. A second `nav`, an element inside the
-  bar and the rest of the page are not the bar. For this rule every start tag
-  opens an element, so a link after an unclosed one is refused.
+  only ASCII whitespace before it, back to the head's end, and with no
+  content written in the head, where a browser would open the body early. A
+  second `nav`, an element inside the bar and the rest of the page are not
+  the bar. For this rule every start tag opens an element, so a link after an
+  unclosed one is refused.
 
 With no `links`, which is the default, every absolute link fails. The
 address must also look like one: `check_links` raises `TypeError` for one

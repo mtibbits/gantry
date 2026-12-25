@@ -277,6 +277,15 @@ def test_checker_refuses_a_bar_after_other_content(before):
     assert resource_lines(page.replace("<body>", before + "<body>"), links=[ADDRESS]) == [HREF_LINE]
 
 
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("inside", ["<main>m</main>", "<div></div>", "<p>x</p>", "hi", "</br>", "</head>hi"])
+def test_checker_refuses_a_bar_after_content_in_the_head(inside):
+    page = html_page(in_bar(anchor()))
+    fine = "<style>b { color: red }</style>\n<!-- c -->\n"
+    assert resource_lines(page.replace("</head>", fine + "</head>"), links=[ADDRESS]) == []
+    assert resource_lines(page.replace("</head>", inside + "</head>"), links=[ADDRESS]) == [HREF_LINE]
+
+
 @pytest.mark.parametrize("href", ["index.html", "#leaf", "", None, " " + ADDRESS, "javascript:x"])
 def test_new_tab_attributes_need_an_address(href):
     page = html_page(in_bar(anchor(href=href)))
