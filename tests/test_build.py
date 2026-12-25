@@ -1472,7 +1472,7 @@ def test_daily_page_does_not_link_a_page_that_failed_to_write(tmp_path, monkeypa
     (out / "sites" / f"{site}.html").mkdir()
     code, out, _, _ = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0 and f'href="sites/{site}.html' not in daily_page(out)
-    assert all(lands(out, "daily.html", href) for href in page_links(daily_page(out)))
+    assert [href for href in page_links(daily_page(out)) if not lands(out, "daily.html", href)] == [SAMPLE_LINK[1]]
 
 
 # --- the week view page (#38) ------------------------------------------------------------

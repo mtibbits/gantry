@@ -17,7 +17,7 @@ from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 
-from gantry.links import ADDRESS_RE
+from gantry.links import ADDRESS_RE, bad_number_host
 from gantry.roots import BOM, CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: other modules import it from gantry.config
 
@@ -539,8 +539,12 @@ def _links(tables, fail) -> tuple[LinkSettings, ...]:
             raise fail(f"key '{dotted}.address' must be at most {ADDRESS_MAX} characters")
         if ADDRESS_RE.fullmatch(address) is None:
             raise fail(f"key '{dotted}.address' must be an address such as "
-                       '"https://monitor.example/computers?view=all": https, a lower-case host, an optional port, '
+                       '"https://monitor.example/computers?view=all": https, or http with allow_http = true, '
+                       "a host of lower-case letters, digits, '-' and '.', an optional port, "
                        "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'")
+        if bad_number_host(address):
+            raise fail(f"key '{dotted}.address' has a host that ends in a number but is not an IP address "
+                       "of four numbers from 0 to 255")
         if address.startswith("http:") and not link.allow_http:
             raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
         links.append(link)

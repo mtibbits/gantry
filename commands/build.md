@@ -20,7 +20,7 @@ traceability matrix, `<output_dir>/rtm.html` with its spreadsheet copy
 `<output_dir>/rtm.csv`, then
 `<output_dir>/index.html`, which links them, then the week plan,
 `<output_dir>/week-plan.json`. Every page starts with a navigation bar that
-links the views. It
+links the views and the installation's own links (its `[[link]]` tables). It
 prints one absolute path per file written, then one `trace <site>:` line
 per written page whose site is in the trace, whose trace report has an
 item or that has verification evidence, then one

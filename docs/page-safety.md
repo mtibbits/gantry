@@ -55,7 +55,9 @@ exactly three keys, each a sorted list of lower-case names:
 
 - `allowed_tags`: element names;
 - `allowed_attrs`: attribute names (`rel` and `target` are listed, and both
-  checkers still refuse them off an `a`: `A_ONLY` in `tests/page_safety.py`);
+  checkers still refuse them on anything but an `a` whose `href` is written as
+  an [outside address](#outside-links): `OUTSIDE_ONLY` in
+  `tests/page_safety.py`);
 - `own_script_ids`: the ids of the page's own script blocks, the embedded
   data among them.
 
@@ -153,7 +155,7 @@ these hold:
 - `target` is exactly `_blank`, and `rel`, split at ASCII whitespace, holds
   both `noopener` and `noreferrer`, so the page's address is not sent on;
 - the `a` stands directly in the bar: the `nav` that opens the body, with
-  only ASCII whitespace before it. A second `nav`, an element inside the
+  only ASCII whitespace before it, back to the head's end. A second `nav`, an element inside the
   bar and the rest of the page are not the bar. For this rule every start tag
   opens an element, so a link after an unclosed one is refused.
 
@@ -576,10 +578,12 @@ harness reports the `img` and its handler it built.
 
 ## Limits
 
-- The two checkers differ on one outside link: one written after an unclosed
-  `a` in the bar. A browser's parser closes the first `a`, so the link
-  stands directly in the live bar and the harness accepts it; the static
-  checker refuses it.
+- The two checkers can differ on where an outside link stands. The static
+  checker reads the tags as written, and the harness reads the tree a
+  browser's parser builds from them. So the static checker refuses, and the
+  harness accepts, a link in the bar after an unclosed `a`, after a void
+  element such as `br`, inside a `table`, from which the parser moves it out,
+  or in a bar with a comment before it.
 - A script sink such as `innerHTML` is invisible to a static read: a page
   whose own script writes markup passes. The
   [page-script harness](#page-script-harness) covers it.

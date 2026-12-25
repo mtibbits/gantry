@@ -140,7 +140,7 @@ Keys of a `[[link]]` table:
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
 | `label` | a string of 1 to 30 printable characters, with no space at either end | yes | none | the link's words in the bar | #293 |
-| `address` | a string of at most 2048 characters: `https://`, a lower-case host, an optional port, a path of letters, digits and `._~-` between slashes, and an optional query, `?` and then letters, digits and `._~&=-` | yes | none | where the link goes. The path may be absent and may end in one `/`. A user name, a fragment (`#`), a `%`, a space, an empty path segment, and a `.` or `..` segment are refused, and the message does not repeat the address, which may hold a password. Gantry never opens the address or checks that it answers | #293 |
+| `address` | a string of at most 2048 characters: `https://`, a host of lower-case letters, digits, `-` and `.`, an optional port, a path of letters, digits and `._~-` between slashes, and an optional query, `?` and then letters, digits and `._~&=-` | yes | none | where the link goes. The path may be absent and may end in one `/`. A user name, a fragment (`#`), a `%`, a space, an empty path segment, and a `.` or `..` segment are refused, as is a host that ends in a number but is not an IP address of four numbers from 0 to 255; the message does not repeat the address, which may hold a password. Gantry never opens the address or checks that it answers | #293 |
 | `allow_http` | true or false | no | `false` | `true` lets this link's address start with `http://`; it does nothing to an `https` one | #293 |
 
 ```toml

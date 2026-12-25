@@ -18,8 +18,8 @@ RULES_PATH = HERE / "page_script" / "page_rules.json"
 CSP_CONTENT = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 CSP_META = '<meta http-equiv="Content-Security-Policy" content="' + CSP_CONTENT + '">'
 RULE_KEYS = ("allowed_attrs", "allowed_tags", "own_script_ids")
-# Attributes that only an <a> may carry, whatever the rules file allows (#293).
-A_ONLY = frozenset({"rel", "target"})
+# Attributes that only an <a> to an outside address may carry, whatever the rules file allows (#293).
+OUTSIDE_ONLY = frozenset({"rel", "target"})
 DATA_ID = "gantry-data"
 DATA_TYPE = "application/json"
 
@@ -174,8 +174,9 @@ def _findings(events, checked):
             continue
         if e.tag not in checked["allowed_tags"]:
             found.append(Finding("tag", e.tag, None, e.line))
+        away = e.tag == "a" and re.fullmatch(ADDRESS_PATTERN, _attr(e, "href") or "") is not None
         found += [Finding("attribute", e.tag, k, e.line) for k, _ in e.attrs
-                  if k not in checked["allowed_attrs"] or (k in A_ONLY and e.tag != "a")]
+                  if k not in checked["allowed_attrs"] or (k in OUTSIDE_ONLY and not away)]
         script_id = _attr(e, "id")
         if e.tag == "script" and script_id not in checked["own_script_ids"]:
             found.append(Finding("script", "script", script_id, e.line))
@@ -328,10 +329,14 @@ def _style_lines(text, line):
 def _bar_links(events):
     """The indexes of the <a> events that stand directly in the navigation bar: the nav that opens the body.
 
-    Every start tag counts as opening an element, a void one too, and an end tag that does not
-    close the last one ends the bar: a doubtful page has fewer places for a link, never more."""
+    Only whitespace may stand between the head's end and the body's tag: a browser opens the body
+    at the first other content. Every start tag counts as opening an element, a void one too, and
+    an end tag that does not close the last one ends the bar."""
     body = next((i for i, e in enumerate(events) if e.kind == "start" and e.tag == "body"), None)
     if body is None:
+        return frozenset()
+    before = next((e for e in reversed(events[:body]) if not _blank(e)), None)
+    if before is None or before.kind != "end" or before.tag != "head":
         return frozenset()
     start = next((i for i in range(body + 1, len(events)) if not _blank(events[i])), None)
     if start is None or events[start].kind != "start" or events[start].tag != "nav":

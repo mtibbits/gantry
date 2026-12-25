@@ -570,7 +570,8 @@ function hrefOk(document, el, value, hrefs) {
 
 function plantedReport(page, { planted, rules, hrefs }) {
   const { document, window } = page;
-  const aOnly = new Set(hrefs.a_only);
+  const outsideOnly = new Set(hrefs.outside_only);
+  const address = new RegExp("^(?:" + hrefs.address + ")$");
   const allowedTags = new Set(rules.allowed_tags);
   const allowedAttrs = new Set(rules.allowed_attrs);
   const ownScriptIds = new Set(rules.own_script_ids);
@@ -605,8 +606,9 @@ function plantedReport(page, { planted, rules, hrefs }) {
     const tag = tagOf(node);
     const attrs = attrsOf(node);
     if (!allowedTags.has(tag)) violations.push({ rule: "tag", tag, attr: null });
+    const away = tag === "a" && address.test(node.getAttribute("href") || "");
     for (const [name, value] of attrs) {
-      if (!allowedAttrs.has(name) || (aOnly.has(name) && tag !== "a")) {
+      if (!allowedAttrs.has(name) || (outsideOnly.has(name) && !away)) {
         violations.push({ rule: "attribute", tag, attr: name });
       }
       if (name === "href" && !hrefOk(document, node, value, hrefs)) violations.push({ rule: "href", tag, attr: name });

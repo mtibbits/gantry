@@ -9,6 +9,7 @@ from gantry import build
 from gantry.build import build_all, write_all
 from gantry.config import LinkSettings, load_config
 from gantry.render import embed_json, esc
+from gantry.render import sheet
 from gantry.views import daily, lanes, nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
@@ -312,6 +313,19 @@ def test_nav_css_sizes():
     assert root["--nav"] == f"{44 + border}px"
     assert "var(--nav)" in root["scroll-padding-top"]
     assert rule(media(css, "@media print"), "nav")["display"] == "none"
+
+
+def test_outside_sheet_keeps_the_bar_one_height():
+    """With links of the installation's own, a scrollbar takes its room inside --nav, and focus shows a whole link."""
+    top = blocks(re.sub(r"/\*.*?\*/", "", sheet(nav.OUTSIDE_SHEET), flags=re.S))
+    bar = rule(top, "nav")
+    assert (bar["box-sizing"], bar["height"], bar["scroll-snap-type"]) == ("border-box", "var(--nav)", "x mandatory")
+    assert rule(top, "nav a")["min-height"] == "0"
+    assert rule(top, "nav:not(:hover) a:focus-visible")["scroll-snap-align"] == "center"
+    page = f"<style>{nav.css()}</style>{nav.SLOT}"
+    link = LinkSettings("Monitoring", "https://monitor.example/", False)
+    assert nav.css() + sheet(nav.OUTSIDE_SHEET) + "</style>" in nav.place(page, (), None, outside=(link,))
+    assert nav.place(page, ("week.html",), None) == page.replace(nav.SLOT, nav.bar(("week.html",), None))
 
 
 def test_page_rules_allow_the_bar():

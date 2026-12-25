@@ -21,6 +21,8 @@ INDEX = "index.html"
 VIEWS = ((INDEX, "Index"), ("daily.html", "Daily"), ("week.html", "Week plan"), ("lanes.html", "Lanes"),
          ("strategic.html", "Strategic"), ("rtm.html", "Traceability"))
 SHEET = "templates/nav.css"
+# More rules after SHEET's, on the pages of an installation with links of its own (#293).
+OUTSIDE_SHEET = "templates/nav_outside.css"
 # The look-back pages' entry (#300), after VIEWS: its file changes from week to week, so it is passed.
 LOOK_BACK = "Look-back"
 # How the file of every week's look-back page starts (gantry.views.look_back.week_file).
@@ -61,7 +63,10 @@ def bar(views, current, look_back=None, outside=()) -> str:
 
 
 def place(page, views, current, look_back=None, outside=()) -> str:
-    """`page` with its one slot filled by bar(views, current, look_back, outside)."""
+    """`page` with its one slot filled by bar(views, current, look_back, outside); links in `outside` also
+    add OUTSIDE_SHEET after the bar's sheet, so a page without them stays as it was."""
     if page.count(SLOT) != 1:
         raise ValueError(f"a page must hold one {SLOT}, not {page.count(SLOT)}")
+    if outside:
+        page = page.replace(css(), css() + sheet(OUTSIDE_SHEET), 1)
     return page.replace(SLOT, bar(views, current, look_back, outside))

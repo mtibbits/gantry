@@ -14,6 +14,7 @@ import page_safety
 from gantry import links
 from gantry.build import build_all, write_all
 from gantry.config import ADDRESS_MAX, CONFIG_VERSION, ConfigError, LinkSettings, load_config
+from gantry.render import sheet
 from gantry.views import nav
 from helpers_config import page_links, run_main, write_config
 from page_safety import (
@@ -136,6 +137,22 @@ def test_http_needs_allow_http(tmp_path):
     assert link == LinkSettings("Garage", "http://garage:3000/secret-path", True)
 
 
+@pytest.mark.parametrize(("host", "accepted"), [
+    ("192.168.1.30", True), ("0.0.0.0", True), ("nas2", True), ("2.garage", True), ("192.168.1.300", False),
+    ("1.2.3.4.5", False), ("1.2.3", False), ("garage.2", False), ("999", False), ("0x7f.1", False), ("a.0x1f", False),
+    ("192.168.01.30", False)])
+def test_a_host_that_ends_in_a_number(tmp_path, host, accepted):
+    """A browser reads such a host as an IPv4 address: it refuses a bad one, and turns a short one into another host."""
+    config = write_config(tmp_path, tail=link_tables(("A page", f"http://{host}:3000/secret-path")))
+    if accepted:
+        assert load_config(config).links[0].address == f"http://{host}:3000/secret-path"
+        return
+    with pytest.raises(ConfigError, match=r"key 'link\[1\]\.address' has a host that ends in a number"
+                                          r" but is not an IP address of four numbers from 0 to 255$") as refused:
+        load_config(config)
+    assert "secret-path" not in str(refused.value)
+
+
 def test_links_load_in_order(tmp_path):
     assert load_config(write_config(tmp_path / "none")).links == ()
     assert load_config(write_config(tmp_path / "empty", link="[]")).links == ()
@@ -215,6 +232,8 @@ BAD_PLACES = {
     "after-an-unclosed-a": in_bar('<a href="week.html">' + anchor()),
     "text-before-the-bar": "hi" + in_bar(anchor()),
 }
+# A browser opens the body at the first content after the head, wherever the page writes <body>.
+BEFORE_THE_BODY = ("<main>m</main>", "<div></div>", "hi", "<!-- c -->")
 REFUSED_PAGES = {**{name: in_bar(anchor(**change)) for name, change in BAD_ATTRS.items()}, **BAD_PLACES}
 # The address on another element, after the accepted link in the bar.
 OTHER_ELEMENTS = {"img": "src", "link": "href", "form": "action"}
@@ -248,6 +267,20 @@ def test_checker_takes_a_configured_address_in_the_bar(change):
 @pytest.mark.parametrize("name", REFUSED_PAGES)
 def test_checker_refuses(name):
     assert resource_lines(html_page(REFUSED_PAGES[name]), links=[ADDRESS]) == [HREF_LINE]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("before", BEFORE_THE_BODY)
+def test_checker_refuses_a_bar_after_other_content(before):
+    page = html_page(in_bar(anchor()))
+    assert resource_lines(page.replace("<body>", "\n<body>"), links=[ADDRESS]) == []
+    assert resource_lines(page.replace("<body>", before + "<body>"), links=[ADDRESS]) == [HREF_LINE]
+
+
+@pytest.mark.parametrize("href", ["index.html", "#leaf", "", None, " " + ADDRESS, "javascript:x"])
+def test_new_tab_attributes_need_an_address(href):
+    page = html_page(in_bar(anchor(href=href)))
+    assert [(f.rule, f.tag, f.attr) for f in page_findings(page)] == NEW_TAB_VIOLATIONS
 
 
 @pytest.mark.parametrize(("tag", "attr"), OTHER_ELEMENTS.items())
@@ -286,12 +319,17 @@ LIVE_PLACES = {
     "text-before-the-bar": 'nav.before("hi"); nav.append(a);',
 }
 HREF_VIOLATION = ("href", "a", "href")
+NEW_TAB_VIOLATIONS = [("attribute", "a", "target"), ("attribute", "a", "rel")]
+# These changes leave no address in the href, so the new-tab attributes go too.
+NO_ADDRESS = ("leading-space", "leading-control", "upper-case-scheme")
 LIVE = {
     "accepted": (ATTRS, "nav.append(a);", []),
     "accepted-after-space": (ATTRS, 'nav.before("\\n "); nav.append(a);', []),
-    **{name: ({**ATTRS, **change}, "nav.append(a);", [HREF_VIOLATION]) for name, change in BAD_ATTRS.items()},
+    **{name: ({**ATTRS, **change}, "nav.append(a);", [HREF_VIOLATION] + NEW_TAB_VIOLATIONS * (name in NO_ADDRESS))
+       for name, change in BAD_ATTRS.items()},
     **{name: (ATTRS, place, [HREF_VIOLATION]) for name, place in LIVE_PLACES.items()},
     "javascript": ({"href": "javascript:x"}, "main.append(a);", [HREF_VIOLATION]),
+    "relative-in-a-new-tab": ({**ATTRS, "href": "index.html"}, "nav.append(a);", NEW_TAB_VIOLATIONS),
     # The page rules already refuse these elements; only an href gets the href rule as well.
     "img": (ATTRS, "nav.append(a); other('img', 'src');", [("tag", "img", None), ("attribute", "img", "src")]),
     "form": (ATTRS, "nav.append(a); other('form', 'action');",
@@ -396,8 +434,8 @@ def test_only_the_bar_changes(tmp_path):
     added = nav.bar((), None, None, load_config(tmp_path / "with" / "gantry.toml").links)
     added = added.removeprefix(f'<nav aria-label="{nav.LABEL}">').removesuffix("</nav>")
     for rel, page in pages.items():
-        assert page.count(added) == 1, rel
-        assert page.replace(added, "") == without[rel], rel
+        assert page.count(added) == page.count(sheet(nav.OUTSIDE_SHEET)) == 1, rel
+        assert page.replace(added, "").replace(sheet(nav.OUTSIDE_SHEET), "") == without[rel], rel
 
 
 def test_a_site_build_has_no_outside_link(tmp_path):

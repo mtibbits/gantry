@@ -14,10 +14,11 @@ this build, and never for br_namespace, which a site may share.
 An outside link is the exception to "relative" (#293): an absolute address the
 installation config lists. ADDRESS_RE is the one rule for what it may look
 like, used with fullmatch on the value as written; tests/page_safety.py holds
-the same string.
+the same string. The config also refuses one whose host is a bad_number_host.
 """
 
 import re
+from ipaddress import IPv4Address
 from urllib.parse import quote
 
 # The parts of an outside link's address. Explicit ASCII ranges only: \d and \w differ between Python and JavaScript.
@@ -29,6 +30,22 @@ ADDRESS_PATTERN = "https?://" + _HOST + _PORT + _SEGMENTS + "/?" + _QUERY
 ADDRESS_RE = re.compile(ADDRESS_PATTERN)
 # What every outside link carries: a new tab, and nothing that tells the other site where it was opened from.
 OUTSIDE_ATTRS = 'target="_blank" rel="noopener noreferrer"'
+
+
+def bad_number_host(address: str) -> bool:
+    """Whether the host of an address ADDRESS_RE matches ends in a number but is no plain IPv4 address.
+
+    A browser reads such a host as an IPv4 address: it refuses `192.168.1.300`, and turns `1.2.3`
+    into another host."""
+    host = address.split("//", 1)[1]
+    host = re.split("[:/?]", host, maxsplit=1)[0]
+    if re.fullmatch("[0-9]+|0x[0-9a-f]*", host.rsplit(".", 1)[-1]) is None:
+        return False
+    try:
+        IPv4Address(host)
+    except ValueError:
+        return True
+    return False
 
 
 def leaf_anchor(key: str) -> str:

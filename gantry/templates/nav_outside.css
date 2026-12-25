@@ -1,0 +1,7 @@
+/* Added after nav.css when the installation lists links of its own (#293), which can make the bar wider than any
+   window. The bar keeps its height: a scrollbar that takes room takes it from the links. A link reached by the
+   keyboard is brought wholly into view, which a browser does not do for one that is partly in view; not while the
+   pointer is on the bar, so that a wheel can scroll it. */
+nav { box-sizing: border-box; height: var(--nav); scrollbar-width: thin; scroll-snap-type: x mandatory; }
+nav a { min-height: 0; }
+nav:not(:hover) a:focus-visible { scroll-snap-align: center; }

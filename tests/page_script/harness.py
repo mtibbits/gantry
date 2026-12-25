@@ -370,7 +370,8 @@ class Page(_Driver):
                 "links": sorted(page_safety.check_links(links)),
                 "relative": page_safety.LINK_RE.pattern,
                 "strip": page_safety.URL_STRIP,
-                "a_only": sorted(page_safety.A_ONLY),
+                "address": page_safety.ADDRESS_PATTERN,
+                "outside_only": sorted(page_safety.OUTSIDE_ONLY),
             },
         }, shape=_planted_shape)
         return Planted(result["created"], result["violations"], result["unrendered"])
