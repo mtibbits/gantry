@@ -1788,7 +1788,8 @@ anchors on its `g.node`, like a network leaf. A box on another site links
 to `<name>.html#leaf-<key>` ([Foreign entries](#foreign-entries)).
 
 A site's page is `sites/<name>.html` under the output folder, and every
-href is relative to the page that holds it. Between pages in `sites/` (a
+href is relative to the page that holds it, except the installation's own
+links in [the navigation bar](#the-navigation-bar). Between pages in `sites/` (a
 cross-site link, or another view's link from a worksite page), a leaf's
 href is `<name>.html#leaf-<key>`; from a page at the output folder's top
 level, such as the index, it is `sites/<name>.html#leaf-<key>`. A browser
@@ -2039,8 +2040,9 @@ summary and the warnings, as shown.
 Every page a full build writes starts with the same bar (#292,
 `gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
 this build, in this order: `Index`, `Week plan`, `Lanes`, `Strategic` and
-`Traceability`, and last `Look-back` when the build wrote
-[look-back pages](look-back.md) (#300). The page's own entry is marked in
+`Traceability`. Gantry's own links end with `Look-back` when the build wrote
+[look-back pages](look-back.md) (#300), and the
+[installation's own links](#the-installations-own-links) follow them. The page's own entry is marked in
 bold, with a rule under it and `aria-current="page"`. A worksite page marks
 `Index`, which lists it, with `aria-current="true"`.
 
@@ -2072,6 +2074,24 @@ is over at the build's reference time. That page marks the entry with
   On a page wider than the window, the bar scrolls sideways with the page.
 - **Script and print.** The bar is links only and needs no script. It is not
   printed.
+
+### The installation's own links
+
+An installation can list up to 8 links of its own, such as a monitoring
+dashboard, as [`[[link]]` tables](config.md) in its config (#293). Every page
+with a bar shows them last, in the order written, each marked as an outside
+link by an arrow after its label. A screen reader hears the label and then
+"outside link, opens in a new tab". Each opens in a new tab
+(`target="_blank"`), with `rel="noopener noreferrer"`, so the address of the
+private page is not sent to the other site. The build never opens an address
+or checks that it answers. With no such table, the bar holds Gantry's own
+links only.
+
+These are the only links on a page that leave the installation, and
+[the page checkers](page-safety.md#outside-links) accept each configured
+address in the bar and nowhere else.
+
+### Adding a view
 
 A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
 template, and its render and write in `write_all`. The daily page (#34) is one

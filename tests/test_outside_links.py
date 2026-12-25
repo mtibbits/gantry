@@ -3,16 +3,31 @@ checkers' one exception for them, and the links in the navigation bar."""
 
 import json
 import re
+import socket
 import time
+from datetime import datetime, timezone
 
 import pytest
 
 import page_safety
 from gantry import links
+from gantry.build import build_all, write_all
 from gantry.config import ADDRESS_MAX, CONFIG_VERSION, ConfigError, LinkSettings, load_config
-from helpers_config import write_config
-from page_safety import CHARSET_META, CSP_META, assert_no_external_resources, check_links, page_findings
+from gantry.views import nav
+from helpers_config import run_main, write_config
+from page_safety import (
+    CHARSET_META,
+    CSP_META,
+    HOSTILE,
+    assert_no_external_resources,
+    assert_page_safe,
+    check_links,
+    page_findings,
+)
 from page_script.harness import open_page, run_function
+from test_build import written_pages
+from test_nav import ALL_VIEWS, bars, block, spy, two_sites
+from test_worksite_page import find, text_of, tree
 
 SL = "/"
 PROTOCOL_RELATIVE = SL * 2 + "x.example/a"
@@ -327,3 +342,91 @@ def test_harness_checks_links_before_sending(node, tmp_path, monkeypatch):
             with pytest.raises(error):
                 page.planted_nodes([], links=bad)
     assert sent == []
+
+
+# --- the links in the bar --------------------------------------------------------------
+
+NOW = datetime(2026, 1, 21, 12, 0, tzinfo=timezone.utc)
+TWO = (("Monitoring", ADDRESS), ("Garage", "http://garage:3000"))
+
+
+def installation(folder, *own):
+    """two_sites with look-back pages, and a `[[link]]` table per (label, address)."""
+    config = two_sites(folder)
+    config.write_bytes(config.read_bytes() + ("\n[look_back]\nweeks = 1\n" + link_tables(*own)).encode("utf-8"))
+    return config
+
+
+def built(config):
+    write_all(build_all(load_config(config), now=NOW))
+    return written_pages(config.parent / "out")
+
+
+def outside_links(page):
+    """[(visible words, spoken words, address)] of the outside links, which end the page's one bar."""
+    t = tree(page)
+    (bar,) = bars(t)
+    entries = [(text_of(t, i), t.elements[i]["attrs"]) for i in find(t, "a", within=bar)]
+    found = [(text, attrs["aria-label"], attrs["href"]) for text, attrs in entries if "target" in attrs]
+    assert found == [(text, attrs.get("aria-label"), attrs["href"]) for text, attrs in entries[len(entries) - len(found):]]
+    return found
+
+
+def shown(*own):
+    return [(label + nav.OUTSIDE_MARK, label + nav.OUTSIDE_WORDS, address) for label, address in own]
+
+
+@pytest.mark.verifies("gantry:QA-5")
+def test_hostile_labels_on_every_page(tmp_path):
+    labels = [h for h in HOSTILE if 1 <= len(h) <= 30 and h.isprintable() and h == h.strip()]
+    assert len(labels) == 7
+    own = [(label, f"https://x.example/{n}?a=1&b=2") for n, label in enumerate([*labels, nav.SLOT])]
+    pages = built(installation(tmp_path, *own))
+    weeks = [rel for rel in pages if rel.startswith("look-back-week-")]
+    assert len(weeks) == 2
+    assert sorted(pages) == sorted(["sites/alpha.html", "sites/beta.html", *ALL_VIEWS, *weeks])
+    for rel, page in pages.items():
+        assert outside_links(page) == shown(*own), rel
+        assert_page_safe(page, [])
+        assert_no_external_resources(page, links=[address for _, address in own])
+
+
+def test_only_the_bar_changes(tmp_path):
+    without = built(installation(tmp_path / "without"))
+    pages = built(installation(tmp_path / "with", *TWO))
+    assert pages.keys() == without.keys()
+    added = nav.bar((), None, None, load_config(tmp_path / "with" / "gantry.toml").links)
+    added = added.removeprefix(f'<nav aria-label="{nav.LABEL}">').removesuffix("</nav>")
+    for rel, page in pages.items():
+        assert page.count(added) == 1, rel
+        assert page.replace(added, "") == without[rel], rel
+
+
+def test_a_site_build_has_no_outside_link(tmp_path):
+    config = installation(tmp_path, *TWO)
+    assert run_main("--config", str(config), "--site", "alpha")[0] == 0
+    page = (tmp_path / "out" / "sites" / "alpha.html").read_bytes().decode("utf-8")
+    assert "<nav" not in page and "x.example" not in page and "garage:3000" not in page
+
+
+def test_links_survive_a_failed_view(tmp_path, monkeypatch):
+    config = installation(tmp_path / "write", *TWO)
+    block(tmp_path / "write" / "out", "sites/beta.html")
+    pages = built(config)
+    assert "sites/alpha.html" in pages and "sites/beta.html" not in pages and "index.html" in pages
+    assert {rel: outside_links(page) for rel, page in pages.items()} == dict.fromkeys(pages, shown(*TWO))
+    config = installation(tmp_path / "render", *TWO)
+    spy(monkeypatch, {"week.html": lambda n: ValueError("x")})
+    pages = built(config)
+    assert "week.html" not in pages and "index.html" in pages
+    assert {rel: outside_links(page) for rel, page in pages.items()} == dict.fromkeys(pages, shown(*TWO))
+
+
+def test_the_build_opens_no_address(tmp_path, monkeypatch):
+    def refused(*args, **kwargs):
+        raise AssertionError("the build opened a connection")
+
+    monkeypatch.setattr(socket.socket, "connect", refused)
+    monkeypatch.setattr(socket, "getaddrinfo", refused)
+    code, _, stderr = run_main("--config", str(installation(tmp_path, *TWO)))
+    assert code == 0, stderr

@@ -27,6 +27,8 @@ _SEGMENTS = r"(?:/(?!\.\.?(?![A-Za-z0-9._~-]))[A-Za-z0-9._~-]+)*"  # no segment 
 _QUERY = r"(?:\?[A-Za-z0-9._~&=-]+)?"
 ADDRESS_PATTERN = "https?://" + _HOST + _PORT + _SEGMENTS + "/?" + _QUERY
 ADDRESS_RE = re.compile(ADDRESS_PATTERN)
+# What every outside link carries: a new tab, and nothing that tells the other site where it was opened from.
+OUTSIDE_ATTRS = 'target="_blank" rel="noopener noreferrer"'
 
 
 def leaf_anchor(key: str) -> str:

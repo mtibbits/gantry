@@ -85,7 +85,7 @@ reword it and that test together. -->
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 | `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
-| `[[link]]` | a list of tables, at most 8 | no | none | the installation's own links, such as a monitoring dashboard: each shows in [the navigation bar](worksite-page.md#the-navigation-bar) of every page, after Gantry's links, in the order written; with none, no page changes | #293 |
+| `[[link]]` | a list of tables, at most 8 | no | none | the installation's own links, such as a monitoring dashboard: each shows in [the navigation bar](worksite-page.md#the-installations-own-links) of every page, after Gantry's links, in the order written; with none, no page changes | #293 |
 
 Keys of a `[site.<name>]` table:
 
@@ -466,7 +466,7 @@ lists every site with its open leaves, finish and report count, or why it
 was not built, then the week plan, `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). Every page starts with
 [a navigation bar](worksite-page.md#the-navigation-bar) that links the
-views. It prints one absolute path
+views and the installation's own links (`[[link]]`). It prints one absolute path
 per file written, then one
 `trace <site>:` line per written page whose site is in the trace, whose
 trace report has an item or that has verification evidence

@@ -7,7 +7,7 @@ import pytest
 import helpers_portfolio as hp
 from gantry import build
 from gantry.build import build_all, write_all
-from gantry.config import load_config
+from gantry.config import LinkSettings, load_config
 from gantry.render import embed_json, esc
 from gantry.views import lanes, nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
@@ -260,6 +260,22 @@ def test_bar_links_the_look_back():
         assert nav.bar(ALL_VIEWS, current, None) == nav.bar(ALL_VIEWS, current)
 
 
+def test_bar_links_outside_last():
+    """The installation's own links follow Gantry's (#293): a visible mark, its words, and a new tab."""
+    newest = "look-back-week-20261116T0000.html"
+    link = LinkSettings("Monitoring", "https://monitor.example/computers?view=all&range=day", False)
+    markup = ('<a href="https://monitor.example/computers?view=all&amp;range=day" target="_blank"'
+              ' rel="noopener noreferrer" aria-label="Monitoring, outside link, opens in a new tab">'
+              "Monitoring \u2197\ufe0e</a>")
+    for current in ("week.html", None):
+        bar = nav.bar(ALL_VIEWS, current, newest, (link,))
+        assert bar == nav.bar(ALL_VIEWS, current, newest).replace("</nav>", markup + "</nav>")
+        assert bar.count("aria-current") == 1
+    assert nav.bar((), None, None, (link,)) == f'<nav aria-label="Views">{markup}</nav>'
+    assert nav.place(nav.SLOT, (), None, outside=(link, link)) == f'<nav aria-label="Views">{markup * 2}</nav>'
+    assert nav.bar(ALL_VIEWS, None, newest, ()) == nav.bar(ALL_VIEWS, None, newest)
+
+
 def test_bar_leaves_out_a_view_not_given():
     assert page_links(nav.bar(("rtm.html", "index.html"), "rtm.html")) == ["index.html", "rtm.html"]
     assert nav.bar((), None) == "" == nav.bar((), "week.html")
@@ -404,6 +420,6 @@ def test_docs_describe_the_bar():
     for label in (*(label for _, label in nav.VIEWS), nav.LOOK_BACK):
         assert f"`{label}`" in text, label
     for said in ('aria-current="page"', 'aria-current="true"', "`--site`", "44 px", "not printed",
-                 "A view that could not be written keeps its link"):
+                 "A view that could not be written keeps its link", "`[[link]]`", "outside link", "new tab"):
         assert said in text, said
     assert "navigation bar" in (ROOT / "README.md").read_bytes().decode("utf-8")
