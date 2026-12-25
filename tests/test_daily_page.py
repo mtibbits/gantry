@@ -633,7 +633,8 @@ def assert_sample_page(page, data):
     """One stamp, and nothing that a script would need to work out an age."""
     assert page.count('<p class="label stamp">') == 1 and data["stamp"].startswith("sample data as of ")
     assert "data-built-at" not in page and "data-interval-minutes" not in page
-    assert re.findall(r"<script[^>]*>", page) == ['<script type="application/json" id="gantry-data">']
+    t = tree(page)
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
 
 
 def test_demo_daily_page(tmp_path, monkeypatch):
