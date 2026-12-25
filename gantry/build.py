@@ -17,8 +17,9 @@ devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
 write_all renders the week view
-(week.html, #38), the lane board (lanes.html, #288, only with a lane plan), the
-strategic page (#23), the requirements traceability
+(week.html, #38), the lane board (lanes.html, #288, only with a lane plan), a
+look-back page for each of the last weeks when the config has a
+[look_back] table (#300), the strategic page (#23), the requirements traceability
 matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
 those views, each with the navigation bar (#292), and the command line
 writes the plan file. A site that cannot
@@ -56,6 +57,7 @@ from gantry.devagent_records import (
 )
 from gantry.fires import FireReport, SourceStatus, collect_fires, fire_reference, naive_reference, source_failed
 from gantry.fires_list import FiresList, read_fires_list
+from gantry import look_back
 from gantry.inputs import Inputs, apply_inputs
 from gantry.measured import measured_ratios
 from gantry.model import ForeignOutcome, ReportEntry, report_order
@@ -92,6 +94,7 @@ from gantry.trace import (
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
 from gantry.views import lanes, nav, rtm
+from gantry.views import look_back as views_look_back
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
@@ -121,6 +124,13 @@ RTM_RENDER_ERROR_BARE = "cannot render rtm.html: {type}"
 RTM_WRITE_ERROR = "cannot write {file}: {why}"
 # The index's: the command line puts "cannot write <the index's path>: " before it.
 INDEX_WRITE_ERROR = "{why}"
+# A look-back page's (#300), in the week view's forms, and the one line when the weeks themselves cannot
+# be worked out: a pinned as_of at the calendar's edge, or a day the machine's own zone cannot place.
+LOOK_BACK_WRITE_ERROR = "cannot write {file}: {why}"
+LOOK_BACK_RENDER_ERROR = "cannot render {file}: {{type}}: {{message}}"
+LOOK_BACK_RENDER_ERROR_BARE = "cannot render {file}: {{type}}"
+LOOK_BACK_WEEKS_ERROR = "cannot work out the look-back weeks: {type}: {message}"
+LOOK_BACK_WEEKS_ERROR_BARE = "cannot work out the look-back weeks: {type}"
 # A built site's WBS.md modified after devagent wrote the portfolio JSON (#205): a report line on its
 # page and a build warning, outside sample mode; the exit code is unchanged.
 WBS_NEWER = ("WBS.md was modified after the portfolio JSON was written: later edits are not on this "
@@ -251,6 +261,18 @@ class BuildResult:
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
     views: tuple[str, ...] = ()
+    # The time build_all read the clock at, once (#300): the look-back weeks count back from it when the
+    # config pins no as_of. None on a result not made by build_all, which then gets no look-back page.
+    now: datetime | None = None
+    # Set by write_all (#300): the weeks that have a look-back page, as look_back.WeekSpan, newest first.
+    # Before the pages are written it holds the weeks that were drawn, and after, only those written.
+    look_backs: tuple = ()
+    # Set by write_all once, before the first page is written: the file of the newest finished week that
+    # was drawn, which every page's bar links, or None. A page that then fails to be written is still here.
+    look_back_newest: str | None = None
+    # Set by write_all: the clause after "gantry: error: " for each week that could not be drawn or
+    # written, or the one clause when the weeks could not be worked out. Each names no path.
+    look_back_errors: tuple[str, ...] = ()
 
 
 def site_list(config, roots=None):
@@ -662,7 +684,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
                          sample_mode=sample, verification=verification, verification_error=verification_error,
-                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt))
+                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt), now=now)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
@@ -811,8 +833,8 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Render every view once, then write each page, then the week view, lanes.html (#288), strategic.html (#23),
-    rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
+    """Render every view once, then write each page, then the week view, lanes.html (#288), the look-back pages
+    (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
@@ -834,6 +856,14 @@ def write_all(result):
     cannot be made or written, the result's `rtm_error` says why, only a
     file written is returned (rtm.csv, when only the page failed), and the
     index names the reason in place of its link; the exit code never reads it.
+
+    With a `[look_back]` table there is a look-back page for the week in
+    progress and for each of the weeks before it (#300). A week that cannot
+    be drawn or written adds a line to the result's `look_back_errors`, and
+    so do weeks that cannot be worked out, with no page at all; the other
+    weeks are written, linking only weeks that have a page. The result's
+    `look_backs` holds those weeks, and `look_back_newest` the file the
+    navigation bar links.
     """
     roots = result.roots
     out = result.config.output_dir
@@ -847,6 +877,10 @@ def write_all(result):
     for file, render, error_field, _ in PLAIN_VIEWS:
         plain[file], error = render(result)
         result = replace(result, **{error_field: error})
+    plan, look_back_errors = _look_back_plan(result)
+    drawn, errors = _draw_look_backs(result, plan, plan.weeks if plan else ())
+    look_back_errors += errors
+    result = replace(result, look_backs=tuple(drawn), look_back_errors=tuple(look_back_errors))
     strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
     result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
     matrix, error = _render_rtm(result)
@@ -854,11 +888,12 @@ def write_all(result):
     index_text, index_error = _render_index(result, slots)
     rendered = {nav.INDEX: index_text, **plain, views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
-    result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None))
+    result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None),
+                     look_back_newest=newest_finished(result.look_backs))
 
     written, pages, failed = [], {}, {}
     for name, text in result.pages.items():
-        text = nav.place(text, result.views, None)
+        text = nav.place(text, result.views, None, result.look_back_newest)
         try:
             write_page(roots, folder, name, text)
         except (OSError, OutsideRoots) as e:
@@ -882,6 +917,16 @@ def write_all(result):
             written.append(out / file)
         else:
             result, stale = replace(result, **{error_field: error}), True
+    if drawn:
+        if stale:
+            # A site whose page failed must leave the weeks, or their links to its leaves would not land.
+            drawn, errors = _draw_look_backs(result, plan, tuple(drawn))
+            look_back_errors += errors
+        kept, paths, errors = _write_look_backs(result, out, drawn)
+        written += paths
+        look_back_errors += errors
+        stale = stale or bool(errors)
+        result = replace(result, look_backs=kept, look_back_errors=tuple(look_back_errors))
     if strategic_text is not None:
         if stale:
             strategic_text, slots, thieves_failed, error = _render_strategic(result, history)
@@ -913,7 +958,7 @@ def write_all(result):
 def _write_view(result, out, file, text, form):
     """Write one top-level page with its bar; None, or `form` with why it could not be written,
     naming no path."""
-    text = nav.place(text, result.views, file)
+    text = nav.place(text, result.views, file, result.look_back_newest)
     try:
         write_page(result.roots, out, file.removesuffix(".html"), text)
     except (OSError, OutsideRoots) as e:
@@ -930,10 +975,121 @@ def _render_index(result, slots):
     links = (_week_link(result), _lanes_link(result))
     view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
+    newest = _newest_week(result.look_backs)
+    if newest is not None:
+        # Last, and to a week that has a page: one that failed is never passed off as the newest (#300).
+        view_links.append(views_look_back.index_link(newest))
     try:
         return render_index(result, **{**slots, "view_links": view_links}), None
     except (OSError, OutsideRoots) as e:
         return None, why_not_written(e, result.roots)
+
+
+def look_back_zone(sample_mode):
+    """The zone the look-back weeks are counted and written in (#300): UTC in sample mode, so that every
+    machine writes the same sample pages, else None, the build machine's own zone."""
+    return timezone.utc if sample_mode else None
+
+
+@dataclass(frozen=True)
+class _LookBackPlan:
+    """The weeks a build writes a look-back page for, newest first, the time they are known at, and the
+    zone they are counted and written in."""
+
+    weeks: tuple
+    reference: datetime
+    zone: object
+
+
+def _newest_week(weeks):
+    """The newest of `weeks` that is over, or None."""
+    return next((span for span in weeks if not span.open), None)
+
+
+def newest_finished(weeks) -> str | None:
+    """The file of the newest of `weeks` that is over, or None."""
+    newest = _newest_week(weeks)
+    return None if newest is None else views_look_back.week_file(newest.opens)
+
+
+def _look_back_links(result):
+    """The strategic page's links to the weeks that have a page so far, or None with none."""
+    if not result.look_backs:
+        return None
+    by_opens = {span.opens: views_look_back.week_file(span.opens) for span in result.look_backs}
+    return views_strategic.LookBackLinks(by_opens, newest_finished(result.look_backs))
+
+
+def _look_back_plan(result):
+    """(the plan, []), or (None, []) with no `[look_back]` table, or (None, [the error clause]) when the
+    weeks cannot be worked out. Any exception is caught, as the views' renders catch theirs: the machine's
+    own zone raises OSError on Windows for a day its C library does not cover."""
+    settings = result.config.look_back
+    if settings is None or result.now is None:
+        return None, []
+    try:
+        zone = look_back_zone(result.sample_mode)
+        pinned = result.config.as_of if result.config.as_of_pinned else None
+        reference = look_back.reference_time(pinned, result.now, zone)
+        weeks = look_back.last_weeks(settings.week_start, settings.weeks, reference, zone)
+    except Exception as e:
+        return None, [render_reason(e, result.roots, (LOOK_BACK_WEEKS_ERROR, LOOK_BACK_WEEKS_ERROR_BARE))]
+    return _LookBackPlan(weeks, reference, zone), []
+
+
+def _look_back_render_reason(result, error, file):
+    """The error clause of a look-back page that could not be drawn."""
+    return render_reason(error, result.roots, (LOOK_BACK_RENDER_ERROR.format(file=file),
+                                               LOOK_BACK_RENDER_ERROR_BARE.format(file=file)))
+
+
+def _draw_look_backs(result, plan, weeks):
+    """({week: its page's text} in `weeks`' order, [an error clause for each week that could not be
+    drawn]). The pages are of the result's built sites, so a site whose page failed is in none. Each
+    week is drawn in its own `try`, and drawing changes nothing it reads."""
+    sites = {name: result.inputs[name].data for name in strategic.built_sites(result)}
+    drawn, errors = {}, []
+    for span in weeks:
+        file = views_look_back.week_file(span.opens)
+        try:
+            look = look_back.look_back(sites, result.document.actuals, span.start, span.end, plan.reference)
+            drawn[span] = views_look_back.render_look_back(look, zone=plan.zone, stamp=result.stamp,
+                                                           sample_mode=result.sample_mode)
+        except Exception as e:
+            errors.append(_look_back_render_reason(result, e, file))
+    return drawn, errors
+
+
+def _write_look_backs(result, out, drawn):
+    """Write each drawn week's page, newest first, with its bar and its links to the weeks on each side:
+    (the weeks that have a page, the paths written, [an error clause for each that could not be]).
+
+    A week links the week that starts where it ends and the one that ends where it starts, when that
+    week has a page; a gap is not bridged. When a page cannot be written, the week leaves the set and the
+    pages that linked it are written again without that link. The set only shrinks, so this ends."""
+    have, links, errors = list(drawn), {}, []
+    while True:
+        dropped = []
+        for span in list(have):
+            sides = (next((w for w in have if w.end == span.start), None),
+                     next((w for w in have if w.start == span.end), None))
+            if links.get(span) == sides:
+                continue
+            file = views_look_back.week_file(span.opens)
+            try:
+                error = _write_view(result, out, file, views_look_back.place_weeks(drawn[span], *sides),
+                                    LOOK_BACK_WRITE_ERROR)
+            except ValueError as e:  # the page does not hold its one slot
+                error = _look_back_render_reason(result, e, file)
+            if error is None:
+                links[span] = sides
+            else:
+                errors.append(error)
+                have.remove(span)
+                dropped.append(span)
+        if not dropped:
+            break
+    return tuple(have), [out / views_look_back.week_file(span.opens) for span in have], errors
 
 
 def _week_link(result):
@@ -1011,7 +1167,8 @@ def _render_strategic(result, history):
             history.update(site_history(result, limits["neglect"]))
         by_site = thieves.derive_thieves(result, model, limits, result.fires, result.records, history, model.as_of)
         model = thieves.attach(model, by_site, thieves.fires_without_site(result.fires))
-        text = views_strategic.render_strategic(result, model, week_link=_week_link(result))
+        text = views_strategic.render_strategic(result, model, week_link=_week_link(result),
+                                                look_backs=_look_back_links(result))
         slots = views_strategic.index_slots(model)
         failed = {name: got.failed for name, got in by_site.items() if got.failed is not None}
     except Exception as e:
