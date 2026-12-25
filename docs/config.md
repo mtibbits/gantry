@@ -84,6 +84,7 @@ reword it and that test together. -->
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
+| `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
 
 Keys of a `[site.<name>]` table:
 
@@ -126,6 +127,13 @@ Keys of the `[serve]` table:
 `gantry serve` also needs `[refresh] dir`, the folder it serves the live build
 from; without it, or without `address`, it exits 1 naming the missing key.
 
+Keys of the `[look_back]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `week_start` | a string: a day and a 24-hour time with one space between, such as `"friday 09:00"`; the day is a full English name in any case, the hour is `00` to `23` and the minute `00` to `59` (a short name, `24:00`, a missing time or a space before or after is refused) | no | `"monday 00:00"` | the local day and time at which a look-back week starts. Local time is the build machine's, as for `as_of`; in [sample mode](demo.md) it is UTC. When the time is one that the clock skips on that day, the week starts within the hour of it: the file name and the links between weeks give the time written here, and the page's own heading gives the instant, so the two can differ on that one week | #300 |
+| `weeks` | an integer from 1 to 26 (a float or a boolean is refused) | no | `4` | how many weeks before the week in progress get a page; a build writes one page more than this, for the week in progress | #300 |
+
 Keys of the `[requirements]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
@@ -142,7 +150,7 @@ sample config that names a lane plan outside the samples is not in
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results, a lane
-plan and three machines, plus an optional site table and the `[requirements]` table at its default.
+plan, three machines and the look-back weeks, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -179,6 +187,10 @@ file = "live/tern.json"
 
 [machine.plover]
 file = "live/plover.json"
+
+[look_back]
+week_start = "monday 00:00"
+weeks = 4
 ```
 
 ## The version rule
@@ -424,7 +436,10 @@ a wrong path.
 `<output_dir>/sites/<name>.html`, then the daily page,
 `<output_dir>/daily.html` ([daily-screen.md](daily-screen.md#the-page)), then the week view,
 `<output_dir>/week.html`, then, only with the `lane_plan` key, the lane board,
-`<output_dir>/lanes.html` ([lane-board.md](lane-board.md#the-page)), then the strategic page,
+`<output_dir>/lanes.html` ([lane-board.md](lane-board.md#the-page)), then, when the config has a
+`[look_back]` table, each look-back page,
+`<output_dir>/look-back-week-<start>.html` ([look-back.md](look-back.md#the-pages-a-build-writes)),
+then the strategic page,
 `<output_dir>/strategic.html` ([strategic-page.md](strategic-page.md)), then the requirements
 traceability matrix, `<output_dir>/rtm.csv` and `<output_dir>/rtm.html`
 ([rtm.md](rtm.md)), then `<output_dir>/index.html`, which
@@ -457,7 +472,7 @@ pages, the index, the reasons and the errors. The page's durations use
 | Code | Meaning |
 |---|---|
 | 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
-| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
+| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do
@@ -523,14 +538,15 @@ A later issue that needs a key adds it, in its own change, to:
 1. the key registry in `gantry/config.py` (`KEYS`, `SITE_KEYS` for a
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
    table, `REFRESH_KEYS` for a key of the `[refresh]` table, `MACHINE_KEYS`
-   for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table, or
-   `SERVE_KEYS` for a key of the `[serve]` table), with its
+   for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table,
+   `SERVE_KEYS` for a key of the `[serve]` table, or `LOOK_BACK_KEYS` for
+   a key of the `[look_back]` table), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,
    `RefreshSettings` for a `[refresh]` key, `MachineSettings` for a
-   per-machine key, `LiveSettings` for a `[live]` key, or `ServeSettings`
-   for a `[serve]` key) that
+   per-machine key, `LiveSettings` for a `[live]` key, `ServeSettings`
+   for a `[serve]` key, or `LookBackSettings` for a `[look_back]` key) that
    `load_config` fills; a path key is resolved there like the
    others (a test checks every registry key has its field);
 3. a row in the tables above, whose Owner cell is the registry's owner

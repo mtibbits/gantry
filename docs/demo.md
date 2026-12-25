@@ -146,7 +146,11 @@ first finding. Its rules:
   is a finding.
 - **Every page is reachable.** Every page except `index.html` is linked from
   `index.html`. A link in its navigation bar does not count, because the bar
-  links every view on every page.
+  links every view on every page. A look-back page (#300) is also reachable
+  when look-back pages' own links lead to it from the one the index links:
+  the index links one week, and each week links the week before it and the
+  week after it. Only look-back pages are followed, never their navigation
+  bars, and no other page is reachable that way.
 - **Every link lands.** Each `a[href]` on each page, HTML or SVG, names a file
   in the folder (exact case, a file and not a folder) and, with a fragment, an
   element with that `id` in it; a bare `#x` names an `id` on the same page; no
@@ -198,6 +202,18 @@ should hold, with the issue that owns it:
 | `week-plan.json` | #61 | `required` |
 | `rtm.html` | #73 | `required` |
 | `rtm.csv` | #73 | `required` |
+| `look-back-week-20260119T0000.html` | #300 | `required` |
+| `look-back-week-20260112T0000.html` | #300 | `required` |
+| `look-back-week-20260105T0000.html` | #300 | `required` |
+| `look-back-week-20251229T0000.html` | #300 | `required` |
+| `look-back-week-20251222T0000.html` | #300 | `required` |
+
+The five look-back pages are the week in progress on the sample's `as_of`
+(from Monday 2026-01-19) and the four weeks before it, as the sample's
+`[look_back]` table asks. Each has an entry of its own, so that one page
+cannot stand for the five. The sample actuals hold no spans of work and one
+finished issue with a session, so these pages show little until #302 gives
+the samples more.
 
 `required` means the build at this commit writes it: missing is a finding.
 `pending` means its issue is open: present is a finding, so a view cannot

@@ -37,3 +37,8 @@ file = "live/tern.json"
 # This file does not exist on purpose: a machine with no snapshot.
 [machine.plover]
 file = "live/plover.json"
+
+# A look-back page for the week in progress and for each of the four before it (#300).
+[look_back]
+week_start = "monday 00:00"
+weeks = 4

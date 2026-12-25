@@ -2,7 +2,7 @@
 data lives (#7). docs/config.md is its reference.
 
 Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS,
-MACHINE_KEYS, LIVE_KEYS or SERVE_KEYS. A later issue adds a key by adding a row
+MACHINE_KEYS, LIVE_KEYS, SERVE_KEYS or LOOK_BACK_KEYS. A later issue adds a key by adding a row
 here, a field that load_config fills, a row in docs/config.md (tests enforce
 both) and a sample entry.
 """
@@ -15,7 +15,7 @@ import tomllib
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from gantry.roots import BOM, CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: other modules import it from gantry.config
@@ -68,6 +68,7 @@ KEYS = (
     Key("live", "table", False, None, "#278", "`[live]`"),
     Key("lane_plan", "path", False, None, "#283", "`lane_plan`", "file"),
     Key("serve", "table", False, None, "#64", "`[serve]`"),
+    Key("look_back", "table", False, None, "#300", "`[look_back]`"),
 )
 
 SITE_KEYS = (
@@ -115,6 +116,21 @@ SERVE_KEYS = (
     Key("hostnames", "hostnames", False, (), "#64", "`hostnames`"),
 )
 _SERVE_KEYS_BY_NAME = {key.name: key for key in SERVE_KEYS}
+
+# The look-back pages' table (#300): a full build reads it, and with no table writes no such page.
+LOOK_BACK_KEYS = (
+    Key("week_start", "string", False, "monday 00:00", "#300", "`week_start`"),
+    Key("weeks", "int_1_to_26", False, 4, "#300", "`weeks`"),
+)
+_LOOK_BACK_KEYS_BY_NAME = {key.name: key for key in LOOK_BACK_KEYS}
+
+# `[look_back] week_start` (#300): a day and a 24-hour time with one space between; used with
+# fullmatch. Any case of the day is taken.
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+WEEK_START_RE = re.compile(
+    rf"({'|'.join(WEEKDAYS)}) ([01][0-9]|2[0-3]):([0-5][0-9])",
+    re.ASCII | re.IGNORECASE,
+)
 
 _KEYS_BY_NAME = {key.name: key for key in KEYS}
 
@@ -190,6 +206,21 @@ class ServeSettings:
     hostnames: tuple[str, ...]
 
 
+class WeekStart(NamedTuple):
+    """When a look-back week starts (#300): the day, 0 for Monday, and the local time."""
+
+    weekday: int
+    at: time
+
+
+@dataclass(frozen=True)
+class LookBackSettings:
+    """The `[look_back]` table, defaults filled: `weeks` counts the weeks before the one in progress."""
+
+    week_start: WeekStart
+    weeks: int
+
+
 @dataclass(frozen=True)
 class Config:
     path: PurePath
@@ -210,6 +241,7 @@ class Config:
     live: LiveSettings
     lane_plan: PurePath | None  # the operator's lanes (#283), read by gantry.lane_plan
     serve: ServeSettings
+    look_back: LookBackSettings | None  # None with no `[look_back]` table: no look-back page is written (#300)
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
     as_of_pinned: bool
@@ -278,9 +310,12 @@ def resolve_path(raw: str, base_dir, *, flavour: str) -> PurePath:
 REFRESH_MINUTES_MAX = 1440
 # The most seconds [live] max_age_seconds may name (a day).
 LIVE_SECONDS_MAX = 86400
+# The most weeks [look_back] weeks may name (half a year), before the week in progress (#300).
+LOOK_BACK_WEEKS_MAX = 26
 
 # The kinds that are an integer from 1 to a limit -> the limit.
-_INT_LIMITS = {"int_1_to_1440": REFRESH_MINUTES_MAX, "int_1_to_86400": LIVE_SECONDS_MAX}
+_INT_LIMITS = {"int_1_to_1440": REFRESH_MINUTES_MAX, "int_1_to_86400": LIVE_SECONDS_MAX,
+               "int_1_to_26": LOOK_BACK_WEEKS_MAX}
 
 _KIND_TEXT = {
     "int": "an integer",
@@ -518,6 +553,22 @@ def load_config(path) -> Config:
     if problem:
         raise fail(problem)
 
+    look_back = None
+    look_back_table = raw.get("look_back")
+    if look_back_table is not None:
+        problem = _table_problem(look_back_table, LOOK_BACK_KEYS, "look_back.")
+        if problem:
+            raise fail(problem)
+        written = look_back_table.get("week_start", _LOOK_BACK_KEYS_BY_NAME["week_start"].default)
+        match = WEEK_START_RE.fullmatch(written)
+        if match is None:
+            raise fail("key 'look_back.week_start' must be a day and a 24-hour time, "
+                       f'such as "friday 09:00", not {quoted(written)}')
+        look_back = LookBackSettings(
+            week_start=WeekStart(WEEKDAYS.index(match[1].lower()), time(int(match[2]), int(match[3]))),
+            weeks=look_back_table.get("weeks", _LOOK_BACK_KEYS_BY_NAME["weeks"].default),
+        )
+
     site_tables = raw.get("site", {})
     for name, table in site_tables.items():
         dotted = f"site.{name}"
@@ -613,5 +664,6 @@ def load_config(path) -> Config:
             port=serve_table.get("port", _SERVE_KEYS_BY_NAME["port"].default),
             hostnames=tuple(serve_table.get("hostnames", _SERVE_KEYS_BY_NAME["hostnames"].default)),
         ),
+        look_back=look_back,
         as_of_pinned=as_of_pinned,
     )

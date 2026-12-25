@@ -67,6 +67,9 @@ PATHS = "must be a path string or a non-empty list of path strings"
 SV = "\n[serve]\n"
 PORT = "an integer from 1 to 65535"
 NAMES = "a list of DNS names"
+LB = "\n[look_back]\n"
+DAY_AND_TIME = 'must be a day and a 24-hour time, such as "friday 09:00", not '
+FROM_1_TO_26 = "must be an integer from 1 to 26, not "
 
 ERROR_CASES = {
     "missing": (_missing, ["cannot read the config: "]),
@@ -167,6 +170,25 @@ ERROR_CASES = {
     "serve-hostnames-port": (_raw(tail=SV + 'hostnames = ["name:8080"]\n'), ["'serve.hostnames'", NAMES]),
     "serve-hostnames-ip": (_raw(tail=SV + 'hostnames = ["192.0.2.7"]\n'), ["'serve.hostnames'", NAMES]),
     "serve-address-int": (_raw(tail=SV + "address = 1\n"), ["'serve.address'", "must be a string"]),
+    "look-back-not-table": (_raw(look_back="1"), ["key 'look_back' must be a table, not 1"]),
+    "look-back-unknown-key": (_raw(tail=LB + "foo = 1\n"), ["unknown key 'look_back.foo'"]),
+    "look-back-day": (_raw(tail=LB + 'week_start = "funday 09:00"\n'),
+                      ["key 'look_back.week_start' " + DAY_AND_TIME + "'funday 09:00'"]),
+    "look-back-hour": (_raw(tail=LB + 'week_start = "friday 24:00"\n'),
+                       ["key 'look_back.week_start' " + DAY_AND_TIME + "'friday 24:00'"]),
+    "look-back-minute": (_raw(tail=LB + 'week_start = "friday 09:60"\n'),
+                         ["key 'look_back.week_start' " + DAY_AND_TIME + "'friday 09:60'"]),
+    "look-back-no-time": (_raw(tail=LB + 'week_start = "friday"\n'),
+                          ["key 'look_back.week_start' " + DAY_AND_TIME + "'friday'"]),
+    "look-back-spaces": (_raw(tail=LB + 'week_start = " friday 09:00"\n'),
+                         ["key 'look_back.week_start' " + DAY_AND_TIME + "' friday 09:00'"]),
+    "look-back-start-int": (_raw(tail=LB + "week_start = 9\n"),
+                            ["key 'look_back.week_start' must be a string, not 9"]),
+    "look-back-weeks-0": (_raw(tail=LB + "weeks = 0\n"), ["key 'look_back.weeks' " + FROM_1_TO_26 + "0"]),
+    "look-back-weeks-27": (_raw(tail=LB + "weeks = 27\n"), ["key 'look_back.weeks' " + FROM_1_TO_26 + "27"]),
+    "look-back-weeks-bool": (_raw(tail=LB + "weeks = true\n"),
+                             ["key 'look_back.weeks' " + FROM_1_TO_26 + "a boolean"]),
+    "look-back-weeks-float": (_raw(tail=LB + "weeks = 4.0\n"), ["key 'look_back.weeks' " + FROM_1_TO_26 + "4.0"]),
 }
 SERVE_ROWS = 12
 
@@ -181,6 +203,17 @@ def test_config_errors_exit_1(tmp_path, capsys, case):
     assert [f for f in fragments if f not in err] == [], err
     if any("UTF-8 at byte" in f for f in fragments):
         assert "not valid TOML" not in err, err
+
+
+def test_look_back_defaults_and_values(tmp_path):
+    """No table is None, so a build can tell that nothing was asked for; an empty one is the defaults (#300)."""
+    assert cfg.load_config(write_config(tmp_path / "none")).look_back is None
+    empty = cfg.load_config(write_config(tmp_path / "empty", tail=LB)).look_back
+    assert empty == cfg.LookBackSettings(week_start=cfg.WeekStart(weekday=0, at=time(0, 0)), weeks=4)
+    full = cfg.load_config(write_config(tmp_path / "full", tail=LB + 'week_start = "Friday 09:00"\nweeks = 26\n'))
+    assert full.look_back == cfg.LookBackSettings(week_start=cfg.WeekStart(weekday=4, at=time(9, 0)), weeks=26)
+    sunday = cfg.load_config(write_config(tmp_path / "sunday", tail=LB + 'week_start = "SUNDAY 23:59"\n'))
+    assert sunday.look_back.week_start == cfg.WeekStart(weekday=6, at=time(23, 59))
 
 
 def test_serve_error_rows_are_counted():
@@ -640,7 +673,7 @@ def test_docs_list_every_key():
     missing = [
         key.name
         for key in (cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS + cfg.MACHINE_KEYS
-                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS)
+                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS + cfg.LOOK_BACK_KEYS)
         if not any(row[0] == key.doc_name and key.owner in row for row in rows)
     ]
     assert missing == []
@@ -663,6 +696,8 @@ def test_every_key_has_a_field():
         missing += [key.name for key in registry if key.name not in named]
     serve_fields = {f.name for f in dataclasses.fields(cfg.ServeSettings)}
     missing += [key.name for key in cfg.SERVE_KEYS if key.name not in serve_fields]
+    look_back_fields = {f.name for f in dataclasses.fields(cfg.LookBackSettings)}
+    missing += [key.name for key in cfg.LOOK_BACK_KEYS if key.name not in look_back_fields]
     assert missing == []
 
 

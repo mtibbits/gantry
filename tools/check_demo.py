@@ -5,7 +5,8 @@
 
 The first form checks a folder `tools/demo_build.py` wrote against the
 expected list (EXPECTED) and the demo's rules: every page linked from the
-index, every link landing, one page per built sample site, the sample stamp
+index (a look-back page also through the look-back pages), every link landing,
+one page per built sample site, the sample stamp
 and no build time, nothing loaded from outside, and the sample hostile title
 shown as text. It prints every finding as `check_demo: <file>: <problem>`
 (file relative to the folder) and exits 1, or prints one `ok:` line and
@@ -36,12 +37,14 @@ if str(ROOT / "tests") not in sys.path:
     sys.path.insert(0, str(ROOT / "tests"))
 
 from page_safety import _scan, assert_no_external_resources, assert_page_safe  # noqa: E402
-from sample_roles import HOSTILE_SITE, HOSTILE_TITLE, NOT_BUILT, SMALL  # noqa: E402
+from sample_roles import HOSTILE_SITE, HOSTILE_TITLE, LOOK_BACKS, NOT_BUILT, SMALL  # noqa: E402
 
 PROG = "check_demo"
 MUST = '; it must be "workflow" (Settings, Pages, Source: GitHub Actions)'
 SAMPLE_CONFIG = ("samples", "gantry.sample.toml")
 DEVAGENT_CONFIG = ("samples", "devagent", "config.toml")
+
+LOOK_BACK_PREFIX = "look-back-week-"  # a look-back page's file name starts with it (#300)
 
 # --- the expected list ----------------------------------------------------------------
 
@@ -63,6 +66,9 @@ EXPECTED = (
     Entry("data", "week-plan.json", None, 61, "required"),
     Entry("view", "rtm.html", None, 73, "required"),
     Entry("data", "rtm.csv", None, 73, "required"),
+    # The sample's five look-back pages (sample_roles.LOOK_BACKS), each an entry of its own, so that
+    # one page of the five cannot stand for all.
+    *(Entry("view", name, None, 300, "required") for name in LOOK_BACKS),
 )
 PENDING = "pending on the expected list (#{}) but present; mark its entry required in the same change"
 
@@ -284,6 +290,30 @@ def _expected_findings(expected, files, pages):
     return findings
 
 
+def _is_look_back(rel) -> bool:
+    return "/" not in rel and rel.startswith(LOOK_BACK_PREFIX) and rel.endswith(".html")
+
+
+def _own_targets(page) -> set:
+    """The files a page's own links lead to, in the output folder. The bar's links are not its own."""
+    return {posixpath.normpath(unquote(h.partition("#")[0])) for h in page.content_links if not _is_external(h)}
+
+
+def _look_back_chain(targets, pages) -> set:
+    """The look-back pages reached from the ones the index links, through look-back pages' own links
+    only (#300): each week's page links the week before it and the week after it, and the index links
+    one week. The bar's links do not count, as on the index."""
+    reached = {rel for rel in targets if _is_look_back(rel)}
+    queue = list(reached)
+    while queue:
+        page = pages.get(queue.pop())
+        for rel in (_own_targets(page) if page is not None else ()):
+            if _is_look_back(rel) and rel not in reached:
+                reached.add(rel)
+                queue.append(rel)
+    return reached
+
+
 def _site_findings(sites, files, pages):
     findings = []
     built = sites - NOT_BUILT
@@ -302,12 +332,13 @@ def _site_findings(sites, files, pages):
     targets = set()
     if index is not None:
         # The bar links every view on every page (#292), so its links are not the index's own.
-        targets = {posixpath.normpath(unquote(h.partition("#")[0])) for h in index.content_links if not _is_external(h)}
+        targets = _own_targets(index)
         for name in sorted(NOT_BUILT & sites):
             if not index.names_unlinked(name):
                 findings.append(f"index.html: does not name the NOT_BUILT site {name}")
             if f"sites/{name}.html" in targets:
                 findings.append(f"index.html: links a page for the NOT_BUILT site {name}")
+        targets |= _look_back_chain(targets, pages)
     findings += [f"{rel}: not linked from index.html" for rel in sorted(pages)
                  if rel != "index.html" and rel not in targets]
     return findings

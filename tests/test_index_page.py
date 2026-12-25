@@ -41,7 +41,8 @@ from helpers_config import (
 )
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import open_page
-from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
+from sample_roles import (BUSY, LOOK_BACK_INDEX_LINK, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED, UNREADABLE,
+                          UNREADABLE_REASON)
 from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
 
@@ -199,7 +200,7 @@ def test_demo_index_strategic_slots(tmp_path, monkeypatch):
     assert attrs["data-source"] and attrs["data-unestimated"] == "1"
     assert headline_and_links((out / "index.html").read_bytes().decode("utf-8"))[1] == [
         ("Daily screen", "daily.html"), ("Week view", "week.html"), ("Lane board", "lanes.html"), ("Strategic page", "strategic.html"),
-        ("Requirements traceability matrix", "rtm.html")]
+        ("Requirements traceability matrix", "rtm.html"), LOOK_BACK_INDEX_LINK]
     page = tree((out / "strategic.html").read_bytes().decode("utf-8"))
     lines = site_lines(t)
     for name in sorted(READABLE):
@@ -601,7 +602,7 @@ def test_demo_index_links_week_view(tmp_path, monkeypatch):
     code, out, _, stderr = demo_build(tmp_path, monkeypatch)
     assert code == 0, stderr
     assert index_view_links(out) == [("Daily screen", "daily.html"), ("Week view", "week.html"), ("Lane board", "lanes.html"),
-        ("Strategic page", "strategic.html"), ("Requirements traceability matrix", "rtm.html")]
+        ("Strategic page", "strategic.html"), ("Requirements traceability matrix", "rtm.html"), LOOK_BACK_INDEX_LINK]
     assert lands(out, "index.html", "week.html")
 
 

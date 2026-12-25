@@ -35,3 +35,9 @@ HOSTILE_TITLE = 'Render <b>this</b> & "that" as text'
 # JSON's status words, then devagent's status_reason (tests/fixtures/portfolio/samples.json).
 NO_WBS_REASON = "no WBS.md: the devdoc dir has no WBS.md"
 UNREADABLE_REASON = "WBS.md unreadable: WBS.md could not be read: UnicodeDecodeError: invalid continuation byte at byte 88"
+# The look-back pages the sample installation's `[look_back]` table asks for (#300), newest first: the
+# week in progress on the sample's as_of, 2026-01-20, then the four weeks before it.
+LOOK_BACKS = tuple(f"look-back-week-{day}T0000.html"
+                   for day in ("20260119", "20260112", "20260105", "20251229", "20251222"))
+# The index's link to the newest finished week, LOOK_BACKS[1], which the bar links too.
+LOOK_BACK_INDEX_LINK = ("Look-back, week from Mon 2026-01-12 00:00", LOOK_BACKS[1])

@@ -374,7 +374,7 @@ from helpers_config import written_bytes
 from helpers_demo import ROOT, child_env, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
 from helpers_lanes import without_sample_times
-from sample_roles import NOT_BUILT
+from sample_roles import LOOK_BACKS, NOT_BUILT
 
 PROBE_DAY = date(2031, 5, 6)
 DAY_ONE, DAY_TWO, DAY_THREE = date(2031, 5, 6), date(2032, 5, 6), date(2033, 9, 1)
@@ -490,8 +490,7 @@ def test_two_days_byte_identical(two_days):
     assert strategic_page.count(b'data-figure="effort"') == strategic_page.count(b'data-figure="token"') == 5
     devagent = tomllib.loads((clone / "samples" / "devagent" / "config.toml").read_bytes().decode("utf-8"))
     sites = set(devagent["project"]) - NOT_BUILT
-    assert set(first) == ({"daily.html", "index.html", "strategic.html", "week.html", "lanes.html", "week-plan.json", "rtm.html",
-                            "rtm.csv"}
+    assert set(first) == ({"daily.html", "index.html", "strategic.html", "week.html", "lanes.html", "week-plan.json", "rtm.html", "rtm.csv", *LOOK_BACKS}
                           | {f"sites/{s}.html" for s in sites})
     for name, data in first.items():
         text = data.decode("utf-8")
@@ -536,6 +535,12 @@ def test_control_run_stamps_injected_day(two_days):
     ran = run_child(clone, DAY_THREE, "build-step")
     assert ran.returncode == 0, stderr_of(ran)
     pages = {k: v for k, v in written_bytes(clone / "samples" / config["output_dir"]).items() if k.endswith(".html")}
+    # A build deletes nothing, so the look-back pages of the first run's weeks are still there with that
+    # run's stamp (#300). The control run wrote the pages of its own weeks, which are checked.
+    left = [name for name in pages if name in LOOK_BACKS]
+    assert sorted(left) == sorted(LOOK_BACKS)
+    pages = {k: v for k, v in pages.items() if k not in LOOK_BACKS}
+    assert len([name for name in pages if name.startswith("look-back-week-2033")]) == len(LOOK_BACKS)
     assert len(pages) >= 5
     for name, data in pages.items():
         assert stamps(data) == [f"sample data as of {DAY_THREE}"], name

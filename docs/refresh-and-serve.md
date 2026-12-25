@@ -131,7 +131,8 @@ they are pointed (the data clones).
 - `generations/<id>`: one folder per generation, each a complete output
   folder (`index.html`, `sites/`, `daily.html`, `week.html`, `lanes.html` when there is a lane
   plan, `strategic.html`, `rtm.html`, `rtm.csv`, `week-plan.json`,
-  `build.json`). An id is the run's UTC time and a random
+  `build.json`, and the look-back pages, `look-back-week-<start>.html`, when
+  the config has a `[look_back]` table). An id is the run's UTC time and a random
   suffix, such as `20261119T124503Z-0a1b2c3d`, made only of ASCII letters,
   digits and `-`, and never reused. The live generation and the one before
   it are kept.

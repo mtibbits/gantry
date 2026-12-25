@@ -950,6 +950,20 @@ block reads `no data: no site's finished issues can be dated here` in place
 of its rows, and on a page with no actuals to show it reads the page's
 reason; neither draws the note. With no built site there is no such block.
 
+**Links to the look-back pages.** When the build wrote
+[look-back pages](look-back.md#the-pages-a-build-writes) (#300) and a
+look-back week starts on Monday at 00:00, each pooled row whose week has a
+page ends with the link `look-back of this week`, after its figure and
+outside it. A row of a week with no page has no link, and neither has any
+row of a site's own panel, which is one site's. When no row can link (the
+weeks start at another day or time, or the block reads a reason), one link,
+`Look-back of the newest finished week`, follows the block's note or
+reason; with no built site it stands alone in the block's place. With no
+finished week that has a page there is no link. Neither link gives a count,
+because a week's row and its look-back page can differ by an issue
+([why](look-back.md#the-pages-a-build-writes)). The links change no figure
+and nothing in the data block.
+
 Neither block names a session, a host, a folder, a model or an issue id: a
 row holds only its week, the three figures and the count, and its second
 line.

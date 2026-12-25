@@ -4,7 +4,9 @@ A look-back is an account of one past week, or of any other stretch of
 time: which issues finished in it, on which machine, in which phases, and
 when each was worked on or waited for the operator. `gantry/look_back.py`
 works it out (#298), and `gantry/views/look_back.py` draws it as
-[a page](#the-page) (#299). No build writes that page yet: #300 does.
+[a page](#the-page) (#299). A full build writes
+[one page for each of the last weeks](#the-pages-a-build-writes) when the
+installation config asks for them (#300).
 
 `look_back(sites, actuals, start, end, reference)` reads no file and no
 clock. The caller passes the sites' leaves, the actuals part of devagent's
@@ -227,13 +229,24 @@ with no mark:
 
 `render_look_back(look, *, zone, stamp, sample_mode)` in
 `gantry/views/look_back.py` gives the page as one HTML text, for the output
-folder's top level. It works no figure out again. The page's title is
-`Look-back`, and its first line is the [build stamp](worksite-page.md).
+folder's top level. It works no figure out again. The page's heading is
+`Look-back`, and its first line is the [build stamp](worksite-page.md). The
+window's title names the week too, as `Look-back, week from <day and time>`
+with the start of the page's stretch, so the tabs and bookmarks of several
+weeks can be told apart.
 
 `zone` is the zone that the page writes days and times in: a `tzinfo`, or
 None for the zone of the machine that runs it. The caller always names it, as
 the result's own times are in UTC. The page has:
 
+- **The navigation bar**, first, and under the heading **links to the weeks
+  on each side**, as `Week before, from {start}` and
+  `Week after, from {start}`, such as `Week before, from Mon 2026-11-09 00:00`.
+  The page is drawn with an empty place for each, and the build fills both
+  as it writes the page (`nav.place` and `place_weeks`). A week with no page
+  has no link, and with neither link the line is left out. `{start}` is the
+  day and time the week opens at, as the config names it. The links are not
+  printed.
 - **The time shown**, as `{start} to {end}`, or
   `{start} to {end}, not over yet` for an open stretch.
 - **Its zone**, as `24-hour times, at offset {offset}`. When the clock
@@ -244,7 +257,8 @@ the result's own times are in UTC. The page has:
   end, and one in an hour that the clock shows twice.
 - **What the actuals cover**, in the strategic page's words
   ([strategic-page.md](strategic-page.md)): the machines, and the time the
-  actuals were made, which is left out in sample mode. It ends with
+  actuals were made, which is left out in sample mode (with the line that
+  reads it, below). It ends with
   `; only issues that are leaves of a built site are shown`. The machine that
   Gantry knows to be the build machine is `{name} (the build machine)` there.
   A machine still called `local` is `the build machine` everywhere.
@@ -276,6 +290,9 @@ Under the strip there is always:
 
 When the actuals were made before the end of the time shown, a line says so:
 `The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can be too low, and "no issue worked on" too high.`
+In sample mode the line is left out, as the time is: that time is when the
+sample tool ran, so a page that read it would differ from one sample document
+to the next.
 That is usual for a week that is not over, by the time between the actuals and
 the build. It puts no `(perhaps too high)` on a machine's figure, which is
 about that machine's own records.
@@ -378,3 +395,68 @@ figures and the timeline are on the first page, and the table starts on the
 next. The timeline is made smaller to fit, so a very busy week prints with
 small text, about 5 points at thirty issues that all overlap. The printed page
 is always light.
+
+## The pages a build writes
+
+When the installation config has a [`[look_back]` table](config.md), a full
+`gantry build` writes a look-back page for the week in progress and for each
+of the `weeks` weeks before it: five pages by default (#300). With no table
+it writes none, and every other page is the same byte for byte. A `--site`
+build writes none.
+
+- **Which weeks.** A week starts at `week_start`, a local day and time such
+  as `"friday 09:00"`. The weeks count back from the reference time: the
+  time of the build, or, when the config sets `as_of`, the local midnight
+  that ends that day. The week in progress is the week whose start is before
+  the reference time, never at it, so no page covers no time. Its page ends
+  at the reference time and says `not over yet`. When `as_of` is the last
+  day of a week, that week is the week in progress and is already over.
+- **The zone.** Local time is the build machine's, as for `as_of`. In sample
+  mode it is UTC, so every machine writes the same sample pages. A week
+  across a clock change is 167 or 169 hours long, and still starts and ends
+  at the configured day and time. When the configured time is one that the
+  clock skips on that day, the week starts within the hour of it: the file
+  name and the links between weeks give the configured time, and the page's
+  own heading gives the instant, so the two can differ on that one week.
+- **The name.** A page is `look-back-week-<start>.html` in the output
+  folder's top level. `<start>` is the local day and time the week opens at,
+  as the config names it: `look-back-week-20261116T0000.html` for the week
+  from Monday 2026-11-16 at 00:00. The name is the same from build to build,
+  so a bookmark keeps working while the page is written.
+- **The links.** Each page links the week before it and the week after it,
+  when that week has a page. A gap is not bridged: when the week between two
+  others has no page, neither links the other. The index's list of views
+  ends with `Look-back, week from {start}`, to the newest finished week that
+  has a page. The [navigation bar](worksite-page.md#the-navigation-bar) ends
+  with `Look-back`, to the newest finished week that was drawn. The
+  [strategic page](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)
+  links each week's row, or the newest finished week once.
+- **A row of the strategic page and a look-back page can differ.** The
+  strategic page places an issue in a week by the date it finished, and
+  leaves out an issue with no session on a machine the actuals cover. The
+  look-back page places an issue by the time it finished, in the build
+  machine's zone, and keeps an issue with no session. So an issue that
+  finished near midnight, or one with no session, can be on one and not on
+  the other. The links give no count for that reason.
+- **With no actuals** the pages are still written, each with the reason in
+  place of its figures.
+- **Older pages.** `gantry build` deletes nothing, so the page of an older
+  week from an earlier build stays in the output folder. No page links it.
+  `gantry refresh` builds each generation in a new folder, so such pages are
+  not there.
+- **When a week fails.** A week that cannot be drawn or written is reported
+  on stderr, and the build exits 1, as for the week view:
+  `gantry: error: cannot render look-back-week-<start>.html: <type>: <message>`
+  (or `gantry: error: cannot render look-back-week-<start>.html: <type>`
+  when there is no message), or
+  `gantry: error: cannot write look-back-week-<start>.html: <reason>`. The
+  other weeks are written, and no page's own links lead to the missing one.
+  The bar can still name it: its link is fixed before the first page is
+  written, so after the newest finished week fails to be written the bar
+  opens the page an earlier build left, or none; the index names the next
+  older week.
+- **When the weeks cannot be worked out.** With `as_of` at the edge of the
+  calendar, or on Windows with a day that the machine's own zone does not
+  cover (before about 1970 or after about 3001), stderr has one line,
+  `gantry: error: cannot work out the look-back weeks: <type>: <message>`.
+  No look-back page is written, every other view is, and the build exits 1.

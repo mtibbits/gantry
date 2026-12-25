@@ -1,10 +1,12 @@
 """The look-back page (#299): gantry/views/look_back.py, drawn from constructed documents.
 
-The page is only the view's output: no build writes it yet. Every page here is drawn from a document
-that went through the portfolio reader (helpers_look_back). docs/look-back.md states the page.
+The page is only the view's output: tests/test_look_back_build.py has the pages a build writes (#300).
+Every page here is drawn from a document that went through the portfolio reader (helpers_look_back).
+docs/look-back.md states the page.
 """
 
 import copy
+import re
 import time as time_module
 from datetime import datetime, timedelta, timezone, tzinfo
 
@@ -13,14 +15,17 @@ import pytest
 import helpers_portfolio as hp
 from gantry import phases
 from gantry.actuals import NO_DATA_NONE
+from gantry.look_back import WeekSpan
 from gantry.portfolio_json import map_document
 from gantry.views import look_back as view
+from gantry.views import nav
 from gantry.views.worksite import render_page
 from helpers_look_back import (G, STAMP, T, WEEK, at, draw, long_month, look_of, many, merge, page_of, row, spans,
                                typical_week, worst_week)
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe, page_findings
 from page_script.harness import Planted, open_page
 from test_look_back import AFTER, EDT, END, EST, START, Eastern, closed, full_document, of_document, reads, stamp, work, written
+from test_leaf_pane import blocks, media, rule
 from test_leafbox import page_style
 from test_worksite_page import by_id, find, text_of, tree, write
 
@@ -72,7 +77,7 @@ COVERING = ("covering sessions from hosts: {}; only sessions whose archives reac
 @pytest.mark.verifies("gantry:FR-32")
 def test_heading():
     t = tree(page_of())
-    assert text_of(t, find(t, "title")[0]) == text_of(t, find(t, "h1")[0]) == "Look-back"
+    assert text_of(t, find(t, "h1")[0]) == "Look-back"
     assert text_of(t, find(t, "p", ["stamp"])[0]) == STAMP
     assert said(t, "range") == "Mon 2026-11-09 00:00 to Mon 2026-11-16 00:00"
     assert said(t, "zone") == "24-hour times, at offset -05:00"
@@ -164,8 +169,10 @@ def test_strip_and_table_agree_on_waiting():
 def test_actuals_made_before_the_end():
     note = ("The actuals were made before the end of the time shown, and nothing later is in these figures. So hours can "
             "be too low, and \"no issue worked on\" too high.")
-    for how in ({}, {"sample_mode": True}):
-        assert said(tree(page_of(made=at(24), **how)), "made-note") == note
+    assert said(tree(page_of(made=at(24))), "made-note") == note
+    # In sample mode the time the actuals were made is the time the sample tool ran, which is no part
+    # of the sample data: the page leaves the note out, as it leaves the time out (#300).
+    assert not has_id(tree(page_of(made=at(24), sample_mode=True)), "made-note")
     assert not has_id(tree(page_of(made=END)), "made-note")
     assert said(tree(page_of(reference=at(63.5), made=at(63))), "made-note") == note
 
@@ -865,7 +872,7 @@ def test_box_side(node, tmp_path, middle, top):
         assert ("top" in page.query("#detail")[0].classes) == top
     css = page_style(page_of())
     assert "#detail { position: fixed; left: 0; right: 0; bottom: 0; max-height: 45vh; overflow: auto;" in css
-    assert "#detail.top { top: 0; bottom: auto; }" in css
+    assert "#detail.top { top: var(--nav, 0px); bottom: auto; max-height: calc(45vh - var(--nav, 0px)); }" in css
 
 
 def test_box_closes(node, tmp_path):
@@ -894,8 +901,13 @@ def test_without_script():
     assert find(t, "tr", within=by_id(t, "detail")) == [] and "\n.gone { display: none; }" in page_style(page_of())
 
 
+def own_print(css):
+    """The page's own print rules: the bar's sheet (#292) has a print rule of its own before them."""
+    return css.split("@media print {")[-1]
+
+
 def test_text_stays_readable():
-    css = page_style(page_of()).split("@media print {")[0]
+    css = page_style(page_of()).removesuffix(own_print(page_style(page_of())))
     # An issue's id and title have room beside thirteen columns, and no day's line runs through a text.
     assert "td:first-child { min-width: 13rem; }" in css
     assert "#timeline text { font: 11px var(--f-mono); fill: var(--ink); paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }" in css
@@ -903,10 +915,10 @@ def test_text_stays_readable():
 
 def test_print_rules():
     css = page_style(page_of())
-    printed = css.split("@media print {")[1]
-    assert css.count("@media print {") == 1 and "@page" not in css
+    printed = own_print(css)
+    assert css.count("@media print {") == 2 and "@page" not in css and "nav { display: none; }" not in printed
     for rule in ("#timeline { max-width: 100%; height: auto; max-height: 4.0in; }", "#finished { break-before: page; }",
-                 "#hint, #detail { display: none; }", "tr { break-inside: avoid; }", ".plate { overflow: visible; }",
+                 "#hint, #detail, #weeks { display: none; }", "tr { break-inside: avoid; }", ".plate { overflow: visible; }",
                  "td:first-child { min-width: 6.75rem; }"):
         assert rule in printed, rule
     assert "@media screen and (prefers-color-scheme: dark) {" in css and css.count("prefers-color-scheme") == 1
@@ -990,3 +1002,86 @@ def test_same_input_same_bytes():
         before = copy.deepcopy(look)
         assert draw(look) == draw(look) == draw(before)
         assert look == before
+
+
+# --- the links between weeks, and the bar (#300) ----------------------------------------------------
+
+
+def week(*opens):
+    """A week that a build wrote, by the local time it opens at."""
+    start = datetime(*opens, tzinfo=EST).astimezone(timezone.utc)
+    return WeekSpan(datetime(*opens), start, start + timedelta(days=7), False)
+
+
+def week_links(page):
+    """[(text, href)] of the links between weeks; None when the page has no such line."""
+    t = tree(page)
+    if not has_id(t, "weeks"):
+        return None
+    return [(text_of(t, a), t.elements[a]["attrs"]["href"]) for a in find(t, "a", within=by_id(t, "weeks"))]
+
+
+def test_week_file_names_the_time_the_week_opens():
+    assert view.week_file(datetime(2026, 11, 16)) == "look-back-week-20261116T0000.html"
+    assert view.week_file(datetime(2026, 10, 30, 9)) == "look-back-week-20261030T0900.html"
+    assert view.week_file(datetime(2026, 3, 8, 2, 30)).startswith(nav.LOOK_BACK_PREFIX)
+
+
+def test_week_links():
+    page, before, after = page_of(), week(2026, 11, 2), week(2026, 11, 16, 9)
+    both = view.place_weeks(page, before, after)
+    assert week_links(both) == [("Week before, from Mon 2026-11-02 00:00", "look-back-week-20261102T0000.html"),
+                                ("Week after, from Mon 2026-11-16 09:00", "look-back-week-20261116T0900.html")]
+    t = tree(both)
+    assert text_of(t, by_id(t, "weeks")) == ("Week before, from Mon 2026-11-02 00:00 \u00b7 "
+                                              "Week after, from Mon 2026-11-16 09:00")
+    assert t.elements[by_id(t, "weeks")]["tag"] == "p" and len(find(t, "nav")) == 1  # not a second bar
+    assert week_links(view.place_weeks(page, before, None)) == [
+        ("Week before, from Mon 2026-11-02 00:00", "look-back-week-20261102T0000.html")]
+    assert week_links(view.place_weeks(page, None, after)) == [
+        ("Week after, from Mon 2026-11-16 09:00", "look-back-week-20261116T0900.html")]
+    alone = view.place_weeks(page, None, None)
+    assert week_links(alone) is None and view.WEEKS_SLOT not in alone
+    assert_page_safe(nav.place(both, (), None), ())
+
+
+def test_place_weeks_needs_exactly_one_slot():
+    for page in ("ab", f"a{view.WEEKS_SLOT}{view.WEEKS_SLOT}b"):
+        with pytest.raises(ValueError, match="one "):
+            view.place_weeks(page, None, None)
+
+
+def test_a_record_cannot_hold_the_weeks_slot():
+    slot = view.WEEKS_SLOT
+    page = page_of({slot: [("x", "Issue-1", work(*merge(30), hosts=(slot,), spans=spans((20, 24, slot))))]})
+    assert page.count(slot) == 1 and page.count(nav.SLOT) == 1
+    assert week_links(view.place_weeks(page, week(2026, 11, 2), None)) == [
+        ("Week before, from Mon 2026-11-02 00:00", "look-back-week-20261102T0000.html")]
+
+
+def test_the_page_has_the_bar_slot_first():
+    page = page_of()
+    assert page.count(nav.SLOT) == 1 and page.index("<body>") < page.index(nav.SLOT) < page.index("<main")
+    assert nav.css().strip() in page_style(page)
+
+
+def test_the_title_names_the_week():
+    """A tab, a bookmark and a history entry tell one week's page from another's."""
+    head = page_of().partition("</head>")[0]
+    assert re.findall(r"<title>(.*?)</title>", head) == ["Look-back, week from Mon 2026-11-09 00:00"]
+
+
+def test_detail_box_starts_below_the_bar():
+    """The bar stays in view above everything (z-index 3), so the box that shows a row at the top of the
+    window starts under it."""
+    top = blocks(re.sub(r"/\*.*?\*/", "", page_style(page_of()), flags=re.S))
+    assert rule(top, "#detail.top")["top"] == "var(--nav, 0px)"
+    # It is shorter by the bar's height, so it still ends above the middle of the window, where the
+    # script puts it only for a bar in the lower half.
+    assert rule(top, "#detail.top")["max-height"] == "calc(45vh - var(--nav, 0px))"
+    assert int(rule(top, "nav")["z-index"]) > int(rule(top, "#detail")["z-index"])
+
+
+def test_week_links_are_not_printed():
+    """docs/look-back.md promises the first landscape page to the time, the figures and the timeline."""
+    assert rule(blocks(own_print(page_style(page_of())).rsplit("}", 1)[0]), "#weeks")["display"] == "none"
