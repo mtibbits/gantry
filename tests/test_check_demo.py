@@ -226,6 +226,8 @@ EDITS = {
     "mis-cased-file": (mis_cased_file, f"sites/{SMALL_CASED}.html: no sample site is named {SMALL_CASED}"),
     "outside-link-in-content": (lambda f: insert(f, "index.html", outside_link(f, "index.html")),
                                 "index.html: may load an external resource: href on <a> is not empty or a #fragment (line "),
+    "outside-link-other-host": (lambda f: swap(f, "index.html", "monitor.example", "other.example"),
+                                "index.html: may load an external resource: href on <a> is not empty or a #fragment (line "),
     "page-rules-index": (lambda f: swap(f, "index.html", "<h1>", '<p onclick="x()">x</p><h1>', 1),
                          "index.html: breaks the page rules: attribute not allowed: onclick on <p> (line "),
     "required-view-missing": (lambda f: remove(f, "index.html"),

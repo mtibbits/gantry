@@ -333,11 +333,10 @@ def _bar_links(events):
     body = next((i for i, e in enumerate(events) if e.kind == "start" and e.tag == "body"), None)
     if body is None:
         return frozenset()
-    first = _next_event(events, body)
-    if first is None or first.kind != "start" or first.tag != "nav":
+    start = next((i for i in range(body + 1, len(events)) if not _blank(events[i])), None)
+    if start is None or events[start].kind != "start" or events[start].tag != "nav":
         return frozenset()
     found, opened = set(), []
-    start = next(i for i in range(body + 1, len(events)) if events[i] is first)
     for i in range(start + 1, len(events)):
         e = events[i]
         if e.is_start:
@@ -352,7 +351,7 @@ def _bar_links(events):
 
 def _outside_link(event, links):
     """Whether an <a> is written as an outside link: a configured address as its raw href, a new tab, no referrer."""
-    rel = (_attr(event, "rel") or "").translate(str.maketrans(ASCII_SPACE, " " * len(ASCII_SPACE))).split(" ")
+    rel = re.split(f"[{ASCII_SPACE}]", _attr(event, "rel") or "")
     return (_attr(event, "href") in links and _attr(event, "target") == "_blank"
             and "noopener" in rel and "noreferrer" in rel)
 

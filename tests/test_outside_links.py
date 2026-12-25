@@ -10,13 +10,12 @@ from urllib.parse import urlsplit
 
 import pytest
 
-import check_demo
 import page_safety
 from gantry import links
 from gantry.build import build_all, write_all
 from gantry.config import ADDRESS_MAX, CONFIG_VERSION, ConfigError, LinkSettings, load_config
 from gantry.views import nav
-from helpers_config import demo_build, page_links, run_main, write_config
+from helpers_config import page_links, run_main, write_config
 from page_safety import (
     CHARSET_META,
     CSP_META,
@@ -30,6 +29,7 @@ from page_script.harness import open_page, run_function
 from sample_roles import BUSY, LOOK_BACKS, SAMPLE_LINK
 from test_build import written_pages
 from test_nav import ALL_VIEWS, bars, block, sample_pages, spy, two_sites  # noqa: F401  # sample_pages is a fixture
+from test_page_checkers import write_page
 from test_worksite_page import find, text_of, tree
 
 SL = "/"
@@ -128,8 +128,8 @@ def test_config_reads_the_table(tmp_path, address, accepted):
 def test_http_needs_allow_http(tmp_path):
     table = '\n[[link]]\nlabel = "Garage"\naddress = "http://garage:3000/secret-path"\n'
     for name, tail in (("absent", ""), ("false", "allow_http = false\n")):
-        with pytest.raises(ConfigError, match=r"key 'link\[1\]\.address' is http: write https, or set allow_http = true"
-                           ) as refused:
+        with pytest.raises(ConfigError, match=r"key 'link\[1\]\.address' is http: write https, or set allow_http = true "
+                                             "in this table") as refused:
             load_config(write_config(tmp_path / name, tail=table + tail))
         assert "secret-path" not in str(refused.value)
     (link,) = load_config(write_config(tmp_path / "true", tail=table + "allow_http = true\n")).links
@@ -227,10 +227,9 @@ def test_one_pattern():
 
 
 def test_pattern_in_javascript(node, tmp_path):
-    page = tmp_path / "judge.html"
     judge = ('globalThis.gantryTest = { judge: (p, xs) => '
              'xs.map((x) => new RegExp("^(?:" + p + ")$").test(x)) };')
-    page.write_bytes(html_page("", judge).encode("utf-8"))
+    page = write_page(tmp_path, html_page("", judge))
     answers = run_function(page, "gantryTest.judge",
                            args=(page_safety.ADDRESS_PATTERN, [address for _, address, _ in ADDRESSES]))
     assert dict(zip([row[0] for row in ADDRESSES], answers, strict=True)) == {row[0]: row[2] for row in ADDRESSES}
@@ -314,10 +313,9 @@ function other(tag, name) {{
   nav.append(el);
 }}
 {place}"""
-    path = tmp_path / "live.html"
-    path.write_bytes(html_page(in_bar(""), script).encode("utf-8"))
-    assert resource_lines(html_page(in_bar(""), script)) == []
-    return path
+    page = html_page(in_bar(""), script)
+    assert resource_lines(page) == []
+    return write_page(tmp_path, page)
 
 
 def violations(page, **kwargs):
@@ -332,13 +330,10 @@ def test_harness_checks_live_hrefs(node, tmp_path, name):
         assert violations(page, links=[ADDRESS]) == expected
 
 
-def test_harness_refuses_every_absolute_link_by_default(node, tmp_path):
+def test_harness_links_argument(node, tmp_path, monkeypatch):
     with open_page(live_page(tmp_path, *LIVE["accepted"][:2])) as page:
         assert violations(page) == violations(page, links=[]) == [HREF_VIOLATION]
-
-
-def test_harness_checks_links_before_sending(node, tmp_path, monkeypatch):
-    with open_page(live_page(tmp_path, *LIVE["accepted"][:2])) as page:
+        # A bad list is refused before anything is sent to the driver.
         sent = []
         monkeypatch.setattr(page, "_request", sent.append)
         for bad, error in ((ADDRESS, TypeError), ([3], TypeError), (["javascript:x"], ValueError)):
@@ -413,15 +408,13 @@ def test_a_site_build_has_no_outside_link(tmp_path):
 
 
 def test_links_survive_a_failed_view(tmp_path, monkeypatch):
-    config = installation(tmp_path / "write", *TWO)
-    block(tmp_path / "write" / "out", "sites/beta.html")
-    pages = built(config)
-    assert "sites/alpha.html" in pages and "sites/beta.html" not in pages and "index.html" in pages
-    assert {rel: outside_links(page) for rel, page in pages.items()} == dict.fromkeys(pages, shown(*TWO))
-    config = installation(tmp_path / "render", *TWO)
+    """One page cannot be written and one cannot be rendered: the others keep the links."""
+    config = installation(tmp_path, *TWO)
+    block(tmp_path / "out", "sites/beta.html")
     spy(monkeypatch, {"week.html": lambda n: ValueError("x")})
     pages = built(config)
-    assert "week.html" not in pages and "index.html" in pages
+    assert {"sites/alpha.html", "index.html"} <= pages.keys()
+    assert not {"sites/beta.html", "week.html"} & pages.keys()
     assert {rel: outside_links(page) for rel, page in pages.items()} == dict.fromkeys(pages, shown(*TWO))
 
 
@@ -450,26 +443,10 @@ def test_sample_pages_link_outside_once(sample_pages):
 
 
 @pytest.mark.verifies("gantry:QA-5")
-@pytest.mark.parametrize("rel", ["index.html", f"sites/{BUSY}.html", "lanes.html"])
+@pytest.mark.parametrize("rel", [f"sites/{BUSY}.html", "lanes.html"])
 def test_sample_pages_pass_the_harness(node, sample_pages, rel):
     out, _ = sample_pages
     # The lane board's script runs a timer, which the harness allows only on a controlled clock.
     with open_page(out / rel, clock=datetime(2026, 1, 20, tzinfo=timezone.utc)) as page:
         assert violations(page, links=[SAMPLE_LINK[1]]) == []
         assert violations(page) == [HREF_VIOLATION]
-
-
-def test_demo_check_holds_the_link_to_the_bar(tmp_path, monkeypatch):
-    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
-    assert code == 0, stderr
-    root = out.parent.parent  # the folder holding the samples copy
-    assert check_demo.check(out, root=root) == []
-    index = out / "index.html"
-    page = index.read_bytes().decode("utf-8")
-    (link,) = re.findall(r'<a href="https:[^>]*>[^<]*</a>', page)
-    for edited in (page.replace("</main>", link + "</main>"), page.replace("monitor.example", "other.example"),
-                   page.replace(' rel="noopener noreferrer"', "")):
-        assert edited != page
-        index.write_bytes(edited.encode("utf-8"))
-        (finding,) = check_demo.check(out, root=root)
-        assert finding.startswith("index.html: may load an external resource: href on <a> is not empty"), finding

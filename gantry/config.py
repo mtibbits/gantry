@@ -517,29 +517,33 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         raise refused(f"{subject}is not valid TOML: {e}") from None
 
 
-def _link_problem(tables) -> str | None:
-    """The first problem with the `[[link]]` tables, or None. An address is never printed:
-    a refused one may hold a user name and a password."""
+def _links(tables, fail) -> tuple[LinkSettings, ...]:
+    """The `[[link]]` tables, checked; the first problem raises fail(message). An address is never
+    printed: a refused one may hold a user name and a password."""
     if len(tables) > LINKS_MAX:
-        return f"key 'link' lists more than {LINKS_MAX} links ({len(tables)})"
+        raise fail(f"key 'link' lists more than {LINKS_MAX} links ({len(tables)})")
+    links = []
     for n, table in enumerate(tables, 1):
         dotted = f"link[{n}]"
         problem = _table_problem(table, LINK_KEYS, dotted + ".")
         if problem:
-            return problem
-        label, address = table["label"], table["address"]
+            raise fail(problem)
+        link = LinkSettings(table["label"], table["address"],
+                            table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default))
+        label, address = link.label, link.address
         if not (1 <= len(label) <= LABEL_MAX and label.isprintable() and label == label.strip()):
-            return (f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
-                    f"with no space at either end, not {quoted(label)}")
+            raise fail(f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
+                       f"with no space at either end, not {quoted(label)}")
         if len(address) > ADDRESS_MAX:
-            return f"key '{dotted}.address' must be at most {ADDRESS_MAX} characters"
+            raise fail(f"key '{dotted}.address' must be at most {ADDRESS_MAX} characters")
         if ADDRESS_RE.fullmatch(address) is None:
-            return (f"key '{dotted}.address' must be an address such as "
-                    '"https://monitor.example/computers?view=all": https, a lower-case host, an optional port, '
-                    "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'")
-        if address.startswith("http:") and not table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default):
-            return f"key '{dotted}.address' is http: write https, or set allow_http = true in this table"
-    return None
+            raise fail(f"key '{dotted}.address' must be an address such as "
+                       '"https://monitor.example/computers?view=all": https, a lower-case host, an optional port, '
+                       "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'")
+        if address.startswith("http:") and not link.allow_http:
+            raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
+        links.append(link)
+    return tuple(links)
 
 
 def load_config(path) -> Config:
@@ -624,10 +628,7 @@ def load_config(path) -> Config:
             weeks=look_back_table.get("weeks", _LOOK_BACK_KEYS_BY_NAME["weeks"].default),
         )
 
-    link_tables = raw.get("link", _KEYS_BY_NAME["link"].default)
-    problem = _link_problem(link_tables)
-    if problem:
-        raise fail(problem)
+    links = _links(raw.get("link", _KEYS_BY_NAME["link"].default), fail)
 
     site_tables = raw.get("site", {})
     for name, table in site_tables.items():
@@ -725,10 +726,6 @@ def load_config(path) -> Config:
             hostnames=tuple(serve_table.get("hostnames", _SERVE_KEYS_BY_NAME["hostnames"].default)),
         ),
         look_back=look_back,
-        links=tuple(
-            LinkSettings(table["label"], table["address"],
-                         table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default))
-            for table in link_tables
-        ),
+        links=links,
         as_of_pinned=as_of_pinned,
     )

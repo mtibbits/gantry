@@ -211,8 +211,6 @@ ERROR_CASES = {
     "link-address-int": (_raw(tail=LK + LK_LABEL + "address = 3\n"), ["key 'link[1].address' must be a string, not 3"]),
     "link-address-2049": (_raw(tail=LK_PAGE.replace("/a", "/" + "a" * (2049 - len("https://x.example/")))),
                           ["key 'link[1].address' must be at most 2048 characters"]),
-    "link-http": (_raw(tail=LK_PAGE.replace("https:", "http:")),
-                  ["key 'link[1].address' is http: write https, or set allow_http = true in this table"]),
     "link-second": (_raw(tail=LK_PAGE + LK_PAGE.replace("/a", "/a#b")),
                     ["key 'link[2].address' must be an address such as "]),
 }
@@ -721,15 +719,14 @@ def test_every_key_has_a_field():
     missing += [key.name for key in cfg.REQUIREMENTS_KEYS if key.name not in requirements_fields]
     refresh_fields = {f.name for f in dataclasses.fields(cfg.RefreshSettings)}
     missing += [key.name for key in cfg.REFRESH_KEYS if key.name not in refresh_fields]
-    for registry, record in ((cfg.MACHINE_KEYS, cfg.MachineSettings), (cfg.LIVE_KEYS, cfg.LiveSettings)):
+    for registry, record in ((cfg.MACHINE_KEYS, cfg.MachineSettings), (cfg.LIVE_KEYS, cfg.LiveSettings),
+                             (cfg.LINK_KEYS, cfg.LinkSettings)):
         named = {f.name for f in dataclasses.fields(record)}
         missing += [key.name for key in registry if key.name not in named]
     serve_fields = {f.name for f in dataclasses.fields(cfg.ServeSettings)}
     missing += [key.name for key in cfg.SERVE_KEYS if key.name not in serve_fields]
     look_back_fields = {f.name for f in dataclasses.fields(cfg.LookBackSettings)}
     missing += [key.name for key in cfg.LOOK_BACK_KEYS if key.name not in look_back_fields]
-    link_fields = {f.name for f in dataclasses.fields(cfg.LinkSettings)}
-    missing += [key.name for key in cfg.LINK_KEYS if key.name not in link_fields]
     assert missing == []
 
 
@@ -964,8 +961,7 @@ def test_config_doc_link_rows():
     for name, (kind, required, default) in expected.items():
         cells = [cell.strip() for cell in _doc_row(name, "#293").split("|")[1:-1]]
         assert kind in cells[1] and (cells[2], cells[3], cells[5]) == (required, default, "#293"), cells
-    text = (ROOT / "docs" / "config.md").read_text(encoding="utf-8")
-    adding = text.split("\n## Adding a key\n")[1].split("\n## ")[0]
+    adding = section(markdown_text(ROOT / "docs" / "config.md"), "## Adding a key")
     assert "`LINK_KEYS`" in adding and "`LinkSettings`" in adding
 
 

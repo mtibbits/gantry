@@ -558,11 +558,8 @@ function inBar(document, el) {
 // page_safety's rule for an href, on the live element: empty, a fragment, a
 // relative link on an a, or a configured outside link in the bar (#293).
 function hrefOk(document, el, value, hrefs) {
-  let from = 0;
-  let to = value.length;
-  while (from < to && hrefs.strip.includes(value[from])) from += 1;
-  while (to > from && hrefs.strip.includes(value[to - 1])) to -= 1;
-  const stripped = value.slice(from, to);
+  const ends = "[" + hrefs.strip + "]+";
+  const stripped = value.replace(new RegExp("^" + ends + "|" + ends + "$", "g"), "");
   if (stripped === "" || stripped.startsWith("#")) return true;
   if (tagOf(el) !== "a") return false;
   if (new RegExp("^(?:" + hrefs.relative + ")$").test(stripped)) return true;
