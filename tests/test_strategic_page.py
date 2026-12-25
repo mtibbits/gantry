@@ -17,7 +17,17 @@ from gantry.views.strategic import pct
 from helpers_config import append_bytes, replace_bytes, sample_projects, toml_key, write_site_tree
 from helpers_strategic import band_line, effort_line, page_data, placement_line, placement_problems, thieves_line
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
+from sample_roles import (
+    BUSY,
+    NO_WBS,
+    NO_WBS_REASON,
+    OWN_UNIT,
+    SAMPLE_LINK,
+    SMALL,
+    UNESTIMATED,
+    UNREADABLE,
+    UNREADABLE_REASON,
+)
 from test_index_page import data_strings
 from test_samples import ROOT
 from test_strategic import ESTIMATES_ROW, samples, with_estimates_row
@@ -385,7 +395,7 @@ def test_strategic_hostile(tmp_path):
     unknown = [e.message for e in result.portfolio_entries if e.kind == "unknown_project"]
     assert len(unknown) == 2
     data = assert_page_safe(text, planted_values + unknown)
-    assert_no_external_resources(text)
+    assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
     assert HOSTILE[3] in data["projects"]
     if ODD_ESTIMATES in planted_values:
         t = tree(text)
@@ -808,7 +818,7 @@ def test_strategic_hostile_thieves(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "collect_fires", collect)
     text, _ = demo(tmp_path)
     data = assert_page_safe(text, ["no data: " + HOSTILE[0], "no data: " + reasons[OWN_UNIT], HOSTILE[0]])
-    assert_no_external_resources(text)
+    assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
     (busy,) = [p for p in data["panels"] if p["site"] == BUSY]
     assert busy["thieves"]["unplanned"]["value"] == 1
     assert "gantrypwn(3)" not in text
@@ -1221,7 +1231,7 @@ def test_strategic_hostile_band(tmp_path, demo_model):
     replace_bytes(copy / "portfolio.md", "label = \"keeper's door repainted\"", f"label = {json.dumps(HOSTILE[10])}")
     text, _ = page(copy)
     data = assert_page_safe(text, [HOSTILE[3], HOSTILE[10]])
-    assert_no_external_resources(text)
+    assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
     assert data["band"]["milestone"]["state"] == "site_not_built"
     # (b) a constructed milestone and pool: label, site, issue and pool are hostile.
     result, model = demo_model

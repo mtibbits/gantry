@@ -427,8 +427,9 @@ build writes none.
   when that week has a page. A gap is not bridged: when the week between two
   others has no page, neither links the other. The index's list of views
   ends with `Look-back, week from {start}`, to the newest finished week that
-  has a page. The [navigation bar](worksite-page.md#the-navigation-bar) ends
-  with `Look-back`, to the newest finished week that was drawn. The
+  has a page. In the
+  [navigation bar](worksite-page.md#the-navigation-bar), Gantry's own links
+  end with `Look-back`, to the newest finished week that was drawn. The
   [strategic page](strategic-page.md#agent-time-operator-time-and-tokens-per-finished-issue-week-by-week)
   links each week's row, or the newest finished week once.
 - **A row of the strategic page and a look-back page can differ.** The

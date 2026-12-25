@@ -932,7 +932,7 @@ def write_all(result):
 
     written, pages, failed = [], {}, {}
     for name, text in result.pages.items():
-        text = nav.place(text, result.views, None, result.look_back_newest)
+        text = nav.place(text, result.views, None, result.look_back_newest, result.config.links)
         try:
             write_page(roots, folder, name, text)
         except (OSError, OutsideRoots) as e:
@@ -1007,7 +1007,7 @@ def write_all(result):
 def _write_view(result, out, file, text, form):
     """Write one top-level page with its bar; None, or `form` with why it could not be written,
     naming no path."""
-    text = nav.place(text, result.views, file, result.look_back_newest)
+    text = nav.place(text, result.views, file, result.look_back_newest, result.config.links)
     try:
         write_page(result.roots, out, file.removesuffix(".html"), text)
     except (OSError, OutsideRoots) as e:

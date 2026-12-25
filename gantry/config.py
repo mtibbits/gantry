@@ -2,7 +2,7 @@
 data lives (#7). docs/config.md is its reference.
 
 Every key is a row of KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS,
-MACHINE_KEYS, LIVE_KEYS, SERVE_KEYS or LOOK_BACK_KEYS. A later issue adds a key by adding a row
+MACHINE_KEYS, LIVE_KEYS, SERVE_KEYS, LOOK_BACK_KEYS or LINK_KEYS. A later issue adds a key by adding a row
 here, a field that load_config fills, a row in docs/config.md (tests enforce
 both) and a sample entry.
 """
@@ -17,6 +17,7 @@ from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 
+from gantry.links import ADDRESS_RE, bad_number_host
 from gantry.roots import BOM, CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: other modules import it from gantry.config
 
@@ -69,6 +70,7 @@ KEYS = (
     Key("lane_plan", "path", False, None, "#283", "`lane_plan`", "file"),
     Key("serve", "table", False, None, "#64", "`[serve]`"),
     Key("look_back", "table", False, None, "#300", "`[look_back]`"),
+    Key("link", "tables", False, (), "#293", "`[[link]]`"),
 )
 
 SITE_KEYS = (
@@ -131,6 +133,19 @@ WEEK_START_RE = re.compile(
     rf"({'|'.join(WEEKDAYS)}) ([01][0-9]|2[0-3]):([0-5][0-9])",
     re.ASCII | re.IGNORECASE,
 )
+
+# One table per link of the installation's own in the navigation bar (#293).
+LINK_KEYS = (
+    Key("label", "string", True, None, "#293", "`label`"),
+    Key("address", "string", True, None, "#293", "`address`"),
+    Key("allow_http", "bool", False, False, "#293", "`allow_http`"),
+)
+_LINK_KEYS_BY_NAME = {key.name: key for key in LINK_KEYS}
+# The most links, and the most characters in a label and in an address (#293). The bar is one
+# line on a phone; the address limit also bounds the memory ADDRESS_RE takes.
+LINKS_MAX = 8
+LABEL_MAX = 30
+ADDRESS_MAX = 2048
 
 _KEYS_BY_NAME = {key.name: key for key in KEYS}
 
@@ -222,6 +237,15 @@ class LookBackSettings:
 
 
 @dataclass(frozen=True)
+class LinkSettings:
+    """A `[[link]]` table (#293): one of the installation's own links in the navigation bar."""
+
+    label: str
+    address: str
+    allow_http: bool
+
+
+@dataclass(frozen=True)
 class Config:
     path: PurePath
     config_version: int
@@ -242,6 +266,7 @@ class Config:
     lane_plan: PurePath | None  # the operator's lanes (#283), read by gantry.lane_plan
     serve: ServeSettings
     look_back: LookBackSettings | None  # None with no `[look_back]` table: no look-back page is written (#300)
+    links: tuple[LinkSettings, ...]  # the `[[link]]` tables in file order (#293)
     # Not a key: true when the file wrote as_of, so a run can tell a pinned
     # date from the load-time default (#30's reference time).
     as_of_pinned: bool
@@ -328,6 +353,8 @@ _KIND_TEXT = {
     "path_or_false": "a path string or false",
     "path_or_paths": "a path string or a non-empty list of path strings",
     "table": "a table",
+    "tables": "a list of tables, each written as [[link]]",
+    "bool": "true or false",
     "id_token": f"a name matching {ID_TOKEN_RE.pattern}",
     "string": "a string",
     "int_1_to_65535": "an integer from 1 to 65535",
@@ -406,6 +433,10 @@ def _kind_ok(kind: str, value) -> bool:
         return _kind_ok("path", value)
     if kind == "table":
         return isinstance(value, dict)
+    if kind == "tables":
+        return isinstance(value, list) and all(isinstance(item, dict) for item in value)
+    if kind == "bool":
+        return isinstance(value, bool)
     if kind == "id_token":
         return isinstance(value, str) and ID_TOKEN_RE.fullmatch(value) is not None
     if kind == "string":
@@ -485,6 +516,39 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         # recursion limit while parsing (a few hundred levels, not the limit's
         # number), which portfolio_file._load_settings also catches.
         raise refused(f"{subject}is not valid TOML: {e}") from None
+
+
+def _links(tables, fail) -> tuple[LinkSettings, ...]:
+    """The `[[link]]` tables, checked; the first problem raises fail(message). An address is never
+    printed: a refused one may hold a user name and a password."""
+    if len(tables) > LINKS_MAX:
+        raise fail(f"key 'link' lists more than {LINKS_MAX} links ({len(tables)})")
+    links = []
+    for n, table in enumerate(tables, 1):
+        dotted = f"link[{n}]"
+        problem = _table_problem(table, LINK_KEYS, dotted + ".")
+        if problem:
+            raise fail(problem)
+        link = LinkSettings(table["label"], table["address"],
+                            table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default))
+        label, address = link.label, link.address
+        if not (1 <= len(label) <= LABEL_MAX and label.isprintable() and label == label.strip()):
+            raise fail(f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
+                       f"with no space at either end, not {quoted(label)}")
+        if len(address) > ADDRESS_MAX:
+            raise fail(f"key '{dotted}.address' must be at most {ADDRESS_MAX} characters")
+        if ADDRESS_RE.fullmatch(address) is None:
+            raise fail(f"key '{dotted}.address' must be an address such as "
+                       '"https://monitor.example/computers?view=all": https, or http with allow_http = true, '
+                       "a host of lower-case letters, digits, '-' and '.', an optional port, "
+                       "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'")
+        if bad_number_host(address):
+            raise fail(f"key '{dotted}.address' has a host that ends in a number but is not an IP address "
+                       "of four numbers from 0 to 255")
+        if address.startswith("http:") and not link.allow_http:
+            raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
+        links.append(link)
+    return tuple(links)
 
 
 def load_config(path) -> Config:
@@ -568,6 +632,8 @@ def load_config(path) -> Config:
             week_start=WeekStart(WEEKDAYS.index(match[1].lower()), time(int(match[2]), int(match[3]))),
             weeks=look_back_table.get("weeks", _LOOK_BACK_KEYS_BY_NAME["weeks"].default),
         )
+
+    links = _links(raw.get("link", _KEYS_BY_NAME["link"].default), fail)
 
     site_tables = raw.get("site", {})
     for name, table in site_tables.items():
@@ -665,5 +731,6 @@ def load_config(path) -> Config:
             hostnames=tuple(serve_table.get("hostnames", _SERVE_KEYS_BY_NAME["hostnames"].default)),
         ),
         look_back=look_back,
+        links=links,
         as_of_pinned=as_of_pinned,
     )

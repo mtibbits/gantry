@@ -1788,14 +1788,16 @@ anchors on its `g.node`, like a network leaf. A box on another site links
 to `<name>.html#leaf-<key>` ([Foreign entries](#foreign-entries)).
 
 A site's page is `sites/<name>.html` under the output folder, and every
-href is relative to the page that holds it. Between pages in `sites/` (a
+href is relative to the page that holds it, except the installation's own
+links in [the navigation bar](#the-navigation-bar). Between pages in `sites/` (a
 cross-site link, or another view's link from a worksite page), a leaf's
 href is `<name>.html#leaf-<key>`; from a page at the output folder's top
 level, such as the index, it is `sites/<name>.html#leaf-<key>`. A browser
 matches the fragment, as written, to the id. `gantry/links.py` builds the
 anchor and every href, so every view uses the same encoding, and the folder
-works opened from disk and under any path prefix. The only link that leaves
-the folder is "About Gantry", in the stamp of a page built in sample mode
+works opened from disk and under any path prefix. Besides the installation's
+own links in [the navigation bar](#the-navigation-bar), the only link that
+leaves the folder is "About Gantry", in the stamp of a page built in sample mode
 ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)). A test
 and the demo's check ([demo.md](demo.md)) refuse any other.
 
@@ -2052,8 +2054,9 @@ summary and the warnings, as shown.
 Every page a full build writes starts with the same bar (#292,
 `gantry/views/nav.py`, `gantry/templates/nav.css`). It links the views of
 this build, in this order: `Index`, `Daily`, `Week plan`, `Lanes`,
-`Strategic` and `Traceability`, and last `Look-back` when the build wrote
-[look-back pages](look-back.md) (#300). The page's own entry is marked in
+`Strategic` and `Traceability`. Gantry's own links end with `Look-back` when
+the build wrote [look-back pages](look-back.md) (#300), and the
+[installation's own links](#the-installations-own-links) follow them. The page's own entry is marked in
 bold, with a rule under it and `aria-current="page"`. A worksite page marks
 `Index`, which lists it, with `aria-current="true"`.
 
@@ -2086,6 +2089,35 @@ is over at the build's reference time. That page marks the entry with
   On a page wider than the window, the bar scrolls sideways with the page.
 - **Script and print.** The bar is links only and needs no script. It is not
   printed.
+
+### The installation's own links
+
+An installation can list up to 8 links of its own, such as a monitoring
+dashboard, as [`[[link]]` tables](config.md) in its config (#293). Every page
+with a bar shows them last, in the order written, each marked as an outside
+link by an arrow after its label. A screen reader hears the label and then
+"outside link, opens in a new tab". Each opens in a new tab
+(`target="_blank"`), with `rel="noopener noreferrer"`, so the address of the
+private page is not sent to the other site. The build never opens an address
+or checks that it answers. With no such table, the bar holds Gantry's own
+links only.
+
+Eight links with long labels make the bar about 2,500 px wide, wider than
+most windows, so with links of its own a page has a few more rules for the
+bar (`gantry/templates/nav_outside.css`):
+
+- the bar stays 45 px high, as `--nav` says, also where the browser shows a
+  scrollbar that takes room. The links are then lower than 44 px. A touch
+  screen has no such scrollbar;
+- `Tab` brings the whole link into view, and not only its first letters.
+  While the pointer is on the bar this is off, so a wheel can scroll the bar;
+  when the pointer leaves, the bar goes back to the focused link.
+
+These are the only links on a page to an address of their own, and
+[the page checkers](page-safety.md#outside-links) accept each configured
+address in the bar and nowhere else.
+
+### Adding a view
 
 A new view needs a row in `nav.VIEWS`, `<nav></nav>` and `{{NAV_CSS}}` in its
 template, and its render and write in `write_all`. The look-back pages (#300) have

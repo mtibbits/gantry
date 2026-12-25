@@ -18,6 +18,8 @@ RULES_PATH = HERE / "page_script" / "page_rules.json"
 CSP_CONTENT = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 CSP_META = '<meta http-equiv="Content-Security-Policy" content="' + CSP_CONTENT + '">'
 RULE_KEYS = ("allowed_attrs", "allowed_tags", "own_script_ids")
+# Attributes that only an <a> to an outside address may carry, whatever the rules file allows (#293).
+OUTSIDE_ONLY = frozenset({"rel", "target"})
 DATA_ID = "gantry-data"
 DATA_TYPE = "application/json"
 
@@ -172,7 +174,9 @@ def _findings(events, checked):
             continue
         if e.tag not in checked["allowed_tags"]:
             found.append(Finding("tag", e.tag, None, e.line))
-        found += [Finding("attribute", e.tag, k, e.line) for k, _ in e.attrs if k not in checked["allowed_attrs"]]
+        away = e.tag == "a" and re.fullmatch(ADDRESS_PATTERN, _attr(e, "href") or "") is not None
+        found += [Finding("attribute", e.tag, k, e.line) for k, _ in e.attrs
+                  if k not in checked["allowed_attrs"] or (k in OUTSIDE_ONLY and not away)]
         script_id = _attr(e, "id")
         if e.tag == "script" and script_id not in checked["own_script_ids"]:
             found.append(Finding("script", "script", script_id, e.line))
@@ -259,6 +263,14 @@ def assert_page_safe(page, planted, rules=None):
 URL_ATTRS = frozenset({"src", "href", "xlink:href", "srcset", "action", "formaction", "poster", "data"})
 URL_STRIP = "".join(map(chr, range(0x21)))   # what a URL parser strips: C0 controls and space
 LINK_RE = re.compile(r"(?![A-Za-z][A-Za-z0-9+.\-]*:)[^\x00-\x20/\\?#][^\x00-\x20\\?#]*(?:#[^\x00-\x20]*)?")
+# What an outside link's address may look like (#293): gantry.links.ADDRESS_PATTERN, the same
+# string (a test compares them), since this module imports only the standard library.
+ADDRESS_PATTERN = (
+    r"https?://[a-z0-9-]+(?:\.[a-z0-9-]+)*"
+    r"(?::(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?"
+    r"(?:/(?!\.\.?(?![A-Za-z0-9._~-]))[A-Za-z0-9._~-]+)*/?"
+    r"(?:\?[A-Za-z0-9._~&=-]+)?"
+)
 IMPORT_RE = re.compile(r"(?i)@import")
 URL_FN_RE = re.compile(r"(?i)url\((?!\s*['\"]?\s*#)")
 
@@ -270,6 +282,19 @@ def _url_ok(tag, attr, value):
     if attr == "srcset":
         return all(not c.split() or c.split()[0].startswith("#") for c in v.split(","))
     return v == "" or v.startswith("#") or (attr == "href" and tag == "a" and LINK_RE.fullmatch(v) is not None)
+
+
+def check_links(links):
+    """The outside addresses a checker may accept, as a frozenset; TypeError or ValueError naming a bad one."""
+    if isinstance(links, str):
+        raise TypeError("links must be a collection of addresses, not one string")
+    links = list(links)
+    for link in links:
+        if not isinstance(link, str):
+            raise TypeError(f"links item {link!r} is not a string")
+        if re.fullmatch(ADDRESS_PATTERN, link) is None:
+            raise ValueError(f"links item {link!r} is not an outside address")
+    return frozenset(links)
 
 
 def _is_csp(event):
@@ -301,12 +326,66 @@ def _style_lines(text, line):
     return lines
 
 
-def _resource_lines(events):
+# What may stand before the body without opening it: HEAD_TAGS, and text inside HEAD_TEXT_TAGS.
+HEAD_TEXT_TAGS = frozenset({"title", "style", "script"})
+HEAD_TAGS = HEAD_TEXT_TAGS | {"html", "head", "meta"}
+
+
+def _head_only(events):
+    """Whether these events, all before the body's tag, hold nothing that makes a browser open the body early."""
+    inside = None
+    for e in events:
+        if e.is_start or e.kind == "end":
+            if e.tag not in HEAD_TAGS:
+                return False
+            inside = e.tag if e.kind == "start" else None
+        elif e.kind == "text" and not _blank(e) and inside not in HEAD_TEXT_TAGS:
+            return False
+    return True
+
+
+def _bar_links(events):
+    """The indexes of the <a> events that stand directly in the navigation bar: the nav that opens the body.
+
+    The head may hold no content, and only whitespace may stand between its end and the body's tag:
+    a browser opens the body at the first content. Every start tag counts as opening an element, a
+    void one too, and an end tag that does not close the last one ends the bar."""
+    body = next((i for i, e in enumerate(events) if e.kind == "start" and e.tag == "body"), None)
+    if body is None:
+        return frozenset()
+    before = next((e for e in reversed(events[:body]) if not _blank(e)), None)
+    if before is None or before.kind != "end" or before.tag != "head" or not _head_only(events[:body]):
+        return frozenset()
+    start = next((i for i in range(body + 1, len(events)) if not _blank(events[i])), None)
+    if start is None or events[start].kind != "start" or events[start].tag != "nav":
+        return frozenset()
+    found, opened = set(), []
+    for i in range(start + 1, len(events)):
+        e = events[i]
+        if e.is_start:
+            if e.tag == "a" and not opened:
+                found.add(i)
+            opened.append(e.tag)
+        elif e.kind == "end":
+            if not opened or opened.pop() != e.tag:
+                break
+    return frozenset(found)
+
+
+def _outside_link(event, links):
+    """Whether an <a> is written as an outside link: a configured address as its raw href, a new tab, no referrer."""
+    rel = re.split(f"[{ASCII_SPACE}]", _attr(event, "rel") or "")
+    return (_attr(event, "href") in links and _attr(event, "target") == "_blank"
+            and "noopener" in rel and "noreferrer" in rel)
+
+
+def _resource_lines(events, links):
     lines = []
+    outside = {i for i in _bar_links(events) if _outside_link(events[i], links)} if links else frozenset()
     # A style's sheet is all its text up to </style>: in foreign content the
     # text comes in pieces between child tags, and the pieces join.
     style_line, style_text = None, []
-    for e in events:
+    for i, e in enumerate(events):
         if style_line is not None:
             if e.kind == "text":
                 style_text.append(e.data)
@@ -320,7 +399,7 @@ def _resource_lines(events):
             continue
         for name, value in e.attrs:
             value = value or ""  # a valueless attribute arrives as None
-            if name in URL_ATTRS and not _url_ok(e.tag, name, value):
+            if name in URL_ATTRS and not _url_ok(e.tag, name, value) and not (name == "href" and i in outside):
                 lines.append(f"{name} on <{e.tag}> is not empty or a #fragment (line {e.line})")
             if name == "style" and IMPORT_RE.search(value):
                 lines.append(f"@import in style on <{e.tag}> (line {e.line})")
@@ -362,9 +441,13 @@ def _head_lines(events):
     return lines
 
 
-def assert_no_external_resources(page):
-    """None, or one AssertionError listing every way the page may load a resource."""
+def assert_no_external_resources(page, links=()):
+    """None, or one AssertionError listing every way the page may load a resource, or link outside.
+
+    `links` holds the installation's own addresses, each accepted as an outside link in the
+    navigation bar and nowhere else (#293); with none, every absolute link is refused."""
+    links = check_links(links)
     events = _scan(page)
-    lines = _resource_lines(events) + _head_lines(events)
+    lines = _resource_lines(events, links) + _head_lines(events)
     if lines:
         raise AssertionError("page may load external resources:\n  " + "\n  ".join(lines))

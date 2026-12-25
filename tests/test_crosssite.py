@@ -48,7 +48,17 @@ from helpers_config import (
 )
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import open_page
-from sample_roles import BUSY, NO_WBS, NO_WBS_REASON, OWN_UNIT, SMALL, UNESTIMATED, UNREADABLE, UNREADABLE_REASON
+from sample_roles import (
+    BUSY,
+    NO_WBS,
+    NO_WBS_REASON,
+    OWN_UNIT,
+    SAMPLE_LINK,
+    SMALL,
+    UNESTIMATED,
+    UNREADABLE,
+    UNREADABLE_REASON,
+)
 from test_samples import ROOT
 from helpers_state_matrix import state_matrix_page, state_matrix_site
 from test_requirement_path import css_rules, props
@@ -783,7 +793,9 @@ def test_sample_render_failure(tmp_path, monkeypatch):
     out = result.config.output_dir
     for path in paths:
         rel = path.relative_to(out).as_posix()
-        assert all(lands(out, rel, href) for href in page_links(Path(path).read_text(encoding="utf-8"))), rel
+        # The home link (#90) apart, a page's one link out of the folder is the installation's own (#293); a data file has none.
+        links = page_links(Path(path).read_text(encoding="utf-8"))
+        assert [href for href in links if not lands(out, rel, href)] == [SAMPLE_LINK[1]] * rel.endswith(".html"), rel
 
 
 def strip_foreign(copy):

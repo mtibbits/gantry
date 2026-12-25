@@ -85,6 +85,7 @@ reword it and that test together. -->
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 | `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
+| `[[link]]` | a list of tables, at most 8 | no | none | the installation's own links, such as a monitoring dashboard: each shows in [the navigation bar](worksite-page.md#the-installations-own-links) of every page, after Gantry's links, in the order written; with none, no page changes | #293 |
 
 Keys of a `[site.<name>]` table:
 
@@ -134,6 +135,25 @@ Keys of the `[look_back]` table:
 | `week_start` | a string: a day and a 24-hour time with one space between, such as `"friday 09:00"`; the day is a full English name in any case, the hour is `00` to `23` and the minute `00` to `59` (a short name, `24:00`, a missing time or a space before or after is refused) | no | `"monday 00:00"` | the local day and time at which a look-back week starts. Local time is the build machine's, as for `as_of`; in [sample mode](demo.md) it is UTC. When the time is one that the clock skips on that day, the week starts within the hour of it: the file name and the links between weeks give the time written here, and the page's own heading gives the instant, so the two can differ on that one week | #300 |
 | `weeks` | an integer from 1 to 26 (a float or a boolean is refused) | no | `4` | how many weeks before the week in progress get a page; a build writes one page more than this, for the week in progress | #300 |
 
+Keys of a `[[link]]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `label` | a string of 1 to 30 printable characters, with no space at either end | yes | none | the link's words in the bar | #293 |
+| `address` | a string of at most 2048 characters: `https://`, a host of lower-case letters, digits, `-` and `.`, an optional port, a path of letters, digits and `._~-` between slashes, and an optional query, `?` and then letters, digits and `._~&=-` | yes | none | where the link goes. The path may be absent and may end in one `/`. A user name, a fragment (`#`), a `%`, a space, an empty path segment, and a `.` or `..` segment are refused, as is a host that ends in a number but is not an IP address of four numbers from 0 to 255; the message does not repeat the address, which may hold a password. Gantry never opens the address or checks that it answers | #293 |
+| `allow_http` | true or false | no | `false` | `true` lets this link's address start with `http://`; it does nothing to an `https` one | #293 |
+
+```toml
+[[link]]
+label = "Monitoring"
+address = "https://monitor.example/computers?view=all"
+
+[[link]]
+label = "Garage"
+address = "http://garage:3000"
+allow_http = true
+```
+
 Keys of the `[requirements]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
@@ -150,7 +170,7 @@ sample config that names a lane plan outside the samples is not in
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results, a lane
-plan, three machines and the look-back weeks, plus an optional site table and the `[requirements]` table at its default.
+plan, three machines, the look-back weeks and one link of its own, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -191,6 +211,10 @@ file = "live/plover.json"
 [look_back]
 week_start = "monday 00:00"
 weeks = 4
+
+[[link]]
+label = "Monitoring (example)"
+address = "https://monitor.example/computers?view=all&range=day"
 ```
 
 ## The version rule
@@ -447,7 +471,7 @@ lists every site with its open leaves, finish and report count, or why it
 was not built, then the week plan, `<output_dir>/week-plan.json`
 ([week-plan.md](week-plan.md#the-plan-file)). Every page starts with
 [a navigation bar](worksite-page.md#the-navigation-bar) that links the
-views. It prints one absolute path
+views and the installation's own links (`[[link]]`). It prints one absolute path
 per file written, then one
 `trace <site>:` line per written page whose site is in the trace, whose
 trace report has an item or that has verification evidence
@@ -539,14 +563,16 @@ A later issue that needs a key adds it, in its own change, to:
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
    table, `REFRESH_KEYS` for a key of the `[refresh]` table, `MACHINE_KEYS`
    for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table,
-   `SERVE_KEYS` for a key of the `[serve]` table, or `LOOK_BACK_KEYS` for
-   a key of the `[look_back]` table), with its
+   `SERVE_KEYS` for a key of the `[serve]` table, `LOOK_BACK_KEYS` for
+   a key of the `[look_back]` table, or `LINK_KEYS` for a key of a
+   `[[link]]` table), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,
    `RefreshSettings` for a `[refresh]` key, `MachineSettings` for a
    per-machine key, `LiveSettings` for a `[live]` key, `ServeSettings`
-   for a `[serve]` key, or `LookBackSettings` for a `[look_back]` key) that
+   for a `[serve]` key, `LookBackSettings` for a `[look_back]` key, or
+   `LinkSettings` for a `[[link]]` key) that
    `load_config` fills; a path key is resolved there like the
    others (a test checks every registry key has its field);
 3. a row in the tables above, whose Owner cell is the registry's owner

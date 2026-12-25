@@ -21,7 +21,17 @@ from gantry.stamp import BUILT_STAMP
 from helpers_config import HOME_LINK_CASES, home_links, home_of, lands, write_home_link_case, written_bytes
 from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
-from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, LOOK_BACKS, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
+from sample_roles import (
+    BUSY,
+    HOSTILE_SITE,
+    HOSTILE_TITLE,
+    LOOK_BACKS,
+    NO_WBS,
+    OWN_UNIT,
+    SAMPLE_LINK,
+    SMALL,
+    UNESTIMATED,
+)
 
 MUST = '; it must be "workflow" (Settings, Pages, Source: GitHub Actions)'
 OK_LINE = 'check_demo: pages source: build_type is "workflow"'
@@ -147,6 +157,13 @@ def insert(folder, rel, markup):
     swap(folder, rel, "</main>", markup + "</main>", 1)
 
 
+def outside_link(folder, rel):
+    """The sample's own link as the page's bar holds it (#293)."""
+    (link,) = re.findall(r'<a href="https:[^>]*>[^<]*</a>', text_of(folder, rel))
+    assert f'href="{html.escape(SAMPLE_LINK[1])}"' in link
+    return link
+
+
 def cross_href(folder):
     """The first cross-site href on the own-unit site's page."""
     found = re.search(r'href="([a-z]+\.html#[^"]+)"', text_of(folder, OWN))
@@ -207,6 +224,10 @@ EDITS = {
     "mis-cased-href": (lambda f: swap(f, "index.html", f'href="sites/{SMALL}.html"', f'href="Sites/{SMALL_CASED}.html"'),
                        f"index.html: link 'Sites/{SMALL_CASED}.html' names no file in the folder"),
     "mis-cased-file": (mis_cased_file, f"sites/{SMALL_CASED}.html: no sample site is named {SMALL_CASED}"),
+    "outside-link-in-content": (lambda f: insert(f, "index.html", outside_link(f, "index.html")),
+                                "index.html: may load an external resource: href on <a> is not empty or a #fragment (line "),
+    "outside-link-other-host": (lambda f: swap(f, "index.html", "monitor.example", "other.example"),
+                                "index.html: may load an external resource: href on <a> is not empty or a #fragment (line "),
     "page-rules-index": (lambda f: swap(f, "index.html", "<h1>", '<p onclick="x()">x</p><h1>', 1),
                          "index.html: breaks the page rules: attribute not allowed: onclick on <p> (line "),
     "required-view-missing": (lambda f: remove(f, "index.html"),
@@ -449,7 +470,7 @@ def test_check_unreadable_sample_config(copy, tmp_path):
     shutil.copytree(ROOT / "samples", root / "samples", ignore=shutil.ignore_patterns("out", "history"))
     config = root / "samples" / "gantry.sample.toml"
     config.write_bytes(b"".join(l for l in config.read_bytes().splitlines(True) if not l.startswith(b"as_of")))
-    assert check_demo.check(copy, root=root) == [".: cannot read as_of or the sample sites from the sample config"]
+    assert check_demo.check(copy, root=root) == [".: cannot read as_of, the sample sites or the links from the sample config"]
 
 
 # --- the week view's leaf box (#170) ---------------------------------------------------------

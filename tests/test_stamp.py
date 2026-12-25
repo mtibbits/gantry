@@ -27,7 +27,7 @@ from helpers_docs import markdown_text, section, view_item
 from helpers_history import require_git
 from helpers_lanes import without_sample_times
 from page_safety import assert_no_external_resources, assert_page_safe
-from sample_roles import BUSY, LOOK_BACKS, OWN_UNIT, SMALL, UNESTIMATED
+from sample_roles import BUSY, LOOK_BACKS, OWN_UNIT, SAMPLE_LINK, SMALL, UNESTIMATED
 from test_build import report_kinds, wbs_warnings, written_pages
 from test_crosssite import force_render
 from test_samples import ROOT
@@ -189,7 +189,7 @@ def assert_links_home(rel, text):
     assert text.count(home_stamp(home_of(rel))) == 1, rel
     assert text.count("home-link") == 1, rel
     assert_page_safe(text, [])
-    assert_no_external_resources(text)
+    assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
 
 
 def test_every_sample_page_links_home(tmp_path, monkeypatch):

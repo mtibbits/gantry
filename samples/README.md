@@ -99,7 +99,9 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   in progress and the four weeks before it, each from Monday at 00:00: the
   weeks from 2026-01-19 back to 2025-12-22. The sample actuals hold no spans
   of work and one finished issue with a session, so these pages show little
-  until #302 gives the samples more.
+  until #302 gives the samples more. Its `[[link]]` table (#293) puts one link
+  of the installation's own last in every page's navigation bar. The host is
+  reserved (`.example`), so following the link shows only a browser error.
 - `<site>/`: one planning folder per site, holding its `WBS.md`.
 - `harbor/estimates-2026-01-15-effort-and-model-tiers.md`: harbor's
   estimates file, giving each open harbor leaf with an `issue:` an effort

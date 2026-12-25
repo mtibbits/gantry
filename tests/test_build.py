@@ -42,7 +42,7 @@ from helpers_config import (
     written_bytes,
 )
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from sample_roles import (BUSY, LOOK_BACKS, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SMALL, UNESTIMATED,
+from sample_roles import (BUSY, LOOK_BACKS, NO_WBS, NO_WBS_REASON, OWN_UNIT, READABLE, SAMPLE_LINK, SMALL, UNESTIMATED,
                           UNREADABLE, UNREADABLE_REASON)
 from test_samples import ROOT
 from test_week_page import list_lines, placed_nodes
@@ -471,8 +471,8 @@ def test_every_link_lands(tmp_path, monkeypatch):
     pages = written_pages(out)
     counts = {}
     for rel, text in pages.items():
-        counts[rel] = len(page_links(text))
-        assert stray_links(out, rel, text) == [], rel
+        counts[rel] = len(page_links(text)) - 1  # without the installation's own link (#293), once on every page
+        assert stray_links(out, rel, text) == [SAMPLE_LINK[1]], rel
     # The subject set cannot quietly empty: the index links 4 pages, the
     # week view (#38), the lane board (#288), the strategic page and the matrix, the week view links each leaf
     # its plan names, the strategic page its 4 built sites' pages (harbor
@@ -530,7 +530,7 @@ def test_demo_pages_load_nothing_external(tmp_path, monkeypatch):
     pages = written_pages(out)
     assert len(pages) == 10 + len(LOOK_BACKS)
     for rel, text in pages.items():
-        assert_no_external_resources(text)
+        assert_no_external_resources(text, links=[SAMPLE_LINK[1]])
         assert_page_safe(text, [])
 
 
@@ -1480,7 +1480,7 @@ def test_daily_page_does_not_link_a_page_that_failed_to_write(tmp_path, monkeypa
     (out / "sites" / f"{site}.html").mkdir()
     code, out, _, _ = demo_build(tmp_path, monkeypatch, copy=copy)
     assert code == 0 and f'href="sites/{site}.html' not in daily_page(out)
-    assert all(lands(out, "daily.html", href) for href in page_links(daily_page(out)))
+    assert [href for href in page_links(daily_page(out)) if not lands(out, "daily.html", href)] == [SAMPLE_LINK[1]]
 
 
 # --- the week view page (#38) ------------------------------------------------------------

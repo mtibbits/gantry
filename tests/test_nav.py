@@ -7,12 +7,13 @@ import pytest
 import helpers_portfolio as hp
 from gantry import build
 from gantry.build import build_all, write_all
-from gantry.config import load_config
+from gantry.config import LinkSettings, load_config
 from gantry.render import embed_json, esc
+from gantry.render import sheet
 from gantry.views import daily, lanes, nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
-from sample_roles import LOOK_BACKS
+from sample_roles import LOOK_BACKS, SAMPLE_LINK
 from test_build import view_links, written_pages
 from test_leaf_pane import blocks, media, rule
 from test_rtm import index_items
@@ -263,6 +264,22 @@ def test_bar_links_the_look_back():
         assert nav.bar(ALL_VIEWS, current, None) == nav.bar(ALL_VIEWS, current)
 
 
+def test_bar_links_outside_last():
+    """The installation's own links follow Gantry's (#293): a visible mark, its words, and a new tab."""
+    newest = "look-back-week-20261116T0000.html"
+    link = LinkSettings("Monitoring", "https://monitor.example/computers?view=all&range=day", False)
+    markup = ('<a href="https://monitor.example/computers?view=all&amp;range=day" target="_blank"'
+              ' rel="noopener noreferrer" aria-label="Monitoring, outside link, opens in a new tab">'
+              "Monitoring \u2197\ufe0e</a>")
+    for current in ("week.html", None):
+        bar = nav.bar(ALL_VIEWS, current, newest, (link,))
+        assert bar == nav.bar(ALL_VIEWS, current, newest).replace("</nav>", markup + "</nav>")
+        assert bar.count("aria-current") == 1
+    assert nav.bar((), None, None, (link,)) == f'<nav aria-label="Views">{markup}</nav>'
+    assert nav.place(nav.SLOT, (), None, outside=(link, link)) == f'<nav aria-label="Views">{markup * 2}</nav>'
+    assert nav.bar(ALL_VIEWS, None, newest, ()) == nav.bar(ALL_VIEWS, None, newest)
+
+
 def test_bar_leaves_out_a_view_not_given():
     assert page_links(nav.bar(("rtm.html", "index.html"), "rtm.html")) == ["index.html", "rtm.html"]
     assert nav.bar((), None) == "" == nav.bar((), "week.html")
@@ -298,6 +315,19 @@ def test_nav_css_sizes():
     assert rule(media(css, "@media print"), "nav")["display"] == "none"
 
 
+def test_outside_sheet_keeps_the_bar_one_height():
+    """With links of the installation's own, a scrollbar takes its room inside --nav, and focus shows a whole link."""
+    top = blocks(re.sub(r"/\*.*?\*/", "", sheet(nav.OUTSIDE_SHEET), flags=re.S))
+    bar = rule(top, "nav")
+    assert (bar["box-sizing"], bar["height"], bar["scroll-snap-type"]) == ("border-box", "var(--nav)", "x mandatory")
+    assert rule(top, "nav a")["min-height"] == "0"
+    assert rule(top, "nav:not(:hover) a:focus-visible")["scroll-snap-align"] == "center"
+    page = f"<style>{nav.css()}</style>{nav.SLOT}"
+    link = LinkSettings("Monitoring", "https://monitor.example/", False)
+    assert nav.css() + sheet(nav.OUTSIDE_SHEET) + "</style>" in nav.place(page, (), None, outside=(link,))
+    assert nav.place(page, ("week.html",), None) == page.replace(nav.SLOT, nav.bar(("week.html",), None))
+
+
 def test_page_rules_allow_the_bar():
     assert "nav" in RULES["allowed_tags"] and "aria-current" in RULES["allowed_attrs"]
     for key in ("allowed_tags", "allowed_attrs"):
@@ -329,7 +359,9 @@ def test_every_page_of_the_sample_build_has_the_bar(sample_pages):
         assert {t.elements[i]["tag"] for i in find(t, None, within=bar)} == {"a"}, rel
         up, own, mark = ("../", "index.html", "true") if rel in sites else ("", rel, "page")
         links = bar_links(text)
-        # The last entry opens the newest finished week's look-back (#300): a look-back page marks it,
+        # The sample's own link (#293) comes last, and leaves the folder.
+        assert links.pop() == (SAMPLE_LINK[1], None), rel
+        # Gantry's last entry opens the newest finished week's look-back (#300): a look-back page marks it,
         # as the page itself when it is that week's.
         newest = LOOK_BACKS[1]
         week = None if rel not in LOOK_BACKS else "page" if rel == newest else "true"
@@ -407,6 +439,6 @@ def test_docs_describe_the_bar():
     for label in (*(label for _, label in nav.VIEWS), nav.LOOK_BACK):
         assert f"`{label}`" in text, label
     for said in ('aria-current="page"', 'aria-current="true"', "`--site`", "44 px", "not printed",
-                 "A view that could not be written keeps its link"):
+                 "A view that could not be written keeps its link", "`[[link]]`", "outside link", "new tab"):
         assert said in text, said
     assert "navigation bar" in (ROOT / "README.md").read_bytes().decode("utf-8")
