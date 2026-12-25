@@ -8,9 +8,12 @@ It reads no clock and no file but its template and script. The caller passes the
 times are written in; times are placed by the UTC time that passed. Record text reaches the page only
 through esc, fill and embed_json, and no class, id or number comes from it.
 docs/look-back.md states the page and its words, which WORDS lists.
+
+A full build writes one page for each of the last weeks (#300). week_file names a week's page,
+place_weeks fills the page's links to the weeks on each side, and index_link is the index's link.
 """
 
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 from datetime import datetime, time, timedelta, timezone
 
 from gantry import render
@@ -18,12 +21,23 @@ from gantry.links import leaf_href
 from gantry.look_back import LOCAL
 from gantry.phases import PHASE_NAMES
 from gantry.render import Markup, embed_json, esc, fill, hours_text, hundredths, num
+from gantry.views import nav
 from gantry.views.leafbox import ELLIPSIS
 from gantry.views.strategic import DATA_TIME, STATE_REASONS, coverage_line
 from gantry.views.week import WEEKDAY_NAMES
 from gantry.views.worksite import _count_line, _script, _text
 
 TITLE = "Look-back"
+# The links to the pages of the weeks on each side (#300), under the heading; {start} is the local time
+# that week opens at, as the config names it.
+WEEK_BEFORE = "Week before, from {start}"
+WEEK_AFTER = "Week after, from {start}"
+WEEKS_JOIN = " \u00b7 "
+# The index's link to the newest finished week, in its list of views.
+INDEX_LINK = "Look-back, week from {start}"
+# The one empty place a page holds for those links: place_weeks fills or removes it as the build writes
+# the page, because a page is drawn before the build knows which weeks get a page.
+WEEKS_SLOT = '<p class="label" id="weeks"></p>'
 RANGE = "{start} to {end}"
 RANGE_OPEN = RANGE + ", not over yet"
 ZONE = "24-hour times, at offset {offset}"
@@ -108,7 +122,7 @@ OUT_DAMAGED = ("{n} damaged time records dropped, so busy and waiting hours can 
 OUT_DAMAGED_ONE = OUT_DAMAGED.replace("{n} damaged time records", "1 damaged time record")
 
 # Every text of the page's own but PHASE's pattern and the singular forms, as docs/look-back.md gives it.
-WORDS = (TITLE, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
+WORDS = (TITLE, WEEK_BEFORE, WEEK_AFTER, RANGE, RANGE_OPEN, ZONE, ZONE_CHANGE, DAY_ONLY, NOT_MEASURED, NO_MACHINE, SCOPE, BUILD_MACHINE,
          BUILD_MACHINE_NAMED, FINISHED, FINISHED_NONE, LEFT_OUT, BUSY, BUSY_NONE, WAITING, WAITING_NONE, NO_ISSUE,
          NO_ISSUE_NONE, HIGH, WAITING_NOTE, MADE_NOTE, HIGH_NOTE, TIMELINE, TIMELINE_TABLE, UNFINISHED, UNKNOWN,
          ELSEWHERE, AND_ELSEWHERE, NO_WORK_TIMES, KEY_NO_PHASE, KEY_PARKED, KEY_FINISHED, KEY_DAY_ONLY, KEY_CUT,
@@ -145,6 +159,10 @@ def _day_text(day) -> str:
     return f"{WEEKDAY_NAMES[day.weekday()][:3]} {day:%Y-%m-%d}"
 
 
+def _day_time(local) -> str:
+    return f"{_day_text(local)} {local:%H:%M}"
+
+
 def _hours(hours) -> str:
     return NOT_MEASURED if hours is None else hundredths(hours)
 
@@ -174,7 +192,7 @@ class _Page:
         ends = [look.start] if when < look.start else [look.end] if when > look.end else [look.start, look.end]
         stated = _offset(local) in {_offset(self.local(end)) for end in ends}
         again = any(self.local(when + near).replace(tzinfo=None) == local.replace(tzinfo=None) for near in CLOCK_CHANGES)
-        text = f"{_day_text(local)} {local:%H:%M}"
+        text = _day_time(local)
         return text if stated and not again else f"{text} {_offset(local)}"
 
     def moment(self, issue, when) -> str:
@@ -225,16 +243,16 @@ def _heading(page) -> str:
             + _p("zone", (ZONE if first == last else ZONE_CHANGE).format(offset=first, after=last)))
 
 
-def _coverage(look, sample_mode) -> str:
+def _coverage(look) -> str:
     def named(host):
         known = look.build_machine is not None and host == look.build_machine
         return BUILD_MACHINE_NAMED.format(name=host) if known else _machine(host)
-    return coverage_line([named(host) for host in look.coverage.hosts],
-                         None if sample_mode else look.coverage.generated_at, SCOPE)
+    return coverage_line([named(host) for host in look.coverage.hosts], look.coverage.generated_at, SCOPE)
 
 
 def _strip(look) -> str:
-    """The figures of the whole stretch, and what waiting and the figures' marks mean."""
+    """The figures of the whole stretch, and what waiting and the figures' marks mean, with a note when
+    the actuals were made before the stretch's end."""
     week, made = look.week, look.coverage.generated_at
     uncounted = sum(site.finished is None for site in week.sites)
     n = None if week.sites and uncounted == len(week.sites) else len(week.issues)
@@ -549,11 +567,11 @@ def _left_out(week) -> str:
             f'<ul>{"".join(f"<li>{esc(line)}</li>" for line in lines)}</ul></section>')
 
 
-def _body(page, sample_mode) -> str:
+def _body(page) -> str:
     look, week = page.look, page.week
     if week is None:
         return _heading(page) + f'<p id="reason">{esc(look.reason)}</p>'
-    out = [_heading(page), _p("coverage", _coverage(look, sample_mode)), _strip(look)]
+    out = [_heading(page), _p("coverage", _coverage(look)), _strip(look)]
     if look.start == look.end:
         out.append(f'<p id="time">{esc(NO_LENGTH)}</p>')
         out.append(_table(page) if week.issues else "")
@@ -575,14 +593,11 @@ def _plain(value):
     return [_plain(one) for one in value] if isinstance(value, (list, tuple)) else value
 
 
-def _data(look, sample_mode) -> dict:
-    """The LookBack as data. It names no host and no time beside a reason, as the page names none, and
-    leaves the actuals' time out in sample mode."""
+def _data(look) -> dict:
+    """The LookBack as data. It names no host and no time beside a reason, as the page names none."""
     out = _plain(look)
     if look.reason is not None:
         out["coverage"] = {"hosts": [], "generated_at": None}
-    elif sample_mode:
-        out["coverage"]["generated_at"] = None
     return out
 
 
@@ -590,10 +605,46 @@ def render_look_back(look, *, zone, stamp, sample_mode) -> str:
     """The page of a LookBack, for the output folder's top level, as one HTML text.
 
     `zone` is the zone that days and times are written in, a tzinfo, or None for the zone of the machine
-    that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the time that the actuals
-    were made is left out, and the stamp links home (#90)."""
-    return fill(render.asset("templates/look_back.html"), TITLE=TITLE,
+    that runs this. `stamp` is the build's, or an empty text. In `sample_mode` the stamp links home (#90).
+    The time that the actuals were made is then left out, and so is the note that reads it: that time is
+    when the sample tool ran, and a page that read it would change from one sample document to the next.
+    The page holds two empty slots, which the build fills as it writes the page: nav.SLOT for the
+    navigation bar and WEEKS_SLOT for the links to other weeks (place_weeks)."""
+    if sample_mode:
+        look = replace(look, coverage=replace(look.coverage, generated_at=None))
+    page = _Page(look, zone)
+    # The window's title names the week, so tabs, bookmarks and history entries of several weeks differ.
+    return fill(render.asset("templates/look_back.html"), NAV_CSS=nav.css(), TITLE=TITLE,
+                PAGE_TITLE=INDEX_LINK.format(start=_day_time(page.local(look.start))),
                 STAMP=render.stamp_html(stamp, sample=sample_mode, from_top=True),
-                BODY=Markup(_body(_Page(look, zone), sample_mode)),
-                DATA=embed_json({"stamp": stamp, "look": _data(look, sample_mode)}),
+                BODY=Markup(_body(page)),
+                DATA=embed_json({"stamp": stamp, "look": _data(look)}),
                 PAGE_JS=_script("static/look_back.js"))
+
+
+# --- the pages of several weeks (#300) ------------------------------------------------------------
+
+
+def week_file(opens) -> str:
+    """The file of the look-back page of the week that opens at this local time. The name holds the time
+    as the config gives it, so it stays the same from build to build and a bookmark keeps working."""
+    return f"{nav.LOOK_BACK_PREFIX}{opens:%Y%m%dT%H%M}.html"
+
+
+def _week_link(words, week) -> str:
+    return f'<a href="{esc(week_file(week.opens))}">{esc(words.format(start=_day_time(week.opens)))}</a>'
+
+
+def index_link(week) -> tuple:
+    """The (label, href) of the index's link to this week's page."""
+    return INDEX_LINK.format(start=_day_time(week.opens)), week_file(week.opens)
+
+
+def place_weeks(page, before, after) -> str:
+    """`page` with its one WEEKS_SLOT filled: a link to the page of the week `before` and of the week
+    `after`, each a WeekSpan that has a page or None. With neither, the slot is removed."""
+    if page.count(WEEKS_SLOT) != 1:
+        raise ValueError(f"a look-back page must hold one {WEEKS_SLOT}, not {page.count(WEEKS_SLOT)}")
+    links = [_week_link(words, week) for words, week in ((WEEK_BEFORE, before), (WEEK_AFTER, after))
+             if week is not None]
+    return page.replace(WEEKS_SLOT, f'<p class="label" id="weeks">{WEEKS_JOIN.join(links)}</p>' if links else "")

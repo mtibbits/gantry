@@ -21,7 +21,7 @@ from gantry.stamp import BUILT_STAMP
 from helpers_config import HOME_LINK_CASES, home_links, home_of, lands, write_home_link_case, written_bytes
 from helpers_demo import ROOT, clean_clone, effort_problems, run_child, stderr_of
 from helpers_history import require_git
-from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
+from sample_roles import BUSY, HOSTILE_SITE, HOSTILE_TITLE, LOOK_BACKS, NO_WBS, OWN_UNIT, SMALL, UNESTIMATED
 
 MUST = '; it must be "workflow" (Settings, Pages, Source: GitHub Actions)'
 OK_LINE = 'check_demo: pages source: build_type is "workflow"'
@@ -214,6 +214,11 @@ EDITS = {
     "required-overlay-missing": (lambda f: swap(f, TRACED, 'id="trace"', 'id="not-trace"'),
                                  f"{TRACED}: element trace required by the expected list (#20) is missing"),
     "pending-view-present": (page_and_index("daily.html"), "daily.html: " + PENDING.format(34)),
+    "look-back-missing": (lambda f: remove(f, LOOK_BACKS[2]),
+                          f"{LOOK_BACKS[2]}: required by the expected list (#300) and missing"),
+    # The strategic page still links the oldest week: only the chain of look-back pages counts.
+    "look-back-chain-broken": (lambda f: sub(f, LOOK_BACKS[3], '(<p class="label" id="weeks">)<a [^>]*>Week before.*?</a> . ', r"\1"),
+                               f"{LOOK_BACKS[4]}: not linked from index.html"),
     "required-data-missing": (lambda f: remove(f, "week-plan.json"),
                               "week-plan.json: required by the expected list (#61) and missing"),
     "unlisted-top-page": (page_and_index("other.html"), "other.html: on no entry of the expected list"),
@@ -275,6 +280,30 @@ def test_home_link_cases(case, tmp_path):
     assert all(problem is None for _, _, problem in found) is passes
 
 
+def test_only_the_bar_links_the_look_backs(copy, capsys):
+    """With the index's own look-back link gone, no look-back page is linked from the index: the bar's
+    link and the strategic page's links do not count."""
+    sub(copy, "index.html", '(<ul id="view-links">.*?)<li><a href="look-back-week-[^"]*">.*?</li>', r"\1")
+    assert check_demo.main([str(copy)]) == 1
+    findings = [line.removeprefix("check_demo: ") for line in capsys.readouterr().err.splitlines()]
+    assert [f for f in findings if f.endswith(": not linked from index.html")] == [
+        f"{name}: not linked from index.html" for name in sorted(LOOK_BACKS)]
+
+
+def test_look_backs_are_reached_through_their_own_chain():
+    """A look-back page counts as linked from the index when the index links it, or when look-back pages'
+    own links lead to it from one the index links. No other page is reached that way."""
+    a, b, c = (f"look-back-week-2026010{n}T0000.html" for n in (1, 2, 3))
+    pages = {"index.html": check_demo.Page(f'<nav><a href="{c}">bar</a></nav><a href="{b}">x</a><a href="strategic.html">x</a>'),
+             b: check_demo.Page(f'<nav><a href="{c}">bar</a></nav><a href="{a}">x</a><a href="other.html">x</a>'),
+             a: check_demo.Page(""),
+             c: check_demo.Page(f'<a href="{b}">x</a>'),
+             "strategic.html": check_demo.Page(f'<a href="{c}">x</a><a href="other.html">x</a>'),
+             "other.html": check_demo.Page("")}
+    assert check_demo._site_findings(set(), set(pages), pages) == [
+        f"{c}: not linked from index.html", "other.html: not linked from index.html"]
+
+
 def findings_hold(findings, expected):
     if expected.endswith("(line "):
         return any(f.startswith(expected) for f in findings)
@@ -310,7 +339,7 @@ def test_demo_output_passes(demo_out, capsys):
     assert check_demo.check(demo_out) == []
     assert check_demo.main([str(demo_out)]) == 0
     out = capsys.readouterr()
-    assert out.out.splitlines() == ["check_demo: ok: 9 pages, 4 site pages, 12 expected entries"]
+    assert out.out.splitlines() == ["check_demo: ok: 14 pages, 4 site pages, 17 expected entries"]
     assert out.err == ""
 
 
@@ -350,6 +379,7 @@ def test_expected_list_is_well_formed():
         ("data", "week-plan.json", None, 61, "required"),
         ("view", "rtm.html", None, 73, "required"),
         ("data", "rtm.csv", None, 73, "required"),
+        *[("view", name, None, 300, "required") for name in LOOK_BACKS],
     ]
 
 

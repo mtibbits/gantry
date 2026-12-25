@@ -24,7 +24,7 @@ from helpers_config import add_site_key, copy_samples, demo_build, home_of, home
 from helpers_docs import markdown_text, section, view_item
 from helpers_lanes import without_sample_times
 from page_safety import assert_no_external_resources, assert_page_safe
-from sample_roles import BUSY, OWN_UNIT, SMALL, UNESTIMATED
+from sample_roles import BUSY, LOOK_BACKS, OWN_UNIT, SMALL, UNESTIMATED
 from test_build import report_kinds, wbs_warnings, written_pages
 from test_crosssite import force_render
 from test_samples import ROOT
@@ -196,7 +196,7 @@ def test_every_sample_page_links_home(tmp_path, monkeypatch):
     pages = written_pages(out)
     # Every page the build says it wrote, the ones known today among them.
     assert {str(out / rel) for rel in pages} == {line for line in printed.splitlines() if line.endswith(".html")}
-    assert set(pages) >= {"index.html", "week.html", "lanes.html", "strategic.html", "rtm.html",
+    assert set(pages) >= {"index.html", "week.html", "lanes.html", "strategic.html", "rtm.html", *LOOK_BACKS,
                           *(f"sites/{name}.html" for name in (BUSY, OWN_UNIT, SMALL, UNESTIMATED))}
     for rel, text in pages.items():
         assert_links_home(rel, text)
@@ -238,7 +238,7 @@ def test_demo_builds_byte_identical(tmp_path, monkeypatch):
     second = demo_build(tmp_path / "b", monkeypatch, copy=copy_samples(tmp_path / "b"))
     assert first[0] == second[0] == 0
     one, two = written_bytes(first[1]), written_bytes(second[1])
-    assert len(one) == 11
+    assert len(one) == 11 + len(LOOK_BACKS)
     assert one == two
     # The identity covers the cross-site path (#68): the pages link 6 boxes on another site.
     assert sum(text.count(b'class="fbox fbox-open" href="') for rel, text in one.items() if rel.startswith("sites/")) == 6
@@ -262,11 +262,11 @@ def test_outside_root_stamp_has_time(tmp_path):
     expected = BUILT_STAMP.format(when="2026-11-07 14:03 UTC", date="2026-01-20") + DATA_LINE
     assert result.stamp == expected
     result, paths, error = write_all(result)
-    assert error is None and len(paths) == 10
+    assert error is None and len(paths) == 10 + len(LOOK_BACKS)
     assert result.strategic_error is None
     # Every page; rtm.csv carries no stamp, as the plan file does not (#73)
     stamped = [path for path in paths if Path(path).name != "rtm.csv"]
-    assert len(stamped) == 9
+    assert len(stamped) == 9 + len(LOOK_BACKS)
     for path in stamped:
         text = Path(path).read_bytes().decode("utf-8")
         assert text.count(f'<p class="label stamp">{expected}</p>') == 1, path
@@ -286,7 +286,7 @@ def test_stamp_shows_the_documents_time_outside_sample_mode(tmp_path):
     assert result.stamp.endswith(DATA_LINE) and DATA_WRITTEN.format(when="2026-01-12 09:30 UTC") == DATA_LINE
     _, paths, error = write_all(result)
     pages = [path for path in paths if str(path).endswith(".html")]
-    assert error is None and len(pages) == 9
+    assert error is None and len(pages) == 9 + len(LOOK_BACKS)
     assert all(DATA_LINE in Path(path).read_bytes().decode("utf-8") for path in pages)
 
 

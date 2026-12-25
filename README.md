@@ -33,6 +33,11 @@ Every number on those pages comes from records already kept.
 - **Lane board**: one row for each place where a Claude session works through
   issues in order: what it is doing, whether it needs you and why, and what it
   takes next. See [The page](docs/lane-board.md#the-page).
+- **Look-back**: one page for each of the last weeks, showing which issues
+  finished, on which machine and in which phases, when each was worked on or
+  waited, and what was not measured. A build writes them when the
+  installation config asks for them, and links each week to the next. See
+  [docs/look-back.md](docs/look-back.md).
 - **Requirements trace**: an overlay on worksite pages linking each leaf to
   the requirements it satisfies. See
   [Reading the trace](docs/worksite-page.md#reading-the-trace).
@@ -126,7 +131,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
 
 - `gantry build --config <file>` builds every site's worksite page, the
   week view `week.html`, the lane board `lanes.html` when the config names a
-  lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), the
+  lane plan ([docs/lane-board.md](docs/lane-board.md#the-page)), a look-back
+  page for each of the last weeks when the config asks for them
+  (`look-back-week-<start>.html`,
+  [docs/look-back.md](docs/look-back.md#the-pages-a-build-writes)), the
   strategic page (`strategic.html`), the
   requirements traceability matrix (`rtm.html`, with a spreadsheet copy
   `rtm.csv`, [docs/rtm.md](docs/rtm.md)) and the index that links them, and writes the week plan to `week-plan.json`
@@ -525,7 +533,8 @@ on fail. An installation depends on:
   devagent's formats, such as `WBS.md`, follow devagent's compatibility,
   not this rule;
 - the output folder: its page paths (`index.html`, `lanes.html`, `rtm.html`,
-  `strategic.html`, `sites/<name>.html`, `week.html`), `rtm.csv` by name only (not its
+  `strategic.html`, `sites/<name>.html`, `week.html`,
+  `look-back-week-<start>.html`), `rtm.csv` by name only (not its
   columns), and `week-plan.json`, where a change that bumps `plan_version` is a break
   ([its version rule](docs/week-plan.md#the-version-rule));
 - the refresh folder: `current`, `generations/<id>` and `update.json`,
