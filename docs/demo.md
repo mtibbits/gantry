@@ -235,8 +235,8 @@ never committed (commit check rule 1). It opens with the charset meta, then
 the page CSP, as every Gantry page does. The stage folder must be absent or
 empty, and `--repo-url` must be an https repository URL.
 
-What comes later has owners: the website replaces the holding page at the
-root (#89), and the demo gains an "About Gantry" link (#90).
+The demo's "About Gantry" link (#90) leads to the root, so to the holding page
+for now. Later the website replaces that page (#89).
 
 ## The workflow
 
