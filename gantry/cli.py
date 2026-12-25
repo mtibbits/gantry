@@ -4,7 +4,8 @@
 and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
 [--timeout SECONDS] [--no-text]`.
 
-`gantry build` builds every configured site's page, the week view
+`gantry build` builds every configured site's page, the daily page
+(<output_dir>/daily.html, #34), the week view
 (<output_dir>/week.html, #38), the lane board when the config names a lane
 plan (<output_dir>/lanes.html, #288), the look-back pages of the last weeks when the config has a
 `[look_back]` table (<output_dir>/look-back-week-<start>.html, #300), the strategic page
@@ -12,7 +13,7 @@ plan (<output_dir>/lanes.html, #288), the look-back pages of the last weeks when
 (<output_dir>/rtm.html and <output_dir>/rtm.csv, #73; a failure there is a
 warning, RTM_LINE, and leaves the exit code alone) and the index, plans the week and writes
 the plan to <output_dir>/week-plan.json (#61); with
-`--site` it builds that one page, no week view, no lane board, no strategic page, no index and
+`--site` it builds that one page, no daily page, no week view, no lane board, no strategic page, no index and
 no plan, reading that site from devagent's portfolio JSON (#12), its inputs and devagent records (#173), every requirements file,
 the portfolio file and every site's results files (#72). Both
 print each written file's path, then a `trace <site>:` line for each written
@@ -38,12 +39,12 @@ config's `[refresh] dir`, the update commands, the update record, a build of
 a new generation in a child process and the swap (gantry/refresh.py,
 docs/refresh-and-serve.md). Exit codes:
 
-- 0: the full build wrote the week view, the strategic page, the index and
+- 0: the full build wrote the daily page, the week view, the strategic page, the index and
   at least one site page; `--site` wrote its page; `portfolio` found no
   report entry;
 - 1: a config error, or devagent's portfolio JSON missing, unreadable, not
   JSON or of another schema major (nothing is written); the full build wrote no site page (the index is still
-  written) or cannot write the index or the output folder, the week page
+  written) or cannot write the index or the output folder, daily.html cannot be made or written, the week page
   cannot be rendered or written, lanes.html cannot be made or written, a
   look-back page cannot be rendered or written or the look-back weeks cannot
   be worked out, the plan file cannot be written, or strategic.html cannot be
@@ -143,24 +144,25 @@ def _parser():
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     build = commands.add_parser(
         "build",
-        help="build every site's worksite page, the week view, the lane board, the strategic page and the index, or "
-             "one site's page",
+        help="build every site's worksite page, the daily page, the week view, the lane board, the strategic page "
+             "and the index, or one site's page",
         description="Build every site an installation config names: each site's page to "
-        "<output_dir>/sites/<name>.html, then the week view to <output_dir>/week.html, then "
+        "<output_dir>/sites/<name>.html, then the daily page to <output_dir>/daily.html, then "
+        "the week view to <output_dir>/week.html, then "
         "the lane board to <output_dir>/lanes.html when the config names a lane plan, then, with a "
         "[look_back] table, <output_dir>/look-back-week-<start>.html for each week, then "
         "<output_dir>/strategic.html, then <output_dir>/rtm.csv and <output_dir>/rtm.html, then "
         "<output_dir>/index.html, then the week plan to "
         "<output_dir>/week-plan.json. A site that cannot be built is listed on the index and the "
-        "strategic page with its reason. With --site, build only that site's page: no week view, no "
+        "strategic page with its reason. With --site, build only that site's page: no daily page, no week view, no "
         "lane board, no strategic page, no index and no plan.",
     )
     _add_config(build)
     build.add_argument(
         "--site",
         metavar="NAME",
-        help="build only that site's worksite page, and no week view, no lane board, no strategic page, "
-             "no index and no plan",
+        help="build only that site's worksite page, and no daily page, no week view, no lane board, "
+             "no strategic page, no index and no plan",
     )
     build.add_argument(
         "--output-dir",
@@ -426,11 +428,12 @@ def _build_all(config, *, marker=False):
         print(CAPACITY_INVALID_LINE.format(count="1 violation" if count == 1 else f"{count} violations"),
               file=sys.stderr)
     # Each of these makes the exit code 1. A view's is "cannot render" or "cannot write", and the index then has no
-    # link to it; without the strategic page it has no headline or shares either (#23). A look-back line is a page
+    # link to it, but for the daily page: its fallback page is written and linked after a render fault (#34).
+    # Without the strategic page it has no headline or shares either (#23). A look-back line is a page
     # that could not be drawn or written, or the weeks not worked out (#300).
     plan_line = None if plan_error is None else f"cannot write {PLAN_FILE}: {plan_error}"
-    errors = [error for error in (result.week_error, result.lanes_error, *result.look_back_errors, plan_line,
-                                  result.strategic_error) if error is not None]
+    errors = [error for error in (result.daily_error, result.week_error, result.lanes_error,
+                                  *result.look_back_errors, plan_line, result.strategic_error) if error is not None]
     for error in errors:
         print(f"gantry: error: {_flagged(error, marker)}", file=sys.stderr)
     if index_error is not None:

@@ -1,8 +1,9 @@
 # The daily screen
 
 The daily screen is the operator's phone view: anything on fire first, then
-today's tasks to start warming up on. Its page is planned (#34); this
-document states what a full build already collects for it.
+today's tasks to start warming up on (planned, #33). This document states
+what a full build collects for it ([Fires](#fires)) and what its page shows
+([The page](#the-page)).
 
 ## Fires
 
@@ -205,9 +206,11 @@ records.
 | `not_read` | it could not be read: a fire may be hidden |
 | `not_configured` | the fires list is not set |
 
-"Nothing on fire" (`confirmed_none` in the report) is said only when there
+The report confirms that there is no fire (`confirmed_none`) only when there
 are no fires and every status is `read` or `absent`; any other status stops
-it, and so does a report with no status at all. For each source:
+it, and so does a report with no status at all. That is one part of the rule
+for "nothing on fire" on the page, which also asks how fresh the records are
+([What stops confirmation](#what-stops-confirmation)). For each source:
 
 - The fires list's status is the one `gantry fires` prints
   ([Statuses](fires-list.md#statuses)).
@@ -327,3 +330,163 @@ fires follow the STUCK fires. The order and the P0 and STUCK merge key on
 the names `fires_list`, `p0_leaf` and `stuck`, so a new source takes a
 name of its own. This interface is provisional until a second
 source outside `gantry/fires.py` binds to it.
+
+## The page
+
+<!-- Editor note: tests/test_daily_page.py::test_doc_states_the_page pins every
+state, headline, reason and note of this section, read from
+gantry/views/daily.py. -->
+
+Every full build writes `<output_dir>/daily.html`, one column for a phone. It
+is drawn from [the report](#the-report), the refresh job's
+[update record](refresh-and-serve.md#the-update-record) and the sites whose
+`WBS.md` is newer than devagent's data. Text from a record is shown as text,
+and the page loads nothing.
+
+**The page does not check its own age yet.** A page left open, or served after
+the refresh job stopped, does not warn that it is old and does not reload
+itself. #330 adds that check. Until then the page never says "nothing on fire"
+outside sample mode.
+
+### What it shows
+
+From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
+
+1. The headline ([below](#the-headline)). When something could not be
+   confirmed, a link "every reason" leads to the whole list.
+2. The stamp: `built <built>, <data> (<zone>)`. `<built>` is the time of the
+   build and `<data>` is `data updated <time>`, from the update record's last
+   success, with its date when that is another day. It is `data never updated`
+   when the last update failed and none has succeeded, and `data update time
+   unknown` when there is no record, it could not be read or it does not say.
+   The stamp names the build machine's zone, such as `UTC+01:00`, and every
+   time on the page but the one at its foot is in it. In sample mode the stamp
+   is `sample data as of <date>`, and the "About Gantry" link follows it
+   ([the build stamp](worksite-page.md#the-build-stamp-and-sample-mode), #90).
+3. The first five fires, in [the order of fires](#the-order-of-fires). With
+   more, a link `and <n> more` leads to `All <n> fires`, the whole list at the
+   end of the page.
+4. "Not confirmed": every reason, in the order below.
+5. "Nothing to read": the sources whose status is `absent`, such as a site
+   with no `WBS.md`. They stop nothing.
+6. "Data": `data root last updated <time>`, when the record holds a time.
+7. "STUCK markers that are not fires": `<markers> on issues with no open leaf`
+   and `<markers> on parked issues`, each opening to its sites and issues. Both
+   are always shown, a zero too. When a site's markers were not read or were
+   read with problems, or the fires could not be collected, both add
+   `not every marker could be counted`.
+8. "Warm-up": `no week plan yet`. The day's tasks to start warming up on come
+   with #33.
+9. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
+   of every page, which holds the date of the build. Its times are UTC.
+
+A fire's row holds its site, its age, its leaf, every reason it is a fire, and
+notes:
+
+- **Site.** `no site` when the entry names none, and `@<name> (not a site
+  here)` when it names one devagent's config does not have.
+- **Age.** The largest whole unit: days, hours or minutes, `under a minute`
+  below that. An entry with a date and no time counts whole days, and says
+  `today` for today's date. `age unknown` when the fire has no time that can be
+  read.
+- **Leaf.** It links to the leaf on its site's page when that page was
+  written. A STUCK marker whose leaf is not known shows its issue folder's
+  name, with no link.
+- **Notes.** `this entry could not be read`, `still a fire?`
+  ([when](fires-list.md#still-a-fire)) and `as seen by this build machine` for
+  a STUCK marker, since a marker on another machine is not seen.
+
+A character that UTF-8 cannot hold, as in a folder name in another encoding,
+is shown as its code, such as `\udcff`, as on
+[every page](worksite-page.md#text-that-utf-8-cannot-hold).
+
+### The headline
+
+| State | Headline | When |
+|---|---|---|
+| `fires` | `1 fire`, `<n> fires` | there are fires and nothing stops confirmation |
+| `fires-unconfirmed` | `<fires>; cannot confirm the list is complete` | there are fires, and at least one reason |
+| `cannot-confirm` | `cannot confirm: <reason>` | no fire, and at least one reason: the first one is shown |
+| `unchecked` | `cannot confirm: this page has not checked its age` | no fire and no reason, outside sample mode |
+| `none` | `nothing on fire` | no fire and no reason, in sample mode only |
+
+### What stops confirmation
+
+Each of these is one reason. They are listed in this order: the update, then
+the sites with a newer `WBS.md` in config order, then the sources in the
+report's order.
+
+**The update.** One reason at most, the first that holds:
+
+- `no data-root update recorded`: the config has no `[refresh] dir`, or that
+  folder has no `update.json` yet. Without the refresh job nothing says how old
+  the records are, so such an installation can never be confirmed.
+- `the data-root update record could not be read`: its status is `unreadable`
+  or `unknown_version`.
+- `the data-root update failed at step <index> (<program>): <reason>; data last
+  updated <time>`: the last run failed. `<time>` is `never` when none has
+  succeeded.
+- `the data-root update record does not say when data was last updated`.
+- `the data-root update record is dated after this build`: by more than five
+  minutes, so the clock was changed or the record is wrong.
+- `the last data-root update is older than two refresh intervals; data last
+  updated <time>`: older when the page was built, by the interval in the
+  record.
+
+**A newer `WBS.md`.** `<site>: WBS.md is newer than devagent's data`: the
+site's `WBS.md` was modified after devagent wrote its portfolio JSON, so a P0
+leaf added since is not in it. Run devagent's aggregator after each update of
+the records, and before the build, and this reason does not appear. It
+compares file times and trusts them: a copy or a restore that keeps an old
+time hides the change, and a checkout that sets a new time on an unchanged
+file shows the reason until the aggregator runs. A `WBS.md` whose time cannot
+be read is not named here. The age of the portfolio JSON alone is no reason.
+
+**The sources.** One reason for each source that is not `read` or `absent`
+([Statuses](#statuses-and-nothing-on-fire)). `<what>` is `fires list`,
+`P0 leaves` or `STUCK markers`, after the site's name for a source of one site:
+
+- `<what> not read`, `<what> read with problems`, each with its reason after a
+  colon;
+- `<what>: not configured`: the fires list is not set;
+- `<what>: <status>` for a status the page does not know;
+- `fires not read`, with the failed step's reason after a colon, when the fires
+  could not be collected at all. The page then shows no fire.
+
+### When the page fails
+
+- When the page cannot be rendered, the build writes a fallback page in its
+  place: the headline `cannot confirm: the daily page could not be built`, the
+  build stamp, and no fire and no record text. The build reports the error and
+  exits 1.
+- When `daily.html` cannot be written, the build reports it, exits 1 and leaves
+  the page out of the index's list of views. In a fixed output folder an
+  earlier build's `daily.html` stays there, with its own stamp, and
+  [the bar](worksite-page.md#the-navigation-bar) of every page still links to
+  it: that page does not say that it is old until #330. `gantry refresh` builds each
+  generation in a new folder, so none is left behind there.
+
+### In sample mode
+
+The page's one stamp is `sample data as of <date>`. It holds no time of the
+build and nothing of the update record, so that the demo is the same on any
+day. The update and the newer `WBS.md` are not
+looked at. A source that was not read still stops confirmation.
+
+### For the page's script (#330)
+
+This contract is provisional until #330, its first reader, lands. It is the
+same on the page and on the fallback page, unless it says otherwise.
+
+| Item | Form |
+|---|---|
+| `data-built-at` | on `<body>`, outside sample mode only: the build time in ISO 8601, in whole seconds, with the build machine's offset |
+| `data-interval-minutes` | on `<body>`, outside sample mode only: the record's interval, else the config's |
+| `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above |
+| `<p id="banner" role="alert">` | first in `<main>`; empty, and hidden while it is |
+| `<ul id="reasons">` | one `<li>` for each reason, in order; always on the page, and hidden while it is empty |
+| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too |
+| the fallback page | state `cannot-confirm` and no `#reasons`, which tells it from the page |
+
+The page's data block holds the value it was drawn from. It is not part of
+this contract.

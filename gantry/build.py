@@ -16,8 +16,8 @@ built sites and devagent's capacity declaration (#39, read once from the
 devagent config), the portfolio file the trace's catalog read and its report
 entries (#23), and each requirement's verification state from every keyed
 site's results files, read once beside the catalog (#72). It writes nothing;
-write_all renders the week view
-(week.html, #38), the lane board (lanes.html, #288, only with a lane plan), a
+write_all renders the daily page
+(daily.html, #34), the week view (week.html, #38), the lane board (lanes.html, #288, only with a lane plan), a
 look-back page for each of the last weeks when the config has a
 [look_back] table (#300), the strategic page (#23), the requirements traceability
 matrix (rtm.html and rtm.csv, #73) and the index, then writes the pages and
@@ -94,7 +94,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
-from gantry.views import lanes, nav, rtm
+from gantry.views import daily, lanes, nav, rtm
 from gantry.views import look_back as views_look_back
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
@@ -108,6 +108,12 @@ NOT_A_FOLDER = "{what} is not a folder"
 WEEK_WRITE_ERROR = "cannot write week.html: {why}"
 WEEK_RENDER_ERROR = "cannot render week.html: {type}: {message}"
 WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
+# daily.html's, in the same forms (#34). After a render fault the build writes the page's fixed fallback.
+DAILY_WRITE_ERROR = "cannot write daily.html: {why}"
+DAILY_RENDER_ERROR = "cannot render daily.html: {type}: {message}"
+DAILY_RENDER_ERROR_BARE = "cannot render daily.html: {type}"
+DAILY_FALLBACK_ERROR = "nor its fallback page: {type}: {message}"
+DAILY_FALLBACK_ERROR_BARE = "nor its fallback page: {type}"
 # lanes.html's, in the same forms (#288): a fault in reading, deciding or rendering, or a write fault.
 LANES_WRITE_ERROR = "cannot write lanes.html: {why}"
 LANES_RENDER_ERROR = "cannot render lanes.html: {type}: {message}"
@@ -222,7 +228,7 @@ class BuildResult:
     # The full build's fires (#32), each read once per run; a --site build makes no
     # BuildResult, and a full build whose fires step failed before reading the list fills none
     # (fires names it).
-    # The fires list as the run read it: #34 reads its report from fires_list.report.
+    # The fires list as the run read it. The daily page shows how many entries its report has, taken from fires.
     fires_list: FiresList | None = None
     # {site: its devagent issue records}, every site with a planning directory, in config order,
     # read once before the pages (#173); the pages' phase rows and the fires share it. No plan is
@@ -260,6 +266,15 @@ class BuildResult:
     # Set by write_all when rtm.html and rtm.csv were not both written (#73): the clause after
     # "RTM not built: ", naming no path. A warning: the exit code never reads it.
     rtm_error: str | None = None
+    # For the daily page (#34). The build's one clock read, cut to the whole second.
+    built_at: datetime | None = None
+    # The refresh job's update record as the run read it; None in sample mode and without [refresh] dir.
+    update: "UpdateRead | None" = None  # noqa: F821  gantry.refresh imports this module
+    # The sites whose WBS.md is newer than the portfolio JSON (wbs_newer), one with no page too, in config
+    # order; None means not checked.
+    newer_sites: tuple[str, ...] | None = None
+    # Set by write_all when the daily page could not be made or written, as week_error is.
+    daily_error: str | None = None
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
     views: tuple[str, ...] = ()
@@ -688,7 +703,9 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     result = BuildResult(config, tuple(sites), tuple(warnings), resolved, pages, summaries, stamp, roots, foreign,
                          portfolio=catalog.portfolio, page_models=models, records=records, document=document,
                          sample_mode=sample, verification=verification, verification_error=verification_error,
-                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt), now=now)
+                         catalog=catalog, traces=traces, sites_not_read=sites_not_read(sites, unbuilt),
+                         built_at=now.replace(microsecond=0), update=None if sample else read_update(config, roots),
+                         newer_sites=tuple(s.name for s in sites if s.name in newer), now=now)
     result = replace(result, portfolio_entries=_portfolio_entries(result))
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
@@ -700,6 +717,15 @@ def _verification_key(config, name):
     """The site's config `verification` value (#72), None when it has none: a keyed site's test."""
     override = config.sites.get(name)
     return None if override is None else override.verification
+
+
+def read_update(config, roots):
+    """The refresh job's update record (#35) as the daily page reads it (#34), or None without [refresh] dir."""
+    if config.refresh.dir is None:
+        return None
+    from gantry.refresh import RECORD_FILE, read_update_record  # it imports this module
+
+    return read_update_record(roots, config.refresh.dir / RECORD_FILE)
 
 
 def read_verification(roots, config, sites, catalog):
@@ -837,15 +863,21 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 
 def write_all(result):
-    """Render every view once, then write each page, then the week view, lanes.html (#288), the look-back pages
-    (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing (#292).
+    """Render every view once, then write each page, then daily.html (#34), the week view, lanes.html (#288),
+    the look-back pages (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing
+    (#292).
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
     From the first file that cannot be written, each view still to be
-    written is rendered again, so it reports the failure. A view whose
+    written is rendered again, so it reports the failure; after daily.html, which
+    only the index shows, only the index is. A view whose
     first render failed is not rendered again: its error stands. A view
     whose second render fails is not written.
+
+    The daily page is the one view that is written after a failed render: its fixed
+    fallback page takes its place, and `daily_error` says why. The index has no
+    link to it only when no daily.html was written.
 
     A strategic page that cannot be made or written sets the returned
     result's `strategic_error`, and the index gets no headline or shares, and no
@@ -877,6 +909,8 @@ def write_all(result):
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
+    daily_text, error = _render_daily(result)
+    result = replace(result, daily_error=error)
     history, plain = {}, {}
     for file, render, error_field, _ in PLAIN_VIEWS:
         plain[file], error = render(result)
@@ -889,8 +923,9 @@ def write_all(result):
     result = replace(result, strategic_error=error, thieves_failed=thieves_failed)
     matrix, error = _render_rtm(result)
     result = replace(result, rtm_error=error)
-    index_text, index_error = _render_index(result, slots)
-    rendered = {nav.INDEX: index_text, **plain, views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
+    index_text, index_error = _render_index(result, slots, daily_text is not None)
+    rendered = {nav.INDEX: index_text, daily.PAGE: daily_text, **plain,
+                views_strategic.STRATEGIC_FILE: strategic_text, rtm.PAGE: matrix}
     # The bar of every page, set once: a page already written cannot follow a later failure.
     result = replace(result, views=tuple(file for file, _ in nav.VIEWS if rendered[file] is not None),
                      look_back_newest=newest_finished(result.look_backs))
@@ -909,6 +944,16 @@ def write_all(result):
     result = replace(result, pages=pages, summaries=summaries)
 
     stale = bool(failed)  # a view rendered so far may not report the latest failure
+    if stale and result.daily_error is None:
+        daily_text, error = _render_daily(result)
+        result = replace(result, daily_error=error)
+    if daily_text is not None:
+        error = _write_view(result, out, daily.PAGE, daily_text, DAILY_WRITE_ERROR)
+        if error is None:
+            written.append(out / daily.PAGE)
+        else:
+            both = "; ".join(filter(None, (result.daily_error, error)))  # a render fault stays named
+            result, daily_text = replace(result, daily_error=both), None
     for file, render, error_field, form in PLAIN_VIEWS:
         text = plain[file]
         if text is None:
@@ -950,8 +995,8 @@ def write_all(result):
         if error is not None:
             result, stale = replace(result, rtm_error=error), True
     if index_text is not None:
-        if stale:
-            index_text, index_error = _render_index(result, slots)
+        if stale or daily_text is None:
+            index_text, index_error = _render_index(result, slots, daily_text is not None)
         if index_text is not None:
             index_error = _write_view(result, out, nav.INDEX, index_text, INDEX_WRITE_ERROR)
         if index_error is None:
@@ -970,13 +1015,28 @@ def _write_view(result, out, file, text, form):
     return None
 
 
-def _render_index(result, slots):
+def _render_daily(result):
+    """(the daily page's text, None), or (its fallback page's text, why the page could not be rendered); the
+    text is None when the fallback could not be made either (#34)."""
+    try:
+        return daily.render_daily(daily.daily_value(result)), None
+    except Exception as e:
+        error = render_reason(e, result.roots, (DAILY_RENDER_ERROR, DAILY_RENDER_ERROR_BARE))
+    try:
+        return daily.fallback_page(result), error
+    except Exception as e:
+        more = render_reason(e, result.roots, (DAILY_FALLBACK_ERROR, DAILY_FALLBACK_ERROR_BARE))
+        return None, f"{error}; {more}"
+
+
+def _render_index(result, slots, daily_page):
     """(the index's text, None), or (None, why it cannot be written).
 
     `slots` is index_slots' value, {} without a strategic page. The list of views holds each
-    one the result has no error for, and the reason in place of the matrix's link. Only a file
-    error is caught."""
-    links = (_week_link(result), _lanes_link(result))
+    one the result has no error for, and the reason in place of the matrix's link. `daily_page`
+    says whether there is a daily.html to link: after a render fault its fallback page is there. Only
+    a file error is caught."""
+    links = (daily.LINK if daily_page else None, _week_link(result), _lanes_link(result))
     view_links = [link for link in links if link is not None] + slots.get("view_links", [])
     view_links.append(rtm.LINK if result.rtm_error is None else (rtm.NOT_BUILT.format(reason=result.rtm_error), None))
     newest = _newest_week(result.look_backs)
@@ -1267,6 +1327,7 @@ def write_marker(roots, out, code):
 
 def write_page(roots, folder, name, text):
     """Write <folder>/<name>.html under the output root, through a temporary
-    file and a rename (write_confined): no partial page."""
+    file and a rename (write_confined): no partial page. A lone surrogate, which a record or
+    a file name can hold and UTF-8 cannot, is written as its code, such as \\udcff."""
     mkdir_confined(roots, folder, key="output_dir")
-    write_confined(roots, folder / f"{name}.html", text.encode("utf-8"), key="output_dir")
+    write_confined(roots, folder / f"{name}.html", text.encode("utf-8", "backslashreplace"), key="output_dir")

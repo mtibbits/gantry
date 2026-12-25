@@ -336,7 +336,8 @@ def lands(out_dir, page_rel, href):
     """Whether a relative href on the page at `page_rel` lands on a written file
     and, with a fragment, on an id in it. The raw fragment is matched (U1)."""
     path, _, fragment = href.partition("#")
-    target = posixpath.normpath(posixpath.join(posixpath.dirname(page_rel), unquote(path)))
+    # A link with no path stays on its own page.
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(page_rel), unquote(path))) if path else page_rel
     if target == ".." or target.startswith("../"):
         return False
     file = Path(out_dir) / target

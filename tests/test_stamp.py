@@ -8,7 +8,7 @@ is built at run time from tmp_path.
 import os
 import re
 import shutil
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path, PurePath
 
 import pytest
@@ -21,7 +21,10 @@ from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
 from helpers_config import add_site_key, copy_samples, demo_build, home_of, home_stamp, literal, written_bytes
+from helpers_demo import clean_clone, run_child, stderr_of
+from helpers_devagent import require_devagent
 from helpers_docs import markdown_text, section, view_item
+from helpers_history import require_git
 from helpers_lanes import without_sample_times
 from page_safety import assert_no_external_resources, assert_page_safe
 from sample_roles import BUSY, LOOK_BACKS, OWN_UNIT, SMALL, UNESTIMATED
@@ -196,7 +199,7 @@ def test_every_sample_page_links_home(tmp_path, monkeypatch):
     pages = written_pages(out)
     # Every page the build says it wrote, the ones known today among them.
     assert {str(out / rel) for rel in pages} == {line for line in printed.splitlines() if line.endswith(".html")}
-    assert set(pages) >= {"index.html", "week.html", "lanes.html", "strategic.html", "rtm.html", *LOOK_BACKS,
+    assert set(pages) >= {"index.html", "daily.html", "week.html", "lanes.html", "strategic.html", "rtm.html", *LOOK_BACKS,
                           *(f"sites/{name}.html" for name in (BUSY, OWN_UNIT, SMALL, UNESTIMATED))}
     for rel, text in pages.items():
         assert_links_home(rel, text)
@@ -223,9 +226,9 @@ def test_every_stamped_template_colours_its_links():
     stamped = {}
     for path in sorted((ROOT / "gantry" / "templates").glob("*.html")):
         text = path.read_bytes().decode("utf-8")
-        if "{{STAMP}}" in text:
+        if "{{STAMP}}" in text or "{{MAIN}}" in text:  # the daily page's stamp is part of its MAIN
             stamped[path.name] = coloured.search(text) is not None
-    assert len(stamped) == 7
+    assert len(stamped) == 8
     assert [name for name, ok in stamped.items() if not ok] == []
 
 
@@ -238,7 +241,7 @@ def test_demo_builds_byte_identical(tmp_path, monkeypatch):
     second = demo_build(tmp_path / "b", monkeypatch, copy=copy_samples(tmp_path / "b"))
     assert first[0] == second[0] == 0
     one, two = written_bytes(first[1]), written_bytes(second[1])
-    assert len(one) == 11 + len(LOOK_BACKS)
+    assert len(one) == 12 + len(LOOK_BACKS)
     assert one == two
     # The identity covers the cross-site path (#68): the pages link 6 boxes on another site.
     assert sum(text.count(b'class="fbox fbox-open" href="') for rel, text in one.items() if rel.startswith("sites/")) == 6
@@ -262,15 +265,31 @@ def test_outside_root_stamp_has_time(tmp_path):
     expected = BUILT_STAMP.format(when="2026-11-07 14:03 UTC", date="2026-01-20") + DATA_LINE
     assert result.stamp == expected
     result, paths, error = write_all(result)
-    assert error is None and len(paths) == 10 + len(LOOK_BACKS)
+    assert error is None and len(paths) == 11 + len(LOOK_BACKS)
     assert result.strategic_error is None
     # Every page; rtm.csv carries no stamp, as the plan file does not (#73)
     stamped = [path for path in paths if Path(path).name != "rtm.csv"]
-    assert len(stamped) == 9 + len(LOOK_BACKS)
+    assert len(stamped) == 10 + len(LOOK_BACKS)
     for path in stamped:
         text = Path(path).read_bytes().decode("utf-8")
         assert text.count(f'<p class="label stamp">{expected}</p>') == 1, path
         assert "home-link" not in text, path
+
+
+@pytest.mark.verifies("gantry:QA-4")
+def test_daily_page_same_on_two_days(tmp_path):
+    """The demo's daily page holds no build time and no age (#34): two demo builds a year apart, each in its
+    own process so that the clock is set before gantry is imported, write the same bytes."""
+    require_devagent()
+    require_git()
+    clone = clean_clone(tmp_path)
+    pages = []
+    for day in (date(2026, 11, 7), date(2027, 11, 8)):
+        ran = run_child(clone, day, "main")
+        assert ran.returncode == 0, stderr_of(ran)
+        pages.append((clone / "samples" / "out" / "daily.html").read_bytes())
+    assert pages[0] == pages[1]
+    assert SAMPLE_STAMP.format(date="2026-01-20").encode("utf-8") in pages[0]
 
 
 # --- the data-time line (#12) -----------------------------------------------------------
@@ -286,7 +305,7 @@ def test_stamp_shows_the_documents_time_outside_sample_mode(tmp_path):
     assert result.stamp.endswith(DATA_LINE) and DATA_WRITTEN.format(when="2026-01-12 09:30 UTC") == DATA_LINE
     _, paths, error = write_all(result)
     pages = [path for path in paths if str(path).endswith(".html")]
-    assert error is None and len(pages) == 9 + len(LOOK_BACKS)
+    assert error is None and len(pages) == 10 + len(LOOK_BACKS)
     assert all(DATA_LINE in Path(path).read_bytes().decode("utf-8") for path in pages)
 
 

@@ -1,0 +1,318 @@
+"""The daily page, daily.html (#34): the fires first, at phone width, and what could not be confirmed.
+
+daily_value turns a build's fires, its update record and the sites whose WBS.md is newer than devagent's
+portfolio JSON into one plain value; the page is drawn from that value alone. "nothing on fire" is said only
+in sample mode: outside it a clear build says that the page has not checked its age, until the page can (#330).
+docs/daily-screen.md, "The page", states the states, the words and the rules.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+from gantry.fires import OK_STATUSES
+from gantry.links import leaf_href
+from gantry.render import Markup, asset, embed_json, esc, fill, stamp_html
+from gantry.views import nav
+
+PAGE, TITLE = "daily.html", "Daily screen"
+LINK = (TITLE, PAGE)
+FIRST_FIRES = 5
+
+HEADLINES = {
+    "fires": "{fires}",
+    "fires-unconfirmed": "{fires}; cannot confirm the list is complete",
+    "cannot-confirm": "cannot confirm: {reason}",
+    "unchecked": "cannot confirm: this page has not checked its age",
+    "none": "nothing on fire",
+}
+FALLBACK = "cannot confirm: the daily page could not be built"
+
+NO_RECORD = "no data-root update recorded"
+RECORD_NOT_READ = "the data-root update record could not be read"
+UPDATE_FAILED = "the data-root update failed at step {index} ({program}): {reason}; data last updated {time}"
+UPDATE_OLD = "the last data-root update is older than two refresh intervals; data last updated {time}"
+RECORD_NO_TIME = "the data-root update record does not say when data was last updated"
+RECORD_AFTER_BUILD = "the data-root update record is dated after this build"
+NEVER = "never"
+# The record's clock and the build's are one machine's: this much is a clock being set, not a wrong record.
+AFTER_BUILD = timedelta(minutes=5)
+WBS_NEWER = "{site}: WBS.md is newer than devagent's data"
+
+SOURCE_WORDS = {"fires_list": "fires list", "p0_leaf": "P0 leaves", "stuck": "STUCK markers"}
+STATUS_WORDS = {"not_read": "{what} not read", "read_with_problems": "{what} read with problems",
+                "not_configured": "{what}: not configured"}
+OTHER_STATUS = "{what}: {status}"
+NO_SOURCES = "fires not read"
+
+STAMP = "built {built}, {data} ({zone})"
+DATA_UPDATED, DATA_NEVER = "data updated {time}", "data never updated"
+DATA_UNKNOWN = "data update time unknown"
+
+AGE_UNKNOWN, TODAY, UNDER_A_MINUTE = "age unknown", "today", "under a minute"
+
+NO_SITE, NOT_A_SITE = "no site", "@{name} (not a site here)"
+UNREADABLE = "this entry could not be read"
+STILL_A_FIRE = "still a fire?"
+THIS_MACHINE = "as seen by this build machine"
+EVERY_REASON, MORE, ALL_FIRES = "every reason", "and {n} more", "All {n} fires"
+UPDATED = "data root last updated {time}"
+COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-parked": "{markers} on parked issues"}
+NOT_ALL_COUNTED = "not every marker could be counted"
+COUNT_SOURCE = "the STUCK files in every site's issue folders"
+NO_WEEK_PLAN = "no week plan yet"
+
+
+# --- words ------------------------------------------------------------------------------------
+
+
+def count(n, noun) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def age_words(age, date_only) -> str:
+    """An age in its largest whole unit; a date-only one in days."""
+    if age is None:
+        return AGE_UNKNOWN
+    if date_only and not age.days:
+        return TODAY
+    for size, unit in ((timedelta(days=1), "day"), (timedelta(hours=1), "hour"), (timedelta(minutes=1), "minute")):
+        if age >= size:
+            return count(age // size, unit)
+    return UNDER_A_MINUTE
+
+
+def _zone(at) -> str:
+    offset = at.strftime("%z")
+    return f"UTC{offset[:3]}:{offset[3:5]}"
+
+
+def _time(at) -> str:
+    return f"{at:%Y-%m-%d %H:%M} ({_zone(at)})"
+
+
+def _source_text(status) -> str:
+    """One source and why it was not read, or that it had nothing to read."""
+    label = SOURCE_WORDS.get(status.source, status.source)
+    what = label if status.site is None else f"{status.site}: {label}"
+    if status.status == "absent":
+        return f"{label if status.site is None else status.site}: {status.reason or 'nothing to read'}"
+    text = STATUS_WORDS.get(status.status, OTHER_STATUS).format(what=what, status=status.status)
+    if status.reason and status.status != "not_configured":  # its reason only names the config key
+        text += f": {status.reason}"
+    return text
+
+
+# --- the value --------------------------------------------------------------------------------
+
+
+def _build_time(built_at, local):
+    """The build time at a fixed offset: that of `local`, or of the build machine, at the build. Two times in one
+    named zone are subtracted as clock times, so an age across a clock change would be an hour out."""
+    here = built_at.astimezone(local)
+    return here.astimezone(timezone(here.utcoffset()))
+
+
+def _record(result):
+    """The update record, or None when there is none or it could not be read."""
+    return None if result.update is None else result.update.record
+
+
+def _last_update(record, built):
+    """When data was last updated, in the build time's zone, or None."""
+    if record is None or record.last_ok_at is None:
+        return None
+    return datetime.fromisoformat(record.last_ok_at).astimezone(built.tzinfo)
+
+
+def _update_reason(update, built, last) -> str | None:
+    """Why the update record does not show fresh data, or None when it does."""
+    if update is None or update.status == "missing":
+        return NO_RECORD
+    if update.status != "ok":
+        return RECORD_NOT_READ
+    record = update.record
+    if not record.ok:
+        step = record.failed_step
+        return UPDATE_FAILED.format(index=step.index, program=step.program, reason=step.reason,
+                                    time=_time(last) if last else NEVER)
+    if last is None:
+        return RECORD_NO_TIME
+    if last - built > AFTER_BUILD:
+        return RECORD_AFTER_BUILD
+    if built - last > 2 * timedelta(minutes=record.interval_minutes):
+        return UPDATE_OLD.format(time=_time(last))
+    return None
+
+
+def _stamp(record, built, last) -> str:
+    if last is not None:
+        data = DATA_UPDATED.format(time=f"{last:%H:%M}" if last.date() == built.date() else f"{last:%Y-%m-%d %H:%M}")
+    elif record is not None and not record.ok:
+        data = DATA_NEVER
+    else:
+        data = DATA_UNKNOWN
+    return STAMP.format(built=f"{built:%H:%M}", data=data, zone=_zone(built))
+
+
+def _source_reasons(report) -> list[str]:
+    reasons = [_source_text(one) for one in report.sources if one.status not in OK_STATUSES]
+    return reasons if reasons or report.all_read else [NO_SOURCES]
+
+
+def _fire(fire, pages) -> dict:
+    """One fire's row. A leaf links only to a page that was written; a marker with no leaf names its issue."""
+    site = fire.site
+    if site is None:
+        site = NO_SITE if fire.site_as_written is None else NOT_A_SITE.format(name=fire.site_as_written)
+    leaf, href = fire.issue, None
+    if fire.leaf_key is not None:
+        leaf = fire.title if fire.title and fire.title.strip() else fire.leaf_key
+        href = leaf_href(fire.site, fire.leaf_key, from_top=True) if fire.site in pages else None
+    notes = [text for text, holds in ((UNREADABLE, fire.unreadable), (STILL_A_FIRE, fire.still_a_fire),
+                                      (THIS_MACHINE, fire.this_machine)) if holds]
+    return {"kinds": list(fire.kinds), "site": site, "age": age_words(fire.age, fire.date_only), "leaf": leaf,
+            "href": href, "why": list(fire.why), "notes": notes}
+
+
+def _all_counted(report) -> bool:
+    """Whether the STUCK markers were read everywhere; false with no word on them, as when the fires step failed."""
+    statuses = [one.status for one in report.sources if one.source == "stuck"]
+    return bool(statuses) and all(status in OK_STATUSES for status in statuses)
+
+
+def _count(figure, by_site, whole) -> dict:
+    """One of the two counts of STUCK markers that are no fire, by site; its total is theirs."""
+    return {"figure": figure, "total": sum(map(len, by_site.values())), "whole": whole,
+            "sites": [{"site": site, "issues": list(issues)} for site, issues in by_site.items()]}
+
+
+def _headline(fires, reasons, sample) -> tuple[str, str]:
+    """(state, text): `fires` and `none` only when nothing stops confirmation."""
+    if fires:
+        state = "fires-unconfirmed" if reasons else "fires"
+    elif reasons:
+        state = "cannot-confirm"
+    else:
+        state = "none" if sample else "unchecked"
+    return state, HEADLINES[state].format(fires=count(len(fires), "fire"), reason=reasons[0] if reasons else None)
+
+
+def _freshness(result, local) -> tuple[dict, list[str]]:
+    """(what the page says of its own times, what stops confirmation), outside sample mode. A check that was
+    not made raises, so that it never reads as a check that found nothing."""
+    if result.built_at is None or result.newer_sites is None:
+        raise ValueError("the build time and the sites with a newer WBS.md are required outside sample mode")
+    built = _build_time(result.built_at, local)
+    record = _record(result)
+    last = _last_update(record, built)
+    reason = _update_reason(result.update, built, last)
+    said = {"stamp": _stamp(record, built, last), "foot": result.stamp, "built_at": built.isoformat(),
+            "interval_minutes": _interval(result), "updated": UPDATED.format(time=_time(last)) if last else None}
+    return said, ([] if reason is None else [reason]) + [WBS_NEWER.format(site=site) for site in result.newer_sites]
+
+
+def _interval(result) -> int:
+    record = _record(result)
+    return result.config.refresh.interval_minutes if record is None else record.interval_minutes
+
+
+def daily_value(result, *, local=None) -> dict:
+    """The page's value, from a BuildResult: plain, so that JSON holds it. `local` is the zone of the times
+    shown (None: the build machine's offset at the build). In sample mode it holds no time of the build and
+    nothing of the update."""
+    if result.sample_mode:
+        said, reasons = {"stamp": result.stamp, "foot": None, "built_at": None, "interval_minutes": None,
+                "updated": None}, []
+    else:
+        said, reasons = _freshness(result, local)
+    report = result.fires
+    reasons += _source_reasons(report)
+    state, headline = _headline(report.fires, reasons, result.sample_mode)
+    return {"state": state, "headline": headline, **said, "reasons": reasons,
+            "fires": [_fire(one, result.pages) for one in report.fires],
+            "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
+            "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf, _all_counted(report)),
+                       _count("stuck-parked", report.stuck_parked, _all_counted(report))]}
+
+
+# --- the page ---------------------------------------------------------------------------------
+
+
+def _row(fire) -> str:
+    parts = [f'<span class="part site">{esc(fire["site"])}</span><span class="part age">{esc(fire["age"])}</span>']
+    if fire["leaf"] is not None:
+        leaf = esc(fire["leaf"])
+        parts.append(f'<p class="part">{leaf}</p>' if fire["href"] is None
+                     else f'<p class="part"><a href="{esc(fire["href"])}">{leaf}</a></p>')
+    parts += [f'<p class="part">{esc(why)}</p>' for why in fire["why"]]
+    parts += [f'<p class="part note">{esc(note)}</p>' for note in fire["notes"]]
+    return f'<li class="fire" data-kind="{esc(" ".join(fire["kinds"]))}">{"".join(parts)}</li>'
+
+
+def _items(texts) -> str:
+    return "".join(f"<li>{esc(text)}</li>" for text in texts)
+
+
+def _count_html(one) -> str:
+    text = f'{COUNTS[one["figure"]].format(markers=count(one["total"], "STUCK marker"))}, {THIS_MACHINE}'
+    if not one["whole"]:
+        text += f"; {NOT_ALL_COUNTED}"
+    sites = "".join(f'<details><summary>{esc(by["site"])}: {len(by["issues"])}</summary><ul>{_items(by["issues"])}</ul>'
+                    "</details>" for by in one["sites"])
+    return (f'<section data-figure="{one["figure"]}" data-source="{esc(COUNT_SOURCE)}">'
+            f"<p>{text}</p>{sites}</section>")
+
+
+def _top(state, headline) -> str:
+    """The banner's place and the headline, the same on the page and on the fallback page (#330)."""
+    return f'<p id="banner" role="alert"></p>\n<h1 data-state="{state}">{esc(headline)}</h1>'
+
+
+def _main(value) -> str:
+    fires = value["fires"]
+    sample = value["foot"] is None  # only a sample page has no second stamp at its foot
+    parts = [_top(value["state"], value["headline"]), f'<a id="every-reason" href="#reasons">{EVERY_REASON}</a>',
+             stamp_html(value["stamp"], sample=True, from_top=True) if sample
+             else f'<p class="label">{esc(value["stamp"])}</p>']
+    if fires:
+        parts.append(f'<ul id="fires" class="fires">{"".join(map(_row, fires[:FIRST_FIRES]))}</ul>')
+    more = len(fires) - FIRST_FIRES
+    if more > 0:
+        parts.append(f'<p><a href="#all-fires">{MORE.format(n=more)}</a></p>')
+    parts.append(f'<h2 id="reasons-head">Not confirmed</h2><ul id="reasons">{_items(value["reasons"])}</ul>')
+    if value["absent"]:
+        parts.append(f'<h2>Nothing to read</h2><ul id="absent">{_items(value["absent"])}</ul>')
+    if value["updated"] is not None:
+        parts.append(f'<h2>Data</h2><p id="update">{esc(value["updated"])}</p>')
+    parts += ["<h2>STUCK markers that are not fires</h2>", *map(_count_html, value["counts"]),
+              f'<h2>Warm-up</h2><p id="warm-up">{NO_WEEK_PLAN}</p>']
+    if more > 0:
+        parts.append(f'<section id="all-fires"><h2>{ALL_FIRES.format(n=len(fires))}</h2>'
+                     f'<ul class="fires">{"".join(map(_row, fires))}</ul></section>')
+    if not sample:
+        parts.append(stamp_html(value["foot"], sample=False, from_top=True))
+    return "\n".join(parts)
+
+
+def _page(main, data, built_at, interval) -> str:
+    given = (("data-built-at", built_at), ("data-interval-minutes", interval))
+    attrs = "".join(f' {name}="{esc(one)}"' for name, one in given if one is not None)
+    return fill(asset("templates/daily.html"), TITLE=TITLE, NAV_CSS=nav.css(), BODY_ATTRS=Markup(attrs),
+                MAIN=Markup(main), DATA=embed_json(data))
+
+
+def render_daily(value) -> str:
+    """The page, from daily_value's value or from what JSON gives back for it."""
+    return _page(_main(value), value, value["built_at"], value["interval_minutes"])
+
+
+def fallback_page(result, *, local=None) -> str:
+    """The page a build writes when the daily view fails: no record text, and of the update record only its
+    interval. It has no list of reasons, which is how a script tells it from the page (#330)."""
+    built = interval = None
+    if not result.sample_mode:
+        interval = _interval(result)
+        if result.built_at is not None:
+            built = _build_time(result.built_at, local).isoformat()
+    main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(
+        result.stamp, sample=result.sample_mode, from_top=True)
+    return _page(main, {"fallback": True}, built, interval)

@@ -69,7 +69,7 @@ def test_machine_tables_change_the_lane_board_only(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
     code, out, *printed = demo_build(tmp_path, monkeypatch, copy=copy)
     pages = written_bytes(out)
-    assert code == 0 and len(pages) == 11 + len(LOOK_BACKS)  # with the five look-back pages (#300)
+    assert code == 0 and len(pages) == 12 + len(LOOK_BACKS)  # with the five look-back pages (#300)
     shutil.rmtree(out)
     config = copy / "gantry.sample.toml"
     text, cut = MACHINE_TABLE.subn("", config.read_bytes().decode("utf-8"))

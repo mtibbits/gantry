@@ -9,7 +9,7 @@ from gantry import build
 from gantry.build import build_all, write_all
 from gantry.config import load_config
 from gantry.render import embed_json, esc
-from gantry.views import lanes, nav, rtm, strategic, week
+from gantry.views import daily, lanes, nav, rtm, strategic, week
 from helpers_config import copy_samples, lands, page_links, run_main, write_site_tree
 from page_safety import RULES, assert_page_safe
 from sample_roles import LOOK_BACKS
@@ -21,6 +21,7 @@ from test_worksite_page import by_id, find, tree
 
 # The views write_all renders: {file: (the module it calls the renderer through, the renderer)}.
 RENDERERS = {
+    "daily.html": (daily, "render_daily"),
     "week.html": (week, "render_week"),
     "lanes.html": (lanes, "render_lanes"),
     "strategic.html": (strategic, "render_strategic"),
@@ -187,7 +188,7 @@ def test_index_keeps_its_list_when_the_matrix_is_not_written(tmp_path, file):
     block(out, file)
     assert run_main("--config", str(config))[0] == 0
     *others, last = [text for text, _ in index_items(out)]
-    assert others == [week.LINK[0], lanes.LINK[0], strategic.VIEW_LINK[0]]
+    assert others == [daily.LINK[0], week.LINK[0], lanes.LINK[0], strategic.VIEW_LINK[0]]
     assert last.startswith(f"RTM not built: cannot write {file}: ")
     t = tree(read(out, "index.html"))
     assert find(t, None, within=by_id(t, "headline"))
@@ -202,8 +203,8 @@ def test_index_first_render_error_stands(tmp_path, monkeypatch):
     assert events.count("index.html") == 1
     assert "first" in index_error
     assert not (out / "index.html").exists()
-    assert [path.name for path in written] == ["alpha.html", "week.html", "lanes.html", "strategic.html", "rtm.html",
-                                                  "rtm.csv"]
+    assert [path.name for path in written] == ["alpha.html", "daily.html", "week.html", "lanes.html", "strategic.html",
+                                                  "rtm.html", "rtm.csv"]
     others = [view for view in ALL_VIEWS if view != "index.html"]
     assert list(result.views) == others
     assert {rel: bar_files(text) for rel, text in written_pages(out).items()} == dict.fromkeys(
@@ -236,11 +237,13 @@ def test_index_render_fault_writes_no_page(tmp_path, monkeypatch):
 
 def test_bar_markup():
     assert nav.bar(ALL_VIEWS, "week.html") == (
-        '<nav aria-label="Views"><a href="index.html">Index</a><a href="week.html" aria-current="page">Week plan</a>'
-        '<a href="lanes.html">Lanes</a><a href="strategic.html">Strategic</a><a href="rtm.html">Traceability</a></nav>')
+        '<nav aria-label="Views"><a href="index.html">Index</a><a href="daily.html">Daily</a>'
+        '<a href="week.html" aria-current="page">Week plan</a><a href="lanes.html">Lanes</a>'
+        '<a href="strategic.html">Strategic</a><a href="rtm.html">Traceability</a></nav>')
     assert nav.bar(ALL_VIEWS, None) == (
-        '<nav aria-label="Views"><a href="../index.html" aria-current="true">Index</a><a href="../week.html">Week plan</a>'
-        '<a href="../lanes.html">Lanes</a><a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
+        '<nav aria-label="Views"><a href="../index.html" aria-current="true">Index</a><a href="../daily.html">Daily</a>'
+        '<a href="../week.html">Week plan</a><a href="../lanes.html">Lanes</a>'
+        '<a href="../strategic.html">Strategic</a><a href="../rtm.html">Traceability</a></nav>')
 
 
 def test_bar_links_the_look_back():
@@ -266,7 +269,7 @@ def test_bar_leaves_out_a_view_not_given():
 
 
 def test_views_are_the_files_the_views_write():
-    assert ALL_VIEWS == (nav.INDEX, week.PAGE, lanes.PAGE, strategic.STRATEGIC_FILE, rtm.PAGE)
+    assert ALL_VIEWS == (nav.INDEX, daily.PAGE, week.PAGE, lanes.PAGE, strategic.STRATEGIC_FILE, rtm.PAGE)
 
 
 def test_place_needs_exactly_one_slot():
