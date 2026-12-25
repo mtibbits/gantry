@@ -453,7 +453,8 @@ def test_sample_pages_link_outside_once(sample_pages):
 @pytest.mark.parametrize("rel", ["index.html", f"sites/{BUSY}.html", "lanes.html"])
 def test_sample_pages_pass_the_harness(node, sample_pages, rel):
     out, _ = sample_pages
-    with open_page(out / rel) as page:
+    # The lane board's script runs a timer, which the harness allows only on a controlled clock.
+    with open_page(out / rel, clock=datetime(2026, 1, 20, tzinfo=timezone.utc)) as page:
         assert violations(page, links=[SAMPLE_LINK[1]]) == []
         assert violations(page) == [HREF_VIOLATION]
 
