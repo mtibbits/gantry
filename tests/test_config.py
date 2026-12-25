@@ -70,6 +70,10 @@ NAMES = "a list of DNS names"
 LB = "\n[look_back]\n"
 DAY_AND_TIME = 'must be a day and a 24-hour time, such as "friday 09:00", not '
 FROM_1_TO_26 = "must be an integer from 1 to 26, not "
+LK = "\n[[link]]\n"
+LK_LABEL = 'label = "Page"\n'
+LK_PAGE = LK + LK_LABEL + 'address = "https://x.example/a"\n'
+LABEL_RULE = "key 'link[1].label' must be 1 to 30 printable characters with no space at either end, not "
 
 ERROR_CASES = {
     "missing": (_missing, ["cannot read the config: "]),
@@ -189,6 +193,28 @@ ERROR_CASES = {
     "look-back-weeks-bool": (_raw(tail=LB + "weeks = true\n"),
                              ["key 'look_back.weeks' " + FROM_1_TO_26 + "a boolean"]),
     "look-back-weeks-float": (_raw(tail=LB + "weeks = 4.0\n"), ["key 'look_back.weeks' " + FROM_1_TO_26 + "4.0"]),
+    "link-table": (_raw(tail="\n[link]\n" + LK_LABEL),
+                   ["key 'link' must be a list of tables, each written as [[link]], not a table"]),
+    "link-list-of-int": (_raw(link="[1]"),
+                         ["key 'link' must be a list of tables, each written as [[link]], not an array"]),
+    "link-nine": (_raw(tail=LK_PAGE * 9), ["key 'link' lists more than 8 links (9)"]),
+    "link-unknown-key": (_raw(tail=LK_PAGE + "foo = 1\n"), ["unknown key 'link[1].foo'"]),
+    "link-no-label": (_raw(tail=LK + 'address = "https://x.example/a"\n'), ["missing required key 'link[1].label'"]),
+    "link-no-address": (_raw(tail=LK + LK_LABEL), ["missing required key 'link[1].address'"]),
+    "link-label-int": (_raw(tail=LK_PAGE.replace('"Page"', "3")), ["key 'link[1].label' must be a string, not 3"]),
+    "link-label-empty": (_raw(tail=LK_PAGE.replace("Page", "")), [LABEL_RULE + "''"]),
+    "link-label-31": (_raw(tail=LK_PAGE.replace("Page", "x" * 31)), [LABEL_RULE + "'" + "x" * 31 + "'"]),
+    "link-label-space-end": (_raw(tail=LK_PAGE.replace("Page", "Page ")), [LABEL_RULE + "'Page '"]),
+    "link-label-control": (_raw(tail=LK_PAGE.replace("Page", "a\\u202eb")), [LABEL_RULE + "'a\\u202eb'"]),
+    "link-allow-http-string": (_raw(tail=LK_PAGE + 'allow_http = "yes"\n'),
+                               ["key 'link[1].allow_http' must be true or false, not a string"]),
+    "link-address-int": (_raw(tail=LK + LK_LABEL + "address = 3\n"), ["key 'link[1].address' must be a string, not 3"]),
+    "link-address-2049": (_raw(tail=LK_PAGE.replace("/a", "/" + "a" * (2049 - len("https://x.example/")))),
+                          ["key 'link[1].address' must be at most 2048 characters"]),
+    "link-http": (_raw(tail=LK_PAGE.replace("https:", "http:")),
+                  ["key 'link[1].address' is http: write https, or set allow_http = true in this table"]),
+    "link-second": (_raw(tail=LK_PAGE + LK_PAGE.replace("/a", "/a#b")),
+                    ["key 'link[2].address' must be an address such as "]),
 }
 SERVE_ROWS = 12
 
@@ -673,7 +699,7 @@ def test_docs_list_every_key():
     missing = [
         key.name
         for key in (cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS + cfg.MACHINE_KEYS
-                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS + cfg.LOOK_BACK_KEYS)
+                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS + cfg.LOOK_BACK_KEYS + cfg.LINK_KEYS)
         if not any(row[0] == key.doc_name and key.owner in row for row in rows)
     ]
     assert missing == []
@@ -682,10 +708,14 @@ def test_docs_list_every_key():
 # --- every registry key has a field that load_config fills -------------------------
 
 
+# The keys whose field on Config has another name.
+FIELD_OF = {"site": "sites", "machine": "machines", "link": "links"}
+
+
 def test_every_key_has_a_field():
     fields = {f.name for f in dataclasses.fields(cfg.Config)}
     site_fields = {f.name for f in dataclasses.fields(cfg.SiteOverride)}
-    missing = [key.name for key in cfg.KEYS if {"site": "sites", "machine": "machines"}.get(key.name, key.name) not in fields]
+    missing = [key.name for key in cfg.KEYS if FIELD_OF.get(key.name, key.name) not in fields]
     missing += [key.name for key in cfg.SITE_KEYS if key.name not in site_fields]
     requirements_fields = {f.name for f in dataclasses.fields(cfg.RequirementsSettings)}
     missing += [key.name for key in cfg.REQUIREMENTS_KEYS if key.name not in requirements_fields]
@@ -698,6 +728,8 @@ def test_every_key_has_a_field():
     missing += [key.name for key in cfg.SERVE_KEYS if key.name not in serve_fields]
     look_back_fields = {f.name for f in dataclasses.fields(cfg.LookBackSettings)}
     missing += [key.name for key in cfg.LOOK_BACK_KEYS if key.name not in look_back_fields]
+    link_fields = {f.name for f in dataclasses.fields(cfg.LinkSettings)}
+    missing += [key.name for key in cfg.LINK_KEYS if key.name not in link_fields]
     assert missing == []
 
 
@@ -784,11 +816,13 @@ def test_as_of_pinned(tmp_path):
     assert c.as_of_pinned is False  # test_as_of_absent_is_today owns the date
 
 
-def _doc_row(name):
+def _doc_row(name, owner=None):
+    """The one row of docs/config.md for the key `name`; `owner` tells apart two tables' keys of one name."""
     from helpers_docs import markdown_text
 
     lines = markdown_text(ROOT / "docs" / "config.md").split("\n")
-    rows = [line for line in lines if line.startswith(f"| `{name}` |")]
+    rows = [line for line in lines if line.startswith(f"| `{name}` |")
+            and (owner is None or line.endswith(f"| {owner} |"))]
     assert len(rows) == 1, name
     return rows[0]
 
@@ -916,8 +950,23 @@ def test_config_doc_serve_rows():
         "hostnames": (NAMES, "`[]`"),
     }
     for name, (kind, default) in expected.items():
-        cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
+        cells = [cell.strip() for cell in _doc_row(name, "#64").split("|")[1:-1]]
         assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#64", cells
+
+
+def test_config_doc_link_rows():
+    expected = {
+        "[[link]]": ("a list of tables", "no", "none"),
+        "label": ("1 to 30 printable characters", "yes", "none"),
+        "address": ("at most 2048 characters", "yes", "none"),
+        "allow_http": ("true or false", "no", "`false`"),
+    }
+    for name, (kind, required, default) in expected.items():
+        cells = [cell.strip() for cell in _doc_row(name, "#293").split("|")[1:-1]]
+        assert kind in cells[1] and (cells[2], cells[3], cells[5]) == (required, default, "#293"), cells
+    text = (ROOT / "docs" / "config.md").read_text(encoding="utf-8")
+    adding = text.split("\n## Adding a key\n")[1].split("\n## ")[0]
+    assert "`LINK_KEYS`" in adding and "`LinkSettings`" in adding
 
 
 def test_sample_config_has_no_serve_table():

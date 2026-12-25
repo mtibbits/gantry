@@ -892,6 +892,7 @@ def test_directory_roots_writable_is_a_union(tmp_path):
 def test_every_path_key_has_a_root_kind():
     from gantry.config import (
         KEYS,
+        LINK_KEYS,
         LIVE_KEYS,
         MACHINE_KEYS,
         REFRESH_KEYS,
@@ -903,7 +904,7 @@ def test_every_path_key_has_a_root_kind():
     )
 
     assert missing_root_kinds(KEYS, SITE_KEYS, REQUIREMENTS_KEYS, REFRESH_KEYS, MACHINE_KEYS, LIVE_KEYS,
-                              SERVE_KEYS) == []
+                              SERVE_KEYS, LINK_KEYS) == []
     planted = Key("x", "path", False, None, "#0", "`x`")
     assert missing_root_kinds(KEYS, (planted,)) == ["x"]
     planted = Key("y", "path_or_false", False, None, "#0", "`y`")
@@ -913,7 +914,7 @@ def test_every_path_key_has_a_root_kind():
     from gantry.config import PATH_KINDS
 
     assert PATH_KINDS == ("path", "path_or_false", "path_or_paths")
-    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS, *MACHINE_KEYS, *LIVE_KEYS, *SERVE_KEYS):
+    for key in (*KEYS, *SITE_KEYS, *REFRESH_KEYS, *MACHINE_KEYS, *LIVE_KEYS, *SERVE_KEYS, *LINK_KEYS):
         if key.kind in PATH_KINDS:
             assert key.root in ("file", "directory"), key.name
 
@@ -921,7 +922,7 @@ def test_every_path_key_has_a_root_kind():
 # Each key registry in gantry.config, and how a root made from one of its keys is named.
 PATH_KEY_TABLES = {"KEYS": "", "SITE_KEYS": "site.s.", "REQUIREMENTS_KEYS": "requirements.",
                    "REFRESH_KEYS": "refresh.", "MACHINE_KEYS": "machine.s.", "LIVE_KEYS": "live.",
-                   "SERVE_KEYS": "serve.", "LOOK_BACK_KEYS": "look_back."}
+                   "SERVE_KEYS": "serve.", "LOOK_BACK_KEYS": "look_back.", "LINK_KEYS": "link."}
 
 
 def _every_path_key(folder):
