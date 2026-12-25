@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone, tzinfo
 import helpers_daily as h
 import helpers_portfolio as hp
 import pytest
-from helpers_config import DOCUMENT_TIME_NS, demo_build, run_main, write_site_tree
+from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, write_site_tree
 from helpers_docs import section
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
@@ -421,10 +421,12 @@ def test_the_fallback_page_holds_no_record_text():
 
 
 def test_the_stamps():
-    """The standard stamp once, at the foot; in sample mode it is the top line, and the page holds no build time."""
-    for sample, stamp in ((False, h.STAMP), (True, h.SAMPLE_STAMP)):
-        t = draw(sample=sample)
-        assert [text_of(t, i) for i in find(t, None, ["stamp"])] == [stamp]
+    """The standard stamp once, at the foot; in sample mode it is the top line, and the page holds no build time.
+    Only the sample's ends with the home link (#90), on the page and on the fallback page."""
+    for sample, stamp in ((False, f'<p class="label stamp">{h.STAMP}</p>'), (True, home_stamp(home_of(view.PAGE)))):
+        for page in (view.render_daily(h.value(sample=sample)), fallback(sample=sample)):
+            assert page.count(stamp) == page.count('class="label stamp"') == 1
+            assert page.count("home-link") == int(sample)
     page = view.render_daily(h.value(sample=True, record="failed"))
     assert "UTC" not in page and "07:4" not in page and "git" not in page
 

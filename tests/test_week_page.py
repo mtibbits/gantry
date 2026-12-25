@@ -55,7 +55,9 @@ STRUCTURAL = frozenset({"wrap", "label", "stamp", "not-working", "rule", "mappin
                         "ratio", "site-name",
                         # The workflow phase row (#173).
                         "phases", "ph-svg", "ph-row", "ph-cell", "ph-box", "ph-mark", "ph-t", "ph-done", "ph-current",
-                        "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown"})
+                        "ph-stuck", "ph-parked", "ph-blocked", "ph-ahead", "ph-none", "ph-unknown",
+                        # The home link in a sample page's stamp (#90).
+                        "home-link"})
 ALLOWED_CLASSES = (WEEK_CLASSES | STRUCTURAL | set(STATE_CLASSES.values()) | {STATE_FALLBACK} | set(SLACK_CLASSES)
                    | set(MODEL_CLASSES.values()) | {MODEL_FALLBACK, render.MODEL_NONE})
 
@@ -154,7 +156,7 @@ def make_result(leaves=(), pages=("alpha",), not_built=(), page_models=None):
     summaries = [SimpleNamespace(name=name, status="built", reason=None) for name in pages]
     summaries += [SimpleNamespace(name=name, status="not_built", reason=reason) for name, reason in not_built]
     return SimpleNamespace(inputs=inputs, pages={name: "" for name in pages}, summaries=tuple(summaries),
-                           stamp=STAMP, page_models={} if page_models is None else page_models)
+                           stamp=STAMP, sample_mode=False, page_models={} if page_models is None else page_models)
 
 
 def fixture_build(tmp_path, base, **changes):

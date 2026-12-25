@@ -64,6 +64,7 @@ from gantry.model import ForeignOutcome, ReportEntry, report_order
 from gantry.planner import WeekPlan, plan_week
 from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
 from gantry.portfolio_json import PortfolioInput, read_portfolio
+from gantry.render import stamp_html
 from gantry.requirements import in_trace_sites
 from gantry.roots import OutsideRoots, Roots, mkdir_confined, stat_confined, write_confined
 from gantry.sites import (
@@ -252,7 +253,8 @@ class BuildResult:
     verification: Verification | None = None
     verification_error: str | None = None
     # Whether the run is in sample mode, by the test its stamp was made on (#25): a view leaves the
-    # actuals' generation time out then, as the stamp leaves the build's and the document's out.
+    # actuals' generation time out then, as the stamp leaves the build's and the document's out, and
+    # its stamp ends with the home link (#90).
     sample_mode: bool = False
     # The trace as the full build made it, kept for the traceability matrix (#73): the catalog read
     # once, {site: its installation-wide SiteTrace} exactly as build_installation_trace returned it,
@@ -487,7 +489,8 @@ def site_traces(inputs, catalog, roots):
 
 def render_site(name, inputs, config, stamp, *, catalog, records, devagent, verification, trace=None,
                 built=frozenset()):
-    """(html, page model) of one read site. `trace` is its installation
+    """(html, page model) of one read site. `stamp` is the stamp's paragraph
+    for a page in sites/ (render.stamp_html). `trace` is its installation
     trace in a full build (#21); without one (a --site build) its trace is
     built here from the run's `catalog` (#20), and a fault in it raises, which
     the caller's `try` makes this site's render error. `built` is the set of
@@ -669,6 +672,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
         now = datetime.now(timezone.utc)
     stamp = stamp_text(config, generated_at=document.generated_at, now=now, samples=samples, roots=roots)
     sample = sample_mode(config, samples=samples, roots=roots)  # the stamp's own test, on the same roots
+    site_stamp = stamp_html(stamp, sample=sample, from_top=False)  # one paragraph for every page in sites/
     newer = wbs_newer(config, roots, sites, document.generated_at, samples=samples)
     raw, reasons = read_sites(config, sites, roots=roots, projects=projects, newer=newer)
     # Every site's devagent records, once, before any page (#173): the pages'
@@ -686,11 +690,11 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     traces = build_installation_trace(sites, resolved, traces, unbuilt, catalog)
     built = frozenset(name for name in raw if name not in reasons and name not in trace_failed)
     devagent = devagent_by_project(document, roots)
-    pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, stamp, roots=roots,
+    pages, models, failed = render_sites(config, {name: resolved[name] for name in traces}, site_stamp, roots=roots,
                                          catalog=catalog, records=records, devagent=devagent,
                                          verification=verification, traces=traces, built=built)
     resolved, foreign = rerender_failed(config, raw, sites, reasons, resolved, foreign, pages, models,
-                                        {**trace_failed, **failed}, stamp, roots=roots, catalog=catalog,
+                                        {**trace_failed, **failed}, site_stamp, roots=roots, catalog=catalog,
                                         records=records, devagent=devagent, verification=verification,
                                         traces=traces)
     summaries = tuple(_summary(s.name, resolved[s.name], models[s.name], config.as_of) if s.name in pages
@@ -1167,7 +1171,7 @@ def _render_rtm(result):
     built: ") (#73). The model and both texts are made in one `try`."""
     try:
         model = rtm.rtm_model(result)
-        return (rtm.render_rtm(model, result.stamp), rtm.rtm_csv(model)), None
+        return (rtm.render_rtm(model, result.stamp, sample=result.sample_mode), rtm.rtm_csv(model)), None
     except Exception as e:
         return None, render_reason(e, result.roots, (RTM_RENDER_ERROR, RTM_RENDER_ERROR_BARE))
 

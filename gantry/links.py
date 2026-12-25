@@ -7,6 +7,9 @@ the page that holds it: `from_top=False` between pages in `sites/`,
 `from_top=True` from a page at the output folder's top level, such as the
 index. docs/worksite-page.md states the forms.
 
+home_href is the one href that leaves the output folder (#90): from a sample
+page's stamp to the folder above, which is the public site on the published demo.
+
 id_href is the one rule for where a requirement ID links (#21): to the page
 of the site whose namespace it is, when that is another site with a page in
 this build, and never for br_namespace, which a site may share.
@@ -54,6 +57,10 @@ def leaf_anchor(key: str) -> str:
 
 def page_href(site: str, *, from_top: bool) -> str:
     return ("sites/" if from_top else "") + quote(site, safe="") + ".html"
+
+
+def home_href(*, from_top: bool) -> str:
+    return "../" if from_top else "../../"
 
 
 def leaf_href(site: str, key: str, *, from_top: bool) -> str:

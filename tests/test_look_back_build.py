@@ -532,7 +532,7 @@ DOCS = ROOT / "docs"
 def test_sample_weeks(tmp_path, monkeypatch):
     """The first acceptance criterion: the sample installation's build writes the week in progress and
     the four before it, and every link lands, from the index and the strategic page too; only the
-    installation's own link (#293) leaves the folder."""
+    installation's own link (#293) leaves the folder, besides the home link (#90)."""
     monkeypatch.setattr(build, "look_back_zone", MACHINE_ZONE)
     code, out, _, err = demo_build(tmp_path, monkeypatch)
     assert (code, errors(err)) == (0, [])

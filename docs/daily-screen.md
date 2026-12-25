@@ -361,7 +361,8 @@ From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
    unknown` when there is no record, it could not be read or it does not say.
    The stamp names the build machine's zone, such as `UTC+01:00`, and every
    time on the page but the one at its foot is in it. In sample mode the stamp
-   is `sample data as of <date>`.
+   is `sample data as of <date>`, and the "About Gantry" link follows it
+   ([the build stamp](worksite-page.md#the-build-stamp-and-sample-mode), #90).
 3. The first five fires, in [the order of fires](#the-order-of-fires). With
    more, a link `and <n> more` leads to `All <n> fires`, the whole list at the
    end of the page.

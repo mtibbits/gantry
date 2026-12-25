@@ -479,7 +479,7 @@ def test_the_build_opens_no_address(tmp_path, monkeypatch):
 
 
 def test_sample_pages_link_outside_once(sample_pages):
-    """Every page of the sample build leaves the folder once, to the sample's own reserved host."""
+    """Every page of the sample build links one address outside, the sample's own on a reserved host."""
     _, pages = sample_pages
     assert len(pages) == 10 + len(LOOK_BACKS) == 15
     for rel, page in pages.items():

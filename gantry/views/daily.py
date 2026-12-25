@@ -269,8 +269,10 @@ def _top(state, headline) -> str:
 
 def _main(value) -> str:
     fires = value["fires"]
+    sample = value["foot"] is None  # only a sample page has no second stamp at its foot
     parts = [_top(value["state"], value["headline"]), f'<a id="every-reason" href="#reasons">{EVERY_REASON}</a>',
-             stamp_html(value["stamp"]) if value["foot"] is None else f'<p class="label">{esc(value["stamp"])}</p>']
+             stamp_html(value["stamp"], sample=True, from_top=True) if sample
+             else f'<p class="label">{esc(value["stamp"])}</p>']
     if fires:
         parts.append(f'<ul id="fires" class="fires">{"".join(map(_row, fires[:FIRST_FIRES]))}</ul>')
     more = len(fires) - FIRST_FIRES
@@ -286,8 +288,8 @@ def _main(value) -> str:
     if more > 0:
         parts.append(f'<section id="all-fires"><h2>{ALL_FIRES.format(n=len(fires))}</h2>'
                      f'<ul class="fires">{"".join(map(_row, fires))}</ul></section>')
-    if value["foot"] is not None:
-        parts.append(stamp_html(value["foot"]))
+    if not sample:
+        parts.append(stamp_html(value["foot"], sample=False, from_top=True))
     return "\n".join(parts)
 
 
@@ -311,5 +313,6 @@ def fallback_page(result, *, local=None) -> str:
         interval = _interval(result)
         if result.built_at is not None:
             built = _build_time(result.built_at, local).isoformat()
-    main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(result.stamp)
+    main = _top("cannot-confirm", FALLBACK) + "\n" + stamp_html(
+        result.stamp, sample=result.sample_mode, from_top=True)
     return _page(main, {"fallback": True}, built, interval)

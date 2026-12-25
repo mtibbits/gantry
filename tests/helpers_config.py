@@ -219,11 +219,13 @@ def add_top_level(path, text):
 
 
 class _Ids(HTMLParser):
-    """Every element id and every a's href, in HTML and SVG, in document order."""
+    """Every element id and every a's href, in HTML and SVG, in document order. A home link's href
+    (#90) is in home_links only."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.ids, self.links, self.content_links, self.foreign, self.nav = [], [], [], 0, 0
+        self.home_links, self.stamp = [], False  # whether a stamp paragraph is open
 
     def set_cdata_mode(self, elem, *args, **kwargs):
         # Inside svg nothing is raw text, as in a browser.
@@ -236,7 +238,13 @@ class _Ids(HTMLParser):
         attrs = dict(attrs)
         if attrs.get("id") is not None:
             self.ids.append(attrs["id"])
+        classes = (attrs.get("class") or "").split()
+        if tag == "p":
+            self.stamp = "stamp" in classes
         if tag == "a" and attrs.get("href") is not None:
+            if self.stamp and "home-link" in classes:
+                self.home_links.append(attrs["href"])
+                return
             self.links.append(attrs["href"])
             if not self.nav:
                 self.content_links.append(attrs["href"])
@@ -246,6 +254,7 @@ class _Ids(HTMLParser):
     def handle_endtag(self, tag):
         self.foreign -= tag == "svg" and self.foreign > 0
         self.nav -= tag == "nav" and self.nav > 0
+        self.stamp = self.stamp and tag != "p"
 
 
 def _scan_ids(html):
@@ -261,7 +270,7 @@ def page_ids(html):
 
 
 def page_links(html):
-    """Every a[href] on the page, in document order."""
+    """Every a[href] on the page, in document order, without the home link (home_links)."""
     return _scan_ids(html).links
 
 
@@ -269,6 +278,11 @@ def content_links(html):
     """page_links without the navigation bar's (#292), which would satisfy a test that a page's
     own content links a view."""
     return _scan_ids(html).content_links
+
+
+def home_links(html):
+    """The href of each home link (#90): an `a` of class `home-link` in a stamp paragraph."""
+    return _scan_ids(html).home_links
 
 
 def snapshot(root):
@@ -330,6 +344,61 @@ def lands(out_dir, page_rel, href):
     if not file.is_file():
         return False
     return not fragment or fragment in page_ids(file.read_bytes().decode("utf-8"))
+
+
+def home_of(page_rel):
+    """The one href by which a home link (#90) on the page at `page_rel` may leave the output folder."""
+    return "../../" if "/" in page_rel else "../"
+
+
+def stray_links(out_dir, page_rel, html):
+    """The hrefs on the page at `page_rel` that do not land, its home links allowed home_of's too."""
+    hrefs = page_links(html) + [href for href in home_links(html) if href != home_of(page_rel)]
+    return [href for href in hrefs if not lands(out_dir, page_rel, href)]
+
+
+def _stamp(link):
+    return f'<p class="label stamp">sample data as of 2026-01-20 {link}</p>'
+
+
+def _home(href, cls="home-link"):
+    return f'<a class="{cls}" href="{href}">About Gantry</a>'
+
+
+def home_stamp(href):
+    """The whole stamp paragraph of a sample page whose home link has this href."""
+    return _stamp(_home(href))
+
+
+# id: (page, its markup, whether every link on it may stay). Both link checkers, stray_links here and
+# tools/check_demo.py, are held to this table (#90): the one link that may leave the output folder is
+# the home link, in the stamp, with the href of its page's depth.
+HOME_LINK_CASES = {
+    "top": ("index.html", home_stamp("../"), True),
+    "site": ("sites/a.html", home_stamp("../../"), True),
+    "into-the-folder": ("index.html", home_stamp("sites/a.html"), True),
+    "top-too-far": ("index.html", home_stamp("../../"), False),
+    "site-too-near": ("sites/a.html", home_stamp("../"), False),
+    "no-class": ("index.html", _stamp('<a href="../">About Gantry</a>'), False),
+    "near-class": ("index.html", _stamp(_home("../", "home-links")), False),
+    "not-in-a-stamp": ("index.html", f'<p>{_home("../")}</p>', False),
+    "stamp-not-a-p": ("index.html", f'<div class="stamp">{_home("../")}</div>', False),
+    "after-the-stamp": ("index.html", _stamp("") + _home("../"), False),
+    "a-file-above": ("index.html", home_stamp("../index.html"), False),
+    "fragment": ("index.html", home_stamp("../#x"), False),
+    "no-slash": ("index.html", home_stamp(".."), False),
+    "second-link": ("index.html", home_stamp("../") + '<a href="../x.html">x</a>', False),
+}
+
+
+def write_home_link_case(folder, case):
+    """Write the case's page and its neighbour under `folder`; its (page, markup, passes)."""
+    page, markup, passes = HOME_LINK_CASES[case]
+    for rel in ("index.html", "sites/a.html"):
+        path = Path(folder) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(markup if rel == page else "<p>neighbour</p>", encoding="utf-8")
+    return page, markup, passes
 
 
 def open_strerror(path):

@@ -332,5 +332,6 @@ def _body(value) -> str:
 def render_lanes(value) -> str:
     """The page, from the value of gantry/lane_board.py or from what JSON gives back for it."""
     return fill(asset("templates/lanes.html"), LEAF_COLOURS=leafbox.colours(), PHASE_CSS=leafbox.phases_css(),
-                NAV_CSS=nav.css(), TITLE=TITLE, STAMP=stamp_html(value["stamp"]), BODY=Markup(_body(value)),
+                NAV_CSS=nav.css(), TITLE=TITLE,
+                STAMP=stamp_html(value["stamp"], sample=value["sample"], from_top=True), BODY=Markup(_body(value)),
                 DATA=embed_json(value), PAGE_JS=_script("static/lanes.js"))

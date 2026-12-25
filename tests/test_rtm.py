@@ -267,7 +267,7 @@ def test_reader_entries_and_an_empty_file_are_said(tmp_path):
     assert a["not_read"] is None and len(a["rows"]) == 7
     b = section(model, "b")
     assert (b["rows"], b["not_read"], b["reported"]) == ([], rtm.NONE_READ, None)
-    page = rtm.render_rtm(model, STAMP)
+    page = rtm.render_rtm(model, STAMP, sample=False)
     assert f'<a href="sites/a.html">{rtm.esc(rtm.REPORTED.format(count=f"{n} report entries"))}</a>' in page
     assert rtm.esc(rtm.NONE_READ) in page
     unbuilt = rtm.rtm_model(replace(result, pages={k: p for k, p in result.pages.items() if k != "a"}))
@@ -523,7 +523,7 @@ BAD_SITE = HOSTILE[3]  # a site name outside the token grammar: never read, so i
 
 
 def page_of(result):
-    return rtm.render_rtm(rtm.rtm_model(result), STAMP)
+    return rtm.render_rtm(rtm.rtm_model(result), STAMP, sample=False)
 
 
 def hostile(tmp_path):
@@ -673,7 +673,7 @@ def _ancestors(t, i):
 def test_every_row_is_present_without_the_script(tmp_path):
     """AC 3."""
     result, model = sample(tmp_path)
-    page = script_off(rtm.render_rtm(model, STAMP))
+    page = script_off(rtm.render_rtm(model, STAMP, sample=False))
     got = row_attrs(page)
     assert len([r for r in got if r[0] == "req"]) == sum(len(s["rows"]) for s in model["sections"])
     assert len([r for r in got if r[0] == "leaf"]) == len(model["leaves"])
@@ -726,7 +726,7 @@ def test_filter_counts_match_the_rows(tmp_path, which, node):
     else:
         result = odd_fx(tmp_path / "o")
         model = rtm.rtm_model(result)
-    page_text = rtm.render_rtm(model, STAMP)
+    page_text = rtm.render_rtm(model, STAMP, sample=False)
     all_rows = row_attrs(script_off(page_text))
     path = tmp_path / "rtm.html"
     path.write_bytes(page_text.encode("utf-8"))
@@ -768,7 +768,7 @@ def test_filter_counts_match_the_rows(tmp_path, which, node):
 def test_restored_site_choice_filters_at_load(tmp_path, node):
     """Final review: a site the browser restores into the select (Back) filters the page."""
     result, model = sample(tmp_path)
-    text = rtm.render_rtm(model, STAMP)
+    text = rtm.render_rtm(model, STAMP, sample=False)
     all_rows = row_attrs(script_off(text))
     site = "lighthouse"
     option = f'<option value="{site}">'
@@ -802,7 +802,7 @@ def test_controls_take_the_palette_and_ids_stay_whole(tmp_path):
 
 def test_filtering_changes_no_data(tmp_path, node):
     _, model = sample(tmp_path)
-    text = rtm.render_rtm(model, STAMP)
+    text = rtm.render_rtm(model, STAMP, sample=False)
     path = tmp_path / "rtm.html"
     path.write_bytes(text.encode("utf-8"))
     with open_page(path) as page:
@@ -860,7 +860,7 @@ def test_not_decided_page(tmp_path):
 
 def test_page_texts(tmp_path):
     _, model = sample(tmp_path)
-    page = rtm.render_rtm(model, STAMP)
+    page = rtm.render_rtm(model, STAMP, sample=False)
     text = _visible(page)
     assert "Served (not counted: marsh)" in text
     assert "unknown: marsh not read" in text
@@ -1269,7 +1269,7 @@ def _scaled(tmp_path, what, n):
 
 
 COST_STEPS = {"rtm_model": lambda result: rtm.rtm_model(result),
-              "render_rtm": lambda result: rtm.render_rtm(rtm.rtm_model(result), STAMP),
+              "render_rtm": lambda result: rtm.render_rtm(rtm.rtm_model(result), STAMP, sample=False),
               "rtm_csv": lambda result: rtm.rtm_csv(rtm.rtm_model(result))}
 
 

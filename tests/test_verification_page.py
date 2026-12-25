@@ -634,7 +634,7 @@ def test_a_budget_refusal_on_a_hostile_label_is_page_safe(tmp_path, monkeypatch)
     assert [e.message for e in result.verification.unread] == [message]
     data = assert_page_safe(result.pages["a"], [name])
     assert message in set(_strings(data))  # the refusal itself reaches a's page, the name inside it
-    matrix = rtm.render_rtm(rtm.rtm_model(result), "Built for the test")
+    matrix = rtm.render_rtm(rtm.rtm_model(result), "Built for the test", sample=False)
     data = assert_page_safe(matrix, [name])
     assert rtm.rtm_model(result)["unread"]["labels"] == ["site.a.verification"]  # the matrix lists the label
 

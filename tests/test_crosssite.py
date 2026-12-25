@@ -793,7 +793,7 @@ def test_sample_render_failure(tmp_path, monkeypatch):
     out = result.config.output_dir
     for path in paths:
         rel = path.relative_to(out).as_posix()
-        # Each page's one link that leaves the folder is the installation's own (#293); a data file has none.
+        # The home link (#90) apart, a page's one link out of the folder is the installation's own (#293); a data file has none.
         links = page_links(Path(path).read_text(encoding="utf-8"))
         assert [href for href in links if not lands(out, rel, href)] == [SAMPLE_LINK[1]] * rel.endswith(".html"), rel
 

@@ -109,9 +109,10 @@ from gantry.fires_list import entry_age, fires_reference, read_fires_list, still
 from gantry.planner import CAPACITY_INVALID, INVALID, PLAN_FILE, plan_to_json, write_plan
 from gantry.portfolio_file import PORTFOLIO_LABEL, SECTIONS, format_entry, read_portfolio_file, report_entries
 from gantry.portfolio_json import PortfolioLoadError
+from gantry.render import stamp_html
 from gantry.roots import OutsideRoots
 from gantry.sites import config_roots, one_line, shown
-from gantry.stamp import stamp_text
+from gantry.stamp import sample_mode, stamp_text
 from gantry.trace import counts_line, load_catalog
 from gantry.views import nav
 from gantry.views.index import devagent_unplaced
@@ -299,8 +300,9 @@ def _build_site(config, roots, sites, name, flag, projects, document):
     records = read_records(roots, [site], stuck_listed={}, stuck_newer_than=None)
     records = records.get(site.name, RECORDS_MISSING)
     try:
-        text, m = render_site(site.name, inputs, config, stamp_text(config, generated_at=document.generated_at, roots=roots),
-                              catalog=catalog, records=records,
+        stamp = stamp_html(stamp_text(config, generated_at=document.generated_at, roots=roots),
+                           sample=sample_mode(config, roots=roots), from_top=False)
+        text, m = render_site(site.name, inputs, config, stamp, catalog=catalog, records=records,
                               devagent=devagent_by_project(document, roots).get(site.name, []),
                               verification=verification)
     except Exception as e:
