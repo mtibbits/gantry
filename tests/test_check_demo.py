@@ -234,7 +234,6 @@ EDITS = {
                               "index.html: required by the expected list (#11) and missing"),
     "required-overlay-missing": (lambda f: swap(f, TRACED, 'id="trace"', 'id="not-trace"'),
                                  f"{TRACED}: element trace required by the expected list (#20) is missing"),
-    "pending-view-present": (page_and_index("daily.html"), "daily.html: " + PENDING.format(34)),
     "look-back-missing": (lambda f: remove(f, LOOK_BACKS[2]),
                           f"{LOOK_BACKS[2]}: required by the expected list (#300) and missing"),
     # The strategic page still links the oldest week: only the chain of look-back pages counts.
@@ -347,15 +346,18 @@ def test_demo_output_passes(demo_out, capsys):
     assert check_demo.check(demo_out) == []
     assert check_demo.main([str(demo_out)]) == 0
     out = capsys.readouterr()
-    assert out.out.splitlines() == ["check_demo: ok: 14 pages, 4 site pages, 17 expected entries"]
+    assert out.out.splitlines() == ["check_demo: ok: 15 pages, 4 site pages, 17 expected entries"]
     assert out.err == ""
 
 
-@pytest.mark.parametrize("case", ["required-absent", "pending-overlay-present"])
+@pytest.mark.parametrize("case", ["required-absent", "pending-view-present", "pending-overlay-present"])
 def test_expected_arg(case, copy):
     if case == "required-absent":
-        expected = tuple(e._replace(state="required") if e.path == "daily.html" else e for e in check_demo.EXPECTED)
-        problem = "daily.html: required by the expected list (#34) and missing"
+        expected = (*check_demo.EXPECTED, check_demo.Entry("view", "later.html", None, 999, "required"))
+        problem = "later.html: required by the expected list (#999) and missing"
+    elif case == "pending-view-present":
+        expected = tuple(e._replace(state="pending") if e.path == "daily.html" else e for e in check_demo.EXPECTED)
+        problem = "daily.html: " + PENDING.format(34)
     else:
         expected = tuple(e._replace(state="pending") if e.element == "trace" else e
                          for e in check_demo.EXPECTED)
@@ -381,7 +383,7 @@ def test_expected_list_is_well_formed():
         ("overlay", f"sites/{SMALL}.html", "req-path", 77, "required"),
         ("overlay", f"sites/{SMALL}.html", "served-elsewhere", 21, "required"),
         ("view", "strategic.html", None, 23, "required"),
-        ("view", "daily.html", None, 34, "pending"),
+        ("view", "daily.html", None, 34, "required"),
         ("view", "week.html", None, 38, "required"),
         ("view", "lanes.html", None, 288, "required"),
         ("data", "week-plan.json", None, 61, "required"),
@@ -395,8 +397,6 @@ def test_links_agree_with_helpers(demo_out):
     links = check_demo.links(demo_out)
     compared = 0
     for page, href, problem in links:
-        if href.startswith("#"):
-            continue
         assert (problem is None) == lands(demo_out, page, href), (page, href, problem)
         compared += 1
     assert compared >= 9

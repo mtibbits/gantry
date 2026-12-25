@@ -71,7 +71,7 @@ def test_page_rules_well_formed():
         assert items == sorted(set(items)), key
     assert "gantry-data" in checked["own_script_ids"]
     assert "script" in checked["allowed_tags"]
-    assert "details" not in checked["allowed_tags"]
+    assert "dialog" not in checked["allowed_tags"]
     assert not [a for a in checked["allowed_attrs"] if a.startswith("on")]
 
 
@@ -232,7 +232,7 @@ ONE_PER_RULE = [
     ("stray_script", '<script id="stray">1</script>', ("script", "script", "stray"),
      "script id not the page's own: <script id=\"stray\">"),
     ("idless_script", "<script>1</script>", ("script", "script", None), "script id not the page's own: <script>"),
-    ("tag", "<details>note</details>", ("tag", "details", None), "tag not allowed: <details>"),
+    ("tag", "<dialog>note</dialog>", ("tag", "dialog", None), "tag not allowed: <dialog>"),
     ("attribute", '<div onclick="x">y</div>', ("attribute", "div", "onclick"), "attribute not allowed: onclick on <div>"),
     ("rel_on_div", '<div rel="noopener">y</div>', ("attribute", "div", "rel"), "attribute not allowed: rel on <div>"),
     ("target_on_div", '<div target="_blank">y</div>', ("attribute", "div", "target"),
@@ -345,17 +345,17 @@ def test_page_safe_refuses_non_json_data():
 
 
 def test_page_safe_tag_outside_rules():
-    page = hostile_page(body_extra="<details>note</details>")
-    with pytest.raises(AssertionError, match="tag not allowed: <details>"):
+    page = hostile_page(body_extra="<dialog>note</dialog>")
+    with pytest.raises(AssertionError, match="tag not allowed: <dialog>"):
         assert_page_safe(page, HOSTILE)
-    rules2 = _appended("allowed_tags", "details")
+    rules2 = _appended("allowed_tags", "dialog")
     assert assert_page_safe(page, HOSTILE, rules=rules2)["values"] == list(HOSTILE)
     assert page_findings(page, rules=rules2) == []
 
 
 def test_rules_default_resolved_at_call_time(monkeypatch):
-    page = hostile_page(body_extra="<details>note</details>")
-    monkeypatch.setattr(page_safety, "RULES", _appended("allowed_tags", "details"))
+    page = hostile_page(body_extra="<dialog>note</dialog>")
+    monkeypatch.setattr(page_safety, "RULES", _appended("allowed_tags", "dialog"))
     assert assert_page_safe(page, HOSTILE)["values"] == list(HOSTILE)
 
 
@@ -796,18 +796,18 @@ def test_harness_lists_unrendered(node, tmp_path):
     assert found == Planted([], [], ["{{DATA}}"])
 
 
-SCRIPT_DETAILS = RENDER_SCRIPT + "\n" + "\n".join([
-    'const details = document.createElement("details");',
-    'details.textContent = "note";',
-    "document.body.appendChild(details);",
+SCRIPT_DIALOG = RENDER_SCRIPT + "\n" + "\n".join([
+    'const dialog = document.createElement("dialog");',
+    'dialog.textContent = "note";',
+    "document.body.appendChild(dialog);",
 ])
 
 
 def test_harness_reports_tag_outside_rules(node, tmp_path, monkeypatch):
-    text = hostile_page(script=SCRIPT_DETAILS)
-    widened = _appended("allowed_tags", "details")
+    text = hostile_page(script=SCRIPT_DIALOG)
+    widened = _appended("allowed_tags", "dialog")
     with open_page(write_page(tmp_path, text)) as page:
-        assert page.planted_nodes([]).violations == [{"rule": "tag", "tag": "details", "attr": None}]
+        assert page.planted_nodes([]).violations == [{"rule": "tag", "tag": "dialog", "attr": None}]
         assert page_findings(text) == []
         assert page.planted_nodes([], rules=widened).violations == []
         monkeypatch.setattr(page_safety, "RULES", widened)
@@ -822,7 +822,7 @@ AGREE = [
     *[(c[0], lambda extra=c[1]: hostile_page(body_extra=extra), None) for c in ONE_PER_RULE],
     ("element_context", _known_bad_text("element_context.html"), None),
     ("attribute_context", _known_bad_text("attribute_context.html"), None),
-    ("details_widened", lambda: hostile_page(body_extra="<details>note</details>"), _appended("allowed_tags", "details")),
+    ("dialog_widened", lambda: hostile_page(body_extra="<dialog>note</dialog>"), _appended("allowed_tags", "dialog")),
 ]
 
 

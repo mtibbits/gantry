@@ -4,9 +4,9 @@ that are not leaves yet (#30). docs/fires-list.md states the rules.
 The module owns its report kinds and its report entry, never
 gantry.model's, and takes only its sort key (report_key) from gantry.model:
 no site's report holds a fires-list entry, and the full
-build keeps the list it read, report included, on its result for the fire
-collector (#32) and the daily page (#34). Every
-`line` is a 1-based file line. No message holds a path: the file is always
+build keeps the list it read, report included, on its result. The fire
+collector (#32) reads it, and the daily page (#34) shows how many entries the
+report has. Every `line` is a 1-based file line. No message holds a path: the file is always
 "the fires list", named by its config key.
 """
 

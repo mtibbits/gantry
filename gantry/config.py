@@ -91,7 +91,8 @@ REQUIREMENTS_KEYS = (
     Key("br_namespace", "id_token", False, DEFAULT_BR_NAMESPACE, "#15", "`br_namespace`"),
 )
 
-# The refresh job's table (#35): gantry refresh reads it; a build reads only `dir`, as a root.
+# The refresh job's table (#35): gantry refresh reads it. A build reads `dir`, as a root and for the update
+# record, and `interval_minutes`, both for the daily page (#34).
 REFRESH_KEYS = (
     Key("dir", "path", False, None, "#35", "`dir`", "directory"),
     Key("interval_minutes", "int_1_to_1440", False, 15, "#35", "`interval_minutes`"),

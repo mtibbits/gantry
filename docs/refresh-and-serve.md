@@ -129,7 +129,7 @@ they are pointed (the data clones).
 - `current`: the live generation's id and nothing else (no path, no
   newline).
 - `generations/<id>`: one folder per generation, each a complete output
-  folder (`index.html`, `sites/`, `week.html`, `lanes.html` when there is a lane
+  folder (`index.html`, `sites/`, `daily.html`, `week.html`, `lanes.html` when there is a lane
   plan, `strategic.html`, `rtm.html`, `rtm.csv`, `week-plan.json`,
   `build.json`, and the look-back pages, `look-back-week-<start>.html`, when
   the config has a `[look_back]` table). An id is the run's UTC time and a random
@@ -211,7 +211,8 @@ forms:
 }
 ```
 
-A reader (#34's daily page; `gantry.refresh.read_update_record(roots, path)`)
+A reader (the daily page, [daily-screen.md](daily-screen.md#what-stops-confirmation);
+`gantry.refresh.read_update_record(roots, path)`)
 gets one of four statuses, and never an exception:
 
 - `ok`: a well-formed version-1 record;

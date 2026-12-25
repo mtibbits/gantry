@@ -99,7 +99,7 @@ def test_problem_sites_listed_run_exits_0(tmp_path, capsys):
     # (#20, #71), then the fires line (#32): marsh's WBS.md and each problem site's P0 and STUCK sources
     # are not read.
     lines = captured.out.splitlines()
-    assert len(lines) == len(READABLE) + len(LOOK_BACKS) + 10
+    assert len(lines) == len(READABLE) + len(LOOK_BACKS) + 11
     assert lines[-1] == "fires: 9; sources not fully read: 5"
 
 
@@ -179,7 +179,7 @@ def test_unmatched_site_table_warns(tmp_path, capsys):
     # (#23), rtm.html and rtm.csv (#73), the index and the plan file, then the in-trace sample sites' trace lines
     # (#20, #71), then the fires line (#32).
     lines = captured.out.splitlines()
-    assert len(lines) == len(READABLE) + len(LOOK_BACKS) + 10
+    assert len(lines) == len(READABLE) + len(LOOK_BACKS) + 11
     assert lines[-1] == "fires: 9; sources not fully read: 1"
 
 
@@ -242,11 +242,11 @@ def test_nul_devdoc_dir_is_a_site_problem_not_a_crash(tmp_path, capsys):
     assert sites[1].problem is None
     capsys.readouterr()
     assert main(["build", "--config", str(p)]) == 0
-    # The page, week.html, strategic.html, rtm.html and rtm.csv (#73), the index, the plan file, then the
+    # The page, daily.html (#34), week.html, strategic.html, rtm.html and rtm.csv (#73), the index, the plan file, then the
     # fires line (#32): no fires_list, the NUL site's P0 and STUCK sources are not read, and alpha's WBS.md
     # has no node line.
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == 8
+    assert len(lines) == 9
     assert lines[-1] == "fires: 0; sources not fully read: 4"
 
 

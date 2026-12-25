@@ -75,11 +75,11 @@ reword it and that test together. -->
 | `as_of` | TOML date (a string is refused) | no | the build machine's local date when the run starts | the date a build treats as today | every dated view |
 | `default_unit_hours` | positive number, integer or float (0, a negative, infinity, an integer too large to convert to a float, or a boolean is refused) | no | `6` | the agent-hours given to a leaf with no estimate | #9 |
 | `portfolio_file` | path | no | none | the installation's portfolio file ([format](portfolio-file.md)); `gantry portfolio` checks it; the build reads its business requirements, for the trace (#20), its capacity settings and allocations, for the week plan (#61, #37), where a capacity declaration in devagent's config, when the plan uses it, resizes the file's attention hours, or supplies them, and replaces its agent lanes (#39), and its allocations, `serves` lists and checks, for the strategic page (#23), its `[thresholds]`, for the strategic page's time thieves (#29), and its `[milestone]`, for the strategic page's band (#24) | #22 |
-| `fires_list` | path | no | none | the installation's fires list, its things that need the operator now ([format](fires-list.md)); `gantry fires` checks it; the full build reads it for its fires ([fires](daily-screen.md#fires)); the strategic page counts them per site and those that name no site ([time thieves](strategic-page.md#time-thieves), #29), and the daily screen (#34) will list them | #30 |
+| `fires_list` | path | no | none | the installation's fires list, its things that need the operator now ([format](fires-list.md)); `gantry fires` checks it; the full build reads it for its fires ([fires](daily-screen.md#fires)); the strategic page counts them per site and those that name no site ([time thieves](strategic-page.md#time-thieves), #29), and the daily page lists them ([the page](daily-screen.md#the-page), #34) | #30 |
 | `fires_check_days` | integer, 1 or more (a float or a boolean is refused) | no | `3` | an open fire this many whole days old is flagged "still a fire?"; it is here and not in the portfolio file's `[thresholds]` because the fires list is a fail-closed source, whose flag must not depend on a portfolio file being configured or readable | #30 |
 | `[requirements]` | table | no | none | settings for requirements files | #15 |
 | `[site.<name>]` | table | no | none | per-site overrides, keyed by the devagent `[project.<name>]` table name | #7 |
-| `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads only its `dir`, as a read-only root | #35 |
+| `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads the update record in its `dir`, a read-only root, and its `interval_minutes`, both for [the daily page](daily-screen.md#what-stops-confirmation) | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
@@ -457,7 +457,8 @@ empty one, is an error: a build with no sites almost always means
 a wrong path.
 
 `gantry build` builds every site: each site's worksite page to
-`<output_dir>/sites/<name>.html`, then the week view,
+`<output_dir>/sites/<name>.html`, then the daily page,
+`<output_dir>/daily.html` ([daily-screen.md](daily-screen.md#the-page)), then the week view,
 `<output_dir>/week.html`, then, only with the `lane_plan` key, the lane board,
 `<output_dir>/lanes.html` ([lane-board.md](lane-board.md#the-page)), then, when the config has a
 `[look_back]` table, each look-back page,
@@ -494,8 +495,8 @@ pages, the index, the reasons and the errors. The page's durations use
 
 | Code | Meaning |
 |---|---|
-| 0 | the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
-| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
+| 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page and the index were written and at least one site page was written (sites not built and warnings do not change it), or `--site` wrote its page |
+| 1 | a config error: the installation config or devagent's config is missing, unreadable, invalid or refused; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; or, with `--site`, a site that is not configured, clashes in case with an earlier site or cannot be built, a render error, or a page that cannot be written |
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do
