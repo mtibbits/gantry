@@ -545,9 +545,9 @@ Above the tasks is the label `context as seen by this build machine`: the
 checklists, plans and STUCK markers are read from this machine's copy of the
 planning directories, and one that exists only on another machine is not seen.
 No context line is ever blank. The checklist line stops at the first rule that
-applies, so a parked step or a STUCK marker is shown without a word on a
-checklist that is missing or could not be read; when nothing comes before it,
-that record is named.
+applies, so a held question or a STUCK marker is shown without a word on a
+checklist that is missing or could not be read. With no such marker, that
+record is named.
 
 ### The checklist line
 

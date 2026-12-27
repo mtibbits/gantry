@@ -877,9 +877,9 @@ listed.
 
 The lane totals, the boxes, the hours note and the Two limits figure round an
 hour figure to at most two decimals, as
-[the week view](week-plan.md#the-week-view-page) does: `1.83 h`. The figures
-that the page's script writes, in the schedule and the leaf details, have at
-most one.
+[the week view](week-plan.md#the-week-view-page) does: `1.83 h`. The path to a
+requirement's work, and the figures that the page's script writes in the
+schedule and the leaf details, have at most one.
 
 A box shows the leaf's key, its priority as written and its hours, then its
 title cut to 40 characters; the full key, title and priority are in the
@@ -1559,7 +1559,7 @@ it in each trace row's `path`; the page's script only draws it.
   ` ({n} unestimated)` follows when the path holds an unestimated leaf.
   Then `Longest chain: {hours} agent-hours, about {days}`, the days
   `{n} working days` or `1 working day`. Hours are half up to one decimal,
-  a whole number bare, as everywhere on the page. The end-day line is
+  a whole number bare. The end-day line is
   `In the current schedule on {lanes}, its serving work ends in working day {day}`.
 - **D against E.** D, the chain's days, is its hours at 6 a day, half up
   with no floor: a chain under half a day reads "about 0 working days", as
