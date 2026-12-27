@@ -155,6 +155,8 @@ ALLOWED_NAMES = {
     "pathlib.PureWindowsPath": "a path value with no file-system methods",
     "io.StringIO": "an in-memory text buffer",
     "io.BytesIO": "an in-memory byte buffer",
+    "io.RawIOBase": "a base class for a stream of the caller's own; opens nothing",
+    "io.BufferedReader": "a buffer over a stream handed to it; opens nothing by name",
     "logging.getLogger": "returns a logger; handlers are configured elsewhere",
 }
 
@@ -198,6 +200,11 @@ SERVE = (
     "the page server (#64): it listens only on the address [serve] address names, answers "
     "only requests addressed to it and opens no connection of its own; every file it serves "
     "is read through gantry/roots.py"
+)
+FETCH = (
+    "the fetch (#282): it connects only to addresses the installation config names, only gantry serve may import "
+    "it, and the TLS library reads the system's trust store, or the one SSL_CERT_FILE and SSL_CERT_DIR name, "
+    "without gantry/roots.py"
 )
 SNAPSHOT_CLAUDE = (
     "gantry snapshot starts one program, claude agents --json, bounds it and stops its process "
@@ -245,6 +252,19 @@ EXCEPTIONS = {
     ("gantry/refresh.py", "msvcrt"): Admit(1, REFRESH),
     ("gantry/refresh.py", "msvcrt.locking"): Admit(1, REFRESH),
     ("gantry/refresh.py", "msvcrt.LK_NBLCK"): Admit(1, REFRESH),
+    ("gantry/live_fetch.py", "http.client"): Admit(2, FETCH),
+    ("gantry/live_fetch.py", "http.client.HTTPConnection"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "http.client.HTTPException"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "socket"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "socket.SOCK_STREAM"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "socket.getaddrinfo"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "socket.socket"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl.PROTOCOL_TLS_CLIENT"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl.SSLContext"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl.SSLEOFError"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl.SSLError"): Admit(1, FETCH),
+    ("gantry/live_fetch.py", "ssl.SSLZeroReturnError"): Admit(1, FETCH),
     ("gantry/serve.py", "http.server.ThreadingHTTPServer"): Admit(1, SERVE),
     ("gantry/serve.py", "http.server.BaseHTTPRequestHandler"): Admit(1, SERVE),
     ("gantry/serve.py", "http.server.HTTPServer"): Admit(1, SERVE),
@@ -303,6 +323,7 @@ KEPT = frozenset({
     "gantry/lane_plan.py",
     "gantry/lane_states.py",
     "gantry/links.py",
+    "gantry/live_fetch.py",
     "gantry/live_records.py",
     "gantry/live_snapshot.py",
     "gantry/model.py",
