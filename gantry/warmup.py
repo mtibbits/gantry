@@ -4,7 +4,10 @@ context_lines words one leaf's records. It never leaves a missing or unreadable 
 read as "nothing to do". docs/daily-screen.md, "The warm-up list", states the words and the order of the rules.
 """
 
-from gantry.devagent_records import ABSENT, FOLDER_MISSING, LISTED, PRESENT, READ, UNREADABLE, QuestionMarker
+import re
+
+from gantry.devagent_records import (ABSENT, CHECKBOX, FOLDER_MISSING, LISTED, NONE, PRESENT, READ, UNREADABLE,
+                                     UNRECOGNISED, QuestionMarker)
 
 NOT_READ = "devagent records could not be read: {reason}"
 NO_RECORDS = "records not read"  # the reason when the build has no records for the site
@@ -31,6 +34,20 @@ NEXT_STEP = "next: step {number} {name} ({state})"
 GLYPH_WORDS = {" ": "not started", "~": "in progress", "?": "blocked externally",
                "!": "marked stuck; no STUCK marker"}
 OTHER_GLYPH = "state not known"
+
+NEXT_TASK = "next task: {task}"
+ALL_TICKED = "all plan tasks ticked"
+FIRST_TASK = "first task: {task} (this plan does not mark tasks done)"
+OTHER_SHAPE = "the plan's task list is in a shape Gantry does not read"
+NO_TASKS = "the plan lists no tasks"
+NO_PLAN_FILE = "no plan yet"
+PLAN_UNREADABLE = "plan could not be read"
+NO_TEXT = "(no text)"
+
+LINE_MAX = 160  # code points of a whole context line
+ELLIPSIS = "\u2026"
+# ASCII white space only: str.split() and \s also match U+2028, U+2029 and the no-break space.
+SPACES_RE = re.compile(r"[ \t\n\r\v\f]+")
 
 
 # --- one leaf's context lines -----------------------------------------------------------------
@@ -70,9 +87,28 @@ def _checklist_line(folder) -> str:
     return NEXT_STEP.format(number=step.number, name=step.name, state=GLYPH_WORDS.get(step.glyph, OTHER_GLYPH))
 
 
-def context_lines(leaf, site_records) -> list[str]:
-    """What the build machine's devagent records say of the leaf's issue. `site_records` is its site's SiteRecords,
-    or None when the build has none; the folder in it must come from read_issue_records, which opens every file."""
+def _plan_line(plan) -> str:
+    """The plan's next task, or its first when it marks none done, or why there is neither."""
+    if plan.status != PRESENT:
+        return NO_PLAN_FILE if plan.status == ABSENT else PLAN_UNREADABLE
+    state = plan.value
+    if state.shape == UNRECOGNISED:
+        return OTHER_SHAPE
+    if state.shape == NONE:
+        return NO_TASKS
+    if state.next_task is None:
+        return ALL_TICKED
+    form = NEXT_TASK if state.shape == CHECKBOX and state.marks_done else FIRST_TASK
+    return form.format(task=state.next_task if state.next_task.strip() else NO_TEXT)
+
+
+def one_line_cut(text) -> str:
+    """The text on one line, each run of white space one space, cut to LINE_MAX code points with an ellipsis."""
+    line = SPACES_RE.sub(" ", text)
+    return line if len(line) <= LINE_MAX else line[:LINE_MAX - 1] + ELLIPSIS
+
+
+def _lines(leaf, site_records) -> list[str]:
     if site_records is None or site_records.status != READ:
         return [NOT_READ.format(reason=getattr(site_records, "reason", None) or NO_RECORDS)]
     if leaf.issue is None:
@@ -88,4 +124,11 @@ def context_lines(leaf, site_records) -> list[str]:
             raise ValueError(f"the {name} of {leaf.issue} was not opened")
     if all(record.reason == FOLDER_MISSING for record in records.values()):
         return [NO_FOLDER]
-    return [_checklist_line(folder)]
+    return [_checklist_line(folder), _plan_line(folder.plan)]
+
+
+def context_lines(leaf, site_records) -> list[str]:
+    """What the build machine's devagent records say of the leaf's issue, in one or two lines. `site_records` is
+    its site's SiteRecords, or None when the build has none; the leaf's folder in it must come from
+    read_issue_records, which opens every file."""
+    return [one_line_cut(line) for line in _lines(leaf, site_records)]

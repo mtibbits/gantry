@@ -9,7 +9,7 @@ import pytest
 
 import helpers_portfolio as hp
 from gantry import devagent_records as dr
-from gantry.warmup import context_lines
+from gantry.warmup import context_lines, one_line_cut
 from helpers_config import sample_build
 from helpers_warmup import ISSUE, UNREAD, checklist, folder, records, site_records, stuck
 from test_question_markers import answer_block, kind_text, question_text
@@ -153,3 +153,58 @@ def test_a_record_that_was_not_opened_raises(name):
     listed = dataclasses.replace(folder(checklist=NEXT), **{name: dr.Record(dr.LISTED, None, None)})
     with pytest.raises(ValueError, match=f"{name} of {ISSUE} was not opened"):
         lines(site_records(listed))
+
+
+# --- the plan line and the cut ----------------------------------------------------------------
+
+
+BOXES = "## Tasks\n\n- [x] Sound the channel\n- [ ] Dredge the berth\n- [ ] Lay the fenders\n"
+UNMARKED = "first task: Sound the channel (this plan does not mark tasks done)"
+
+
+@pytest.mark.parametrize("plan, line", [
+    (BOXES, "next task: Dredge the berth"),
+    (BOXES.replace("[ ]", "[X]"), "all plan tasks ticked"),
+    (BOXES.replace("[x]", "[ ]"), UNMARKED),
+    ("## Tasks\n\n### Task 1: Sound the channel\n", UNMARKED.replace("Sound", "Task 1: Sound")),
+    ("## Tasks\n\n1. Sound the channel\n2. Dredge the berth\n", UNMARKED),
+    ("## Tasks\n\nSound the channel, then dredge.\n", "the plan's task list is in a shape Gantry does not read"),
+    ("# Plan\n\nDredge it.\n", "the plan lists no tasks"),
+    (None, "no plan yet"),
+    (UNREAD, "plan could not be read"),
+    ("## Tasks\n\n- [x] Sound the channel\n- [ ] \n", "next task: (no text)"),
+    ("## Tasks\n\n- [ ]  \t\n", UNMARKED.replace("Sound the channel", "(no text)")),
+])
+def test_plan_line(plan, line):
+    assert lines(records(checklist=NEXT, plan=plan)) == ["next: step 2 draft (not started)", line]
+
+
+def test_two_lines_at_most():
+    """A site or a leaf with no records to read gets one line; every other checklist line is followed by the plan's."""
+    one = [lines(None), lines(records(), NO_ISSUE_LEAF), lines(site_records()),
+           lines(site_records(skipped={ISSUE: dr.SKIPPED_LINK}))]
+    assert [len(got) for got in one] == [1, 1, 1, 1]
+    states = [{"checklist": state, "stuck": marker} for state in (PARKED, NEXT, DONE, NO_STEPS, UNREAD, None)
+              for marker in (None, MARKER, UNREAD, QUESTION, question_text(answer_block()))]
+    for files in states:
+        got = lines(records(**files, plan=BOXES))
+        assert len(got) == 2 and got[1] == "next task: Dredge the berth", files
+
+
+@pytest.mark.parametrize("letter", ["a", "\U0001f6a2"], ids=["ascii", "outside_bmp"])
+def test_line_cut(letter):
+    got = lines(records(checklist=NEXT, plan=f"## Tasks\n\n- [x] done\n- [ ] {letter * 200}\n"))[1]
+    assert got == "next task: " + letter * 148 + "\u2026" and len(got) == 160
+    assert one_line_cut(letter * 160) == letter * 160
+    assert one_line_cut(letter * 161) == letter * 159 + "\u2026"
+    # The cut never strips: a space as the 159th character stays, so a cut line is always 160 long.
+    assert one_line_cut(letter * 158 + " " + letter * 9) == letter * 158 + " \u2026"
+
+
+def test_one_line():
+    reason = "no berth:\nthe quay\tis\r\n \n full"
+    got = lines(records(checklist=NEXT, stuck=stuck(reason=reason), plan="## Tasks\n\n- [x] a\n- [ ] lay\t \tit\n"))
+    assert got == ["stuck at step 2 draft: no berth: the quay is full", "next task: lay it"]
+    kept = "a\u2028b\u2029c\u00a0d"
+    assert one_line_cut(kept) == kept
+    assert one_line_cut("a\v\f b") == "a b"
