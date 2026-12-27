@@ -294,9 +294,8 @@ Gantry never runs it.
   step, reason and time from here, except a question's, which come from its
   file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
-  `next_step` and `next_step_number` are read for the warm-up list (#33) and
-  used by no build output yet: the phase rows
-  read the checklist itself. `checklist` is `absent` also for a refused
+  `next_step` and `next_step_number` are used by no build output: the phase
+  rows and the warm-up list (#33) read the checklist itself. `checklist` is `absent` also for a refused
   issue and for a folder or checklist devagent could not read. The map is
   read-only.
 - `issue_facts_skipped`: one `(project, issue, place, problem)` per issue
@@ -875,6 +874,12 @@ it is critical; a top-level leaf's link to an epic leaf crosses lanes too.
 Below the network, the critical path (the one chain the page names), the
 near-critical leaves by slack, and the hours-weighted heaviest chain are
 listed.
+
+The lane totals, the boxes, the hours note and the Two limits figure round an
+hour figure to at most two decimals, as
+[the week view](week-plan.md#the-week-view-page) does: `1.83 h`. The path to a
+requirement's work, and the figures that the page's script writes in the
+schedule and the leaf details, have at most one.
 
 A box shows the leaf's key, its priority as written and its hours, then its
 title cut to 40 characters; the full key, title and priority are in the
@@ -1554,7 +1559,7 @@ it in each trace row's `path`; the page's script only draws it.
   ` ({n} unestimated)` follows when the path holds an unestimated leaf.
   Then `Longest chain: {hours} agent-hours, about {days}`, the days
   `{n} working days` or `1 working day`. Hours are half up to one decimal,
-  a whole number bare, as everywhere on the page. The end-day line is
+  a whole number bare. The end-day line is
   `In the current schedule on {lanes}, its serving work ends in working day {day}`.
 - **D against E.** D, the chain's days, is its hours at 6 a day, half up
   with no floor: a chain under half a day reads "about 0 working days", as

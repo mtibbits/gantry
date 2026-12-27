@@ -729,10 +729,6 @@ NO_TIER_SLASH = 0.7
 XMARK_BOX, XMARK_DOT, XMARK_GAP = 12, 6, 4.5
 
 
-def _h(hours):
-    return f"{hours:g} h"
-
-
 def _text(cls, x, y, value, anchor=None):
     extra = f' text-anchor="{anchor}"' if anchor else ""
     return f'<text class="{cls}" x="{_n(x)}" y="{_n(y)}"{extra}>{esc(value)}</text>'
@@ -791,7 +787,7 @@ def _lane_label(lane, top, tiers_shown):
     for j, ln in enumerate(names):
         out.append(_text("lane-name", 14, ty + 16 + j * 14, ln))
     y = ty + 16 + len(names) * 14 + 4
-    out.append(_text("lane-free", 14, y, f"{lane['open']} open{DOT}{_h(lane['hours'])}"))
+    out.append(_text("lane-free", 14, y, f"{lane['open']} open{DOT}{render.hours_text(lane['hours'])}"))
     if lane["unestimated"]:
         y += 14
         out.append(_text("lane-free", 14, y, _includes(lane["unestimated"])))
@@ -958,7 +954,7 @@ def _network_svg(m):
         out.append(f'<rect class="box" x="{_n(x)}" y="{_n(yy)}" width="{BW}" height="{BH}" rx="3"/>')
         b = leafbox.box(n, leaf["priority"], leaf["title"], leaf["models"])
         out.append(_text("nid", x + 8, yy + 15, b.key))
-        meta = ([b.priority] if b.priority is not None else []) + [_h(leaf["hours"])]
+        meta = ([b.priority] if b.priority is not None else []) + [render.hours_text(leaf["hours"])]
         out.append(_text("nmeta", x + BW - 8, yy + 15, DOT.join(meta), "end"))
         for j, ln in enumerate(b.title_lines):
             out.append(_text("ntitle", x + 8, yy + 30 + j * 12.5, ln))
@@ -999,6 +995,7 @@ def _limits_svg(m):
     ch_hi = sum(leaves[k]["hi"] for k in path)
     tot = m["totals"]
     tot_lo, tot_hi = tot["hours_lo"], tot["hours_hi"]
+    chain_from, chain_to, open_from, open_to = map(render.hundredths, (ch_lo, ch_hi, tot_lo, tot_hi))
     scale = 560 / tot_hi if tot_hi > 0 else 0
     unest = m["unestimated"]
     xsite = bool(m["network"]["foreign_only"])
@@ -1009,7 +1006,7 @@ def _limits_svg(m):
                f'<rect class="bar-crit span" x="{_n(190 + ch_lo * scale)}" y="16" '
                f'width="{_n((ch_hi - ch_lo) * scale)}" height="20"/>',
                f'<g data-unestimated="{unest["path"]}">']
-        value, x = f"{ch_lo:g}{DASH}{ch_hi:g} h", 190 + ch_hi * scale + 8
+        value, x = f"{chain_from}{DASH}{chain_to} h", 190 + ch_hi * scale + 8
         if x + VAL_CHAR_WIDTH * len(value) <= 760:
             out.append(_text("lim-val", x, 31, value))
         else:
@@ -1030,16 +1027,16 @@ def _limits_svg(m):
             f'<rect class="bar-open span" x="{_n(190 + tot_lo * scale)}" y="{64 + dy}" '
             f'width="{_n((tot_hi - tot_lo) * scale)}" height="20"/>',
             f'<g data-unestimated="{unest["site"]}">',
-            _text("lim-val", 750, 102 + dy, f"{tot_lo:g}{DASH}{tot_hi:g} h", "end")]
+            _text("lim-val", 750, 102 + dy, f"{open_from}{DASH}{open_to} h", "end")]
     if unest["site"]:
         out.append(_text("lim-note", 750, 118 + dy, _includes(unest["site"]), "end"))
         dy += 16
     out += ["</g>",
             f'<line class="lim-axis" x1="190" y1="{110 + dy}" x2="750" y2="{110 + dy}"/>',
             _text("lim-note", 190, 128 + dy, "agent-hours; solid to the low estimate, pale to the high one")]
-    label = (f"The critical chain is {ch_lo:g} to {ch_hi:g} agent-hours; all open work is {tot_lo:g} to "
-             f"{tot_hi:g} agent-hours." if path else
-             f"There is no critical chain; all open work is {tot_lo:g} to {tot_hi:g} agent-hours.")
+    label = (f"The critical chain is {chain_from} to {chain_to} agent-hours; all open work is {open_from} to "
+             f"{open_to} agent-hours." if path else
+             f"There is no critical chain; all open work is {open_from} to {open_to} agent-hours.")
     svg = (f'<svg viewBox="0 0 760 {136 + dy}" role="img" aria-label="{esc(label)}">' + "".join(out) + "</svg>")
     days = {"hpd": HOURS_PER_DAY, "c": _round(tot_lo / HOURS_PER_DAY), "d": _round(tot_hi / HOURS_PER_DAY)}
     if path:
@@ -1332,10 +1329,11 @@ def render_model(m, *, stamp="") -> str:
     if not heavy["keys"]:
         hours_note = HOURS_NOTE_NONE_XSITE if net["foreign_only"] else HOURS_NOTE_NONE
     elif heavy["same"]:
-        hours_note = f"Weighting each leaf by its hours picks the same chain, {_h(heavy['hours'])} end to end."
+        hours_note = ("Weighting each leaf by its hours picks the same chain, "
+                      f"{render.hours_text(heavy['hours'])} end to end.")
     else:
         hours_note = (f"Weighting each leaf by its hours picks a different chain: {ARROW.join(heavy['keys'])}, "
-                      f"{_h(heavy['hours'])} end to end.")
+                      f"{render.hours_text(heavy['hours'])} end to end.")
     unest = m["unestimated"]
     if unest["heaviest"]:
         hours_note = f"{hours_note[:-1]}; {_includes(unest['heaviest'])}."

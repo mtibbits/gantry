@@ -20,17 +20,17 @@ from fractions import Fraction
 
 from gantry import measured, phases, planner, render
 from gantry.links import leaf_href
-from gantry.portfolio_file import WEEKDAYS
+from gantry.portfolio_file import WEEKDAY_NAMES, WEEKDAYS
 from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, hundredths, unestimated_text
 from gantry.sites import shown
 from gantry.views import leafbox, nav
 from gantry.views.worksite import DOT, FLAG, _count_line, _script
+from gantry.warmup import LANE
 
 PAGE = "week.html"
 TITLE = "Week view"
 LINK = (TITLE, PAGE)
 
-WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 WEEKDAY_OF = dict(zip(WEEKDAYS, WEEKDAY_NAMES))  # the plan's weekday, "mon" to "sun", to its name
 DAY_HEAD = "{weekday} {date}"
 TODAY = "today"
@@ -40,7 +40,7 @@ RESERVED = "reserved {start}, {hours}"
 RESERVED_LABEL = "reserved {start}, {hours}: {label}"  # only when the label is not blank
 NO_BLOCKS = "no block planned"
 START_COST = "start cost {hours}"  # a block's head: site, length, START_COST
-LANES_ROW = "runs in a lane; no block needed"
+LANES_ROW = LANE
 LEFT = "left: {attention_pool} {attention}; {lanes_pool} {lanes}"  # pool names from the plan
 STATE_TEXTS = {"in_progress": "in progress", "stuck": "stuck"}  # pending: none; unknown: raw
 P0_MARK = "P0"  # started, fair_share: none; unknown tier: raw

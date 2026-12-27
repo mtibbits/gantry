@@ -5,7 +5,7 @@ and the result is a real BuildResult that holds only what the page reads.
 """
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +13,7 @@ from gantry.build import BuildResult
 from gantry.fires import Fire, FireReport, SourceStatus
 from gantry.refresh import UpdateRead, parse_update_record
 from gantry.views.daily import daily_value
+from gantry.warmup import WarmUp, WarmUpItem
 
 SHAPES = json.loads((Path(__file__).resolve().parent / "fixtures" / "daily" / "shapes.json").read_bytes())
 ZONE = timezone(timedelta(hours=1))
@@ -44,8 +45,20 @@ def update(shape, **changes):
     return parse_update_record(json.dumps({**RECORD, **SHAPES["updates"][shape], **changes}).encode("utf-8"))
 
 
+def warm_item(**changes):
+    """One task of the warm-up list (#33)."""
+    return WarmUpItem(**{
+        "site": "harbor", "leaf_key": "Issue-8", "issue": "Issue-8", "title": "Mend the net", "estimate_text": "2-4 h",
+        "blocks": ((1, 2.0),), "continues": None,
+        "context": ("next: step 2 draft (not started)", "no plan yet"), **changes})
+
+
+def warm_up(*items, day=date(2026, 1, 20), status="planned", reason=None):
+    return WarmUp(day, status, reason, items)
+
+
 def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, interval=15, pages=("harbor",),
-           parked=None, no_leaf=None, built=BUILT):
+           parked=None, no_leaf=None, built=BUILT, warm=warm_up(warm_item())):
     """A BuildResult with these shapes; `fires` and `record` also take values already made,
     and `record` None, for no [refresh] dir."""
     fires = tuple(fire(one) if isinstance(one, str) else one for one in fires)
@@ -53,7 +66,7 @@ def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, i
     config = SimpleNamespace(refresh=SimpleNamespace(interval_minutes=interval))
     return BuildResult(config, (), (), {}, {name: "" for name in pages}, (), SAMPLE_STAMP if sample else STAMP, None,
                        fires=report, sample_mode=sample, built_at=built, newer_sites=newer,
-                       update=update(record) if isinstance(record, str) else record)
+                       update=update(record) if isinstance(record, str) else record, warm_up=warm)
 
 
 def value(*args, **parts):

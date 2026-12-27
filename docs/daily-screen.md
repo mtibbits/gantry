@@ -1,9 +1,9 @@
 # The daily screen
 
 The daily screen is the operator's phone view: anything on fire first, then
-today's tasks to start warming up on (planned, #33). This document states
-what a full build collects for it ([Fires](#fires)) and what its page shows
-([The page](#the-page)).
+today's tasks to start warming up on. This document states what a full build
+collects for it ([Fires](#fires), [The warm-up list](#the-warm-up-list)) and
+what its page shows ([The page](#the-page)).
 
 ## Fires
 
@@ -262,9 +262,11 @@ for "nothing on fire" on the page, which also asks how fresh the records are
 
 ### The stdout line
 
-The build reads the checklist of every issue folder, opens no plan (#171)
-and opens only the STUCK markers the portfolio JSON does not document
-(#202), calls a question or gives no kind for (#284). The pages need every
+The build's read of the issue folders reads every checklist, opens no plan
+(#171) and opens only the STUCK markers the portfolio JSON does not document
+(#202), calls a question or gives no kind for (#284). After it, the warm-up
+list reads the few folders of the day's tasks in full
+([What it reads](#what-it-reads)). The pages need every
 folder's checklist for their phase rows (#173), so reading only the folders
 that hold a STUCK file would not do.
 On an installation with hundreds of issue folders that read is still most
@@ -338,9 +340,9 @@ state, headline, reason and note of this section, read from
 gantry/views/daily.py. -->
 
 Every full build writes `<output_dir>/daily.html`, one column for a phone. It
-is drawn from [the report](#the-report), the refresh job's
-[update record](refresh-and-serve.md#the-update-record) and the sites whose
-`WBS.md` is newer than devagent's data. Text from a record is shown as text,
+is drawn from [the report](#the-report), [the warm-up list](#the-warm-up-list),
+the refresh job's [update record](refresh-and-serve.md#the-update-record) and
+the sites whose `WBS.md` is newer than devagent's data. Text from a record is shown as text,
 and the page loads nothing.
 
 **The page does not check its own age yet.** A page left open, or served after
@@ -375,8 +377,8 @@ From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
    are always shown, a zero too. When a site's markers were not read or were
    read with problems, or the fires could not be collected, both add
    `not every marker could be counted`.
-8. "Warm-up": `no week plan yet`. The day's tasks to start warming up on come
-   with #33.
+8. "Warm-up": the day's tasks to start warming up on
+   ([The warm-up list](#the-warm-up-list)).
 9. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
    of every page, which holds the date of the build. Its times are UTC.
 
@@ -490,3 +492,123 @@ same on the page and on the fallback page, unless it says otherwise.
 
 The page's data block holds the value it was drawn from. It is not part of
 this contract.
+
+## The warm-up list
+
+<!-- Editor note: tests/test_daily_page.py::test_doc_states_the_warm_up_list
+pins every wording of gantry/warmup.py in this section, and the order of the
+checklist lines. -->
+
+The warm-up list says what to start thinking about before sitting down: the
+day's planned tasks, each with where it stands. It is today's slice of
+[the week plan](week-plan.md) that the same build made, never a second plan:
+the tasks are the as-of date's planned leaves, in the plan's order (each block
+in turn, then the leaves of the lanes row), and a leaf is listed once, at its
+first place. A full build makes the list once, after it plans the week
+(`gantry.warmup.warm_up`), and keeps it on `BuildResult.warm_up`. A `--site`
+build makes none.
+
+### Which day
+
+The section's `data-status` says which of these it is:
+
+| `data-status` | The section says | When |
+|---|---|---|
+| `planned` | the tasks | the as-of date has a planned leaf |
+| `nothing_today` | `nothing planned for today`, then the next planned day as `<weekday> <date>` and its tasks | the as-of date has none: a day off, or nothing fits |
+| `nothing_planned` | `nothing planned in the next 10 working days` | no day of the plan has a planned leaf |
+| `no_plan` | `no week plan: <reason>` | the build has no week plan; the reason is [the planner's](week-plan.md#when-there-is-no-plan) |
+| `failed` | `the warm-up list could not be made: <reason>` | a fault in this step |
+
+The last three show no task. A fault in this step stops nothing else: the
+build also prints
+`gantry: warning: the warm-up list could not be made: warm-up step failed: <type>`
+on stderr, and the exit code does not change.
+
+### What each task shows
+
+- **Its site and its title.** The title links to the leaf on its site's page
+  when that page was written. A leaf with a blank title shows its key.
+- **Its estimate** in agent hours, for the whole leaf: each end to the nearest
+  half hour, a quarter up, as `2.5-4 h`, or `3 h` when both ends agree. A leaf
+  on the default unit is `unestimated`, with its value when that is not a time:
+  `unestimated (3 pr)`.
+- **Its place in the day**: `block <number>, <hours>`, or
+  `blocks <numbers> and <last>` when the plan puts it in more than one, or
+  `runs in a lane; no block needed`. When the plan also puts it on a later day,
+  `continues <weekday>` follows, for the next one. A block has an order and a
+  length, not a clock time: nothing says when a working day starts.
+- **One or two context lines** from devagent's records of its issue: the
+  checklist line, then the plan line.
+
+Above the tasks is the label `context as seen by this build machine`: the
+checklists, plans and STUCK markers are read from this machine's copy of the
+planning directories, and one that exists only on another machine is not seen.
+No context line is ever blank. The checklist line stops at the first rule that
+applies, so a held question or a STUCK marker is shown without a word on a
+checklist that is missing or could not be read. With no such marker, that
+record is named.
+
+### The checklist line
+
+The first line of this table that applies:
+
+| Line | When |
+|---|---|
+| `devagent records could not be read: <reason>` | the site's records were not read, with their reason, or `records not read` when the build has none for the site; or the issue's folder is a link, which Gantry never follows, or could not be read: `issue folder <reason>`, as `issue folder is a link`. The only line |
+| `no issue id, so no devagent records` | the leaf has no `issue:`. The only line |
+| `issue: is a list, so no devagent records` | the leaf's `issue:` is a list, from which Gantry reads no id. The only line |
+| `no devagent records yet` | the issue has no folder, or its folder holds no checklist, STUCK marker or plan, or it vanished while the build ran. The only line |
+| `holds a question for you at step <number> <name>: <reason>` | the STUCK marker is a question for the operator, not answered |
+| `holds a question for you (step not recorded): <reason>` | the same, when the marker does not say its step |
+| `question answered, but the answer was not finished, at step <number> <name>: <reason>` | the question has an answer and its marker is still there |
+| `question answered, but the answer was not finished (step not recorded): <reason>` | the same, when the marker does not say its step |
+| `parked at step <number> <name>` | the checklist shows a parked step, in an earlier revision too |
+| `parked at step <number> <name>; a STUCK marker is also present` | the same, with a marker that is no question or could not be read |
+| `stuck at step <number> <name>: <reason>` | any other STUCK marker |
+| `stuck (step not recorded): <reason>` | the same, when the marker does not say its step |
+| `STUCK marker could not be read` | there is a marker, and it could not be read |
+| `checklist could not be read` | |
+| `no checklist yet` | the folder has none |
+| `checklist lists no steps` | its current revision has no step line |
+| `all workflow steps done` | every step is done or skipped |
+| `next: step <number> <name> (<state>)` | otherwise: the first step not done or skipped |
+
+A reason that is not there, or blank, is `no reason recorded`. The state of the
+next step is `not started`, `in progress`, `blocked externally` or, for a step
+marked stuck in a folder with no marker, `marked stuck; no STUCK marker`; it is
+`state not known` for a mark that is not one of devagent's.
+
+A question comes before parked because devagent parks an issue it holds on a
+question, and an open question is [a fire](#stuck-markers), parked or not: the
+two parts of the page then agree. Any other marker on a parked issue is no
+fire. A marker's reason comes from its file in full, so it can be longer than
+the first line that a fire shows.
+
+### The plan line
+
+| Line | When |
+|---|---|
+| `next task: <task>` | a check-box plan with a task ticked: the first task not ticked |
+| `all plan tasks ticked` | a check-box plan with every task ticked |
+| `first task: <task> (this plan does not mark tasks done)` | a check-box plan with no task ticked, a plan of `Task` headings, or a numbered one: which task is next is not known |
+| `the plan's task list is in a shape Gantry does not read` | its `## Tasks` section has no task in a known form |
+| `the plan lists no tasks` | |
+| `no plan yet` | the folder has none |
+| `plan could not be read` | |
+
+A task with no text is `(no text)`.
+[Plans](devagent-formats.md#plans) states the shapes.
+
+### Long lines
+
+Each context line is one line: a run of spaces, tabs and line ends in a reason
+or a task is one space. The whole line, its first words included, is cut to 160 characters
+(Unicode code points), the last of them `…`.
+
+### What it reads
+
+The build's own read of the issue folders opens no plan (#171), so this step
+reads the folders of the tasks it lists again, each once, with its plan: a
+handful, not the hundreds a build lists. It reads no other folder, and none
+that the build did not list.

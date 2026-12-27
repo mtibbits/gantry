@@ -14,8 +14,7 @@ part of the daily page's rule for it (docs/daily-screen.md, "What stops
 confirmation").
 
 Callers: the daily screen (#34) shows the report; the time thieves (#29)
-count its fires per site and its site-less fires; the warm-up list (#33)
-reads the same build's records. FireSource,
+count its fires per site and its site-less fires. FireSource,
 FireContext and SourceResult are provisional until a second source outside
 this module binds to them. Record and fires-list text is kept verbatim:
 escaping happens once, where a page renders it.

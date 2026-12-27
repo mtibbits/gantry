@@ -1,6 +1,7 @@
 """The page render helpers: escaping, the one-pass fill, the JSON embedding
 and the fixed class sets (#9)."""
 
+import dataclasses
 import json
 import re
 
@@ -113,6 +114,30 @@ def test_decimals_rounds_once_half_up():
     cases = [(1.5, "1.5"), (1.01875, "1.0188"), (2 / 3, "0.6667"), (0.00005, "0.0001"), (0.00004, "0"),
              (-0.6, "-0.6"), (3.0, "3"), (10080.0, "10080")]
     assert [render.decimals(x, 4) for x, _ in cases] == [text for _, text in cases]
+
+
+@pytest.mark.verifies("gantry:FR-11")
+@pytest.mark.parametrize("lo, hi, text", [
+    (2, 4, "2-4 h"), (2.4, 4, "2.5-4 h"), (3, 3, "3 h"), (2.9, 3.1, "3 h"), (2.25, 2.75, "2.5-3 h"),
+    (0, 4, "0-4 h"), (10, 20, "10-20 h"), (0.1, 0.2, "0 h")])
+def test_half_hours_text(lo, hi, text):
+    # Each end to the nearest half hour, a quarter up; one figure when the rounded ends agree (#33).
+    assert render.half_hours_text(lo, hi) == text
+
+
+def test_worksite_hours_are_the_shared_format():
+    from gantry.model import Estimate
+    from gantry.views import worksite
+    from helpers_portfolio import node, site
+
+    assert not hasattr(worksite, "_h")
+    # Two leaves, one waiting on the other: the network draws no box for a leaf with no edge.
+    data = site(node("Survey", issue="Issue-1"), node("Dig", issue="Issue-2", depends_on=["Issue-1"]))
+    leaves = tuple(dataclasses.replace(leaf, estimate=Estimate(11 / 6, 11 / 6, "est", "time", None))
+                   for leaf in data.leaves)
+    page = worksite.render_page("alpha", dataclasses.replace(data, leaves=leaves), default_unit_hours=6)
+    metas = re.findall(r'<text class="nmeta"[^>]*>([^<]*)</text>', page)
+    assert metas and all(text.endswith("1.83 h") for text in metas), metas
 
 
 def test_unestimated_text():

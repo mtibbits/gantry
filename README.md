@@ -27,9 +27,10 @@ Every number on those pages comes from records already kept.
   which hosts those are. See
   [docs/strategic-page.md](docs/strategic-page.md).
 - **Daily screen**: for your phone, anything on fire first, and what could not
-  be confirmed. It does not check its own age yet (#330), and today's tasks to
-  start warming up on come later (#33). See
-  [The page](docs/daily-screen.md#the-page).
+  be confirmed; then today's planned tasks to start warming up on, each with
+  where it stands. It does not check its own age yet (#330). See
+  [The page](docs/daily-screen.md#the-page) and
+  [The warm-up list](docs/daily-screen.md#the-warm-up-list).
 - **Week view**: the week plan as a page, laid out over the operator's
   attention. See [The week view page](docs/week-plan.md#the-week-view-page).
 - **Lane board**: one row for each place where a Claude session works through

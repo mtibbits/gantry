@@ -1,17 +1,21 @@
-"""The daily page, daily.html (#34): the fires first, at phone width, and what could not be confirmed.
+"""The daily page, daily.html (#34): the fires first, at phone width, what could not be confirmed, and the
+warm-up list (#33).
 
-daily_value turns a build's fires, its update record and the sites whose WBS.md is newer than devagent's
-portfolio JSON into one plain value; the page is drawn from that value alone. "nothing on fire" is said only
+daily_value turns a build's fires, its warm-up list, its update record and the sites whose WBS.md is newer than
+devagent's portfolio JSON into one plain value; the page is drawn from that value alone. "nothing on fire" is said only
 in sample mode: outside it a clear build says that the page has not checked its age, until the page can (#330).
-docs/daily-screen.md, "The page", states the states, the words and the rules.
+docs/daily-screen.md, "The page" and "The warm-up list", states the states, the words and the rules.
 """
 
 from datetime import datetime, timedelta, timezone
 
 from gantry.fires import OK_STATUSES
 from gantry.links import leaf_href
+from gantry.portfolio_file import WEEKDAY_NAMES
 from gantry.render import Markup, asset, embed_json, esc, fill, stamp_html
 from gantry.views import nav
+from gantry.views.week import DAY_HEAD
+from gantry.warmup import NOTHING_TODAY, SAYS, place_text
 
 PAGE, TITLE = "daily.html", "Daily screen"
 LINK = (TITLE, PAGE)
@@ -58,7 +62,7 @@ UPDATED = "data root last updated {time}"
 COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-parked": "{markers} on parked issues"}
 NOT_ALL_COUNTED = "not every marker could be counted"
 COUNT_SOURCE = "the STUCK files in every site's issue folders"
-NO_WEEK_PLAN = "no week plan yet"
+WARM_UP_LABEL = f"context {THIS_MACHINE}"
 
 
 # --- words ------------------------------------------------------------------------------------
@@ -158,6 +162,11 @@ def _source_reasons(report) -> list[str]:
     return reasons if reasons or report.all_read else [NO_SOURCES]
 
 
+def _href(site, key, pages) -> str | None:
+    """A leaf's link, or None when its site's page was not written."""
+    return leaf_href(site, key, from_top=True) if site in pages else None
+
+
 def _fire(fire, pages) -> dict:
     """One fire's row. A leaf links only to a page that was written; a marker with no leaf names its issue."""
     site = fire.site
@@ -166,7 +175,7 @@ def _fire(fire, pages) -> dict:
     leaf, href = fire.issue, None
     if fire.leaf_key is not None:
         leaf = fire.title if fire.title and fire.title.strip() else fire.leaf_key
-        href = leaf_href(fire.site, fire.leaf_key, from_top=True) if fire.site in pages else None
+        href = _href(fire.site, fire.leaf_key, pages)
     notes = [text for text, holds in ((UNREADABLE, fire.unreadable), (STILL_A_FIRE, fire.still_a_fire),
                                       (THIS_MACHINE, fire.this_machine)) if holds]
     return {"kinds": list(fire.kinds), "site": site, "age": age_words(fire.age, fire.date_only), "leaf": leaf,
@@ -215,6 +224,20 @@ def _interval(result) -> int:
     return result.config.refresh.interval_minutes if record is None else record.interval_minutes
 
 
+def _warm_up(warm, pages) -> dict:
+    """The warm-up list (#33). A task links only to a page that was written."""
+    if warm is None:
+        raise ValueError("the warm-up list is required")
+    says = SAYS[warm.status].format(reason=warm.reason) if warm.status in SAYS else None
+    day = None
+    if warm.status == NOTHING_TODAY:
+        day = DAY_HEAD.format(weekday=WEEKDAY_NAMES[warm.day.weekday()], date=warm.day.isoformat())
+    return {"status": warm.status, "says": says, "day": day,
+            "tasks": [{"site": one.site, "leaf": one.leaf_key, "title": one.title,
+                       "href": _href(one.site, one.leaf_key, pages), "estimate": one.estimate_text,
+                       "place": place_text(one), "context": list(one.context)} for one in warm.items]}
+
+
 def daily_value(result, *, local=None) -> dict:
     """The page's value, from a BuildResult: plain, so that JSON holds it. `local` is the zone of the times
     shown (None: the build machine's offset at the build). In sample mode it holds no time of the build and
@@ -231,18 +254,22 @@ def daily_value(result, *, local=None) -> dict:
             "fires": [_fire(one, result.pages) for one in report.fires],
             "absent": [_source_text(one) for one in report.sources if one.status == "absent"],
             "counts": [_count("stuck-no-open-leaf", report.stuck_no_open_leaf, _all_counted(report)),
-                       _count("stuck-parked", report.stuck_parked, _all_counted(report))]}
+                       _count("stuck-parked", report.stuck_parked, _all_counted(report))],
+            "warm_up": _warm_up(result.warm_up, result.pages)}
 
 
 # --- the page ---------------------------------------------------------------------------------
 
 
+def _leaf(text, href) -> str:
+    leaf = esc(text) if href is None else f'<a href="{esc(href)}">{esc(text)}</a>'
+    return f'<p class="part">{leaf}</p>'
+
+
 def _row(fire) -> str:
     parts = [f'<span class="part site">{esc(fire["site"])}</span><span class="part age">{esc(fire["age"])}</span>']
     if fire["leaf"] is not None:
-        leaf = esc(fire["leaf"])
-        parts.append(f'<p class="part">{leaf}</p>' if fire["href"] is None
-                     else f'<p class="part"><a href="{esc(fire["href"])}">{leaf}</a></p>')
+        parts.append(_leaf(fire["leaf"], fire["href"]))
     parts += [f'<p class="part">{esc(why)}</p>' for why in fire["why"]]
     parts += [f'<p class="part note">{esc(note)}</p>' for note in fire["notes"]]
     return f'<li class="fire" data-kind="{esc(" ".join(fire["kinds"]))}">{"".join(parts)}</li>'
@@ -260,6 +287,24 @@ def _count_html(one) -> str:
                     "</details>" for by in one["sites"])
     return (f'<section data-figure="{one["figure"]}" data-source="{esc(COUNT_SOURCE)}">'
             f"<p>{text}</p>{sites}</section>")
+
+
+def _task(task) -> str:
+    parts = [f'<span class="part site">{esc(task["site"])}</span><span class="part">{esc(task["estimate"])}</span>',
+             _leaf(task["title"], task["href"]), f'<p class="part">{esc(task["place"])}</p>']
+    parts += [f'<p class="part note">{esc(line)}</p>' for line in task["context"]]
+    return f'<li class="task" data-site="{esc(task["site"])}" data-leaf="{esc(task["leaf"])}">{"".join(parts)}</li>'
+
+
+def _warm_up_html(warm) -> str:
+    parts = ["<h2>Warm-up</h2>"]
+    if warm["says"] is not None:
+        parts.append(f'<p>{esc(warm["says"])}</p>')
+    if warm["day"] is not None:
+        parts.append(f'<h3>{esc(warm["day"])}</h3>')
+    if warm["tasks"]:
+        parts.append(f'<p class="label">{WARM_UP_LABEL}</p><ul class="tasks">{"".join(map(_task, warm["tasks"]))}</ul>')
+    return f'<section id="warm-up" data-status="{esc(warm["status"])}">{"".join(parts)}</section>'
 
 
 def _top(state, headline) -> str:
@@ -284,7 +329,7 @@ def _main(value) -> str:
     if value["updated"] is not None:
         parts.append(f'<h2>Data</h2><p id="update">{esc(value["updated"])}</p>')
     parts += ["<h2>STUCK markers that are not fires</h2>", *map(_count_html, value["counts"]),
-              f'<h2>Warm-up</h2><p id="warm-up">{NO_WEEK_PLAN}</p>']
+              _warm_up_html(value["warm_up"])]
     if more > 0:
         parts.append(f'<section id="all-fires"><h2>{ALL_FIRES.format(n=len(fires))}</h2>'
                      f'<ul class="fires">{"".join(map(_row, fires))}</ul></section>')

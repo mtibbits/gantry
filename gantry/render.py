@@ -190,12 +190,19 @@ def hundredths(x) -> str:
 
 
 def hours_text(hours) -> str:
-    """An hour figure as the week view and #33 write it: 135 minutes is "2.25 h".
+    """An hour figure to at most two decimals, with its unit: 135 minutes is "2.25 h".
 
     On whole minutes it equals rounding the minutes to hundredths of an hour;
     a fair-share target, an exact fraction, rounds the same way (3.025 is "3.03 h").
     """
     return hundredths(hours) + " h"
+
+
+def half_hours_text(lo, hi) -> str:
+    """An estimate's two ends, each to the nearest half hour, a quarter up (#33): "2.5-4 h", or "3 h" when
+    the rounded ends agree."""
+    lo, hi = (hundredths(math.floor(Fraction(repr(float(x))) * 2 + Fraction(1, 2)) / 2) for x in (lo, hi))
+    return f"{lo} h" if lo == hi else f"{lo}-{hi} h"
 
 
 def meta_text(value):

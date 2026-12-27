@@ -47,6 +47,7 @@ TOML_END = " (at end of document)"
 PORTFOLIO_VERSION = 1
 BARE_SEGMENT_RE = re.compile(r"[A-Za-z0-9_-]+")  # fullmatch; else the segment is a JSON string
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")  # as a page shows them
 
 HHMM_RE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")  # fullmatch
 OUTLINE_RE = re.compile(r"[0-9]+(?:\.[0-9]+)+")  # fullmatch: an outline position, such as 3.2.1
