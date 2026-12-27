@@ -3,15 +3,21 @@
 docs/daily-screen.md, "The warm-up list", states the rules.
 """
 
+import copy
 import dataclasses
+from datetime import date
 
 import pytest
 
 import helpers_portfolio as hp
 from gantry import devagent_records as dr
-from gantry.warmup import context_lines, one_line_cut
+from gantry import planner, warmup
+from gantry.links import leaf_href
+from gantry.warmup import context_lines, one_line_cut, place_text, warm_up
 from helpers_config import sample_build
-from helpers_warmup import ISSUE, UNREAD, checklist, folder, records, site_records, stuck
+from helpers_warmup import (ISSUE, PLANS, UNREAD, as_of, built, checklist, folder, records, site_records, stuck,
+                            week_plan)
+from test_build import spy_on
 from test_question_markers import answer_block, kind_text, question_text
 
 pytestmark = pytest.mark.verifies("gantry:FR-11")
@@ -208,3 +214,159 @@ def test_one_line():
     kept = "a\u2028b\u2029c\u00a0d"
     assert one_line_cut(kept) == kept
     assert one_line_cut("a\v\f b") == "a b"
+
+
+# --- the day's slice --------------------------------------------------------------------------
+
+LANE = "runs in a lane; no block needed"
+
+
+def two_sites():
+    """The leaves the fixture plans name; beta's 1.2 has no issue."""
+    return {
+        "alpha": hp.site(hp.node("Sound the channel", issue="Issue-1", est="2h"),
+                         hp.node("Dredge the berth", issue="Issue-2"), hp.node("Lay the fenders", issue="Issue-3")),
+        "beta": hp.site(hp.node("Yard", hp.node("Fence it", issue="Issue-1"), hp.node("Tidy it"))),
+    }
+
+
+def sliced(tmp_path, name, **kw):
+    plan = week_plan(name)
+    return warm_up(plan, built(tmp_path, two_sites(), **kw), as_of(plan))
+
+
+def keys(warm):
+    return [(item.site, item.leaf_key) for item in warm.items]
+
+
+def days_leaves(day):
+    """The day's distinct (site, key) pairs in order of first appearance, straight from the plan."""
+    entries = [leaf for block in day["blocks"] for leaf in block["leaves"]] + day["lanes_row"]
+    return list(dict.fromkeys((leaf["site"], leaf["key"]) for leaf in entries))
+
+
+def test_items_in_plan_order(tmp_path):
+    got = sliced(tmp_path, "two_blocks_and_lanes")
+    assert (got.day, got.is_today, got.status, got.reason) == (date(2026, 1, 20), True, "planned", None)
+    assert [(item.site, item.leaf_key, item.issue, item.title, place_text(item), item.in_lane) for item in got.items] == [
+        ("alpha", "Issue-2", "Issue-2", "Dredge the berth", "block 1, 2 h", False),
+        ("alpha", "Issue-1", "Issue-1", "Sound the channel", "block 1, 2 h", False),
+        ("beta", "1.2", None, "Tidy it", "block 2, 2.25 h", False),
+        ("beta", "Issue-1", "Issue-1", "Fence it", "block 2, 2.25 h", False),
+        ("alpha", "Issue-3", "Issue-3", "Lay the fenders", LANE, True),
+    ]
+    assert [item.link for item in got.items] == [leaf_href(site, key, from_top=True) for site, key in keys(got)]
+    assert got.items[0].link == "sites/alpha.html#leaf-Issue-2"
+    assert [item.context for item in got.items[1:3]] == [
+        ("no devagent records yet",), ("no issue id, so no devagent records",)]
+
+
+@pytest.mark.parametrize("name", [*PLANS, "sample"])
+def test_order_is_the_plans(tmp_path, name):
+    if name == "sample":
+        result = sample_build(tmp_path)
+        plan, today = result.plan, result.config.as_of
+    else:
+        plan = week_plan(name)
+        result, today = built(tmp_path, two_sites()), as_of(plan)
+    before = copy.deepcopy(plan)
+    got = warm_up(plan, result, today)
+    shown = [day for day in plan.days if got.day is not None and day["date"] == got.day.isoformat()]
+    assert keys(got) == (days_leaves(shown[0]) if shown else [])
+    assert (len(got.items) > 0) == any(days_leaves(day) for day in plan.days)
+    assert plan == before
+
+
+def test_place(tmp_path):
+    twice = sliced(tmp_path / "a", "leaf_in_two_blocks")
+    assert keys(twice) == [("alpha", "Issue-1"), ("alpha", "Issue-2")]
+    assert [place_text(item) for item in twice.items] == ["blocks 1 and 2", "block 2, 1.5 h"]
+    assert twice.items[0].blocks == ((1, 2.0), (2, 1.5))
+    three = dataclasses.replace(twice.items[0], blocks=((1, 2.0), (2, 1.0), (3, 1.0)))
+    assert place_text(three) == "blocks 1, 2 and 3"
+
+    later = sliced(tmp_path / "b", "planned_again_later")
+    assert [(item.leaf_key, item.continues, place_text(item)) for item in later.items] == [
+        ("Issue-1", "Wednesday", "block 1, 2 h; continues Wednesday"),
+        ("Issue-2", "Friday", "block 1, 2 h; continues Friday"),
+        ("Issue-3", "Friday", LANE + "; continues Friday"),
+    ]
+    # Read a day later, Issue-1 goes on to Friday; Tuesday, now past, is neither shown nor named.
+    result = built(tmp_path / "c", two_sites())
+    next_day = warm_up(week_plan("planned_again_later"), result, date(2026, 1, 21))
+    assert [(item.leaf_key, item.continues) for item in next_day.items] == [("Issue-1", "Friday")]
+    last = warm_up(week_plan("planned_again_later"), result, date(2026, 1, 23))
+    assert [item.continues for item in last.items] == [None, None, None]
+
+
+@pytest.mark.parametrize("est, text", [
+    ({"lo": 2, "hi": 4}, "2-4 h"), ({"lo": 2.4, "hi": 4}, "2.5-4 h"), ({"lo": 3, "hi": 3}, "3 h"),
+    (None, "unestimated"), ({"lo": 0, "hi": 0}, "unestimated"),
+])
+def test_estimates(tmp_path, est, text):
+    leaf = hp.node("Sound the channel", issue="Issue-1", est_json=None if est is None else hp.est("time", **est))
+    assert estimate_of(tmp_path, leaf) == text
+
+
+def test_estimate_in_another_unit(tmp_path):
+    leaf = hp.node("Sound the channel", issue="Issue-1", est_json=hp.est("non-time", quantity=3, unit="pr"))
+    assert estimate_of(tmp_path, leaf) == "unestimated (3 pr)"
+
+
+def estimate_of(tmp_path, leaf):
+    sites = {"alpha": hp.site(leaf)}
+    return warm_up(week_plan("day_off"), built(tmp_path, sites), date(2026, 1, 26)).items[0].estimate_text
+
+
+def test_a_blank_title_shows_the_key(tmp_path):
+    sites = {"alpha": hp.site(hp.node("Sound the channel", issue="Issue-1"))}
+    result = built(tmp_path, sites)
+    leaves = tuple(dataclasses.replace(leaf, title=" ") for leaf in result.inputs["alpha"].data.leaves)
+    data = dataclasses.replace(result.inputs["alpha"].data, leaves=leaves)
+    result.inputs["alpha"] = dataclasses.replace(result.inputs["alpha"], data=data)
+    assert warm_up(week_plan("day_off"), result, date(2026, 1, 26)).items[0].title == "Issue-1"
+
+
+@pytest.mark.parametrize("name, day, expected", [
+    ("first_day_empty", date(2026, 1, 22), [("beta", "Issue-1"), ("alpha", "Issue-3")]),
+    ("day_off", date(2026, 1, 26), [("alpha", "Issue-1")]),
+])
+def test_nothing_today(tmp_path, name, day, expected):
+    got = sliced(tmp_path, name)
+    assert (got.day, got.is_today, got.status, got.reason) == (day, False, "nothing_today", None)
+    assert keys(got) == expected
+
+
+def test_nothing_planned(tmp_path):
+    got = sliced(tmp_path, "nothing_on_any_day")
+    assert got == warmup.WarmUp(None, False, "nothing_planned", None, ())
+    assert f" {planner.HORIZON_DAYS} working days" in warmup.SAYS["nothing_planned"]
+
+
+def test_no_plan(tmp_path):
+    got = sliced(tmp_path, "no_plan")
+    assert got == warmup.WarmUp(None, False, "no_plan", "no portfolio_file is configured", ())
+
+
+def test_reads_the_shown_day_only(tmp_path, monkeypatch):
+    """Each listed issue folder of the shown day is read once, and no other; the build's own records stay as they were."""
+    result = sample_build(tmp_path)
+    before = copy.deepcopy(result.records)
+    reads = []
+    spy_on(monkeypatch, warmup, "read_issue_records",
+           before=lambda roots, path, *, site: reads.append((site, path.name, path.parent.name)))
+    got = warm_up(result.plan, result, result.config.as_of)
+    shown = [(item.site, item.issue) for item in got.items if item.issue is not None]
+    listed = [(site, issue) for site, issue in shown if issue in result.records[site].issues]
+    assert reads == [(site, issue, site) for site, issue in listed] and reads
+    assert ("orchard", "Issue-4") in shown and ("orchard", "Issue-4") not in listed
+    assert result.records == before
+    # Two leaves of one issue share one read.
+    del reads[:]
+    leaves = result.inputs["harbor"].data.leaves
+    twin = tuple(dataclasses.replace(leaf, issue="Issue-13") if leaf.key == "1.5" else leaf for leaf in leaves)
+    data = dataclasses.replace(result.inputs["harbor"].data, leaves=twin)
+    inputs = {**result.inputs, "harbor": dataclasses.replace(result.inputs["harbor"], data=data)}
+    again = warm_up(result.plan, dataclasses.replace(result, inputs=inputs), result.config.as_of)
+    assert [item.issue for item in again.items if item.site == "harbor"] == ["Issue-13", "Issue-13"]
+    assert [read[:2] for read in reads].count(("harbor", "Issue-13")) == 1

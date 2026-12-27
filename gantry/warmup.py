@@ -1,13 +1,33 @@
 """The warm-up list: today's slice of the week plan, each task with what devagent's records say of it (#33).
 
+warm_up takes the plan the same build made and never plans or reorders anything. The build's own records hold no
+plan text (#171), so it reads the shown day's issue folders, and no others, with read_issue_records.
 context_lines words one leaf's records. It never leaves a missing or unreadable record out: a blank line would
 read as "nothing to do". docs/daily-screen.md, "The warm-up list", states the words and the order of the rules.
 """
 
 import re
+from dataclasses import dataclass, replace
+from datetime import date
 
 from gantry.devagent_records import (ABSENT, CHECKBOX, FOLDER_MISSING, LISTED, NONE, PRESENT, READ, UNREADABLE,
-                                     UNRECOGNISED, QuestionMarker)
+                                     UNRECOGNISED, QuestionMarker, read_issue_records)
+from gantry.links import leaf_href
+from gantry.portfolio_file import WEEKDAY_NAMES
+from gantry.render import half_hours_text, hours_text, unestimated_text
+
+# WarmUp.status, and what the list says of each but the first.
+PLANNED, NOTHING_TODAY, NOTHING_PLANNED, NO_PLAN = "planned", "nothing_today", "nothing_planned", "no_plan"
+SAYS = {
+    NOTHING_TODAY: "nothing planned for today",
+    NOTHING_PLANNED: "nothing planned in the next 10 working days",
+    NO_PLAN: "no week plan: {reason}",
+}
+
+ONE_BLOCK = "block {number}, {hours}"
+BLOCKS = "blocks {numbers} and {last}"
+LANE = "runs in a lane; no block needed"
+CONTINUES = "continues {weekday}"
 
 NOT_READ = "devagent records could not be read: {reason}"
 NO_RECORDS = "records not read"  # the reason when the build has no records for the site
@@ -132,3 +152,104 @@ def context_lines(leaf, site_records) -> list[str]:
     its site's SiteRecords, or None when the build has none; the leaf's folder in it must come from
     read_issue_records, which opens every file."""
     return [one_line_cut(line) for line in _lines(leaf, site_records)]
+
+
+# --- the day's slice --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class WarmUpItem:
+    site: str
+    leaf_key: str
+    issue: str | None
+    title: str  # the key, for a leaf with a blank title
+    estimate_text: str
+    blocks: tuple[tuple[int, float], ...]  # each block's number and hours; () for a leaf in the lanes row
+    in_lane: bool
+    continues: str | None  # the weekday of the next later day the plan puts it on
+    context: tuple[str, ...]
+    link: str  # from a page at the output folder's top level
+
+
+@dataclass(frozen=True)
+class WarmUp:
+    day: date | None  # the day the items are planned on
+    is_today: bool
+    status: str
+    reason: str | None  # why there is no list, when status is one that says why
+    items: tuple[WarmUpItem, ...]
+
+
+def place_text(item) -> str:
+    """Where the task sits in its day, and the day it goes on."""
+    if item.in_lane:
+        place = LANE
+    elif len(item.blocks) == 1:
+        (number, hours), = item.blocks
+        place = ONE_BLOCK.format(number=number, hours=hours_text(hours))
+    else:
+        *numbers, last = [str(number) for number, _ in item.blocks]
+        place = BLOCKS.format(numbers=", ".join(numbers), last=last)
+    return place if item.continues is None else f"{place}; {CONTINUES.format(weekday=item.continues)}"
+
+
+def _places(day) -> dict:
+    """{(site, key): {block number: its hours}} of a planned day, in the plan's order; {} for the lanes row."""
+    places = {}
+    for block in day["blocks"]:
+        for leaf in block["leaves"]:
+            places.setdefault((leaf["site"], leaf["key"]), {})[block["number"]] = block["length_hours"]
+    for leaf in day["lanes_row"]:
+        places.setdefault((leaf["site"], leaf["key"]), {})
+    return places
+
+
+def _estimate_text(leaf) -> str:
+    if leaf.estimate.source == "default":
+        return unestimated_text(leaf.est)
+    return half_hours_text(leaf.estimate.lo_h, leaf.estimate.hi_h)
+
+
+class _Records:
+    """The records of the shown day's leaves. An issue folder the build listed is read again, once, with its plan."""
+
+    def __init__(self, result):
+        self.result, self.folders = result, {}
+        self.planning_dirs = {site.name: site.planning_dir for site in result.sites}
+
+    def of(self, site, issue):
+        """The site's SiteRecords, holding this issue's folder as read now and no other."""
+        records = self.result.records.get(site)
+        # Only a folder the build listed is read, so an issue: value never makes a path of its own.
+        if records is None or issue not in records.issues:
+            return records
+        if (site, issue) not in self.folders:
+            self.folders[site, issue] = read_issue_records(self.result.roots, self.planning_dirs[site] / issue,
+                                                           site=site)
+        return replace(records, issues={issue: self.folders[site, issue]})
+
+
+def warm_up(plan, result, as_of) -> WarmUp:
+    """The list for `as_of`, or for the next day with a planned leaf, from the week plan of the same build."""
+    if plan.status == NO_PLAN:
+        return WarmUp(None, False, NO_PLAN, plan.reason, ())
+    today = as_of.isoformat()
+    days = [(day["date"], places) for day in plan.days if day["date"] >= today and (places := _places(day))]
+    if not days:
+        return WarmUp(None, False, NOTHING_PLANNED, None, ())
+    (shown, places), *later = days
+    leaves = {(site, leaf.key): leaf for site in {site for site, _ in places}
+              for leaf in result.inputs[site].data.leaves}
+    records = _Records(result)
+    items = []
+    for (site, key), blocks in places.items():
+        leaf = leaves[site, key]
+        again = next((day for day, those in later if (site, key) in those), None)
+        items.append(WarmUpItem(
+            site=site, leaf_key=key, issue=leaf.issue, title=leaf.title if leaf.title.strip() else key,
+            estimate_text=_estimate_text(leaf), blocks=tuple(blocks.items()), in_lane=not blocks,
+            continues=None if again is None else WEEKDAY_NAMES[date.fromisoformat(again).weekday()],
+            context=tuple(context_lines(leaf, records.of(site, leaf.issue))),
+            link=leaf_href(site, key, from_top=True)))
+    is_today = shown == today
+    return WarmUp(date.fromisoformat(shown), is_today, PLANNED if is_today else NOTHING_TODAY, None, tuple(items))

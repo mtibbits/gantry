@@ -20,7 +20,7 @@ from fractions import Fraction
 
 from gantry import measured, phases, planner, render
 from gantry.links import leaf_href
-from gantry.portfolio_file import WEEKDAYS
+from gantry.portfolio_file import WEEKDAY_NAMES, WEEKDAYS
 from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, hundredths, unestimated_text
 from gantry.sites import shown
 from gantry.views import leafbox, nav
@@ -30,7 +30,6 @@ PAGE = "week.html"
 TITLE = "Week view"
 LINK = (TITLE, PAGE)
 
-WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 WEEKDAY_OF = dict(zip(WEEKDAYS, WEEKDAY_NAMES))  # the plan's weekday, "mon" to "sun", to its name
 DAY_HEAD = "{weekday} {date}"
 TODAY = "today"
