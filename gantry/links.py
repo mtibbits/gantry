@@ -41,7 +41,8 @@ OUTSIDE_ATTRS = 'target="_blank" rel="noopener noreferrer"'
 
 
 def bad_number_host(address: str) -> bool:
-    """Whether the host name of an address ADDRESS_RE or SERVICE_RE matches ends in a number but is no plain IPv4 address.
+    """Whether the host of an address ADDRESS_RE or SERVICE_RE matches ends in a number but is no plain IPv4
+    address.
 
     A browser reads such a host as an IPv4 address: it refuses `192.168.1.300`, and turns `1.2.3`
     into another host."""

@@ -363,6 +363,11 @@ and checked against the roots first; outside them the check reads as not
 checked, and git never receives the path
 ([the uncommitted check](wbs-history.md#the-uncommitted-check)).
 
+**The fetch reads the system's trust store.** To check the certificate of a
+machine's `https` address, the TLS library reads the certificates the system
+trusts, or those that the environment's `SSL_CERT_FILE` and `SSL_CERT_DIR` name,
+wherever they are. No build does this: `gantry build` fetches nothing.
+
 **Files are resolved where they are opened.** Each path is resolved at the
 moment of use, with symlinks and Windows junctions followed and `..`
 collapsed, and compared with each root (case-insensitively on Windows,

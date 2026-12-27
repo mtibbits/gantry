@@ -414,10 +414,10 @@ two seconds may therefore leave too little time for `claude`.
 
 ## The configured machines
 
-The installation config names each machine in a `[machine.<name>]` table, whose
-`file` is the path of that machine's snapshot
-([the keys](config.md#keys)). `[live] max_age_seconds` says how old a snapshot
-may be, two minutes by default.
+The installation config names each machine in a `[machine.<name>]` table, which
+has a `file`, the path of that machine's snapshot, or a `url`, the address that
+its service gives it at ([the keys](config.md#keys)). `[live] max_age_seconds`
+says how old a snapshot may be, two minutes by default.
 
 The file is read only through the run's
 [roots](config.md#where-a-build-may-read-and-write). Every configured machine is
@@ -425,6 +425,52 @@ in the result, in the config's order, and one that cannot be read never hides
 another. A file that does not exist is a `missing` snapshot. One that is there
 but cannot be opened, is a folder, or is a link that leads out of the roots is
 `unreadable`.
+
+An address is one that a build does not read: `gantry build` opens no
+connection, and reports the machine as `missing`, with the reason
+`not read by a build`.
+
+## Fetching one
+
+This section is for whoever serves a snapshot at an address. No command fetches
+one yet. The module that does, `gantry/live_fetch.py`, is for `gantry serve`
+alone.
+
+All machines are asked at the same time, each with one time limit from the
+lookup of its name to the last byte: `[live] fetch_timeout_seconds`, three
+seconds by default. It must be more than the two seconds that a machine's
+service may wait before it answers. A machine that is off neither delays nor
+hides the others.
+
+The request is a `GET` of the address as the config gives it. The answer must
+have the status 200, no compression and a body of at most 8 MB, and must come
+from the address itself: a redirect is not followed, and the proxy settings of
+the environment are not used. Over `https` the certificate and its host name
+are checked against the system's trust store, which is read once while Gantry
+runs. There is no setting that skips the check. The body is then read like a
+file, with the same [statuses](#the-status).
+
+A machine that gives no such answer is `missing`, with one of these reasons:
+
+| Reason | When |
+|---|---|
+| `no answer` | the time ran out, the name was not found, the machine cannot be reached, the connection broke, or the answer is empty, ends early or is not HTTP |
+| `refused` | the machine refused the connection, or Gantry refused the answer: its certificate failed the check or could not be checked, or it is a redirect or compressed |
+| `wrong status` | the status is neither 200 nor a redirect |
+| `too large` | the body, or the answer as a whole, is over the limit |
+
+- Windows takes about two seconds to report a refused connection. With a short
+  time limit, or a name with more than one address, such a machine can read as
+  `no answer`.
+- The addresses of a name are tried in turn, and each but the last gets at most
+  a quarter of the time limit to connect. A name with several addresses may need
+  a longer limit, or its address written out in the config.
+- The system's own resolver looks the name up, and that cannot be stopped. A
+  lookup that hangs is left behind, and later fetches wait for that one rather
+  than start another.
+
+The last snapshot read from each machine is kept in memory, with its own time,
+until Gantry stops. It is never shown as current.
 
 ## The status
 
@@ -437,7 +483,7 @@ quotes the snapshot's text.
 | `old` | it was taken longer before the reference time than the limit | yes |
 | `unreadable` | it breaks a rule the reader checks (below) | no |
 | `unknown_version` | its `snapshot_version` is an integer other than `1` | no |
-| `missing` | there is no snapshot | no |
+| `missing` | there is no snapshot: the file does not exist, or the address [could not be fetched](#fetching-one) or is one that a build does not read | no |
 
 JSON is read strictly. A snapshot is unreadable when it is larger than 8 MB
 (8,388,608 bytes), is not UTF-8, starts with a byte-order mark, nests deeper

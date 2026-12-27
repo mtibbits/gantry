@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from gantry import live_fetch
 from gantry import live_snapshot as ls
 from gantry.config import MachineSettings, load_config
 from gantry.live_snapshot import read_snapshot
@@ -655,6 +656,11 @@ def test_doc_lists_every_field_state_part_and_status():
     assert tables["The status"] == list(ls.STATUSES)
 
 
+def test_doc_lists_the_fetch_reasons():
+    tables = {table.heading: [row[0].strip("`") for row in table.rows] for table in md_tables(markdown_text(DOC))}
+    assert tables["Fetching one"] == list(live_fetch.REASONS)
+
+
 def test_doc_says_a_page_escapes_it():
     text = " ".join(section(markdown_text(DOC), "## Text in a snapshot").split())
     assert "Every page that shows one must escape it" in text and "(page-safety.md)" in text
@@ -664,7 +670,8 @@ def test_doc_says_a_page_escapes_it():
 def test_doc_states_the_warnings():
     text = " ".join(markdown_text(DOC).split())
     for phrase in ("`gantry build` reads one for each configured machine", "never commit one", "not free of STUCK", "pins `as_of`",
-                   f"{ls.MAX_BYTES:,} bytes", f"deeper than {JSON_DEPTH}"):
+                   f"{ls.MAX_BYTES:,} bytes", f"deeper than {JSON_DEPTH}", "more than the two seconds",
+                   "a redirect is not followed", "a build does not read"):
         assert phrase in text, phrase
 
 
