@@ -4,12 +4,13 @@ Gantry is a Python standard-library program, a Claude Code plugin command
 and a launcher script. It reads an operator's private planning records and
 writes static HTML pages from them, and `gantry refresh`, the scheduled job,
 runs the update programs the installation config lists. It holds no
-credentials and, with a supported git (see the README's Support section),
-itself opens no network connection; `gantry refresh` runs the update
-commands the installation config lists, which connect only where the
-operator points them. `gantry serve` listens only on the address the
-installation config names, answers only requests addressed to it, and opens no
-connection of its own. `gantry snapshot` runs `claude agents --json`, which
+credentials. With a supported git (see the README's Support section), Gantry
+itself connects only to addresses the installation config names, and only from
+`gantry serve`. It answers only on the address `gantry serve` is given. It has
+no telemetry and no update check. `gantry refresh` runs the update commands the
+config lists, which connect only where the operator points them. `gantry serve`
+listens only on the address the installation config names, and answers only
+requests addressed to it. `gantry snapshot` runs `claude agents --json`, which
 may connect as Claude Code does, and opens no connection of its own. The data
 it guards is the operator's own: what is in their records, and which projects
 they run. That is the surface this policy covers.
@@ -82,10 +83,12 @@ report.
 - **The plugin running the wrong code.** Anything that makes `/gantry:build`
   run a `gantry` package other than the installed plugin's, or widens the
   `allowed-tools` grant in `commands/build.md`.
-- **Network use.** Anything that makes a Gantry command, run with supported
-  tools, open an outbound network connection, or listen for one, except as
-  the next item sets out for `gantry serve`. What `claude` itself connects to,
-  when `gantry snapshot` starts it, is Claude Code's.
+- **Network use.** With supported tools, anything that makes a Gantry command
+  connect to an address the installation config does not name, and anything
+  that makes a command other than `gantry serve` open a connection of its own,
+  or listen for one, except as the next item sets out for `gantry serve`. What
+  `claude` itself connects to, when `gantry snapshot` starts it, is Claude
+  Code's.
 - **The page server.** Anything that makes `gantry serve` listen on an
   address the installation config does not name, answer a request whose
   `Host` it should refuse, or serve anything but a file of the live build

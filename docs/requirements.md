@@ -103,12 +103,14 @@ acknowledging a security report within seven days (BRule-6).
 - BRule-2: Every user-visible change adds a line to the changelog. Every
   release is an annotated tag and a GitHub release whose notes are that
   version's changelog section.
-- BRule-3: Gantry itself sends nothing anywhere. With supported tools,
-  Gantry itself opens no network connection: no telemetry and no update
-  check. `gantry refresh` runs the update commands the installation config
-  lists, which connect only where the operator points them. `gantry serve`
-  listens only on the address the installation config names, answers only
-  requests addressed to it, and opens no connection of its own.
+- BRule-3: With supported tools, Gantry itself connects only to addresses
+  the installation config names, and only from `gantry serve`. It answers
+  only on the address `gantry serve` is given. It has no telemetry and no
+  update check. `gantry refresh` runs the update commands the config lists,
+  which connect only where the operator points them. `gantry build` opens no
+  connection, and a page loads nothing from outside itself. `gantry serve`
+  listens only on the address the installation config names, and answers
+  only requests addressed to it.
   `gantry snapshot` runs `claude agents --json`, which may connect as Claude
   Code does, and opens no connection of its own.
   {refines: CON-3}
@@ -390,7 +392,8 @@ case's own: UC-3 needs QA-1.
   test runs write. Gantry reads them and runs no test.
 - EI-12: The live snapshot: one machine at one moment, its Claude sessions
   and its devagent records, as versioned JSON in a format Gantry defines
-  ([the format](live-snapshot.md)). An unknown version is reported, never
+  ([the format](live-snapshot.md)). It comes from a file or from an address,
+  as the installation config says. An unknown version is reported, never
   guessed at.
 - EI-13: The installation's private lane plan: which lanes the operator runs,
   on which machines, and which issues each takes in which order, in a format

@@ -653,24 +653,52 @@ PROMISE_HOMES = {
 }
 
 
+# The operator's sentence of 2026-12-22 (#282), the same words in every home. The issue that adds
+# `gantry machine-serve` adds that command to it, everywhere.
+PROMISE = ("Gantry itself connects only to addresses the installation config names, and only from `gantry serve`. "
+           "It answers only on the address `gantry serve` is given. It has no telemetry and no update check. "
+           "`gantry refresh` runs the update commands the config lists, which connect only where the operator "
+           "points them.")
+# What each home says the promise rests on: a git that does not fetch by itself.
+GIT_CONDITION = {
+    "README.md": f"{PROMISE} This needs git 2.45 or later: history reads tell git not to fetch missing objects",
+    "docs/requirements.md": f"With supported tools, {PROMISE}",
+    "SECURITY.md": f"With a supported git (see the README's Support section), {PROMISE}",
+}
+
+
+@pytest.mark.verifies("gantry:BRule-3")
 def test_network_promise_names_refresh():
+    assert set(GIT_CONDITION) == set(PROMISE_HOMES)
     for name, part in PROMISE_HOMES.items():
         whole = markdown_text(ROOT / name)
-        text = " ".join(part(whole).split())
-        assert "itself opens no network connection" in text, name
-        assert "`gantry refresh`" in text, name
-        text = " ".join(whole.split())
-        assert "commands make no network connection" not in text, name
-        assert "makes no network connection" not in text, name
-        assert "Gantry sends nothing anywhere" not in text, name
+        text = _flat(part(whole))
+        assert text.count(PROMISE) == 1 and GIT_CONDITION[name] in text, name
+        assert "machine-serve" not in text, name
+        # The promises that this one replaced, anywhere in the file.
+        for old in ("opens no network connection", "sends nothing anywhere", "make no network connection",
+                    "makes no network connection"):
+            assert old not in _flat(whole), (name, old)
+    in_scope = _flat(section(markdown_text(ROOT / "SECURITY.md"), "## What is in scope"))
+    (bullet,) = [item for item in in_scope.split("- **") if item.startswith("Network use.**")]
+    assert bullet.startswith("Network use.** With supported tools, anything that makes a Gantry command connect to an "
+                             "address the installation config does not name, and anything that makes a command other "
+                             "than `gantry serve` open a connection of its own")
+
+
+@pytest.mark.verifies("gantry:BRule-3")
+def test_build_and_pages_connect_nowhere():
+    for name in ("README.md", "docs/requirements.md"):
+        text = _flat(PROMISE_HOMES[name](markdown_text(ROOT / name)))
+        assert "`gantry build` opens no connection, and a page loads nothing from outside itself." in text, name
 
 
 def test_network_promise_names_serve():
     for name, part in PROMISE_HOMES.items():
         text = " ".join(part(markdown_text(ROOT / name)).split())
-        for clause in ("`gantry serve` listens only on the address", "answers only requests addressed to it",
-                       "opens no connection of its own"):
+        for clause in ("`gantry serve` listens only on the address", "answers only requests addressed to it"):
             assert clause in text, (name, clause)
+        assert text.count("opens no connection of its own") == 1, name  # `gantry snapshot`, not the server
     security = markdown_text(ROOT / "SECURITY.md")
     in_scope = " ".join(section(security, "## What is in scope").split())
     out_of_scope = " ".join(section(security, "## What is out of scope").split())

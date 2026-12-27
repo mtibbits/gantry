@@ -319,16 +319,20 @@ holds only the tool, its documentation and made-up sample data.
   only the demo and a page that links to it. Pages built from real data are meant to be served only as
   private pages or on a private network, never on a public site; Gantry
   writes them to your output folder and publishes nothing itself.
-- Gantry itself opens no network connection: there is no telemetry and
-  no update check. This needs git 2.45 or later: history reads tell git not
-  to fetch missing objects (`GIT_NO_LAZY_FETCH`), and older git ignores
-  that, so in a partial clone it may fetch them from the clone's remote.
-  `gantry refresh` runs the update commands your installation config lists,
-  and those connect only where you point them
-  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)). `gantry serve`
-  listens only on the address your installation config names, answers only
-  requests addressed to it, and opens no connection of its own
-  ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
+- Gantry itself connects only to addresses the installation config names,
+  and only from `gantry serve`. It answers only on the address
+  `gantry serve` is given. It has no telemetry and no update check.
+  `gantry refresh` runs the update commands the config lists, which connect
+  only where the operator points them. This needs git 2.45 or later:
+  history reads tell git not to fetch missing objects
+  (`GIT_NO_LAZY_FETCH`), and older git ignores that, so in a partial clone
+  it may fetch them from the clone's remote.
+- `gantry build` opens no connection, and a page loads nothing from outside
+  itself. `gantry serve` listens only on the address your installation
+  config names, and answers only requests addressed to it
+  ([serving the pages](docs/refresh-and-serve.md#serving-the-pages)).
+  [docs/refresh-and-serve.md](docs/refresh-and-serve.md) describes it and
+  `gantry refresh`.
   `gantry snapshot` runs `claude agents --json`, which may connect as Claude
   Code does, and opens no connection of its own.
 - A commit check, in CI and as an optional local hook, checks what is
@@ -775,8 +779,8 @@ For the latest release:
   its CHANGELOG section says what to change.
 - Every user-visible change is in [CHANGELOG.md](CHANGELOG.md), and every
   release is a tag and a GitHub release.
-- Gantry itself sends nothing anywhere (see
-  [Your data stays private](#your-data-stays-private)).
+- Gantry connects only where
+  [Your data stays private](#your-data-stays-private) says.
 - Gantry needs no third-party Python package at run time.
 - The tool versions below work.
 - Security reports have a private route, are acknowledged within seven
