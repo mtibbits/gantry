@@ -279,8 +279,9 @@ class IssueStuck:
 class IssueFacts:
     """What the reader keeps of one carried issue entry (#202). `stuck` is None when devagent
     found no marker. `checklist`, `next_step` and `next_step_number` are provisional and
-    consumed by no build output: the phase rows and the warm-up list (#33) read the checklist itself. `checklist` "absent" also covers an issue devagent refused,
-    and a folder or checklist it could not read."""
+    consumed by no build output: the phase rows and the warm-up list (#33) read the checklist
+    itself. `checklist` "absent" also covers an issue devagent refused, and a folder or checklist
+    it could not read."""
     stuck: IssueStuck | None
     checklist: str  # one of CHECKLIST_VALUES
     next_step: str | None

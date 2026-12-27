@@ -37,14 +37,12 @@ def test_a_site_build_makes_no_list(tmp_path, monkeypatch):
 
 
 def test_a_fault_stops_nothing(tmp_path, monkeypatch):
-    plain, _, _, _ = demo_build(tmp_path / "plain", monkeypatch, copy=copy_samples(tmp_path / "plain"))
-
     def fail(*args, **kwargs):
         raise RuntimeError("a leaf's own words")
 
     monkeypatch.setattr(build, "warm_up", fail)
     code, out, _, stderr = demo_build(tmp_path / "faulty", monkeypatch, copy=copy_samples(tmp_path / "faulty"))
-    assert code == plain == 0
+    assert code == 0, stderr
     assert '<ul id="fires"' in daily_page(out)
     assert ("gantry: warning: the warm-up list could not be made: warm-up step failed: RuntimeError"
             in stderr.splitlines())
@@ -76,7 +74,8 @@ def test_demo_warm_up(tmp_path, monkeypatch):
     warm = assert_page_safe(daily_page(out), [])["warm_up"]
     assert warm["status"] == "planned" and warm["tasks"]
     context = [task["context"] for task in warm["tasks"]]
-    assert any(one[0].startswith("next: step ") and one[1].startswith("next task: ") for one in context if len(one) == 2)
+    assert any(one[0].startswith("next: step ") and one[1].startswith("next task: ")
+               for one in context if len(one) == 2)
     for start in ("parked at step ", "stuck at step "):
         assert any(one[0].startswith(start) for one in context), start
     assert ["no issue id, so no devagent records"] in context

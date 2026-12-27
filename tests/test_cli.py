@@ -555,16 +555,16 @@ def test_unread_keys_leave_pages_and_trace_inputs_change_them(tmp_path, monkeypa
     assert code == 0 and err == nope_err
     moved = written_bytes(out)
     # The week plan reads the portfolio file's capacity (#61): with no settings there is no
-    # plan, and the week view (#38) and the daily page's warm-up list (#33) say so. The strategic page reads its allocations and lists
-    # its report entry, and the index's headline follows it (#23). The traceability matrix's leaf
-    # table words the leaf's life:BR-1 as naming no requirement (#73); its CSV holds requirement rows
-    # only, and no sample requirement reads the portfolio file, so it stays.
+    # plan, and the week view (#38) and the daily page's warm-up list (#33) say so. The strategic page
+    # reads its allocations and lists its report entry, and the index's headline follows it (#23). The
+    # traceability matrix's leaf table words the leaf's life:BR-1 as naming no requirement (#73); its CSV
+    # holds requirement rows only, and no sample requirement reads the portfolio file, so it stays.
     assert {k for k in plain if moved[k] != plain[k]} == {f"sites/{SMALL}.html", "week-plan.json", "week.html",
                                                           "strategic.html", "index.html", "rtm.html", "daily.html"}
     # The daily page's fires are as they were; its warm-up list, a slice of the plan, says why there is none (#33).
     before, after = (assert_page_safe(one["daily.html"].decode("utf-8"), []) for one in (nope, moved))
-    assert after.pop("warm_up") == {"status": "no_plan", "says": "no week plan: the portfolio file's settings were not read",
-                                    "day": None, "tasks": []}
+    assert after.pop("warm_up") == {"status": "no_plan", "day": None, "tasks": [],
+                                    "says": "no week plan: the portfolio file's settings were not read"}
     assert before.pop("warm_up")["status"] == "planned" and after == before
     undefined = dict(trace(moved, SMALL)["report"])["undefined"]
     assert len(undefined) == 2 and "life:BR-1 names no requirement" in undefined[0][2]

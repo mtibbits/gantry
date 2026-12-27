@@ -49,13 +49,12 @@ def warm_item(**changes):
     """One task of the warm-up list (#33)."""
     return WarmUpItem(**{
         "site": "harbor", "leaf_key": "Issue-8", "issue": "Issue-8", "title": "Mend the net", "estimate_text": "2-4 h",
-        "blocks": ((1, 2.0),), "in_lane": False, "continues": None,
-        "context": ("next: step 2 draft (not started)", "no plan yet"), "link": "sites/harbor.html#leaf-Issue-8",
-        **changes})
+        "blocks": ((1, 2.0),), "continues": None,
+        "context": ("next: step 2 draft (not started)", "no plan yet"), **changes})
 
 
-def warm_up(*items, day=date(2026, 1, 20), is_today=True, status="planned", reason=None):
-    return WarmUp(day, is_today, status, reason, items)
+def warm_up(*items, day=date(2026, 1, 20), status="planned", reason=None):
+    return WarmUp(day, status, reason, items)
 
 
 def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, interval=15, pages=("harbor",),

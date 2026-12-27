@@ -14,7 +14,8 @@ from gantry.links import leaf_href
 from gantry.portfolio_file import WEEKDAY_NAMES
 from gantry.render import Markup, asset, embed_json, esc, fill, stamp_html
 from gantry.views import nav
-from gantry.warmup import SAYS, place_text
+from gantry.views.week import DAY_HEAD
+from gantry.warmup import NOTHING_TODAY, SAYS, place_text
 
 PAGE, TITLE = "daily.html", "Daily screen"
 LINK = (TITLE, PAGE)
@@ -62,7 +63,6 @@ COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-
 NOT_ALL_COUNTED = "not every marker could be counted"
 COUNT_SOURCE = "the STUCK files in every site's issue folders"
 WARM_UP_LABEL = f"context {THIS_MACHINE}"
-WARM_UP_DAY = "{weekday} {date}"  # the day the tasks are planned on, when it is not today
 
 
 # --- words ------------------------------------------------------------------------------------
@@ -162,6 +162,11 @@ def _source_reasons(report) -> list[str]:
     return reasons if reasons or report.all_read else [NO_SOURCES]
 
 
+def _href(site, key, pages) -> str | None:
+    """A leaf's link, or None when its site's page was not written."""
+    return leaf_href(site, key, from_top=True) if site in pages else None
+
+
 def _fire(fire, pages) -> dict:
     """One fire's row. A leaf links only to a page that was written; a marker with no leaf names its issue."""
     site = fire.site
@@ -170,7 +175,7 @@ def _fire(fire, pages) -> dict:
     leaf, href = fire.issue, None
     if fire.leaf_key is not None:
         leaf = fire.title if fire.title and fire.title.strip() else fire.leaf_key
-        href = leaf_href(fire.site, fire.leaf_key, from_top=True) if fire.site in pages else None
+        href = _href(fire.site, fire.leaf_key, pages)
     notes = [text for text, holds in ((UNREADABLE, fire.unreadable), (STILL_A_FIRE, fire.still_a_fire),
                                       (THIS_MACHINE, fire.this_machine)) if holds]
     return {"kinds": list(fire.kinds), "site": site, "age": age_words(fire.age, fire.date_only), "leaf": leaf,
@@ -223,13 +228,13 @@ def _warm_up(warm, pages) -> dict:
     """The warm-up list (#33). A task links only to a page that was written."""
     if warm is None:
         raise ValueError("the warm-up list is required")
+    says = SAYS[warm.status].format(reason=warm.reason) if warm.status in SAYS else None
     day = None
-    if warm.items and not warm.is_today:
-        day = WARM_UP_DAY.format(weekday=WEEKDAY_NAMES[warm.day.weekday()], date=warm.day.isoformat())
-    return {"status": warm.status, "says": SAYS[warm.status].format(reason=warm.reason) if warm.status in SAYS else None,
-            "day": day,
+    if warm.status == NOTHING_TODAY:
+        day = DAY_HEAD.format(weekday=WEEKDAY_NAMES[warm.day.weekday()], date=warm.day.isoformat())
+    return {"status": warm.status, "says": says, "day": day,
             "tasks": [{"site": one.site, "leaf": one.leaf_key, "title": one.title,
-                       "href": one.link if one.site in pages else None, "estimate": one.estimate_text,
+                       "href": _href(one.site, one.leaf_key, pages), "estimate": one.estimate_text,
                        "place": place_text(one), "context": list(one.context)} for one in warm.items]}
 
 

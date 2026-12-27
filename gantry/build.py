@@ -94,12 +94,12 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
-from gantry.warmup import FAILED, WarmUp, warm_up
 from gantry.views import daily, lanes, nav, rtm
 from gantry.views import look_back as views_look_back
 from gantry.views import strategic as views_strategic
 from gantry.views import week, worksite
 from gantry.views.index import render_index
+from gantry.warmup import FAILED, WarmUp, warm_up
 
 CLASH = "name clashes with {earlier} on a case-insensitive file system"
 RENDER_ERROR = "render error: {type}: {message}"
@@ -822,7 +822,7 @@ def collect_warm_up(result):
     try:
         made = warm_up(result.plan, result, result.config.as_of)
     except Exception as e:
-        made = WarmUp(None, False, FAILED, source_failed(e, "warm-up step"), ())
+        made = WarmUp(None, FAILED, source_failed(e, "warm-up step"), ())
     return replace(result, warm_up=made)
 
 

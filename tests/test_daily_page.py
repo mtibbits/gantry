@@ -345,8 +345,7 @@ LABEL = "context as seen by this build machine"
 TWO_TASKS = (
     h.warm_item(context=("stuck at step 9 implement: the tests fail", "next task: Mend it"), continues="Wednesday"),
     h.warm_item(site="quarry", leaf_key="1.5", issue=None, title="Drain the pit", estimate_text="unestimated (3 pr)",
-                blocks=(), in_lane=True, context=("no issue id, so no devagent records",),
-                link="sites/quarry.html#leaf-1.5"))
+                blocks=(), context=("no issue id, so no devagent records",)))
 
 
 def drawn_warm_up(warm, **parts):
@@ -377,7 +376,7 @@ def test_warm_up_section():
 
 @pytest.mark.verifies("gantry:FR-11")
 def test_warm_up_states():
-    later = h.warm_up(*TWO_TASKS, day=date(2026, 1, 22), is_today=False, status="nothing_today")
+    later = h.warm_up(*TWO_TASKS, day=date(2026, 1, 22), status="nothing_today")
     attrs, said, tasks = drawn_warm_up(later)
     assert attrs["data-status"] == "nothing_today"
     assert said[:4] == ["Warm-up", "nothing planned for today", "Thursday 2026-01-22", LABEL]
@@ -387,7 +386,7 @@ def test_warm_up_states():
             ("no_plan", "no portfolio_file is configured", "no week plan: no portfolio_file is configured"),
             ("failed", "warm-up step failed: KeyError",
              "the warm-up list could not be made: warm-up step failed: KeyError")):
-        attrs, said, tasks = drawn_warm_up(h.warm_up(day=None, is_today=False, status=status, reason=reason))
+        attrs, said, tasks = drawn_warm_up(h.warm_up(day=None, status=status, reason=reason))
         assert (attrs["data-status"], said, tasks) == (status, ["Warm-up", text], [])
 
 
@@ -542,8 +541,7 @@ def hostile(text):
     lines = [f"next: step 2 {text} (not started)", f"next task: {text}", f"stuck at step 2 draft: {text}",
              f"holds a question for you at step 2 draft: {text}"]
     given = {
-        "warm": h.warm_up(h.warm_item(site=text, leaf_key=text, title=text, context=tuple(lines),
-                                      link=leaf_href(text, text, from_top=True))),
+        "warm": h.warm_up(h.warm_item(site=text, leaf_key=text, title=text, context=tuple(lines))),
         "fires": (h.fire("listed", why=[text]), h.fire("bad-entry", why=[text]), h.fire("not-a-site", site_as_written=text),
                   h.fire("merged", site=text, leaf_key=text, title=text, why=["P0 leaf", f"step 9 {text}: {text}"]),
                   h.fire("p0-no-title", site=text, leaf_key=text), h.fire("leaf-unknown", issue=text)),
@@ -585,7 +583,7 @@ def test_hostile_strings(node, tmp_path, text):
 def test_hostile_planner_reason(node, tmp_path, text):
     """The planner's reason is on a page with no task."""
     planted = [f"no week plan: {text}"]
-    page = view.render_daily(h.value(warm=h.warm_up(day=None, is_today=False, status="no_plan", reason=text)))
+    page = view.render_daily(h.value(warm=h.warm_up(day=None, status="no_plan", reason=text)))
     assert_page_safe(page, planted)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
@@ -759,7 +757,7 @@ def test_doc_states_the_warm_up_list():
     own = {name: one for name, one in vars(warmup).items() if name.isupper() and not hasattr(devagent_records, name)}
     said = [one for one in own.values() if isinstance(one, str)]
     said += [one for table in own.values() if isinstance(table, dict) for one in table.values()]
-    said += [view.WARM_UP_LABEL, view.WARM_UP_DAY]
+    said += [view.WARM_UP_LABEL, view.DAY_HEAD]
     assert len(said) > 40
     assert [one for one in map(in_the_doc, said) if one not in text] == []
     order = [text.index(in_the_doc(one)) for one in (

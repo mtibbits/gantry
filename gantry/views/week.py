@@ -25,6 +25,7 @@ from gantry.render import Markup, decimals, embed_json, esc, fill, hours_text, h
 from gantry.sites import shown
 from gantry.views import leafbox, nav
 from gantry.views.worksite import DOT, FLAG, _count_line, _script
+from gantry.warmup import LANE
 
 PAGE = "week.html"
 TITLE = "Week view"
@@ -39,7 +40,7 @@ RESERVED = "reserved {start}, {hours}"
 RESERVED_LABEL = "reserved {start}, {hours}: {label}"  # only when the label is not blank
 NO_BLOCKS = "no block planned"
 START_COST = "start cost {hours}"  # a block's head: site, length, START_COST
-LANES_ROW = "runs in a lane; no block needed"
+LANES_ROW = LANE
 LEFT = "left: {attention_pool} {attention}; {lanes_pool} {lanes}"  # pool names from the plan
 STATE_TEXTS = {"in_progress": "in progress", "stuck": "stuck"}  # pending: none; unknown: raw
 P0_MARK = "P0"  # started, fair_share: none; unknown tier: raw

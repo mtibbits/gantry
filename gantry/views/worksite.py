@@ -1328,7 +1328,8 @@ def render_model(m, *, stamp="") -> str:
     if not heavy["keys"]:
         hours_note = HOURS_NOTE_NONE_XSITE if net["foreign_only"] else HOURS_NOTE_NONE
     elif heavy["same"]:
-        hours_note = f"Weighting each leaf by its hours picks the same chain, {render.hours_text(heavy['hours'])} end to end."
+        hours_note = ("Weighting each leaf by its hours picks the same chain, "
+                      f"{render.hours_text(heavy['hours'])} end to end.")
     else:
         hours_note = (f"Weighting each leaf by its hours picks a different chain: {ARROW.join(heavy['keys'])}, "
                       f"{render.hours_text(heavy['hours'])} end to end.")

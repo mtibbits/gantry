@@ -12,7 +12,8 @@ from datetime import date
 
 from gantry.devagent_records import (ABSENT, CHECKBOX, FOLDER_MISSING, LISTED, NONE, PRESENT, READ, UNREADABLE,
                                      UNRECOGNISED, QuestionMarker, read_issue_records)
-from gantry.links import leaf_href
+from gantry.fires import RECORDS_NOT_READ
+from gantry.phases import WHY_SKIPPED
 from gantry.portfolio_file import WEEKDAY_NAMES
 from gantry.render import half_hours_text, hours_text, unestimated_text
 
@@ -32,8 +33,6 @@ LANE = "runs in a lane; no block needed"
 CONTINUES = "continues {weekday}"
 
 NOT_READ = "devagent records could not be read: {reason}"
-NO_RECORDS = "records not read"  # the reason when the build has no records for the site
-SKIPPED_FOLDER = "issue folder {reason}"
 NO_ISSUE = "no issue id, so no devagent records"
 LIST_ISSUE = "issue: is a list, so no devagent records"
 NO_FOLDER = "no devagent records yet"
@@ -133,12 +132,12 @@ def one_line_cut(text) -> str:
 
 def _lines(leaf, site_records) -> list[str]:
     if site_records is None or site_records.status != READ:
-        return [NOT_READ.format(reason=getattr(site_records, "reason", None) or NO_RECORDS)]
+        return [NOT_READ.format(reason=getattr(site_records, "reason", None) or RECORDS_NOT_READ)]
     if leaf.issue is None:
         # devagent calls a list issue: malformed, not missing (#203).
         return [LIST_ISSUE if isinstance(leaf.meta.get("issue"), list) else NO_ISSUE]
     if leaf.issue in site_records.skipped:
-        return [NOT_READ.format(reason=SKIPPED_FOLDER.format(reason=site_records.skipped[leaf.issue]))]
+        return [NOT_READ.format(reason=WHY_SKIPPED.format(reason=site_records.skipped[leaf.issue]))]
     folder = site_records.issues.get(leaf.issue)
     if folder is None:
         return [NO_FOLDER]
@@ -172,16 +171,13 @@ class WarmUpItem:
     title: str  # the key, for a leaf with a blank title
     estimate_text: str
     blocks: tuple[tuple[int, float], ...]  # each block's number and hours; () for a leaf in the lanes row
-    in_lane: bool
     continues: str | None  # the weekday of the next later day the plan puts it on
     context: tuple[str, ...]
-    link: str  # from a page at the output folder's top level
 
 
 @dataclass(frozen=True)
 class WarmUp:
     day: date | None  # the day the items are planned on
-    is_today: bool
     status: str
     reason: str | None  # why there is no list, when status is one that says why
     items: tuple[WarmUpItem, ...]
@@ -189,7 +185,7 @@ class WarmUp:
 
 def place_text(item) -> str:
     """Where the task sits in its day, and the day it goes on."""
-    if item.in_lane:
+    if not item.blocks:
         place = LANE
     elif len(item.blocks) == 1:
         (number, hours), = item.blocks
@@ -217,46 +213,36 @@ def _estimate_text(leaf) -> str:
     return half_hours_text(leaf.estimate.lo_h, leaf.estimate.hi_h)
 
 
-class _Records:
-    """The records of the shown day's leaves. An issue folder the build listed is read again, once, with its plan."""
-
-    def __init__(self, result):
-        self.result, self.folders = result, {}
-        self.planning_dirs = {site.name: site.planning_dir for site in result.sites}
-
-    def of(self, site, issue):
-        """The site's SiteRecords, holding this issue's folder as read now and no other."""
-        records = self.result.records.get(site)
-        # Only a folder the build listed is read, so an issue: value never makes a path of its own.
-        if records is None or issue not in records.issues:
-            return records
-        if (site, issue) not in self.folders:
-            self.folders[site, issue] = read_issue_records(self.result.roots, self.planning_dirs[site] / issue,
-                                                           site=site)
-        return replace(records, issues={issue: self.folders[site, issue]})
+def _fresh_records(result, issues) -> dict:
+    """{site: its SiteRecords, holding only these (site, issue) folders, each read again, once, with its plan}.
+    Only a folder the build listed is read, so an issue: value never makes a path of its own."""
+    planning_dirs = {site.name: site.planning_dir for site in result.sites}
+    fresh = {site: {} for site in result.records}
+    for site, issue in dict.fromkeys(issues):
+        if site in fresh and issue in result.records[site].issues:
+            fresh[site][issue] = read_issue_records(result.roots, planning_dirs[site] / issue, site=site)
+    return {site: replace(result.records[site], issues=folders) for site, folders in fresh.items()}
 
 
 def warm_up(plan, result, as_of) -> WarmUp:
     """The list for `as_of`, or for the next day with a planned leaf, from the week plan of the same build."""
     if plan.status == NO_PLAN:
-        return WarmUp(None, False, NO_PLAN, plan.reason, ())
+        return WarmUp(None, NO_PLAN, plan.reason, ())
     today = as_of.isoformat()
     days = [(day["date"], places) for day in plan.days if day["date"] >= today and (places := _places(day))]
     if not days:
-        return WarmUp(None, False, NOTHING_PLANNED, None, ())
+        return WarmUp(None, NOTHING_PLANNED, None, ())
     (shown, places), *later = days
     leaves = {(site, leaf.key): leaf for site in {site for site, _ in places}
               for leaf in result.inputs[site].data.leaves}
-    records = _Records(result)
+    records = _fresh_records(result, [(site, leaves[site, key].issue) for site, key in places])
     items = []
     for (site, key), blocks in places.items():
         leaf = leaves[site, key]
         again = next((day for day, those in later if (site, key) in those), None)
         items.append(WarmUpItem(
             site=site, leaf_key=key, issue=leaf.issue, title=leaf.title if leaf.title.strip() else key,
-            estimate_text=_estimate_text(leaf), blocks=tuple(blocks.items()), in_lane=not blocks,
+            estimate_text=_estimate_text(leaf), blocks=tuple(blocks.items()),
             continues=None if again is None else WEEKDAY_NAMES[date.fromisoformat(again).weekday()],
-            context=tuple(context_lines(leaf, records.of(site, leaf.issue))),
-            link=leaf_href(site, key, from_top=True)))
-    is_today = shown == today
-    return WarmUp(date.fromisoformat(shown), is_today, PLANNED if is_today else NOTHING_TODAY, None, tuple(items))
+            context=tuple(context_lines(leaf, records.get(site)))))
+    return WarmUp(date.fromisoformat(shown), PLANNED if shown == today else NOTHING_TODAY, None, tuple(items))

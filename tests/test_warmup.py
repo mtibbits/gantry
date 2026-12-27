@@ -15,14 +15,14 @@ from gantry import devagent_records as dr
 from gantry import planner, warmup
 from gantry.build import build_all
 from gantry.config import load_config
-from gantry.links import leaf_href
 from gantry.roots import directory_roots
 from gantry.warmup import context_lines, one_line_cut, place_text, warm_up
 from helpers_config import copy_samples, sample_build
+from helpers_lanes import checklist
 from helpers_links import link_dir
-from helpers_warmup import (ISSUE, PLANS, UNREAD, as_of, built, checklist, folder, records, site_records, stuck,
-                            week_plan)
+from helpers_warmup import ISSUE, PLANS, UNREAD, as_of, built, folder, records, stuck, week_plan
 from test_build import spy_on
+from test_fires import site_records
 from test_question_markers import answer_block, kind_text, question_text
 
 pytestmark = pytest.mark.verifies("gantry:FR-11")
@@ -30,9 +30,9 @@ pytestmark = pytest.mark.verifies("gantry:FR-11")
 LEAF = hp.site(hp.node("Dredge the berth", issue=ISSUE)).leaves[0]
 NO_ISSUE_LEAF = hp.site(hp.node("Tidy the yard")).leaves[0]
 
-NEXT = checklist(("x", "pull"), ("-", "research"), (" ", "draft"), (" ", "scope"))
-PARKED = checklist(("x", "pull"), ("-", "research"), ("P", "draft"), (" ", "scope"))
-DONE = checklist(("x", "pull"), ("-", "research"))
+NEXT = checklist("x pull", "- research", "  draft", "  scope")
+PARKED = checklist("x pull", "- research", "P draft", "  scope")
+DONE = checklist("x pull", "- research")
 NO_STEPS = "## Revision 1\n\nnothing here\n"
 MARKER = stuck()
 QUESTION = question_text(Step="4 scope", Reason="Two berths fit.")
@@ -172,7 +172,7 @@ def test_checklist_states():
     (" ", "not started"), ("~", "in progress"), ("?", "blocked externally"), ("!", "marked stuck; no STUCK marker"),
     ("o", "state not known")])
 def test_next_step(glyph, state):
-    assert first(checklist=checklist(("x", "pull"), (glyph, "draft"))) == f"next: step 1 draft ({state})"
+    assert first(checklist=checklist("x pull", f"{glyph} draft")) == f"next: step 1 draft ({state})"
 
 
 @pytest.mark.parametrize("files, line", [
@@ -290,16 +290,14 @@ def days_leaves(day):
 
 def test_items_in_plan_order(tmp_path):
     got = sliced(tmp_path, "two_blocks_and_lanes")
-    assert (got.day, got.is_today, got.status, got.reason) == (date(2026, 1, 20), True, "planned", None)
-    assert [(item.site, item.leaf_key, item.issue, item.title, place_text(item), item.in_lane) for item in got.items] == [
-        ("alpha", "Issue-2", "Issue-2", "Dredge the berth", "block 1, 2 h", False),
-        ("alpha", "Issue-1", "Issue-1", "Sound the channel", "block 1, 2 h", False),
-        ("beta", "1.2", None, "Tidy it", "block 2, 2.25 h", False),
-        ("beta", "Issue-1", "Issue-1", "Fence it", "block 2, 2.25 h", False),
-        ("alpha", "Issue-3", "Issue-3", "Lay the fenders", LANE, True),
+    assert (got.day, got.status, got.reason) == (date(2026, 1, 20), "planned", None)
+    assert [(item.site, item.leaf_key, item.issue, item.title, place_text(item)) for item in got.items] == [
+        ("alpha", "Issue-2", "Issue-2", "Dredge the berth", "block 1, 2 h"),
+        ("alpha", "Issue-1", "Issue-1", "Sound the channel", "block 1, 2 h"),
+        ("beta", "1.2", None, "Tidy it", "block 2, 2.25 h"),
+        ("beta", "Issue-1", "Issue-1", "Fence it", "block 2, 2.25 h"),
+        ("alpha", "Issue-3", "Issue-3", "Lay the fenders", LANE),
     ]
-    assert [item.link for item in got.items] == [leaf_href(site, key, from_top=True) for site, key in keys(got)]
-    assert got.items[0].link == "sites/alpha.html#leaf-Issue-2"
     assert [item.context for item in got.items[1:3]] == [
         ("no devagent records yet",), ("no issue id, so no devagent records",)]
 
@@ -376,23 +374,23 @@ def test_a_blank_title_shows_the_key(tmp_path):
 ])
 def test_nothing_today(tmp_path, name, day, expected):
     got = sliced(tmp_path, name)
-    assert (got.day, got.is_today, got.status, got.reason) == (day, False, "nothing_today", None)
+    assert (got.day, got.status, got.reason) == (day, "nothing_today", None)
     assert keys(got) == expected
 
 
 def test_nothing_planned(tmp_path):
     got = sliced(tmp_path, "nothing_on_any_day")
-    assert got == warmup.WarmUp(None, False, "nothing_planned", None, ())
+    assert got == warmup.WarmUp(None, "nothing_planned", None, ())
     assert f" {planner.HORIZON_DAYS} working days" in warmup.SAYS["nothing_planned"]
 
 
 def test_no_plan(tmp_path):
     got = sliced(tmp_path, "no_plan")
-    assert got == warmup.WarmUp(None, False, "no_plan", "no portfolio_file is configured", ())
+    assert got == warmup.WarmUp(None, "no_plan", "no portfolio_file is configured", ())
 
 
 def test_reads_the_shown_day_only(tmp_path, monkeypatch):
-    """Each listed issue folder of the shown day is read once, and no other; the build's own records stay as they were."""
+    """Each listed issue folder of the shown day is read once, and no other; the build's records stay as they were."""
     samples = copy_samples(tmp_path)
     shutil.rmtree(samples / "orchard" / "Issue-4")  # planned today, with no folder
     result = build_all(load_config(samples / "gantry.sample.toml"), samples=samples)
