@@ -95,7 +95,7 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
     plan = read_lane_plan(config, result.roots, leaves)
     reference = fire_reference(config, now)
     names = [site.name for site in sites]
-    machines = read_machines(config, result.roots, names, reference)
+    machines = read_machines(config, result.roots, names, reference, answers=None)  # a build asks nobody
     keys = _keys(plan, machines, result.records, frozenset(names))
     planning = planning_records(result.roots, sites, result.records, keys, reference)
     records = prefer_records(planning, machines, last_read={}, sites=names)

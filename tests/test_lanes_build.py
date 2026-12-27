@@ -97,6 +97,17 @@ def test_every_issue_link_lands(tmp_path, monkeypatch):
     assert len(linked) >= 12 and [fact.split(";")[0] for fact in unlinked] == ["no leaf, so no link"]
 
 
+def test_a_machine_with_an_address_is_not_read_by_a_build(tmp_path, monkeypatch):
+    copy = copy_samples(tmp_path)
+    replace_bytes(copy / "gantry.sample.toml", 'file = "live/gannet.json"', 'url = "http://gannet.example/snapshot.json"')
+    code, files, _, stderr = built(tmp_path, monkeypatch, copy)
+    assert code == 0, stderr
+    t = board(files)
+    assert machine_line(t, 0).startswith("gannet: not read by a build")
+    assert machine_line(t, 1).startswith("tern: old snapshot, taken ")
+    assert machine_line(t, 2).startswith("plover: no snapshot (")
+
+
 # --- a plan with faults -----------------------------------------------------------------------
 
 

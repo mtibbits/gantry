@@ -17,7 +17,7 @@ from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 
-from gantry.links import ADDRESS_RE, bad_number_host
+from gantry.links import ADDRESS_RE, SERVICE_RE, bad_number_host
 from gantry.roots import BOM, CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: other modules import it from gantry.config
 
@@ -101,12 +101,15 @@ REFRESH_KEYS = (
 )
 _REFRESH_KEYS_BY_NAME = {key.name: key for key in REFRESH_KEYS}
 
-# One table per machine whose live snapshot Gantry reads (#278, gantry.live_snapshot).
+# One table per machine whose live snapshot Gantry reads (#278, gantry.live_snapshot): from a file, or from
+# an address (#282, gantry.live_fetch). Each table has one of the two; the loader checks that.
 MACHINE_KEYS = (
-    Key("file", "path", True, None, "#278", "`file`", "file"),
+    Key("file", "path", False, None, "#278", "`file`", "file"),
+    Key("url", "string", False, None, "#282", "`url`"),
 )
 LIVE_KEYS = (
     Key("max_age_seconds", "int_1_to_86400", False, 120, "#278", "`max_age_seconds`"),
+    Key("fetch_timeout_seconds", "int_3_to_60", False, 3, "#282", "`fetch_timeout_seconds`"),
 )
 _LIVE_KEYS_BY_NAME = {key.name: key for key in LIVE_KEYS}
 
@@ -200,9 +203,10 @@ class RefreshSettings:
 
 @dataclass(frozen=True)
 class MachineSettings:
-    """A `[machine.<name>]` table: where the machine's live snapshot is read from."""
+    """A `[machine.<name>]` table: where the machine's live snapshot is read from, one of the two."""
 
-    file: PurePath
+    file: PurePath | None
+    url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -210,6 +214,7 @@ class LiveSettings:
     """The `[live]` table, defaults filled."""
 
     max_age_seconds: int
+    fetch_timeout_seconds: int
 
 
 @dataclass(frozen=True)
@@ -337,15 +342,18 @@ REFRESH_MINUTES_MAX = 1440
 LIVE_SECONDS_MAX = 86400
 # The most weeks [look_back] weeks may name (half a year), before the week in progress (#300).
 LOOK_BACK_WEEKS_MAX = 26
+# The least and the most seconds [live] fetch_timeout_seconds may name (#282): a machine's service may
+# wait two seconds before it answers, so the least is more than that.
+FETCH_SECONDS_MIN, FETCH_SECONDS_MAX = 3, 60
 
-# The kinds that are an integer from 1 to a limit -> the limit.
-_INT_LIMITS = {"int_1_to_1440": REFRESH_MINUTES_MAX, "int_1_to_86400": LIVE_SECONDS_MAX,
-               "int_1_to_26": LOOK_BACK_WEEKS_MAX}
+# The kinds that are an integer between two limits -> the limits.
+_INT_LIMITS = {"int_1_to_1440": (1, REFRESH_MINUTES_MAX), "int_1_to_86400": (1, LIVE_SECONDS_MAX),
+               "int_1_to_26": (1, LOOK_BACK_WEEKS_MAX), "int_3_to_60": (FETCH_SECONDS_MIN, FETCH_SECONDS_MAX)}
 
 _KIND_TEXT = {
     "int": "an integer",
     "int_min_1": "an integer, 1 or more",
-    **{kind: f"an integer from 1 to {limit}" for kind, limit in _INT_LIMITS.items()},
+    **{kind: f"an integer from {low} to {high}" for kind, (low, high) in _INT_LIMITS.items()},
     "commands": "a list of commands, each a non-empty list of strings",
     "path": "a path string",
     "date": "a TOML date (YYYY-MM-DD)",
@@ -413,7 +421,8 @@ def _kind_ok(kind: str, value) -> bool:
     if kind == "int_min_1":
         return _kind_ok("int", value) and value >= 1
     if kind in _INT_LIMITS:
-        return _kind_ok("int", value) and 1 <= value <= _INT_LIMITS[kind]
+        low, high = _INT_LIMITS[kind]
+        return _kind_ok("int", value) and low <= value <= high
     if kind == "commands":
         return isinstance(value, list) and all(
             isinstance(command, list) and command and all(isinstance(word, str) for word in command)
@@ -518,9 +527,37 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
         raise refused(f"{subject}is not valid TOML: {e}") from None
 
 
+def _check_address(dotted, address, pattern, rule, fail):
+    """Refuse an address that is too long, that `pattern` does not match whole (`rule` says what it may be) or
+    whose host is a bad_number_host. It is never printed: a refused one may hold a user name and a password."""
+    if len(address) > ADDRESS_MAX:
+        raise fail(f"key '{dotted}' must be at most {ADDRESS_MAX} characters")
+    if pattern.fullmatch(address) is None:
+        raise fail(f"key '{dotted}' must be an address such as {rule}")
+    if bad_number_host(address):
+        raise fail(f"key '{dotted}' has a host that ends in a number but is not an IP address "
+                   "of four numbers from 0 to 255")
+
+
+SERVICE_RULE = ('"https://gannet.example:8443/snapshot.json": http or https, '
+                "a host of lower-case letters, digits, '-' and '.' or an IPv6 address in brackets, "
+                "an optional port, and a path of letters, digits and '._~-', "
+                "with no user name, query or fragment")
+
+
+def _check_service_address(dotted, address, fail):
+    """_check_address for the address of a machine's service (#282), which may hold an IPv6 address."""
+    _check_address(dotted, address, SERVICE_RE, SERVICE_RULE, fail)
+    host = address.split("//", 1)[1]
+    if host.startswith("["):
+        try:
+            ipaddress.IPv6Address(host[1:].split("]", 1)[0])
+        except ValueError:
+            raise fail(f"key '{dotted}' must be an address such as {SERVICE_RULE}") from None
+
+
 def _links(tables, fail) -> tuple[LinkSettings, ...]:
-    """The `[[link]]` tables, checked; the first problem raises fail(message). An address is never
-    printed: a refused one may hold a user name and a password."""
+    """The `[[link]]` tables, checked; the first problem raises fail(message)."""
     if len(tables) > LINKS_MAX:
         raise fail(f"key 'link' lists more than {LINKS_MAX} links ({len(tables)})")
     links = []
@@ -535,16 +572,10 @@ def _links(tables, fail) -> tuple[LinkSettings, ...]:
         if not (1 <= len(label) <= LABEL_MAX and label.isprintable() and label == label.strip()):
             raise fail(f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
                        f"with no space at either end, not {quoted(label)}")
-        if len(address) > ADDRESS_MAX:
-            raise fail(f"key '{dotted}.address' must be at most {ADDRESS_MAX} characters")
-        if ADDRESS_RE.fullmatch(address) is None:
-            raise fail(f"key '{dotted}.address' must be an address such as "
+        _check_address(f"{dotted}.address", address, ADDRESS_RE,
                        '"https://monitor.example/computers?view=all": https, or http with allow_http = true, '
                        "a host of lower-case letters, digits, '-' and '.', an optional port, "
-                       "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'")
-        if bad_number_host(address):
-            raise fail(f"key '{dotted}.address' has a host that ends in a number but is not an IP address "
-                       "of four numbers from 0 to 255")
+                       "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'", fail)
         if address.startswith("http:") and not link.allow_http:
             raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
         links.append(link)
@@ -611,6 +642,12 @@ def load_config(path) -> Config:
         problem = _table_problem(table, MACHINE_KEYS, dotted + ".")
         if problem:
             raise fail(problem)
+        if "file" in table and "url" in table:
+            raise fail(f"keys '{dotted}.file' and '{dotted}.url' are both set; a machine has one of them")
+        if "file" not in table and "url" not in table:
+            raise fail(f"key '{dotted}' has neither 'file' nor 'url'; a machine has one of them")
+        if "url" in table:
+            _check_service_address(f"{dotted}.url", table["url"], fail)
 
     serve_table = raw.get("serve", {})
     problem = _table_problem(serve_table, SERVE_KEYS, "serve.")
@@ -689,7 +726,7 @@ def load_config(path) -> Config:
         for name, table in site_tables.items()
     }
     refresh_dir = resolved("refresh.dir", refresh_table.get("dir"))
-    machines = {name: MachineSettings(file=resolved(f"machine.{name}.file", table["file"]))
+    machines = {name: MachineSettings(file=resolved(f"machine.{name}.file", table.get("file")), url=table.get("url"))
                 for name, table in machine_tables.items()}
     lane_plan = resolved("lane_plan", raw.get("lane_plan"))
     as_of = raw.get("as_of")
@@ -723,6 +760,8 @@ def load_config(path) -> Config:
         machines=machines,
         live=LiveSettings(
             max_age_seconds=live_table.get("max_age_seconds", _LIVE_KEYS_BY_NAME["max_age_seconds"].default),
+            fetch_timeout_seconds=live_table.get(
+                "fetch_timeout_seconds", _LIVE_KEYS_BY_NAME["fetch_timeout_seconds"].default),
         ),
         lane_plan=lane_plan,
         serve=ServeSettings(

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from gantry import live_snapshot as ls
-from gantry.config import load_config
+from gantry.config import MachineSettings, load_config
 from gantry.live_snapshot import read_snapshot
 from gantry.sites import config_roots
 from gantry.strict_json import JSON_DEPTH
@@ -493,7 +493,7 @@ def test_hostile_text_comes_back_unchanged():
 def machines(tmp_path, contents, *, live=""):
     """A loaded config with one machine per name in `contents`: its file's bytes, or None for no file."""
     folder = tmp_path / "live"
-    folder.mkdir()
+    folder.mkdir(parents=True)
     for name, data in contents.items():
         if data is not None:
             (folder / f"{name}.json").write_bytes(data)
@@ -508,7 +508,7 @@ def named(machine, **changes):
 def test_good_old_and_missing_give_three_results(tmp_path):
     config = machines(tmp_path, {"tern": named("tern", taken_at="2026-01-19T23:00:00Z"), "gannet": named("gannet"),
                                  "plover": None})
-    got = ls.read_machines(config, config_roots(config), iter(SITES), REFERENCE)  # every machine sees every site
+    got = ls.read_machines(config, config_roots(config), iter(SITES), REFERENCE, answers=None)  # every machine sees every site
     assert [(name, m.machine, m.status) for name, m in got.items()] == [
         ("tern", "tern", ls.OLD), ("gannet", "gannet", ls.READ), ("plover", "plover", ls.MISSING)]
     assert got["gannet"] == read(document())
@@ -519,16 +519,16 @@ def test_every_configured_machine_is_in_the_result(tmp_path):
     contents = {ls.UNREADABLE: b"{", ls.OLD: named("old", taken_at="2026-01-01T00:00:00Z"),
                 ls.UNKNOWN_VERSION: b'{"snapshot_version": 2}', ls.MISSING: None, ls.READ: named("read")}
     config = machines(tmp_path, contents)
-    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE, answers=None)
     assert list(got) == list(contents) and all(m.status == name for name, m in got.items())
     assert set(got) == set(ls.STATUSES)
     none = load_config(write_config(tmp_path / "none"))
-    assert ls.read_machines(none, config_roots(none), SITES, REFERENCE) == {}
+    assert ls.read_machines(none, config_roots(none), SITES, REFERENCE, answers=None) == {}
 
 
 def test_the_configured_limit_is_used(tmp_path):
     config = machines(tmp_path, {"gannet": named("gannet")}, live="\n[live]\nmax_age_seconds = 39\n")
-    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE)
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE, answers=None)
     assert got["gannet"].reason.endswith("taken 40 seconds before the reference time; the limit is 39")
 
 
@@ -539,12 +539,12 @@ def test_file_is_read_only_through_the_roots(tmp_path, monkeypatch):
     opened, real_open = [], open
     monkeypatch.setattr("gantry.roots.open", lambda path, *a, **k: opened.append(Path(path).name)
                         or real_open(path, *a, **k), raising=False)
-    refusals = ls.read_machines(config, without, SITES, REFERENCE)
+    refusals = ls.read_machines(config, without, SITES, REFERENCE, answers=None)
     assert opened == []
     for name, m in refusals.items():
         assert m.status == ls.UNREADABLE and f"machine.{name}.file" in m.reason, m.reason
         assert str(tmp_path) not in m.reason and ".json" not in m.reason
-    assert [m.status for m in ls.read_machines(config, roots, SITES, REFERENCE).values()] == [ls.READ] * 2
+    assert [m.status for m in ls.read_machines(config, roots, SITES, REFERENCE, answers=None).values()] == [ls.READ] * 2
     assert opened == ["gannet.json", "tern.json"]
 
 
@@ -556,7 +556,7 @@ def test_a_link_out_of_the_roots_is_unreadable(tmp_path):
     file = Path(config.machines["gannet"].file)
     file.unlink()
     symlink(outside, file)
-    got = ls.read_machines(config, roots, SITES, REFERENCE)["gannet"]
+    got = ls.read_machines(config, roots, SITES, REFERENCE, answers=None)["gannet"]
     assert got.status == ls.UNREADABLE and "machine.gannet.file" in got.reason
 
 
@@ -565,10 +565,55 @@ def test_a_folder_and_an_oversized_file_are_unreadable(tmp_path, monkeypatch):
     Path(config.machines["gannet"].file).mkdir()
     roots = config_roots(config)
     monkeypatch.setattr("gantry.roots.open", lambda *a, **k: pytest.fail("a refused file was opened"), raising=False)
-    got = ls.read_machines(config, roots, SITES, REFERENCE)
+    got = ls.read_machines(config, roots, SITES, REFERENCE, answers=None)
     assert [(m.status, m.reason) for m in got.values()] == [
         (ls.UNREADABLE, "the snapshot is not a file"),
         (ls.UNREADABLE, f"the snapshot is larger than {ls.MAX_BYTES} bytes")]
+
+
+# --- a machine with an address (#282) ----------------------------------------------------------
+
+
+def with_addresses(tmp_path, files, *addressed):
+    """`machines`, with one more machine per name in `addressed`, each at an address, in the order given."""
+    config = machines(tmp_path, files)
+    found = {name: MachineSettings(file=None, url=f"http://{name}.example/snapshot.json") for name in addressed}
+    return dataclasses.replace(config, machines={**config.machines, **found})
+
+
+def test_a_build_reads_no_address(tmp_path):
+    config = with_addresses(tmp_path, {"gannet": named("gannet"), "tern": named("tern")}, "plover")
+    order = ("gannet", "plover", "tern")
+    config = dataclasses.replace(config, machines={name: config.machines[name] for name in order})
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE, answers=None)
+    assert [(name, m.machine, m.status) for name, m in got.items()] == [
+        ("gannet", "gannet", ls.READ), ("plover", "plover", ls.MISSING), ("tern", "tern", ls.READ)]
+    assert got["plover"] == ls.MachineSnapshot("plover", ls.MISSING, None, ls.BY_SERVER)
+
+
+def test_answers_are_read_like_files(tmp_path):
+    contents = {
+        "good": named("good"), "past": named("past", taken_at="2026-01-19T23:00:00Z"), "broken": b"{",
+        "large": b" " * (ls.MAX_BYTES + 1), "other": named("gannet"), "later": b'{"snapshot_version": 2}'}
+    files = machines(tmp_path, contents)
+    from_files = ls.read_machines(files, config_roots(files), SITES, REFERENCE, answers=None)
+    assert {m.status for m in from_files.values()} == set(ls.STATUSES) - {ls.MISSING}
+    asked = with_addresses(tmp_path / "asked", {"heron": named("heron")}, *contents, "silent")
+    answers = {**{name: (data, None) for name, data in contents.items()}, "silent": (None, "no answer"),
+               "heron": (None, "refused")}
+    got = ls.read_machines(asked, config_roots(asked), SITES, REFERENCE, answers=answers)
+    assert got.pop("heron").status == ls.READ  # a machine with a file never takes an answer
+    assert got.pop("silent") == ls.MachineSnapshot("silent", ls.MISSING, None, "no answer")
+    assert got == from_files
+    del answers["good"]
+    with pytest.raises(KeyError, match="good"):
+        ls.read_machines(asked, config_roots(asked), SITES, REFERENCE, answers=answers)
+
+
+def test_whether_it_fetches_must_be_said(tmp_path):
+    config = machines(tmp_path, {})
+    with pytest.raises(TypeError, match="answers"):
+        ls.read_machines(config, config_roots(config), SITES, REFERENCE)
 
 
 # --- docs/live-snapshot.md --------------------------------------------------------------------
