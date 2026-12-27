@@ -94,6 +94,7 @@ from gantry.trace import (
     sites_not_read,
 )
 from gantry.verification import Budget, Verification, build_verification, read_results, results_files
+from gantry.warmup import FAILED, WarmUp, warm_up
 from gantry.views import daily, lanes, nav, rtm
 from gantry.views import look_back as views_look_back
 from gantry.views import strategic as views_strategic
@@ -212,6 +213,8 @@ class BuildResult:
     # The week plan of this build (#61): every view rendered after build_all
     # gets this one object. A page that fails to write later does not re-plan.
     plan: WeekPlan | None = None
+    # Today's slice of that plan, for the daily page (#33), made once in build_all; None on a result not made there.
+    warm_up: WarmUp | None = None
     # Set by write_all when the output folder could not be made: nothing was written.
     wrote_nothing: bool = False
     # Set by write_all when the week view (#38) could not be rendered or written:
@@ -232,7 +235,8 @@ class BuildResult:
     fires_list: FiresList | None = None
     # {site: its devagent issue records}, every site with a planning directory, in config order,
     # read once before the pages (#173); the pages' phase rows and the fires share it. No plan is
-    # read (#171): a plan here is never `present`, and a caller needing one uses read_issue_records.
+    # read (#171): a plan here is never `present`, and a caller needing one uses read_issue_records, as
+    # the warm-up list (#33) does for the shown day's folders.
     # A STUCK the portfolio JSON documents is `listed` with no value, unless its file was opened for its
     # kind and read (#202, #284): take a listed marker from result.document.issue_facts through
     # devagent_records.document_stuck, as fires.StuckSource does.
@@ -639,8 +643,8 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     """Read every site and every site's devagent records (once, before any
     page; #173), resolve foreign entries across them, trace every read site
     and widen the traces to the installation (#21), render every traced
-    site, then plan the week, collect the fires from the same records and read
-    the lanes (#288); write nothing.
+    site, then plan the week, slice the warm-up list from it (#33), collect the
+    fires from the same records and read the lanes (#288); write nothing.
 
     The week is planned from devagent's capacity declaration (#39), read
     once, after the site list, from the same devagent config; a `--site`
@@ -710,6 +714,7 @@ def build_all(config, *, now=None, samples=None) -> BuildResult:
     # The plan is made from the rendered sites: a worksite page does not get it.
     measured = measured_ratios(result, config.as_of)
     result = replace(result, plan=plan_week(result, result.portfolio, config, capacity=capacity, measured=measured))
+    result = collect_warm_up(result)
     return read_build_lanes(collect_build_fires(result, config, sites, now), config, sites, now)
 
 
@@ -810,6 +815,15 @@ def read_records(roots, sites, *, stuck_listed, stuck_newer_than, stuck_open=Non
 
 # The records render_sites gives a site missing from its records map (#173).
 RECORDS_MISSING = SiteRecords(NOT_READ, "records not read for this site", {}, {})
+
+
+def collect_warm_up(result):
+    """`result` with its warm-up list (#33). A fault gives a list that says so: it never stops the build."""
+    try:
+        made = warm_up(result.plan, result, result.config.as_of)
+    except Exception as e:
+        made = WarmUp(None, False, FAILED, source_failed(e, "warm-up step"), ())
+    return replace(result, warm_up=made)
 
 
 FIRES_STEP = "fires"  # the source name of the one status a failed fires step leaves

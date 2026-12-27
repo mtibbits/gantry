@@ -82,7 +82,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import PurePath
 
-from gantry import thieves
+from gantry import thieves, warmup
 from gantry.build import (
     FIRES_STEP,
     MARKER_FILE,
@@ -128,6 +128,8 @@ UNPLACED_LINE = ("gantry: warning: portfolio JSON: {n} devagent report {entries}
                  "the index lists them")
 # A verification step that faulted (#72): the states are not decided; the exit code is unchanged.
 VERIFICATION_LINE = "gantry: warning: verification states not decided: {reason}"
+# A warm-up step that faulted (#33): the daily page says so too; the exit code is unchanged.
+WARM_UP_LINE = "gantry: warning: " + warmup.SAYS[warmup.FAILED]
 # #202: issue entries of the portfolio JSON the reader did not carry; never a page or the exit code.
 SKIPPED_FACTS_LINE = "gantry: warning: portfolio JSON: {n} issue entries not read; first: {where}: {problem}"
 RTM_LINE = "gantry: warning: RTM not built: {reason}"  # #73: rtm.html and rtm.csv; the exit code is unchanged
@@ -410,6 +412,8 @@ def _build_all(config, *, marker=False):
             print(f"gantry: warning: {what}: {one_line(s.reason)}", file=sys.stderr)
     if result.verification_error is not None:
         print(VERIFICATION_LINE.format(reason=result.verification_error), file=sys.stderr)
+    if result.warm_up.status == warmup.FAILED:
+        print(WARM_UP_LINE.format(reason=result.warm_up.reason), file=sys.stderr)
     for s in result.summaries:
         if s.status != "built":
             print(f"gantry: warning: site {shown(s.name)} is not built: {_flagged(one_line(s.reason), marker)}",

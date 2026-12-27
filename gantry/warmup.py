@@ -18,10 +18,12 @@ from gantry.render import half_hours_text, hours_text, unestimated_text
 
 # WarmUp.status, and what the list says of each but the first.
 PLANNED, NOTHING_TODAY, NOTHING_PLANNED, NO_PLAN = "planned", "nothing_today", "nothing_planned", "no_plan"
+FAILED = "failed"  # gantry.build's, when warm_up raised
 SAYS = {
     NOTHING_TODAY: "nothing planned for today",
     NOTHING_PLANNED: "nothing planned in the next 10 working days",
     NO_PLAN: "no week plan: {reason}",
+    FAILED: "the warm-up list could not be made: {reason}",
 }
 
 ONE_BLOCK = "block {number}, {hours}"
