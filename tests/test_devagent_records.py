@@ -809,7 +809,7 @@ SAMPLE_CONFIG = ROOT / "samples" / "gantry.sample.toml"
 HARBOR = ROOT / "samples" / "harbor"
 SAMPLE_ISSUES = ("Issue-12", "Issue-13", "Issue-14", "Issue-15", "Issue-16", "Issue-6", "Issue-7", "Issue-8")
 # Sample issue folders written by hand, not by a recipe: (site, folder).
-HAND_WRITTEN = {("quarry", "Issue-9"), ("quarry", "Issue-20"), ("lighthouse", "Issue-12")}
+HAND_WRITTEN = {("quarry", "Issue-9"), ("quarry", "Issue-20"), ("lighthouse", "Issue-12"), ("orchard", "Issue-4")}
 
 
 def sample_site(name):

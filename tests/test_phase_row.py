@@ -386,7 +386,7 @@ def test_sample_week_rows(tmp_path):
     result = sample_build(tmp_path)
     fresh = ((C, A, A, A, A), "phases: plan current; implement, check, merge, wrap up ahead")
     want = {
-        ("orchard", "Issue-4"): None,
+        ("orchard", "Issue-4"): ((P, A, A, A, A), "phases: plan parked; implement, check, merge, wrap up ahead"),
         ("harbor", "1.5"): None,
         ("harbor", "Issue-13"): ((S, A, A, A, A), "phases: plan stuck; implement, check, merge, wrap up ahead"),
         ("quarry", "Issue-3"): ((D, D, C, A, A), "phases: plan, implement done; check current; merge, wrap up ahead"),

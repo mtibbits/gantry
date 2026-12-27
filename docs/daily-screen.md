@@ -515,7 +515,7 @@ The section's `data-status` says which of these it is:
 | `planned` | the tasks | the as-of date has a planned leaf |
 | `nothing_today` | `nothing planned for today`, then the next planned day as `<weekday> <date>` and its tasks | the as-of date has none: a day off, or nothing fits |
 | `nothing_planned` | `nothing planned in the next 10 working days` | no day of the plan has a planned leaf |
-| `no_plan` | `no week plan: <reason>` | the build has no week plan; the reason is [the planner's](week-plan.md) |
+| `no_plan` | `no week plan: <reason>` | the build has no week plan; the reason is [the planner's](week-plan.md#when-there-is-no-plan) |
 | `failed` | `the warm-up list could not be made: <reason>` | a fault in this step |
 
 The last three show no task. A fault in this step stops nothing else: the
@@ -592,7 +592,7 @@ the first line that a fire shows.
 | `plan could not be read` | |
 
 A task with no text is `(no text)`.
-[Plans](devagent-formats.md) states the shapes.
+[Plans](devagent-formats.md#plans) states the shapes.
 
 ### Long lines
 

@@ -752,6 +752,9 @@ ISSUE_FILES = [
     "samples/lighthouse/Issue-12/checklist.md",
     "samples/harbor/Issue-16/checklist.md",
     "samples/harbor/Issue-16/STUCK",
+    # The warm-up list's samples (#33).
+    "samples/quarry/Issue-3/imPlan.md",
+    "samples/orchard/Issue-4/checklist.md",
 ]
 
 HAVE_GIT = shutil.which("git") is not None

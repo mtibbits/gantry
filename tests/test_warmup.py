@@ -5,6 +5,7 @@ docs/daily-screen.md, "The warm-up list", states the rules.
 
 import copy
 import dataclasses
+import shutil
 from datetime import date
 
 import pytest
@@ -12,9 +13,11 @@ import pytest
 import helpers_portfolio as hp
 from gantry import devagent_records as dr
 from gantry import planner, warmup
+from gantry.build import build_all
+from gantry.config import load_config
 from gantry.links import leaf_href
 from gantry.warmup import context_lines, one_line_cut, place_text, warm_up
-from helpers_config import sample_build
+from helpers_config import copy_samples, sample_build
 from helpers_warmup import (ISSUE, PLANS, UNREAD, as_of, built, checklist, folder, records, site_records, stuck,
                             week_plan)
 from test_build import spy_on
@@ -350,7 +353,9 @@ def test_no_plan(tmp_path):
 
 def test_reads_the_shown_day_only(tmp_path, monkeypatch):
     """Each listed issue folder of the shown day is read once, and no other; the build's own records stay as they were."""
-    result = sample_build(tmp_path)
+    samples = copy_samples(tmp_path)
+    shutil.rmtree(samples / "orchard" / "Issue-4")  # planned today, with no folder
+    result = build_all(load_config(samples / "gantry.sample.toml"), samples=samples)
     before = copy.deepcopy(result.records)
     reads = []
     spy_on(monkeypatch, warmup, "read_issue_records",

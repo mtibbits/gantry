@@ -2036,9 +2036,9 @@
             "n22"
           ],
           "stuck": null,
-          "checklist": "absent",
-          "next_step": null,
-          "next_step_number": null,
+          "checklist": "open",
+          "next_step": "draft",
+          "next_step_number": 2,
           "actuals": {
             "milestones": [
               {

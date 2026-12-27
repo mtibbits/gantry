@@ -7,7 +7,8 @@ import pytest
 from gantry import build
 from gantry import devagent_records as dr
 from gantry.config import load_config
-from helpers_config import copy_samples, demo_build, sample_build
+from helpers_config import copy_samples, demo_build, lands, sample_build
+from page_safety import assert_page_safe
 from test_build import daily_page, spy_on
 
 pytestmark = pytest.mark.verifies("gantry:FR-11")
@@ -66,3 +67,18 @@ def test_plans_read_for_the_day_only(tmp_path, monkeypatch):
     assert {(item.site, item.issue): item.context[-1] for item in result.warm_up.items}[("quarry", "Issue-3")] == (
         "next task: Weigh the second load")
     assert result.records["quarry"].issues["Issue-3"].plan.status == dr.LISTED
+
+
+def test_demo_warm_up(tmp_path, monkeypatch):
+    """The demo's list shows each kind of task the daily screen's readers need to see, and each link lands."""
+    code, out, _, stderr = demo_build(tmp_path, monkeypatch)
+    assert code == 0, stderr
+    warm = assert_page_safe(daily_page(out), [])["warm_up"]
+    assert warm["status"] == "planned" and warm["tasks"]
+    context = [task["context"] for task in warm["tasks"]]
+    assert any(one[0].startswith("next: step ") and one[1].startswith("next task: ") for one in context if len(one) == 2)
+    for start in ("parked at step ", "stuck at step "):
+        assert any(one[0].startswith(start) for one in context), start
+    assert ["no issue id, so no devagent records"] in context
+    assert any(task["estimate"].startswith("unestimated") for task in warm["tasks"])
+    assert [task["href"] for task in warm["tasks"] if not lands(out, "daily.html", task["href"])] == []
