@@ -16,8 +16,10 @@ from gantry import planner, warmup
 from gantry.build import build_all
 from gantry.config import load_config
 from gantry.links import leaf_href
+from gantry.roots import directory_roots
 from gantry.warmup import context_lines, one_line_cut, place_text, warm_up
 from helpers_config import copy_samples, sample_build
+from helpers_links import link_dir
 from helpers_warmup import (ISSUE, PLANS, UNREAD, as_of, built, checklist, folder, records, site_records, stuck,
                             week_plan)
 from test_build import spy_on
@@ -63,6 +65,44 @@ def test_no_issue_and_no_folder():
     assert lines(records(checklist=NEXT), NO_ISSUE_LEAF) == ["no issue id, so no devagent records"]
     assert lines(site_records()) == ["no devagent records yet"]
     assert lines(site_records(dr.IssueRecords(ISSUE, gone, gone, gone))) == ["no devagent records yet"]
+
+
+@pytest.mark.parametrize("reason", [dr.FOLDER_IS_LINK, dr.FOLDER_NOT_DIR,
+                                    dr.FOLDER_CANNOT_READ.format(error="Permission denied")])
+def test_folder_fault_is_no_marker(tmp_path, monkeypatch, reason):
+    """A folder that failed between the build's two reads gives all three records its reason: no STUCK was seen."""
+    issue_dir = tmp_path / ISSUE
+    if reason == dr.FOLDER_NOT_DIR:
+        issue_dir.write_text("a file")
+    elif reason == dr.FOLDER_IS_LINK:
+        (tmp_path / "elsewhere").mkdir()
+        link_dir(tmp_path / "elsewhere", issue_dir)
+    else:
+        issue_dir.mkdir()
+        listing = dr.list_confined
+
+        def refused(roots, path, **kwargs):
+            if str(path) == str(issue_dir):
+                raise PermissionError(13, "Permission denied")
+            return listing(roots, path, **kwargs)
+
+        monkeypatch.setattr(dr, "list_confined", refused)
+    read = dr.read_issue_records(directory_roots([tmp_path]), issue_dir)
+    assert lines(site_records(read)) == [f"devagent records could not be read: {reason}"]
+
+
+def test_each_file_unreadable_is_no_folder_fault(tmp_path):
+    for name in (dr.STUCK_FILE, dr.CHECKLIST_FILE, dr.PLAN_FILE):
+        (tmp_path / ISSUE / name).mkdir(parents=True)
+    read = dr.read_issue_records(directory_roots([tmp_path]), tmp_path / ISSUE)
+    assert lines(site_records(read)) == ["STUCK marker could not be read", "plan could not be read"]
+
+
+def test_a_list_of_issues_is_not_no_issue():
+    """Gantry reads no id from a list issue: and does not call it a missing one (#203)."""
+    leaf = hp.site(hp.node("Dredge both berths", issue=["Issue-1", "Issue-2"])).leaves[0]
+    assert leaf.issue is None
+    assert lines(records(checklist=NEXT), leaf) == ["issue: is a list, so no devagent records"]
 
 
 def test_parked():

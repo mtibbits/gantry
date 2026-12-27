@@ -552,9 +552,10 @@ The first line of this table that applies:
 
 | Line | When |
 |---|---|
-| `devagent records could not be read: <reason>` | the site's records were not read, with their reason, or `records not read` when the build has none for the site; or the issue's folder is a link, which Gantry never follows: `issue folder <reason>`, as `issue folder is a link`. The only line |
+| `devagent records could not be read: <reason>` | the site's records were not read, with their reason, or `records not read` when the build has none for the site; or the issue's folder is a link, which Gantry never follows, or could not be read: `issue folder <reason>`, as `issue folder is a link`. The only line |
 | `no issue id, so no devagent records` | the leaf has no `issue:`. The only line |
-| `no devagent records yet` | the issue has no folder, or it vanished while the build ran. The only line |
+| `issue: is a list, so no devagent records` | the leaf's `issue:` is a list, from which Gantry reads no id. The only line |
+| `no devagent records yet` | the issue has no folder, or its folder holds no checklist, STUCK marker or plan, or it vanished while the build ran. The only line |
 | `holds a question for you at step <number> <name>: <reason>` | the STUCK marker is a question for the operator, not answered |
 | `holds a question for you (step not recorded): <reason>` | the same, when the marker does not say its step |
 | `question answered, but the answer was not finished, at step <number> <name>: <reason>` | the question has an answer and its marker is still there |

@@ -35,6 +35,7 @@ NOT_READ = "devagent records could not be read: {reason}"
 NO_RECORDS = "records not read"  # the reason when the build has no records for the site
 SKIPPED_FOLDER = "issue folder {reason}"
 NO_ISSUE = "no issue id, so no devagent records"
+LIST_ISSUE = "issue: is a list, so no devagent records"
 NO_FOLDER = "no devagent records yet"
 
 QUESTION = "holds a question for you at step {number} {name}: {reason}"
@@ -134,7 +135,8 @@ def _lines(leaf, site_records) -> list[str]:
     if site_records is None or site_records.status != READ:
         return [NOT_READ.format(reason=getattr(site_records, "reason", None) or NO_RECORDS)]
     if leaf.issue is None:
-        return [NO_ISSUE]
+        # devagent calls a list issue: malformed, not missing (#203).
+        return [LIST_ISSUE if isinstance(leaf.meta.get("issue"), list) else NO_ISSUE]
     if leaf.issue in site_records.skipped:
         return [NOT_READ.format(reason=SKIPPED_FOLDER.format(reason=site_records.skipped[leaf.issue]))]
     folder = site_records.issues.get(leaf.issue)
@@ -144,8 +146,11 @@ def _lines(leaf, site_records) -> list[str]:
     for name, record in records.items():
         if record.status == LISTED:
             raise ValueError(f"the {name} of {leaf.issue} was not opened")
-    if all(record.reason == FOLDER_MISSING for record in records.values()):
-        return [NO_FOLDER]
+    # A file's reason names the file, so one reason for all three is the folder's own: no marker was seen.
+    reasons = {record.reason for record in records.values()}
+    if len(reasons) == 1 and folder.stuck.status == UNREADABLE:
+        reason, = reasons
+        return [NO_FOLDER if reason == FOLDER_MISSING else NOT_READ.format(reason=reason)]
     return [_checklist_line(folder), _plan_line(folder.plan)]
 
 
