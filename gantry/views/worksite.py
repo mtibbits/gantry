@@ -729,10 +729,6 @@ NO_TIER_SLASH = 0.7
 XMARK_BOX, XMARK_DOT, XMARK_GAP = 12, 6, 4.5
 
 
-def _h(hours):
-    return f"{hours:g} h"
-
-
 def _text(cls, x, y, value, anchor=None):
     extra = f' text-anchor="{anchor}"' if anchor else ""
     return f'<text class="{cls}" x="{_n(x)}" y="{_n(y)}"{extra}>{esc(value)}</text>'
@@ -791,7 +787,7 @@ def _lane_label(lane, top, tiers_shown):
     for j, ln in enumerate(names):
         out.append(_text("lane-name", 14, ty + 16 + j * 14, ln))
     y = ty + 16 + len(names) * 14 + 4
-    out.append(_text("lane-free", 14, y, f"{lane['open']} open{DOT}{_h(lane['hours'])}"))
+    out.append(_text("lane-free", 14, y, f"{lane['open']} open{DOT}{render.hours_text(lane['hours'])}"))
     if lane["unestimated"]:
         y += 14
         out.append(_text("lane-free", 14, y, _includes(lane["unestimated"])))
@@ -958,7 +954,7 @@ def _network_svg(m):
         out.append(f'<rect class="box" x="{_n(x)}" y="{_n(yy)}" width="{BW}" height="{BH}" rx="3"/>')
         b = leafbox.box(n, leaf["priority"], leaf["title"], leaf["models"])
         out.append(_text("nid", x + 8, yy + 15, b.key))
-        meta = ([b.priority] if b.priority is not None else []) + [_h(leaf["hours"])]
+        meta = ([b.priority] if b.priority is not None else []) + [render.hours_text(leaf["hours"])]
         out.append(_text("nmeta", x + BW - 8, yy + 15, DOT.join(meta), "end"))
         for j, ln in enumerate(b.title_lines):
             out.append(_text("ntitle", x + 8, yy + 30 + j * 12.5, ln))
@@ -1332,10 +1328,10 @@ def render_model(m, *, stamp="") -> str:
     if not heavy["keys"]:
         hours_note = HOURS_NOTE_NONE_XSITE if net["foreign_only"] else HOURS_NOTE_NONE
     elif heavy["same"]:
-        hours_note = f"Weighting each leaf by its hours picks the same chain, {_h(heavy['hours'])} end to end."
+        hours_note = f"Weighting each leaf by its hours picks the same chain, {render.hours_text(heavy['hours'])} end to end."
     else:
         hours_note = (f"Weighting each leaf by its hours picks a different chain: {ARROW.join(heavy['keys'])}, "
-                      f"{_h(heavy['hours'])} end to end.")
+                      f"{render.hours_text(heavy['hours'])} end to end.")
     unest = m["unestimated"]
     if unest["heaviest"]:
         hours_note = f"{hours_note[:-1]}; {_includes(unest['heaviest'])}."
