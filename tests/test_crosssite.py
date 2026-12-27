@@ -871,7 +871,7 @@ PLANTED = {
     ("harbor", 9): ("[Issue-6]", "Issue-6", "Issue-6", "Issue-6", "Issue-6"),
     ("harbor", 15): ("[Issue-6]", "[]", [], [], "[]"),
     ("orchard", 8): ("[marsh:Issue-2]", "marsh:Issue-2", "marsh:Issue-2", [], "[]"),
-    ("quarry", 6): ("[harbor:Issue-3]", '"harbor:Issue-3"', "harbor:Issue-3", [], "[]"),
+    ("quarry", 6): ("[harbor:Issue-3]", "'harbor:Issue-3'", "harbor:Issue-3", [], "[]"),
     ("quarry", 12): ("[Issue-99, harbor:1.2]", '[Issue-99, "harbor:1.2"]', ["Issue-99", "harbor:1.2"],
                      ["Issue-99"], "[Issue-99]"),
     ("lighthouse", 12): ("[Issue-7]", '"Issue-7"', "Issue-7", "Issue-7", '"Issue-7"'),
@@ -930,6 +930,24 @@ def test_strip_foreign_drops_foreign_entries_in_the_wbs(tmp_path):
     plant_scalars(copy)
     strip_foreign(copy)
     assert planted_lines(copy) == want
+
+
+def test_strip_foreign_changes_only_foreign_entries_on_every_sample_line(tmp_path):
+    copy = copy_samples(tmp_path)
+    text = {path: path.read_bytes().split(b"\n") for path in sorted(copy.glob("*/WBS.md"))}
+    kept = {}
+    for (site, line), n in nodes_at(copy).items():
+        if "depends_on" in n["meta"]:
+            entries = n["meta"]["depends_on"]
+            kept[(site, line)] = [e for e in entries if classify(e, site).kind != "foreign"]
+            old, new = (f"depends_on: [{', '.join(es)}]".encode("utf-8") for es in (entries, kept[(site, line)]))
+            lines = text[copy / site / "WBS.md"]
+            assert lines[line - 1].count(old) == 1, (site, line)
+            lines[line - 1] = lines[line - 1].replace(old, new)
+    strip_foreign(copy)
+    assert {path: path.read_bytes().split(b"\n") for path in text} == text
+    after = nodes_at(copy)
+    assert {at: after[at]["meta"]["depends_on"] for at in kept} == kept
 
 
 def svg_kinds(t, skip):
