@@ -799,9 +799,15 @@ def test_sample_render_failure(tmp_path, monkeypatch):
         assert [href for href in links if not lands(out, rel, href)] == [SAMPLE_LINK[1]] * rel.endswith(".html"), rel
 
 
+# A WBS.md depends_on value: a bracket list's inside, or a scalar as devagent reads one, quoted or bare (#207).
+DEPENDS_ON_RE = re.compile(
+    r"""depends_on: (?:\[([^\]]*)\]|("[^"\n]*"|'[^'\n]*'|[^\s,{}\[\]"'](?:[^,{}\n]*[^\s,{}])?))""")
+
+
 def strip_foreign(copy):
-    """Drop every foreign depends_on entry from the samples copy, in place:
-    line numbers and keys stay, and an emptied list is written []."""
+    """Drop every foreign depends_on entry from the samples copy, in place: line numbers and keys stay, an
+    emptied list is written [], a local scalar stays as it is written and a foreign one becomes []. The WBS.md
+    pattern expects exactly one space after `depends_on:`, as the samples write it."""
     for site in sample_projects():
         path = copy / site / "WBS.md"
         if not path.is_file():
@@ -813,10 +819,15 @@ def strip_foreign(copy):
             continue
 
         def keep(m, site=site):
-            entries = [e for e in meta_values("[" + m.group(1) + "]") if classify(e, site).kind != "foreign"]
-            return "depends_on: [" + ", ".join(entries) + "]"
+            def stays(entry):
+                return classify(entry.strip("\"'"), site).kind != "foreign"
 
-        path.write_bytes(re.sub(r"depends_on: \[([^\]]*)\]", keep, text).encode("utf-8"))
+            if m.group(1) is None:
+                return m.group(0) if stays(m.group(2)) else "depends_on: []"
+            entries = [e.strip() for e in m.group(1).split(",")]
+            return "depends_on: [" + ", ".join(e for e in entries if e and stays(e)) + "]"
+
+        path.write_bytes(DEPENDS_ON_RE.sub(keep, text).encode("utf-8"))
 
     def strip(doc):  # the same edit in devagent's reading (#195), in the meta and in the node's own records (#207)
         for project in doc["projects"]:
@@ -900,6 +911,21 @@ def test_strip_foreign_keeps_both_depends_on_copies_in_step(tmp_path):
     copy = copy_samples(tmp_path)
     strip_foreign(copy)
     assert disagreeing(copy) == []
+
+
+def planted_lines(copy):
+    """{(site, line): that WBS.md line of the samples copy} for each of PLANTED's lines."""
+    return {(site, line): (copy / site / "WBS.md").read_text(encoding="utf-8").split("\n")[line - 1]
+            for site, line in PLANTED}
+
+
+def test_strip_foreign_drops_foreign_entries_in_the_wbs(tmp_path):
+    copy = copy_samples(tmp_path)
+    want = {at: text.replace(f"depends_on: {PLANTED[at][0]}", f"depends_on: {PLANTED[at][-1]}")
+            for at, text in planted_lines(copy).items()}
+    plant_scalars(copy)
+    strip_foreign(copy)
+    assert planted_lines(copy) == want
 
 
 def svg_kinds(t, skip):
