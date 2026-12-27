@@ -804,6 +804,11 @@ DEPENDS_ON_RE = re.compile(
     r"""depends_on: (?:\[([^\]]*)\]|("[^"\n]*"|'[^'\n]*'|[^\s,{}\[\]"'](?:[^,{}\n]*[^\s,{}])?))""")
 
 
+def stays(entry, site):
+    """Whether strip_foreign keeps this depends_on entry of `site`, quoted or not."""
+    return classify(entry.strip("\"'"), site).kind != "foreign"
+
+
 def strip_foreign(copy):
     """Drop every foreign depends_on entry from the samples copy, in place: line numbers and keys stay, an
     emptied list is written [], a local scalar stays as it is written and a foreign one becomes []. The WBS.md
@@ -819,27 +824,22 @@ def strip_foreign(copy):
             continue
 
         def keep(m, site=site):
-            def stays(entry):
-                return classify(entry.strip("\"'"), site).kind != "foreign"
-
-            if m.group(1) is None:
-                return m.group(0) if stays(m.group(2)) else "depends_on: []"
-            entries = [e.strip() for e in m.group(1).split(",")]
-            return "depends_on: [" + ", ".join(e for e in entries if e and stays(e)) + "]"
+            entries = [m.group(2)] if m.group(1) is None else [e.strip() for e in m.group(1).split(",") if e.strip()]
+            kept = [e for e in entries if stays(e, site)]
+            return m.group(0) if kept == entries else "depends_on: [" + ", ".join(kept) + "]"
 
         path.write_bytes(DEPENDS_ON_RE.sub(keep, text).encode("utf-8"))
 
     def strip(doc):  # the same edit in devagent's reading (#195), in the meta and in the node's own records (#207)
         for project in doc["projects"]:
-            def stays(entry, site=project["project"]):
-                return classify(entry, site).kind != "foreign"
-
+            site = project["project"]
             for n in project["nodes"]:
                 if "depends_on" in n["meta"]:
-                    value = n["meta"]["depends_on"]
-                    if not (isinstance(value, str) and stays(value)):  # a local scalar stays a scalar
-                        n["meta"]["depends_on"] = [e for e in meta_values(value) if stays(e)]
-                    n["depends_on"] = [d for d in n["depends_on"] if stays(d["raw"])]
+                    entries = meta_values(n["meta"]["depends_on"])
+                    kept = [e for e in entries if stays(e, site)]
+                    if kept != entries:  # else as it is: a local scalar stays a scalar
+                        n["meta"]["depends_on"] = kept
+                    n["depends_on"] = [d for d in n["depends_on"] if stays(d["raw"], site)]
         return hp.refresh_foreign(doc)
 
     hp.rewrite_document(copy, strip)
@@ -851,15 +851,20 @@ def stripped_build(tmp_path):
     return build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
 
 
+def nodes_at(copy):
+    """{(project, source_line): node} over the samples copy's document."""
+    doc = json.loads(hp.document_path(copy).read_text(encoding="utf-8"))
+    return {(project["project"], n["source_line"]): n for project in doc["projects"] for n in project["nodes"]}
+
+
 def disagreeing(copy):
     """The (project, source_line) of each document node whose two dependency copies differ: its meta's
     depends_on entries and its own depends_on records (devagent's invariant I10)."""
-    doc = json.loads(hp.document_path(copy).read_text(encoding="utf-8"))
-    return [(project["project"], n["source_line"]) for project in doc["projects"] for n in project["nodes"]
+    return [at for at, n in nodes_at(copy).items()
             if [d["raw"] for d in n["depends_on"]] != meta_values(n["meta"].get("depends_on"))]
 
 
-# strip_foreign's cases (#207): {(site, WBS.md line): (the sample's depends_on text, the text planted over it or None,
+# strip_foreign's cases (#207): {(site, WBS.md line): (the sample's depends_on text, the text planted over it,
 # the planted meta, the meta after the strip, the WBS.md text after the strip)}.
 PLANTED = {
     ("harbor", 7): ("[quarry:Issue-3]", "quarry:Issue-3", "quarry:Issue-3", [], "[]"),
@@ -870,14 +875,13 @@ PLANTED = {
     ("quarry", 12): ("[Issue-99, harbor:1.2]", '[Issue-99, "harbor:1.2"]', ["Issue-99", "harbor:1.2"],
                      ["Issue-99"], "[Issue-99]"),
     ("lighthouse", 12): ("[Issue-7]", '"Issue-7"', "Issue-7", "Issue-7", '"Issue-7"'),
-    ("orchard", 11): ("[2.1, bakery:Issue-1]", None, None, ["2.1"], "[2.1]"),
+    ("orchard", 11): ("[2.1, bakery:Issue-1]", "[2.1, bakery:Issue-1]", ["2.1", "bakery:Issue-1"], ["2.1"], "[2.1]"),
 }
 
 
 def plant_scalars(copy):
     """Write PLANTED's scalar, quoted and empty depends_on values into the samples copy: WBS.md and document."""
-    planted = {at: (old, text, meta) for at, (old, text, meta, *_) in PLANTED.items() if text is not None}
-    for (site, line), (old, text, _) in planted.items():
+    for (site, line), (old, text, *_) in PLANTED.items():
         path = copy / site / "WBS.md"
         lines = path.read_bytes().split(b"\n")
         old, text = (f"depends_on: {value}".encode("utf-8") for value in (old, text))
@@ -886,7 +890,7 @@ def plant_scalars(copy):
         path.write_bytes(b"\n".join(lines))
 
     def plant(doc):
-        for (site, line), (_, _, meta) in planted.items():
+        for (site, line), (_, _, meta, *_) in PLANTED.items():
             (n,) = [n for n in hp.named_project(doc, site)["nodes"] if n["source_line"] == line]
             n["meta"]["depends_on"] = meta
             n["depends_on"] = [d for d in n["depends_on"] if d["raw"] in meta_values(meta)]
@@ -900,10 +904,9 @@ def test_strip_foreign_keeps_a_scalar_a_scalar(tmp_path):
     copy = copy_samples(tmp_path)
     plant_scalars(copy)
     strip_foreign(copy)
-    doc = json.loads(hp.document_path(copy).read_text(encoding="utf-8"))
-    after = {(project["project"], n["source_line"]): n["meta"].get("depends_on")
-             for project in doc["projects"] for n in project["nodes"]}
-    assert {at: after[at] for at in PLANTED} == {at: meta for at, (*_, meta, _) in PLANTED.items()}
+    after = nodes_at(copy)
+    want = {at: meta for at, (*_, meta, _) in PLANTED.items()}
+    assert {at: after[at]["meta"]["depends_on"] for at in PLANTED} == want
     assert disagreeing(copy) == []
 
 
@@ -921,8 +924,9 @@ def planted_lines(copy):
 
 def test_strip_foreign_drops_foreign_entries_in_the_wbs(tmp_path):
     copy = copy_samples(tmp_path)
-    want = {at: text.replace(f"depends_on: {PLANTED[at][0]}", f"depends_on: {PLANTED[at][-1]}")
-            for at, text in planted_lines(copy).items()}
+    lines = planted_lines(copy)
+    want = {at: lines[at].replace(f"depends_on: {old}", f"depends_on: {after}")
+            for at, (old, *_, after) in PLANTED.items()}
     plant_scalars(copy)
     strip_foreign(copy)
     assert planted_lines(copy) == want
