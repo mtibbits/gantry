@@ -7,18 +7,19 @@ import json
 import os
 import re
 import shutil
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
+from pathlib import Path
 
 import helpers_daily as h
 import helpers_portfolio as hp
 import pytest
-from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, write_site_tree
+from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, sample_build, write_site_tree
 from helpers_docs import section
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
-from test_build import view_links
+from test_build import raise_on, spy_on, view_links
 from test_leaf_pane import blocks, decls, rule
 from test_leafbox import page_style
 from test_samples import ROOT
@@ -26,8 +27,9 @@ from test_week_page import children
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
-from gantry import build, fires, refresh, stamp
+from gantry import build, cli, devagent_records, fires, refresh, stamp, warmup
 from gantry.config import load_config
+from gantry.links import leaf_href
 from gantry.views import daily as view
 from gantry.views import nav, worksite
 
@@ -170,6 +172,9 @@ def test_what_the_page_carries():
     assert h.value(record="missing", interval=30)["interval_minutes"] == 30
     got = h.value(record=None)
     assert (got["built_at"], got["foot"]) == ("2026-01-20T07:45:00+01:00", h.STAMP)
+    assert got["warm_up"] == {"status": "planned", "says": None, "day": None, "tasks": [{
+        "site": "harbor", "leaf": "Issue-8", "title": "Mend the net", "href": "sites/harbor.html#leaf-Issue-8",
+        "estimate": "2-4 h", "place": "block 1, 2 h", "context": ["next: step 2 draft (not started)", "no plan yet"]}]}
 
 
 # --- the words of a time ----------------------------------------------------------------------
@@ -291,7 +296,7 @@ def test_fire_shapes(shape):
 
 
 def test_below_the_fires():
-    """The reasons, the sources with nothing to read, the update, both counts, and no week plan yet."""
+    """The reasons, the sources with nothing to read, the update, both counts, and the warm-up list."""
     t = draw(("listed",), sources=("list-not-configured", "p0-absent", "stuck-not-read"), record="failed",
              parked={"harbor": ("Issue-3", "Issue-4"), "quarry": ("Issue-1",)})
     reasons = [UPDATE_ROWS["failed"][1], SOURCE_ROWS["list-not-configured"], SOURCE_ROWS["stuck-not-read"]]
@@ -309,7 +314,7 @@ def test_below_the_fires():
     assert [[words(t, i) for i in find(t, "li", within=one)] for one in find(t, "details", within=parked)] == [
         ["Issue-3", "Issue-4"], ["Issue-1"]]
     order = ("reasons", "absent", "update", "warm-up")
-    assert words(t, by_id(t, "warm-up")) == "no week plan yet"
+    assert words(t, find(t, "h2", within=by_id(t, "warm-up"))[0]) == "Warm-up"
     assert [by_id(t, one) for one in order] == sorted(by_id(t, one) for one in order)
     assert by_id(t, "update") < none < parked < by_id(t, "warm-up")
 
@@ -332,6 +337,101 @@ def test_a_count_says_when_it_is_not_whole(sources, all_counted):
     lines = [words(t, find(t, "p", within=i)[0]) for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]]
     assert len(lines) == 2
     assert [line.endswith(f"{HERE}; not every marker could be counted") for line in lines] == [not all_counted] * 2
+
+
+# --- the warm-up list (#33) -------------------------------------------------------------------
+
+LABEL = "context as seen by this build machine"
+TWO_TASKS = (
+    h.warm_item(context=("stuck at step 9 implement: the tests fail", "next task: Mend it"), continues="Wednesday"),
+    h.warm_item(site="quarry", leaf_key="1.5", issue=None, title="Drain the pit", estimate_text="unestimated (3 pr)",
+                blocks=(), in_lane=True, context=("no issue id, so no devagent records",),
+                link="sites/quarry.html#leaf-1.5"))
+
+
+def drawn_warm_up(warm, **parts):
+    """(the section's own attributes, the text of each of its children, its tasks) on the page."""
+    t = draw(warm=warm, **parts)
+    section = by_id(t, "warm-up")
+    tasks = [(t.elements[i]["attrs"]["data-site"], t.elements[i]["attrs"]["data-leaf"],
+              [words(t, part) for part in find(t, None, ["part"], within=i)],
+              [t.elements[a]["attrs"]["href"] for a in find(t, "a", within=i)]) for i in find(t, "li", within=section)]
+    assert "no week plan yet" not in "".join(t.visible)
+    return t.elements[section]["attrs"], [words(t, i) for i in children(t, section)], tasks
+
+
+@pytest.mark.verifies("gantry:FR-11")
+def test_warm_up_section():
+    """Each task in plan order, each part in its own element, under the build-machine label."""
+    attrs, said, tasks = drawn_warm_up(h.warm_up(*TWO_TASKS), pages=("harbor", "quarry"))
+    assert attrs == {"id": "warm-up", "data-status": "planned"}
+    assert said[:2] == ["Warm-up", LABEL] and len(said) == 3
+    assert tasks == [
+        ("harbor", "Issue-8", ["harbor", "2-4 h", "Mend the net", "block 1, 2 h; continues Wednesday",
+                               "stuck at step 9 implement: the tests fail", "next task: Mend it"],
+         ["sites/harbor.html#leaf-Issue-8"]),
+        ("quarry", "1.5", ["quarry", "unestimated (3 pr)", "Drain the pit", "runs in a lane; no block needed",
+                           "no issue id, so no devagent records"], ["sites/quarry.html#leaf-1.5"]),
+    ]
+
+
+@pytest.mark.verifies("gantry:FR-11")
+def test_warm_up_states():
+    later = h.warm_up(*TWO_TASKS, day=date(2026, 1, 22), is_today=False, status="nothing_today")
+    attrs, said, tasks = drawn_warm_up(later)
+    assert attrs["data-status"] == "nothing_today"
+    assert said[:4] == ["Warm-up", "nothing planned for today", "Thursday 2026-01-22", LABEL]
+    assert [task[:2] for task in tasks] == [("harbor", "Issue-8"), ("quarry", "1.5")]
+    for status, reason, text in (
+            ("nothing_planned", None, "nothing planned in the next 10 working days"),
+            ("no_plan", "no portfolio_file is configured", "no week plan: no portfolio_file is configured"),
+            ("failed", "warm-up step failed: KeyError",
+             "the warm-up list could not be made: warm-up step failed: KeyError")):
+        attrs, said, tasks = drawn_warm_up(h.warm_up(day=None, is_today=False, status=status, reason=reason))
+        assert (attrs["data-status"], said, tasks) == (status, ["Warm-up", text], [])
+
+
+def test_warm_up_link_needs_its_page():
+    _, _, tasks = drawn_warm_up(h.warm_up(*TWO_TASKS), pages=("harbor",))
+    assert [hrefs for *_, hrefs in tasks] == [["sites/harbor.html#leaf-Issue-8"], []]
+    assert "Drain the pit" in tasks[1][2]
+
+
+def test_no_warm_up_raises():
+    """A list that was not collected is never shown as an empty one: the build then writes the fallback page."""
+    with pytest.raises(ValueError, match="warm-up"):
+        h.value(warm=None)
+
+
+def test_a_failed_page_loses_its_links(tmp_path):
+    """The page drawn again after harbor's could not be written keeps harbor's tasks and drops their links."""
+    before = sample_build(tmp_path)
+    out = Path(before.config.output_dir)
+    (out / "sites" / "harbor.html").mkdir(parents=True)
+    after, _, _ = build.write_all(before)
+    assert after.warm_up is before.warm_up and after.daily_error is None
+    page, data = daily_in(out)
+    tasks = data["warm_up"]["tasks"]
+    assert [(task["site"], task["leaf"]) for task in tasks] == [
+        (item.site, item.leaf_key) for item in before.warm_up.items]
+    assert {task["site"]: task["href"] is not None for task in tasks} == {
+        "orchard": True, "harbor": False, "quarry": True}
+    assert 'href="sites/harbor.html' not in page
+
+
+@pytest.mark.parametrize("call", (1, 2))
+def test_a_failed_draw_has_no_warm_up(tmp_path, monkeypatch, call):
+    """The fallback page has no warm-up section, and the list the build made is as it was."""
+    made = spy_on(monkeypatch, build, "warm_up")
+    before = sample_build(tmp_path)
+    out = Path(before.config.output_dir)
+    (out / "sites" / "harbor.html").mkdir(parents=True)
+    raise_on(monkeypatch, call)
+    after, _, _ = build.write_all(before)
+    assert after.warm_up is before.warm_up and len(made) == 1
+    page, data = daily_in(out)
+    assert data == {"fallback": True} and view.FALLBACK in page and "warm-up" not in "".join(
+        el["attrs"].get("id", "") for el in tree(page).elements)
 
 
 # --- the sheet --------------------------------------------------------------------------------
@@ -435,8 +535,15 @@ def test_the_stamps():
 
 
 def hostile(text):
-    """(the value with `text` in every place a record can put it, the texts it is part of there)."""
+    """(the value with `text` in every place a record can put it, the texts it is part of there).
+
+    The warm-up lines are typed as they are, not made by the records' reader: its step names are a token, so
+    none of these strings can be one there."""
+    lines = [f"next: step 2 {text} (not started)", f"next task: {text}", f"stuck at step 2 draft: {text}",
+             f"holds a question for you at step 2 draft: {text}"]
     given = {
+        "warm": h.warm_up(h.warm_item(site=text, leaf_key=text, title=text, context=tuple(lines),
+                                      link=leaf_href(text, text, from_top=True))),
         "fires": (h.fire("listed", why=[text]), h.fire("bad-entry", why=[text]), h.fire("not-a-site", site_as_written=text),
                   h.fire("merged", site=text, leaf_key=text, title=text, why=["P0 leaf", f"step 9 {text}: {text}"]),
                   h.fire("p0-no-title", site=text, leaf_key=text), h.fire("leaf-unknown", issue=text)),
@@ -446,7 +553,7 @@ def hostile(text):
     }
     assert given["record"].status == "ok"  # the reader takes any program name
     return h.value(**given), [
-        text, f"@{text} (not a site here)", f"step 9 {text}: {text}", f"{text}: P0 leaves not read: {text}",
+        *lines, text, f"@{text} (not a site here)", f"step 9 {text}: {text}", f"{text}: P0 leaves not read: {text}",
         f"{text}: {text}", f"{text} not read", f"{text}: WBS.md is newer than devagent's data",
         UPDATE_ROWS["failed"][1].replace("step 2 (git): exit 128", f"step 1 ({text}): exit 1")]
 
@@ -457,6 +564,10 @@ def test_hostile_strings(node, tmp_path, text):
     value, planted = hostile(text)
     page = view.render_daily(value)
     assert assert_page_safe(page, planted) == value
+    (task,) = value["warm_up"]["tasks"]
+    (row,) = [el["attrs"] for el in tree(page).elements if "data-leaf" in el["attrs"]]
+    assert (row["data-site"], row["data-leaf"]) == (text, text)
+    assert task["href"] == leaf_href(text, text, from_top=True) and f'href="{task["href"]}"' in page
     assert_no_external_resources(page)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
@@ -466,6 +577,19 @@ def test_hostile_strings(node, tmp_path, text):
         for i in range(len(toggles)):
             opened.click(("summary", i))
         assert all("open" in one.attrs for one in opened.query("details"))
+        assert opened.planted_nodes(planted) == Planted([], [], [])
+
+
+@pytest.mark.verifies("gantry:QA-5")
+@pytest.mark.parametrize("text", HOSTILE)
+def test_hostile_planner_reason(node, tmp_path, text):
+    """The planner's reason is on a page with no task."""
+    planted = [f"no week plan: {text}"]
+    page = view.render_daily(h.value(warm=h.warm_up(day=None, is_today=False, status="no_plan", reason=text)))
+    assert_page_safe(page, planted)
+    path = tmp_path / "daily.html"
+    path.write_bytes(page.encode("utf-8"))
+    with open_page(path) as opened:
         assert opened.planted_nodes(planted) == Planted([], [], [])
 
 
@@ -622,10 +746,30 @@ def test_doc_states_the_page():
             *view.STATUS_WORDS.values(), view.OTHER_STATUS, view.NO_SOURCES, view.STAMP, view.DATA_UPDATED,
             view.DATA_NEVER, view.DATA_UNKNOWN, view.AGE_UNKNOWN, view.TODAY, view.UNDER_A_MINUTE, view.NO_SITE,
             view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
-            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED, view.NO_WEEK_PLAN]
+            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED]
     assert [one for one in map(in_the_doc, said) if one not in text] == []
     for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "provisional"):
         assert name in text, name
+
+
+def test_doc_states_the_warm_up_list():
+    """Every wording of gantry/warmup.py and of the section is in "The warm-up list", word for word."""
+    doc = (ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8")
+    text = " ".join(section(doc, "## The warm-up list").split())
+    own = {name: one for name, one in vars(warmup).items() if name.isupper() and not hasattr(devagent_records, name)}
+    said = [one for one in own.values() if isinstance(one, str)]
+    said += [one for table in own.values() if isinstance(table, dict) for one in table.values()]
+    said += [view.WARM_UP_LABEL, view.WARM_UP_DAY]
+    assert len(said) > 40
+    assert [one for one in map(in_the_doc, said) if one not in text] == []
+    order = [text.index(in_the_doc(one)) for one in (
+        warmup.NOT_READ, warmup.NO_ISSUE, warmup.NO_FOLDER, warmup.QUESTION, warmup.QUESTION_NO_STEP, warmup.UNFINISHED,
+        warmup.UNFINISHED_NO_STEP, warmup.PARKED, warmup.PARKED_WITH_MARKER, warmup.STUCK, warmup.STUCK_NO_STEP,
+        warmup.STUCK_UNREADABLE, warmup.CHECKLIST_UNREADABLE, warmup.NO_CHECKLIST, warmup.NO_STEPS, warmup.ALL_DONE,
+        warmup.NEXT_STEP)]
+    assert order == sorted(order)
+    assert f"{warmup.LINE_MAX} characters" in text
+    assert cli.WARM_UP_LINE.replace("{reason}", "warm-up step failed: <type>") in text
 
 
 # --- sample mode ------------------------------------------------------------------------------
