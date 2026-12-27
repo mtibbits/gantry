@@ -2,6 +2,7 @@
 
 import copy
 import dataclasses
+import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -817,12 +818,17 @@ def strip_foreign(copy):
 
         path.write_bytes(re.sub(r"depends_on: \[([^\]]*)\]", keep, text).encode("utf-8"))
 
-    def strip(doc):  # the same edit in devagent's reading (#195): foreign entries leave each depends_on list
+    def strip(doc):  # the same edit in devagent's reading (#195), in the meta and in the node's own records (#207)
         for project in doc["projects"]:
+            def stays(entry, site=project["project"]):
+                return classify(entry, site).kind != "foreign"
+
             for n in project["nodes"]:
                 if "depends_on" in n["meta"]:
-                    n["meta"]["depends_on"] = [e for e in meta_values(n["meta"]["depends_on"])
-                                               if classify(e, project["project"]).kind != "foreign"]
+                    value = n["meta"]["depends_on"]
+                    if not (isinstance(value, str) and stays(value)):  # a local scalar stays a scalar
+                        n["meta"]["depends_on"] = [e for e in meta_values(value) if stays(e)]
+                    n["depends_on"] = [d for d in n["depends_on"] if stays(d["raw"])]
         return hp.refresh_foreign(doc)
 
     hp.rewrite_document(copy, strip)
@@ -832,6 +838,68 @@ def stripped_build(tmp_path):
     copy = copy_samples(tmp_path)
     strip_foreign(copy)
     return build_all(load_config(copy / "gantry.sample.toml"), samples=copy)
+
+
+def disagreeing(copy):
+    """The (project, source_line) of each document node whose two dependency copies differ: its meta's
+    depends_on entries and its own depends_on records (devagent's invariant I10)."""
+    doc = json.loads(hp.document_path(copy).read_text(encoding="utf-8"))
+    return [(project["project"], n["source_line"]) for project in doc["projects"] for n in project["nodes"]
+            if [d["raw"] for d in n["depends_on"]] != meta_values(n["meta"].get("depends_on"))]
+
+
+# strip_foreign's cases (#207): {(site, WBS.md line): (the sample's depends_on text, the text planted over it or None,
+# the planted meta, the meta after the strip, the WBS.md text after the strip)}.
+PLANTED = {
+    ("harbor", 7): ("[quarry:Issue-3]", "quarry:Issue-3", "quarry:Issue-3", [], "[]"),
+    ("harbor", 9): ("[Issue-6]", "Issue-6", "Issue-6", "Issue-6", "Issue-6"),
+    ("harbor", 15): ("[Issue-6]", "[]", [], [], "[]"),
+    ("orchard", 8): ("[marsh:Issue-2]", "marsh:Issue-2", "marsh:Issue-2", [], "[]"),
+    ("quarry", 6): ("[harbor:Issue-3]", '"harbor:Issue-3"', "harbor:Issue-3", [], "[]"),
+    ("quarry", 12): ("[Issue-99, harbor:1.2]", '[Issue-99, "harbor:1.2"]', ["Issue-99", "harbor:1.2"],
+                     ["Issue-99"], "[Issue-99]"),
+    ("lighthouse", 12): ("[Issue-7]", '"Issue-7"', "Issue-7", "Issue-7", '"Issue-7"'),
+    ("orchard", 11): ("[2.1, bakery:Issue-1]", None, None, ["2.1"], "[2.1]"),
+}
+
+
+def plant_scalars(copy):
+    """Write PLANTED's scalar, quoted and empty depends_on values into the samples copy: WBS.md and document."""
+    planted = {at: (old, text, meta) for at, (old, text, meta, *_) in PLANTED.items() if text is not None}
+    for (site, line), (old, text, _) in planted.items():
+        path = copy / site / "WBS.md"
+        lines = path.read_bytes().split(b"\n")
+        old, text = (f"depends_on: {value}".encode("utf-8") for value in (old, text))
+        assert lines[line - 1].count(old) == 1, (site, line)
+        lines[line - 1] = lines[line - 1].replace(old, text)
+        path.write_bytes(b"\n".join(lines))
+
+    def plant(doc):
+        for (site, line), (_, _, meta) in planted.items():
+            (n,) = [n for n in hp.named_project(doc, site)["nodes"] if n["source_line"] == line]
+            n["meta"]["depends_on"] = meta
+            n["depends_on"] = [d for d in n["depends_on"] if d["raw"] in meta_values(meta)]
+        return hp.refresh_foreign(doc)
+
+    hp.rewrite_document(copy, plant)
+    assert disagreeing(copy) == []
+
+
+def test_strip_foreign_keeps_a_scalar_a_scalar(tmp_path):
+    copy = copy_samples(tmp_path)
+    plant_scalars(copy)
+    strip_foreign(copy)
+    doc = json.loads(hp.document_path(copy).read_text(encoding="utf-8"))
+    after = {(project["project"], n["source_line"]): n["meta"].get("depends_on")
+             for project in doc["projects"] for n in project["nodes"]}
+    assert {at: after[at] for at in PLANTED} == {at: meta for at, (*_, meta, _) in PLANTED.items()}
+    assert disagreeing(copy) == []
+
+
+def test_strip_foreign_keeps_both_depends_on_copies_in_step(tmp_path):
+    copy = copy_samples(tmp_path)
+    strip_foreign(copy)
+    assert disagreeing(copy) == []
 
 
 def svg_kinds(t, skip):
