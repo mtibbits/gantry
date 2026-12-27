@@ -5,9 +5,8 @@ themselves, and `hanging`, whose cases end only by the time limit. A hanging cas
 The certificate and key are helpers_live_fetch.PEM: made up, for gannet.example, trusted by nothing but these tests.
 """
 
-import dataclasses
 import json
-import os
+import ssl
 import subprocess
 import sys
 import threading
@@ -21,9 +20,11 @@ from gantry import live_fetch as lf
 from gantry import live_snapshot as ls
 from gantry.config import MachineSettings, load_config
 from gantry.sites import config_roots
-from helpers_config import write_config
+from helpers_config import copy_samples, replace_bytes, write_config
 from helpers_demo import child_env
+from test_lanes_page import machine_line
 from test_samples import ROOT
+from test_worksite_page import tree
 
 pytestmark = pytest.mark.verifies("gantry:EI-12")
 
@@ -289,8 +290,6 @@ def test_certificates_are_checked(serve, monkeypatch):
 
 
 def test_trust_settings(tmp_path, monkeypatch):
-    import ssl
-
     log = tmp_path / "keys.log"
     monkeypatch.setenv("SSLKEYLOGFILE", str(log))
     context = lf._trust.__wrapped__()
@@ -300,8 +299,6 @@ def test_trust_settings(tmp_path, monkeypatch):
 
 def test_no_trust_store(serve, monkeypatch):
     """With no trust store no certificate can be checked; the http machines are fetched all the same."""
-    import ssl
-
     def broken():
         raise ssl.SSLError("no store")
 
@@ -321,6 +318,46 @@ def test_scheme_is_checked(address):
 
 def test_nothing_to_fetch():
     assert lf.fetch_all({}, 1, LIMIT) == {}
+
+
+# --- a build ------------------------------------------------------------------------------------------
+
+# In a process of its own: an audit hook cannot be removed. The last lines are the control.
+NO_SOCKET = """
+import sys
+
+def hook(event, args):
+    if event.startswith("socket."):
+        raise RuntimeError(event)
+
+sys.addaudithook(hook)
+from gantry.cli import main
+code = main(["build", "--config", sys.argv[1]])
+print("fetch imported:", "gantry.live_fetch" in sys.modules)
+import socket
+try:
+    socket.socket()
+except RuntimeError as refused:
+    print("the hook raised:", refused)
+sys.exit(code)
+"""
+
+
+@pytest.mark.verifies("gantry:BRule-3")
+def test_a_build_with_only_addresses_opens_no_socket(tmp_path):
+    copy = copy_samples(tmp_path)
+    names = ("gannet", "tern", "plover")
+    for name in names:
+        replace_bytes(copy / "gantry.sample.toml", f'file = "live/{name}.json"',
+                      f'url = "http://{name}.example/snapshot.json"')
+    ran = subprocess.run([sys.executable, "-P", "-B", "-c", NO_SOCKET, str(copy / "gantry.sample.toml")],
+                         env=child_env(ROOT), capture_output=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr.decode("utf-8", "replace")
+    assert ran.stdout.decode("utf-8").splitlines()[-2:] == ["fetch imported: False",
+                                                            "the hook raised: socket.__new__"]
+    page = tree((copy / "out" / "lanes.html").read_bytes().decode("utf-8"))
+    for n, name in enumerate(names):
+        assert machine_line(page, n).startswith(f"{name}: not read by a build")
 
 
 # --- the configured machines ----------------------------------------------------------------------

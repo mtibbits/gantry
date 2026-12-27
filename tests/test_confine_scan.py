@@ -36,6 +36,9 @@ The rules, each a tag on the report it produces (RULES):
 - keyword: a fromfile_prefix_chars= keyword on any call.
 - roots-builder: a call that builds roots (ROOT_BUILDERS): roots come from
   config, so a module cannot make a path readable by naming it a root.
+- fetch: an import of gantry/live_fetch.py, the one module that opens a
+  network connection (#282), in any form. Its caller needs an exception, and
+  test_only_serve_may_lead_to_the_fetch holds that caller to gantry/serve.py.
 
 Exceptions (EXCEPTIONS) are keyed by module file and exact name, each with the
 number of uses it admits and a reason. An unlisted module (fcntl, say) is
@@ -163,6 +166,7 @@ ALLOWED_NAMES = {
 # A module whose every name is allowed but these: module -> {name: reason refused}.
 OPEN_MODULES = {"argparse": {"FileType": "opens a file by name"}}
 
+FETCH_MODULE = "gantry.live_fetch"
 REFUSED_BUILTINS = ("open", "__import__", "exec", "eval")
 REFUSED_KEYWORDS = ("fromfile_prefix_chars",)
 ROOT_BUILDERS = (
@@ -174,7 +178,8 @@ ROOT_BUILDERS = (
     "gantry.roots.bootstrap_roots",
 )
 
-RULES = ("module", "name", "through-gantry", "star", "rebind", "two-origins", "builtin", "keyword", "roots-builder")
+RULES = ("module", "name", "through-gantry", "star", "rebind", "two-origins", "builtin", "keyword", "roots-builder",
+         "fetch")
 
 
 class Admit(NamedTuple):
@@ -376,6 +381,9 @@ REMEDY = {
     "roots-builder": "roots come from config: only gantry/roots.py builds roots, and a "
     "reviewed caller goes in EXCEPTIONS as Admit(uses, reason), on the allow-list in "
     "tests/test_confine_scan.py",
+    "fetch": "it opens network connections, and a build opens none: only gantry/serve.py may import it, "
+    "through EXCEPTIONS as Admit(uses, reason), on the allow-list in tests/test_confine_scan.py. A module "
+    "that a build uses too takes the answers from its caller, as it takes files through gantry/roots.py",
 }
 
 
@@ -553,7 +561,18 @@ def dotted_of(chain):
     return ".".join([bound.origin, *attrs])
 
 
+def names_module(node, alias, package, module):
+    """Whether this name of an import statement is `module`, or a name taken from it."""
+    if isinstance(node, ast.Import):
+        return alias.name == module
+    source = import_from_module(node, package)
+    return module in (source, f"{source}.{alias.name}")
+
+
 def check_imports(node, package, rules, refuse):
+    for alias in node.names:
+        if names_module(node, alias, package, FETCH_MODULE):
+            refuse(alias, FETCH_MODULE, "fetch")
     if isinstance(node, ast.Import):
         for alias in node.names:
             if not allowed_module(alias.name):
@@ -774,6 +793,29 @@ FAILS = (
     Fail("ntpath", src("import ntpath"), 1, "ntpath", "module"),
     Fail("urllib_request", src("import urllib.request"), 1, "urllib.request", "module"),
     Fail("urllib_chain", src("import urllib.parse", 'urllib.request.urlopen("x")'), 2, "urllib.request", "module"),
+    # A network client is allowed in gantry/live_fetch.py alone (#282), in any form.
+    *(
+        Fail(form, src(line), 1, name, "module")
+        for form, line, name in (
+            ("http_client", "import http.client", "http.client"),
+            ("http_client_from", "from http.client import HTTPSConnection", "http.client.HTTPSConnection"),
+            ("http_client_name", "from http import client", "http.client"),
+            ("socket_import", "import socket", "socket"),
+            ("socket_c", "import _socket", "_socket"),
+            ("ssl_import", "import ssl", "ssl"),
+            ("asyncio", "import asyncio", "asyncio"),
+            ("socketserver", "import socketserver", "socketserver"),
+            ("ftplib", "import ftplib", "ftplib"),
+            ("smtplib", "import smtplib", "smtplib"),
+            ("xmlrpc_client", "import xmlrpc.client", "xmlrpc.client"),
+        )
+    ),
+    Fail("fetch_import", src("import gantry.live_fetch"), 1, FETCH_MODULE, "fetch"),
+    Fail("fetch_from", src("def f():", "    from gantry.live_fetch import fetch_all"), 2, FETCH_MODULE, "fetch"),
+    Fail("fetch_name", src("from gantry import live_fetch as lf"), 1, FETCH_MODULE, "fetch"),
+    Fail("fetch_relative", src("from . import live_fetch"), 1, FETCH_MODULE, "fetch"),
+    Fail("fetch_views", src("from ..live_fetch import fetch_machines"), 1, FETCH_MODULE, "fetch",
+         "gantry/views/planted_fetch_views.py"),
     Fail("filetype", src("import argparse", 'argparse.FileType("r")'), 2, "argparse.FileType", "name"),
     Fail(
         "subprocess_two",
@@ -1155,6 +1197,63 @@ def test_fewer_uses_than_admitted_is_reported(planted):
     counted = [text for text in failures if "admitted" in text]
     assert len(counted) == 1, counted
     assert counted[0].startswith(f"{one}: exception for subprocess.run: 2 admitted, 1 found (lines 2)")
+
+
+# --- the network (#282) ----------------------------------------------------------
+
+
+@pytest.mark.verifies("gantry:BRule-3")
+def test_a_network_client_in_another_module_fails(tmp_path):
+    """gantry/serve.py's own entries, for the socket it listens on, admit no client there."""
+    copy = copy_package(tmp_path)
+    build = append_lines(copy / "build.py", "", "import http.client")
+    client = append_lines(copy / "serve.py", "", "import http.client")
+    again = append_lines(copy / "serve.py", "import socket")
+    failures = tree_failures(copy)
+    assert len(failures) == 3, failures
+    assert failures[0].startswith(f"gantry/build.py:{build}: http.client is refused: ")
+    assert failures[1].startswith(f"gantry/serve.py:{client}: http.client is refused: ")
+    assert failures[2].startswith("gantry/serve.py: exception for socket: 1 admitted, 2 found (lines ")
+    assert f", {again})" in failures[2]
+
+
+def importers(pkg_dir, module):
+    """{(file, whether the import is inside a function)} for each import of `module`, from the statements
+    themselves: the scan's table holds `import gantry.serve` as `gantry` only."""
+    found = set()
+    for rel, tree in package_modules(pkg_dir):
+        file = f"{Path(pkg_dir).name}/{rel}"
+        _, package = module_of(file)
+        inside = {id(node) for function in ast.walk(tree)
+                  if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(function)}
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
+                    names_module(node, alias, package, module) for alias in node.names):
+                found.add((file, id(node) in inside))
+    return found
+
+
+def leads_to_the_fetch(pkg_dir):
+    """The imports by which a command other than `gantry serve` could reach the fetch, through any chain."""
+    fetch = {(file, inside) for file, inside in importers(pkg_dir, FETCH_MODULE) if file != "gantry/serve.py"}
+    # The command line reaches every module, so it may import the server only when it runs that command.
+    return fetch | (importers(pkg_dir, "gantry.serve") - {("gantry/cli.py", True)})
+
+
+@pytest.mark.verifies("gantry:BRule-3")
+def test_only_serve_may_lead_to_the_fetch(tmp_path):
+    assert ("gantry/cli.py", True) in importers(ROOT / "gantry", "gantry.serve")
+    assert leads_to_the_fetch(ROOT / "gantry") == set()
+    copy = copy_package(tmp_path)
+    append_lines(copy / "serve.py", "", "from gantry.live_fetch import fetch_machines")
+    assert leads_to_the_fetch(copy) == set()  # the one module that may
+    append_lines(copy / "views" / "nav.py", "", "def planted():", "    from ..live_fetch import fetch_all")
+    append_lines(copy / "lane_board.py", "", "import gantry.live_fetch")
+    append_lines(copy / "build.py", "", "import gantry.serve")
+    append_lines(copy / "cli.py", "", "from gantry import serve")
+    assert leads_to_the_fetch(copy) == {
+        ("gantry/views/nav.py", True), ("gantry/lane_board.py", False), ("gantry/build.py", False),
+        ("gantry/cli.py", False)}
 
 
 # --- one origin per name ---------------------------------------------------------
