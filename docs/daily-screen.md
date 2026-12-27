@@ -544,7 +544,10 @@ on stderr, and the exit code does not change.
 Above the tasks is the label `context as seen by this build machine`: the
 checklists, plans and STUCK markers are read from this machine's copy of the
 planning directories, and one that exists only on another machine is not seen.
-A record that is missing or could not be read is always named, never left out.
+No context line is ever blank. The checklist line stops at the first rule that
+applies, so a parked step or a STUCK marker is shown without a word on a
+checklist that is missing or could not be read; when nothing comes before it,
+that record is named.
 
 ### The checklist line
 

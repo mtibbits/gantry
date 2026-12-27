@@ -2,8 +2,9 @@
 
 warm_up takes the plan the same build made and never plans or reorders anything. The build's own records hold no
 plan text (#171), so it reads the shown day's issue folders, and no others, with read_issue_records.
-context_lines words one leaf's records. It never leaves a missing or unreadable record out: a blank line would
-read as "nothing to do". docs/daily-screen.md, "The warm-up list", states the words and the order of the rules.
+context_lines words one leaf's records. A line is never blank: when no earlier rule applies, a missing or unreadable
+record is named, since a blank line would read as "nothing to do". docs/daily-screen.md, "The warm-up list", states
+the words and the order of the rules.
 """
 
 import re

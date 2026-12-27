@@ -875,6 +875,12 @@ Below the network, the critical path (the one chain the page names), the
 near-critical leaves by slack, and the hours-weighted heaviest chain are
 listed.
 
+The lane totals, the boxes, the hours note and the Two limits figure round an
+hour figure to at most two decimals, as
+[the week view](week-plan.md#the-week-view-page) does: `1.83 h`. The figures
+that the page's script writes, in the schedule and the leaf details, have at
+most one.
+
 A box shows the leaf's key, its priority as written and its hours, then its
 title cut to 40 characters; the full key, title and priority are in the
 box's tooltip and in the leaf's details. Rest the pointer on a leaf, tap it

@@ -761,8 +761,8 @@ def test_doc_states_the_warm_up_list():
     assert len(said) > 40
     assert [one for one in map(in_the_doc, said) if one not in text] == []
     order = [text.index(in_the_doc(one)) for one in (
-        warmup.NOT_READ, warmup.NO_ISSUE, warmup.NO_FOLDER, warmup.QUESTION, warmup.QUESTION_NO_STEP, warmup.UNFINISHED,
-        warmup.UNFINISHED_NO_STEP, warmup.PARKED, warmup.PARKED_WITH_MARKER, warmup.STUCK, warmup.STUCK_NO_STEP,
+        warmup.NOT_READ, warmup.NO_ISSUE, warmup.LIST_ISSUE, warmup.NO_FOLDER, warmup.QUESTION, warmup.QUESTION_NO_STEP,
+        warmup.UNFINISHED, warmup.UNFINISHED_NO_STEP, warmup.PARKED, warmup.PARKED_WITH_MARKER, warmup.STUCK, warmup.STUCK_NO_STEP,
         warmup.STUCK_UNREADABLE, warmup.CHECKLIST_UNREADABLE, warmup.NO_CHECKLIST, warmup.NO_STEPS, warmup.ALL_DONE,
         warmup.NEXT_STEP)]
     assert order == sorted(order)

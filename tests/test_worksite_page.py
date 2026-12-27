@@ -1044,6 +1044,24 @@ def test_two_limits_values_stay_in_the_figure(tmp_path):
         assert right <= 760
 
 
+def test_two_limits_hours_are_the_shared_format():
+    """At most two decimals in both values and in the figure's label, as on the boxes (#33)."""
+    path = model(data=fixture("page"), unit=6)["network"]["path"]
+    data = with_leaf(fixture("page"), path[0], estimate=Estimate(11 / 6, 13 / 6, "est", "time", None, "s"))
+    m = model(data=data, unit=6)
+    t = tree(page_for(data=data))
+    chain, total, _ = limits(t)
+    chain_ends = [f"{6 * (len(path) - 1) + end:.2f}" for end in (11 / 6, 13 / 6)]
+    open_ends = [f"{6 * (len(m['leaves']) - 1) + end:.2f}" for end in (11 / 6, 13 / 6)]
+    assert "–".join(chain_ends) + " h" in text_of(t, chain)
+    assert "–".join(open_ends) + " h" in text_of(t, total)
+    (fig,) = find(t, "figure", ["limits"])
+    (svg,) = find(t, "svg", within=fig)
+    assert t.elements[svg]["attrs"]["aria-label"] == (
+        f"The critical chain is {' to '.join(chain_ends)} agent-hours; "
+        f"all open work is {' to '.join(open_ends)} agent-hours.")
+
+
 def test_two_limits_empty_site_draws_no_width():
     t = tree(page_for("empty"))
     widths = {t.elements[i]["attrs"]["width"] for i in find(t, "rect", ["bar-crit"]) + find(t, "rect", ["bar-open"])}

@@ -190,7 +190,7 @@ def hundredths(x) -> str:
 
 
 def hours_text(hours) -> str:
-    """An hour figure as every page writes it: 135 minutes is "2.25 h".
+    """An hour figure as the build writes it on every page: 135 minutes is "2.25 h".
 
     On whole minutes it equals rounding the minutes to hundredths of an hour;
     a fair-share target, an exact fraction, rounds the same way (3.025 is "3.03 h").

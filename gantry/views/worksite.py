@@ -995,6 +995,7 @@ def _limits_svg(m):
     ch_hi = sum(leaves[k]["hi"] for k in path)
     tot = m["totals"]
     tot_lo, tot_hi = tot["hours_lo"], tot["hours_hi"]
+    chain_from, chain_to, open_from, open_to = map(render.hundredths, (ch_lo, ch_hi, tot_lo, tot_hi))
     scale = 560 / tot_hi if tot_hi > 0 else 0
     unest = m["unestimated"]
     xsite = bool(m["network"]["foreign_only"])
@@ -1005,7 +1006,7 @@ def _limits_svg(m):
                f'<rect class="bar-crit span" x="{_n(190 + ch_lo * scale)}" y="16" '
                f'width="{_n((ch_hi - ch_lo) * scale)}" height="20"/>',
                f'<g data-unestimated="{unest["path"]}">']
-        value, x = f"{ch_lo:g}{DASH}{ch_hi:g} h", 190 + ch_hi * scale + 8
+        value, x = f"{chain_from}{DASH}{chain_to} h", 190 + ch_hi * scale + 8
         if x + VAL_CHAR_WIDTH * len(value) <= 760:
             out.append(_text("lim-val", x, 31, value))
         else:
@@ -1026,16 +1027,16 @@ def _limits_svg(m):
             f'<rect class="bar-open span" x="{_n(190 + tot_lo * scale)}" y="{64 + dy}" '
             f'width="{_n((tot_hi - tot_lo) * scale)}" height="20"/>',
             f'<g data-unestimated="{unest["site"]}">',
-            _text("lim-val", 750, 102 + dy, f"{tot_lo:g}{DASH}{tot_hi:g} h", "end")]
+            _text("lim-val", 750, 102 + dy, f"{open_from}{DASH}{open_to} h", "end")]
     if unest["site"]:
         out.append(_text("lim-note", 750, 118 + dy, _includes(unest["site"]), "end"))
         dy += 16
     out += ["</g>",
             f'<line class="lim-axis" x1="190" y1="{110 + dy}" x2="750" y2="{110 + dy}"/>',
             _text("lim-note", 190, 128 + dy, "agent-hours; solid to the low estimate, pale to the high one")]
-    label = (f"The critical chain is {ch_lo:g} to {ch_hi:g} agent-hours; all open work is {tot_lo:g} to "
-             f"{tot_hi:g} agent-hours." if path else
-             f"There is no critical chain; all open work is {tot_lo:g} to {tot_hi:g} agent-hours.")
+    label = (f"The critical chain is {chain_from} to {chain_to} agent-hours; all open work is {open_from} to "
+             f"{open_to} agent-hours." if path else
+             f"There is no critical chain; all open work is {open_from} to {open_to} agent-hours.")
     svg = (f'<svg viewBox="0 0 760 {136 + dy}" role="img" aria-label="{esc(label)}">' + "".join(out) + "</svg>")
     days = {"hpd": HOURS_PER_DAY, "c": _round(tot_lo / HOURS_PER_DAY), "d": _round(tot_hi / HOURS_PER_DAY)}
     if path:
