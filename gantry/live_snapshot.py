@@ -285,6 +285,11 @@ def _parse(doc) -> Snapshot:
     return snapshot
 
 
+def lists_sessions(snapshot) -> bool:
+    """Whether the machine could read its list of sessions."""
+    return all(part.part != "sessions" for part in snapshot.not_read)
+
+
 # --- the installation's sites and the age -----------------------------------------------------
 
 

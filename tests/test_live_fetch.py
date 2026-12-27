@@ -11,14 +11,15 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 import helpers_live_fetch as h
 from gantry import live_fetch as lf
 from gantry import live_snapshot as ls
-from gantry.config import MachineSettings, load_config
+from gantry.config import load_config
+from gantry.live_records import PlanningRecords, prefer_records
 from gantry.sites import config_roots
 from helpers_config import copy_samples, replace_bytes, write_config
 from helpers_demo import child_env
@@ -387,3 +388,80 @@ def test_fetched_bytes_are_read(tmp_path, serve):
     got = ls.read_machines(config, config_roots(config), [], reference, answers=lf.fetch_machines(config))
     assert {name: (m.status, m.reason) for name, m in got.items()} == {
         "plover": (ls.MISSING, "the snapshot does not exist"), "gannet": (ls.READ, None)}
+
+
+# --- the last snapshots ---------------------------------------------------------------------------
+
+TAKEN = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
+NO_SESSIONS = (ls.NotRead("sessions", "claude did not answer"),)
+
+
+def snapshot(name="gannet", minutes=0, not_read=()):
+    record = ls.IssueRecord("harbor", "Issue-6", "- [ ]  1. pull\n", None)
+    return ls.Snapshot(name, TAKEN + timedelta(minutes=minutes), 0, ("harbor",), False, (), (record,), (), not_read)
+
+
+def read(taken, status=ls.READ):
+    return {taken.machine: ls.MachineSnapshot(taken.machine, status, taken, None if status == ls.READ else "a reason")}
+
+
+def gone(status=ls.MISSING, name="gannet"):
+    return {name: ls.MachineSnapshot(name, status, None, lf.NO_ANSWER)}
+
+
+def test_last_snapshot_is_kept_when_a_machine_goes():
+    last, taken, missing = lf.LastSnapshots(), snapshot(), gone()
+    assert last.keep(read(taken)) == ({"gannet": taken}, {"gannet": taken})
+    kept = last.keep(missing)
+    assert kept.read == kept.with_sessions == {"gannet": taken} and kept.read["gannet"].taken_at == TAKEN
+    # It is never the machine's own result, and what is read from it is marked as past.
+    assert missing == gone()
+    got = prefer_records(PlanningRecords(TAKEN, (), ()), missing, last_read=kept.read, sites=["harbor"])
+    assert got["harbor", "Issue-6"].source.past is True
+
+
+def test_a_snapshot_without_its_sessions_is_kept_for_its_records():
+    last, whole, part = lf.LastSnapshots(), snapshot(), snapshot(minutes=1, not_read=NO_SESSIONS)
+    last.keep(read(whole))
+    assert last.keep(read(part)) == ({"gannet": part}, {"gannet": whole})
+    old = snapshot(minutes=2)
+    assert last.keep(read(old, ls.OLD)) == ({"gannet": old}, {"gannet": old})
+    for status in (ls.UNREADABLE, ls.UNKNOWN_VERSION, ls.MISSING):
+        assert last.keep(gone(status)) == ({"gannet": old}, {"gannet": old})
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_an_earlier_snapshot_never_replaces_a_later_one(order):
+    last, taken = lf.LastSnapshots(), [snapshot(minutes=n) for n in (0, 1)]
+    for n in order:
+        kept = last.keep(read(taken[n]))
+    assert kept == ({"gannet": taken[1]}, {"gannet": taken[1]})
+
+
+def test_the_given_mapping_is_a_copy():
+    last, taken = lf.LastSnapshots(), snapshot()
+    first = last.keep(read(taken))
+    first.read.clear()
+    first.with_sessions["heron"] = taken
+    second = last.keep({})
+    assert second == ({"gannet": taken}, {"gannet": taken})
+    last.keep(read(snapshot("tern")))
+    assert list(second.read) == list(second.with_sessions) == ["gannet"]
+
+
+def test_keep_from_many_threads():
+    """What is kept in the end is right whatever the order; that the lock is needed is not shown here."""
+    last, gate, names = lf.LastSnapshots(), threading.Barrier(8), ("gannet", "tern", "plover", "heron")
+
+    def keep(n):
+        gate.wait()
+        for minutes in range(n, 400, 8):
+            last.keep(read(snapshot(names[minutes % 4], minutes)))
+
+    threads = [threading.Thread(target=keep, args=(n,)) for n in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    want = {name: snapshot(name, 396 + n) for n, name in enumerate(names)}
+    assert last.keep({}) == (want, want)

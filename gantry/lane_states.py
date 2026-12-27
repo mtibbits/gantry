@@ -14,7 +14,7 @@ from gantry.actuals import leaf_issues
 from gantry.deps import classify, inside, issue_holders, open_sources, passed_over, refs
 from gantry.devagent_records import (MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked, last_merge_wait,
                                      stuck_kind)
-from gantry.live_snapshot import PARTS, READ, Session
+from gantry.live_snapshot import PARTS, READ, Session, lists_sessions
 from gantry.model import Row
 
 UNKNOWN, NEEDS_YOU, WORKING, WAITING = "unknown", "needs_you", "working", "waiting"
@@ -141,10 +141,6 @@ class LaneBoard:
 # --- what the machines say --------------------------------------------------------------------
 
 
-def _lists_sessions(snapshot) -> bool:
-    return all(part.part != "sessions" for part in snapshot.not_read)
-
-
 def _sessions(machines, last_read):
     """Every session. The last snapshot read completes a list that the current one lacks or has in part."""
     for name, result in machines.items():
@@ -152,7 +148,7 @@ def _sessions(machines, last_read):
         listed = () if snapshot is None else snapshot.sessions
         for session in listed:
             yield LaneSession(name, snapshot.taken_at, result.status != READ, session)
-        if last not in (None, snapshot) and (snapshot is None or not _lists_sessions(snapshot)):
+        if last not in (None, snapshot) and (snapshot is None or not lists_sessions(snapshot)):
             ids = {session.id for session in listed} - {None}
             yield from (LaneSession(name, last.taken_at, True, one) for one in last.sessions if one.id not in ids)
 
@@ -196,7 +192,7 @@ def _recorded(machines, last_read, sites):
 
 def _current(result) -> bool:
     """Whether the machine's sessions are known as they are now."""
-    return result is not None and result.status == READ and _lists_sessions(result.snapshot)
+    return result is not None and result.status == READ and lists_sessions(result.snapshot)
 
 
 def _hidden(result, site, issue) -> str | None:

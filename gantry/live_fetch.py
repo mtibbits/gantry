@@ -2,6 +2,7 @@
 
     fetch_all(addresses, seconds, limit) -> {key: (bytes, None) or (None, reason)}
     fetch_machines(config) -> the same, for each `[machine.<name>]` table with a `url`
+    LastSnapshots().keep(results) -> the last snapshots of each machine, for as long as the process runs
 
 It connects only to addresses the installation config names, and only `gantry
 serve` may import it (tests/test_confine_scan.py): a module that a build uses
@@ -29,9 +30,10 @@ import threading
 import time
 from functools import cache
 from http.client import HTTPConnection, HTTPException
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from gantry.live_snapshot import MAX_BYTES
+from gantry.live_snapshot import MAX_BYTES, Snapshot, lists_sessions
 
 NO_ANSWER, REFUSED, WRONG_STATUS, TOO_LARGE = "no answer", "refused", "wrong status", "too large"
 REASONS = (NO_ANSWER, REFUSED, WRONG_STATUS, TOO_LARGE)
@@ -276,3 +278,39 @@ def fetch_machines(config) -> dict:
     """fetch_all for every machine with a `url`: what live_snapshot.read_machines takes as `answers`."""
     urls = {name: machine.url for name, machine in config.machines.items() if machine.url is not None}
     return fetch_all(urls, config.live.fetch_timeout_seconds, MAX_BYTES)
+
+
+# --- the last snapshots -------------------------------------------------------------------------
+
+
+class Last(NamedTuple):
+    """The last snapshots of the machines, one mapping for each reader."""
+
+    read: dict[str, Snapshot]  # the last one read: prefer_records' `last_read`, and the board's machine line
+    with_sessions: dict[str, Snapshot]  # the last one that could read its sessions: decide_lanes' `last_read`
+
+
+class LastSnapshots:
+    """The last snapshots of each machine, in memory only, so that a page can say what a machine that is gone was
+    doing when it was last heard from. Their times are their own `taken_at`. A machine's own result stays what it
+    is: nothing here is shown as current. Safe to use from many threads."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._read, self._with_sessions = {}, {}
+
+    def keep(self, results) -> Last:
+        """Keep what live_snapshot.read_machines gave, and return copies of all that is kept. An earlier snapshot
+        never replaces a later one, so two fetches that overlap may end in either order."""
+        with self._lock:
+            for name, result in results.items():
+                if result.snapshot is not None:
+                    _keep_later(self._read, name, result.snapshot)
+                    if lists_sessions(result.snapshot):
+                        _keep_later(self._with_sessions, name, result.snapshot)
+            return Last(dict(self._read), dict(self._with_sessions))
+
+
+def _keep_later(kept, name, snapshot):
+    if name not in kept or kept[name].taken_at <= snapshot.taken_at:
+        kept[name] = snapshot
