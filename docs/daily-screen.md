@@ -262,9 +262,11 @@ for "nothing on fire" on the page, which also asks how fresh the records are
 
 ### The stdout line
 
-The build reads the checklist of every issue folder, opens no plan (#171)
-and opens only the STUCK markers the portfolio JSON does not document
-(#202), calls a question or gives no kind for (#284). The pages need every
+The build's read of the issue folders reads every checklist, opens no plan
+(#171) and opens only the STUCK markers the portfolio JSON does not document
+(#202), calls a question or gives no kind for (#284). After it, the warm-up
+list reads the few folders of the day's tasks in full
+([What it reads](#what-it-reads)). The pages need every
 folder's checklist for their phase rows (#173), so reading only the folders
 that hold a STUCK file would not do.
 On an installation with hundreds of issue folders that read is still most

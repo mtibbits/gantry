@@ -1153,8 +1153,8 @@ The fields added by #37 (`notes`, a leaf's `tier`, and a site's `shares`,
 `lane_hours_target`) are read by the week view (#38), except `share_note`:
 the week view words the share-less line itself, so `share_note` stays
 provisional until a view reads it. A site may hold more than one block a
-day, and a leaf may sit in two blocks of one day; the week view shows
-both; #33 and #24 must not assume either away. A `p0` entry's `held_by`
+day, and a leaf may sit in two blocks of one day; the week view and
+the warm-up list (#33) show both; #24 must not assume either away. A `p0` entry's `held_by`
 keeps absent and unresolved outcomes as well as open ones, since each holds the leaf (#62), and
 `share_note` is set for the whole site once any day is share-less. The
 targets are the values at the horizon's end; the file holds no per-day

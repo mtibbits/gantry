@@ -6,8 +6,8 @@ fires and parked issues and to draw each leaf's phase row; where devagent's
 portfolio JSON already holds a STUCK marker's step, reason and time, Gantry
 takes them from there
 ([What comes from the portfolio JSON](#what-comes-from-the-portfolio-json)).
-The warm-up list (#33) will read a line of context per planned task from the
-plans (provisional). These are devagent's internal formats, which devagent
+The warm-up list (#33) words what the three files say of each task planned for
+the day ([daily-screen.md](daily-screen.md#the-warm-up-list)). These are devagent's internal formats, which devagent
 owns and may change, so one module, `gantry/devagent_records.py`, is the only
 Gantry code that parses them. `gantry snapshot` copies two of them,
 `checklist.md` and `STUCK`, into a [live snapshot](live-snapshot.md) without
@@ -33,7 +33,8 @@ pages draw each leaf's workflow phase row from its checklist
 collector (#32) reads the STUCK markers and checklists from the same read
 ([daily-screen.md](daily-screen.md#stuck-markers)), and the time thieves
 (#29) read each WIP leaf's checklist from it. That read opens no plan: each
-plan in it is `listed` ([Plans in a build](#plans-in-a-build)). A `--site`
+plan in it is `listed` ([Plans in a build](#plans-in-a-build)). The warm-up
+list (#33) then reads the folders of the day's tasks again, plans included. A `--site`
 build reads its one site's records for its rows.
 
 ## The pinned release
@@ -87,13 +88,13 @@ the `devdoc_dir` key
 ### Plans in a build
 
 The site read opens no plan (#171): a full build reads several hundred issue
-folders, and no page or collector of the build reads a plan's text. A plain
+folders, and only the warm-up list needs a plan's text, for a few of them. A plain
 `imPlan.md` the folder's listing shows is `listed`, never `absent`, so no
 caller can take an unread plan for a missing one; a plan that is a link or
 not a file is `unreadable` with its reason, as before, decided by the
 listing alone. A caller that needs a plan reads that issue folder with
-`read_issue_records`. The warm-up list (#33) will read each of today's
-planned leaves that way (provisional until #33 lands). The time thieves
+`read_issue_records`. The warm-up list (#33) reads the folders of the shown
+day's leaves that way, each once, and no other. The time thieves
 (#29) read checklists from the build's records and no plan.
 
 ### Documented STUCK markers in a build
@@ -113,6 +114,10 @@ mode makes no such check). The listing decides whether the marker exists:
   through a link;
 - a site that is not matched with a read project (out of date, disagreeing
   with the document, or not compared) names no folder.
+
+This is the site read's rule. The warm-up list (#33) later opens the `STUCK`
+of each folder it reads, a documented one too, since it reads whole folders
+([Plans in a build](#plans-in-a-build)).
 
 One group of named folders has its `STUCK` opened all the same (#284). The
 document gives a marker's kind from schema 1.4 on, and never a question's
@@ -890,11 +895,11 @@ it, and otherwise:
 | the STUCK step, reason and time | the document's `stuck` | the `STUCK` file, read from disk | one reader per fact; a marker changed after the document, a link, or one whose step or time does not parse is read from disk, and so is a question, whichever the document says ([Documented STUCK markers in a build](#documented-stuck-markers-in-a-build)) |
 | a STUCK's kind | the document's `stuck.kind` from schema 1.4 on, else the `STUCK` file | the `STUCK` file | a document at a lower schema does not carry it |
 | a question's number, sections, options and answer | the `STUCK` file | the `STUCK` file | the document does not carry them (#284) |
-| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | kept for the warm-up list (#33); `absent` also covers an issue devagent refused and a folder or checklist it could not read |
+| the checklist's state and next step | read (`checklist`, `next_step`, `next_step_number`), provisional, used by no build output | not read | the warm-up list (#33) reads the checklist file itself; `absent` also covers an issue devagent refused and a folder or checklist it could not read |
 | the phase row (the steps and their glyphs) | the checklist | the checklist | the document carries only the next step, not every step a row shows |
 | the parked state | the leaf's glyph and the checklist | the same | the pinned release's document has no `parked` (devagent writes it from 4.0.0) |
 | checklist progress | the checklist | the checklist | the document does not carry it |
-| the plan's next task | `read_issue_records` only (#171) | the same | the build reads no plan; the warm-up list (#33) will read it |
+| the plan's next task | `read_issue_records` only (#171) | the same | the site read opens no plan; the warm-up list (#33) reads those of the day's tasks |
 
 The parked state, whether a checklist shows progress, and the plan's next
 task stay with this module unless devagent emits them too.

@@ -294,9 +294,8 @@ Gantry never runs it.
   step, reason and time from here, except a question's, which come from its
   file (#284)
   ([daily-screen.md](daily-screen.md#stuck-markers)). `checklist`,
-  `next_step` and `next_step_number` are read for the warm-up list (#33) and
-  used by no build output yet: the phase rows
-  read the checklist itself. `checklist` is `absent` also for a refused
+  `next_step` and `next_step_number` are used by no build output: the phase
+  rows and the warm-up list (#33) read the checklist itself. `checklist` is `absent` also for a refused
   issue and for a folder or checklist devagent could not read. The map is
   read-only.
 - `issue_facts_skipped`: one `(project, issue, place, problem)` per issue

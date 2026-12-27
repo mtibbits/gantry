@@ -13,8 +13,8 @@ and keeps the SiteRecords on its result; the pages' workflow phase rows
 (gantry.phases, #173) and the fire collector (#32) read them, a --site build
 reads its one site's for its rows, and the time thieves (#29) read each WIP
 leaf's checklist from them and no plan. The site read opens no plan (#171):
-each plan in it is LISTED, and a caller that needs one, as the warm-up list
-(#33) will (provisional), reads its issue folder with read_issue_records.
+each plan in it is LISTED, and a caller that needs one reads its issue folder
+with read_issue_records, as the warm-up list (#33) does for the day's tasks.
 Nor does it open a STUCK marker the portfolio JSON documents (#202): that
 record is LISTED with no value, and a reader takes the document's marker
 through document_stuck, as the fire collector does. It does open a documented
