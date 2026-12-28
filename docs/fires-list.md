@@ -272,10 +272,6 @@ swallows real entries shows. An HTML comment hides nothing.
 An opener with no closer is not a fence: every line after it is still
 read, and the opener is reported (`fires_unclosed_fence`).
 
-A known limit: finding fences takes time that grows with the square of the
-number of unclosed openers of decreasing length, so a file of thousands of
-such lines is slow to read. A real fires list is far smaller.
-
 ## How an entry ends
 
 Deleting its line, ticking it resolved (`[x]`) or marking it promoted to a

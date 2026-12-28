@@ -297,6 +297,7 @@ KEPT = frozenset({
     "gantry/deps.py",
     "gantry/devagent_state.py",
     "gantry/estimates_file.py",
+    "gantry/fences.py",
     "gantry/fires_list.py",
     "gantry/inputs.py",
     "gantry/lane_board.py",

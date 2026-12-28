@@ -61,10 +61,7 @@ the first later line of the same character with a run at least as long and
 nothing but whitespace after it. A backtick opener whose info text holds a
 backtick (an inline span such as ```` ``` a`b ````) opens nothing. An opener
 with no closer is plain text, and the lines after it are read as usual.
-Pairing is devagent's. An unclosed opener scans to the end of the file;
-Gantry remembers, per fence character, the shortest run that found no closer
-and skips any later opener at least as long, so those scans number at most
-one per distinct failing run length.
+Pairing is devagent's.
 
 ### Nesting and outline
 

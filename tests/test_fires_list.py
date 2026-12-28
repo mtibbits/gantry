@@ -242,6 +242,16 @@ def test_hostile_shapes_are_cheap():
     assert clock.perf_counter() - start < 5
 
 
+def test_unclosed_fences_are_cheap():
+    # Each run is shorter than the one before, so no failed search rules out the next (#111).
+    text = LF.join("`" * (4003 - i) for i in range(4000)) + LF
+    start = clock.process_time()
+    result = parse(text)
+    spent = clock.process_time() - start
+    assert [e.kind for e in result.report] == ["fires_unclosed_fence"] * 4000
+    assert spent < 2
+
+
 # --- the field reader (Task 4) ----------------------------------------------------
 
 

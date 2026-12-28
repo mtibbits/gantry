@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import PurePath, PureWindowsPath
 
+from gantry.fences import paired_fences
 from gantry.roots import OutsideRoots, gantry_root, is_within, program_on_path, resolve_confined, stat_confined
 
 # Every "no data" reason, the one spelling (docs/wbs-history.md lists each).
@@ -165,46 +166,12 @@ def _identity(rest: str) -> tuple[str, str]:
     return "text", rest[:start].rstrip()
 
 
-def _fence(line: str):
-    """(fence character, run length, is a closer), or None when not an opener
-    or closer. A backtick run whose info holds a backtick is neither."""
-    m = FENCE_RE.match(line)
-    if not m:
-        return None
-    run, info = m.group("run"), m.group("info")
-    if run[0] == "`" and "`" in info:
-        return None
-    return run[0], len(run), not info.strip()
-
-
 def _code_lines(lines: list[str]) -> list[bool]:
     """Which lines are inside a fence (opener and closer included), by
-    devagent's pairing: an opener's closer is the first later fence line of
-    the same character, a run at least as long, and blank info; an opener
-    with no closer is plain text. Linear: the longest closer run after each
-    line is precomputed per character, so an unclosed opener costs nothing."""
-    fences = [_fence(line) for line in lines]
-    n = len(lines)
-    longest = {"`": [0] * (n + 1), "~": [0] * (n + 1)}
-    for i in range(n - 1, -1, -1):
-        for char in longest:
-            longest[char][i] = longest[char][i + 1]
-        f = fences[i]
-        if f is not None and f[2]:
-            longest[f[0]][i] = max(longest[f[0]][i], f[1])
-    code = [False] * n
-    i = 0
-    while i < n:
-        f = fences[i]
-        if f is None or longest[f[0]][i + 1] < f[1]:
-            i += 1
-            continue
-        j = i + 1
-        while not (fences[j] is not None and fences[j][0] == f[0] and fences[j][1] >= f[1] and fences[j][2]):
-            j += 1
-        for k in range(i, j + 1):
-            code[k] = True
-        i = j + 1
+    devagent's pairing, which is gantry/fences.py's."""
+    code = [False] * len(lines)
+    for opener, closer in paired_fences(lines, FENCE_RE.match):
+        code[opener : closer + 1] = [True] * (closer + 1 - opener)
     return code
 
 
