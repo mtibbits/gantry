@@ -73,6 +73,9 @@ ANSWERS = {
     "oversized_declared": (h.head("200 OK", f"Content-Length: {LIMIT + 1}"), (None, lf.TOO_LARGE)),
     "oversized_undeclared": (h.head() + b"x" * (LIMIT + 1), (None, lf.TOO_LARGE)),
     "oversized_chunked": (h.chunked(b"x" * LIMIT, b"x"), (None, lf.TOO_LARGE)),
+    # The body is small: the bound on the whole answer is what ends this one.
+    "oversized_headers": (h.head("200 OK", *(f"X-{i}: " + "x" * 60000 for i in range(6)), "Content-Length: 14") + GOOD,
+                          (None, lf.TOO_LARGE)),
     "chunk_minus_five": (h.head("200 OK", "Transfer-Encoding: chunked") + b"-5\r\n" + GOOD, (None, lf.NO_ANSWER)),
     "compressed_content": (h.body_of(GOOD, "Content-Encoding: gzip"), (None, lf.REFUSED)),
     "compressed_transfer": (h.head("200 OK", "Transfer-Encoding: gzip, chunked") + b"0\r\n\r\n", (None, lf.REFUSED)),
@@ -89,7 +92,6 @@ ANSWERS = {
 OTHERS = {
     "redirect_301": lf.REFUSED,
     "no_listener": lf.REFUSED,
-    "chunk_minus_one": lf.TOO_LARGE,
     "closed_in_handshake": lf.NO_ANSWER,
     "name_not_found": lf.NO_ANSWER,
     "label_too_long": lf.NO_ANSWER,
@@ -133,7 +135,10 @@ def test_redirect_is_not_followed(ended):
 
 
 def test_an_endless_chunk_is_not_read_to_its_end(ended):
-    _, servers = ended
+    # An older http.client reads a chunk of size -1 without a limit, so the bound on the whole answer ends it. A
+    # newer one (3.15.3) refuses the size itself, as each does for -5.
+    results, servers = ended
+    assert results["chunk_minus_one"] in ((None, lf.TOO_LARGE), (None, lf.NO_ANSWER))
     assert servers["chunk_minus_one"].sent < FLOOD / 2
 
 

@@ -157,8 +157,8 @@ def _secured(connection, host, context, deadline):
 
 
 class _Reader(io.RawIOBase):
-    """The answer's bytes, each read in the time that is left. It also bounds the whole answer, because
-    http.client reads a chunk of size -1 without a limit."""
+    """The answer's bytes, each read in the time that is left. It also bounds the whole answer: its
+    headers too, and a chunk of size -1, which an older http.client reads without a limit."""
 
     def __init__(self, connection, deadline, most):
         self._connection, self._deadline, self._left = connection, deadline, most
