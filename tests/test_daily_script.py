@@ -88,10 +88,11 @@ def test_states_by_age(node, tmp_path, built):
 
 
 @pytest.mark.parametrize("age, doubt", [
-    (timedelta(0), None), (30 * MINUTE, None), (30 * MINUTE + timedelta(seconds=1), "stale"), (-4 * MINUTE, None),
+    (timedelta(0), None), (30 * MINUTE, None), (30 * MINUTE + timedelta(seconds=1), "stale"),
+    (30 * MINUTE + timedelta(seconds=45), "stale"), (-4 * MINUTE, None),
     (-5 * MINUTE, None), (-5 * MINUTE - timedelta(seconds=1), "behind"), (-6 * MINUTE, "behind")])
 def test_age_limits(node, tmp_path, age, doubt):
-    """Both limits are strict, and the minutes are rounded down: 30 at 30:01."""
+    """Both limits are strict, and the minutes are rounded down: 30 at 30:45."""
     with opened(tmp_path, draw(), h.BUILT + age) as page:
         assert seen(page) == table(h.value(), doubt, 30)
 
@@ -310,6 +311,18 @@ def test_request_options(node, tmp_path):
         page.advance(15 * 60)
         asked = json.loads(page.query("body")[0].attrs["data-asked"])
         assert asked == [True, {"method": "HEAD", "cache": "no-store", "redirect": "manual"}]
+
+
+def test_stays_on_a_redirect_as_a_browser_gives_it(node, tmp_path):
+    """With `redirect: "manual"` a browser hides a redirect's status: the page sees 0, never the harness's 302."""
+    stub = """window.fetch = function () {
+      document.body.dataset.asked = "yes";
+      return Promise.resolve({ ok: false, status: 0, type: "opaqueredirect" });
+    };"""
+    with opened(tmp_path, before_the_script(draw(), stub), h.BUILT) as page:
+        page.advance(15 * 60)
+        assert page.query("body")[0].attrs["data-asked"] == "yes"
+        assert page.reloads() == 0 and seen(page) == CONFIRMED
 
 
 def test_a_request_that_never_ends(node, tmp_path):
