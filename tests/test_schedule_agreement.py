@@ -131,9 +131,8 @@ def json_cases(cases):
 
 
 # Python's refusal text to the page's, where they differ: Python writes a key or
-# hours with repr, the page with JSON.stringify or String. Any other text these
-# cases raise is the same on both sides. A new ITEM_REFUSALS case whose text
-# quotes a key needs a row here.
+# hours with repr, the page with JSON.stringify or String. A text with no row
+# must be the same on both sides, so a new text that quotes a key needs a row.
 PAGE_TEXT = {
     "plan: duplicate key 'a'": 'plan: duplicate key "a"',
     "plan: 'a' waits on 'z', which is not an item": 'plan: "a" waits on "z", which is not an item',
@@ -155,7 +154,7 @@ def assert_same_refusal(path, fn, name, args):
     with pytest.raises(PageScriptError) as page:
         run_function(path, name, args)
     text = str(python.value)
-    assert str(page.value) == f"run_function: {name} threw Error: {PAGE_TEXT.get(text, text)}"
+    assert str(page.value) == f"run_function: {name} threw Error: {PAGE_TEXT.get(text, text)}", args
 
 
 def test_refusals_agree(node, page_path):
