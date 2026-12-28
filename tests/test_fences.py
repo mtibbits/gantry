@@ -7,6 +7,7 @@ import re
 import time
 
 from gantry import requirements as req
+from gantry import wbs_history
 from gantry.fences import closer_lookup
 
 RUNS = ["`" * n for n in (2, 3, 4, 5)] + ["~" * n for n in (3, 4, 5)]
@@ -57,3 +58,22 @@ def test_many_openers_before_one_closer_are_fast():
     assert req.fence_spans(lines) == [(0, 20_000)]
     assert req.hidden_lines(lines)[1] == [(0, 20_000)]
     assert time.process_time() - start < 2
+
+
+def test_the_readers_agree():
+    # Each reader with its own FENCE_RE and its own line splitting. The text holds
+    # nothing the two split differently on purpose (a lone CR, U+2028, a byte-order
+    # mark), and no `<!--`: only the requirements reader hides comments.
+    rng = random.Random(112)
+    pool = POOL + ["- [ ] n", "- FR-1: a"] * 4
+    fenced = 0
+    for _ in range(5000):
+        text = rng.choice(["\n", "\r\n"]).join(rng.choice(pool) for _ in range(rng.randint(0, 12)))
+        lines = req.split_lines(text)
+        spans = {k for i, j in req.fence_spans(lines) for k in range(i, j + 1)}
+        # Sets of line numbers: after a final newline only split_lines yields one more, empty, line.
+        hidden = {k for k, hides in enumerate(req.hidden_lines(lines)[0]) if hides}
+        code = {k for k, is_code in enumerate(wbs_history._code_lines(text.splitlines())) if is_code}
+        assert spans == hidden == code, repr(text)
+        fenced += bool(spans)
+    assert fenced >= 1000

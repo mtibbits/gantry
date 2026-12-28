@@ -7,7 +7,8 @@ after it is no fence line, and an opener with no closer is plain text.
 
 `match` is the reader's own fence regex, bound (`FENCE_RE.fullmatch`), with the
 groups `run` and `info`: which lines are fence lines, and where lines end, stay
-the reader's.
+the reader's. The readers are gantry/requirements.py's, for requirements files,
+portfolio files and fires lists, and gantry/wbs_history.py's, for WBS.md history.
 """
 
 

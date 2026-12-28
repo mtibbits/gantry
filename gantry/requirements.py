@@ -10,9 +10,9 @@ prose, except an ID-shaped item that is not a requirement (one after a `>` or a
 no-break space included), a statement-shaped item that is not a statement, or an
 HTML comment the reader does not hide, which is reported.
 The module has its own meta-block reader, sharing no parsing code with
-gantry/model.py or a WBS.md reader. Fences pair by gantry/fences.py, and the
-report order is gantry.model's report_key. docs/requirements-format.md states
-the rules.
+gantry/model.py or a WBS.md reader. Fences pair by gantry/fences.py, which the
+WBS.md history reader shares, and the report order is gantry.model's report_key.
+docs/requirements-format.md states the rules.
 """
 
 import re
