@@ -30,13 +30,23 @@ verification = "orchard/results-pytest.xml"
 # Live snapshots of made-up machines (#278), for the lane board (#288).
 [machine.gannet]
 file = "live/gannet.json"
+prometheus_label = "host"
+prometheus_value = "gannet"
 
 [machine.tern]
 file = "live/tern.json"
+prometheus_label = "host"
+prometheus_value = "tern"
 
 # This file does not exist on purpose: a machine with no snapshot.
 [machine.plover]
 file = "live/plover.json"
+prometheus_label = "host"
+prometheus_value = "plover"
+
+# How those computers are, from a file of made-up answers in place of a Prometheus server (#287).
+[prometheus]
+file = "live/health.json"
 
 # A look-back page for the week in progress and for each of the four before it (#300).
 [look_back]

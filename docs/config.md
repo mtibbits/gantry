@@ -190,7 +190,7 @@ sample config that names a lane plan outside the samples is not in
 
 An example: the repository's sample (`samples/gantry.sample.toml`), which
 puts lighthouse and orchard in the trace, names their test results, a lane
-plan, three machines, the look-back weeks and one link of its own, plus an optional site table and the `[requirements]` table at its default.
+plan, three machines and their health, the look-back weeks and one link of its own, plus an optional site table and the `[requirements]` table at its default.
 
 ```toml
 config_version = 2
@@ -221,12 +221,21 @@ verification = "orchard/results-pytest.xml"
 
 [machine.gannet]
 file = "live/gannet.json"
+prometheus_label = "host"
+prometheus_value = "gannet"
 
 [machine.tern]
 file = "live/tern.json"
+prometheus_label = "host"
+prometheus_value = "tern"
 
 [machine.plover]
 file = "live/plover.json"
+prometheus_label = "host"
+prometheus_value = "plover"
+
+[prometheus]
+file = "live/health.json"
 
 [look_back]
 week_start = "monday 00:00"
