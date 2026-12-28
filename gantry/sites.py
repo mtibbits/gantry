@@ -20,6 +20,7 @@ from gantry.config import (
     ID_TOKEN_RE,
     KEYS,
     MACHINE_KEYS,
+    PROMETHEUS_KEYS,
     REFRESH_KEYS,
     SITE_KEYS,
     ConfigError,
@@ -179,7 +180,7 @@ def _inner(root):
 
 def config_roots(config, *, purpose="build"):
     """Every root of a run: the two config files, every set path key's value
-    (its kind from the registry), `[refresh] dir`, every planning directory,
+    (its kind from the registry), `[refresh] dir`, `[prometheus] file`, every planning directory,
     and the package directory. Writable: the keys WRITABLE names for
     `purpose` ("check", for a command that writes nothing, has none). A
     writable root that equals or contains an input root is a ConfigError.
@@ -221,6 +222,10 @@ def config_roots(config, *, purpose="build"):
             value = getattr(machine, key.name)
             if key.root is not None and value is not None:
                 roots = add(roots, value, f"machine.{name}.{key.name}", key, is_input=False)
+    for key in PROMETHEUS_KEYS if config.prometheus is not None else ():
+        value = getattr(config.prometheus, key.name)
+        if key.root is not None and value is not None:
+            roots = add(roots, value, f"prometheus.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue

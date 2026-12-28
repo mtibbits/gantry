@@ -17,7 +17,7 @@ import pytest
 import check_demo
 from gantry import stamp
 from gantry.build import build_all, write_all
-from gantry.config import MachineSettings, load_config
+from gantry.config import PROMETHEUS_KEYS, MachineSettings, PrometheusSettings, load_config
 from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
@@ -58,6 +58,19 @@ def test_an_address_ends_sample_mode():
     fetched = MachineSettings(file=None, url="http://gannet.example/snapshot.json")
     assert "gannet" in config.machines
     assert sample_mode(dataclasses.replace(config, machines={**config.machines, "gannet": fetched})) is False
+
+
+def test_a_prometheus_address_ends_sample_mode():
+    """What a Prometheus answers is not sample data (#287); a file inside the samples is."""
+    config = loaded(ROOT / "samples" / "gantry.sample.toml")
+
+    def with_table(**source):
+        values = {key.name: key.default for key in PROMETHEUS_KEYS} | source
+        return dataclasses.replace(config, prometheus=PrometheusSettings(**values))
+
+    assert sample_mode(config) is True
+    assert sample_mode(with_table(url="http://prometheus.example:9090")) is False
+    assert sample_mode(with_table(file=ROOT / "samples" / "live" / "health.json")) is True
 
 
 def _move_config(copy, outside_dir):

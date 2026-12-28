@@ -82,6 +82,7 @@ reword it and that test together. -->
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads the update record in its `dir`, a read-only root, and its `interval_minutes`, both for [the daily page](daily-screen.md#what-stops-confirmation) | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
+| `[prometheus]` | table | no | none | the installation's Prometheus server, or a file of its answers, from which Gantry works out each machine's health, and the limits it uses. No page shows health yet | #287 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 | `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
@@ -111,13 +112,30 @@ Keys of a `[machine.<name>]` table:
 |---|---|---|---|---|---|
 | `file` | path | no, but one of `file` and `url` | none | the machine's live snapshot, a JSON file; one that does not exist is a **missing** snapshot, not a config error. `gantry build` reads it for the [lane board](lane-board.md#the-page), and only when `lane_plan` is set. It is a root all the same: a copy of the sample config that names a file outside the samples is not [sample mode](#where-a-build-may-read-and-write), and a path that cannot be resolved stops the run | #278 |
 | `url` | a string: an `http` or `https` address of at most 2048 characters: a host of lower-case letters, digits, `-` and `.`, or an IPv6 address in brackets; an optional port; and a path of letters, digits and `._~-`. One with a user name, a query, a fragment, an empty path segment, a `.` or `..` segment, or a host that ends in a number but is not an IP address is refused, and the message never repeats it | no, but one of `file` and `url` | none | the address the machine's service gives its live snapshot at; [what it must answer](live-snapshot.md#fetching-one), and which certificates are accepted. No command fetches it yet: `gantry build` reports the machine as `not read by a build`, and never connects. A config that has one is not [sample mode](#where-a-build-may-read-and-write) | #282 |
+| `prometheus_label` | a string: a Prometheus label name of ASCII letters, digits and `_`, with no digit first and not `__` first (any other name is refused, also the UTF-8 names that Prometheus 3 allows) | no, but together with `prometheus_value` | none | the name of the label that identifies the machine in Prometheus. It must be a target label, one that Prometheus itself puts on every target of the machine, since the `up` series has no other. A machine with none has the health `unknown`. It may be set without a `[prometheus]` table | #287 |
+| `prometheus_value` | a string of 1 to 128 printable characters | no, but together with `prometheus_label` | none | that label's value for this machine, compared exactly; quotes and backslashes are allowed, and stand for themselves | #287 |
+| `travels` | true or false | no | `false` | `true` for a machine that may be out of reach with nothing wrong, such as a laptop: when no target of it answers Prometheus it is `away`, not `down` | #287 |
 
 Keys of the `[live]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-status)) | #278 |
-| `fetch_timeout_seconds` | an integer from 3 to 60 (a float or a boolean is refused) | no | `3` | the time limit for fetching one machine's `url`, from the lookup of its name to the last byte; it must be more than the two seconds a machine's service may wait before it answers, so less than 3 is refused | #282 |
+| `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-status)). An answer from Prometheus made longer than this before or after the reference time says nothing, and the machine's health is `unknown` (#287) | #278 |
+| `fetch_timeout_seconds` | an integer from 3 to 60 (a float or a boolean is refused) | no | `3` | the time limit for fetching one machine's `url`, or asking Prometheus about one machine (#287), from the lookup of the name to the last byte; it must be more than the two seconds a machine's service may wait before it answers, so less than 3 is refused | #282 |
+
+Keys of the `[prometheus]` table:
+
+| Key | Type | Required | Default | Meaning | Owner |
+|---|---|---|---|---|---|
+| `url` | a string: an address with the same rules as a machine's `url`, such as `https://prometheus.example:9090`; a path is allowed, for a Prometheus behind a proxy, and the message of a refusal never repeats the address | no, but one of `url` and `file` | none | the address of the one Prometheus server. No command asks it yet: a build never connects, and every machine's health is `unknown`, `not read by a build`. A config that has one is not [sample mode](#where-a-build-may-read-and-write) | #287 |
+| `file` | path | no, but one of `url` and `file` | none | a JSON file of answers in place of a server, for samples and tests; one that does not exist makes each machine's health `unknown`, and is not a config error. It is a root all the same, as a machine's `file` is | #287 |
+| `answered_within_seconds` | an integer from 90 to 3600 (a float or a boolean is refused) | no | `90` | a machine is reachable when one of its targets answered Prometheus in this many last seconds, and its figures are the latest from the same time. Set it longer, to at least three times the scrape interval, for a Prometheus that asks less often than every 30 seconds | #287 |
+| `load_per_core_limit` | a number over 0 and at most 1000 | no | `2` | the most load per core over five minutes, on Linux, before the machine is `strained`; a value equal to a limit is within it, for this key and the four below | #287 |
+| `cpu_percent_limit` | a number over 0 and at most 100 | no | `95` | the same for the CPU use of a Windows machine, in percent over five minutes | #287 |
+| `memory_percent_limit` | a number over 0 and at most 100 | no | `90` | the same for the memory in use, in percent | #287 |
+| `disk_percent_limit` | a number over 0 and at most 100 | no | `95` | the same for the fullest disk that holds files, in percent | #287 |
+| `sensor_percent_limit` | a number over 0 and at most 100 | no | `98` | the same for the temperature sensor closest to its own critical value, in percent of that value; a busy, healthy machine can run at 94 | #287 |
+| `leave_out_disks` | a list of non-empty strings | no | `[]` | the mount points (`/backup`) and volumes (`E:`) that never count as a machine's fullest disk, on every machine, each compared exactly | #287 |
 
 Keys of the `[serve]` table:
 
@@ -299,10 +317,10 @@ Every file access in Gantry goes through one module, `gantry/roots.py`.
 - the installation config itself and the devagent config it names;
 - the value of every path key (every key whose kind is a path, a path or
   `false`, or a path or a list of paths, in the [keys table](#keys)), at the
-  top level and in each `[site.<name>]` and `[machine.<name>]` table; a list gives one root per path,
+  top level, in `[refresh]` and `[prometheus]`, and in each `[site.<name>]` and `[machine.<name>]` table; a list gives one root per path,
   keyed by its label (`site.<name>.verification[2]`). A key's root kind comes
   from the key, never from the disk: `devagent_config`, `portfolio_file`,
-  `fires_list`, `lane_plan`, `requirements`, `estimates`, `verification` and a machine's `file` are **file**
+  `fires_list`, `lane_plan`, `requirements`, `estimates`, `verification`, a machine's `file` and `[prometheus] file` are **file**
   roots, which admit only that one file (a file key
   that names a folder makes nothing under it readable, and the folder
   cannot be listed through it); `output_dir`, a site's `history` and
@@ -340,7 +358,7 @@ directory, a site's `history` directory or the package directory): that is a
 config error, exit 1, naming the key (`output_dir`, or `refresh.dir` for
 `gantry refresh`) and every input it holds. The files the other path keys name
 (`portfolio_file`, `fires_list`, `lane_plan`, `requirements`, `estimates`,
-`verification`, a machine's `file`) are not input roots for this rule: one may
+`verification`, a machine's `file`, `[prometheus] file`) are not input roots for this rule: one may
 sit inside `output_dir`, and a build can then overwrite it.
 This refuses some configs that worked before the rule: an `output_dir` of
 `.` beside the installation config, for example, now fails `gantry build`
@@ -364,7 +382,7 @@ checked, and git never receives the path
 ([the uncommitted check](wbs-history.md#the-uncommitted-check)).
 
 **The fetch reads the system's trust store.** To check the certificate of a
-machine's `https` address, the TLS library reads the certificates the system
+machine's `https` address, or of Prometheus's, the TLS library reads the certificates the system
 trusts, or those that the environment's `SSL_CERT_FILE` and `SSL_CERT_DIR` name,
 wherever they are. No build does this: `gantry build` fetches nothing.
 
@@ -400,7 +418,7 @@ under the gantry root (the folder holding the running `gantry` package),
 found from the package itself and never from the working directory or the
 config's folder. The package directory is not counted. A copy of the samples
 anywhere else is never sample mode, and neither is a config that gives a
-machine a `url`: what its service answers is not sample data. See
+machine or Prometheus a `url`: what a service answers is not sample data. See
 [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode).
 
 **The threat model.** The check guards against links, `..` segments and stray
@@ -571,6 +589,7 @@ A later issue that needs a key adds it, in its own change, to:
    per-site key, `REQUIREMENTS_KEYS` for a key of the `[requirements]`
    table, `REFRESH_KEYS` for a key of the `[refresh]` table, `MACHINE_KEYS`
    for a per-machine key, `LIVE_KEYS` for a key of the `[live]` table,
+   `PROMETHEUS_KEYS` for a key of the `[prometheus]` table,
    `SERVE_KEYS` for a key of the `[serve]` table, `LOOK_BACK_KEYS` for
    a key of the `[look_back]` table, or `LINK_KEYS` for a key of a
    `[[link]]` table), with its
@@ -578,7 +597,8 @@ A later issue that needs a key adds it, in its own change, to:
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,
    `RefreshSettings` for a `[refresh]` key, `MachineSettings` for a
-   per-machine key, `LiveSettings` for a `[live]` key, `ServeSettings`
+   per-machine key, `LiveSettings` for a `[live]` key,
+   `PrometheusSettings` for a `[prometheus]` key, `ServeSettings`
    for a `[serve]` key, `LookBackSettings` for a `[look_back]` key, or
    `LinkSettings` for a `[[link]]` key) that
    `load_config` fills; a path key is resolved there like the
@@ -593,7 +613,7 @@ A later issue that needs a key adds it, in its own change, to:
    checks every path key has one; a `[site.<name>]` key with a directory root
    is also an input root, which no writable root may hold). `config_roots` in
    `gantry/sites.py` makes roots only from `KEYS`, `SITE_KEYS`,
-   `REFRESH_KEYS` and `MACHINE_KEYS`, so a path key in another table also needs that table
+   `REFRESH_KEYS`, `MACHINE_KEYS` and `PROMETHEUS_KEYS`, so a path key in another table also needs that table
    walked there, or its value gets no root and every access to it is
    refused. A test sets every path key and fails, naming the key, when one gets
    no root.
