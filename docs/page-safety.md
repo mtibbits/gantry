@@ -119,9 +119,11 @@ is refused with `TypeError`.
 
 ## `assert_no_external_resources`
 
-`assert_no_external_resources(page, links=())` raises one `AssertionError`
-listing every problem, or returns `None`. `links` is for the installation's
-own addresses ([Outside links](#outside-links)).
+`assert_no_external_resources(page, links=(), page_name=None)` raises one
+`AssertionError` listing every problem, or returns `None`. `links` is for the
+installation's own addresses ([Outside links](#outside-links)). `page_name`
+is the page's path under the output folder, which decides the policy it must
+carry ([The daily page's policy](#the-daily-pages-policy)).
 
 **URL attributes.** On any element, each of `src`, `href`, `xlink:href`,
 `srcset`, `action`, `formaction`, `poster` and `data` must be empty or a
@@ -192,6 +194,24 @@ so a browser cannot meet a body element before the CSP. The CSP meta is
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 ```
 
+#### The daily page's policy
+
+One page differs: `daily.html` outside sample mode (`CONNECT_PAGE`, #330). Its
+script asks the page's own address with a `HEAD` request before it reloads
+the page, and a browser sends that request only when the policy allows it. So
+its policy is `CONNECT_CSP_CONTENT`, which adds one source and nothing else:
+
+```html
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'self'">
+```
+
+The checker asks for this policy, exactly, when `page_name` is `daily.html`
+and the page holds the script `gantry-page`. It asks every other page for
+`CSP_META`: the sample's `daily.html`, which has no script, a site's page
+such as `sites/daily.html`, and any page checked with no `page_name`. No
+other `connect-src` source is taken on any page, and a daily page that has
+its script and not this policy fails too, because it could never reload.
+
 The CSP guards a browser only. It allows inline script, because a page's
 own script is inline, so escaping is still the defence; under a test, this
 checker is the guard.
@@ -202,7 +222,8 @@ checker is the guard.
 2. `data = assert_page_safe(text, planted)`: the page breaks no rule, and the
    planted values reached the data.
 3. `assert_no_external_resources(text)`, with `links=` only for a page of an
-   installation that lists links of its own.
+   installation that lists links of its own, and with `page_name=` for the
+   daily page.
 4. Assert on `data`, which is what the page's own script will read.
 
 The two committed pages in `tests/page_script/known_bad/` show each checker
@@ -605,7 +626,8 @@ harness reports the `img` and its handler it built.
 - A hidden page's timers are all held, not throttled to a browser's
   schedule.
 - A 3xx status is answered as is, not followed. The answered response has
-  three fields only: `status`, `ok` and `statusText`.
+  three fields only: `status`, `ok` and `statusText`. The harness does not see
+  a request's `redirect` option, so a page's test reads the options itself.
 - More than 100 reloads carried out in one step fail it.
 - On a clock page, navigating to the fragment the URL already has, such as
   following `<a href="#r1">` a second time, fails the step; a browser

@@ -20,6 +20,8 @@ import pytest
 import commit_check
 import page_safety
 from page_safety import (
+    CONNECT_CSP_CONTENT,
+    CONNECT_PAGE,
     CSP_CONTENT,
     CSP_META,
     HOSTILE,
@@ -507,6 +509,40 @@ def test_no_external_resources_without_explicit_head():
     assert_no_external_resources(ext_page(body=CLEAN_BODY, explicit_head=False))
 
 
+DAILY = "daily.html"
+CONNECT = "; connect-src 'self'"
+PAGE_SCRIPT_TAG = '<script id="gantry-page">1</script>'
+NOT_THE_CSP = "CSP meta content is not the page CSP"
+
+
+def policy_page(policy, script=True):
+    return ext_page(head=HEAD.replace(CSP_CONTENT, policy), body=PAGE_SCRIPT_TAG if script else "")
+
+
+@pytest.mark.parametrize("policy, name, script", [
+    (CSP_CONTENT + CONNECT, DAILY, True), (CSP_CONTENT, DAILY, False), (CSP_CONTENT, None, True),
+    (CSP_CONTENT, "week.html", True)], ids=["daily", "daily_no_script", "no_name", "another_page"])
+def test_connect_src_on_the_daily_page_only(policy, name, script):
+    """One exact policy for each page (#330): the daily page's own request, where the page has its script."""
+    assert_no_external_resources(policy_page(policy, script), page_name=name)
+
+
+@pytest.mark.parametrize("policy, name, script", [
+    (CSP_CONTENT + CONNECT, None, True), (CSP_CONTENT + CONNECT, "week.html", True),
+    (CSP_CONTENT + CONNECT, "sites/daily.html", True), (CSP_CONTENT + CONNECT, DAILY, False),
+    (CSP_CONTENT, DAILY, True),
+    (CSP_CONTENT + "; connect-src *", DAILY, True),
+    (CSP_CONTENT + "; connect-src 'self' https://example.invalid", DAILY, True),
+    (CSP_CONTENT + "; connect-src https://example.invalid", DAILY, True),
+    (CSP_CONTENT + "; connect-src 'none'", DAILY, True),
+    (CSP_CONTENT.replace("script-src ", "script-src 'self' ") + CONNECT, DAILY, True),
+], ids=["no_name", "another_page", "a_site_named_daily", "no_script", "script_without_connect", "any_source",
+        "a_second_source", "another_source", "no_source", "another_directive"])
+def test_connect_src_is_refused_elsewhere(policy, name, script):
+    with pytest.raises(AssertionError, match=NOT_THE_CSP):
+        assert_no_external_resources(policy_page(policy, script), page_name=name)
+
+
 # --- the committed page files ---------------------------------------------------------
 
 PAGE_SCRIPT = "tests/page_script"
@@ -554,7 +590,10 @@ def repo_text(name):
 def test_page_safety_doc_states_contract():
     doc = repo_text(DOC)
     assert CSP_META in doc
+    assert CSP_META.replace(CSP_CONTENT, CONNECT_CSP_CONTENT) in doc
+    assert (CONNECT_PAGE, CONNECT_CSP_CONTENT) == (DAILY, CSP_CONTENT + CONNECT)
     names = [
+        CONNECT_PAGE, "CONNECT_PAGE", "CONNECT_CSP_CONTENT", "page_name",
         "HOSTILE", "RULES", "check_rules", "page_findings", "assert_page_safe",
         "assert_no_external_resources", "check_links", "links", "CSP_META", "page_rules.json", "tests/page_script/known_bad/",
         *RULE_KEYS, *sorted(URL_ATTRS),
