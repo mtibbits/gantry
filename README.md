@@ -323,8 +323,8 @@ holds only the tool, its documentation and made-up sample data.
   and only from `gantry serve`. It answers only on the address
   `gantry serve` is given. It has no telemetry and no update check.
   `gantry refresh` runs the update commands the config lists, which connect
-  only where the operator points them. This needs git 2.45 or later:
-  history reads tell git not to fetch missing objects
+  only where the operator points them. The promise needs git 2.45 or
+  later: history reads tell git not to fetch missing objects
   (`GIT_NO_LAZY_FETCH`), and older git ignores that, so in a partial clone
   it may fetch them from the clone's remote.
 - `gantry build` opens no connection, and a page loads nothing from outside

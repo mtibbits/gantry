@@ -201,7 +201,8 @@ def _body(response, limit) -> bytes:
     if response.status != 200:
         raise _Failed(WRONG_STATUS)
     for name, plain in (("Content-Encoding", "identity"), ("Transfer-Encoding", "chunked")):
-        if response.getheader(name, plain).strip().lower() != plain:
+        # Compared as http.client does, which leaves the marks of a coding it does not know in the body.
+        if response.getheader(name, plain).lower() != plain:
             raise _Failed(REFUSED)
     if (response.length or 0) > limit:
         raise _Failed(TOO_LARGE)

@@ -661,7 +661,7 @@ PROMISE = ("Gantry itself connects only to addresses the installation config nam
            "points them.")
 # What each home says the promise rests on: a git that does not fetch by itself.
 GIT_CONDITION = {
-    "README.md": f"{PROMISE} This needs git 2.45 or later: history reads tell git not to fetch missing objects",
+    "README.md": f"{PROMISE} The promise needs git 2.45 or later: history reads tell git not to fetch missing objects",
     "docs/requirements.md": f"With supported tools, {PROMISE}",
     "SECURITY.md": f"With a supported git (see the README's Support section), {PROMISE}",
 }

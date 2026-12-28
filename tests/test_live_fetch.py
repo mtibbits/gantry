@@ -76,6 +76,10 @@ ANSWERS = {
     "chunk_minus_five": (h.head("200 OK", "Transfer-Encoding: chunked") + b"-5\r\n" + GOOD, (None, lf.NO_ANSWER)),
     "compressed_content": (h.body_of(GOOD, "Content-Encoding: gzip"), (None, lf.REFUSED)),
     "compressed_transfer": (h.head("200 OK", "Transfer-Encoding: gzip, chunked") + b"0\r\n\r\n", (None, lf.REFUSED)),
+    # http.client leaves the chunk marks in the first of these, and reads only the first header of the second.
+    "chunked_and_a_space": (h.head("200 OK", "Transfer-Encoding: chunked ") + b"0\r\n\r\n", (None, lf.REFUSED)),
+    "chunked_and_another": (h.head("200 OK", "Transfer-Encoding: chunked", "Transfer-Encoding: gzip") + b"0\r\n\r\n",
+                            (None, lf.REFUSED)),
     "cut_short_declared": (h.head("200 OK", "Content-Length: 50") + GOOD, (None, lf.NO_ANSWER)),
     "cut_short_chunked": (h.chunked(GOOD, end=b"50\r\nhalf"), (None, lf.NO_ANSWER)),
     "cut_short_headers": (b"HTTP/1.1 200 OK\r\nContent-Le", (None, lf.NO_ANSWER)),
