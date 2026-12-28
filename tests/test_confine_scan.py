@@ -1217,32 +1217,35 @@ def test_a_network_client_in_another_module_fails(tmp_path):
     assert f", {again})" in failures[2]
 
 
-def importers(pkg_dir, module):
-    """{(file, whether the import is inside a function)} for each import of `module`, from the statements
+def importers(pkg_dir, *modules):
+    """For each of `modules`, {(file, whether the import is inside a function)} for its imports, from the statements
     themselves: the scan's table holds `import gantry.serve` as `gantry` only."""
-    found = set()
+    found = [set() for _ in modules]
     for rel, tree in package_modules(pkg_dir):
         file = f"{Path(pkg_dir).name}/{rel}"
         _, package = module_of(file)
-        inside = {id(node) for function in ast.walk(tree)
-                  if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(function)}
-        for node in ast.walk(tree):
-            if isinstance(node, (ast.Import, ast.ImportFrom)) and any(
-                    names_module(node, alias, package, module) for alias in node.names):
-                found.add((file, id(node) in inside))
+        imports = [(node, files) for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))
+                   for module, files in zip(modules, found)
+                   if any(names_module(node, alias, package, module) for alias in node.names)]
+        if imports:
+            inside = {id(node) for function in ast.walk(tree)
+                      if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) for node in ast.walk(function)}
+            for node, files in imports:
+                files.add((file, id(node) in inside))
     return found
 
 
 def leads_to_the_fetch(pkg_dir):
     """The imports by which a command other than `gantry serve` could reach the fetch, through any chain."""
-    fetch = {(file, inside) for file, inside in importers(pkg_dir, FETCH_MODULE) if file != "gantry/serve.py"}
+    fetch, server = importers(pkg_dir, FETCH_MODULE, "gantry.serve")
+    fetch = {(file, inside) for file, inside in fetch if file != "gantry/serve.py"}
     # The command line reaches every module, so it may import the server only when it runs that command.
-    return fetch | (importers(pkg_dir, "gantry.serve") - {("gantry/cli.py", True)})
+    return fetch | (server - {("gantry/cli.py", True)})
 
 
 @pytest.mark.verifies("gantry:BRule-3")
 def test_only_serve_may_lead_to_the_fetch(tmp_path):
-    assert ("gantry/cli.py", True) in importers(ROOT / "gantry", "gantry.serve")
+    assert ("gantry/cli.py", True) in importers(ROOT / "gantry", "gantry.serve")[0]
     assert leads_to_the_fetch(ROOT / "gantry") == set()
     copy = copy_package(tmp_path)
     append_lines(copy / "serve.py", "", "from gantry.live_fetch import fetch_machines")

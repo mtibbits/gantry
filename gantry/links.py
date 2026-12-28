@@ -25,7 +25,7 @@ address in brackets too, since such a service may listen on one.
 """
 
 import re
-from ipaddress import IPv4Address
+from ipaddress import IPv4Address, IPv6Address
 from urllib.parse import quote
 
 # The parts of an outside link's address. Explicit ASCII ranges only: \d and \w differ between Python and JavaScript.
@@ -52,6 +52,18 @@ def bad_number_host(address: str) -> bool:
         return False
     try:
         IPv4Address(host)
+    except ValueError:
+        return True
+    return False
+
+
+def bad_bracket_host(address: str) -> bool:
+    """Whether the host of an address SERVICE_RE matches is in brackets but is no IPv6 address."""
+    host = address.split("//", 1)[1]
+    if not host.startswith("["):
+        return False
+    try:
+        IPv6Address(host[1:].split("]", 1)[0])
     except ValueError:
         return True
     return False

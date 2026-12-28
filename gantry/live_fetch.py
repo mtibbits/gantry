@@ -215,6 +215,8 @@ def _body(response, limit) -> bytes:
 
 
 def _ask(slot, address, context, seconds, limit, deadline) -> bytes:
+    if address.scheme == "https" and context is None:  # no certificate can be checked
+        raise _Failed(REFUSED)
     port = address.port or DEFAULT_PORTS[address.scheme]
     connection = _connect(slot, _addresses(address.hostname, port, deadline), seconds, deadline)
     try:
@@ -261,9 +263,6 @@ def fetch_all(addresses, seconds, limit) -> dict:
             pass
     deadline, slots, threads = _Deadline(seconds), {}, []
     for key, address in asked.items():
-        if address.scheme == "https" and context is None:  # no certificate can be checked
-            slots[key] = [(None, REFUSED)]
-            continue
         # The result until there is another: a thread that is late, or that breaks, leaves it.
         slot = slots[key] = [(None, NO_ANSWER)]
         threads.append(threading.Thread(target=_fetch, args=(slot, address, context, seconds, limit, deadline),
@@ -297,7 +296,7 @@ class LastSnapshots:
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._read, self._with_sessions = {}, {}
+        self._last = Last({}, {})
 
     def keep(self, results) -> Last:
         """Keep what live_snapshot.read_machines gave, and return copies of all that is kept. An earlier snapshot
@@ -305,10 +304,10 @@ class LastSnapshots:
         with self._lock:
             for name, result in results.items():
                 if result.snapshot is not None:
-                    _keep_later(self._read, name, result.snapshot)
+                    _keep_later(self._last.read, name, result.snapshot)
                     if lists_sessions(result.snapshot):
-                        _keep_later(self._with_sessions, name, result.snapshot)
-            return Last(dict(self._read), dict(self._with_sessions))
+                        _keep_later(self._last.with_sessions, name, result.snapshot)
+            return Last(dict(self._last.read), dict(self._last.with_sessions))
 
 
 def _keep_later(kept, name, snapshot):

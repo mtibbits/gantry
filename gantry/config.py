@@ -17,7 +17,7 @@ from datetime import date, datetime, time
 from pathlib import PurePath, PurePosixPath, PureWindowsPath
 from typing import Literal, NamedTuple
 
-from gantry.links import ADDRESS_RE, SERVICE_RE, bad_number_host
+from gantry.links import ADDRESS_RE, SERVICE_RE, bad_bracket_host, bad_number_host
 from gantry.roots import BOM, CONFIG_KEY, bootstrap_roots, read_utf8_confined
 from gantry.roots import error_reason  # noqa: F401  # re-exported: other modules import it from gantry.config
 
@@ -529,10 +529,11 @@ def read_toml(roots, path, name: str, subject: str, *, key) -> dict:
 
 def _check_address(dotted, address, pattern, rule, fail):
     """Refuse an address that is too long, that `pattern` does not match whole (`rule` says what it may be) or
-    whose host is a bad_number_host. It is never printed: a refused one may hold a user name and a password."""
+    whose host is a bad_bracket_host or a bad_number_host. It is never printed: a refused one may hold a user name
+    and a password."""
     if len(address) > ADDRESS_MAX:
         raise fail(f"key '{dotted}' must be at most {ADDRESS_MAX} characters")
-    if pattern.fullmatch(address) is None:
+    if pattern.fullmatch(address) is None or bad_bracket_host(address):
         raise fail(f"key '{dotted}' must be an address such as {rule}")
     if bad_number_host(address):
         raise fail(f"key '{dotted}' has a host that ends in a number but is not an IP address "
@@ -543,17 +544,6 @@ SERVICE_RULE = ('"https://gannet.example:8443/snapshot.json": http or https, '
                 "a host of lower-case letters, digits, '-' and '.' or an IPv6 address in brackets, "
                 "an optional port, and a path of letters, digits and '._~-', "
                 "with no user name, query or fragment")
-
-
-def _check_service_address(dotted, address, fail):
-    """_check_address for the address of a machine's service (#282), which may hold an IPv6 address."""
-    _check_address(dotted, address, SERVICE_RE, SERVICE_RULE, fail)
-    host = address.split("//", 1)[1]
-    if host.startswith("["):
-        try:
-            ipaddress.IPv6Address(host[1:].split("]", 1)[0])
-        except ValueError:
-            raise fail(f"key '{dotted}' must be an address such as {SERVICE_RULE}") from None
 
 
 def _links(tables, fail) -> tuple[LinkSettings, ...]:
@@ -647,7 +637,7 @@ def load_config(path) -> Config:
         if "file" not in table and "url" not in table:
             raise fail(f"key '{dotted}' has neither 'file' nor 'url'; a machine has one of them")
         if "url" in table:
-            _check_service_address(f"{dotted}.url", table["url"], fail)
+            _check_address(f"{dotted}.url", table["url"], SERVICE_RE, SERVICE_RULE, fail)
 
     serve_table = raw.get("serve", {})
     problem = _table_problem(serve_table, SERVE_KEYS, "serve.")

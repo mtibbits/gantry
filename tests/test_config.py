@@ -962,18 +962,17 @@ def test_config_version_did_not_move(tmp_path):
 
 def test_config_doc_machine_rows():
     expected = {
-        "[machine.<name>]": ("table", "none"),
-        "file": ("path", "none"),
-        "[live]": ("table", "none"),
-        "max_age_seconds": (FROM_1_TO_86400, "`120`"),
-        "url": ("a string", "none"),
-        "fetch_timeout_seconds": (FROM_3_TO_60, "`3`"),
+        "[machine.<name>]": ("table", "none", "#278"),
+        "file": ("path", "none", "#278"),
+        "[live]": ("table", "none", "#278"),
+        "max_age_seconds": (FROM_1_TO_86400, "`120`", "#278"),
+        "url": ("a string", "none", "#282"),
+        "fetch_timeout_seconds": (FROM_3_TO_60, "`3`", "#282"),
     }
-    fetched = ("url", "fetch_timeout_seconds")
-    for name, (kind, default) in expected.items():
+    for name, (kind, default, owner) in expected.items():
         cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
         assert kind in cells[1] and cells[3].startswith(default), cells
-        assert cells[5] == ("#282" if name in fetched else "#278"), cells
+        assert cells[5] == owner, cells
     assert "only when `lane_plan` is set" in _doc_row("file")
     for name in ("file", "url"):
         assert "one of `file` and `url`" in _doc_row(name)

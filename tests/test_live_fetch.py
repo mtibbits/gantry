@@ -5,16 +5,16 @@ themselves, and `hanging`, whose cases end only by the time limit. A hanging cas
 The certificate and key are helpers_live_fetch.PEM: made up, for gannet.example, trusted by nothing but these tests.
 """
 
-import json
 import ssl
 import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
+import helpers_lanes as lanes
 import helpers_live_fetch as h
 from gantry import live_fetch as lf
 from gantry import live_snapshot as ls
@@ -24,6 +24,7 @@ from gantry.sites import config_roots
 from helpers_config import copy_samples, replace_bytes, write_config
 from helpers_demo import child_env
 from test_lanes_page import machine_line
+from test_live_snapshot import REFERENCE, SITES, named
 from test_samples import ROOT
 from test_worksite_page import tree
 
@@ -42,6 +43,14 @@ def serve():
 
 def alive(name):
     return [thread for thread in threading.enumerate() if thread.name == name]
+
+
+def left(name, seconds, besides=0):
+    """The threads of that name, once there are no more than `besides` or the seconds are over."""
+    until = time.monotonic() + seconds
+    while len(alive(name)) > besides and time.monotonic() < until:
+        time.sleep(0.01)
+    return alive(name)
 
 
 def one(address, seconds=10, limit=LIMIT):
@@ -146,13 +155,8 @@ HANGING = ("silent", "drip_headers", "drip_body", "drip_chunks", "silent_tls", "
 def hanging():
     """(results, the seconds the call took, the fetch threads alive a second later) of batch B."""
     released = threading.Event()
-
-    def stuck():
-        released.wait()
-        return []
-
     with h.serving() as start, pytest.MonkeyPatch.context() as patch:
-        h.names(patch, {"heron.example": stuck, "tern.example": ["192.0.2.10", "192.0.2.11"]})
+        h.names(patch, {"heron.example": h.stuck(released), "tern.example": ["192.0.2.10", "192.0.2.11"]})
         h.connects(patch, refuse=["192.0.2.10"], silent=["192.0.2.11"])
         addresses = {
             "silent": start(h.never).url(),
@@ -169,11 +173,8 @@ def hanging():
         began = time.monotonic()
         results = lf.fetch_all(addresses, SECONDS, LIMIT)
         took = time.monotonic() - began
-        until = time.monotonic() + 1
-        while alive("gantry-fetch") and time.monotonic() < until:
-            time.sleep(0.01)
         try:
-            yield results, took, alive("gantry-fetch")
+            yield results, took, left("gantry-fetch", 1)
         finally:
             released.set()
 
@@ -197,8 +198,8 @@ def test_others_are_ready_within_the_limit_plus_one_second(hanging):
 
 
 def test_fetch_threads_end(hanging):
-    _, _, left = hanging
-    assert left == []
+    _, _, late = hanging
+    assert late == []
 
 
 # --- names --------------------------------------------------------------------------------------
@@ -206,12 +207,7 @@ def test_fetch_threads_end(hanging):
 
 def test_a_stuck_lookup_is_not_repeated(serve, monkeypatch):
     server, released = serve(h.says(h.body_of(GOOD))), threading.Event()
-
-    def stuck():
-        released.wait()
-        return [h.LOOPBACK]
-
-    asked = h.names(monkeypatch, {"plover.example": stuck})
+    asked = h.names(monkeypatch, {"plover.example": h.stuck(released, h.LOOPBACK)})
     before = len(alive("gantry-lookup"))
     addresses = {path: server.url(path, host="plover.example") for path in ("/one", "/two")}
     try:
@@ -220,9 +216,7 @@ def test_a_stuck_lookup_is_not_repeated(serve, monkeypatch):
         assert asked == ["plover.example"] and len(alive("gantry-lookup")) == before + 1
     finally:
         released.set()
-    until = time.monotonic() + 5
-    while len(alive("gantry-lookup")) > before and time.monotonic() < until:
-        time.sleep(0.01)
+    assert len(left("gantry-lookup", 5, besides=before)) <= before
     # Nothing is kept from it: the next fetch looks the name up again.
     assert lf.fetch_all(addresses, 10, LIMIT) == dict.fromkeys(addresses, (GOOD, None))
     assert len(asked) > 1
@@ -380,25 +374,19 @@ def test_fetch_machines_asks_the_configured_addresses(tmp_path, monkeypatch):
 
 
 def test_fetched_bytes_are_read(tmp_path, serve):
-    snapshot = {"snapshot_version": 1, "machine": "gannet", "taken_at": "2026-01-19T23:59:20Z",
-                "utc_offset_minutes": 0, "projects": [], "text_left_out": False, "sessions": [], "issues": [],
-                "dependencies": [], "not_read": []}
-    config = configured(tmp_path, {"gannet": serve(h.says(h.body_of(json.dumps(snapshot).encode()))).url()})
-    reference = datetime(2026, 1, 20, tzinfo=timezone.utc)
-    got = ls.read_machines(config, config_roots(config), [], reference, answers=lf.fetch_machines(config))
+    config = configured(tmp_path, {"gannet": serve(h.says(h.body_of(named("gannet")))).url()})
+    got = ls.read_machines(config, config_roots(config), SITES, REFERENCE, answers=lf.fetch_machines(config))
     assert {name: (m.status, m.reason) for name, m in got.items()} == {
         "plover": (ls.MISSING, "the snapshot does not exist"), "gannet": (ls.READ, None)}
 
 
 # --- the last snapshots ---------------------------------------------------------------------------
 
-TAKEN = datetime(2026, 1, 20, 12, 0, tzinfo=timezone.utc)
 NO_SESSIONS = (ls.NotRead("sessions", "claude did not answer"),)
 
 
 def snapshot(name="gannet", minutes=0, not_read=()):
-    record = ls.IssueRecord("harbor", "Issue-6", "- [ ]  1. pull\n", None)
-    return ls.Snapshot(name, TAKEN + timedelta(minutes=minutes), 0, ("harbor",), False, (), (record,), (), not_read)
+    return lanes.snapshot(name, lanes.record(6), taken_at=lanes.TAKEN + timedelta(minutes=minutes), not_read=not_read)
 
 
 def read(taken, status=ls.READ):
@@ -413,10 +401,10 @@ def test_last_snapshot_is_kept_when_a_machine_goes():
     last, taken, missing = lf.LastSnapshots(), snapshot(), gone()
     assert last.keep(read(taken)) == ({"gannet": taken}, {"gannet": taken})
     kept = last.keep(missing)
-    assert kept.read == kept.with_sessions == {"gannet": taken} and kept.read["gannet"].taken_at == TAKEN
+    assert kept.read == kept.with_sessions == {"gannet": taken} and kept.read["gannet"].taken_at == lanes.TAKEN
     # It is never the machine's own result, and what is read from it is marked as past.
     assert missing == gone()
-    got = prefer_records(PlanningRecords(TAKEN, (), ()), missing, last_read=kept.read, sites=["harbor"])
+    got = prefer_records(PlanningRecords(lanes.TAKEN, (), ()), missing, last_read=kept.read, sites=["harbor"])
     assert got["harbor", "Issue-6"].source.past is True
 
 

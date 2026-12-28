@@ -10,8 +10,9 @@ file. It never raises on any bytes. read_machines reads the file of every
 machine with an address it reads the answer its caller fetched
 (gantry/live_fetch.py, #282); this module fetches nothing, so a build that
 imports it cannot. Neither function reads a clock: the reference time is
-passed. docs/live-snapshot.md is the format's contract. The lane board (gantry/lane_board.py) reads them in a build;
-gantry/snapshot_writer.py writes the format (#279).
+passed. docs/live-snapshot.md is the format's contract. The lane board
+(gantry/lane_board.py) reads them in a build; gantry/snapshot_writer.py writes
+the format (#279).
 
 Every string comes back exactly as the snapshot holds it, markup, control
 characters and lone surrogates included: a page that shows one escapes it.

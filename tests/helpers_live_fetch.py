@@ -8,7 +8,7 @@ import socket
 import ssl
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 LOOPBACK = "127.0.0.1"
@@ -57,6 +57,8 @@ class Server:
 
     def close(self):
         self.stop.set()
+        with suppress(OSError):  # Windows, where the close alone ends the accept
+            self.listener.shutdown(socket.SHUT_RDWR)
         self.listener.close()
 
 
@@ -170,6 +172,15 @@ def names(monkeypatch, hosts):
 
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
     return asked
+
+
+def stuck(released, *found):
+    """A lookup for `names` that finds nothing until the event `released` is set, then the addresses `found`."""
+    def lookup():
+        released.wait()
+        return found
+
+    return lookup
 
 
 def connects(monkeypatch, refuse=(), silent=()):
