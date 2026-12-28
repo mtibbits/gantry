@@ -1,12 +1,13 @@
 "use strict";
 // The daily page's own check (#330): how old the page is, by this device's clock, on load, every minute and when
-// the page is shown. docs/daily-screen.md, "The page checks its age", states the rules and the words.
+// the page is shown. Once each refresh interval it asks its own address, and reloads when that answers.
+// docs/daily-screen.md, "The page checks its age", states the rules and the words.
 // Every check starts from what the build wrote, so a corrected clock clears what a wrong one caused, and what the
 // build could not confirm stays so.
 (function () {
   const MINUTE = 60000;
   const BEHIND = 5 * MINUTE;
-  const LONGEST_INTERVAL = 1440;  // in minutes, as gantry/config.py bounds it
+  const DEFAULT_INTERVAL = 15, LONGEST_INTERVAL = 1440;  // in minutes, as gantry/config.py gives them
   const BUILT = /^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}):[0-9]{2}([+-][0-9]{2}:[0-9]{2})$/;
 
   const headline = document.querySelector("h1");
@@ -97,9 +98,17 @@
     }
   }
 
+  // A redirect is not followed: a sign-in page's answer is not this page's. After any other answer, or none, the
+  // page stays as it is, so a wall screen never lands on an error page.
+  function ask() {
+    fetch(location.href, { method: "HEAD", cache: "no-store", redirect: "manual" }).then(
+      (answer) => { if (answer.ok) location.reload(); }, () => {});
+  }
+
   check();
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) check();
   });
   setInterval(check, MINUTE);
+  setInterval(ask, (interval === null ? DEFAULT_INTERVAL : interval) * MINUTE);
 })();

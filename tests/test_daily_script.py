@@ -3,17 +3,18 @@
 docs/daily-screen.md, "The page checks its age", states the checks and the words.
 """
 
-import re
+import json
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import helpers_daily as h
 import pytest
 from page_safety import HOSTILE
-from page_script.harness import Planted, open_page
+from page_script.harness import Planted, Request, open_page
 from test_daily_page import THREE, ClocksGoBack, fallback
+from test_worksite_page import find, tree
 
-from gantry import render
+from gantry import config, render
 from gantry.views import daily as view
 
 pytestmark = pytest.mark.verifies("gantry:QA-3")
@@ -260,3 +261,132 @@ def test_order_and_quiet_checks(node, tmp_path):
         assert changed(live)[len(before):] == ["SPAN:off"] * 10
         assert seen(live)[2] == stale(41)
         assert [one.text for one in live.query("#banner > span")] == ["41"]
+
+
+# --- the reload -------------------------------------------------------------------------------
+
+
+def later_build(minutes, **parts):
+    """A build made this long after h.BUILT, from data updated then."""
+    at = h.BUILT + minutes * MINUTE
+    return draw(built=at, record=h.update("fresh", last_ok_at=at.isoformat()), **parts)
+
+
+def replace_file(folder, page):
+    (folder / "daily.html").write_bytes(page.encode("utf-8"))
+
+
+def own_heads(page, folder, times):
+    return page.requests() == [Request("HEAD", (folder / "daily.html").as_uri(), "no-store", "fetch")] * times
+
+
+@pytest.mark.parametrize("status", (200, 204))
+def test_reloads_on_2xx(node, tmp_path, status):
+    with opened(tmp_path, draw(), h.BUILT) as page:
+        page.set_status(status)
+        page.advance(15 * 60 - 1)
+        assert (page.requests(), page.reloads()) == ([], 0)
+        page.advance(1)
+        assert own_heads(page, tmp_path, 1) and page.reloads() == 1
+
+
+@pytest.mark.parametrize("status", (404, 502, 503, 302, None))
+def test_stays_on_any_other_answer(node, tmp_path, status):
+    """The answer changes nothing on the page; only the age does."""
+    with opened(tmp_path, draw(), h.BUILT) as page:
+        page.set_status(status)
+        page.advance(14 * 60)
+        before = page.query("body, body *")
+        page.advance(60)
+        assert own_heads(page, tmp_path, 1) and page.query("body, body *") == before
+        page.advance(16 * 60)
+        assert own_heads(page, tmp_path, 2) and page.reloads() == 0
+        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(31), ["page is stale"])
+        page.set_status(200)
+        page.advance(14 * 60)
+        assert own_heads(page, tmp_path, 3) and page.reloads() == 1
+
+
+def test_request_options(node, tmp_path):
+    """The harness does not see `redirect`, so this reads the options themselves: a browser that followed a
+    redirect would take a sign-in page's 200 for the page's own."""
+    stub = """(function () {
+      const real = window.fetch;
+      window.fetch = function (url, options) {
+        document.body.dataset.asked = JSON.stringify([url === location.href, options]);
+        return real.call(window, url, options);
+      };
+    })();"""
+    with opened(tmp_path, before_the_script(draw(), stub), h.BUILT) as page:
+        page.advance(15 * 60)
+        asked = json.loads(page.query("body")[0].attrs["data-asked"])
+        assert asked == [True, {"method": "HEAD", "cache": "no-store", "redirect": "manual"}]
+
+
+def test_a_request_that_never_ends(node, tmp_path):
+    page = before_the_script(draw(), "window.fetch = () => new Promise(() => {});")
+    with opened(tmp_path, page, h.BUILT) as live:
+        live.advance(31 * 60)
+        assert seen(live)[2] == stale(31) and live.reloads() == 0
+
+
+def test_reload_brings_the_new_build(node, tmp_path):
+    with opened(tmp_path, draw(), h.BUILT) as page:
+        page.set_status(200)
+        replace_file(tmp_path, later_build(14, fires=("p0",)))
+        page.advance(14 * 60)
+        assert seen(page) == CONFIRMED
+        page.advance(60)
+        assert seen(page) == ("fires", "1 fire", "", []) and len(page.query("#fires > li")) == 1
+
+
+def test_reload_of_the_same_old_build(node, tmp_path):
+    """The refresh job has stopped and the server has not."""
+    with opened(tmp_path, draw(), h.BUILT) as page:
+        page.set_status(200)
+        page.advance(30 * 60)
+        assert page.reloads() == 2 and seen(page) == CONFIRMED
+        page.advance(60)
+        assert seen(page)[2] == stale(31)
+        page.advance(14 * 60)  # no timer of the new page has run yet
+        assert page.reloads() == 3
+        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(45), ["page is stale"])
+
+
+def test_the_interval_is_the_page_s(node, tmp_path):
+    page = draw(record=h.update("fresh", interval_minutes=20))
+    with opened(tmp_path, page, h.BUILT) as live:
+        for seconds, times in ((20 * 60 - 1, 0), (1, 1), (20 * 60 - 1, 1), (1, 2)):
+            live.advance(seconds)
+            assert own_heads(live, tmp_path, times)
+
+
+def test_default_interval(node, tmp_path):
+    """A page whose interval cannot be read still asks, every config default."""
+    default = config._REFRESH_KEYS_BY_NAME["interval_minutes"].default
+    with opened(tmp_path, swap(draw(), INTERVAL, ""), h.BUILT) as page:
+        page.advance(default * 60 - 1)
+        assert page.requests() == []
+        page.advance(1)
+        assert own_heads(page, tmp_path, 1)
+
+
+def test_fallback_reloads(node, tmp_path):
+    failed = ("cannot-confirm", "cannot confirm: the daily page could not be built")
+    with opened(tmp_path, fallback(), h.BUILT + 31 * MINUTE) as page:
+        page.set_status(200)
+        for _ in range(3):
+            page.advance(15 * 60)
+            assert seen(page)[:2] == failed and seen(page)[2] != ""
+        assert page.reloads() == 3
+        replace_file(tmp_path, later_build(90))
+        page.advance(15 * 60)
+        assert page.reloads() == 4 and seen(page) == CONFIRMED
+
+
+def test_nothing_is_kept():
+    """Private data does not outlive the open page: no storage, no worker, no manifest, no other request."""
+    text = render.asset("static/daily.js")
+    for name in ("serviceWorker", "localStorage", "sessionStorage", "indexedDB", "caches", "XMLHttpRequest", "sendBeacon"):
+        assert name not in text, name
+    assert not find(tree(draw()), "link")
