@@ -1,0 +1,59 @@
+"""The one fence pairing (#111): gantry/fences.py against the pairing it
+replaced, and the readers that share it against each other.
+"""
+
+import random
+import re
+import time
+
+from gantry import requirements as req
+from gantry.fences import closer_lookup
+
+RUNS = ["`" * n for n in (2, 3, 4, 5)] + ["~" * n for n in (3, 4, 5)]
+FENCE_LINES = [indent + run + info for indent in ("", "  ", "\t") for run in RUNS for info in ("", " ", "toml", "a`b")]
+POOL = FENCE_LINES + ["text", ""] * 8
+
+
+# The pairing before #111, kept here with its own regex and its own loop: a
+# comparison with gantry's own rule on both sides would prove nothing.
+_REFERENCE_RE = re.compile(r"[ \t]*(`{3,}|~{3,})(.*)")
+
+
+def _reference_opener(line):
+    m = _REFERENCE_RE.fullmatch(line)
+    return None if m is None or (m[1][0] == "`" and "`" in m[2]) else m[1]
+
+
+def _reference_closer(lines, i):
+    run = _reference_opener(lines[i])
+    if run is None:
+        return None
+    for j in range(i + 1, len(lines)):
+        c = _REFERENCE_RE.fullmatch(lines[j])
+        if c and c[1][0] == run[0] and len(c[1]) >= len(run) and c[2].strip() == "":
+            return j
+    return None
+
+
+def test_closer_lookup_equals_the_old_pairing():
+    rng = random.Random(111)
+    paired = unclosed = 0
+    for _ in range(5000):
+        lines = [rng.choice(POOL) for _ in range(rng.randint(0, 12))]
+        expected = [_reference_closer(lines, i) for i in range(len(lines))]
+        closer = closer_lookup(lines, req.FENCE_RE.fullmatch)
+        # In any order: an answer never depends on the lines asked before it.
+        for i in rng.sample(range(len(lines)), len(lines)):
+            assert closer(i) == expected[i], (lines, i)
+        paired += any(j is not None for j in expected)
+        unclosed += any(_reference_opener(line) and j is None for line, j in zip(lines, expected))
+    assert paired >= 1000 and unclosed >= 1000
+
+
+def test_many_openers_before_one_closer_are_fast():
+    # Finding every line's closer up front would walk to the last line 20,000 times.
+    lines = ["```x"] * 20_000 + ["```"]
+    start = time.process_time()
+    assert req.fence_spans(lines) == [(0, 20_000)]
+    assert req.hidden_lines(lines)[1] == [(0, 20_000)]
+    assert time.process_time() - start < 2

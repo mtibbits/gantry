@@ -776,6 +776,32 @@ def test_hostile_lines_are_fast():
     assert time.process_time() - start < 2
 
 
+# Each run is shorter than the one before, so no failed search rules out the next (#111).
+FALLING_FENCES = ["`" * (4003 - i) for i in range(4000)]
+
+
+@pytest.mark.parametrize("info", ["", "toml"], ids=["blank", "toml"])
+def test_unclosed_fences_of_falling_length_are_fast(info):
+    lines = [run + info for run in FALLING_FENCES]
+    start = time.process_time()
+    spans, hidden = req.fence_spans(lines), req.hidden_lines(lines)
+    spent = time.process_time() - start
+    assert spans == []
+    assert hidden == ([False] * 4000, [], None)
+    assert spent < 2
+
+
+def test_unclosed_fences_after_a_doubtful_fence_are_fast():
+    lines = ["    ```", "x", "```"] + FALLING_FENCES + ["<!-- open"]
+    start = time.process_time()
+    _, fences, comment = req.hidden_lines(lines)
+    spent = time.process_time() - start
+    assert fences == [(0, 2)]
+    # Only after a doubtful fence is an unclosed `<!--` line content, not a comment.
+    assert comment is None
+    assert spent < 2
+
+
 def _unreadable(tmp_path, case):
     if case == "missing":
         return tmp_path / "nope.md"

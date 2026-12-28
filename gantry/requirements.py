@@ -9,9 +9,10 @@ block HTML comments are hidden. A requirement may hold one `Threshold:` and one
 prose, except an ID-shaped item that is not a requirement (one after a `>` or a
 no-break space included), a statement-shaped item that is not a statement, or an
 HTML comment the reader does not hide, which is reported.
-The module has its own meta-block reader and fence pairing, sharing no parsing
-code with gantry/model.py or a WBS.md reader; its report order is gantry.model's
-report_key. docs/requirements-format.md states the rules.
+The module has its own meta-block reader, sharing no parsing code with
+gantry/model.py or a WBS.md reader. Fences pair by gantry/fences.py, and the
+report order is gantry.model's report_key. docs/requirements-format.md states
+the rules.
 """
 
 import re
@@ -21,6 +22,7 @@ from typing import Callable, Iterable, Iterator, NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
+from gantry.fences import closer_lookup, paired_fences
 from gantry.model import report_key
 from gantry.roots import BOM, read_utf8
 from gantry.sites import SiteWarning, shown
@@ -166,42 +168,13 @@ def _is_break(line):
     return BREAK_RE.fullmatch(line) is not None and _width(line) <= 3
 
 
-def _closer(lines, i, no_closer):
-    """The index of the line that closes a fence opened on line i, or None."""
-    m = FENCE_RE.fullmatch(lines[i])
-    if m is None:
-        return None
-    run = m["run"]
-    char = run[0]
-    if char == "`" and "`" in m["info"]:
-        return None
-    if len(run) >= no_closer.get(char, float("inf")):
-        return None  # a shorter run of this character already found no closer
-    for j in range(i + 1, len(lines)):
-        c = FENCE_RE.fullmatch(lines[j])
-        if c and c["run"][0] == char and len(c["run"]) >= len(run) and c["info"].strip() == "":
-            return j
-    no_closer[char] = len(run)
-    return None
-
-
 def fence_spans(lines) -> list[tuple[int, int]]:
     """The (opener, closer) index pairs of the fenced blocks, 0-based, in order,
     pairing fences only. An opener with no closer is plain text, so it never
     hides the rest of the file. The reader and the portfolio file's reader pair
     fences together with HTML comments, in document order (_scan, hidden_lines);
     this fence-only pairing is kept for callers that show a file's blocks."""
-    spans = []
-    no_closer = {}
-    i = 0
-    while i < len(lines):
-        j = _closer(lines, i, no_closer)
-        if j is None:
-            i += 1
-        else:
-            spans.append((i, j))
-            i = j + 1
-    return spans
+    return paired_fences(lines, FENCE_RE.fullmatch)
 
 
 def _content_column(line, m):
@@ -253,7 +226,7 @@ def _scan(lines):
     shifted = False  # a comment hid a fence marker: an opener 4+ columns in (code on a page) is not paired
     head = keep = None  # HEAD's fence-only hiding, and the open fence's share of it when that fence is doubtful
     lazy = False  # the previous line may lazily continue an item the reader has ended
-    no_closer = {}
+    closer = closer_lookup(lines, FENCE_RE.fullmatch)
     fence_end = -1  # the last line of the open fence
     opener = bound = leak = None  # the open comment's first line, the column a line must reach, and
     #                               that column again when an enclosing item bounds it (it may leak)
@@ -292,7 +265,7 @@ def _scan(lines):
             continue
         # Under doubt, an opener 4+ columns past its container is code or text on a page: not paired.
         far = shifted and _width(line) - (open_col or 0) >= 4
-        j = None if far else _closer(lines, i, no_closer)
+        j = None if far else closer(i)
         if j is not None:
             base = open_col or 0
             keep = None
