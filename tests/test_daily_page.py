@@ -503,6 +503,8 @@ def test_contract_for_the_script():
     assert contract(fallback(built=None, newer=None))[0] == {"data-interval-minutes": "15"}
     for page in (view.render_daily(h.value(sample=True)), fallback(sample=True)):
         assert contract(page)[0] == {}
+    for page in (failed, fallback(sample=True)):
+        assert not [el for el in tree(page).elements if el["attrs"].get("id") in ("reasons", "reasons-head")]
     assert 'id="reasons"' not in failed and "#reasons" not in "".join(
         el["attrs"].get("href", "") for el in tree(failed).elements)
     rules = sheet()
@@ -767,10 +769,14 @@ def test_doc_states_the_page():
             *view.STATUS_WORDS.values(), view.OTHER_STATUS, view.NO_SOURCES, view.STAMP, view.DATA_UPDATED,
             view.DATA_NEVER, view.DATA_UNKNOWN, view.AGE_UNKNOWN, view.TODAY, view.UNDER_A_MINUTE, view.NO_SITE,
             view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
-            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED]
+            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED,
+            h.STALE_REASON, h.BEHIND_REASON, h.STALE_BANNER, h.UNREADABLE_BANNER, h.BEHIND_BANNER]
     assert [one for one in map(in_the_doc, said) if one not in text] == []
-    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "provisional"):
+    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "HEAD", "2xx",
+                 "offline copy"):
         assert name in text, name
+    for gone in ("provisional", "does not check its own age"):
+        assert gone not in text, gone
 
 
 def test_doc_states_the_warm_up_list():

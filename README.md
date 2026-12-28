@@ -28,7 +28,8 @@ Every number on those pages comes from records already kept.
   [docs/strategic-page.md](docs/strategic-page.md).
 - **Daily screen**: for your phone, anything on fire first, and what could not
   be confirmed; then today's planned tasks to start warming up on, each with
-  where it stands. It does not check its own age yet (#330). See
+  where it stands. An open page checks its own age, warns when the refresh job
+  has stopped, and reloads itself to show a new build. See
   [The page](docs/daily-screen.md#the-page) and
   [The warm-up list](docs/daily-screen.md#the-warm-up-list).
 - **Week view**: the week plan as a page, laid out over the operator's
