@@ -21,7 +21,7 @@ from pathlib import Path
 import helpers_portfolio as hp
 from helpers.run_aggregator import command as aggregator_command
 from helpers_config import literal, settle_wbs, toml_commands, write_config
-from helpers_history import git, make_repo, write
+from helpers_history import commit, git, make_repo, write
 from sample_roles import SMALL
 from test_samples import SAMPLES
 
@@ -53,11 +53,9 @@ class RefreshRepo:
         self.push({f"{self.site}/WBS.md": text.replace(old, new)})
 
     def push(self, files):
-        """Write these files ({path: text}) in the work clone, commit them together and push."""
+        """Commit each of these files ({path: text}) in the work clone, then push them all at once."""
         for rel, text in files.items():
-            write(self.work, rel, text)
-        git(self.work, "add", "-f", "--", *files)
-        git(self.work, "commit", "-q", "-m", f"{', '.join(files)} {WHEN}", when=WHEN)
+            commit(self.work, rel, text, WHEN)
         git(self.work, "push", "-q", "origin", "main")
 
     def break_remote(self):

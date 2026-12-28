@@ -8,6 +8,7 @@
   const MINUTE = 60000;
   const BEHIND = 5 * MINUTE;
   const DEFAULT_INTERVAL = 15, LONGEST_INTERVAL = 1440;  // in minutes, as gantry/config.py gives them
+  const KNOWN = ["unchecked", "cannot-confirm", "fires", "fires-unconfirmed"];
   const BUILT = /^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}):[0-9]{2}([+-][0-9]{2}:[0-9]{2})$/;
 
   const headline = document.querySelector("h1");
@@ -80,15 +81,15 @@
       shown = kind;
     }
     if (reasons === null) return;  // the fallback page's headline says why it is there
-    if (built.state === "unchecked" || built.state === "cannot-confirm") {
-      if (doubt !== null) showHeadline("cannot-confirm", "cannot confirm: " + doubt.reason);
-      else if (built.state === "unchecked") showHeadline("none", "nothing on fire");
-      else showHeadline(built.state, built.text);
+    if (!KNOWN.includes(built.state)) return;  // a state this script does not know is never improved
+    if (doubt === null && built.state === "unchecked") {
+      showHeadline("none", "nothing on fire");
+    } else if (doubt === null || built.state === "fires-unconfirmed") {
+      showHeadline(built.state, built.text);
     } else if (built.state === "fires") {
-      if (doubt !== null) showHeadline("fires-unconfirmed", built.text + "; cannot confirm the list is complete");
-      else showHeadline(built.state, built.text);
-    } else if (built.state !== "fires-unconfirmed") {
-      return;  // a state this script does not know is never improved
+      showHeadline("fires-unconfirmed", built.text + "; cannot confirm the list is complete");
+    } else {
+      showHeadline("cannot-confirm", "cannot confirm: " + doubt.reason);
     }
     if (doubt === null) {
       reasonItem.remove();

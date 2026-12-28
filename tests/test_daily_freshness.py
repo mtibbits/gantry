@@ -3,7 +3,6 @@
 test here pins an age.
 """
 
-import http.client
 from datetime import datetime
 
 import helpers_devagent as hd
@@ -14,7 +13,7 @@ from page_safety import assert_page_safe
 from page_script.harness import open_page, open_url
 from test_daily_page import words
 from test_refresh import git_hermetic, live  # noqa: F401  # git_hermetic: a fixture
-from test_serve import Deadline, _child, free_port
+from test_serve import Deadline, _child, exchange_to, free_port, parse_reply
 from test_worksite_page import find, tree
 
 from gantry import cli
@@ -32,7 +31,6 @@ FIRES = {
     "stuck": ["lighthouse", "Train the relief keeper", "step 9 implement: The relief boat has no crew.",
               "as seen by this build machine"],
 }
-CONFIRMED = ("none", "nothing on fire", "", [])
 
 
 def run_refresh(repo, capsys):
@@ -55,13 +53,9 @@ def served(repo, deadline):
 
 
 def ask(port, method, deadline):
-    link = http.client.HTTPConnection("127.0.0.1", port, timeout=deadline.left())
-    try:
-        link.request(method, "/daily.html")
-        reply = link.getresponse()
-        return reply.status, reply.read().decode("utf-8")
-    finally:
-        link.close()
+    data = f"{method} /daily.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode("ascii")
+    reply = parse_reply(exchange_to(("127.0.0.1", port), data, deadline))
+    return reply.status, reply.body.decode("utf-8")
 
 
 def built_at(text):
@@ -88,7 +82,7 @@ def test_a_pushed_fire_reaches_an_open_page(node, git_hermetic, tmp_path, capsys
         status, before = ask(port, "GET", deadline)
         assert status == 200 and rows_of(before) == {}
         with open_url(f"http://127.0.0.1:{port}/daily.html", clock=built_at(before)) as page:
-            assert h.seen(page) == CONFIRMED
+            assert h.seen(page) == h.CONFIRMED
             assert ask(port, "HEAD", deadline) == (200, "")
             page.set_status(200)  # the harness answers the page's own HEAD itself
 
@@ -104,7 +98,7 @@ def test_a_pushed_fire_reaches_an_open_page(node, git_hermetic, tmp_path, capsys
             assert status == 200 and rows_of(after) == FIRES
 
             page.advance(14 * 60)
-            assert h.seen(page) == CONFIRMED and page.query("li.fire") == []
+            assert h.seen(page) == h.CONFIRMED and page.query("li.fire") == []
             page.advance(60)
             assert page.reloads() == 1 and h.seen(page) == ("fires", "3 fires", "", [])
             shown = page.query("#fires > li.fire")
@@ -125,8 +119,7 @@ def test_a_pull_without_the_aggregator(node, git_hermetic, tmp_path, capsys):  #
     path = live(load_config(repo.config))[1] / "daily.html"
     reason = "lighthouse: WBS.md is newer than devagent's data"
     with open_page(path, clock=built_at(path.read_bytes().decode("utf-8"))) as page:
-        for then in (lambda: page.advance(10 * 60), lambda: h.show_again(page), lambda: None):
+        for _ in h.moments(page):
             state, headline, banner, reasons = h.seen(page)
             assert (state, headline, banner) == ("cannot-confirm", f"cannot confirm: {reason}", "")
             assert reasons == [reason] and "nothing on fire" not in page.query("main")[0].text
-            then()

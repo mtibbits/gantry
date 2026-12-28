@@ -80,6 +80,10 @@ def value(*args, **parts):
     return daily_value(result(*args, **parts), local=ZONE)
 
 
+# What `seen` gives for a fresh page of a clear build.
+CONFIRMED = ("none", "nothing on fire", "", [])
+
+
 def seen(page):
     """(state, headline, banner, reasons) as a page open in the page-script harness shows them (#330)."""
     (head,), (banner,) = page.query("h1"), page.query("#banner")
@@ -90,3 +94,12 @@ def show_again(page):
     """Hide and show: the page checks itself at this very instant, and no timer runs."""
     page.set_visible(False)
     page.set_visible(True)
+
+
+def moments(page):
+    """Three times to look at an open page: now, ten minutes later, and when it is shown again."""
+    yield
+    page.advance(10 * 60)
+    yield
+    show_again(page)
+    yield

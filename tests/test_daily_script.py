@@ -9,11 +9,11 @@ from datetime import datetime, timedelta, timezone
 
 import helpers_daily as h
 import pytest
-from helpers_daily import seen, show_again
+from helpers_daily import CONFIRMED, seen, show_again
 from page_safety import HOSTILE
 from page_script.harness import Planted, Request, open_page
 from test_daily_page import THREE, ClocksGoBack, fallback
-from test_worksite_page import find, tree
+from test_worksite_page import find, tree, write
 
 from gantry import config, render
 from gantry.views import daily as view
@@ -23,9 +23,9 @@ pytestmark = pytest.mark.verifies("gantry:QA-3")
 MINUTE = timedelta(minutes=1)
 NEWER = {"newer": ("harbor",)}
 BUILDS = {"unchecked": {}, "fires": {"fires": THREE}, "cannot-confirm": NEWER, "fires-unconfirmed": {"fires": THREE, **NEWER}}
-CONFIRMED = ("none", "nothing on fire", "", [])
-BANNERS = {"stale": h.STALE_BANNER, "unreadable": h.UNREADABLE_BANNER, "behind": h.BEHIND_BANNER}
-REASONS = {"stale": h.STALE_REASON, "unreadable": h.STALE_REASON, "behind": h.BEHIND_REASON}
+DOUBTS = {"stale": (h.STALE_REASON, h.STALE_BANNER), "unreadable": (h.STALE_REASON, h.UNREADABLE_BANNER),
+          "behind": (h.BEHIND_REASON, h.BEHIND_BANNER)}
+TIME = "2026-01-20 07:45 (UTC+01:00)"
 BUILT_AT = ' data-built-at="2026-01-20T07:45:00+01:00"'
 INTERVAL = ' data-interval-minutes="15"'
 SCRIPT = '<script id="gantry-page">'
@@ -47,13 +47,11 @@ def before_the_script(page, stub):
 
 @contextmanager
 def opened(folder, page, clock):
-    path = folder / "daily.html"
-    path.write_bytes(page.encode("utf-8"))
-    with open_page(path, clock=clock) as live:
+    with open_page(write(folder, page, name="daily.html"), clock=clock) as live:
         yield live
 
 
-def stale(minutes, time="2026-01-20 07:45 (UTC+01:00)"):
+def stale(minutes, time=TIME):
     return h.STALE_BANNER.format(time=time, minutes=minutes)
 
 
@@ -62,12 +60,12 @@ def table(value, doubt=None, minutes=None):
     state, headline, reasons = value["state"], value["headline"], value["reasons"]
     if doubt is None:
         return (*(CONFIRMED[:2] if state == "unchecked" else (state, headline)), "", reasons)
-    reason = REASONS[doubt]
+    reason, banner = DOUBTS[doubt]
     if state in ("unchecked", "cannot-confirm"):
         state, headline = "cannot-confirm", view.HEADLINES["cannot-confirm"].format(reason=reason)
     elif state == "fires":
         state, headline = "fires-unconfirmed", view.HEADLINES["fires-unconfirmed"].format(fires=headline)
-    return state, headline, stale(minutes) if doubt == "stale" else BANNERS[doubt], [reason, *reasons]
+    return state, headline, banner.format(time=TIME, minutes=minutes), [reason, *reasons]
 
 
 # --- the check --------------------------------------------------------------------------------
@@ -112,7 +110,7 @@ def test_left_open(node, tmp_path):
 
 def test_stale_when_loaded(node, tmp_path):
     with opened(tmp_path, draw(), h.BUILT + 3 * 60 * MINUTE) as page:
-        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(180), ["page is stale"])
+        assert seen(page) == table(h.value(), "stale", 180)
 
 
 def test_stale_when_shown_again(node, tmp_path):
@@ -121,7 +119,7 @@ def test_stale_when_shown_again(node, tmp_path):
         page.advance(31 * 60)
         assert seen(page) == CONFIRMED  # a hidden page runs no timer
         page.set_visible(True)
-        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(31), ["page is stale"])
+        assert seen(page) == table(h.value(), "stale", 31)
 
 
 @pytest.mark.parametrize("built", ("cannot-confirm", "fires-unconfirmed"))
@@ -161,13 +159,19 @@ def test_age_across_a_clock_change(node, tmp_path):
         "", "soon", "2026-01-20T07:45:00", "2026-01-20T07:45:00Z", "2026-13-20T07:45:00+01:00",
         "2026-02-30T07:45:00+01:00", "2026-01-20T25:45:00+01:00")),
     (INTERVAL, ""), *((INTERVAL, f' data-interval-minutes="{one}"') for one in (
-        "", "0", "0000", "1441", "x", "-15", "1.5", "15 "))])
+        "", "0", "0000", str(config.REFRESH_MINUTES_MAX + 1), "x", "-15", "1.5", "15 "))])
 def test_unreadable_times(node, tmp_path, old, new):
     """Each counts as stale, at an instant when the page as built is fresh."""
     with opened(tmp_path, swap(draw(), old, new), h.BUILT) as page:
         assert seen(page) == table(h.value(), "unreadable")
         page.advance(60)
         assert seen(page) == table(h.value(), "unreadable")
+
+
+def test_the_longest_interval_is_readable(node, tmp_path):
+    page = draw(record=h.update("fresh", interval_minutes=config.REFRESH_MINUTES_MAX))
+    with opened(tmp_path, page, h.BUILT) as live:
+        assert seen(live) == CONFIRMED
 
 
 @pytest.mark.parametrize("parts, age, banner", [
@@ -202,7 +206,7 @@ def test_built_states_outside_the_table(node, tmp_path):
     saved = swap(draw(), head, '<h1 data-state="none">nothing on fire</h1>')
     odd = swap(draw(), head, '<h1 data-state="odd">what the build wrote</h1>')
     for page, fresh, doubtful in (
-            (saved, CONFIRMED, ("cannot-confirm", "cannot confirm: page is stale", stale(31), ["page is stale"])),
+            (saved, CONFIRMED, table(h.value(), "stale", 31)),
             (odd, ("odd", "what the build wrote", "", []), ("odd", "what the build wrote", stale(31), []))):
         with opened(tmp_path, page, h.BUILT) as live:
             assert seen(live) == fresh
@@ -261,10 +265,6 @@ def later_build(minutes, **parts):
     return draw(built=at, record=h.update("fresh", last_ok_at=at.isoformat()), **parts)
 
 
-def replace_file(folder, page):
-    (folder / "daily.html").write_bytes(page.encode("utf-8"))
-
-
 def own_heads(page, folder, times):
     return page.requests() == [Request("HEAD", (folder / "daily.html").as_uri(), "no-store", "fetch")] * times
 
@@ -290,7 +290,7 @@ def test_stays_on_any_other_answer(node, tmp_path, status):
         assert own_heads(page, tmp_path, 1) and page.query("body, body *") == before
         page.advance(16 * 60)
         assert own_heads(page, tmp_path, 2) and page.reloads() == 0
-        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(31), ["page is stale"])
+        assert seen(page) == table(h.value(), "stale", 31)
         page.set_status(200)
         page.advance(14 * 60)
         assert own_heads(page, tmp_path, 3) and page.reloads() == 1
@@ -322,7 +322,7 @@ def test_a_request_that_never_ends(node, tmp_path):
 def test_reload_brings_the_new_build(node, tmp_path):
     with opened(tmp_path, draw(), h.BUILT) as page:
         page.set_status(200)
-        replace_file(tmp_path, later_build(14, fires=("p0",)))
+        write(tmp_path, later_build(14, fires=("p0",)), name="daily.html")
         page.advance(14 * 60)
         assert seen(page) == CONFIRMED
         page.advance(60)
@@ -339,7 +339,7 @@ def test_reload_of_the_same_old_build(node, tmp_path):
         assert seen(page)[2] == stale(31)
         page.advance(14 * 60)  # no timer of the new page has run yet
         assert page.reloads() == 3
-        assert seen(page) == ("cannot-confirm", "cannot confirm: page is stale", stale(45), ["page is stale"])
+        assert seen(page) == table(h.value(), "stale", 45)
 
 
 def test_the_interval_is_the_page_s(node, tmp_path):
@@ -368,7 +368,7 @@ def test_fallback_reloads(node, tmp_path):
             page.advance(15 * 60)
             assert seen(page)[:2] == failed and seen(page)[2] != ""
         assert page.reloads() == 3
-        replace_file(tmp_path, later_build(90))
+        write(tmp_path, later_build(90), name="daily.html")
         page.advance(15 * 60)
         assert page.reloads() == 4 and seen(page) == CONFIRMED
 

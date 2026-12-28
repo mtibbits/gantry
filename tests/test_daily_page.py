@@ -714,12 +714,11 @@ def test_fail_closed_after_the_checks(node, tmp_path, monkeypatch, fault, reason
     """The same builds, open in a browser while they are fresh (#330): what a build could not confirm is still
     named, and the whole build says "nothing on fire" each time."""
     _, data = closed_build(tmp_path, monkeypatch, fault)
-    want = (data["state"], data["headline"], "", reasons) if reasons else ("none", "nothing on fire", "", [])
+    want = (data["state"], data["headline"], "", reasons) if reasons else h.CONFIRMED
     with open_page(tmp_path / "out" / "daily.html", clock=NOW) as page:
-        for then in (lambda: page.advance(10 * 60), lambda: h.show_again(page), lambda: None):
+        for _ in h.moments(page):
             assert h.seen(page) == want
             assert ("nothing on fire" in page.query("body main")[0].text) == (not reasons)
-            then()
 
 
 def test_a_build_on_the_real_clock(tmp_path):
@@ -839,11 +838,15 @@ def test_demo_daily_page(tmp_path, monkeypatch):
     assert all(f'data-figure="{figure}"' in page for figure in totals)
 
 
-def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
-    monkeypatch.setattr(stamp, "sample_dir", lambda: tmp_path)
-    code, _, stderr = run_main("--config", str(install(tmp_path)))
+def clear_sample_build(folder, patch):
+    patch.setattr(stamp, "sample_dir", lambda: folder)
+    code, _, stderr = run_main("--config", str(install(folder)))
     assert code == 0, stderr
-    page, data = daily_in(tmp_path / "out")
+    return daily_in(folder / "out")
+
+
+def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
+    page, data = clear_sample_build(tmp_path, monkeypatch)
     assert_sample_page(page, data)
     assert (data["state"], data["headline"], data["reasons"]) == ("none", "nothing on fire", [])
 
@@ -869,9 +872,6 @@ def test_the_demo_page_does_nothing(node, tmp_path, monkeypatch):
     assert_does_nothing(out / "daily.html", daily_in(out)[1])
     clear = tmp_path / "clear"
     clear.mkdir()
-    monkeypatch.setattr(stamp, "sample_dir", lambda: clear)
-    code, _, stderr = run_main("--config", str(install(clear)))
-    assert code == 0, stderr
-    _, data = daily_in(clear / "out")
+    _, data = clear_sample_build(clear, monkeypatch)
     assert data["headline"] == "nothing on fire"
     assert_does_nothing(clear / "out" / "daily.html", data)
