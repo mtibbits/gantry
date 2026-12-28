@@ -5,6 +5,7 @@ by concatenation, so this source holds none of those forms.
 """
 
 import dataclasses
+import json
 import os
 import tomllib
 from datetime import date, time
@@ -63,6 +64,10 @@ COMMANDS = "a list of commands, each a non-empty list of strings"
 GANNET = "\n[machine.gannet]\n"
 LIVE = "\n[live]\n"
 FROM_1_TO_86400 = "an integer from 1 to 86400"
+FROM_3_TO_60 = "an integer from 3 to 60"
+URL_RULE = ("key 'machine.gannet.url' must be an address such as \"https://gannet.example:8443/snapshot.json\": http or "
+            "https, a host of lower-case letters, digits, '-' and '.' or an IPv6 address in brackets, an optional port, "
+            "and a path of letters, digits and '._~-', with no user name, query or fragment")
 PATHS = "must be a path string or a non-empty list of path strings"
 SV = "\n[serve]\n"
 PORT = "an integer from 1 to 65535"
@@ -148,10 +153,15 @@ ERROR_CASES = {
     "refresh-update-int-word": (_raw(tail=RF + 'update = [["git", 1]]\n'), ["'refresh.update'", COMMANDS]),
     "machine-not-table": (_raw(machine="1"), ["key 'machine' must be a table, not 1"]),
     "machine-name-not-table": (_raw(tail="\n[machine]\ngannet = 1\n"), ["key 'machine.gannet' must be a table, not 1"]),
-    "machine-no-file": (_raw(tail=GANNET), ["missing required key 'machine.gannet.file'"]),
+    "machine-neither": (_raw(tail=GANNET),
+                        ["key 'machine.gannet' has neither 'file' nor 'url'; a machine has one of them"]),
+    "machine-both": (_raw(tail=GANNET + 'file = "g.json"\nurl = "http://gannet.example/"\n'),
+                     ["keys 'machine.gannet.file' and 'machine.gannet.url' are both set; a machine has one of them"]),
+    "machine-url-int": (_raw(tail=GANNET + "url = 3\n"), ["key 'machine.gannet.url' must be a string, not 3"]),
+    "machine-url-empty": (_raw(tail=GANNET + 'url = ""\n'), [URL_RULE]),
     "machine-file-int": (_raw(tail=GANNET + "file = 3\n"), ["'machine.gannet.file'", "must be a path string, not 3"]),
     "machine-file-empty": (_raw(tail=GANNET + 'file = ""\n'), ["'machine.gannet.file'", "not an empty string"]),
-    "machine-unknown-key": (_raw(tail=GANNET + 'file = "g.json"\nurl = "x"\n'), ["unknown key 'machine.gannet.url'"]),
+    "machine-unknown-key": (_raw(tail=GANNET + 'file = "g.json"\nport = 1\n'), ["unknown key 'machine.gannet.port'"]),
     "machine-name-space": (_raw(tail='\n[machine."gan net"]\nfile = "g.json"\n'),
                            ["machine name 'gan net' must be a name matching [A-Za-z0-9][A-Za-z0-9_.-]*"]),
     "machine-name-empty": (_raw(tail='\n[machine.""]\nfile = "g.json"\n'), ["machine name '' must be a name matching"]),
@@ -162,6 +172,9 @@ ERROR_CASES = {
     "live-age-bool": (_raw(tail=LIVE + "max_age_seconds = true\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
     "live-age-float": (_raw(tail=LIVE + "max_age_seconds = 2.0\n"), ["'live.max_age_seconds'", FROM_1_TO_86400]),
     "live-age-string": (_raw(tail=LIVE + 'max_age_seconds = "120"\n'), ["'live.max_age_seconds'", FROM_1_TO_86400]),
+    **{f"live-fetch-{name}": (_raw(tail=LIVE + f"fetch_timeout_seconds = {value}\n"),
+                              ["'live.fetch_timeout_seconds'", FROM_3_TO_60])
+       for name, value in {"2": "2", "61": "61", "bool": "true", "float": "3.0", "string": '"3"'}.items()},
     "serve-not-table": (_raw(serve="1"), ["'serve'", "must be a table"]),
     "serve-unknown-key": (_raw(tail=SV + "foo = 1\n"), ["'serve.foo'"]),
     "serve-port-0": (_raw(tail=SV + "port = 0\n"), ["'serve.port'", PORT]),
@@ -880,8 +893,63 @@ def test_machine_tables_load_in_file_order(tmp_path):
     assert cfg.load_config(write_config(tmp_path / "none")).machines == {}
 
 
+ON_GANNET = "http://gannet.example"
+BAD_URLS = {
+    "ftp": "ftp://gannet.example/s3cret",
+    "no-scheme": "gannet.example/s3cret",
+    "slashes-only": "/" + "/gannet.example/s3cret",
+    "user": "http://s3cret@gannet.example/",
+    "user-password": "https://keeper:s3cret@gannet.example/",
+    "query": ON_GANNET + "/snapshot.json?token=s3cret",
+    "empty-query": ON_GANNET + "/s3cret?",
+    "fragment": ON_GANNET + "/snapshot.json#s3cret",
+    "upper-host": "http://Gannet.example/s3cret",
+    "space": ON_GANNET + "/s3cret snapshot",
+    "newline": ON_GANNET + "/s3cret\n",
+    "port-0": ON_GANNET + ":0/s3cret",
+    "port-65536": ON_GANNET + ":65536/s3cret",
+    "dots": ON_GANNET + "/../s3cret",
+    "number-host": "http://192.168.1.300/s3cret",
+    "bracket-open": "http://[::1/s3cret",
+    "bracket-zz": "http://[::zz]/s3cret",
+    "bracket-not-an-address": "http://[1:2]/s3cret",
+    "bracket-zone": "http://[fe80::1%25eth0]/s3cret",
+    "long": ON_GANNET + "/s3cret" + "a" * (2049 - len(ON_GANNET + "/s3cret")),
+}
+
+
+@pytest.mark.parametrize("case", sorted(BAD_URLS))
+def test_machine_url_is_refused(tmp_path, case):
+    """No refusal prints the address: it may hold a password (#282)."""
+    url = BAD_URLS[case]
+    assert "s3cret" in url
+    with pytest.raises(cfg.ConfigError) as refused:
+        cfg.load_config(write_config(tmp_path, tail=GANNET + f"url = {json.dumps(url)}\n"))
+    message = str(refused.value).split(": ", 1)[1]
+    assert "'machine.gannet.url'" in message and "s3cret" not in message and url not in message
+    if case == "long":
+        assert message.endswith("must be at most 2048 characters")
+    elif case == "number-host":
+        assert message.endswith("has a host that ends in a number but is not an IP address of four numbers from 0 to 255")
+    else:
+        assert URL_RULE in message
+
+
+@pytest.mark.parametrize("url", [
+    ON_GANNET, "https://gannet.example", ON_GANNET + "/", "https://gannet.example:8443/snapshot.json",
+    ON_GANNET + ":65535/a/b_c/", "http://192.0.2.7:8080/snapshot.json", "https://[2001:db8::7]:8443/snapshot.json",
+    "http://[::1]/"])
+def test_machine_url_loads(tmp_path, url):
+    c = cfg.load_config(write_config(tmp_path, tail=GANNET + f'url = "{url}"\n'))
+    assert c.machines == {"gannet": cfg.MachineSettings(file=None, url=url)}
+    assert c.config_version == 2
+
+
 def test_live_defaults_and_bounds(tmp_path):
-    assert cfg.load_config(write_config(tmp_path / "absent")).live == cfg.LiveSettings(120)
+    assert cfg.load_config(write_config(tmp_path / "absent")).live == cfg.LiveSettings(120, 3)
+    for value in (3, 60):
+        c = cfg.load_config(write_config(tmp_path / f"fetch-{value}", tail=LIVE + f"fetch_timeout_seconds = {value}\n"))
+        assert c.live == cfg.LiveSettings(120, value)
     for value in (1, 86400):
         c = cfg.load_config(write_config(tmp_path / str(value), tail=LIVE + f"max_age_seconds = {value}\n"))
         assert c.live.max_age_seconds == value
@@ -894,15 +962,23 @@ def test_config_version_did_not_move(tmp_path):
 
 def test_config_doc_machine_rows():
     expected = {
-        "[machine.<name>]": ("table", "none"),
-        "file": ("path", "none"),
-        "[live]": ("table", "none"),
-        "max_age_seconds": (FROM_1_TO_86400, "`120`"),
+        "[machine.<name>]": ("table", "none", "#278"),
+        "file": ("path", "none", "#278"),
+        "[live]": ("table", "none", "#278"),
+        "max_age_seconds": (FROM_1_TO_86400, "`120`", "#278"),
+        "url": ("a string", "none", "#282"),
+        "fetch_timeout_seconds": (FROM_3_TO_60, "`3`", "#282"),
     }
-    for name, (kind, default) in expected.items():
+    for name, (kind, default, owner) in expected.items():
         cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
-        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#278", cells
-    assert "only when `lane_plan` is set" in _doc_row("file") and "#282" in _doc_row("file")
+        assert kind in cells[1] and cells[3].startswith(default), cells
+        assert cells[5] == owner, cells
+    assert "only when `lane_plan` is set" in _doc_row("file")
+    for name in ("file", "url"):
+        assert "one of `file` and `url`" in _doc_row(name)
+    assert "never connects" in _doc_row("url") and "`not read by a build`" in _doc_row("url")
+    assert "not [sample mode]" in _doc_row("url")
+    assert "more than the two seconds" in _doc_row("fetch_timeout_seconds")
 
 
 # --- lane_plan (#283) ----------------------------------------------------------------

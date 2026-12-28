@@ -1,15 +1,18 @@
 """The live snapshot: one machine described at one moment (#278).
 
     read_snapshot(data, machine, reference, sites=..., max_age_seconds=...) -> MachineSnapshot
-    read_machines(config, roots, sites, reference) -> {machine: MachineSnapshot}
+    read_machines(config, roots, sites, reference, answers=...) -> {machine: MachineSnapshot}
 
 read_snapshot turns the bytes of one snapshot into a result with a status. It
-takes bytes, not a path, so a snapshot fetched from a machine (#282) reads
-like a file. It never raises on any bytes. read_machines reads the file of
-every `[machine.<name>]` table, under the run's roots only. Neither reads a
-clock: the reference time is passed. docs/live-snapshot.md is the format's
-contract. The lane board (gantry/lane_board.py) reads them in a build;
-gantry/snapshot_writer.py writes the format (#279).
+takes bytes, not a path, so a snapshot fetched from a machine reads like a
+file. It never raises on any bytes. read_machines reads the file of every
+`[machine.<name>]` table that names one, under the run's roots only. For a
+machine with an address it reads the answer its caller fetched
+(gantry/live_fetch.py, #282); this module fetches nothing, so a build that
+imports it cannot. Neither function reads a clock: the reference time is
+passed. docs/live-snapshot.md is the format's contract. The lane board
+(gantry/lane_board.py) reads them in a build; gantry/snapshot_writer.py writes
+the format (#279).
 
 Every string comes back exactly as the snapshot holds it, markup, control
 characters and lone surrogates included: a page that shows one escapes it.
@@ -47,7 +50,7 @@ HIDE_NO_RECORD = ("stopped_before", "transcripts")
 READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING = "read", "old", "unreadable", "unknown_version", "missing"
 STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
 
-# The reason of a missing machine that only the server reads. No config can name one before #282.
+# The reason of a missing machine that has an address: a build asks nobody (#282).
 BY_SERVER = "not read by a build"
 
 LABEL = "the snapshot"
@@ -283,6 +286,11 @@ def _parse(doc) -> Snapshot:
     return snapshot
 
 
+def lists_sessions(snapshot) -> bool:
+    """Whether the machine could read its list of sessions."""
+    return all(part.part != "sessions" for part in snapshot.not_read)
+
+
 # --- the installation's sites and the age -----------------------------------------------------
 
 
@@ -362,15 +370,25 @@ def read_snapshot(data: bytes, machine: str, reference: datetime, *, sites, max_
     return result(READ, None, snapshot)
 
 
-def read_machines(config, roots, sites, reference) -> dict[str, MachineSnapshot]:
-    """Every configured machine's result, in config order; one machine's fault never hides another."""
+def read_machines(config, roots, sites, reference, *, answers) -> dict[str, MachineSnapshot]:
+    """Every configured machine's result, in config order; one machine's fault never hides another.
+
+    `answers` is what live_fetch.fetch_machines gave, {machine: (bytes, None) or (None, reason)}, and holds every
+    machine with a `url`. A build passes None: it asks nobody. The caller takes `reference` after the fetch, so a
+    snapshot made while it was fetched is not in the future."""
     sites, results = frozenset(sites), {}
     for name, machine in config.machines.items():
-        data, unread = read_utf8_bytes_confined(roots, machine.file, key=f"machine.{name}.file", limit=MAX_BYTES)
-        if unread is None:
+        status = MISSING
+        if machine.url is not None:
+            data, reason = (None, BY_SERVER) if answers is None else answers[name]
+        else:
+            data, unread = read_utf8_bytes_confined(roots, machine.file, key=f"machine.{name}.file", limit=MAX_BYTES)
+            if unread is not None:
+                reason = _sentence(unread)
+                status = MISSING if unread.kind == "missing" else UNREADABLE
+        if data is None:
+            results[name] = MachineSnapshot(name, status, None, reason)
+        else:
             results[name] = read_snapshot(data, name, reference, sites=sites,
                                           max_age_seconds=config.live.max_age_seconds)
-        else:
-            status = MISSING if unread.kind == "missing" else UNREADABLE
-            results[name] = MachineSnapshot(name, status, None, _sentence(unread))
     return results

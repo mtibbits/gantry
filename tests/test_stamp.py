@@ -5,6 +5,7 @@ directory, with #59's config_roots, outside and sample_dir. Every path here
 is built at run time from tmp_path.
 """
 
+import dataclasses
 import os
 import re
 import shutil
@@ -16,7 +17,7 @@ import pytest
 import check_demo
 from gantry import stamp
 from gantry.build import build_all, write_all
-from gantry.config import load_config
+from gantry.config import MachineSettings, load_config
 from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
 from gantry.roots import directory_roots
 from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
@@ -49,6 +50,14 @@ def test_sample_dir_from_source_tree(tmp_path):
 
 def test_sample_config_is_sample_mode():
     assert sample_mode(loaded(ROOT / "samples" / "gantry.sample.toml")) is True
+
+
+def test_an_address_ends_sample_mode():
+    """A page that may hold a real machine's sessions never says it shows sample data (#282)."""
+    config = loaded(ROOT / "samples" / "gantry.sample.toml")
+    fetched = MachineSettings(file=None, url="http://gannet.example/snapshot.json")
+    assert "gannet" in config.machines
+    assert sample_mode(dataclasses.replace(config, machines={**config.machines, "gannet": fetched})) is False
 
 
 def _move_config(copy, outside_dir):

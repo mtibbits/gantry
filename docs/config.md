@@ -109,13 +109,15 @@ Keys of a `[machine.<name>]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `file` | path | yes | none | the machine's live snapshot, a JSON file; one that does not exist is a **missing** snapshot, not a config error. `gantry build` reads it for the [lane board](lane-board.md#the-page), and only when `lane_plan` is set; #282 adds an address beside it. It is a root all the same: a copy of the sample config that names a file outside the samples is not [sample mode](#where-a-build-may-read-and-write), and a path that cannot be resolved stops the run | #278 |
+| `file` | path | no, but one of `file` and `url` | none | the machine's live snapshot, a JSON file; one that does not exist is a **missing** snapshot, not a config error. `gantry build` reads it for the [lane board](lane-board.md#the-page), and only when `lane_plan` is set. It is a root all the same: a copy of the sample config that names a file outside the samples is not [sample mode](#where-a-build-may-read-and-write), and a path that cannot be resolved stops the run | #278 |
+| `url` | a string: an `http` or `https` address of at most 2048 characters: a host of lower-case letters, digits, `-` and `.`, or an IPv6 address in brackets; an optional port; and a path of letters, digits and `._~-`. One with a user name, a query, a fragment, an empty path segment, a `.` or `..` segment, or a host that ends in a number but is not an IP address is refused, and the message never repeats it | no, but one of `file` and `url` | none | the address the machine's service gives its live snapshot at; [what it must answer](live-snapshot.md#fetching-one), and which certificates are accepted. No command fetches it yet: `gantry build` reports the machine as `not read by a build`, and never connects. A config that has one is not [sample mode](#where-a-build-may-read-and-write) | #282 |
 
 Keys of the `[live]` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
 | `max_age_seconds` | an integer from 1 to 86400 (a float or a boolean is refused) | no | `120` | a snapshot taken longer than this before the reference time is old, and one taken longer than this after it is unreadable ([the statuses](live-snapshot.md#the-status)) | #278 |
+| `fetch_timeout_seconds` | an integer from 3 to 60 (a float or a boolean is refused) | no | `3` | the time limit for fetching one machine's `url`, from the lookup of its name to the last byte; it must be more than the two seconds a machine's service may wait before it answers, so less than 3 is refused | #282 |
 
 Keys of the `[serve]` table:
 
@@ -361,6 +363,11 @@ and checked against the roots first; outside them the check reads as not
 checked, and git never receives the path
 ([the uncommitted check](wbs-history.md#the-uncommitted-check)).
 
+**The fetch reads the system's trust store.** To check the certificate of a
+machine's `https` address, the TLS library reads the certificates the system
+trusts, or those that the environment's `SSL_CERT_FILE` and `SSL_CERT_DIR` name,
+wherever they are. No build does this: `gantry build` fetches nothing.
+
 **Files are resolved where they are opened.** Each path is resolved at the
 moment of use, with symlinks and Windows junctions followed and `..`
 collapsed, and compared with each root (case-insensitively on Windows,
@@ -392,7 +399,8 @@ devagent's per-issue records ([devagent-formats.md](devagent-formats.md#links)).
 under the gantry root (the folder holding the running `gantry` package),
 found from the package itself and never from the working directory or the
 config's folder. The package directory is not counted. A copy of the samples
-anywhere else is never sample mode. See
+anywhere else is never sample mode, and neither is a config that gives a
+machine a `url`: what its service answers is not sample data. See
 [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode).
 
 **The threat model.** The check guards against links, `..` segments and stray

@@ -1922,7 +1922,9 @@ the run's file confinement uses ([Where a build may read and
 write](config.md#where-a-build-may-read-and-write)). Both sides are compared after links are
 resolved and case is folded as the host folds it, so a folder that does not
 exist yet (`samples/out` before the first build) is inside, and `samples-x`
-or `samples/../x` is not. No flag or config key switches sample mode on.
+or `samples/../x` is not. A config that gives a machine a `url` is never in
+sample mode, since what the machine's service answers is not sample data. No
+flag or config key switches sample mode on.
 
 ## Page safety
 

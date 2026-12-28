@@ -7,7 +7,8 @@ the as-of date, so two builds of the same sample data write the same bytes. Samp
 of the run resolves inside the sample directory, `samples/` under the gantry
 root: `outside(config_roots(config), sample_dir())` is empty, the one
 definition #59's confinement uses too. A copy of the samples anywhere else is
-never sample mode. No flag or config key switches it on.
+never sample mode, and neither is a config that gives a machine an address
+(#282). No flag or config key switches it on.
 docs/worksite-page.md states the stamp.
 """
 
@@ -59,7 +60,10 @@ def public_text(text: str, roots) -> str:
 
 
 def sample_mode(config, *, samples=None, roots=None) -> bool:
-    """Whether every root of the run resolves inside the sample directory."""
+    """Whether every root of the run resolves inside the sample directory, and no machine has an address:
+    what a machine's service answers is not sample data (#282)."""
+    if any(machine.url is not None for machine in config.machines.values()):
+        return False
     if samples is None:
         # The module global at call time, so a test can patch it.
         samples = sample_dir()

@@ -283,7 +283,7 @@ or has no form in UTC.
 | `old` | its snapshot is older than the limit |
 | `last_read` | it gives none now, and the last one read is used; never in a build |
 | `never` | it gives none, and none is left from before |
-| `by_server` | only a running server reads it, not a build (#282) |
+| `by_server` | it has an address, which only a running server reads, not a build |
 
 ### An unread part
 

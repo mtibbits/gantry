@@ -28,7 +28,8 @@ def read_samples(copy, now=NOW, *, reference=None):
     config = load_config(copy / "gantry.sample.toml")
     roots = config_roots(config)
     sites, _ = load_sites(config, roots)
-    return ls.read_machines(config, roots, [site.name for site in sites], reference or fire_reference(config, now))
+    return ls.read_machines(config, roots, [site.name for site in sites], reference or fire_reference(config, now),
+                            answers=None)
 
 
 def test_sample_machines_give_three_results(tmp_path):
