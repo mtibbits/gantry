@@ -94,7 +94,7 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   machine, `plover`, names a file that does not exist on purpose. A build
   reads the snapshots for `lanes.html`.
   `health.json` holds what a Prometheus would answer about the three (#287),
-  in the form `[prometheus] file` takes: cut down from
+  in [Gantry's form](../docs/machine-health.md#the-health-file): cut down from
   real recorded answers (`tests/fixtures/machine_health/`), dated 20 seconds
   before the `as_of`, with the names above. `gannet` is up, with a sensor at 94% of its
   critical value and a full `tmpfs`; `tern` is strained, with its `C:` disk

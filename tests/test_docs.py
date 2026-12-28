@@ -8,6 +8,7 @@ real-tree test calls (tests/helpers_docs.py), so the guard and its probe
 share one predicate.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from helpers_docs import (
     view_item,
     view_line_problems,
 )
+from gantry import config as cfg
+from gantry import live_snapshot, machine_health
 from test_own_requirements import own_set
 from test_samples import md_tables
 
@@ -1348,3 +1351,65 @@ def test_no_stale_snapshot_statement():
                       "No default config is ever read", "reads no transcript", "#280 reads them",
                       "It opens nothing of any other project"):
             assert stale not in text, (path.name, stale)
+
+
+# --- machine health (#287) -----------------------------------------------------------
+
+
+def _health_doc():
+    return markdown_text(ROOT / "docs" / "machine-health.md")
+
+
+def test_health_doc_lists_every_query():
+    """Each part of the query, once, and no other: a changed query and a stale page both fail."""
+    blocks = re.findall(r"^```promql\n(.*?)\n```$", _health_doc(), re.MULTILINE | re.DOTALL)
+    parts = machine_health._parts("host", "gannet", 90)
+    assert blocks == [part for _, part in parts]
+    queries = section(_health_doc(), "## The queries")
+    assert [tag for tag, _ in parts if f"\n`{tag}`, " not in queries] == []
+
+
+def test_health_doc_lists_every_limit():
+    figures = section(_health_doc(), "## The figures and their limits")
+    (table,) = md_tables(figures)
+    defaults = {key.name: key.default for key in cfg.PROMETHEUS_KEYS}
+    assert [(row[0], row[2], row[3]) for row in table.rows] == [
+        (kind, f"`{key}`", str(defaults[key])) for kind, key in machine_health.FIGURES.values()]
+    assert {key for _, key in machine_health.FIGURES.values()} == {key for key in defaults if key.endswith("_limit")}
+
+
+def test_health_doc_names_the_tested_releases():
+    """A release is claimed when an answer was recorded from it, and only then."""
+    made = [json.loads(path.read_bytes()) for path in (ROOT / "tests" / "fixtures" / "machine_health").glob("*.json")]
+    recorded = {f"Prometheus {one['prometheus']}" for one in made} | {one["exporter"] for one in made} - {"none"}
+    listed = re.findall(r"^- (.+)$", section(_health_doc(), "## What was tested"), re.MULTILINE)
+    assert sorted(listed) == sorted(recorded) and len(recorded) == 4
+
+
+def test_health_doc_lists_every_reason_and_health():
+    healths, reasons = (section(_health_doc(), f"## {title}") for title in ("The healths", "The reasons"))
+    (table,) = md_tables(healths)
+    assert [row[0] for row in table.rows] == [f"`{health}`" for health in machine_health.HEALTHS]
+    # Every text of the module with a space in it is a reason, or a part of one.
+    texts = [value for name, value in vars(machine_health).items()
+             if name.isupper() and isinstance(value, str) and " " in value]
+    assert len(texts) > 15
+    filled = [text.format(n="<n>", way="before", limit="<limit>", reason="<reason>", figure="<figure>")
+              for text in (*texts, live_snapshot.BY_SERVER)]
+    assert [text for text in filled if text not in _health_doc()] == []
+    assert machine_health.MISSING["load"] in reasons
+
+
+def test_requirements_name_prometheus():
+    (line,) = [line for line in _flat(markdown_text(ROOT / "docs" / "requirements.md")).split(" - ")
+               if line.startswith("EI-16: ")]
+    assert "machine-health.md" in line and "never good" in line
+
+
+def test_readme_lists_the_health_file_as_private():
+    """It is a file a config names, so both README lists of those have it."""
+    readme = markdown_text(ROOT / "README.md")
+    uninstall = readme[readme.index("Uninstalling removes only the program"):readme.index("<!-- uninstall:end -->")]
+    versions = readme[readme.index("the private files that config names or finds"):readme.index("the output folder: its page paths")]
+    for part in (uninstall, versions):
+        assert "docs/machine-health.md" in part

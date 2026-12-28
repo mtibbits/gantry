@@ -17,6 +17,8 @@ from test_confine_scan import FETCH_MODULE, append_lines, copy_package, importer
 from test_daily_page import ClocksGoBack
 from test_samples import ROOT
 
+pytestmark = pytest.mark.verifies("gantry:EI-16")
+
 RECORDED = ROOT / "tests" / "fixtures" / "machine_health"
 ON_9090 = 'url = "http://prometheus.example:9090"\n'
 

@@ -14,6 +14,8 @@ from helpers_demo import child_env
 from test_live_samples import NOW
 from test_samples import ROOT
 
+pytestmark = pytest.mark.verifies("gantry:EI-16")
+
 FOUND = {"gannet": machine_health.UP, "tern": machine_health.STRAINED, "plover": machine_health.DOWN}
 
 

@@ -53,6 +53,10 @@ and how to try the demo.
   what the reader accepts, refuses and reports, whether an issue's records
   come from a machine or the planning repository, how `gantry snapshot`
   writes one, and what it takes from a session's transcript.
+- [machine-health.md](machine-health.md): each machine's health from the
+  installation's Prometheus server: how to name the server and label the
+  machines, what each health means and how it is decided, the limits, every
+  query, and the exporter releases that were tested.
 - [lane-plan.md](lane-plan.md): the lane plan, the operator's file of lanes
   and the issues each takes: its format, and what the reader leaves out, keeps
   and reports.
