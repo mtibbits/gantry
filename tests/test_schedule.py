@@ -99,6 +99,8 @@ LANE_REFUSALS = [
     ([it("a", 1)], 0, "plan: lanes must be a whole number from 1"),
     ([it("a", 1)], True, "plan: lanes must be a whole number from 1"),
     ([it("a", 1)], 2.0, "plan: lanes must be a whole number from 1"),
+    # Two faults: the lanes are checked before the items.
+    ([it("a", 0)], 0, "plan: lanes must be a whole number from 1"),
 ]
 ITEM_REFUSALS = [
     ([it("a", 1), it("a", 2)], 1, "plan: duplicate key 'a'"),
