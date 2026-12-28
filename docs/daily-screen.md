@@ -504,8 +504,11 @@ What to expect:
 - One request that gets no answer can have the same effect: the open page may
   show the stale banner until the next one is answered.
 - A page loaded while the next build was being made can show the stale banner
-  for a moment, just before it reloads: it is then a little over two intervals
-  old. The shorter the interval, the more often this happens.
+  just before it reloads, even when the refresh job is healthy: it is then a
+  little over two intervals old. This is usually brief, but lasts a minute or
+  more when a build takes that long. It can come back at each interval, since
+  the page reloads at the same point of the next build. The shorter the
+  interval, the more often it happens.
 - A page opened from a file, not from a server, never reloads. After two
   intervals it says that it is stale.
 - A device whose clock is set ahead makes a fresh page look stale.

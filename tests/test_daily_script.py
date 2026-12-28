@@ -321,8 +321,8 @@ def test_stays_on_a_redirect_as_a_browser_gives_it(node, tmp_path):
     };"""
     with opened(tmp_path, before_the_script(draw(), stub), h.BUILT) as page:
         page.advance(15 * 60)
-        assert page.query("body")[0].attrs["data-asked"] == "yes"
         assert page.reloads() == 0 and seen(page) == CONFIRMED
+        assert page.query("body")[0].attrs["data-asked"] == "yes"
 
 
 def test_a_request_that_never_ends(node, tmp_path):
