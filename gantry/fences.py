@@ -3,7 +3,8 @@
 A fence opens on a run of three or more backticks or tildes, indented or not,
 and closes on the first later line of the same character whose run is at least
 as long and has nothing but blanks after it. A backtick run with a backtick
-after it is no fence line, and an opener with no closer is plain text.
+after it is no fence line, and an opener with no closer is plain text. The rule
+is devagent's: WBS.md history must pair as devagent pairs it.
 
 `match` is the reader's own fence regex, bound (`FENCE_RE.fullmatch`), with the
 groups `run` and `info`: which lines are fence lines, and where lines end, stay

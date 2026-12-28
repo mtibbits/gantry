@@ -172,8 +172,7 @@ def fence_spans(lines) -> list[tuple[int, int]]:
     """The (opener, closer) index pairs of the fenced blocks, 0-based, in order,
     pairing fences only. An opener with no closer is plain text, so it never
     hides the rest of the file. The reader and the portfolio file's reader pair
-    fences together with HTML comments, in document order (_scan, hidden_lines);
-    this fence-only pairing is the fires list's, and _scan's after a doubtful fence."""
+    fences together with HTML comments, in document order (_scan, hidden_lines)."""
     return paired_fences(lines, FENCE_RE.fullmatch)
 
 

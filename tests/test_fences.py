@@ -57,6 +57,18 @@ def test_many_openers_before_one_closer_are_fast():
     assert time.process_time() - start < 2
 
 
+def test_long_openers_above_short_closers_are_fast():
+    # No closer is long enough: an opener that passed over all 20,000 would be quadratic.
+    # Dropping the closers a nearer one always beats is what stops that, and changes no result.
+    lines = ["````x"] * 20_000 + ["```"] * 20_000
+    pairs = [(i, i + 1) for i in range(20_000, 40_000, 2)]
+    start = time.process_time()
+    spans, fences = req.fence_spans(lines), req.hidden_lines(lines)[1]
+    spent = time.process_time() - start
+    assert spans == fences == pairs
+    assert spent < 2
+
+
 def test_the_readers_agree():
     # Each reader with its own FENCE_RE and its own line splitting. The text holds
     # nothing the two split differently on purpose (a lone CR, U+2028, a byte-order
