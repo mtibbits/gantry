@@ -777,12 +777,13 @@ def test_hostile_lines_are_fast():
 
 
 # Each run is shorter than the one before, so no failed search rules out the next (#111).
-FALLING_FENCES = ["`" * (4003 - i) for i in range(4000)]
+def _falling_fences():
+    return ["`" * (4003 - i) for i in range(4000)]
 
 
 @pytest.mark.parametrize("info", ["", "toml"], ids=["blank", "toml"])
 def test_unclosed_fences_of_falling_length_are_fast(info):
-    lines = [run + info for run in FALLING_FENCES]
+    lines = [run + info for run in _falling_fences()]
     start = time.process_time()
     spans, hidden = req.fence_spans(lines), req.hidden_lines(lines)
     spent = time.process_time() - start
@@ -792,7 +793,7 @@ def test_unclosed_fences_of_falling_length_are_fast(info):
 
 
 def test_unclosed_fences_after_a_doubtful_fence_are_fast():
-    lines = ["    ```", "x", "```"] + FALLING_FENCES + ["<!-- open"]
+    lines = ["    ```", "x", "```"] + _falling_fences() + ["<!-- open"]
     start = time.process_time()
     _, fences, comment = req.hidden_lines(lines)
     spent = time.process_time() - start

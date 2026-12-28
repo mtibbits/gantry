@@ -168,9 +168,7 @@ def _identity(rest: str) -> tuple[str, str]:
 
 def _code_lines(lines: list[str]) -> list[bool]:
     """Which lines are inside a fence (opener and closer included), by
-    devagent's pairing: an opener's closer is the first later fence line of
-    the same character, a run at least as long, and blank info; an opener
-    with no closer is plain text. gantry/fences.py pairs them, in linear time."""
+    devagent's pairing, which is gantry/fences.py's."""
     code = [False] * len(lines)
     for opener, closer in paired_fences(lines, FENCE_RE.match):
         code[opener : closer + 1] = [True] * (closer + 1 - opener)

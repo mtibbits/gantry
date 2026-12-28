@@ -10,9 +10,9 @@ prose, except an ID-shaped item that is not a requirement (one after a `>` or a
 no-break space included), a statement-shaped item that is not a statement, or an
 HTML comment the reader does not hide, which is reported.
 The module has its own meta-block reader, sharing no parsing code with
-gantry/model.py or a WBS.md reader. Fences pair by gantry/fences.py, which the
-WBS.md history reader shares, and the report order is gantry.model's report_key.
-docs/requirements-format.md states the rules.
+gantry/model.py or a WBS.md reader. Fences pair by gantry/fences.py, and the
+report order is gantry.model's report_key. docs/requirements-format.md states
+the rules.
 """
 
 import re
@@ -22,7 +22,7 @@ from typing import Callable, Iterable, Iterator, NamedTuple
 
 # DEFAULT_BR_NAMESPACE is re-exported: its one home is gantry.config.
 from gantry.config import DEFAULT_BR_NAMESPACE, ID_TOKEN_RE, quoted
-from gantry.fences import closer_lookup, paired_fences
+from gantry.fences import fence_closers, paired_fences
 from gantry.model import report_key
 from gantry.roots import BOM, read_utf8
 from gantry.sites import SiteWarning, shown
@@ -173,7 +173,7 @@ def fence_spans(lines) -> list[tuple[int, int]]:
     pairing fences only. An opener with no closer is plain text, so it never
     hides the rest of the file. The reader and the portfolio file's reader pair
     fences together with HTML comments, in document order (_scan, hidden_lines);
-    this fence-only pairing is kept for callers that show a file's blocks."""
+    this fence-only pairing is the fires list's, and _scan's after a doubtful fence."""
     return paired_fences(lines, FENCE_RE.fullmatch)
 
 
@@ -226,7 +226,7 @@ def _scan(lines):
     shifted = False  # a comment hid a fence marker: an opener 4+ columns in (code on a page) is not paired
     head = keep = None  # HEAD's fence-only hiding, and the open fence's share of it when that fence is doubtful
     lazy = False  # the previous line may lazily continue an item the reader has ended
-    closer = closer_lookup(lines, FENCE_RE.fullmatch)
+    closers = fence_closers(lines, FENCE_RE.fullmatch)
     fence_end = -1  # the last line of the open fence
     opener = bound = leak = None  # the open comment's first line, the column a line must reach, and
     #                               that column again when an enclosing item bounds it (it may leak)
@@ -265,7 +265,7 @@ def _scan(lines):
             continue
         # Under doubt, an opener 4+ columns past its container is code or text on a page: not paired.
         far = shifted and _width(line) - (open_col or 0) >= 4
-        j = None if far else closer(i)
+        j = None if far else closers[i]
         if j is not None:
             base = open_col or 0
             keep = None
