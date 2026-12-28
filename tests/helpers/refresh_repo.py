@@ -21,7 +21,7 @@ from pathlib import Path
 import helpers_portfolio as hp
 from helpers.run_aggregator import command as aggregator_command
 from helpers_config import literal, settle_wbs, toml_commands, write_config
-from helpers_history import commit, git, make_repo
+from helpers_history import git, make_repo, write
 from sample_roles import SMALL
 from test_samples import SAMPLES
 
@@ -50,7 +50,14 @@ class RefreshRepo:
         """Rename one leaf title in the work clone, commit and push it."""
         text = self.wbs(self.work).read_bytes().decode("utf-8")
         assert old in text, old
-        commit(self.work, f"{self.site}/WBS.md", text.replace(old, new), WHEN)
+        self.push({f"{self.site}/WBS.md": text.replace(old, new)})
+
+    def push(self, files):
+        """Write these files ({path: text}) in the work clone, commit them together and push."""
+        for rel, text in files.items():
+            write(self.work, rel, text)
+        git(self.work, "add", "-f", "--", *files)
+        git(self.work, "commit", "-q", "-m", f"{', '.join(files)} {WHEN}", when=WHEN)
         git(self.work, "push", "-q", "origin", "main")
 
     def break_remote(self):
@@ -58,8 +65,9 @@ class RefreshRepo:
         self.bare.rename(self.bare.with_name(self.bare.name + ".gone"))
 
 
-def make_refresh_repo(tmp_path, aggregator=None) -> RefreshRepo:
-    """The data root and its installation; `aggregator` a devagent checkout adds the aggregator step."""
+def make_refresh_repo(tmp_path, aggregator=None, *, fires=False) -> RefreshRepo:
+    """The data root and its installation; `aggregator` a devagent checkout adds the aggregator step, and
+    `fires` an empty fires list at the data root's top, which the installation reads there (#330)."""
     tmp_path = Path(tmp_path)
     tmp_path.mkdir(parents=True, exist_ok=True)
     site = SMALL
@@ -67,6 +75,8 @@ def make_refresh_repo(tmp_path, aggregator=None) -> RefreshRepo:
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     work = make_repo(tmp_path / "work")
     shutil.copytree(SAMPLES / site, work / site)
+    if fires:
+        write(work, "fires.md", "")
     git(work, "add", "-A")
     git(work, "commit", "-q", "-m", "the planning directory", when=WHEN)
     git(work, "remote", "add", "origin", str(bare))
@@ -82,7 +92,8 @@ def make_refresh_repo(tmp_path, aggregator=None) -> RefreshRepo:
     if aggregator is not None:
         update.append(aggregator_command(aggregator, inst, da_home))
     config = write_config(inst, tail=f"\n[refresh]\ndir = {literal(refresh_dir)}\nupdate = {toml_commands(update)}\n",
-                          portfolio_json=literal(document))
+                          portfolio_json=literal(document),
+                          fires_list=literal(data / "fires.md") if fires else None)
     # write_config's devagent.toml is the samples' copy: this one names the data clone's site alone.
     tables = f"[project.{site}]\ndevdoc_dir = {literal(data / site)}\n".encode("utf-8")
     (inst / "devagent.toml").write_bytes(tables)
