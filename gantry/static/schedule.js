@@ -1,7 +1,11 @@
 "use strict";
-// The lane scheduler: the line-for-line twin of gantry/schedule.py (#9).
-// tests/test_schedule_agreement.py holds the two to the same starts, ends and
-// lanes. Keys are looked up in a Map or Set only.
+// The lane scheduler: the page's copy of gantry/schedule.py (#9). plan,
+// pickReady and limit are the line-for-line twins of plan, pick_ready and limit
+// there. check refuses what _check refuses, in the same order and words, but
+// writes a key or hours as JavaScript does: "a" and true, not 'a' and True.
+// chainHours gives the same hours as chain_hours by its own walk, without the
+// chain's keys. tests/test_schedule_agreement.py holds the two files to the
+// same results and refusals. Keys are looked up in a Map or Set only.
 (function () {
   function check(items) {
     const keys = new Set();
