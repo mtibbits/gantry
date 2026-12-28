@@ -24,6 +24,13 @@ CLEAR = ("list-read", "p0-read", "p0-absent", "stuck-read")  # sources that stop
 RECORD = {"record_version": 1, "attempted_at": "2026-01-20T07:44:00+01:00", "ok": True, "steps_run": 2,
           "failed_step": None, "last_ok_at": None, "interval_minutes": 15, "last_build": None}
 
+# What the page's script says in doubt (#330): typed here once, for the page's tests and for the document's.
+STALE_REASON, BEHIND_REASON = "page is stale", "device clock is behind"
+STALE_BANNER = "this page is stale: built {time}, {minutes} minutes ago; the refresh job may have stopped"
+UNREADABLE_BANNER = ("this page is stale: its build time or refresh interval cannot be read; "
+                     "the refresh job may have stopped")
+BEHIND_BANNER = "this page's age cannot be checked: this device's clock is behind the time the page was built"
+
 
 def fire(shape, **changes):
     values = {**SHAPES["fires"][shape], **changes}

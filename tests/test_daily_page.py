@@ -15,7 +15,7 @@ import helpers_portfolio as hp
 import pytest
 from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, sample_build, write_site_tree
 from helpers_docs import section
-from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
+from page_safety import CONNECT_CSP_CONTENT, CSP_CONTENT, HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
@@ -436,6 +436,7 @@ def test_a_failed_draw_has_no_warm_up(tmp_path, monkeypatch, call):
 # --- the sheet --------------------------------------------------------------------------------
 
 TEMPLATE = ROOT / "gantry" / "templates" / "daily.html"
+DATA_BLOCK = {"type": "application/json", "id": "gantry-data"}
 
 
 def sheet():
@@ -446,7 +447,7 @@ def sheet():
 
 
 def test_page_css():
-    """AC6: 16 px text, 44 px targets, nothing wider than 320 px, long words wrapped, no script that runs."""
+    """AC6: 16 px text, 44 px targets, nothing wider than 320 px, long words wrapped."""
     rules = sheet()
     assert "16px" in rule(rules, "body")["font"] and rule(rules, "body")["overflow-wrap"] == "anywhere"
     for prelude, body in rules:
@@ -460,7 +461,7 @@ def test_page_css():
         assert rule(rules, selector)["min-height"] == "44px"
     page = view.render_daily(h.value(many(7)))
     t = tree(page)
-    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [DATA_BLOCK, {"id": "gantry-page"}]
     assert not find(t, "link")
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
 
@@ -513,7 +514,7 @@ def test_contract_for_the_script():
 
 def test_the_fallback_page_holds_no_record_text():
     page = fallback(("p0",), record="failed", newer=("quarry",), sources=("p0-not-read",))
-    assert_no_external_resources(page)
+    assert_no_external_resources(page, page_name=view.PAGE)
     assert assert_page_safe(page, []) == {"fallback": True}
     said = " ".join("".join(tree(page).visible).split())
     assert said == f"Daily screen cannot confirm: the daily page could not be built {h.STAMP}"
@@ -566,10 +567,10 @@ def test_hostile_strings(node, tmp_path, text):
     (row,) = [el["attrs"] for el in tree(page).elements if "data-leaf" in el["attrs"]]
     assert (row["data-site"], row["data-leaf"]) == (text, text)
     assert task["href"] == leaf_href(text, text, from_top=True) and f'href="{task["href"]}"' in page
-    assert_no_external_resources(page)
+    assert_no_external_resources(page, page_name=view.PAGE)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
-    with open_page(path) as opened:
+    with open_page(path, clock=h.BUILT) as opened:
         toggles = opened.query("details")
         assert len(toggles) == 2 and not any("open" in one.attrs for one in toggles)
         for i in range(len(toggles)):
@@ -587,7 +588,7 @@ def test_hostile_planner_reason(node, tmp_path, text):
     assert_page_safe(page, planted)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
-    with open_page(path) as opened:
+    with open_page(path, clock=h.BUILT) as opened:
         assert opened.planted_nodes(planted) == Planted([], [], [])
 
 
@@ -694,7 +695,7 @@ def test_fail_closed_builds(tmp_path, monkeypatch, fault, reasons):
     page, data = daily_in(tmp_path / "out")
     assert data["reasons"] == reasons
     assert data["state"] == ("unchecked" if not reasons else "fires-unconfirmed" if data["fires"] else "cannot-confirm")
-    assert "nothing on fire" not in page
+    assert "nothing on fire" not in "".join(tree(page).visible)
 
 
 def test_a_build_on_the_real_clock(tmp_path):
@@ -778,7 +779,19 @@ def assert_sample_page(page, data):
     assert page.count('<p class="label stamp">') == 1 and data["stamp"].startswith("sample data as of ")
     assert "data-built-at" not in page and "data-interval-minutes" not in page
     t = tree(page)
-    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [DATA_BLOCK]
+
+
+def test_sample_pages_have_no_script():
+    """The page's script, and the policy that lets it ask the page's own address, are on a live page only (#330)."""
+    for draw_page in (lambda **parts: view.render_daily(h.value(**parts)), fallback):
+        for sample, scripts, policy in ((True, [DATA_BLOCK], CSP_CONTENT),
+                                        (False, [DATA_BLOCK, {"id": "gantry-page"}], CONNECT_CSP_CONTENT)):
+            page = draw_page(sample=sample)
+            t = tree(page)
+            assert [t.elements[i]["attrs"] for i in find(t, "script")] == scripts
+            assert page.count(f'content="{policy}"') == 1
+            assert_no_external_resources(page, page_name=view.PAGE)
 
 
 def test_demo_daily_page(tmp_path, monkeypatch):

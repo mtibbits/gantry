@@ -2,8 +2,9 @@
 warm-up list (#33).
 
 daily_value turns a build's fires, its warm-up list, its update record and the sites whose WBS.md is newer than
-devagent's portfolio JSON into one plain value; the page is drawn from that value alone. "nothing on fire" is said only
-in sample mode: outside it a clear build says that the page has not checked its age, until the page can (#330).
+devagent's portfolio JSON into one plain value; the page is drawn from that value alone. A build says "nothing on fire"
+only in sample mode: outside it a clear build says that the page has not checked its age, and static/daily.js, which
+only a page outside sample mode has, checks it when the page is open (#330).
 docs/daily-screen.md, "The page" and "The warm-up list", states the states, the words and the rules.
 """
 
@@ -15,6 +16,7 @@ from gantry.portfolio_file import WEEKDAY_NAMES
 from gantry.render import Markup, asset, embed_json, esc, fill, stamp_html
 from gantry.views import nav
 from gantry.views.week import DAY_HEAD
+from gantry.views.worksite import _script
 from gantry.warmup import NOTHING_TODAY, SAYS, place_text
 
 PAGE, TITLE = "daily.html", "Daily screen"
@@ -63,6 +65,9 @@ COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-
 NOT_ALL_COUNTED = "not every marker could be counted"
 COUNT_SOURCE = "the STUCK files in every site's issue folders"
 WARM_UP_LABEL = f"context {THIS_MACHINE}"
+
+# What the page's policy gains outside sample mode, for its script's HEAD of its own address (docs/page-safety.md).
+CONNECT = Markup("; connect-src 'self'")
 
 
 # --- words ------------------------------------------------------------------------------------
@@ -339,10 +344,14 @@ def _main(value) -> str:
 
 
 def _page(main, data, built_at, interval) -> str:
+    """The page around `main`. Only a sample page has no interval, and it has no script and asks for nothing."""
+    connect = script = ""
+    if interval is not None:
+        connect, script = CONNECT, Markup(f'<script id="gantry-page">{_script("static/daily.js")}</script>')
     given = (("data-built-at", built_at), ("data-interval-minutes", interval))
     attrs = "".join(f' {name}="{esc(one)}"' for name, one in given if one is not None)
     return fill(asset("templates/daily.html"), TITLE=TITLE, NAV_CSS=nav.css(), BODY_ATTRS=Markup(attrs),
-                MAIN=Markup(main), DATA=embed_json(data))
+                MAIN=Markup(main), DATA=embed_json(data), CONNECT=connect, SCRIPT=script)
 
 
 def render_daily(value) -> str:
