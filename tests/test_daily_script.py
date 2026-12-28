@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import helpers_daily as h
 import pytest
+from helpers_daily import seen, show_again
 from page_safety import HOSTILE
 from page_script.harness import Planted, Request, open_page
 from test_daily_page import THREE, ClocksGoBack, fallback
@@ -50,18 +51,6 @@ def opened(folder, page, clock):
     path.write_bytes(page.encode("utf-8"))
     with open_page(path, clock=clock) as live:
         yield live
-
-
-def seen(page):
-    """(state, headline, banner, reasons) as the page shows them."""
-    (head,), (banner,) = page.query("h1"), page.query("#banner")
-    return head.attrs["data-state"], head.text, banner.text, [one.text for one in page.query("#reasons > li")]
-
-
-def show_again(page):
-    """Hide and show: the page checks itself at this very instant, and no timer runs."""
-    page.set_visible(False)
-    page.set_visible(True)
 
 
 def stale(minutes, time="2026-01-20 07:45 (UTC+01:00)"):

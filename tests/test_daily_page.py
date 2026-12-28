@@ -332,7 +332,7 @@ def test_one_marker_is_one_marker():
     (h.CLEAR, True), (("p0-not-read", "stuck-read"), True), (("stuck-read", "stuck-not-read"), False),
     (("stuck-problems",), False), (("stuck-no-site",), False), (("fires-step",), False), ((), False)])
 def test_a_count_says_when_it_is_not_whole(sources, all_counted):
-    """A zero is not shown bare when the markers were not read, or the fires step failed."""
+    """A zero is not shown bare when the markers were not read, were read with problems, or the fires step failed."""
     t = draw(sources=sources)
     lines = [words(t, find(t, "p", within=i)[0]) for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]]
     assert len(lines) == 2
@@ -685,17 +685,39 @@ CLOSED = {
 }
 
 
+def closed_build(folder, patch, fault):
+    config = load_config(install(folder))
+    fault(folder, patch)
+    result, _, error = build.write_all(build.build_all(config, now=NOW))
+    assert error is None and result.daily_error is None
+    return daily_in(folder / "out")
+
+
 @pytest.mark.verifies("gantry:QA-3")
 @pytest.mark.parametrize("fault, reasons", CLOSED.values(), ids=CLOSED)
 def test_fail_closed_builds(tmp_path, monkeypatch, fault, reasons):
-    config = load_config(install(tmp_path))
-    fault(tmp_path, monkeypatch)
-    result, _, error = build.write_all(build.build_all(config, now=NOW))
-    assert error is None and result.daily_error is None
-    page, data = daily_in(tmp_path / "out")
+    page, data = closed_build(tmp_path, monkeypatch, fault)
     assert data["reasons"] == reasons
     assert data["state"] == ("unchecked" if not reasons else "fires-unconfirmed" if data["fires"] else "cannot-confirm")
     assert "nothing on fire" not in "".join(tree(page).visible)
+
+
+def test_every_fault_is_a_row():
+    assert len([reasons for _, reasons in CLOSED.values() if reasons]) == 7
+
+
+@pytest.mark.verifies("gantry:QA-3")
+@pytest.mark.parametrize("fault, reasons", CLOSED.values(), ids=CLOSED)
+def test_fail_closed_after_the_checks(node, tmp_path, monkeypatch, fault, reasons):
+    """The same builds, open in a browser while they are fresh (#330): what a build could not confirm is still
+    named, and the whole build says "nothing on fire" each time."""
+    _, data = closed_build(tmp_path, monkeypatch, fault)
+    want = (data["state"], data["headline"], "", reasons) if reasons else ("none", "nothing on fire", "", [])
+    with open_page(tmp_path / "out" / "daily.html", clock=NOW) as page:
+        for then in (lambda: page.advance(10 * 60), lambda: h.show_again(page), lambda: None):
+            assert h.seen(page) == want
+            assert ("nothing on fire" in page.query("body main")[0].text) == (not reasons)
+            then()
 
 
 def test_a_build_on_the_real_clock(tmp_path):
@@ -818,3 +840,32 @@ def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
     page, data = daily_in(tmp_path / "out")
     assert_sample_page(page, data)
     assert (data["state"], data["headline"], data["reasons"]) == ("none", "nothing on fire", [])
+
+
+def assert_does_nothing(path, data):
+    """A sample page a day later: no request, no reload, and all it shows is as it was built."""
+    day = datetime.fromisoformat(data["stamp"].removeprefix("sample data as of ")).replace(tzinfo=timezone.utc)
+    with open_page(path, clock=day) as page:
+        page.set_status(200)
+        built = page.query("body, body *")
+        for move in (lambda: page.advance(24 * 60 * 60), lambda: page.set_clock(day + timedelta(days=2)),
+                     lambda: h.show_again(page)):
+            move()
+            assert (page.requests(), page.reloads()) == ([], 0)
+            assert h.seen(page) == (data["state"], data["headline"], "", data["reasons"])
+            assert page.query("body, body *") == built
+
+
+def test_the_demo_page_does_nothing(node, tmp_path, monkeypatch):
+    (tmp_path / "demo").mkdir()
+    code, out, _, stderr = demo_build(tmp_path / "demo", monkeypatch)
+    assert code == 0, stderr
+    assert_does_nothing(out / "daily.html", daily_in(out)[1])
+    clear = tmp_path / "clear"
+    clear.mkdir()
+    monkeypatch.setattr(stamp, "sample_dir", lambda: clear)
+    code, _, stderr = run_main("--config", str(install(clear)))
+    assert code == 0, stderr
+    _, data = daily_in(clear / "out")
+    assert data["headline"] == "nothing on fire"
+    assert_does_nothing(clear / "out" / "daily.html", data)

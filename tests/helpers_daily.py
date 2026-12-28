@@ -78,3 +78,15 @@ def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, i
 
 def value(*args, **parts):
     return daily_value(result(*args, **parts), local=ZONE)
+
+
+def seen(page):
+    """(state, headline, banner, reasons) as a page open in the page-script harness shows them (#330)."""
+    (head,), (banner,) = page.query("h1"), page.query("#banner")
+    return head.attrs["data-state"], head.text, banner.text, [one.text for one in page.query("#reasons > li")]
+
+
+def show_again(page):
+    """Hide and show: the page checks itself at this very instant, and no timer runs."""
+    page.set_visible(False)
+    page.set_visible(True)
