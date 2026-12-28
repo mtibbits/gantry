@@ -111,6 +111,10 @@ ITEM_REFUSALS = [
     ([it("a", True)], 1, "plan: 'a' has hours True; hours must be a finite number above 0"),
     ([it("a", 1, ["b"]), it("b", 1, ["a"])], 2, "plan: no item can start; the waits hold a cycle"),
     ([it("a", 1, ["a"])], 1, "plan: no item can start; the waits hold a cycle"),
+    # Two faults each: these pin which one is reported first.
+    ([it("a", 0, ["z"])], 1, "plan: 'a' waits on 'z', which is not an item"),
+    ([it("a", 0), it("a", 0)], 1, "plan: duplicate key 'a'"),
+    ([it("a", 0), it("b", 1, ["z"])], 1, "plan: 'a' has hours 0; hours must be a finite number above 0"),
 ]
 REFUSALS = LANE_REFUSALS + ITEM_REFUSALS
 
