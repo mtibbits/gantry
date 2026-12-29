@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 from datetime import date, datetime, timezone
-from pathlib import Path, PurePath, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -214,6 +214,17 @@ def test_a_nested_root_keeps_its_own_label_in_every_spelling(spelling):
     got = public_text(SPELLINGS[spelling](inner.given / "WBS.md"), Roots((outer, inner)))
     assert "devdoc_dir of inner" in got
     assert "outer" not in got
+
+
+def test_a_short_root_does_not_match_inside_a_longer_spelling():
+    # A drive root's str() is the start of every repr() spelling on the drive. The longest text goes first over
+    # all spellings together: with every str() ahead of the rest, `outer` would match here and leave the path.
+    drive = PureWindowsPath("C" + ":\\")
+    outer = dataclasses.replace(windows_root(), site="outer", given=drive, path=drive)
+    inner = dataclasses.replace(outer, site="inner", given=drive / "plans", path=drive / "plans")
+    got = public_text(SPELLINGS["repr"](inner.given / "WBS.md"), Roots((outer, inner)))
+    assert "devdoc_dir of inner" in got
+    assert "outer" not in got and "plans" not in got
 
 
 def test_a_path_keeps_the_label_of_its_own_root():
