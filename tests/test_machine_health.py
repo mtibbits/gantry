@@ -480,10 +480,10 @@ def test_a_left_out_sensor_over_its_limit_strains_nothing(tmp_path, serve):
     assert (got.health, got.reasons) == (mh.STRAINED, ("memory is over its limit", NO_SENSOR))
 
 
-def two_sensors(percent, *more):
+def two_sensors(percent):
     """A fine machine with `acpitz temp1` at 140 percent of its critical value and `coretemp temp1` at `percent`."""
     return (*FINE, ("sensor", "140", {"chip": "acpitz", "sensor": "temp1"}),
-            ("sensor", percent, {"chip": "coretemp", "sensor": "temp1"}), *more)
+            ("sensor", percent, {"chip": "coretemp", "sensor": "temp1"}))
 
 
 def test_a_left_out_sensor_is_never_the_worst(tmp_path, serve):
@@ -513,7 +513,7 @@ def test_leave_out_sensors_compares_exactly(tmp_path, serve):
         assert left_out(answer, entry) == base, entry
     assert sensor(left_out(answer, "acpitz temp1")).where == "coretemp temp1"
     # The name Prometheus gives is not folded either.
-    answer = vector(*two_sensors("99", ("sensor", "150", {"chip": "PNP0C14:00", "sensor": "temp2"})))
+    answer = vector(*two_sensors("99"), ("sensor", "150", {"chip": "PNP0C14:00", "sensor": "temp2"}))
     assert sensor(one(tmp_path, serve, answer)).where == "PNP0C14:00 temp2"
     assert sensor(left_out(answer, "PNP0C14:00 temp2")).where == "acpitz temp1"
     assert sensor(left_out(answer, "pnp0c14:00 temp2")).where == "PNP0C14:00 temp2"

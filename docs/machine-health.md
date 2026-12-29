@@ -118,8 +118,7 @@ with the machine's `prometheus_label` and `prometheus_value` in place of `host`
 and `gannet`, and copy the two values from its answer. The `chip` label is often
 built from the device's path (`platform_coretemp_0`, so the entry is
 `platform_coretemp_0 temp1`); it is not the `chip_name` label of
-`node_hwmon_chip_names`. A sensor left out is never the sensor figure and never
-makes a machine `strained`. A machine whose every sensor is left out has
+`node_hwmon_chip_names`. A machine whose every sensor is left out has
 `no figure for sensor`, as a Windows machine does, and its other figures decide
 its health; with no other figure either it is `unknown`.
 
