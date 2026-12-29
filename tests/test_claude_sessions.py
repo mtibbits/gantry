@@ -7,14 +7,27 @@ runs the real one.
 import json
 import os
 import signal
+import subprocess
+import sys
 import time
 
 import pytest
 
 from gantry import claude_sessions as cs
 from gantry.claude_sessions import ClaudeSession, SessionList, list_sessions, parse_sessions
+from helpers_demo import child_env
 from helpers_refresh import assert_heartbeat_stopped
-from helpers_snapshot import WINDOWS, claude_stand_in, path_only, with_grandchild
+from helpers_snapshot import (
+    WINDOWS,
+    assert_beats_stop,
+    beating,
+    claude_stand_in,
+    hung_claude,
+    path_only,
+    wait_for_beats,
+    with_grandchild,
+)
+from test_samples import ROOT
 
 PLANTED = "PLANTED-7f3a"
 ENTRY = {"kind": "interactive", "pid": 7, "sessionId": "s-1", "name": "harbor crane", "cwd": "harbor",
@@ -111,10 +124,10 @@ def test_unknown_entries_are_counted_and_the_rest_kept():
 PRINT = f"print({json.dumps([ENTRY])!r}, flush=True)\n"
 
 
-def run(tmp_path, environ, seconds=60, grace=5):
+def run(tmp_path, environ, seconds=60, grace=5, **keys):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    return list_sessions(environ, cwd=home, seconds=seconds, grace=grace)
+    return list_sessions(environ, cwd=home, seconds=seconds, grace=grace, **keys)
 
 
 def test_reads_the_list(tmp_path):
@@ -204,6 +217,46 @@ def test_hang_is_stopped_with_its_tree(tmp_path):
     assert_heartbeat_stopped(beat)
 
 
+@pytest.mark.verifies("gantry:FR-33")
+def test_stop_ends_a_hung_claude_and_its_child(tmp_path):
+    env, beats = hung_claude(tmp_path)
+    said = []  # when `stop` first said true: a deadline from the return would pass with the stop ignored
+
+    def stop():
+        if not said and beating(beats):
+            said.append(time.monotonic())
+        return bool(said)
+
+    assert run(tmp_path, env, stop=stop) == SessionList((), "claude did not answer within the time limit")
+    assert_beats_stop(beats, said[0] + 10 - time.monotonic())
+
+
+@pytest.mark.verifies("gantry:FR-33")
+def test_no_claude_is_started_after_the_stop(tmp_path, monkeypatch):
+    started, popen = [], subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda *args, **keys: started.append(args) or popen(*args, **keys))
+    env = claude_stand_in(tmp_path / "bin", PRINT)
+    assert run(tmp_path, env, stop=lambda: True) == SessionList((), "claude did not answer within the time limit")
+    assert started == []
+    assert run(tmp_path, env) == SessionList(tuple(ONE), None) and len(started) == 1  # the control
+
+
+@pytest.mark.verifies("gantry:FR-33")
+@pytest.mark.skipif(not WINDOWS, reason="on Linux nothing ends them")
+def test_forced_end_of_gantry_ends_claude_and_its_child(tmp_path):
+    env, beats = hung_claude(tmp_path)
+    code = ("import os, sys; from gantry.claude_sessions import list_sessions; "
+            "list_sessions(dict(os.environ), cwd=sys.argv[1], seconds=60, grace=5)")
+    gantry = subprocess.Popen([sys.executable, "-c", code, str(tmp_path)], env={**child_env(ROOT), **env},
+                              stdin=subprocess.DEVNULL)
+    try:
+        wait_for_beats(beats)
+    finally:
+        gantry.kill()  # TerminateProcess: no handler of Gantry's runs
+        gantry.wait(30)
+    assert_beats_stop(beats)
+
+
 def test_leftover_child_is_stopped_after_a_good_exit(tmp_path):
     env, beat = with_grandchild(tmp_path, PRINT)
     started = time.monotonic()
@@ -251,10 +304,7 @@ def test_interrupt_stops_the_tree(tmp_path, monkeypatch, moment):
     env, beat = with_grandchild(tmp_path, "time.sleep(60)")
 
     def interrupted(_):
-        deadline = time.monotonic() + 30
-        while not (beat.exists() and beat.stat().st_size):
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        wait_for_beats([beat])
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cs, moment, interrupted)

@@ -1,6 +1,6 @@
 """One machine's live snapshot, taken and written (#279).
 
-    take_snapshot(projects, machine=..., environ=..., seconds=..., text=...) -> Snapshot
+    take_snapshot(projects, machine=..., environ=..., seconds=..., text=..., stop=...) -> Snapshot
     to_json(snapshot) -> bytes
 
 take_snapshot joins claude's list of sessions (gantry.claude_sessions) and what
@@ -12,8 +12,8 @@ kept. A session outside the named projects is a state and nothing else.
 docs/live-snapshot.md states the rules, and the format, which
 gantry.live_snapshot reads.
 
-`gantry snapshot` is the only caller. The machine service (#281) builds on these
-two, and may still change them.
+`gantry snapshot` ends by its time limit and passes no `stop`. #281 is to be the
+first user of `stop`, which ends a snapshot that is being taken.
 """
 
 import json
@@ -333,21 +333,25 @@ def _working_folder(environ) -> str | None:
     return None if devagent is None else str(devagent)
 
 
-def take_snapshot(projects, *, machine: str, environ, seconds: float, text: bool) -> Snapshot:
+def take_snapshot(projects, *, machine: str, environ, seconds: float, text: bool, stop=lambda: False) -> Snapshot:
     """This machine's snapshot, covering `projects`, within about `seconds`.
 
     `machine` is the name the reader's [machine.<name>] table gives it. `text`
-    says whether what sessions said is in it. Raises
+    says whether what sessions said is in it. Once `stop()` is true, the time
+    limit counts as reached: `not_read` names what was not read by then. Raises
     gantry.devagent_state.UnknownProject, before claude is started, and
     nothing else for a fault of what it reads."""
     started, now = time.monotonic(), _now()
+
+    def late(share=1.0):
+        return stop() or time.monotonic() >= started + share * seconds
+
     taken = now.astimezone(timezone.utc).replace(microsecond=0)
     state = read_state(projects, environ)
     listed = list_sessions(environ, cwd=_working_folder(environ),
                            seconds=max(0.0, started + CLAUDE_SHARE * seconds - time.monotonic()),
-                           grace=min(GRACE_SECONDS, GRACE_SHARE * seconds))
-    facts, unread = _read_transcripts(listed.sessions, environ,
-                                      lambda: time.monotonic() >= started + TRANSCRIPT_SHARE * seconds)
+                           grace=min(GRACE_SECONDS, GRACE_SHARE * seconds), stop=stop)
+    facts, unread = _read_transcripts(listed.sessions, environ, lambda: late(TRANSCRIPT_SHARE))
     sessions, issues, not_read = [], [], []
     if listed.problem is not None:
         not_read.append(NotRead("sessions", listed.problem))
@@ -358,7 +362,7 @@ def take_snapshot(projects, *, machine: str, environ, seconds: float, text: bool
         not_read += dropped
     for project in state.projects:
         tied = {s.issue for s in sessions if s.site == project.name and s.issue is not None}
-        records, faults = _read_issues(project, tied, state, lambda: time.monotonic() >= started + seconds)
+        records, faults = _read_issues(project, tied, state, late)
         issues += records
         not_read += faults
     return Snapshot(

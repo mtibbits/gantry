@@ -1,6 +1,6 @@
 """The live snapshot writer's fixtures (#279), shared by tests/test_claude_sessions.py,
-tests/test_claude_transcripts.py, tests/test_devagent_state.py, tests/test_snapshot_writer.py
-and tests/test_snapshot_command.py.
+tests/test_claude_transcripts.py, tests/test_devagent_state.py, tests/test_snapshot_writer.py,
+tests/test_snapshot_command.py and tests/test_snapshot_keeper.py.
 
 A plain module, not a test module. Every name here is made up, and every path is built
 under tmp_path.
@@ -8,6 +8,7 @@ under tmp_path.
 
 import os
 import sys
+import time
 from datetime import datetime, timezone
 
 from gantry.live_snapshot import READ, read_snapshot
@@ -44,6 +45,51 @@ while not (os.path.exists({str(beat)!r}) and os.path.getsize({str(beat)!r})):
     time.sleep(0.02)
 {after}
 """), beat
+
+
+def hung_claude(tmp_path):
+    """(environment, heartbeat files): a claude that hangs and has a child of its own. The first file
+    is the stand-in's own, the second its child's. Each beats for about a minute at most, so a test
+    that fails leaves nothing behind for long."""
+    own, child = tmp_path / "beat-claude", tmp_path / "beat-child"
+    beat = str(script(tmp_path, "beat", BEAT))
+    return claude_stand_in(tmp_path / "bin", f"""
+import runpy, subprocess, sys
+subprocess.Popen([sys.executable, {beat!r}, {str(child)!r}], stdout=sys.stdout)
+sys.argv[1:] = [{str(own)!r}]
+runpy.run_path({beat!r})
+"""), (own, child)
+
+
+def beating(beats) -> bool:
+    """Whether each of the files has a beat."""
+    return all(beat.exists() and beat.stat().st_size for beat in beats)
+
+
+def until(true, seconds=30):
+    """Wait for `true()`, and fail when it does not come within `seconds`."""
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.005)
+
+
+def wait_for_beats(beats):
+    until(lambda: beating(beats))
+
+
+def assert_beats_stop(beats, seconds=10):
+    """One second goes by with no beat in any file, before `seconds` are over."""
+    assert beating(beats)
+    end, sizes, since = time.monotonic() + seconds, None, None
+    while True:
+        now, found = time.monotonic(), [beat.stat().st_size for beat in beats]
+        if found != sizes:
+            sizes, since = found, now
+        elif now - since >= 1:
+            return
+        assert now < end, "still beating"
+        time.sleep(0.02)
 
 
 def path_only(*folders):

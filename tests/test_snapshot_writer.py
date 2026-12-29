@@ -65,17 +65,17 @@ def entry(cwd, **keys):
             "status": "busy", "cwd": str(cwd), **keys}
 
 
-def written(tmp_path, entries, projects=("harbor",), text=True) -> bytes:
-    """The bytes of a snapshot taken while claude lists `entries`."""
+def written(tmp_path, entries, projects=("harbor",), text=True, **keys) -> bytes:
+    """The bytes of a snapshot taken while claude lists `entries`; `keys` go to take_snapshot."""
     listing = tmp_path / "listing.json"
     listing.write_bytes(json.dumps(entries).encode("utf-8"))
     env = claude_stand_in(tmp_path / "bin", f"print(open({str(listing)!r}).read())\n")
     environ = {**os.environ, **env}
-    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, seconds=60, text=text))
+    return sw.to_json(sw.take_snapshot(projects, machine="gannet", environ=environ, seconds=60, text=text, **keys))
 
 
-def take(tmp_path, entries=(), projects=("harbor",)):
-    return read_back(written(tmp_path, list(entries), projects))
+def take(tmp_path, entries=(), projects=("harbor",), **keys):
+    return read_back(written(tmp_path, list(entries), projects, **keys))
 
 
 def issues(snapshot):
@@ -868,6 +868,35 @@ def test_deadline_passed_before_the_issues(made, tmp_path, monkeypatch):
     assert snapshot.issues == () and len(snapshot.dependencies) == 1
     assert snapshot.not_read == (NotRead("state", reason, "harbor"), *(
         NotRead(part, reason, "harbor", issue) for issue in ("Issue-5", "Issue-6") for part in ("checklist", "stuck")))
+
+
+@pytest.mark.parametrize("last", ["list_sessions", "_read_transcripts"])
+def test_stop_names_what_was_not_read(made, tmp_path, monkeypatch, last):
+    """The stop comes when `last` has ended: what was read by then is kept, and the rest is named."""
+    made.write_state("harbor", active="Issue-6", parked=["Issue-5"])
+    for issue in ("Issue-5", "Issue-6"):
+        made.write_issue("harbor", issue, CHECKLIST)
+    made.transcript(SESSION, b"")
+    session = entry(made.source("harbor"), sessionId=SESSION)
+    whole = take(tmp_path, [session])  # the control
+    assert whole.not_read == () and [i.issue for i in whole.issues] == ["Issue-5", "Issue-6"]
+
+    ended, real = [], getattr(sw, last)
+
+    def then_stop(*args, **keys):
+        try:
+            return real(*args, **keys)
+        finally:
+            ended.append(True)
+
+    monkeypatch.setattr(sw, last, then_stop)
+    snapshot = take(tmp_path, [session], stop=lambda: bool(ended))
+    reason = "the time limit was reached"
+    assert snapshot.sessions == (Session("working", id=SESSION, name="harbor crane", site="harbor"),)
+    assert snapshot.issues == ()
+    assert snapshot.not_read == (
+        *([NotRead("transcripts", reason)] if last == "list_sessions" else []), NotRead("state", reason, "harbor"),
+        *(NotRead(part, reason, "harbor", issue) for issue in ("Issue-5", "Issue-6") for part in ("checklist", "stuck")))
 
 
 @pytest.mark.parametrize("minutes", [-300, 330, 0])
