@@ -36,8 +36,8 @@ FIGURES = {
     "disk": (DISK, "disk_percent_limit"),
     "sensor": (SENSOR, "sensor_percent_limit"),
 }
-# What a machine can lack -> the words for it. A Linux machine has a load and a Windows one a CPU use: either will do.
-MISSING = {"load": f"{LOAD} or {CPU}", "memory": MEMORY, "disk": DISK, "sensor": SENSOR}
+# What a machine can lack -> the kinds of which one will do: a Linux machine has a load and a Windows one a CPU use.
+MISSING = {"load": (LOAD, CPU), "memory": (MEMORY,), "disk": (DISK,), "sensor": (SENSOR,)}
 
 # Why a health is what it is. None quotes the server's address or its answer: a page shows them.
 NOT_CONFIGURED = "Prometheus is not configured"
@@ -233,20 +233,18 @@ def _figures(samples, settings) -> tuple[Figure, ...]:
 # --- the health -------------------------------------------------------------------------------
 
 
-def _file_answers(roots, path) -> dict:
-    """The health file's object, {machine: Prometheus's answer}; _Unknown when it cannot be read."""
+def _file_answers(roots, path) -> tuple[dict | None, str | None]:
+    """(the health file's object, {machine: Prometheus's answer}, None), or (None, why it cannot be read)."""
     data, reason = read_utf8_bytes(roots, path, FILE_LABEL, key="prometheus.file", limit=live_snapshot.MAX_BYTES)
     if data is None:
-        raise _Unknown(reason)
+        return None, reason
     try:
         doc = loads(data)
     except NotJson as e:
-        raise _Unknown(FILE_NOT_JSON.format(reason=e.reason)) from None
+        return None, FILE_NOT_JSON.format(reason=e.reason)
     except RepeatedKey:
-        raise _Unknown(FILE_REPEATED) from None
-    if not isinstance(doc, dict):
-        raise _Unknown(FILE_SHAPE)
-    return doc
+        return None, FILE_REPEATED
+    return (doc, None) if isinstance(doc, dict) else (None, FILE_SHAPE)
 
 
 def _document(name, machine, settings, answers, in_file):
@@ -256,7 +254,9 @@ def _document(name, machine, settings, answers, in_file):
     if machine.prometheus_label is None:
         raise _Unknown(NO_LABEL)
     if settings.url is None:
-        held = in_file()
+        held, reason = in_file
+        if held is None:
+            raise _Unknown(reason)
         if name not in held:
             raise _Unknown(FILE_NO_ENTRY)
         return held[name]
@@ -296,13 +296,11 @@ def _decide(name, machine, settings, samples, reachable, snapshot) -> MachineHea
         return MachineHealth(name, AWAY if machine.travels else DOWN, (reason,), (), ())
     figures = _figures(samples, settings)
     kinds = {figure.kind for figure in figures}
-    if CPU in kinds:
-        kinds.add(LOAD)
-    missing = tuple(tag for tag in MISSING if FIGURES[tag][0] not in kinds)
+    missing = tuple(tag for tag, enough in MISSING.items() if kinds.isdisjoint(enough))
     if kinds <= {SENSOR}:
         return MachineHealth(name, UNKNOWN, (NO_FIGURES,), figures, missing)
     over = [OVER.format(figure=figure.kind) for figure in figures if figure.over]
-    reasons = (*over, *(NO_FIGURE.format(figure=MISSING[tag]) for tag in missing))
+    reasons = (*over, *(NO_FIGURE.format(figure=" or ".join(MISSING[tag])) for tag in missing))
     return MachineHealth(name, STRAINED if over else UP, reasons, figures, missing)
 
 
@@ -314,18 +312,8 @@ def read_health(config, roots, reference, *, answers, snapshots) -> dict[str, Ma
     caller takes `reference`, an aware time, after both fetches."""
     if reference.utcoffset() is None:
         raise ValueError("reference must be an aware time")
-    settings, held, results = config.prometheus, [], {}
-
-    def in_file():
-        if not held:  # once for all machines, and not at all when none needs it
-            try:
-                held.append(_file_answers(roots, settings.file))
-            except _Unknown as e:
-                held.append(e)
-        if isinstance(held[0], _Unknown):
-            raise held[0]
-        return held[0]
-
+    settings, results = config.prometheus, {}
+    in_file = _file_answers(roots, settings.file) if settings is not None and settings.url is None else None
     for name, machine in config.machines.items():
         try:
             samples = _samples(_document(name, machine, settings, answers, in_file))

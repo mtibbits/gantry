@@ -12,7 +12,7 @@ from gantry import config as cfg
 from gantry import live_fetch, live_snapshot
 from gantry import machine_health as mh
 from gantry.sites import config_roots
-from helpers_config import write_config
+from helpers_config import toml_key, write_config
 from test_confine_scan import FETCH_MODULE, append_lines, copy_package, importers, leads_to_the_fetch
 from test_daily_page import ClocksGoBack
 from test_samples import ROOT
@@ -23,16 +23,11 @@ RECORDED = ROOT / "tests" / "fixtures" / "machine_health"
 ON_9090 = 'url = "http://prometheus.example:9090"\n'
 
 
-def literal(text):
-    """A TOML basic string that holds `text`."""
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def configured(folder, prometheus=ON_9090, *, values=("gannet",), machine="", live=""):
     """A loaded config: `values` are the machines' names and label values, under the label `host`; `machine` is
     more text for each machine's table, and `prometheus=None` leaves that table out."""
     tail = "".join(f'\n[machine.{name}]\nfile = "{name}.json"\nprometheus_label = "host"\n'
-                   f"prometheus_value = {literal(value)}\n{machine}"
+                   f"prometheus_value = {toml_key(value)}\n{machine}"
                    for name, value in (values.items() if isinstance(values, dict) else ((v, v) for v in values)))
     if prometheus is not None:
         tail += f"\n[prometheus]\n{prometheus}"
@@ -266,6 +261,13 @@ def body(name):
     return recording(name)["answer"]
 
 
+def without(name, *tags):
+    """A recorded answer less the samples with these tags."""
+    answer = body(name)
+    answer["data"]["result"] = [s for s in answer["data"]["result"] if s["metric"]["gantry"] not in tags]
+    return answer
+
+
 def made_at(answer):
     """When Prometheus made the answer: every sample of one answer has this time."""
     return datetime.fromtimestamp(answer["data"]["result"][0]["value"][0], timezone.utc)
@@ -295,6 +297,12 @@ FINE = (UP_SAMPLE, ("load", "0.5", {"job": "node"}), ("memory", "50", {}), ("dis
 def snapshots_of(config, status):
     statuses = status if isinstance(status, dict) else dict.fromkeys(config.machines, status)
     return {name: live_snapshot.MachineSnapshot(name, statuses[name], None, None) for name in config.machines}
+
+
+def read(config, reference, answers, status):
+    """What read_health says when every machine's snapshot has this status."""
+    return mh.read_health(config, config_roots(config), reference, answers=answers,
+                          snapshots=snapshots_of(config, status))
 
 
 def encoded(answer):
@@ -327,8 +335,7 @@ def health_of(folder, serve, bodies, *, reference=None, status=live_snapshot.MIS
     config, answers = fetched(folder, serve, bodies, **options)
     if reference is None:
         reference = made_at(next(b for b in bodies.values() if isinstance(b, dict) and b["data"]["result"]))
-    return mh.read_health(config, config_roots(config), reference, answers=answers,
-                                      snapshots=snapshots_of(config, status))
+    return read(config, reference, answers, status)
 
 
 def one(folder, serve, answer, **options):
@@ -399,25 +406,23 @@ def test_disks_that_hold_no_files_do_not_strain(tmp_path, serve):
         got = one(tmp_path, serve, body(name))
         assert (got.health, disk(got).where, disk(got).value) == (mh.UP, place, fullest), name
 
-    def strained(name, change):
-        answer = body(name)
-        answer["data"]["result"] = [s for s in answer["data"]["result"] if change(s["metric"], float(s["value"][1]))]
+    def fullest_of(answer):
         got = one(tmp_path, serve, answer)
         return got.health, disk(got).where
 
-    def lettered(labels, value):
-        if labels["gantry"] == "disk" and value > 95:
-            labels["volume"] = "E:"
-        return True
+    def full_disks(answer):
+        return [s["metric"] for s in answer["data"]["result"]
+                if s["metric"]["gantry"] == "disk" and float(s["value"][1]) > 95]
 
-    def on_disk(labels, value):
-        if labels.get("fstype") == "tmpfs" and value > 95:
+    lettered, on_disk = body("windows-up"), body("linux-up")
+    for labels in full_disks(lettered):
+        labels["volume"] = "E:"
+    for labels in full_disks(on_disk):
+        if labels["fstype"] == "tmpfs":
             labels["fstype"] = "ext4"
-        return True
-
-    assert strained("windows-up", lettered) == (mh.STRAINED, "E:")
-    assert strained("linux-up", on_disk) == (mh.STRAINED, "/srv")
-    assert strained("linux-up", lambda labels, value: labels["gantry"] != "read_only") == (mh.STRAINED, "/media")
+    assert fullest_of(lettered) == (mh.STRAINED, "E:")
+    assert fullest_of(on_disk) == (mh.STRAINED, "/srv")
+    assert fullest_of(without("linux-up", "read_only")) == (mh.STRAINED, "/media")
 
 
 @pytest.mark.parametrize("fstype", ["tmpfs", "ramfs", "devtmpfs", "rootfs"])
@@ -457,12 +462,6 @@ def test_a_sensor_with_no_critical_value_is_skipped(tmp_path, serve):
     """The exporter had a hotter sensor without one: it is in no answer, and the figure names the other."""
     assert [labels["chip"] for labels, _ in samples("linux-up", "sensor")] == ["coretemp"]
     assert one(tmp_path, serve, body("linux-up")).figures[-1].where == "coretemp temp1"
-
-
-def without(name, *tags):
-    answer = body(name)
-    answer["data"]["result"] = [s for s in answer["data"]["result"] if s["metric"]["gantry"] not in tags]
-    return answer
 
 
 def test_missing_load_names_both(tmp_path, serve):
@@ -542,8 +541,7 @@ def test_no_usable_answer(tmp_path, serve):
     with h.closed_port() as port:
         config = configured(tmp_path, f'url = "http://{h.LOOPBACK}:{port}"\n')
         answers = mh.ask(config, live_fetch)
-    got = mh.read_health(config, config_roots(config), datetime.now(timezone.utc), answers=answers,
-                                     snapshots=snapshots_of(config, live_snapshot.MISSING))
+    got = read(config, datetime.now(timezone.utc), answers, live_snapshot.MISSING)
     (reason,) = got["gannet"].reasons
     assert reason in [f"no usable answer from Prometheus: {word}" for word in live_fetch.REASONS]
 
@@ -639,8 +637,7 @@ def test_the_first_rule_decides(tmp_path, serve):
     unlabelled = '\n[machine.gannet]\nfile = "g.json"\n'
     for tail, expected in ((unlabelled, not_configured), (f"{unlabelled}\n[prometheus]\n{ON_9090}", no_label)):
         config = cfg.load_config(write_config(tmp_path, tail=tail))
-        got = mh.read_health(config, config_roots(config), late, answers=None,
-                                         snapshots=snapshots_of(config, live_snapshot.READ))
+        got = read(config, late, None, live_snapshot.READ)
         assert got["gannet"].reasons == (expected,)
     # 7 and 8, 7 and 9, 7 and 10: a broken answer with no `up`, from another time, or that says down.
     broken = vector(("load", "1", {}), time=NOW)
@@ -704,9 +701,7 @@ def from_file(folder, text, *, values=("gannet", "tern"), reference=None, live="
     config = configured(folder, 'file = "health.json"\n', values=values, live=live)
     if text is not None:
         (folder / "health.json").write_bytes(text)
-    return mh.read_health(
-        config, config_roots(config), reference or datetime.fromtimestamp(NOW, timezone.utc), answers=None,
-        snapshots=snapshots_of(config, live_snapshot.MISSING))
+    return read(config, reference or datetime.fromtimestamp(NOW, timezone.utc), None, live_snapshot.MISSING)
 
 
 def test_file_and_fetch_agree(tmp_path, serve):
@@ -736,8 +731,7 @@ def test_a_health_file_that_cannot_be_read(tmp_path):
 
 def test_a_build_asks_no_prometheus(tmp_path):
     config = configured(tmp_path, values=("gannet", "tern"))
-    got = mh.read_health(config, config_roots(config), datetime.now(timezone.utc), answers=None,
-                                     snapshots=snapshots_of(config, live_snapshot.READ))
+    got = read(config, datetime.now(timezone.utc), None, live_snapshot.READ)
     assert [(m.machine, m.health, m.reasons) for m in got.values()] == [
         ("gannet", mh.UNKNOWN, ("not read by a build",)), ("tern", mh.UNKNOWN, ("not read by a build",))]
 
@@ -746,9 +740,7 @@ def test_a_forgotten_answer_is_an_error(tmp_path):
     """A caller that drops a machine has a bug, which must not read as a machine with no answer."""
     config = configured(tmp_path, values=("gannet", "tern"))
     with pytest.raises(KeyError):
-        mh.read_health(config, config_roots(config), datetime.now(timezone.utc),
-                                   answers={"gannet": (None, "no answer")},
-                                   snapshots=snapshots_of(config, live_snapshot.MISSING))
+        read(config, datetime.now(timezone.utc), {"gannet": (None, "no answer")}, live_snapshot.MISSING)
 
 
 def test_reasons_quote_nothing(tmp_path, serve):

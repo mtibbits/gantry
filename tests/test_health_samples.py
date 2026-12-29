@@ -5,13 +5,13 @@ import sys
 
 import pytest
 
-from gantry import live_snapshot, machine_health
+from gantry import machine_health
 from gantry.config import load_config
 from gantry.fires import fire_reference
-from gantry.sites import config_roots, load_sites
+from gantry.sites import config_roots
 from helpers_config import copy_samples
 from helpers_demo import child_env
-from test_live_samples import NOW
+from test_live_samples import NOW, read_samples
 from test_samples import ROOT
 
 pytestmark = pytest.mark.verifies("gantry:EI-16")
@@ -21,11 +21,10 @@ FOUND = {"gannet": machine_health.UP, "tern": machine_health.STRAINED, "plover":
 
 def test_sample_health(tmp_path):
     """One machine in each of the states a page must show: up, strained and down (#289)."""
-    config = load_config(copy_samples(tmp_path) / "gantry.sample.toml")
-    roots, reference = config_roots(config), fire_reference(config, NOW)
-    sites, _ = load_sites(config, roots)
-    snapshots = live_snapshot.read_machines(config, roots, [site.name for site in sites], reference, answers=None)
-    got = machine_health.read_health(config, roots, reference, answers=None, snapshots=snapshots)
+    copy = copy_samples(tmp_path)
+    config = load_config(copy / "gantry.sample.toml")
+    got = machine_health.read_health(config, config_roots(config), fire_reference(config, NOW), answers=None,
+                                     snapshots=read_samples(copy))
     assert {name: machine.health for name, machine in got.items()} == FOUND, got
     gannet, tern, plover = got.values()
     # A busy, healthy machine: a sensor at 94%, and a full tmpfs that is not a disk.

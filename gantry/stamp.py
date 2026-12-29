@@ -62,8 +62,8 @@ def public_text(text: str, roots) -> str:
 def sample_mode(config, *, samples=None, roots=None) -> bool:
     """Whether every root of the run resolves inside the sample directory, and neither a machine (#282) nor
     Prometheus (#287) has an address: what a service answers is not sample data."""
-    services = [*config.machines.values(), *([config.prometheus] if config.prometheus is not None else [])]
-    if any(service.url is not None for service in services):
+    services = (*config.machines.values(), config.prometheus)
+    if any(service is not None and service.url is not None for service in services):
         return False
     if samples is None:
         # The module global at call time, so a test can patch it.

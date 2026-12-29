@@ -1397,7 +1397,7 @@ def test_health_doc_lists_every_reason_and_health():
     filled = [text.format(n="<n>", way="before", limit="<limit>", reason="<reason>", figure="<figure>")
               for text in (*texts, live_snapshot.BY_SERVER)]
     assert [text for text in filled if text not in _health_doc()] == []
-    assert machine_health.MISSING["load"] in reasons
+    assert " or ".join(machine_health.MISSING["load"]) in reasons
 
 
 def test_requirements_name_prometheus():

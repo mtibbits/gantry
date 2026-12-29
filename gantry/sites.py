@@ -180,7 +180,7 @@ def _inner(root):
 
 def config_roots(config, *, purpose="build"):
     """Every root of a run: the two config files, every set path key's value
-    (its kind from the registry), `[refresh] dir`, `[prometheus] file`, every planning directory,
+    (its kind from the registry), `[refresh] dir`, every planning directory,
     and the package directory. Writable: the keys WRITABLE names for
     `purpose` ("check", for a command that writes nothing, has none). A
     writable root that equals or contains an input root is a ConfigError.
@@ -213,19 +213,15 @@ def config_roots(config, *, purpose="build"):
             for label, path in labelled_paths(f"site.{name}.{key.name}", value):
                 # A site's directory (`history`, #28) is an input: git reads its repository.
                 roots = add(roots, path, label, key, is_input=key.root == "directory")
-    for key in REFRESH_KEYS:
-        value = getattr(config.refresh, key.name)
-        if key.root is not None and value is not None:
-            roots = add(roots, value, f"refresh.{key.name}", key, is_input=False)
-    for name, machine in config.machines.items():
-        for key in MACHINE_KEYS:
-            value = getattr(machine, key.name)
+    tables = [("refresh", config.refresh, REFRESH_KEYS),
+              *((f"machine.{name}", machine, MACHINE_KEYS) for name, machine in config.machines.items())]
+    if config.prometheus is not None:
+        tables.append(("prometheus", config.prometheus, PROMETHEUS_KEYS))
+    for dotted, settings, keys in tables:
+        for key in keys:
+            value = getattr(settings, key.name)
             if key.root is not None and value is not None:
-                roots = add(roots, value, f"machine.{name}.{key.name}", key, is_input=False)
-    for key in PROMETHEUS_KEYS if config.prometheus is not None else ():
-        value = getattr(config.prometheus, key.name)
-        if key.root is not None and value is not None:
-            roots = add(roots, value, f"prometheus.{key.name}", key, is_input=False)
+                roots = add(roots, value, f"{dotted}.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue
