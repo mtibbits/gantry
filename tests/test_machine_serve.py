@@ -8,6 +8,7 @@ A client sees the end of its connection before the server has its place back, so
 a place again asks until it is answered.
 """
 
+import dataclasses
 import json
 import os
 import signal
@@ -22,12 +23,13 @@ from datetime import datetime, timezone
 
 import pytest
 
-from gantry import http_rules, live_fetch
+from gantry import http_rules, live_fetch, metrics
 from gantry import machine_serve as ms
 from gantry import snapshot_keeper as sk
 from gantry.live_snapshot import MAX_BYTES, Dependency, IssueRecord, NotRead, Session, Snapshot, StoppedBefore
 from gantry.snapshot_writer import take_snapshot, to_json
 from helpers_snapshot import assert_beats_stop, hung_claude, made_up_home, read_back, until, wait_for_beats
+from test_metrics import parsed
 from test_serve import (
     LINGER,
     THREE_HEADERS,
@@ -103,15 +105,15 @@ def never(stop):
 
 
 class Asking(threading.Thread):
-    """One request for the snapshot, on a thread of its own."""
+    """One request, for the snapshot unless `path` says otherwise, on a thread of its own."""
 
-    def __init__(self, address):
+    def __init__(self, address, path=PATH):
         super().__init__(daemon=True)
-        self.address = address
+        self.address, self.asking = address, ASKING.replace(PATH.encode(), path.encode())
         self.start()
 
     def run(self):
-        self.reply = parse_reply(exchange_to(self.address, ASKING))
+        self.reply = parse_reply(exchange_to(self.address, self.asking))
 
     def got(self):
         self.join(LONG)
@@ -293,6 +295,147 @@ def test_a_slow_snapshot_is_not_reused(taker, clocks, ends):  # noqa: F811
         assert waited.status == 200
         again = request(server, PATH)  # it starts a second, which hangs
         assert len(taker.calls) == 2 and again.body == waited.body
+
+
+# --- the metrics --------------------------------------------------------------------------
+
+METRICS = "/metrics"
+
+
+def whole(taken_at=TAKEN):
+    """A snapshot with everything read: one session at work and one held question, with PLANTED in every text."""
+    return dataclasses.replace(
+        snapshot(taken_at, PLANTED), not_read=(), sessions=(Session("working", name=PLANTED, last_said=PLANTED),),
+        issues=(IssueRecord("harbor", PLANTED, PLANTED, f"Kind: question\nReason: {PLANTED}\n"),))
+
+
+class Whole(Taker):
+    """As Snapshots, but nothing is missing from what it gives."""
+
+    def __call__(self, stop):
+        return whole(super().__call__(stop).taken_at)
+
+
+@pytest.fixture
+def whole_taker(clocks):  # noqa: F811
+    made = Whole(clocks)
+    yield made
+    for call in made.calls:
+        call.go.set()
+
+
+def metric(reply, name, *label):
+    assert reply.status == 200, reply.raw[:200]
+    return parsed(reply.body).get((name, *(label or (None, None))))
+
+
+def first_kept(server, taker):  # noqa: F811
+    """Have the keeper take its first snapshot."""
+    asking = Asking(server.server_address)
+    taker.call(1).end()
+    assert asking.got().status == 200
+
+
+def test_metrics_are_answered(clocks):  # noqa: F811
+    with serving(lambda stop: whole(), clocks=clocks) as server:
+        got, head = request(server, METRICS), request(server, METRICS, method="HEAD")
+    assert got.status == 200
+    assert got.body == metrics.metrics_text(sk.Kept(whole(), 0.0, clocks()))
+    assert got.header("Content-Type") == "text/plain; version=0.0.4; charset=utf-8"
+    assert got.header("Content-Length") == str(len(got.body))
+    assert (head.status, head.body) == (200, b"")
+    for name in ("Content-Type", "Content-Length"):
+        assert head.header(name) == got.header(name)
+    assert PLANTED.encode() not in got.raw and PLANTED.encode() in to_json(whole())
+
+
+def test_metrics_follow_the_request_rules():
+    def failing(stop):
+        raise OSError
+
+    def check(server, status, target=METRICS, **asked):
+        reply = request(server, target, **asked)
+        assert reply.status == status, (target, asked)
+        for name, value in THREE_HEADERS:
+            assert reply.header(name) == value, (name, target, asked)
+        return reply
+
+    with serving(lambda stop: whole(), hostnames=("gannet.example",)) as server:
+        for host in ("127.0.0.1", "Gannet.example:9200"):  # the second as Prometheus sends it
+            check(server, 200, hosts=(host,))
+        for hosts in (("other.example",), (), ("127.0.0.1", "other.example"), ("127.0.0.1", "127.0.0.1")):
+            check(server, 421, hosts=hosts)
+        for method in ("POST", "PUT", "get"):
+            assert check(server, 405, method=method).header("Allow") == "GET, HEAD"
+        for target in (METRICS + "/", "/" + METRICS, METRICS + "?project=quarry", "/%6detrics", "/Metrics"):
+            check(server, 404, target)
+    with serving(failing) as server:
+        assert check(server, 200).body == metrics.metrics_text(None)
+
+
+def test_metrics_use_a_snapshot_up_to_30_seconds_old(whole_taker, clocks):  # noqa: F811
+    first = int(clocks.wall)
+    with serving(whole_taker, clocks=clocks) as server:
+        first_kept(server, whole_taker)
+        for age in (20, 30):
+            clocks.go(age - (clocks.steady - 1000))
+            assert metric(request(server, METRICS), metrics.TAKEN) == first
+        assert len(whole_taker.calls) == 1
+        clocks.go(1)
+        asking = Asking(server.server_address, METRICS)
+        whole_taker.call(2).end()
+        assert metric(asking.got(), metrics.TAKEN) == first + 31
+
+
+def test_both_addresses_share_one_snapshot(whole_taker, clocks):  # noqa: F811
+    first = int(clocks.wall)
+    with serving(whole_taker, clocks=clocks) as server:
+        first_kept(server, whole_taker)
+        clocks.go(20)
+        assert metric(request(server, METRICS), metrics.TAKEN) == first
+        assert len(whole_taker.calls) == 1
+        asking = Asking(server.server_address)
+        whole_taker.call(2).end()
+        assert taken_at(asking.got()).timestamp() == first + 20
+        assert metric(request(server, METRICS), metrics.TAKEN) == first + 20
+        assert len(whole_taker.calls) == 2
+
+
+@pytest.mark.parametrize("age", [60, 120, None])
+def test_metrics_with_a_hanging_snapshot(whole_taker, clocks, ends, age):  # noqa: F811
+    first = int(clocks.wall)
+    with serving(whole_taker, clocks=clocks) as server:
+        if age is not None:
+            first_kept(server, whole_taker)
+            clocks.go(age)
+        start = time.monotonic()
+        reply = request(server, METRICS)
+        assert time.monotonic() - start < 10  # as in test_a_hanging_snapshot: the wait below is the bound
+    assert ends[-1].timeouts == [2] and not ends[-1].is_set()
+    if age == 60:
+        assert metric(reply, metrics.OK) == 1 and metric(reply, metrics.TAKEN) == first
+        assert metric(reply, metrics.SESSIONS, "state", "working") == metric(reply, metrics.QUESTIONS) == 1
+    else:
+        assert (reply.status, reply.body) == (200, metrics.metrics_text(None))
+
+
+def test_a_failure_of_the_metrics_prints_its_kind_alone(monkeypatch, capfd):
+    def fails(kept):
+        raise ValueError(PLANTED)
+
+    monkeypatch.setattr(metrics, "metrics_text", fails)
+    printed = []
+
+    def whole_line():
+        printed.append(capfd.readouterr())
+        return "".join(err for _, err in printed).endswith("\n")
+
+    with serving(lambda stop: whole()) as server:
+        assert request(server, METRICS).raw == b""
+        until(whole_line)
+    printed.append(capfd.readouterr())
+    assert ("".join(out for out, _ in printed), "".join(err for _, err in printed)) == (
+        "", "gantry: error: a request failed: ValueError\n")
 
 
 # --- the limits ---------------------------------------------------------------------------

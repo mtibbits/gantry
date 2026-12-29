@@ -15,10 +15,11 @@ import threading
 
 import pytest
 
-from gantry import cli, devagent_state, snapshot_writer
+from gantry import cli, devagent_state, metrics, snapshot_writer
 from gantry import machine_serve as ms
 from helpers_snapshot import assert_beats_stop, claude_stand_in, hung_claude, read_back, until, wait_for_beats
 from helpers_transcripts import STATES
+from test_metrics import parsed
 from test_samples import ROOT
 from test_serve import SIGNALS, Deadline, exchange_to, free_port, parse_reply
 from test_snapshot_command import healthy, listing, made, session_id, write_transcripts  # noqa: F401 (a fixture)
@@ -164,6 +165,31 @@ def test_the_command_line_alone_decides_what_is_served(home, monkeypatch, capsys
     assert cli.main(arguments(port, projects=("harbor", "quarry"))) == 0  # control: without the two limits
     assert read_back(bodies[0]).projects == ("harbor", "quarry")
     assert STATES.encode() in bodies[0] and b"quarry crane" in bodies[0]
+    assert capsys.readouterr().err == ""
+
+
+def test_metrics_count_the_named_projects_alone(home, monkeypatch, capsys):
+    folder = home.planning("quarry") / "Issue-7"
+    folder.mkdir(parents=True)
+    (folder / "STUCK").write_bytes(b"Kind: question\nReason: Which crane?\n")
+    counts = []
+
+    def ask_both():
+        """Once a snapshot is there, however long a slow machine takes over its first: both answers are 200 or
+        say that there is none."""
+        found = []
+        until(lambda: found.append(parsed(ask(port, "/metrics").body)) or found[-1][metrics.OK, None, None] == 1)
+        replies = []
+        until(lambda: replies.append(ask(port)) or replies[-1].status == 200)
+        sessions = sum(number for (name, _, _), number in found[-1].items() if name == metrics.SESSIONS)
+        assert sessions == len(json.loads(replies[-1].body)["sessions"])
+        counts.append((found[-1][metrics.QUESTIONS, None, None], sessions))
+
+    during(monkeypatch, ask_both)
+    for projects in (("harbor",), ("harbor", "quarry")):
+        port = free_port()
+        assert cli.main(arguments(port, projects=projects)) == 0
+    assert counts == [(1, 9), (2, 9)]
     assert capsys.readouterr().err == ""
 
 
