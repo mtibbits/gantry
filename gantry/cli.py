@@ -1,8 +1,10 @@
 """The gantry command line: `gantry build --config FILE [--site NAME]
 [--output-dir DIR]`, `gantry portfolio --config FILE`, `gantry fires
---config FILE`, `gantry refresh --config FILE`, `gantry serve --config FILE`
-and `gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
-[--timeout SECONDS] [--no-text]`.
+--config FILE`, `gantry refresh --config FILE`, `gantry serve --config FILE`,
+`gantry snapshot --project NAME [--project NAME ...] [--machine NAME]
+[--timeout SECONDS] [--no-text]` and `gantry machine-serve --address IP
+--port PORT --project NAME [--project NAME ...] [--hostname NAME ...]
+[--machine NAME] [--no-text]`.
 
 `gantry build` builds every configured site's page, the daily page
 (<output_dir>/daily.html, #34), the week view
@@ -24,8 +26,9 @@ sources not fully read (#32, docs/daily-screen.md). `gantry portfolio` checks th
 portfolio file the config names, without building (#22); `gantry fires`
 checks the fires list, without building (#30). There is no default
 config location: `--config` is required, and no command looks for a config
-in the environment or the home folder. `gantry snapshot` takes no config: it
-alone finds devagent's folder, Claude Code's and `claude` through the environment.
+in the environment or the home folder. `gantry snapshot` and `gantry
+machine-serve` take no config: they alone find devagent's folder, Claude Code's
+and `claude` through the environment.
 
 `--output-dir DIR` (#35) replaces the config's `output_dir` for the run, a
 relative DIR resolving against the working directory; a refusal of its value
@@ -73,6 +76,12 @@ it printed one, parts that could not be read included: the snapshot names
 them; 1 when the snapshot could not be written, such as to a pipe whose reader
 has ended; 2 for a usage error, a name that is not in devagent's config
 included; and 130 on Ctrl+C.
+
+`gantry machine-serve` (#281) answers requests for that snapshot on the one
+address it is given (gantry/machine_serve.py, docs/machine-service.md). It exits
+0 on Ctrl+C or SIGTERM once it listens; 130 on Ctrl+C before that; 1 for an
+address it cannot listen on; 2 for a usage error, an address no server may
+listen on and a name that is not in devagent's config included.
 """
 
 import argparse
@@ -104,8 +113,9 @@ from gantry.build import (
     write_page,
     why_not_written,
 )
-from gantry.config import ID_TOKEN_RE, ConfigError, error_reason, load_config
+from gantry.config import ID_TOKEN_RE, ConfigError, error_reason, hostname_ok, load_config
 from gantry.fires_list import entry_age, fires_reference, read_fires_list, still_a_fire
+from gantry.http_rules import WHY_MAPPED, WHY_NOT_LITERAL, WHY_UNSPECIFIED, AddressRefused, listen_address
 from gantry.planner import CAPACITY_INVALID, INVALID, PLAN_FILE, plan_to_json, write_plan
 from gantry.portfolio_file import PORTFOLIO_LABEL, SECTIONS, format_entry, read_portfolio_file, report_entries
 from gantry.portfolio_json import PortfolioLoadError
@@ -120,6 +130,14 @@ from gantry.views.index import devagent_unplaced
 # The snapshot's time limit, in seconds (#279): the least, the most and the default.
 TIMEOUT_MIN, TIMEOUT_MAX, TIMEOUT_DEFAULT = 1, 600, 10
 MACHINE_NAME = "must be a name of letters, digits, '.', '_' or '-', starting with a letter or digit"
+# `gantry machine-serve` (#281): what its flags refuse.
+PORT_MIN, PORT_MAX = 1, 65535
+ADDRESS_REFUSED = {
+    WHY_NOT_LITERAL: "must be an IP address (no host name, no zone, not empty)",
+    WHY_UNSPECIFIED: "is the unspecified address; gantry machine-serve never listens on every interface",
+    WHY_MAPPED: "is an IPv4-mapped IPv6 address; write the IPv4 address itself",
+}
+HOSTNAME = "must be a DNS name of letters, digits, '-' and '.', with no port, and not an IP address"
 # The full build's last stdout line (#32): how many fires, and how many sources
 # were not fully read. It names no fire; docs/daily-screen.md#fires states it.
 FIRES_LINE = "fires: {n}; sources not fully read: {m}"
@@ -210,32 +228,30 @@ def _parser():
         "Exit 0 with a snapshot, which names each part it could not read; 1 when it could not be written; 2 for a "
         "usage error; 130 on Ctrl+C.",
     )
-    snapshot.add_argument(
-        "--project",
-        required=True,
-        action="append",
-        metavar="NAME",
-        help="a project in devagent's config; repeat it for more. Of any other project it prints a session's state, "
-        "the name and issue number in a recorded dependency, and what docs/live-snapshot.md states under Limits",
-    )
-    snapshot.add_argument(
-        "--machine",
-        type=_machine,
-        metavar="NAME",
-        help="this machine's name in the reader's [machine.<name>] table (default: the host name up to its first dot)",
-    )
+    _add_snapshot_options(snapshot)
     snapshot.add_argument(
         "--timeout",
-        type=_timeout,
+        type=_whole_number(TIMEOUT_MIN, TIMEOUT_MAX),
         default=TIMEOUT_DEFAULT,
         metavar="SECONDS",
         help=f"the time limit for the whole run, {TIMEOUT_MIN} to {TIMEOUT_MAX} (default: %(default)s)",
     )
-    snapshot.add_argument(
-        "--no-text",
-        action="store_true",
-        help="leave out what sessions said; names, what a session waits for and STUCK texts stay",
+    machine_serve = commands.add_parser(
+        "machine-serve",
+        help="answer requests for this machine's snapshot on one private network address",
+        description="Answer GET and HEAD requests for /snapshot.json with what `gantry snapshot` prints, on one address "
+        "and only when they are addressed to it, until interrupted. It takes no config. It has no login: whoever can "
+        "reach the port can read the snapshot, which is private, so run it only on a private network that encrypts "
+        "traffic (docs/machine-service.md). Exit 0 on Ctrl+C or SIGTERM; 1 for an address it cannot listen on; 2 for "
+        "a usage error.",
     )
+    machine_serve.add_argument("--address", required=True, type=_address, metavar="IP",
+                               help="the one IP address to listen on; never every interface")
+    machine_serve.add_argument("--port", required=True, type=_whole_number(PORT_MIN, PORT_MAX), metavar="PORT",
+                               help=f"the port, {PORT_MIN} to {PORT_MAX}")
+    machine_serve.add_argument("--hostname", action="append", default=[], type=_hostname, metavar="NAME",
+                               help="a name that readers use for this machine in place of the address; repeat it for more")
+    _add_snapshot_options(machine_serve)
     _add_config(portfolio)
     _add_config(fires)
     _add_config(refresh_command)
@@ -249,10 +265,50 @@ def _machine(text):
     return text
 
 
-def _timeout(text):
-    if not (text.isascii() and text.isdigit() and len(text) < 5 and TIMEOUT_MIN <= int(text) <= TIMEOUT_MAX):
-        raise argparse.ArgumentTypeError(f"must be a whole number from {TIMEOUT_MIN} to {TIMEOUT_MAX}")
-    return int(text)
+def _whole_number(least, most):
+    def number(text):
+        if not (text.isascii() and text.isdigit() and len(text) < 6 and least <= int(text) <= most):
+            raise argparse.ArgumentTypeError(f"must be a whole number from {least} to {most}")
+        return int(text)
+
+    return number
+
+
+def _address(text):
+    try:
+        listen_address(text)
+    except AddressRefused as e:
+        raise argparse.ArgumentTypeError(ADDRESS_REFUSED[e.why]) from None
+    return text
+
+
+def _hostname(text):
+    if not hostname_ok(text):
+        raise argparse.ArgumentTypeError(HOSTNAME)
+    return text
+
+
+def _add_snapshot_options(command):
+    """What limits a snapshot, and the name it carries."""
+    command.add_argument(
+        "--project",
+        required=True,
+        action="append",
+        metavar="NAME",
+        help="a project in devagent's config; repeat it for more. Of any other project it gives a session's state, "
+        "the name and issue number in a recorded dependency, and what docs/live-snapshot.md states under Limits",
+    )
+    command.add_argument(
+        "--machine",
+        type=_machine,
+        metavar="NAME",
+        help="this machine's name in the reader's [machine.<name>] table (default: the host name up to its first dot)",
+    )
+    command.add_argument(
+        "--no-text",
+        action="store_true",
+        help="leave out what sessions said; names, what a session waits for and STUCK texts stay",
+    )
 
 
 def _add_config(command):
@@ -636,24 +692,53 @@ def _write_snapshot(data):
         sys.stdout.write(data.decode("ascii"))
 
 
-def _snapshot(args):
-    # Imported here: no other command starts claude or looks for devagent's folder or
-    # Claude Code's, so no other command loads what does.
-    import socket
+def _machine_name(args):
+    import socket  # here, as only the two commands that take a snapshot need it
 
+    machine = args.machine or socket.gethostname().split(".", 1)[0]
+    if not ID_TOKEN_RE.fullmatch(machine):
+        _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
+    return machine
+
+
+def _unknown_project(e):
+    _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
+
+
+def _machine_serve(args):
+    # Imported here: the server, and what starts claude and finds devagent's folder and
+    # Claude Code's, would otherwise load on every command.
+    from gantry import machine_serve
+    from gantry.devagent_state import UnknownProject, read_state
+    from gantry.snapshot_writer import take_snapshot
+
+    _utf8_streams()
+    machine, environ = _machine_name(args), os.environ
+    try:
+        read_state(args.project, environ)  # a wrong name is told at the start, not to each reader
+    except UnknownProject as e:
+        _unknown_project(e)
+
+    def take(stop):
+        return take_snapshot(args.project, machine=machine, environ=environ, seconds=TIMEOUT_DEFAULT,
+                             text=not args.no_text, stop=stop)
+
+    return machine_serve.run(args.address, args.port, hostnames=args.hostname, take=take)
+
+
+def _snapshot(args):
+    # Imported here, as in _machine_serve.
     from gantry.devagent_state import UnknownProject
     from gantry.live_snapshot import MAX_BYTES
     from gantry.snapshot_writer import take_snapshot, to_json
 
     _utf8_streams()
-    machine = args.machine or socket.gethostname().split(".", 1)[0]
-    if not ID_TOKEN_RE.fullmatch(machine):
-        _parser().error(f"this host's name cannot be used, so --machine is needed: it {MACHINE_NAME}")
+    machine = _machine_name(args)
     try:
         snapshot = take_snapshot(args.project, machine=machine, environ=os.environ, seconds=args.timeout,
                                  text=not args.no_text)
     except UnknownProject as e:
-        _parser().error(f"argument --project: no project named {shown(e.name)} in devagent's config")
+        _unknown_project(e)
     data = to_json(snapshot)
     if len(data) > MAX_BYTES:
         _snapshot_line(f"warning: the snapshot is larger than {MAX_BYTES} bytes, and its reader will refuse it: "
@@ -670,10 +755,10 @@ def _snapshot(args):
 
 def main(argv=None):
     args = _parser().parse_args(argv)
-    if args.command == "snapshot":
+    if args.command in ("snapshot", "machine-serve"):
         try:
-            return _snapshot(args)
-        except KeyboardInterrupt:  # claude is stopped by now
+            return _snapshot(args) if args.command == "snapshot" else _machine_serve(args)
+        except KeyboardInterrupt:  # claude is stopped by now, or the service does not listen yet
             return 130
     if args.command == "portfolio":
         return _portfolio(args)

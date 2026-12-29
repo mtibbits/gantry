@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -538,8 +539,10 @@ def test_control_copy_outside_the_sample_directory_is_seen(demo_runs):
 
 # --- the other commands, and the build's flags ---------------------------------------------
 
-# `gantry snapshot` takes no --config, so it is not one of COMMANDS: test_snapshot_reads_only_devagents_home.
+# `gantry snapshot` and `gantry machine-serve` take no --config, so they are not among COMMANDS:
+# test_snapshot_reads_only_devagents_home and test_machine_serve_reads_only_devagents_home.
 SNAPSHOT_FLAGS = ("--help", "--project", "--machine", "--timeout", "--no-text")
+MACHINE_SERVE_FLAGS = ("--help", "--address", "--port", "--project", "--hostname", "--machine", "--no-text")
 # Written out: a name dropped from COMMANDS fails.
 COMMAND_NAMES = ["site", "output_dir", "portfolio", "fires", "refresh", "serve"]
 
@@ -553,7 +556,8 @@ def test_every_command_and_flag_is_run():
            for option in action.option_strings if option.startswith("--")}
     run = {(argv[0], option) for argv in COMMANDS.values()
            for option in ("--help", "--config", *(arg for arg in argv if arg.startswith("--")))}
-    assert has == run | {("snapshot", option) for option in SNAPSHOT_FLAGS}
+    assert has == (run | {("snapshot", option) for option in SNAPSHOT_FLAGS}
+                   | {("machine-serve", option) for option in MACHINE_SERVE_FLAGS})
     assert set(COMMANDS) == set(COMMAND_NAMES)
 
 
@@ -589,6 +593,27 @@ def test_snapshot_reads_only_devagents_home(tmp_path):
                  cwd=folders["cwd"], env=env)
     record = read_record(ran, record_file)
     assert record["hook_errors"] == 0 and json.loads(ran.stdout)["projects"] == [SENTINEL]
+    others = [folder for name, folder in folders.items() if name != "da_home"]
+    found = violations(record, allowed=[PACKAGE, folders["da_home"]], planted=others, by_name={})
+    assert found == [], describe(found)
+    # Control: the spy saw the config it did read.
+    seen = violations(record, allowed=[PACKAGE], planted=folders.values(), by_name={})
+    assert canon(folders["da_home"] / "config.toml") in {canon(_path(item, record)) for _, item in seen}
+
+
+def test_machine_serve_reads_only_devagents_home(tmp_path):
+    """As `gantry snapshot`. Its port is taken, so the run ends after what it reads at its start (#281)."""
+    folders, _ = plant(tmp_path / "p")
+    (tmp_path / "no-programs").mkdir()
+    env = {**planted_env(folders), "PATH": str(tmp_path / "no-programs")}
+    record_file = tmp_path / "record.json"
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        ran = launch([record_file, ROOT, "machine-serve", "--address", "127.0.0.1", "--port", held.getsockname()[1],
+                      "--project", SENTINEL, "--machine", "gannet"], cwd=folders["cwd"], env=env)
+    record = read_record(ran, record_file, exits=(1,))
+    assert record["hook_errors"] == 0 and b"cannot listen on 127.0.0.1" in ran.stderr
     others = [folder for name, folder in folders.items() if name != "da_home"]
     found = violations(record, allowed=[PACKAGE, folders["da_home"]], planted=others, by_name={})
     assert found == [], describe(found)

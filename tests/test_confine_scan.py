@@ -220,20 +220,20 @@ FETCH = (
     "without gantry/roots.py"
 )
 SNAPSHOT_CLAUDE = (
-    "gantry snapshot starts one program, claude agents --json, bounds it and stops its process "
-    "tree (#279); no other command does"
+    "gantry snapshot and gantry machine-serve start one program, claude agents --json, bound it and stop its process "
+    "tree (#279, #281); no other command does"
 )
 SNAPSHOT_STATE = (
-    "gantry snapshot reads devagent's own folder and the named projects' planning folders, with no "
-    "installation config (#279); no other command does"
+    "gantry snapshot and gantry machine-serve read devagent's own folder and the named projects' planning folders, "
+    "with no installation config (#279, #281); no other command does"
 )
 SNAPSHOT_TRANSCRIPTS = (
-    "gantry snapshot alone finds Claude Code's folder and reads a part of each listed session's transcript "
-    "there, with no installation config (#280)"
+    "gantry snapshot and gantry machine-serve alone find Claude Code's folder and read a part of each listed "
+    "session's transcript there, with no installation config (#280, #281)"
 )
 SNAPSHOT_COMMAND = (
-    "gantry snapshot alone finds devagent's folder and claude through the environment, and names "
-    "the machine (#279)"
+    "gantry snapshot and gantry machine-serve alone find devagent's folder and claude through the environment, and "
+    "name the machine (#279, #281)"
 )
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
@@ -292,7 +292,7 @@ EXCEPTIONS = {
     ("gantry/http_rules.py", "signal.signal"): Admit(2, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.SIGINT"): Admit(1, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.SIGTERM"): Admit(1, REQUEST_RULES),
-    ("gantry/cli.py", "os.environ"): Admit(1, SNAPSHOT_COMMAND),
+    ("gantry/cli.py", "os.environ"): Admit(2, SNAPSHOT_COMMAND),
     ("gantry/cli.py", "socket"): Admit(1, SNAPSHOT_COMMAND),
     ("gantry/cli.py", "socket.gethostname"): Admit(1, SNAPSHOT_COMMAND),
     ("gantry/claude_sessions.py", "subprocess.Popen"): Admit(1, SNAPSHOT_CLAUDE),
@@ -1280,6 +1280,11 @@ def test_only_serve_may_lead_to_the_fetch(tmp_path):
     assert leads_to_the_fetch(copy) == {
         ("gantry/views/nav.py", "planted"), ("gantry/lane_board.py", None), ("gantry/build.py", None),
         ("gantry/cli.py", None), ("gantry/cli.py", "_snapshot"), ("gantry/cli.py", "_snapshot._serve")}
+
+
+def test_only_its_command_loads_the_machine_service():
+    """So no build loads a server."""
+    assert importers(ROOT / "gantry", "gantry.machine_serve") == [{("gantry/cli.py", "_machine_serve")}]
 
 
 # --- one origin per name ---------------------------------------------------------

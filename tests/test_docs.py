@@ -1206,7 +1206,8 @@ def test_confine_scan_says_no_other_command_does():
     import test_confine_scan as scan
 
     for reason in (scan.SNAPSHOT_CLAUDE, scan.SNAPSHOT_STATE, scan.SNAPSHOT_TRANSCRIPTS, scan.SNAPSHOT_COMMAND):
-        assert "gantry snapshot" in reason and ("no other command" in reason or "alone" in reason), reason
+        assert "gantry snapshot and gantry machine-serve" in reason, reason
+        assert "no other command" in reason or "alone" in reason, reason
 
 
 def test_network_promise_names_snapshot():
