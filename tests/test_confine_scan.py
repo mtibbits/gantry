@@ -115,7 +115,7 @@ PLAIN_MODULES = {
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
     "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
-    "threading": "the page server's serving thread (#64) and the one that takes a shared snapshot (#338); opens nothing",
+    "threading": "the servers' threads (#64, #281) and the one that takes a shared snapshot (#338); opens nothing",
     "ipaddress": "parses address text (the [serve] keys, #64, and the servers' address and Host rules, #338); opens nothing",
 }
 
@@ -206,6 +206,10 @@ SERVE = (
     "only requests addressed to it and opens no connection of its own; every file it serves "
     "is read through gantry/roots.py"
 )
+MACHINE_SERVE = (
+    "the machine service (#281): it listens only on the address its command line gives, answers only requests "
+    "addressed to it and opens no connection of its own"
+)
 REQUEST_RULES = (
     "the servers' shared request rules (#338): they catch the two signals that stop a server and restore "
     "their handlers; the module imports no server and opens nothing"
@@ -279,6 +283,11 @@ EXCEPTIONS = {
     ("gantry/serve.py", "http.server.HTTPServer"): Admit(1, SERVE),
     ("gantry/serve.py", "socket"): Admit(1, SERVE),
     ("gantry/serve.py", "socket.AF_INET6"): Admit(1, SERVE),
+    ("gantry/machine_serve.py", "http.server.BaseHTTPRequestHandler"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socket"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socket.AF_INET6"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socketserver"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socketserver.ThreadingTCPServer"): Admit(1, MACHINE_SERVE),
     ("gantry/http_rules.py", "signal"): Admit(1, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.signal"): Admit(2, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.SIGINT"): Admit(1, REQUEST_RULES),
@@ -339,6 +348,7 @@ KEPT = frozenset({
     "gantry/live_records.py",
     "gantry/live_snapshot.py",
     "gantry/machine_health.py",
+    "gantry/machine_serve.py",
     "gantry/model.py",
     "gantry/network.py",
     "gantry/planner.py",

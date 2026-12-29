@@ -23,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from gantry import http_rules
 from gantry.config import ConfigError, error_reason, quoted
 from gantry.http_rules import (
+    CANNOT_LISTEN,
     READ_TIMEOUT_SECONDS,
+    SERVING,
     WHY_MAPPED,
     WHY_NOT_LITERAL,
     WHY_UNSPECIFIED,
@@ -58,8 +60,6 @@ NO_DIR = ('{config}: [refresh] dir is not set; add a [refresh] table with dir = 
 
 # Each refusal's fixed body, served as text/plain; charset=utf-8.
 BODIES = {**http_rules.BODIES, 503: b"503 No live build\n", 404: b"404 Not Found\n"}
-SERVING = "serving on {address} port {port}"
-CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
 TYPES = ((".html", "text/html; charset=utf-8"), (".json", "application/json"))
 OTHER_TYPE = "application/octet-stream"
 

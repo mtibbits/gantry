@@ -6,10 +6,10 @@
     serve_until_stopped(server, line, until=..., wait=...)
 
 A server may not listen on every interface, answers only requests addressed to
-it, and ends cleanly on a stop signal. gantry/serve.py is the first user; the
-machine service (#281) is to be the second. This module imports no server part
-of the standard library, and must not: the confine scan admits those in
-gantry/serve.py alone (tests/test_confine_scan.py).
+it, and ends cleanly on a stop signal. The users are gantry/serve.py and
+gantry/machine_serve.py. This module imports no server part of the standard
+library, and must not: the confine scan admits those in these two alone
+(tests/test_confine_scan.py).
 """
 
 import ipaddress
@@ -31,8 +31,12 @@ BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n"}
 PLAIN = "text/plain; charset=utf-8"
 # The most bytes of a response body offered to one send.
 WRITE_SLICE = 16 * 1024
-# A connection that sends nothing, or takes nothing, for this long is closed.
+# A connection that sends nothing, or takes nothing, for this long is closed. For gantry
+# machine-serve it is the limit of a whole connection.
 READ_TIMEOUT_SECONDS = 10
+# What a server's command prints once it listens, and why it does not.
+SERVING = "serving on {address} port {port}"
+CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
 # How often a command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
 
@@ -160,9 +164,10 @@ class Answers:
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
-            # send, not sendall (which wfile.write is): the connection's timeout then bounds each
-            # wait for the system to take more, never the whole page. A reader so slow that its
-            # full buffers free no room for that long is still cut off.
+            # send, not sendall (which wfile.write is): in gantry serve the connection's timeout then
+            # bounds each wait for the system to take more, never the whole page. A reader so slow that
+            # its full buffers free no room for that long is still cut off. In gantry machine-serve the
+            # timeout bounds the whole connection all the same (_Timed).
             left = memoryview(body)
             while left:
                 left = left[self.connection.send(left[:WRITE_SLICE]):]

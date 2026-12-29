@@ -12,8 +12,8 @@ kept. A session outside the named projects is a state and nothing else.
 docs/live-snapshot.md states the rules, and the format, which
 gantry.live_snapshot reads.
 
-`gantry snapshot` ends by its time limit and passes no `stop`. #281 is to be the
-first user of `stop`, which ends a snapshot that is being taken.
+`gantry snapshot` ends by its time limit and passes no `stop`. `gantry
+machine-serve` passes one, which ends a snapshot that is being taken.
 """
 
 import json
