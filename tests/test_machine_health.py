@@ -397,6 +397,10 @@ def disk(health):
     return next((figure for figure in health.figures if figure.kind == mh.DISK), None)
 
 
+def sensor(health):
+    return next((figure for figure in health.figures if figure.kind == mh.SENSOR), None)
+
+
 def test_disks_that_hold_no_files_do_not_strain(tmp_path, serve):
     """The full tmpfs, read-only image and recovery partition are in the answers, and count once the one thing that
     leaves each out is taken away."""
@@ -461,6 +465,85 @@ def test_leave_out_disks(tmp_path, serve):
     assert (got.health, disk(got).where) == (mh.UP, "/")
     got = one(tmp_path, serve, answer, prometheus='leave_out_disks = ["/backup", "E:", "/"]\n')
     assert (got.health, got.missing, disk(got)) == (mh.UP, ("disk", "sensor"), None)
+
+
+def test_a_left_out_sensor_over_its_limit_strains_nothing(tmp_path, serve):
+    """The recorded sensor is at 94 percent of its critical value (#348)."""
+    limit, leave_out = "sensor_percent_limit = 90\n", 'leave_out_sensors = ["coretemp temp1"]\n'
+    got = one(tmp_path, serve, body("linux-up"), prometheus=limit)
+    assert (got.health, got.reasons) == (mh.STRAINED, ("sensor is over its limit",))
+    got = one(tmp_path, serve, body("linux-up"), prometheus=limit + leave_out)
+    assert (got.health, got.missing, got.reasons, sensor(got)) == (mh.UP, ("sensor",), (NO_SENSOR,), None)
+    assert kinds(got) == ["load per core", "memory", "disk"]
+    # The other figures still decide.
+    got = one(tmp_path, serve, body("linux-up"), prometheus=limit + leave_out + "memory_percent_limit = 1\n")
+    assert (got.health, got.reasons) == (mh.STRAINED, ("memory is over its limit", NO_SENSOR))
+
+
+def two_sensors(percent, *more):
+    """A fine machine with `acpitz temp1` at 140 percent of its critical value and `coretemp temp1` at `percent`."""
+    return (*FINE, ("sensor", "140", {"chip": "acpitz", "sensor": "temp1"}),
+            ("sensor", percent, {"chip": "coretemp", "sensor": "temp1"}), *more)
+
+
+def test_a_left_out_sensor_is_never_the_worst(tmp_path, serve):
+    """It is dropped before the worst is chosen, so the next one counts, in either order of the samples."""
+    leave_out = 'leave_out_sensors = ["acpitz temp1"]\n'
+    for step in (1, -1):
+        hot, cool = (vector(*two_sensors(percent)[::step]) for percent in ("99", "50"))
+        got = one(tmp_path, serve, hot)
+        assert (sensor(got).value, sensor(got).where) == (140, "acpitz temp1")
+        got = one(tmp_path, serve, hot, prometheus=leave_out)
+        assert (got.health, got.reasons) == (mh.STRAINED, ("sensor is over its limit",))
+        assert (sensor(got).value, sensor(got).where) == (99, "coretemp temp1")
+        got = one(tmp_path, serve, cool, prometheus=leave_out)
+        assert (got.health, got.reasons, sensor(got).where) == (mh.UP, (), "coretemp temp1")
+
+
+def test_leave_out_sensors_compares_exactly(tmp_path, serve):
+    def left_out(answer, entry):
+        return one(tmp_path, serve, answer, prometheus=f"leave_out_sensors = [{toml_key(entry)}]\n")
+
+    answer = vector(*two_sensors("99"))
+    base = one(tmp_path, serve, answer)
+    assert (sensor(base).value, sensor(base).where) == (140, "acpitz temp1")
+    # Green without the feature: these entries name no sensor.
+    for entry in ("ACPITZ temp1", "acpitz  temp1", "acpitz temp1 ", " acpitz temp1", "acpitz\ttemp1", "acpitz",
+                  "temp1", "acpitztemp1"):
+        assert left_out(answer, entry) == base, entry
+    assert sensor(left_out(answer, "acpitz temp1")).where == "coretemp temp1"
+    # The name Prometheus gives is not folded either.
+    answer = vector(*two_sensors("99", ("sensor", "150", {"chip": "PNP0C14:00", "sensor": "temp2"})))
+    assert sensor(one(tmp_path, serve, answer)).where == "PNP0C14:00 temp2"
+    assert sensor(left_out(answer, "PNP0C14:00 temp2")).where == "acpitz temp1"
+    assert sensor(left_out(answer, "pnp0c14:00 temp2")).where == "PNP0C14:00 temp2"
+
+
+def test_an_entry_that_matches_no_sensor_changes_nothing(tmp_path, serve):
+    """Green without the feature; the second answer has no sensor at all."""
+    limit = "sensor_percent_limit = 90\n"
+    for name, health in (("linux-up", mh.STRAINED), ("windows-up", mh.UP)):
+        base = one(tmp_path, serve, body(name), prometheus=limit)
+        assert base.health == health
+        assert one(tmp_path, serve, body(name), prometheus=limit + 'leave_out_sensors = ["nvme temp1"]\n') == base
+
+
+def test_the_two_lists_are_apart(tmp_path, serve):
+    """Green without the feature: a disk's list drops no sensor, and a sensor's no disk."""
+    answer = vector(*FINE[:3], ("disk", "99", {"mountpoint": "/", "fstype": "ext4"}),
+                    ("sensor", "99", {"chip": "coretemp", "sensor": "temp1"}))
+    for text in ('leave_out_disks = ["coretemp temp1"]\n', 'leave_out_sensors = ["/"]\n'):
+        got = one(tmp_path, serve, answer, prometheus=text)
+        assert (got.health, got.reasons) == (mh.STRAINED, ("disk is over its limit", "sensor is over its limit"))
+        assert (disk(got).where, sensor(got).where) == ("/", "coretemp temp1")
+
+
+def test_a_machine_left_with_no_figure_is_unknown(tmp_path, serve):
+    """As test_only_a_sensor, with its one sensor left out."""
+    got = one(tmp_path, serve, without("linux-up", "load", "memory", "disk"),
+              prometheus='leave_out_sensors = ["coretemp temp1"]\n')
+    assert (got.health, got.reasons, got.figures) == (mh.UNKNOWN, (SILENT,), ())
+    assert got.missing == ("load", "memory", "disk", "sensor")
 
 
 # --- the figures ----------------------------------------------------------------------------------
