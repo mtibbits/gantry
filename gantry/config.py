@@ -136,6 +136,7 @@ PROMETHEUS_KEYS = (
     Key("disk_percent_limit", "percent", False, 95, "#287", "`disk_percent_limit`"),
     Key("sensor_percent_limit", "percent", False, 98, "#287", "`sensor_percent_limit`"),
     Key("leave_out_disks", "strings", False, (), "#287", "`leave_out_disks`"),
+    Key("leave_out_sensors", "strings", False, (), "#348", "`leave_out_sensors`"),
 )
 
 # The page server's table (#64): only gantry serve reads it. The loader checks each value's
@@ -259,6 +260,7 @@ class PrometheusSettings:
     disk_percent_limit: int | float
     sensor_percent_limit: int | float
     leave_out_disks: tuple[str, ...]
+    leave_out_sensors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -821,6 +823,7 @@ def load_config(path) -> Config:
         values = {key.name: prometheus_table.get(key.name, key.default) for key in PROMETHEUS_KEYS}
         values["file"] = resolved("prometheus.file", values["file"])
         values["leave_out_disks"] = tuple(values["leave_out_disks"])
+        values["leave_out_sensors"] = tuple(values["leave_out_sensors"])
         prometheus = PrometheusSettings(**values)
     lane_plan = resolved("lane_plan", raw.get("lane_plan"))
     as_of = raw.get("as_of")
