@@ -1213,6 +1213,14 @@ def test_network_promise_names_snapshot():
                 "connection of its own") in text, name
 
 
+def test_snapshot_doc_says_what_a_forced_end_does():
+    limits = _flat(section(markdown_text(SNAPSHOT_DOC), "### Limits"))
+    assert "On Windows, `claude` and the processes it started end too." in limits
+    assert ("On Linux nothing stops them, neither after a SIGKILL nor after any other signal but Ctrl+C, such as the "
+            "SIGTERM that `timeout` and a service manager send: use `--timeout` instead.") in limits
+    assert "nothing stops `claude`: use" not in limits
+
+
 def test_readme_and_index_list_snapshot():
     index = markdown_text(ROOT / "docs" / "README.md")
     (item,) = [item for item in index.split("\n- ") if item.startswith("[live-snapshot.md]")]

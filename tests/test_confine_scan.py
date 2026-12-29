@@ -303,6 +303,7 @@ EXCEPTIONS = {
     ("gantry/claude_sessions.py", "ctypes.c_void_p"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "ctypes.c_uint32"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_sessions.py", "ctypes.c_int"): Admit(1, SNAPSHOT_CLAUDE),
+    ("gantry/claude_sessions.py", "ctypes.sizeof"): Admit(1, SNAPSHOT_CLAUDE),
     ("gantry/claude_transcripts.py", "gantry.roots.Roots"): Admit(1, SNAPSHOT_TRANSCRIPTS),
     ("gantry/claude_transcripts.py", "gantry.roots.add_root"): Admit(1, SNAPSHOT_TRANSCRIPTS),
     ("gantry/devagent_state.py", "gantry.roots.Roots"): Admit(2, f"starts from no root at all; {SNAPSHOT_STATE}"),

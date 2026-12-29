@@ -1,13 +1,13 @@
 """Claude Code's own list of the machine's sessions (#279).
 
-    list_sessions(environ, cwd=..., seconds=..., grace=...) -> SessionList
+    list_sessions(environ, cwd=..., seconds=..., grace=..., stop=...) -> SessionList
     parse_sessions(data) -> SessionList
 
 list_sessions runs `claude agents --json`, the one program `gantry snapshot`
-starts, for at most `seconds`, and stops it and every process it left behind on
-every way out, within `grace` more. It never raises for a fault of claude: the
-result says what is wrong, in fixed words that quote neither its output nor a
-path. docs/live-snapshot.md states the rules, and what a stop cannot reach.
+starts, for at most `seconds` or until `stop()` is true, and stops it and every
+process it left behind on every way out, within `grace` more. It never raises for
+a fault of claude: the result says what is wrong, in fixed words that quote
+neither its output nor a path. docs/live-snapshot.md states the rules, and what a stop cannot reach.
 """
 
 import os
@@ -124,9 +124,13 @@ class _Job:
     """A Windows job object: it holds a process and every child it starts from then on.
 
     Not taskkill, as the refresh job uses: that is a second program, and it
-    cannot find the children of a parent that has ended."""
+    cannot find the children of a parent that has ended.
+
+    The system ends all of them too when the job's last handle closes. This
+    process holds the only one, so they end with it even when it is ended by force."""
 
     TERMINATE, SET_QUOTA = 0x0001, 0x0100  # the rights AssignProcessToJobObject needs
+    EXTENDED_LIMITS, KILL_ON_JOB_CLOSE = 9, 0x2000  # JobObjectExtendedLimitInformation, and its flag
 
     def __init__(self):
         import ctypes  # Windows only: elsewhere there is no kernel32
@@ -135,6 +139,7 @@ class _Job:
         self.kernel = ctypes.WinDLL("kernel32")
         for name, result, arguments in (
             ("CreateJobObjectW", handle, (handle, handle)),
+            ("SetInformationJobObject", flag, (handle, flag, handle, number)),
             ("OpenProcess", handle, (number, flag, number)),
             ("AssignProcessToJobObject", flag, (handle, handle)),
             ("TerminateJobObject", flag, (handle, number)),
@@ -143,6 +148,13 @@ class _Job:
             function = getattr(self.kernel, name)
             function.restype, function.argtypes = result, arguments
         self.handle = self.kernel.CreateJobObjectW(None, None)
+        if self.handle:
+            # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, all zero but LimitFlags at byte 16. When the
+            # call fails, the job still stops its processes, but not after a forced end.
+            size = 144 if ctypes.sizeof(handle) == 8 else 112
+            limits = (number * (size // 4))()
+            limits[4] = self.KILL_ON_JOB_CLOSE
+            self.kernel.SetInformationJobObject(self.handle, self.EXTENDED_LIMITS, limits, size)
 
     def assign(self, proc) -> bool:
         """Whether the job holds `proc` now. Its number is its own: `proc` keeps the process's handle open."""
@@ -188,22 +200,23 @@ def _stop_tree(proc, job):
         pass  # nothing is left in the group
 
 
-def _watch(proc, tied, drain, end) -> str | None:
+def _watch(proc, tied, drain, end, stop) -> str | None:
     """Wait until claude ends by itself (None), or for the reason to stop it."""
     if not tied and not _leader_exited(proc):
         return NOT_TIED
     while not _leader_exited(proc) and not drain.too_large:
-        if time.monotonic() >= end:
+        if stop() or time.monotonic() >= end:
             return TIMED_OUT
         time.sleep(POLL_SECONDS)
     return None
 
 
-def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
+def list_sessions(environ, *, cwd, seconds: float, grace: float, stop=lambda: False) -> SessionList:
     """The machine's sessions as claude lists them, or why they were not read.
 
     `environ` finds the program and becomes its environment. It runs in `cwd`
-    for at most `seconds`; ending what is left of it then takes at most `grace`."""
+    for at most `seconds`; ending what is left of it then takes at most `grace`.
+    Once `stop()` is true, the time counts as over, and no program is started."""
     program = find_program("claude", environ)
     if program is None:
         return SessionList((), NOT_FOUND)
@@ -211,6 +224,8 @@ def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
         return SessionList((), NOT_STARTED)
     if os.name != "nt" and getattr(os, "waitid", None) is None:
         return SessionList((), NOT_SAFE)  # macOS before Python 3.13
+    if stop():
+        return SessionList((), TIMED_OUT)
     end = time.monotonic() + seconds
     job = _Job() if os.name == "nt" else None
     try:
@@ -226,7 +241,7 @@ def list_sessions(environ, *, cwd, seconds: float, grace: float) -> SessionList:
         tied = job is None or job.assign(proc)  # first: a child started before it is not in the job
         drain = _Drain(proc.stdout)
         drain.start()
-        problem = _watch(proc, tied, drain, end)
+        problem = _watch(proc, tied, drain, end, stop)
     finally:
         _stop_tree(proc, job)
         end = time.monotonic() + grace
