@@ -120,6 +120,7 @@ def test_output_passes_the_reader(made, tmp_path):
     (["--project", "harbor", "--timeout", "0"], "argument --timeout: must be a whole number from 1 to 600"),
     (["--project", "harbor", "--timeout", "601"], "argument --timeout: must be a whole number from 1 to 600"),
     (["--project", "harbor", "--timeout", "x"], "argument --timeout: must be a whole number from 1 to 600"),
+    (["--project", "harbor", "--timeout", "00010"], "argument --timeout: must be a whole number from 1 to 600"),
     (["--project", "harbor", "--machine", ""], "argument --machine: must be a name"),
     (["--project", "harbor", "--machine", "two words"], "argument --machine: must be a name"),
     (["--project", "harbor", "--config", "x.toml"], "unrecognized arguments: --config x.toml"),

@@ -351,10 +351,10 @@ only then the planning directories. **No default installation config is ever
 read**, from the working directory, the home folder or the environment.
 
 `gantry snapshot` and `gantry machine-serve` have roots of their own, all
-read-only: devagent's
-`config.toml`, the two state files of each project they are given, and that
-project's planning directory, and Claude Code's folder of transcripts,
-`projects` in `CLAUDE_CONFIG_DIR` or in `.claude` in the home folder.
+read-only: devagent's `config.toml`, the two state files of each project they
+are given, and that project's planning directory, and Claude Code's folder of
+transcripts, `projects` in `CLAUDE_CONFIG_DIR` or in `.claude` in the home
+folder.
 They open the transcript of every listed session, whatever its project, since
 that is where the issue it works on is found. Of a session they find to be in a
 project that is not named, they give the state alone. They compare the folder
@@ -362,24 +362,25 @@ each session runs in with the projects' folders, which resolves those paths
 and opens none of them.
 
 **Writable roots** depend on the command. `gantry build` may write only under
-`output_dir`; `gantry portfolio` and `gantry fires` write nothing; `gantry
-refresh` writes only under its `[refresh] dir`, and `gantry serve`, `gantry
-snapshot` and `gantry machine-serve` write nothing. Every other root is
-read-only. A write, rename or removal must act below some writable root: at a
-root's own path it would change the folder above. Creating the root folder is
-the one exception. A root inside a writable root is an ordinary path of the
-outer one. A writable root may not equal or contain an input root (either
-config file, a planning directory, a site's `history` directory or the package
-directory): that is a config error, exit 1, naming the key (`output_dir`, or
-`refresh.dir` for `gantry refresh`) and every input it holds. The files the
-other path keys name (`portfolio_file`, `fires_list`, `lane_plan`,
-`requirements`, `estimates`, `verification`, a machine's `file`, `[prometheus]
-file`) are not input roots for this rule: one may sit inside `output_dir`, and
-a build can then overwrite it. This refuses some configs that worked before
-the rule: an `output_dir` of `.` beside the installation config, for example,
-now fails `gantry build` with `key 'output_dir' contains the config file
-itself`. Point `output_dir` at a folder of its own, such as `out`. A missing
-`output_dir` and its missing parents are still created.
+`output_dir`; `gantry portfolio` and `gantry fires` write nothing;
+`gantry refresh` writes only under its `[refresh] dir`, and `gantry serve`,
+`gantry snapshot` and `gantry machine-serve` write nothing.
+Every other root is read-only. A write,
+rename or removal must act below some writable root: at a root's own path it
+would change the folder above. Creating the root folder is the one exception.
+A root inside a writable root is an ordinary path of the outer one. A writable
+root may not equal or contain an input root (either config file, a planning
+directory, a site's `history` directory or the package directory): that is a
+config error, exit 1, naming the key (`output_dir`, or `refresh.dir` for
+`gantry refresh`) and every input it holds. The files the other path keys name
+(`portfolio_file`, `fires_list`, `lane_plan`, `requirements`, `estimates`,
+`verification`, a machine's `file`, `[prometheus] file`) are not input roots for this rule: one may
+sit inside `output_dir`, and a build can then overwrite it.
+This refuses some configs that worked before the rule: an `output_dir` of
+`.` beside the installation config, for example, now fails `gantry build`
+with `key 'output_dir' contains the config file itself`. Point `output_dir` at a
+folder of its own, such as `out`. A missing `output_dir` and its missing
+parents are still created.
 
 **Git reads a history directory's repository.** To read a site's `WBS.md`
 history ([the rules](wbs-history.md)), Gantry starts git, a child process,

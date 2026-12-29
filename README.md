@@ -230,8 +230,8 @@ line, delete the clone's `build` folder, run Scheduling's pip line again,
 then start the job again. A `gantry serve` started from that install runs
 the code it started with: stop it before the pip line and start it again
 after, as [Starting the server at boot](docs/refresh-and-serve.md#starting-the-server-at-boot)
-set it up. So does a `gantry machine-serve`, on each machine that has one
-([Starting it at boot](docs/machine-service.md#starting-it-at-boot)).
+set it up. The same holds for a `gantry machine-serve`, on each machine that
+has one ([Starting it at boot](docs/machine-service.md#starting-it-at-boot)).
 <!-- upgrade:end -->
 
 ### Uninstall

@@ -121,10 +121,11 @@ ASKS_FOR_MORE = {
 @pytest.mark.verifies("gantry:FR-39")
 def test_the_command_line_alone_decides_what_is_served(home, monkeypatch, capsys):
     monkeypatch.setattr(ms, "KEEP_SECONDS", -1)  # so that every answer is from a snapshot of its own
-    taken, real = [], snapshot_writer.take_snapshot
+    taken, stops, real = [], [], snapshot_writer.take_snapshot
 
     def take(projects, **kw):
         taken.append((tuple(projects), kw["text"], kw["machine"], kw["seconds"]))
+        stops.append(kw["stop"])
         return real(projects, **kw)
 
     monkeypatch.setattr(snapshot_writer, "take_snapshot", take)
@@ -148,6 +149,7 @@ def test_the_command_line_alone_decides_what_is_served(home, monkeypatch, capsys
     assert cli.main(arguments(port, "--no-text")) == 0
     assert len(bodies) == 3 and len(taken) >= 3
     assert set(taken) == {(("harbor",), False, "gannet", cli.TIMEOUT_DEFAULT)}
+    assert all(stop() for stop in stops)  # each was told that the service stopped
     for body in bodies:
         got = read_back(body)
         assert got.projects == ("harbor",) and got.text_left_out is True
@@ -179,6 +181,7 @@ def test_ctrl_c_before_listening(home, monkeypatch, capsys):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(devagent_state, "read_state", interrupted)
+    monkeypatch.setattr(ms, "run", lambda *args, **kw: pytest.fail("it went on to serve"))
     assert cli.main(arguments()) == 130
     assert capsys.readouterr() == ("", "")
 
@@ -222,16 +225,18 @@ def test_child_ends_a_hung_claude(made, tmp_path, ending):  # noqa: F811
         assert b"cannot listen" in err and attempt < 2, err
     try:
         assert first.decode().rstrip("\r\n") == f"serving on 127.0.0.1 port {port}"
-        assert ask(port).status == 503
-        wait_for_beats(beats)
-        if ending == "forced":
-            child.kill()
-            child.wait(timeout=deadline.left())
-        else:
-            child.send_signal(getattr(signal, ending))
-            _, err = child.communicate(timeout=deadline.left())
-            assert (child.returncode, err) == (0, b"")
-        assert_beats_stop(beats)
+        with socket.create_connection(("127.0.0.1", port), timeout=deadline.left()) as reader:
+            reader.sendall(f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+            # Stopped at once, not after the answer: `claude` would then soon reach its own time limit.
+            wait_for_beats(beats)
+            if ending == "forced":
+                child.kill()
+                child.wait(timeout=deadline.left())
+            else:
+                child.send_signal(getattr(signal, ending))
+                _, err = child.communicate(timeout=deadline.left())
+                assert (child.returncode, err) == (0, b"")
+            assert_beats_stop(beats)
     finally:
         if child.poll() is None:
             child.kill()

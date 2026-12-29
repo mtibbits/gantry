@@ -360,8 +360,9 @@ issues get the rest. What is not read in time, transcripts or an issue, is in
 - Exit 130: Ctrl+C. `claude` is stopped first. What is on standard output, if
   the writing had begun, is not whole.
 
-A whole run took about a second on the one machine measured. A limit of one or
-two seconds may therefore leave too little time for `claude`.
+Whole runs took from under one second to more than two on the one machine
+measured. A limit of one or two seconds may therefore leave too little time for
+`claude`.
 
 ### Limits
 

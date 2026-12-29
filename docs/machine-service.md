@@ -38,9 +38,9 @@ The checks run in this order, and the first that fails decides:
 | 200 | the snapshot, as `application/json` |
 
 Each of these refusals has a short fixed body. `HEAD` answers as `GET` would,
-with no body. A request with no HTTP version gets no answer, and one that is
-malformed or too long gets the error of Python's own server, before any of these
-checks.
+with no body. A request with no HTTP version, or with one that is not supported
+such as `HTTP/2.0`, gets no answer. One that is malformed or too long gets the
+error of Python's own server, before any of these checks.
 
 Every answer carries `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -81,9 +81,10 @@ one in memory.
   the same moment cost one snapshot. A reader waits 2 seconds at most, and then
   gets the newest there is, when that is less than two minutes old.
 - With none that recent, the answer is 503. The snapshot goes on being taken,
-  so a later request can have it. Where taking one needs more than 2 seconds, a
-  reader that asks less often than every two minutes gets 503 each time, unless
-  it asks again a few seconds later.
+  so a later request can have it. Taking one can need more than 2
+  seconds, so the first request may get 503. Where it does, a reader
+  that asks less often than every two minutes gets 503 each time, unless it asks
+  again a few seconds later.
 - A snapshot gets 10 seconds, as with `gantry snapshot`'s default time limit.
   With a `claude` that hangs it still ends, and `not_read` says what is missing.
 
@@ -112,6 +113,10 @@ command fetches a snapshot from an address yet
 Run it as the user whose sessions it reports: it finds devagent's folder and
 Claude Code's in that user's home folder. It must start after a reboot with no
 one logged in, and only when its address is up.
+
+Install Gantry on that machine from a clone checked out at a release tag, into
+a virtual environment of its own, as [Scheduling](refresh-and-serve.md#scheduling)
+shows. `<python>` below is that environment's Python, by its full path.
 
 A service's `PATH` is often shorter than a terminal's. When the snapshot's
 `not_read` says `claude was not found on PATH`, that is why. `<PATH>` below is
@@ -196,6 +201,8 @@ end gives the code the system sets.
   two minutes old, and then 503. A start waits for such a drive too, before the
   service listens.
 - It serves 32 connections at a time, and closes one more without an answer.
+  Nothing limits how many of them one client holds, so a client that can reach
+  the port can keep the reading server out.
 - Each connection lasts 10 seconds in all, from the moment the service takes it up
   to the last byte of the answer. An answer that takes longer is cut off.
 - A snapshot larger than 8 MB is served, and its reader refuses it: name fewer
@@ -203,4 +210,11 @@ end gives the code the system sets.
 - When a project leaves devagent's config while the service runs, no new
   snapshot can be taken. Readers get 503 once the last one is two minutes old,
   and standard error names `UnknownProject`.
+- A process that `claude` leaves in a session of its own, holding `claude`'s
+  output open, costs the service one thread and one open file for each snapshot,
+  until that process ends.
+- When standard error is a pipe that nobody reads, and it is full, the service
+  can stay alive after a stop, with its port closed. End it by force then.
+- When the `serving on` line cannot be printed, such as to a full disk, the
+  service ends with Python's own error text and exit code 120.
 - Every [limit of the snapshot itself](live-snapshot.md#limits) holds here too.

@@ -22,10 +22,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from gantry import http_rules
+from gantry import http_rules, live_fetch
 from gantry import machine_serve as ms
 from gantry import snapshot_keeper as sk
-from gantry.live_snapshot import Dependency, IssueRecord, NotRead, Session, Snapshot, StoppedBefore
+from gantry.live_snapshot import MAX_BYTES, Dependency, IssueRecord, NotRead, Session, Snapshot, StoppedBefore
 from gantry.snapshot_writer import take_snapshot, to_json
 from helpers_snapshot import assert_beats_stop, hung_claude, made_up_home, read_back, until, wait_for_beats
 from test_serve import (
@@ -156,6 +156,15 @@ def test_snapshot_is_answered():
     assert (head.status, head.body) == (200, b"")
     for name in ("Content-Type", "Content-Length"):
         assert head.header(name) == got.header(name)
+
+
+@pytest.mark.verifies("gantry:FR-39")
+def test_gantrys_own_fetch_reads_it():
+    """The two ends together: gantry/live_fetch.py is the reader this service is for."""
+    with serving() as server:
+        url = f"http://127.0.0.1:{server.server_address[1]}{PATH}"
+        body, reason = live_fetch.fetch_all({"gannet": url}, LONG, MAX_BYTES)["gannet"]
+    assert reason is None and read_back(body, TAKEN).taken_at == TAKEN
 
 
 @pytest.mark.verifies("gantry:FR-39")

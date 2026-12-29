@@ -267,7 +267,7 @@ def _machine(text):
 
 def _whole_number(least, most):
     def number(text):
-        if not (text.isascii() and text.isdigit() and len(text) < 6 and least <= int(text) <= most):
+        if not (text.isascii() and text.isdigit() and len(text) <= len(str(most)) + 1 and least <= int(text) <= most):
             raise argparse.ArgumentTypeError(f"must be a whole number from {least} to {most}")
         return int(text)
 

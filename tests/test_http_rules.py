@@ -7,6 +7,7 @@ tests/test_machine_serve.py's, through gantry machine-serve.
 import inspect
 import ipaddress
 import json
+import os
 import subprocess
 import sys
 
@@ -46,6 +47,13 @@ def test_listen_address_refuses(row):
         http_rules.listen_address(text)
     assert refused.value.why == why
     assert refused.value.address == (None if why == http_rules.WHY_NOT_LITERAL else ipaddress.ip_address(text))
+
+
+@pytest.mark.parametrize("server", [serve._Server, machine_serve._Server], ids=["serve", "machine-serve"])
+def test_both_servers_take_the_listener_settings(server):
+    assert (server.daemon_threads, server.request_queue_size) == (True, 128)
+    # True on Windows would let a second listener take the same port.
+    assert server.allow_reuse_address is (os.name != "nt")
 
 
 def test_each_refusal_has_a_reason_of_its_own():
