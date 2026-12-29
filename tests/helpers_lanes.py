@@ -30,7 +30,7 @@ LIVE = Path(__file__).resolve().parent.parent / "samples" / "live"
 def without_sample_times(page):
     """The text of the sample's lane board without the times that the sample's snapshot files give: any other
     time on it would come from the clock. Both snapshots' own times must be there."""
-    files = [json.loads(path.read_bytes()) for path in LIVE.glob("*.json")]
+    files = [one for path in LIVE.glob("*.json") if "snapshot_version" in (one := json.loads(path.read_bytes()))]
     given = {one["taken_at"] for one in files}
     assert len(given) == 2 and all(shown_time(at) in page for at in given)
     given |= {session["since"] for one in files for session in one["sessions"] if "since" in session}

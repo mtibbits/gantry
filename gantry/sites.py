@@ -20,6 +20,7 @@ from gantry.config import (
     ID_TOKEN_RE,
     KEYS,
     MACHINE_KEYS,
+    PROMETHEUS_KEYS,
     REFRESH_KEYS,
     SITE_KEYS,
     ConfigError,
@@ -212,15 +213,15 @@ def config_roots(config, *, purpose="build"):
             for label, path in labelled_paths(f"site.{name}.{key.name}", value):
                 # A site's directory (`history`, #28) is an input: git reads its repository.
                 roots = add(roots, path, label, key, is_input=key.root == "directory")
-    for key in REFRESH_KEYS:
-        value = getattr(config.refresh, key.name)
-        if key.root is not None and value is not None:
-            roots = add(roots, value, f"refresh.{key.name}", key, is_input=False)
-    for name, machine in config.machines.items():
-        for key in MACHINE_KEYS:
-            value = getattr(machine, key.name)
+    tables = [("refresh", config.refresh, REFRESH_KEYS),
+              *((f"machine.{name}", machine, MACHINE_KEYS) for name, machine in config.machines.items())]
+    if config.prometheus is not None:
+        tables.append(("prometheus", config.prometheus, PROMETHEUS_KEYS))
+    for dotted, settings, keys in tables:
+        for key in keys:
+            value = getattr(settings, key.name)
             if key.root is not None and value is not None:
-                roots = add(roots, value, f"machine.{name}.{key.name}", key, is_input=False)
+                roots = add(roots, value, f"{dotted}.{key.name}", key, is_input=False)
     for site in parsed:
         if site.planning_dir is None:
             continue

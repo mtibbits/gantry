@@ -406,6 +406,11 @@ case's own: UC-3 needs QA-1.
   transcripts. The transcripts are no promised interface: one module knows
   their format, and skips a line it does not understand
   ([what is taken from them](live-snapshot.md#what-a-transcript-tells)).
+- EI-16: The installation's Prometheus server: the answers of its instant
+  query to the queries Gantry defines, over the metrics of node_exporter and
+  windows_exporter ([the queries](machine-health.md#the-queries)). They come from the server
+  or from a file, as the installation config says. An answer that cannot be
+  read makes a machine's health unknown, never good.
 
 ## Constraints
 

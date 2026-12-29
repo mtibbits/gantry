@@ -1914,7 +1914,7 @@ planning directory (`devdoc_dir`) it names, `output_dir`, and each other
 configured path (`portfolio_file`, `fires_list`, `lane_plan`, and each
 `site.<name>.requirements`, `site.<name>.estimates`,
 `site.<name>.history`, `site.<name>.verification` and
-`machine.<name>.file` path). The sample
+`machine.<name>.file` path, and `prometheus.file`). The sample
 directory is `samples/` in the Gantry source tree the running package was
 loaded from; an installation with no source tree is never in sample mode,
 and a copy of the samples anywhere else is not either. It is the same test
@@ -1922,8 +1922,8 @@ the run's file confinement uses ([Where a build may read and
 write](config.md#where-a-build-may-read-and-write)). Both sides are compared after links are
 resolved and case is folded as the host folds it, so a folder that does not
 exist yet (`samples/out` before the first build) is inside, and `samples-x`
-or `samples/../x` is not. A config that gives a machine a `url` is never in
-sample mode, since what the machine's service answers is not sample data. No
+or `samples/../x` is not. A config that gives a machine or Prometheus a `url` is
+never in sample mode, since what a service answers is not sample data. No
 flag or config key switches sample mode on.
 
 ## Page safety

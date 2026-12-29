@@ -354,6 +354,7 @@ def test_a_build_with_only_addresses_opens_no_socket(tmp_path):
     for name in names:
         replace_bytes(copy / "gantry.sample.toml", f'file = "live/{name}.json"',
                       f'url = "http://{name}.example/snapshot.json"')
+    replace_bytes(copy / "gantry.sample.toml", 'file = "live/health.json"', 'url = "http://prometheus.example:9090"')
     ran = subprocess.run([sys.executable, "-P", "-B", "-c", NO_SOCKET, str(copy / "gantry.sample.toml")],
                          env=child_env(ROOT), capture_output=True, timeout=60)
     assert ran.returncode == 0, ran.stderr.decode("utf-8", "replace")

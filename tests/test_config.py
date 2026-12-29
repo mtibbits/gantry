@@ -68,6 +68,15 @@ FROM_3_TO_60 = "an integer from 3 to 60"
 URL_RULE = ("key 'machine.gannet.url' must be an address such as \"https://gannet.example:8443/snapshot.json\": http or "
             "https, a host of lower-case letters, digits, '-' and '.' or an IPv6 address in brackets, an optional port, "
             "and a path of letters, digits and '._~-', with no user name, query or fragment")
+PROM = "\n[prometheus]\n"
+PROM_URL = PROM + 'url = "http://prometheus.example:9090"\n'
+PROM_URL_RULE = URL_RULE.replace("machine.gannet.url", "prometheus.url").replace(
+    "https://gannet.example:8443/snapshot.json", "https://prometheus.example:9090")
+FROM_90_TO_3600 = "an integer from 90 to 3600"
+PERCENT = "a number over 0 and at most 100"
+LOAD_LIMIT = "a number over 0 and at most 1000"
+STRINGS = "a list of non-empty strings"
+LIMIT_KEYS = ("cpu_percent_limit", "memory_percent_limit", "disk_percent_limit", "sensor_percent_limit")
 PATHS = "must be a path string or a non-empty list of path strings"
 SV = "\n[serve]\n"
 PORT = "an integer from 1 to 65535"
@@ -175,6 +184,29 @@ ERROR_CASES = {
     **{f"live-fetch-{name}": (_raw(tail=LIVE + f"fetch_timeout_seconds = {value}\n"),
                               ["'live.fetch_timeout_seconds'", FROM_3_TO_60])
        for name, value in {"2": "2", "61": "61", "bool": "true", "float": "3.0", "string": '"3"'}.items()},
+    "machine-travels-int": (_raw(tail=GANNET + 'file = "g.json"\ntravels = 1\n'),
+                            ["key 'machine.gannet.travels' must be true or false, not 1"]),
+    "prometheus-not-table": (_raw(prometheus="1"), ["key 'prometheus' must be a table, not 1"]),
+    "prometheus-unknown-key": (_raw(tail=PROM_URL + "foo = 1\n"), ["unknown key 'prometheus.foo'"]),
+    "prometheus-both": (_raw(tail=PROM_URL + 'file = "h.json"\n'),
+                        ["keys 'prometheus.url' and 'prometheus.file' are both set; [prometheus] has one of them"]),
+    "prometheus-neither": (_raw(tail=PROM), ["key 'prometheus' has neither 'url' nor 'file'; it has one of them"]),
+    "prometheus-url-int": (_raw(tail=PROM + "url = 3\n"), ["key 'prometheus.url' must be a string, not 3"]),
+    "prometheus-file-int": (_raw(tail=PROM + "file = 3\n"), ["key 'prometheus.file' must be a path string, not 3"]),
+    "prometheus-file-empty": (_raw(tail=PROM + 'file = ""\n'),
+                              ["key 'prometheus.file' must be a path string, not an empty string"]),
+    **{f"prometheus-window-{value}": (_raw(tail=PROM_URL + f"answered_within_seconds = {value}\n"),
+                                      ["key 'prometheus.answered_within_seconds' must be " + FROM_90_TO_3600])
+       for value in ("89", "3601", "true", "90.0")},
+    **{f"prometheus-{key}-{value}": (_raw(tail=PROM_URL + f"{key} = {value}\n"),
+                                     [f"key 'prometheus.{key}' must be {PERCENT}, not "])
+       for key in LIMIT_KEYS for value in ("0", "-1", "101", "true", "inf", "nan", '"90"')},
+    **{f"prometheus-load-{value}": (_raw(tail=PROM_URL + f"load_per_core_limit = {value}\n"),
+                                    [f"key 'prometheus.load_per_core_limit' must be {LOAD_LIMIT}, not "])
+       for value in ("0", "1001", "true", "nan")},
+    **{f"prometheus-leave-out-{name}": (_raw(tail=PROM_URL + f"leave_out_disks = {value}\n"),
+                                        [f"key 'prometheus.leave_out_disks' must be {STRINGS}, not "])
+       for name, value in {"string": '"/x"', "empty-entry": '[""]', "int-entry": "[1]"}.items()},
     "serve-not-table": (_raw(serve="1"), ["'serve'", "must be a table"]),
     "serve-unknown-key": (_raw(tail=SV + "foo = 1\n"), ["'serve.foo'"]),
     "serve-port-0": (_raw(tail=SV + "port = 0\n"), ["'serve.port'", PORT]),
@@ -710,7 +742,7 @@ def test_docs_list_every_key():
     missing = [
         key.name
         for key in (cfg.KEYS + cfg.SITE_KEYS + cfg.REQUIREMENTS_KEYS + cfg.REFRESH_KEYS + cfg.MACHINE_KEYS
-                    + cfg.LIVE_KEYS + cfg.SERVE_KEYS + cfg.LOOK_BACK_KEYS + cfg.LINK_KEYS)
+                    + cfg.LIVE_KEYS + cfg.PROMETHEUS_KEYS + cfg.SERVE_KEYS + cfg.LOOK_BACK_KEYS + cfg.LINK_KEYS)
         if not any(row[0] == key.doc_name and key.owner in row for row in rows)
     ]
     assert missing == []
@@ -733,7 +765,7 @@ def test_every_key_has_a_field():
     refresh_fields = {f.name for f in dataclasses.fields(cfg.RefreshSettings)}
     missing += [key.name for key in cfg.REFRESH_KEYS if key.name not in refresh_fields]
     for registry, record in ((cfg.MACHINE_KEYS, cfg.MachineSettings), (cfg.LIVE_KEYS, cfg.LiveSettings),
-                             (cfg.LINK_KEYS, cfg.LinkSettings)):
+                             (cfg.PROMETHEUS_KEYS, cfg.PrometheusSettings), (cfg.LINK_KEYS, cfg.LinkSettings)):
         named = {f.name for f in dataclasses.fields(record)}
         missing += [key.name for key in registry if key.name not in named]
     serve_fields = {f.name for f in dataclasses.fields(cfg.ServeSettings)}
@@ -956,7 +988,9 @@ def test_live_defaults_and_bounds(tmp_path):
 
 
 def test_config_version_did_not_move(tmp_path):
-    p = write_config(tmp_path, tail=GANNET + 'file = "g.json"\n' + LIVE + "max_age_seconds = 60\n")
+    p = write_config(tmp_path, tail=GANNET + 'file = "g.json"\ntravels = true\nprometheus_label = "host"\n'
+                     'prometheus_value = "gannet"\n' + LIVE + "max_age_seconds = 60\n"
+                     + PROM_URL + "answered_within_seconds = 600\n")
     assert cfg.CONFIG_VERSION == cfg.load_config(p).config_version == 2
 
 
@@ -970,15 +1004,119 @@ def test_config_doc_machine_rows():
         "fetch_timeout_seconds": (FROM_3_TO_60, "`3`", "#282"),
     }
     for name, (kind, default, owner) in expected.items():
-        cells = [cell.strip() for cell in _doc_row(name).split("|")[1:-1]]
+        cells = [cell.strip() for cell in _doc_row(name, owner).split("|")[1:-1]]
         assert kind in cells[1] and cells[3].startswith(default), cells
         assert cells[5] == owner, cells
-    assert "only when `lane_plan` is set" in _doc_row("file")
-    for name in ("file", "url"):
-        assert "one of `file` and `url`" in _doc_row(name)
-    assert "never connects" in _doc_row("url") and "`not read by a build`" in _doc_row("url")
-    assert "not [sample mode]" in _doc_row("url")
+    file_row, url_row = _doc_row("file", "#278"), _doc_row("url", "#282")
+    assert "only when `lane_plan` is set" in file_row
+    for row in (file_row, url_row):
+        assert "one of `file` and `url`" in row
+    assert "never connects" in url_row and "`not read by a build`" in url_row
+    assert "not [sample mode]" in url_row
     assert "more than the two seconds" in _doc_row("fetch_timeout_seconds")
+
+
+# --- the [prometheus] table and each machine's label (#287) ---------------------------
+
+
+def _labelled(label, value='"gannet"'):
+    """A machine table's text with a Prometheus label; json.dumps gives a TOML basic string."""
+    return GANNET + f'file = "g.json"\nprometheus_label = {json.dumps(label)}\nprometheus_value = {value}\n'
+
+
+def _refusal(folder, tail):
+    with pytest.raises(cfg.ConfigError) as refused:
+        cfg.load_config(write_config(folder, tail=tail))
+    return str(refused.value).split(": ", 1)[1]
+
+
+@pytest.mark.parametrize("name", ["my-label", "1a", "", "__name__", "__x", "h\xf4te", "a b", 'a"b', "host\n"])
+def test_prometheus_label_name_is_refused(tmp_path, name):
+    assert _refusal(tmp_path, _labelled(name)) == (
+        "key 'machine.gannet.prometheus_label' must be a Prometheus label name of ASCII letters, digits and '_', "
+        f"with no digit first and not '__' first, not {ascii(name)}")
+
+
+@pytest.mark.parametrize("name", ["host", "_h1", "Machine"])
+def test_prometheus_label_name_loads(tmp_path, name):
+    machine = cfg.load_config(write_config(tmp_path, tail=_labelled(name))).machines["gannet"]
+    assert (machine.prometheus_label, machine.prometheus_value, machine.travels) == (name, "gannet", False)
+
+
+def test_prometheus_value(tmp_path):
+    for n, value in enumerate(['we"ird', "a\\b", "{}", "h\xf4te", "x" * 128]):
+        c = cfg.load_config(write_config(tmp_path / f"good-{n}", tail=_labelled("host", json.dumps(value))))
+        assert c.machines["gannet"].prometheus_value == value
+    for n, value in enumerate(["", "x" * 129, "a\nb", "a\tb"]):
+        assert _refusal(tmp_path / f"bad-{n}", _labelled("host", json.dumps(value))) == (
+            f"key 'machine.gannet.prometheus_value' must be 1 to 128 printable characters, not {ascii(value)}")
+    for only in ("prometheus_label", "prometheus_value"):
+        assert _refusal(tmp_path / only, GANNET + f'file = "g.json"\n{only} = "host"\n') == (
+            "keys 'machine.gannet.prometheus_label' and 'machine.gannet.prometheus_value' go together; "
+            f"only '{only}' is set")
+
+
+@pytest.mark.parametrize("url", ["https://keeper:s3cret@prometheus.example/", "http://prometheus.example/?token=s3cret",
+                                 "http://prometheus.example/#s3cret", "ftp://prometheus.example/s3cret"])
+def test_prometheus_url_is_refused(tmp_path, url):
+    """No refusal prints the address: it may hold a password."""
+    message = _refusal(tmp_path, PROM + f'url = "{url}"\n')
+    assert message == PROM_URL_RULE and "s3cret" not in message
+
+
+@pytest.mark.parametrize("url", ["http://prometheus.example", "https://prometheus.example:9090",
+                                 "https://monitor.example/prometheus/", "http://[::1]:9090/"])
+def test_prometheus_url_loads(tmp_path, url):
+    assert cfg.load_config(write_config(tmp_path, tail=PROM + f'url = "{url}"\n')).prometheus.url == url
+
+
+def test_prometheus_defaults_and_values(tmp_path):
+    assert cfg.load_config(write_config(tmp_path / "none")).prometheus is None
+    c = cfg.load_config(write_config(tmp_path / "url", tail=PROM_URL))
+    assert c.prometheus == cfg.PrometheusSettings(
+        url="http://prometheus.example:9090", file=None, answered_within_seconds=90, load_per_core_limit=2,
+        cpu_percent_limit=95, memory_percent_limit=90, disk_percent_limit=95, sensor_percent_limit=98,
+        leave_out_disks=())
+    ends = {"low": (90, 0.001, 0.001), "high": (3600, 1000, 100)}
+    for name, (window, load, percent) in ends.items():
+        c = cfg.load_config(write_config(
+            tmp_path / name, tail=PROM_URL + f"answered_within_seconds = {window}\nload_per_core_limit = {load}\n"
+            + "".join(f"{key} = {percent}\n" for key in LIMIT_KEYS)))
+        assert (c.prometheus.answered_within_seconds, c.prometheus.load_per_core_limit) == (window, load)
+        assert [getattr(c.prometheus, key) for key in LIMIT_KEYS] == [percent] * 4
+    c = cfg.load_config(write_config(tmp_path / "file", tail=PROM + 'file = "live/h.json"\n'
+                                     'leave_out_disks = ["/boot", "E:"]\n'))
+    assert c.prometheus.url is None and norm(c.prometheus.file) == norm(tmp_path / "file" / "live" / "h.json")
+    assert c.prometheus.leave_out_disks == ("/boot", "E:")
+    # The machine's keys stand without a [prometheus] table.
+    c = cfg.load_config(write_config(tmp_path / "keys", tail=_labelled("host") + "travels = true\n"))
+    assert c.prometheus is None and c.machines["gannet"].travels is True
+
+
+def test_config_doc_prometheus_rows():
+    expected = {
+        "[prometheus]": ("table", "none"),
+        "url": ("a string", "none"),
+        "file": ("path", "none"),
+        "answered_within_seconds": (FROM_90_TO_3600, "`90`"),
+        "load_per_core_limit": (LOAD_LIMIT, "`2`"),
+        "cpu_percent_limit": (PERCENT, "`95`"),
+        "memory_percent_limit": (PERCENT, "`90`"),
+        "disk_percent_limit": (PERCENT, "`95`"),
+        "sensor_percent_limit": (PERCENT, "`98`"),
+        "leave_out_disks": (STRINGS, "`[]`"),
+        "prometheus_label": ("a string", "none"),
+        "prometheus_value": ("a string of 1 to 128 printable characters", "none"),
+        "travels": ("true or false", "`false`"),
+    }
+    assert {key.name for key in cfg.PROMETHEUS_KEYS} < set(expected)
+    for name, (kind, default) in expected.items():
+        cells = [cell.strip() for cell in _doc_row(name, "#287").split("|")[1:-1]]
+        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#287", cells
+    assert "target label" in _doc_row("prometheus_label", "#287")
+    assert "not [sample mode]" in _doc_row("url", "#287")
+    adding = section(markdown_text(ROOT / "docs" / "config.md"), "## Adding a key")
+    assert "`PROMETHEUS_KEYS`" in adding and "`PrometheusSettings`" in adding
 
 
 # --- lane_plan (#283) ----------------------------------------------------------------

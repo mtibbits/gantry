@@ -910,6 +910,7 @@ def test_every_path_key_has_a_root_kind():
 # Each key registry in gantry.config, and how a root made from one of its keys is named.
 PATH_KEY_TABLES = {"KEYS": "", "SITE_KEYS": "site.s.", "REQUIREMENTS_KEYS": "requirements.",
                    "REFRESH_KEYS": "refresh.", "MACHINE_KEYS": "machine.s.", "LIVE_KEYS": "live.",
+                   "PROMETHEUS_KEYS": "prometheus.",
                    "SERVE_KEYS": "serve.", "LOOK_BACK_KEYS": "look_back.", "LINK_KEYS": "link."}
 
 
@@ -936,6 +937,7 @@ def _every_path_key(folder):
     config.sites = {"s": tables["SITE_KEYS"]}
     config.requirements, config.refresh = tables["REQUIREMENTS_KEYS"], tables["REFRESH_KEYS"]
     config.machines, config.live = {"s": tables["MACHINE_KEYS"]}, tables["LIVE_KEYS"]
+    config.prometheus = tables["PROMETHEUS_KEYS"]
     config.serve = tables["SERVE_KEYS"]
     return wanted, config_roots(config)
 
@@ -951,7 +953,7 @@ def _rootless(folder):
 def test_every_path_key_with_a_value_becomes_a_root(tmp_path):
     """A path key with no root is refused at every access (#123)."""
     wanted, _ = _every_path_key(tmp_path)
-    assert {"output_dir", "site.s.history", "refresh.dir"} <= set(wanted)
+    assert {"output_dir", "site.s.history", "refresh.dir", "prometheus.file"} <= set(wanted)
     assert _rootless(tmp_path) == []
 
 

@@ -1,0 +1,11 @@
+{
+  "prometheus": "3.17.0",
+  "exporter": "none",
+  "label": "host",
+  "value": "gannet",
+  "window": 90,
+  "query": "label_replace(max(max_over_time(up{host=\"gannet\"}[90s])), \"gantry\", \"up\", \"\", \"\") or label_replace(max by(job,instance)(last_over_time(node_load5{host=\"gannet\"}[90s])) / count by(job,instance)(last_over_time(node_cpu_seconds_total{host=\"gannet\",mode=\"idle\"}[90s])), \"gantry\", \"load\", \"\", \"\") or label_replace(clamp_min(100 - 100 * avg by(job,instance)(rate(windows_cpu_time_seconds_total{host=\"gannet\",mode=\"idle\"}[300s]) or rate(windows_cpu_time_total{host=\"gannet\",mode=\"idle\"}[300s])), 0) and on(job,instance) (last_over_time(windows_cpu_time_seconds_total{host=\"gannet\",mode=\"idle\"}[90s]) or last_over_time(windows_cpu_time_total{host=\"gannet\",mode=\"idle\"}[90s])), \"gantry\", \"cpu\", \"\", \"\") or label_replace(100 - 100 * last_over_time(node_memory_MemAvailable_bytes{host=\"gannet\"}[90s]) / last_over_time(node_memory_MemTotal_bytes{host=\"gannet\"}[90s]), \"gantry\", \"memory\", \"\", \"\") or label_replace(100 - 100 * last_over_time(windows_memory_available_bytes{host=\"gannet\"}[90s]) / last_over_time(windows_memory_physical_total_bytes{host=\"gannet\"}[90s]), \"gantry\", \"memory\", \"\", \"\") or label_replace(100 - 100 * last_over_time(node_filesystem_avail_bytes{host=\"gannet\"}[90s]) / last_over_time(node_filesystem_size_bytes{host=\"gannet\"}[90s]), \"gantry\", \"disk\", \"\", \"\") or label_replace(100 - 100 * last_over_time(windows_logical_disk_free_bytes{host=\"gannet\"}[90s]) / last_over_time(windows_logical_disk_size_bytes{host=\"gannet\"}[90s]), \"gantry\", \"disk\", \"\", \"\") or label_replace(last_over_time(node_filesystem_readonly{host=\"gannet\"}[90s]) == 1, \"gantry\", \"read_only\", \"\", \"\") or label_replace(last_over_time(windows_logical_disk_readonly{host=\"gannet\"}[90s]) == 1, \"gantry\", \"read_only\", \"\", \"\") or label_replace(100 * last_over_time(node_hwmon_temp_celsius{host=\"gannet\"}[90s]) / (last_over_time(node_hwmon_temp_crit_celsius{host=\"gannet\"}[90s]) > 0), \"gantry\", \"sensor\", \"\", \"\") or (",
+  "edited": [],
+  "status": 400,
+  "answer": {"status":"error","errorType":"bad_data","error":"invalid parameter \"query\": 1:1887: parse error: unclosed left parenthesis"}
+}
