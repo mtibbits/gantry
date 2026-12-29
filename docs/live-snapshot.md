@@ -367,9 +367,10 @@ two seconds may therefore leave too little time for `claude`.
   tied to its job object.
 - When Gantry itself is ended by force, what happens to a hung `claude` depends
   on the system. On Windows, `claude` and the processes it started end too. On
-  Linux nothing stops them, neither after a SIGKILL nor after any other signal
-  but Ctrl+C, such as the SIGTERM that `timeout` and a service manager send:
-  use `--timeout` instead.
+  Linux Gantry does not stop them, neither after a SIGKILL nor after any other
+  signal but Ctrl+C, such as the SIGTERM that `timeout` sends: use `--timeout`
+  instead. When Gantry runs as a systemd unit, systemd itself ends them with the
+  unit, unless the unit sets another `KillMode`.
 - A snapshot larger than 8 MB is printed, with a warning on standard error,
   but the reader refuses it. Large checklists and STUCK files in many issues
   at once can make one: name fewer projects then.

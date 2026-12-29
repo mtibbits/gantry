@@ -67,6 +67,7 @@ def test_gantry_serve_uses_the_shared_rules(site, monkeypatch, capsys):  # noqa:
     assert len(shared) == 9
     assert issubclass(serve._Handler, http_rules.Answers)
     assert shared.isdisjoint(vars(serve._Handler))
+    assert "timeout" not in vars(serve._Handler) and serve._Handler.timeout == http_rules.READ_TIMEOUT_SECONDS == 10
 
     with running(site.config) as server:
         assert request(server, "/").status == 200

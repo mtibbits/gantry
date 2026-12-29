@@ -53,7 +53,10 @@ def _warn(failure):
 
 
 class Keeper:
-    """Holds the latest whole snapshot, and takes the next one when a reader needs it.
+    """Holds the latest snapshot that no stop cut short, and takes the next one when a reader needs it.
+
+    One that reached its own time limit, such as with a hung `claude`, is kept like any other and
+    replaces a fuller one from before: its `not_read` says what is missing.
 
     The lock guards the three fields below it. It is never held while a snapshot is
     taken, while a reader waits, or while anything is printed."""
@@ -68,7 +71,10 @@ class Keeper:
     def get(self, max_age) -> Kept | None:
         """The kept snapshot when it is at most `max_age` seconds old. Otherwise one is taken, or the
         one being taken is joined, and after at most `wait` seconds the newest is given, when it is
-        less than RECENT_SECONDS old; or None. So who waited may get one older than `max_age`."""
+        less than RECENT_SECONDS old; or None. So who waited may get one older than `max_age`.
+
+        Only when the system has no thread to give can this take longer: the reader then prints the
+        warning itself, and waits as long as standard error blocks."""
         failure = None
         with self._lock:
             if self._kept is not None and self._age(self._kept) <= max_age:

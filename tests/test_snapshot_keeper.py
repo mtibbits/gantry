@@ -100,12 +100,13 @@ def ends(monkeypatch):
     class Mark(threading.Event):
         def __init__(self):
             super().__init__()
-            self.waiting, self.gate = 0, None
+            self.waiting, self.gate, self.timeouts = 0, None, []
             marks.append(self)
 
         def wait(self, timeout=None):
             with counting:
                 self.waiting += 1
+                self.timeouts.append(timeout)
             ended = super().wait(timeout)
             if self.gate is not None:  # a test holds back those who were woken
                 self.gate.wait(LONG)
@@ -210,9 +211,10 @@ def test_a_snapshot_that_hangs(taker, clocks, ends, age, wait):
         kept = reader.got()
         assert kept is (previous if age == 119 else None)
         if wait is None:
-            assert 1.9 < reader.seconds < 3
+            assert 1.9 < reader.seconds < 10  # the wait below is the bound; this one leaves a slow machine room
     taker.call(before + 1)
     assert len(taker.calls) == before + 1  # the second reader started none
+    assert ends[-1].timeouts == [2 if wait is None else wait] * 2
     if age == 119:
         assert previous.snapshot.taken_at.timestamp() == int(clocks.wall) - 119
 

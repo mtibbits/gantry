@@ -31,6 +31,8 @@ BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n"}
 PLAIN = "text/plain; charset=utf-8"
 # The most bytes of a response body offered to one send.
 WRITE_SLICE = 16 * 1024
+# A connection that sends nothing, or takes nothing, for this long is closed.
+READ_TIMEOUT_SECONDS = 10
 # How often a command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
 
@@ -117,14 +119,14 @@ class Answers:
 
     The library parses the request; this class uses only its seams: every do_<METHOD>
     lookup gives the one handler, end_headers adds HEADERS, and send_error is silent
-    for a request with no version. A server sets the bound address, the listed names,
-    the body of each status it refuses with, and `timeout`: the library's default is
-    none, and nothing else bounds a read, or a send in `reply`.
+    for a request with no version. A server sets the bound address, the listed names
+    and the body of each status it refuses with.
     """
 
     bound = None
     hostnames = ()
     bodies = BODIES
+    timeout = READ_TIMEOUT_SECONDS  # the library's default is none
 
     def __getattr__(self, name):
         # Every method has a handler, so none gets the library's 501 with no Allow header.
@@ -194,7 +196,8 @@ def serve_until_stopped(server, line, *, until=None, wait=None):
     until SIGINT or SIGTERM, whose handlers are set before the line is printed and
     restored after; Ctrl+C there is the same clean end. `wait` is where a second server
     stops what it runs: after its own wait_for_stop returns, while the signals are
-    still caught.
+    still caught. It must do so again in a `finally` around this call, because `wait` is
+    never called when `line` cannot be printed.
     """
     caught = []
     previous = {} if until is not None else _catch(caught)

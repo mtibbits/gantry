@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from gantry import http_rules
 from gantry.config import ConfigError, error_reason, quoted
 from gantry.http_rules import (
+    READ_TIMEOUT_SECONDS,
     WHY_MAPPED,
     WHY_NOT_LITERAL,
     WHY_UNSPECIFIED,
@@ -37,8 +38,6 @@ from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
 from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
 from gantry.sites import config_roots
 
-# A connection that sends nothing for this long is closed.
-READ_TIMEOUT_SECONDS = 10
 # How many times `current` is read while it names no generation, and the seconds between
 # tries: on Windows a read that meets the refresh job's swap can fail for a moment (#35).
 CURRENT_TRIES, CURRENT_STEP = 5, 0.025
@@ -146,7 +145,6 @@ class _Handler(Answers, BaseHTTPRequestHandler):
     roots = None
     folder = None
     bodies = BODIES
-    timeout = READ_TIMEOUT_SECONDS
 
     def answer(self, target):
         generation = self._live_generation()
