@@ -263,11 +263,9 @@ def test_write_error_on_the_index_names_no_path(tmp_path, monkeypatch, spelling)
     assert "devdoc_dir of harbor" in reason
     page = (tmp_path / "out" / "index.html").read_text(encoding="utf-8")
     assert "plans" not in page
-    before, opening, rest = page.partition('<script type="application/json" id="gantry-data">')
-    data, closing, after = rest.partition("</script>")
-    assert opening and closing
-    assert data.count("devdoc_dir of harbor") == 1
-    assert (before + after).count("devdoc_dir of harbor") == 1
+    # Once in the embedded data and once in the visible page.
+    assert json.dumps(assert_page_safe(page, [])).count("devdoc_dir of harbor") == 1
+    assert page.count("devdoc_dir of harbor") == 2
 
 
 @pytest.mark.parametrize("case", ["error-str", "error-repr", "refusal", "not-a-folder"])

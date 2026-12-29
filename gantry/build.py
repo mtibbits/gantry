@@ -871,8 +871,8 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
     """The reason a page or file of the build could not be written; it names no root by its path (public_text)."""
     if isinstance(e, OutsideRoots):
         text = str(e)  # it names output_dir
-    # mkdir on a file says "File exists", which names neither the file nor the fix.
     elif folder is not None and _is_file_shaped(roots, folder):
+        # mkdir on a file says "File exists", which names neither the file nor the fix.
         text = NOT_A_FOLDER.format(what=what)
     else:
         text = error_reason(e) or "unknown error"
