@@ -66,11 +66,16 @@ def beating(beats) -> bool:
     return all(beat.exists() and beat.stat().st_size for beat in beats)
 
 
-def wait_for_beats(beats, seconds=30):
+def until(true, seconds=30):
+    """Wait for `true()`, and fail when it does not come within `seconds`."""
     end = time.monotonic() + seconds
-    while not beating(beats):
-        assert time.monotonic() < end, "no beat"
-        time.sleep(0.02)
+    while not true():
+        assert time.monotonic() < end, "timed out"
+        time.sleep(0.005)
+
+
+def wait_for_beats(beats):
+    until(lambda: beating(beats))
 
 
 def assert_beats_stop(beats, seconds=10):

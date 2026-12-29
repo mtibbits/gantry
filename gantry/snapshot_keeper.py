@@ -75,11 +75,12 @@ class Keeper:
                 return self._kept
             ended = self._under_way
             if ended is None and not self._stopped:
-                ended = self._under_way = Event()
+                ended = Event()
                 try:
                     Thread(target=self._run, args=(ended,), name="gantry-snapshot", daemon=True).start()
+                    self._under_way = ended  # _run needs the lock to clear it, so it cannot come first
                 except Exception as e:  # the system has no thread to give
-                    failure, ended, self._under_way = e, None, None
+                    failure, ended = e, None
         if failure is not None:
             _warn(failure)
         if ended is not None:

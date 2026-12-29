@@ -304,10 +304,7 @@ def test_interrupt_stops_the_tree(tmp_path, monkeypatch, moment):
     env, beat = with_grandchild(tmp_path, "time.sleep(60)")
 
     def interrupted(_):
-        deadline = time.monotonic() + 30
-        while not (beat.exists() and beat.stat().st_size):
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
+        wait_for_beats([beat])
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cs, moment, interrupted)

@@ -117,8 +117,9 @@ class Answers:
 
     The library parses the request; this class uses only its seams: every do_<METHOD>
     lookup gives the one handler, end_headers adds HEADERS, and send_error is silent
-    for a request with no version. A server sets the bound address, the listed names
-    and the body of each status it refuses with.
+    for a request with no version. A server sets the bound address, the listed names,
+    the body of each status it refuses with, and `timeout`: the library's default is
+    none, and nothing else bounds a read, or a send in `reply`.
     """
 
     bound = None

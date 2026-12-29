@@ -15,17 +15,16 @@ import pytest
 
 from gantry import snapshot_keeper as sk
 from gantry.snapshot_writer import take_snapshot
-from helpers_snapshot import assert_beats_stop, hung_claude, made_up_home, wait_for_beats
+from helpers_snapshot import assert_beats_stop, hung_claude, made_up_home, until, wait_for_beats
 
 PLANTED = "PLANTED-7f3a"
 LONG = 30  # a wait that no passing test sits out
 
 
-def until(true, seconds=LONG):
-    end = time.monotonic() + seconds
-    while not true():
-        assert time.monotonic() < end, "timed out"
-        time.sleep(0.005)
+def ended(thread):
+    """Wait for the thread's end."""
+    thread.join(LONG)
+    assert not thread.is_alive(), "the thread still runs"
 
 
 class Clocks:
@@ -89,8 +88,7 @@ class Reader(threading.Thread):
         self.seconds = time.monotonic() - began
 
     def got(self):
-        self.join(LONG)
-        assert not self.is_alive(), "the reader still waits"
+        ended(self)
         return self.result
 
 
@@ -143,11 +141,13 @@ def readers(keeper, ends, count):
 
 
 def keep_one(keeper, taker, ends):
-    """One snapshot, taken and kept."""
+    """One snapshot, taken and kept, however short the keeper's readers wait."""
     number = len(taker.calls) + 1
-    reader, = readers(keeper, ends, 1)
+    reader = Reader(keeper)
     taker.call(number).end()
-    kept = reader.got()
+    reader.got()
+    until(ends[-1].is_set)
+    kept = keeper.get(5)
     assert kept is not None
     return kept
 
@@ -203,12 +203,7 @@ def test_a_snapshot_that_hangs(taker, clocks, ends, age, wait):
     keeper = sk.Keeper(taker, clocks=clocks) if wait is None else keeper_of(taker, wait)
     previous = None
     if age is not None:
-        first = Reader(keeper)
-        taker.call(1).end()
-        first.got()
-        until(ends[0].is_set)
-        previous = keeper.get(5)
-        assert previous is not None
+        previous = keep_one(keeper, taker, ends)
         clocks.go(age)
     before = len(taker.calls)
     for reader in [Reader(keeper), Reader(keeper)]:
@@ -264,8 +259,7 @@ def test_readers_of_a_failure_do_not_wait_for_the_next_one(taker, ends):
     taker.call(2)
     ends[0].gate.set()
     assert first.got() is None and second.is_alive()
-    failed.thread.join(LONG)  # it prints last: not into the next test
-    assert not failed.thread.is_alive()
+    ended(failed.thread)  # it prints last: not into the next test
 
 
 class NoThread(threading.Thread):
@@ -281,7 +275,7 @@ def test_no_thread_to_give_is_a_failure(taker, ends, monkeypatch, capsys):
         assert reader.got() is None and reader.seconds < 10
     assert printed(capsys) == ("", "gantry: warning: the snapshot was not taken: RuntimeError\n")
     assert taker.calls == []
-    assert keep_one(keeper, taker, ends) is not None
+    keep_one(keeper, taker, ends)
 
 
 class Closed:
@@ -302,10 +296,9 @@ def test_a_failure_with_no_standard_error_prints_nothing_anywhere(taker, ends, m
         call = taker.call(1)
         call.end(ValueError(PLANTED))
         assert waiting.got() is None
-        call.thread.join(LONG)
-        assert not call.thread.is_alive()
+        ended(call.thread)
     assert kinds == [] and capsys.readouterr() == ("", "")
-    assert keep_one(keeper, taker, ends) is not None
+    keep_one(keeper, taker, ends)
 
 
 class Full:
@@ -338,11 +331,10 @@ def test_a_standard_error_that_blocks_holds_up_nobody_else(taker, ends, monkeypa
                 printing = Reader(keeper)  # it warns itself
                 assert full.asked.wait(LONG)
         assert full.asked.wait(LONG) and printing.is_alive()
-        assert keep_one(keeper, taker, ends) is not None
+        keep_one(keeper, taker, ends)
     finally:
         full.go.set()
-    printing.join(LONG)
-    assert not printing.is_alive()
+    ended(printing)
 
 
 # --- the stop -----------------------------------------------------------------------------
@@ -380,8 +372,8 @@ def test_a_failure_after_the_stop_prints_nothing(taker, ends, capsys):
     call = taker.call(1)
     assert keeper.stop(0) is False
     call.end(ValueError(PLANTED))
-    call.thread.join(LONG)
-    assert not call.thread.is_alive() and capsys.readouterr() == ("", "")
+    ended(call.thread)
+    assert capsys.readouterr() == ("", "")
 
 
 def test_the_stop_keeps_the_whole_one_before_it(taker, clocks, ends):
@@ -413,12 +405,7 @@ MOVES = {
 def test_no_old_snapshot_counts_as_young(taker, clocks, ends, row):
     steady, wall, young = MOVES[row]
     keeper = keeper_of(taker, 0.05)
-    first = Reader(keeper)
-    taker.call(1).end()
-    first.got()
-    until(ends[0].is_set)
-    kept = keeper.get(5)
-    assert kept is not None
+    kept = keep_one(keeper, taker, ends)
     clocks.go(steady, wall)
     if row == "fractions":
         assert clocks.wall - kept.snapshot.taken_at.timestamp() > 5
