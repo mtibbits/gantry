@@ -207,6 +207,9 @@ ERROR_CASES = {
     **{f"prometheus-leave-out-{name}": (_raw(tail=PROM_URL + f"leave_out_disks = {value}\n"),
                                         [f"key 'prometheus.leave_out_disks' must be {STRINGS}, not "])
        for name, value in {"string": '"/x"', "empty-entry": '[""]', "int-entry": "[1]"}.items()},
+    **{f"prometheus-leave-out-sensors-{name}": (_raw(tail=PROM_URL + f"leave_out_sensors = {value}\n"),
+                                                [f"key 'prometheus.leave_out_sensors' must be {STRINGS}, not "])
+       for name, value in {"string": '"/x"', "empty-entry": '[""]', "int-entry": "[1]"}.items()},
     "serve-not-table": (_raw(serve="1"), ["'serve'", "must be a table"]),
     "serve-unknown-key": (_raw(tail=SV + "foo = 1\n"), ["'serve.foo'"]),
     "serve-port-0": (_raw(tail=SV + "port = 0\n"), ["'serve.port'", PORT]),
@@ -1076,7 +1079,7 @@ def test_prometheus_defaults_and_values(tmp_path):
     assert c.prometheus == cfg.PrometheusSettings(
         url="http://prometheus.example:9090", file=None, answered_within_seconds=90, load_per_core_limit=2,
         cpu_percent_limit=95, memory_percent_limit=90, disk_percent_limit=95, sensor_percent_limit=98,
-        leave_out_disks=())
+        leave_out_disks=(), leave_out_sensors=())
     ends = {"low": (90, 0.001, 0.001), "high": (3600, 1000, 100)}
     for name, (window, load, percent) in ends.items():
         c = cfg.load_config(write_config(
@@ -1085,9 +1088,11 @@ def test_prometheus_defaults_and_values(tmp_path):
         assert (c.prometheus.answered_within_seconds, c.prometheus.load_per_core_limit) == (window, load)
         assert [getattr(c.prometheus, key) for key in LIMIT_KEYS] == [percent] * 4
     c = cfg.load_config(write_config(tmp_path / "file", tail=PROM + 'file = "live/h.json"\n'
-                                     'leave_out_disks = ["/boot", "E:"]\n'))
+                                     'leave_out_disks = ["/boot", "E:"]\n'
+                                     'leave_out_sensors = ["coretemp temp1", "nvme temp1"]\n'))
     assert c.prometheus.url is None and norm(c.prometheus.file) == norm(tmp_path / "file" / "live" / "h.json")
     assert c.prometheus.leave_out_disks == ("/boot", "E:")
+    assert c.prometheus.leave_out_sensors == ("coretemp temp1", "nvme temp1")
     # The machine's keys stand without a [prometheus] table.
     c = cfg.load_config(write_config(tmp_path / "keys", tail=_labelled("host") + "travels = true\n"))
     assert c.prometheus is None and c.machines["gannet"].travels is True
@@ -1105,14 +1110,16 @@ def test_config_doc_prometheus_rows():
         "disk_percent_limit": (PERCENT, "`95`"),
         "sensor_percent_limit": (PERCENT, "`98`"),
         "leave_out_disks": (STRINGS, "`[]`"),
+        "leave_out_sensors": (STRINGS, "`[]`"),
         "prometheus_label": ("a string", "none"),
         "prometheus_value": ("a string of 1 to 128 printable characters", "none"),
         "travels": ("true or false", "`false`"),
     }
     assert {key.name for key in cfg.PROMETHEUS_KEYS} < set(expected)
     for name, (kind, default) in expected.items():
-        cells = [cell.strip() for cell in _doc_row(name, "#287").split("|")[1:-1]]
-        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == "#287", cells
+        owner = "#348" if name == "leave_out_sensors" else "#287"
+        cells = [cell.strip() for cell in _doc_row(name, owner).split("|")[1:-1]]
+        assert kind in cells[1] and cells[3].startswith(default) and cells[5] == owner, cells
     assert "target label" in _doc_row("prometheus_label", "#287")
     assert "not [sample mode]" in _doc_row("url", "#287")
     adding = section(markdown_text(ROOT / "docs" / "config.md"), "## Adding a key")

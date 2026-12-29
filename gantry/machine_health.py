@@ -6,8 +6,8 @@
 
 One request holds one query with everything about one machine, so a bad answer
 costs that machine only. Prometheus does the arithmetic; Gantry chooses the
-disks that count and compares with the limits. docs/machine-health.md is the
-contract, and docs/config.md has the keys.
+disks and sensors that count and compares with the limits.
+docs/machine-health.md is the contract, and docs/config.md has the keys.
 
 This module fetches nothing and does not import gantry/live_fetch.py: `ask` is
 given it, so a build that imports this module cannot open a connection. It
@@ -226,6 +226,8 @@ def _figures(samples, settings) -> tuple[Figure, ...]:
         if tag not in FIGURES or value is None:
             continue
         if tag == "disk" and not _holds_files(labels, read_only, settings.leave_out_disks):
+            continue
+        if tag == "sensor" and _place(tag, labels) in settings.leave_out_sensors:
             continue
         kind, key = FIGURES[tag]
         found.setdefault(tag, []).append(Figure(kind, value, getattr(settings, key), _place(tag, labels)))

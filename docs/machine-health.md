@@ -85,7 +85,7 @@ prometheus_value = "gannet"
 | CPU use | Windows: the CPU time in use over five minutes, in percent | `cpu_percent_limit` | 95 |
 | memory | the memory in use, in percent | `memory_percent_limit` | 90 |
 | disk | the space in use on the fullest disk that holds files, in percent | `disk_percent_limit` | 95 |
-| sensor | the temperature sensor closest to its own critical value, in percent of that value | `sensor_percent_limit` | 98 |
+| sensor | the temperature sensor not left out that is closest to its own critical value, in percent of that value | `sensor_percent_limit` | 98 |
 
 A figure is over its limit when it is greater than the limit; an equal one is
 not. The value is not rounded first. When a machine has several targets that give one figure, the
@@ -104,6 +104,25 @@ out too, and Gantry does not report that fault. On Linux, not a `tmpfs`,
 `ramfs`, `devtmpfs` or `rootfs`. On Windows, only a volume with a drive letter:
 a recovery partition is nearly full and holds none of your files. `leave_out_disks` names mount points and volumes
 to leave out as well, exactly as Prometheus gives them (`/backup`, `E:`).
+
+**Which sensors count.** Every one that reports a critical value, unless
+`leave_out_sensors` names it: a board can report one that is too low, which
+would keep its machine `strained` for good. The list applies on every machine,
+so another machine that has a sensor of the same name loses it too. An entry is
+the sensor's `chip` and `sensor` labels, exactly as Prometheus gives them,
+separated by one space. To find them, ask Prometheus
+
+`count by (chip, sensor) (node_hwmon_temp_celsius{host="gannet"})`
+
+with the machine's `prometheus_label` and `prometheus_value` in place of `host`
+and `gannet`, and copy the two values from its answer. To see which one is over
+the limit, ask the `sensor` query under [The queries](#the-queries): it gives
+each one's percent of its critical value. The `chip` label is often
+built from the device's path (`platform_coretemp_0`, so the entry is
+`platform_coretemp_0 temp1`); it is not the `chip_name` label of
+`node_hwmon_chip_names`. A machine whose every sensor is left out has
+`no figure for sensor`, as a Windows machine does, and its other figures decide
+its health; with no other figure either it is `unknown`.
 
 ## How a health is decided
 
