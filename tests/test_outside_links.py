@@ -433,7 +433,7 @@ def test_hostile_labels_on_every_page(tmp_path):
     for rel, page in pages.items():
         assert outside_links(page) == shown(*own), rel
         assert_page_safe(page, [])
-        assert_no_external_resources(page, links=[address for _, address in own])
+        assert_no_external_resources(page, links=[address for _, address in own], page_name=rel)
 
 
 def test_only_the_bar_changes(tmp_path):

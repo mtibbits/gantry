@@ -337,18 +337,20 @@ source outside `gantry/fires.py` binds to it.
 
 <!-- Editor note: tests/test_daily_page.py::test_doc_states_the_page pins every
 state, headline, reason and note of this section, read from
-gantry/views/daily.py. -->
+gantry/views/daily.py, and the texts of the page's script, read from
+tests/helpers_daily.py. -->
 
 Every full build writes `<output_dir>/daily.html`, one column for a phone. It
 is drawn from [the report](#the-report), [the warm-up list](#the-warm-up-list),
 the refresh job's [update record](refresh-and-serve.md#the-update-record) and
-the sites whose `WBS.md` is newer than devagent's data. Text from a record is shown as text,
-and the page loads nothing.
+the sites whose `WBS.md` is newer than devagent's data. Text from a record is shown as text.
+The page loads nothing. Outside sample mode it asks its own address whether
+it still answers, and nothing else.
 
-**The page does not check its own age yet.** A page left open, or served after
-the refresh job stopped, does not warn that it is old and does not reload
-itself. #330 adds that check. Until then the page never says "nothing on fire"
-outside sample mode.
+A page cannot know when it is built how old it will be when someone reads it.
+So outside sample mode it [checks its age](#the-page-checks-its-age) while it
+is open: only a fresh page says "nothing on fire", and a page left open
+reloads itself.
 
 ### What it shows
 
@@ -409,8 +411,8 @@ is shown as its code, such as `\udcff`, as on
 | `fires` | `1 fire`, `<n> fires` | there are fires and nothing stops confirmation |
 | `fires-unconfirmed` | `<fires>; cannot confirm the list is complete` | there are fires, and at least one reason |
 | `cannot-confirm` | `cannot confirm: <reason>` | no fire, and at least one reason: the first one is shown |
-| `unchecked` | `cannot confirm: this page has not checked its age` | no fire and no reason, outside sample mode |
-| `none` | `nothing on fire` | no fire and no reason, in sample mode only |
+| `unchecked` | `cannot confirm: this page has not checked its age` | no fire and no reason, outside sample mode: what the build writes, and what a page with scripts off keeps |
+| `none` | `nothing on fire` | no fire and no reason: written by the build in sample mode only, and otherwise what a fresh `unchecked` page becomes when it [checks its age](#the-page-checks-its-age) |
 
 ### What stops confirmation
 
@@ -455,17 +457,82 @@ be read is not named here. The age of the portfolio JSON alone is no reason.
 - `fires not read`, with the failed step's reason after a colon, when the fires
   could not be collected at all. The page then shows no fire.
 
+### The page checks its age
+
+Outside sample mode the page holds a script that compares the time of the
+build with the device's clock. It checks when the page loads, every minute,
+and as soon as a hidden page is shown again. The refresh interval is the one
+the build wrote on the page. The first row that holds gives the doubt:
+
+| When | Reason | Banner, above the headline |
+|---|---|---|
+| the build time or the refresh interval cannot be read | `page is stale` | `this page is stale: its build time or refresh interval cannot be read; the refresh job may have stopped` |
+| the page was built more than two refresh intervals ago | `page is stale` | `this page is stale: built <time>, <minutes> minutes ago; the refresh job may have stopped` |
+| the device's clock is more than five minutes behind the build time | `device clock is behind` | `this page's age cannot be checked: this device's clock is behind the time the page was built` |
+| otherwise | none | none |
+
+The minutes are whole and rounded down. An age is real time, so a clock change
+in the build machine's zone does not move it. What the headline becomes
+depends on the state the build wrote:
+
+| The build wrote | With no doubt | In doubt |
+|---|---|---|
+| `unchecked` | `none`: `nothing on fire` | `cannot-confirm`: `cannot confirm: <reason>` |
+| `fires` | as built | `fires-unconfirmed`: `<fires>; cannot confirm the list is complete` |
+| `fires-unconfirmed` | as built | as built |
+| `cannot-confirm` | as built | the state as built, and the headline names the doubt: `cannot confirm: <reason>` |
+
+In doubt, the reason also goes first under "Not confirmed", before the
+build's own. Each check starts from what the build wrote, so a corrected clock
+clears what a wrong one caused, and what the build could not confirm stays
+unconfirmed until a new build.
+
+**The page reloads itself.** One refresh interval after it loads, and then
+once each interval, the page asks its own address with a `HEAD` request that
+bypasses the cache. It reloads when the answer is a 2xx from that address
+itself. A redirect, for example to a sign-in page, is not one. After any other
+answer, or none, the page stays as it is and asks again an interval later, so
+a wall screen never lands on an error page. The answer never changes the
+headline or the banner: only the age does.
+
+What to expect:
+
+- An open page can be up to one interval behind the page that is served.
+- A phone that wakes with an old page shows the stale banner until the page's
+  next request is answered, even when the refresh job is healthy. Reload the
+  page to see the new one at once.
+- One request that gets no answer can have the same effect: the open page may
+  show the stale banner until the next one is answered.
+- A page loaded while the next build was being made can show the stale banner
+  just before it reloads, even when the refresh job is healthy: it is then a
+  little over two intervals old. This is usually brief, but lasts a minute or
+  more when a build takes that long. It can come back at each interval, since
+  the page reloads at the same point of the next build. The shorter the
+  interval, the more often it happens.
+- A page opened from a file, not from a server, never reloads. After two
+  intervals it says that it is stale.
+- A device whose clock is set ahead makes a fresh page look stale.
+- With scripts off, the page stays as built: it never says "nothing on fire",
+  and it does not say that it is old. The stamp shows when it was built.
+
+**There is no offline copy.** The page uses no service worker, no web app
+manifest and no browser storage. It holds private records, which must not
+outlive the open page on a phone, and a kept copy could say "nothing on fire"
+long after that stopped being true.
+
 ### When the page fails
 
 - When the page cannot be rendered, the build writes a fallback page in its
   place: the headline `cannot confirm: the daily page could not be built`, the
   build stamp, and no fire and no record text. The build reports the error and
-  exits 1.
+  exits 1. Outside sample mode this page checks its age and reloads itself too,
+  so the next good build replaces it on an open screen. Its headline stays, in
+  doubt or not: only the banner changes.
 - When `daily.html` cannot be written, the build reports it, exits 1 and leaves
   the page out of the index's list of views. In a fixed output folder an
   earlier build's `daily.html` stays there, with its own stamp, and
   [the bar](worksite-page.md#the-navigation-bar) of every page still links to
-  it: that page does not say that it is old until #330. `gantry refresh` builds each
+  it: once that page is stale, its banner says so. `gantry refresh` builds each
   generation in a new folder, so none is left behind there.
 
 ### In sample mode
@@ -473,22 +540,23 @@ be read is not named here. The age of the portfolio JSON alone is no reason.
 The page's one stamp is `sample data as of <date>`. It holds no time of the
 build and nothing of the update record, so that the demo is the same on any
 day. The update and the newer `WBS.md` are not
-looked at. A source that was not read still stops confirmation.
+looked at. A source that was not read still stops confirmation. The page has
+no script, so it makes no request, never reloads and shows no banner.
 
 ### For the page's script (#330)
 
-This contract is provisional until #330, its first reader, lands. It is the
+What the page carries for its script, `gantry/static/daily.js`. It is the
 same on the page and on the fallback page, unless it says otherwise.
 
 | Item | Form |
 |---|---|
 | `data-built-at` | on `<body>`, outside sample mode only: the build time in ISO 8601, in whole seconds, with the build machine's offset |
 | `data-interval-minutes` | on `<body>`, outside sample mode only: the record's interval, else the config's |
-| `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above |
-| `<p id="banner" role="alert">` | first in `<main>`; empty, and hidden while it is |
+| `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above. The script reads a built `none` as `unchecked`, since a page saved from a browser holds the state of its last check, and leaves a state it does not know as it is |
+| `<p id="banner" role="alert">` | first in `<main>`; empty as built, and hidden while it is |
 | `<ul id="reasons">` | one `<li>` for each reason, in order; always on the page, and hidden while it is empty |
-| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too |
-| the fallback page | state `cannot-confirm` and no `#reasons`, which tells it from the page |
+| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too. The fallback page has none |
+| the fallback page | state `cannot-confirm`, no `#reasons` and no `#reasons-head`: a page with no `#reasons` is the fallback page |
 
 The page's data block holds the value it was drawn from. It is not part of
 this contract.
