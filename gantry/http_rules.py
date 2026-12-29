@@ -2,6 +2,7 @@
 
     listen_address(text) -> the address, or AddressRefused
     host_allowed(values, bound, hostnames) -> bool
+    class Listener: the settings of a listening server
     class Answers: the checks before an answer, the fixed headers, the refusals
     serve_until_stopped(server, line, until=..., wait=...)
 
@@ -13,6 +14,7 @@ library, and must not: the confine scan admits those in these two alone
 """
 
 import ipaddress
+import os
 import re
 import signal
 import time
@@ -111,6 +113,19 @@ def host_allowed(values, bound, hostnames) -> bool:
     return name.lower() in {listed.lower() for listed in hostnames}
 
 
+# --- the listener -----------------------------------------------------------------------
+
+
+class Listener:
+    """The settings of every Gantry server, mixed in before the library's server class."""
+
+    daemon_threads = True
+    # Connections waiting to be accepted: the library's 5 stalls a burst for a second or more.
+    request_queue_size = 128
+    # On Windows the flag would let a second listener take the same port.
+    allow_reuse_address = os.name != "nt"
+
+
 # --- the answers ------------------------------------------------------------------------
 
 
@@ -166,8 +181,7 @@ class Answers:
         if self.command != "HEAD":
             # send, not sendall (which wfile.write is): in gantry serve the connection's timeout then
             # bounds each wait for the system to take more, never the whole page. A reader so slow that
-            # its full buffers free no room for that long is still cut off. In gantry machine-serve the
-            # timeout bounds the whole connection all the same (_Timed).
+            # its full buffers free no room for that long is still cut off.
             left = memoryview(body)
             while left:
                 left = left[self.connection.send(left[:WRITE_SLICE]):]

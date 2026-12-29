@@ -604,22 +604,29 @@ def _command_lines(text, word):
     return found
 
 
-def _commands_parse(word):
+def _commands_parse(word, doc=REFRESH_DOC, placeholders=None):
+    """[(line, its parsed arguments)] of every `gantry <word>` line in the page's code blocks. With
+    `placeholders`, each is filled in from there, and one that is not there fails."""
     import shlex
 
     from gantry.cli import _parser
 
-    found = _command_lines(markdown_text(REFRESH_DOC), word)
+    found, parsed = _command_lines(markdown_text(doc), word), []
     assert {kind for kind, _ in found} == {"plain", "systemd", "schtasks"}, found
     for _, line in found:
+        for placeholder, value in (placeholders or {}).items():
+            line = line.replace(placeholder, value)
+        assert placeholders is None or not re.search(r"<[^>]*>", line), line
         words = shlex.split(line)
-        at = words.index("gantry")
-        args = _parser().parse_args(words[at + 1:])
-        assert (args.command, args.config) == (word, "<config>"), line
+        args = _parser().parse_args(words[words.index("gantry") + 1:])
+        assert args.command == word, line
+        parsed.append((line, args))
+    return parsed
 
 
 def test_refresh_doc_commands_parse():
-    _commands_parse("refresh")
+    for line, args in _commands_parse("refresh"):
+        assert args.config == "<config>", line
 
 
 def _examples_hold_no_path_or_host(heading, doc=REFRESH_DOC, placeholders=("<python>", "<config>")):
@@ -823,7 +830,8 @@ def test_serve_doc_covers_the_setup_points():
 
 
 def test_serve_doc_commands_parse():
-    _commands_parse("serve")
+    for line, args in _commands_parse("serve"):
+        assert args.config == "<config>", line
 
 
 def test_serve_doc_service_examples_hold_no_path_or_host():
@@ -1479,21 +1487,9 @@ def test_machine_service_doc_covers_the_setup_points():
 
 
 def test_machine_service_doc_commands_parse():
-    import shlex
-
-    from gantry.cli import _parser
-
-    text = markdown_text(SERVICE_DOC)
-    assert "test_machine_service_doc_commands_parse" in text  # the editor's note
-    found = _command_lines(text, "machine-serve")
-    assert {kind for kind, _ in found} == {"plain", "systemd", "schtasks"}, found
-    for _, line in found:
-        for placeholder, value in SERVICE_PLACEHOLDERS.items():
-            line = line.replace(placeholder, value)
-        assert not re.search(r"<[^>]*>", line), line
-        words = shlex.split(line)
-        args = _parser().parse_args(words[words.index("gantry") + 1:])
-        assert args.command == "machine-serve" and args.project, line
+    assert "test_machine_service_doc_commands_parse" in markdown_text(SERVICE_DOC)  # the editor's note
+    for line, args in _commands_parse("machine-serve", SERVICE_DOC, SERVICE_PLACEHOLDERS):
+        assert args.project, line
 
 
 def test_machine_service_examples_hold_no_path_or_host():

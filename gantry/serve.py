@@ -31,6 +31,7 @@ from gantry.http_rules import (
     WHY_UNSPECIFIED,
     AddressRefused,
     Answers,
+    Listener,
     host_allowed,  # noqa: F401 (the rule's name here, for its tests)
     listen_address,
     serve_until_stopped,
@@ -189,13 +190,7 @@ class _Handler(Answers, BaseHTTPRequestHandler):
             return None
 
 
-class _Server(ThreadingHTTPServer):
-    daemon_threads = True
-    # Connections waiting to be accepted: the library's 5 stalls a burst for a second or more.
-    request_queue_size = 128
-    # On Windows the flag would let a second listener take the same port.
-    allow_reuse_address = os.name != "nt"
-
+class _Server(Listener, ThreadingHTTPServer):
     def server_bind(self):
         """TCPServer's bind, without HTTPServer's own, which looks the address's name up
         (socket.getfqdn): the server makes no name lookup."""

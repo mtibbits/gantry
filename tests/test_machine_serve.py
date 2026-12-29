@@ -32,6 +32,7 @@ from test_serve import (
     LINGER,
     THREE_HEADERS,
     Deadline,
+    _raw_reply,
     assert_port_free,
     exchange,
     exchange_to,
@@ -43,6 +44,7 @@ from test_snapshot_keeper import Clocks, Full, Taker, clocks, ends  # noqa: F401
 
 PLANTED = "PLANTED-7f3a"
 PATH = "/snapshot.json"
+ASKING = f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode()
 NONE_RECENT = b"503 No recent snapshot\n"
 TAKEN = datetime(2026, 12, 20, 10, 11, 12, tzinfo=timezone.utc)
 LONG = 30  # a wait that no passing test sits out
@@ -109,7 +111,7 @@ class Asking(threading.Thread):
         self.start()
 
     def run(self):
-        self.reply = parse_reply(exchange_to(self.address, f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode()))
+        self.reply = parse_reply(exchange_to(self.address, ASKING))
 
     def got(self):
         self.join(LONG)
@@ -183,18 +185,14 @@ def test_host_rule():
                 assert request(server, target, hosts=hosts, method=method).status == 421, (hosts, target, method)
 
 
-def _raw(*lines):
-    return lambda server: parse_reply(exchange(server, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1")))
-
-
 EVERY_STATUS = {
     200: lambda server: request(server, PATH),
-    400: _raw(f"GET {PATH} extra HTTP/1.1", "Host: 127.0.0.1"),
+    400: _raw_reply([f"GET {PATH} extra HTTP/1.1", "Host: 127.0.0.1"]),
     404: lambda server: request(server, "/other"),
     405: lambda server: request(server, PATH, method="PUT"),
     414: lambda server: request(server, "/" + "a" * 70000),
     421: lambda server: request(server, PATH, hosts=("other.example",)),
-    431: _raw(f"GET {PATH} HTTP/1.1", "Host: 127.0.0.1", *(f"X-Many-{n}: 1" for n in range(150))),
+    431: _raw_reply([f"GET {PATH} HTTP/1.1", "Host: 127.0.0.1", *(f"X-Many-{n}: 1" for n in range(150))]),
     503: lambda server: request(server, PATH),
 }
 
@@ -316,20 +314,9 @@ def test_silent_and_dripping_clients_are_cut_off():
         thread.join(LONG)
 
 
-def test_a_client_that_takes_nothing_is_cut_off(monkeypatch):
-    bodies = [b"x" * (64 * 1024 * 1024)]
-    monkeypatch.setattr(ms, "to_json", lambda taken: bodies.pop() if bodies else to_json(taken))
-    with serving(seconds=1.5, connections=1) as server:
-        with socket.create_connection(server.server_address, timeout=LONG) as sock:
-            start = time.monotonic()
-            sock.sendall(f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
-            until(lambda: not bodies)
-            until(lambda: answered(server))
-            assert 1 < time.monotonic() - start < 10
-
-
-def test_a_client_that_takes_the_answer_in_sips_is_cut_off(monkeypatch):
-    """Each send gets through in time, so a limit on each wait alone would let it keep its place."""
+@pytest.mark.parametrize("sips", [False, True], ids=["takes nothing", "sips"])
+def test_a_client_too_slow_to_take_the_answer_is_cut_off(monkeypatch, sips):
+    """One that sips lets each send through in time, so a limit on each wait alone would let it keep its place."""
     bodies = [b"x" * (64 * 1024 * 1024)]
     monkeypatch.setattr(ms, "to_json", lambda taken: bodies.pop() if bodies else to_json(taken))
     with serving(seconds=1.5, connections=1) as server, socket.socket() as sock:
@@ -337,7 +324,7 @@ def test_a_client_that_takes_the_answer_in_sips_is_cut_off(monkeypatch):
         sock.settimeout(LONG)
         sock.connect(server.server_address)
         start = time.monotonic()
-        sock.sendall(f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+        sock.sendall(ASKING)
 
         def sip():
             try:
@@ -346,7 +333,8 @@ def test_a_client_that_takes_the_answer_in_sips_is_cut_off(monkeypatch):
             except OSError:
                 pass  # cut off
 
-        threading.Thread(target=sip, daemon=True).start()
+        if sips:
+            threading.Thread(target=sip, daemon=True).start()
         until(lambda: not bodies)
         until(lambda: answered(server))
         assert 1 < time.monotonic() - start < 10

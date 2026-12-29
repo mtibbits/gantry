@@ -15,7 +15,6 @@ It must not import gantry/serve.py, the one module that may lead to the fetch
 """
 
 import io
-import os
 import socket
 import threading
 import time
@@ -29,6 +28,7 @@ from gantry.http_rules import (
     READ_TIMEOUT_SECONDS,
     SERVING,
     Answers,
+    Listener,
     listen_address,
     serve_until_stopped,
     wait_for_stop,
@@ -83,9 +83,7 @@ class _Timed(io.RawIOBase):
         return self._limited().send(data)
 
     def sendall(self, data):
-        left = memoryview(data)
-        while left:
-            left = left[self.send(left):]
+        self._limited().sendall(data)  # the socket's own limit is for the whole call
 
 
 class _Handler(Answers, BaseHTTPRequestHandler):
@@ -106,16 +104,11 @@ class _Handler(Answers, BaseHTTPRequestHandler):
         self.reply(200, to_json(kept.snapshot), "application/json")
 
 
-class _Server(ThreadingTCPServer):
+class _Server(Listener, ThreadingTCPServer):
     """`slots` holds a place for each connection. Nothing is printed on the thread that accepts
     connections: a standard error that blocks would stop them all."""
 
     slots = None
-    daemon_threads = True
-    # Connections waiting to be accepted: the library's 5 stalls a burst for a second or more.
-    request_queue_size = 128
-    # On Windows the flag would let a second listener take the same port.
-    allow_reuse_address = os.name != "nt"
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):
@@ -124,21 +117,19 @@ class _Server(ThreadingTCPServer):
             super().process_request(request, client_address)
         except Exception:  # the system has no thread to give: as if there were no place
             self.slots.release()
-            self.shutdown_request(request)
+            raise  # to the library, which calls handle_error and closes the connection
 
     def process_request_thread(self, request, client_address):
-        failure = None
         try:
-            self.finish_request(request, client_address)
+            try:
+                self.finish_request(request, client_address)
+            finally:
+                self.shutdown_request(request)
+                self.slots.release()
         except ConnectionError:
             pass  # the client went away
         except Exception as e:
-            failure = e
-        finally:
-            self.shutdown_request(request)
-            self.slots.release()
-        if failure is not None:
-            warn(FAILED.format(kind=type(failure).__name__))  # last: it may block
+            warn(FAILED.format(kind=type(e).__name__))  # with the place given back, since it may block
 
     def finish_request(self, request, client_address):
         super().finish_request(_Timed(request), client_address)

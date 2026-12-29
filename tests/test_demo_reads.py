@@ -584,43 +584,39 @@ def test_planted_builds_write_their_pages_without_the_plant(command_runs, name, 
     assert [path for path, blob in written.items() if SENTINEL in path or SENTINEL_BYTES in blob] == []
 
 
-def test_snapshot_reads_only_devagents_home(tmp_path):
-    """Of the planted folders, only the one DA_HOME names: no installation config, no home folder (#279)."""
+def reads_only_devagents_home(tmp_path, *words, exits=(0,)):
+    """The command's run, seen to read, of the planted folders, only the one DA_HOME names."""
     folders, _ = plant(tmp_path / "p")
     (tmp_path / "no-programs").mkdir()
     env = {**planted_env(folders), "PATH": str(tmp_path / "no-programs")}
     record_file = tmp_path / "record.json"
-    ran = launch([record_file, ROOT, "snapshot", "--project", SENTINEL, "--machine", "gannet"],
+    ran = launch([record_file, ROOT, *words, "--project", SENTINEL, "--machine", "gannet"],
                  cwd=folders["cwd"], env=env)
-    record = read_record(ran, record_file)
-    assert record["hook_errors"] == 0 and json.loads(ran.stdout)["projects"] == [SENTINEL]
+    record = read_record(ran, record_file, exits=exits)
+    assert record["hook_errors"] == 0
     others = [folder for name, folder in folders.items() if name != "da_home"]
     found = violations(record, allowed=[PACKAGE, folders["da_home"]], planted=others, by_name={})
     assert found == [], describe(found)
     # Control: the spy saw the config it did read.
     seen = violations(record, allowed=[PACKAGE], planted=folders.values(), by_name={})
     assert canon(folders["da_home"] / "config.toml") in {canon(_path(item, record)) for _, item in seen}
+    return ran
+
+
+def test_snapshot_reads_only_devagents_home(tmp_path):
+    """No installation config, no home folder (#279)."""
+    ran = reads_only_devagents_home(tmp_path, "snapshot")
+    assert json.loads(ran.stdout)["projects"] == [SENTINEL]
 
 
 def test_machine_serve_reads_only_devagents_home(tmp_path):
     """As `gantry snapshot`. Its port is taken, so the run ends after what it reads at its start (#281)."""
-    folders, _ = plant(tmp_path / "p")
-    (tmp_path / "no-programs").mkdir()
-    env = {**planted_env(folders), "PATH": str(tmp_path / "no-programs")}
-    record_file = tmp_path / "record.json"
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as held:
         held.bind(("127.0.0.1", 0))
         held.listen()
-        ran = launch([record_file, ROOT, "machine-serve", "--address", "127.0.0.1", "--port", held.getsockname()[1],
-                      "--project", SENTINEL, "--machine", "gannet"], cwd=folders["cwd"], env=env)
-    record = read_record(ran, record_file, exits=(1,))
-    assert record["hook_errors"] == 0 and b"cannot listen on 127.0.0.1" in ran.stderr
-    others = [folder for name, folder in folders.items() if name != "da_home"]
-    found = violations(record, allowed=[PACKAGE, folders["da_home"]], planted=others, by_name={})
-    assert found == [], describe(found)
-    # Control: the spy saw the config it did read.
-    seen = violations(record, allowed=[PACKAGE], planted=folders.values(), by_name={})
-    assert canon(folders["da_home"] / "config.toml") in {canon(_path(item, record)) for _, item in seen}
+        ran = reads_only_devagents_home(tmp_path, "machine-serve", "--address", "127.0.0.1", "--port",
+                                        held.getsockname()[1], exits=(1,))
+    assert b"cannot listen on 127.0.0.1" in ran.stderr
 
 
 def test_snapshot_opens_only_listed_transcripts(tmp_path):
