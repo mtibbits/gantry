@@ -1378,6 +1378,14 @@ def test_health_doc_lists_every_limit():
     assert {key for _, key in machine_health.FIGURES.values()} == {key for key in defaults if key.endswith("_limit")}
 
 
+def test_health_doc_says_how_to_name_a_sensor():
+    """The query that lists the sensors reads the metric that the health query reads (#348)."""
+    metric = 'node_hwmon_temp_celsius{host="gannet"}'
+    figures = section(_health_doc(), "## The figures and their limits")
+    assert "`leave_out_sensors`" in figures and f"`count by (chip, sensor) ({metric})`" in figures
+    assert metric in dict(machine_health._parts("host", "gannet", 90))["sensor"]
+
+
 def test_health_doc_names_the_tested_releases():
     """A release is claimed when an answer was recorded from it, and only then."""
     made = [json.loads(path.read_bytes()) for path in (ROOT / "tests" / "fixtures" / "machine_health").glob("*.json")]

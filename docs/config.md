@@ -134,7 +134,7 @@ Keys of the `[prometheus]` table:
 | `cpu_percent_limit` | a number over 0 and at most 100 | no | `95` | the same for the CPU use of a Windows machine, in percent over five minutes | #287 |
 | `memory_percent_limit` | a number over 0 and at most 100 | no | `90` | the same for the memory in use, in percent | #287 |
 | `disk_percent_limit` | a number over 0 and at most 100 | no | `95` | the same for the fullest disk that holds files, in percent | #287 |
-| `sensor_percent_limit` | a number over 0 and at most 100 | no | `98` | the same for the temperature sensor closest to its own critical value, in percent of that value; a busy, healthy machine can run at 94 | #287 |
+| `sensor_percent_limit` | a number over 0 and at most 100 | no | `98` | the same for the temperature sensor not left out that is closest to its own critical value, in percent of that value; a busy, healthy machine can run at 94 | #287 |
 | `leave_out_disks` | a list of non-empty strings | no | `[]` | the mount points (`/backup`) and volumes (`E:`) that never count as a machine's fullest disk, on every machine, each compared exactly | #287 |
 | `leave_out_sensors` | a list of non-empty strings | no | `[]` | the temperature sensors that never count as a machine's sensor figure, on every machine; each entry is a sensor's `chip` and `sensor` labels as Prometheus gives them, separated by one space (`platform_coretemp_0 temp1`), each compared exactly ([finding a sensor's name](machine-health.md#the-figures-and-their-limits)) | #348 |
 
