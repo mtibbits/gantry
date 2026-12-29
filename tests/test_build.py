@@ -5,6 +5,7 @@ import json
 import os
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
@@ -17,12 +18,14 @@ from gantry import build
 from gantry.build import CLASH, build_all, working_day
 from gantry.config import load_config
 from gantry.links import leaf_anchor, leaf_href, page_href
+from gantry.roots import OutsideRoots, Roots, directory_roots
 from gantry.views import nav, rtm, worksite
 from gantry.views.index import FINISH_NO_DATE
 from gantry.build import write_all
 from helpers_config import write_site_tree
 from helpers_config import (
     HOME_LINK_CASES,
+    SPELLINGS,
     append_bytes,
     content_links,
     copy_samples,
@@ -37,6 +40,7 @@ from helpers_config import (
     sample_projects,
     snapshot,
     stray_links,
+    windows_root,
     write_home_link_case,
     write_site_tree,
     written_bytes,
@@ -231,6 +235,56 @@ def test_render_error_names_no_path(tmp_path, monkeypatch):
     (summary,) = build_all(result.config).summaries
     assert summary.reason == "render error: ValueError: cannot use output_dir"
     assert str(tmp_path) not in summary.reason
+
+
+def unwritable(spelling):
+    """An OSError with no strerror, whose text quotes `WBS.md` under windows_root() in this spelling (#127)."""
+    error = OSError(f"cannot open {SPELLINGS[spelling](windows_root().given / 'WBS.md')}")
+    assert error.strerror is None and "plans" in str(error)
+    return error
+
+
+@pytest.mark.parametrize("spelling", ["str", "repr"])
+def test_write_error_on_the_index_names_no_path(tmp_path, monkeypatch, spelling):
+    result = build_all(page_tree(tmp_path, ["alpha", "beta"]))
+    result = replace(result, roots=Roots((*result.roots.roots, windows_root())))
+    real = build.write_page
+
+    def refuse(roots, folder, name, text):
+        if name == "alpha":
+            raise unwritable(spelling)
+        return real(roots, folder, name, text)
+
+    monkeypatch.setattr(build, "write_page", refuse)
+    result, _, index_error = write_all(result)
+    assert index_error is None
+    reason = {s.name: s.reason for s in result.summaries}["alpha"]
+    assert reason.startswith("cannot write sites/alpha.html: cannot open ")
+    assert "devdoc_dir of harbor" in reason
+    page = (tmp_path / "out" / "index.html").read_text(encoding="utf-8")
+    assert "plans" not in page
+    # In the embedded data, and in the visible page besides.
+    in_data = json.dumps(assert_page_safe(page, [])).count("devdoc_dir of harbor")
+    assert 0 < in_data < page.count("devdoc_dir of harbor")
+
+
+@pytest.mark.parametrize("case", ["error-str", "error-repr", "refusal", "not-a-folder"])
+def test_why_not_written_labels_every_reason(tmp_path, case):
+    roots = Roots((*directory_roots([tmp_path]).roots, windows_root()))
+    # No caller puts a path in the last two texts today; they pin that every text is labelled.
+    planted = str(windows_root().given)
+    a_file = tmp_path / "sites"
+    a_file.write_bytes(b"")
+    args = {
+        "error-str": (unwritable("str"), roots),
+        "error-repr": (unwritable("repr"), roots),
+        "refusal": (OutsideRoots(planted, "write"), roots),
+        "not-a-folder": (OSError(17, "File exists"), roots, a_file, planted),
+    }[case]
+    reason = build.why_not_written(*args)
+    assert "devdoc_dir of harbor" in reason
+    assert "plans" not in reason
+    assert ("is not a folder" in reason) == (case == "not-a-folder")
 
 
 def test_build_all_writes_nothing(tmp_path):

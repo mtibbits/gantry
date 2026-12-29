@@ -38,11 +38,18 @@ def _label(root) -> str:
 
 def path_labels(roots) -> list[tuple[str, str]]:
     """(path, label) for each root's path, as configured and as resolved, the
-    longest path first: what public_text replaces."""
+    longest text first: what public_text replaces.
+
+    Each path is there as str(), as_posix() and repr() write it (#127), the last
+    without its quotes. A text that is some root's str() keeps that root's label,
+    whichever other root it also spells."""
+    paths = [(path, _label(root)) for root in roots.roots for path in (root.given, root.path)]
     pairs = {}
-    for root in roots.roots:
-        for path in (str(root.given), str(root.path)):
-            pairs.setdefault(path, _label(root))
+    for path, label in paths:
+        pairs.setdefault(str(path), label)
+    for path, label in paths:
+        pairs.setdefault(path.as_posix(), label)
+        pairs.setdefault(repr(str(path))[1:-1], label)
     return sorted(pairs.items(), key=lambda pair: len(pair[0]), reverse=True)
 
 

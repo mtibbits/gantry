@@ -10,7 +10,7 @@ import os
 import re
 import shutil
 from datetime import date, datetime, timezone
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 import pytest
 
@@ -19,9 +19,11 @@ from gantry import stamp
 from gantry.build import build_all, write_all
 from gantry.config import PROMETHEUS_KEYS, MachineSettings, PrometheusSettings, load_config
 from gantry.render import HOME_CLASS, HOME_TEXT, stamp_html
-from gantry.roots import directory_roots
-from gantry.stamp import BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, sample_dir, sample_mode, stamp_text
-from helpers_config import add_site_key, copy_samples, demo_build, home_of, home_stamp, literal, written_bytes
+from gantry.roots import Roots, directory_roots
+from gantry.stamp import (BUILT_STAMP, DATA_WRITTEN, SAMPLE_STAMP, outside, public_text, sample_dir, sample_mode,
+                          stamp_text)
+from helpers_config import (SPELLINGS, add_site_key, copy_samples, demo_build, home_of, home_stamp, literal,
+                            windows_root, written_bytes)
 from helpers_demo import clean_clone, run_child, stderr_of
 from helpers_devagent import require_devagent
 from helpers_docs import markdown_text, section, view_item
@@ -186,6 +188,52 @@ def test_stamp_doc():
     assert HOME_TEXT in rule and "only link that leaves the folder" in rule
     (lands,) = view_item(markdown_text(ROOT / "docs" / "demo.md"), "Every link lands.")
     assert HOME_TEXT in lands and f"`{HOME_CLASS}`" in lands
+
+
+# --- root paths in page text (#127) ---------------------------------------------------
+
+
+@pytest.mark.parametrize("below", ["", "WBS.md"], ids=["root", "file"])
+@pytest.mark.parametrize("which", ["given", "path"])
+@pytest.mark.parametrize("spelling", SPELLINGS)
+def test_public_text_replaces_every_spelling(spelling, which, below):
+    root = windows_root()
+    text = SPELLINGS[spelling](getattr(root, which) / below)
+    assert "plans" in text
+    got = public_text(f"cannot open {text}", Roots((root,)))
+    assert "devdoc_dir of harbor" in got
+    assert "plans" not in got
+    assert got.count("'") == text.count("'") == (2 if spelling == "repr" else 0)
+    assert below in got
+
+
+@pytest.mark.parametrize("spelling", ["posix", "repr"])
+def test_a_nested_root_keeps_its_own_label_in_every_spelling(spelling):
+    outer = dataclasses.replace(windows_root(), site="outer")
+    inner = dataclasses.replace(outer, site="inner", given=outer.given / "quay", path=outer.path / "quay")
+    got = public_text(SPELLINGS[spelling](inner.given / "WBS.md"), Roots((outer, inner)))
+    assert "devdoc_dir of inner" in got
+    assert "outer" not in got
+
+
+def test_a_short_root_does_not_match_inside_a_longer_spelling():
+    # A drive root's str() is the start of every repr() spelling on the drive. The longest text goes first over
+    # all spellings together: with every str() ahead of the rest, `outer` would match here and leave the path.
+    drive = PureWindowsPath("C" + ":\\")
+    outer = dataclasses.replace(windows_root(), site="outer", given=drive, path=drive)
+    inner = dataclasses.replace(outer, site="inner", given=drive / "plans", path=drive / "plans")
+    got = public_text(SPELLINGS["repr"](inner.given / "WBS.md"), Roots((outer, inner)))
+    assert "devdoc_dir of inner" in got
+    assert "outer" not in got and "plans" not in got
+
+
+def test_a_path_keeps_the_label_of_its_own_root():
+    # `two`'s path is also how repr() spells `one`'s. `one` comes first on purpose: with `two` first its
+    # own label would be set first, whatever the order of the spellings.
+    one, two = (dataclasses.replace(windows_root(), site=site, given=PurePosixPath(path), path=PurePosixPath(path))
+                for site, path in (("one", "/planning/a\\b"), ("two", "/planning/a\\\\b")))
+    assert repr(str(one.path))[1:-1] == str(two.path)
+    assert public_text(str(two.path), Roots((one, two))) == "devdoc_dir of two"
 
 
 # --- the home link (#90) --------------------------------------------------------------

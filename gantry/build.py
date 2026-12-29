@@ -868,12 +868,15 @@ def _is_file_shaped(roots, folder) -> bool:
 
 
 def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
+    """The reason a page or file of the build could not be written; it names no root by its path (public_text)."""
     if isinstance(e, OutsideRoots):
-        return str(e)  # it names output_dir
-    # mkdir on a file says "File exists", which names neither the file nor the fix.
-    if folder is not None and _is_file_shaped(roots, folder):
-        return NOT_A_FOLDER.format(what=what)
-    return error_reason(e) or "unknown error"
+        text = str(e)  # it names output_dir
+    elif folder is not None and _is_file_shaped(roots, folder):
+        # mkdir on a file says "File exists", which names neither the file nor the fix.
+        text = NOT_A_FOLDER.format(what=what)
+    else:
+        text = error_reason(e) or "unknown error"
+    return public_text(text, roots)
 
 
 def write_all(result):
