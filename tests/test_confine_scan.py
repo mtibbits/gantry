@@ -115,7 +115,7 @@ PLAIN_MODULES = {
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
     "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
-    "threading": "the page server's serving thread (#64); opens nothing",
+    "threading": "the page server's serving thread (#64) and the one that takes a shared snapshot (#338); opens nothing",
     "ipaddress": "parses address text (the [serve] keys, #64, and the servers' address and Host rules, #338); opens nothing",
 }
 
@@ -349,6 +349,7 @@ KEPT = frozenset({
     "gantry/schedule.py",
     "gantry/serve.py",
     "gantry/sites.py",
+    "gantry/snapshot_keeper.py",
     "gantry/snapshot_writer.py",
     "gantry/stamp.py",
     "gantry/strict_json.py",

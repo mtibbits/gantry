@@ -1,6 +1,6 @@
 """The live snapshot writer's fixtures (#279), shared by tests/test_claude_sessions.py,
-tests/test_claude_transcripts.py, tests/test_devagent_state.py, tests/test_snapshot_writer.py
-and tests/test_snapshot_command.py.
+tests/test_claude_transcripts.py, tests/test_devagent_state.py, tests/test_snapshot_writer.py,
+tests/test_snapshot_command.py and tests/test_snapshot_keeper.py.
 
 A plain module, not a test module. Every name here is made up, and every path is built
 under tmp_path.
