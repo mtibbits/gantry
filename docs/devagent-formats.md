@@ -682,7 +682,7 @@ pins the difference.
 ## Config, state and dependencies
 
 `gantry snapshot` and `gantry machine-serve` alone read devagent's state files
-(#279). Its module is
+(#279). The module that does is
 `gantry/devagent_state.py`, and `test_state_formats_of_devagent` holds it to
 devagent's own writers at both pinned releases. devagent's folder is `DA_HOME`
 when that is not empty, else `.claude/devagent` in the home folder

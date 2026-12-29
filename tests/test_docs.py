@@ -1457,12 +1457,13 @@ def test_machine_service_doc_covers_the_setup_points():
     drive = ("A read from a drive that does not answer blocks every later snapshot until it ends or the service is "
              "restarted.")
     for heading, phrases in {
-        "What it answers": ("`GET` and `HEAD`", "`Host`", "`taken_at`", "true time", "no query"),
+        "What it answers": ("`GET` and `HEAD`", "`Host`", "`taken_at`", "true time", "no query",
+                             "malformed or too long gets the error of Python's own server"),
         "The flags": ("`[machine.<name>]`", "`url`", "never listens on every interface"),
         "Who can reach it": ("no login", "other users of the same machine", "what sessions said",
                              "private network that encrypts traffic", "only the reading server", "`--hostname`",
                              "No Gantry command fetches", "live-snapshot.md#fetching-one"),
-        "Starting it at boot": ("the user whose sessions it reports", "`claude was not found on PATH`",
+        "Starting it at boot": ("the user whose sessions it reports", "`DA_HOME`", "`CLAUDE_CONFIG_DIR`", "`claude was not found on PATH`",
                                 "Restart=on-failure", "RestartSec=10s", "StartLimitIntervalSec=0",
                                 'Environment="PATH=<PATH>"', "loginctl enable-linger", "/SC ONSTART", "/DELAY 0001:00",
                                 "/RU <user>", "260 characters", "gantry-machine-serve.service",

@@ -37,8 +37,10 @@ The checks run in this order, and the first that fails decides:
 | 503 | there is [no recent snapshot](#one-snapshot-for-many-readers) |
 | 200 | the snapshot, as `application/json` |
 
-A refusal has a short fixed body. `HEAD` answers as `GET` would, with no body.
-A request with no HTTP version gets no answer.
+Each of these refusals has a short fixed body. `HEAD` answers as `GET` would,
+with no body. A request with no HTTP version gets no answer, and one that is
+malformed or too long gets the error of Python's own server, before any of these
+checks.
 
 Every answer carries `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -79,7 +81,9 @@ one in memory.
   the same moment cost one snapshot. A reader waits 2 seconds at most, and then
   gets the newest there is, when that is less than two minutes old.
 - With none that recent, the answer is 503. The snapshot goes on being taken,
-  so a later request can have it.
+  so a later request can have it. Where taking one needs more than 2 seconds, a
+  reader that asks less often than every two minutes gets 503 each time, unless
+  it asks again a few seconds later.
 - A snapshot gets 10 seconds, as with `gantry snapshot`'s default time limit.
   With a `claude` that hangs it still ends, and `not_read` says what is missing.
 
@@ -111,7 +115,10 @@ one logged in, and only when its address is up.
 
 A service's `PATH` is often shorter than a terminal's. When the snapshot's
 `not_read` says `claude was not found on PATH`, that is why. `<PATH>` below is
-the folder of `claude` and the system's own program folders.
+the folder of `claude` and the system's own program folders. A service does not
+read a shell profile either: when yours sets `DA_HOME` or `CLAUDE_CONFIG_DIR`,
+set it for the service too, such as with a further `Environment=` line.
+Otherwise it looks in the home folder, and the snapshot lacks what is not there.
 
 On Linux, a systemd user service (in the user unit folder, then
 `systemctl --user enable --now gantry-machine-serve.service`), with

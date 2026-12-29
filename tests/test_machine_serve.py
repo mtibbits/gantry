@@ -328,6 +328,40 @@ def test_a_client_that_takes_nothing_is_cut_off(monkeypatch):
             assert 1 < time.monotonic() - start < 10
 
 
+def test_a_client_that_takes_the_answer_in_sips_is_cut_off(monkeypatch):
+    """Each send gets through in time, so a limit on each wait alone would let it keep its place."""
+    bodies = [b"x" * (64 * 1024 * 1024)]
+    monkeypatch.setattr(ms, "to_json", lambda taken: bodies.pop() if bodies else to_json(taken))
+    with serving(seconds=1.5, connections=1) as server, socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
+        sock.settimeout(LONG)
+        sock.connect(server.server_address)
+        start = time.monotonic()
+        sock.sendall(f"GET {PATH} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n".encode())
+
+        def sip():
+            try:
+                while time.monotonic() < start + LONG and sock.recv(64 * 1024):
+                    time.sleep(0.05)
+            except OSError:
+                pass  # cut off
+
+        threading.Thread(target=sip, daemon=True).start()
+        until(lambda: not bodies)
+        until(lambda: answered(server))
+        assert 1 < time.monotonic() - start < 10
+
+
+def test_a_silent_client_does_not_delay_the_stop():
+    server = ms.start_server("127.0.0.1", 0, sk.Keeper(at_once), seconds=LONG, connections=1)
+    with socket.create_connection(server.server_address, timeout=LONG):
+        until(lambda: not answered(server))  # it has the one place
+        start = time.monotonic()
+        server.shutdown()
+        server.server_close()
+        assert time.monotonic() - start < 10
+
+
 def test_connections_over_the_limit_are_closed():
     deadline = Deadline()
     with serving(seconds=LONG, connections=3) as server:
