@@ -38,9 +38,9 @@ The checks run in this order, and the first that fails decides:
 | 200 | the snapshot, as `application/json` |
 
 Each of these refusals has a short fixed body. `HEAD` answers as `GET` would,
-with no body. A request with no HTTP version, or with one that is not supported
-such as `HTTP/2.0`, gets no answer. One that is malformed or too long gets the
-error of Python's own server, before any of these checks.
+with no body. A request whose HTTP version is missing, malformed or not
+supported, such as `HTTP/2.0`, gets no answer. One that is otherwise malformed or
+too long gets the error of Python's own server, before any of these checks.
 
 Every answer carries `Cache-Control: no-store`,
 `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
@@ -81,10 +81,10 @@ one in memory.
   the same moment cost one snapshot. A reader waits 2 seconds at most, and then
   gets the newest there is, when that is less than two minutes old.
 - With none that recent, the answer is 503. The snapshot goes on being taken,
-  so a later request can have it. Taking one can need more than 2
-  seconds, so the first request may get 503. Where it does, a reader
-  that asks less often than every two minutes gets 503 each time, unless it asks
-  again a few seconds later.
+  so a later request can have it. Taking one can need more than 2 seconds, so
+  the first request may get 503. Where it does, a reader that asks less often
+  than every two minutes gets 503 each time, unless it asks again a few seconds
+  later.
 - A snapshot gets 10 seconds, as with `gantry snapshot`'s default time limit.
   With a `claude` that hangs it still ends, and `not_read` says what is missing.
 

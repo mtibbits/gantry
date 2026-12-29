@@ -1466,7 +1466,8 @@ def test_machine_service_doc_covers_the_setup_points():
              "restarted.")
     for heading, phrases in {
         "What it answers": ("`GET` and `HEAD`", "`Host`", "`taken_at`", "true time", "no query",
-                             "malformed or too long gets the error of Python's own server"),
+                             "missing, malformed or not supported",
+                             "otherwise malformed or too long gets the error of Python's own server"),
         "The flags": ("`[machine.<name>]`", "`url`", "never listens on every interface"),
         "Who can reach it": ("no login", "other users of the same machine", "what sessions said",
                              "private network that encrypts traffic", "only the reading server", "`--hostname`",
