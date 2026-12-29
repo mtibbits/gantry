@@ -1,30 +1,33 @@
 # Security policy
 
-Gantry is a Python standard-library program, a Claude Code plugin command
-and a launcher script. It reads an operator's private planning records and
-writes static HTML pages from them, and `gantry refresh`, the scheduled job,
-runs the update programs the installation config lists. It holds no
-credentials. With a supported git (see the README's Support section), Gantry
-itself connects only to addresses the installation config names, and only from
-`gantry serve`. It answers only on the address `gantry serve` is given. It has
-no telemetry and no update check. `gantry refresh` runs the update commands the
-config lists, which connect only where the operator points them. `gantry serve`
-listens only on the address the installation config names, and answers only
-requests addressed to it. `gantry snapshot` runs `claude agents --json`, which
-may connect as Claude Code does, and opens no connection of its own. The data
-it guards is the operator's own: what is in their records, and which projects
+Gantry is a Python standard-library program, a Claude Code plugin command and
+a launcher script. It reads an operator's private planning records and writes
+static HTML pages from them, and `gantry refresh`, the scheduled job, runs the
+update programs the installation config lists. It holds no credentials. With a
+supported git (see the README's Support section), Gantry itself connects only
+to addresses the installation config names, and only from `gantry serve`. It
+answers only on the address `gantry serve` or `gantry machine-serve` is given.
+It has no telemetry and no update check. `gantry refresh` runs the update
+commands the config lists, which connect only where the operator points them.
+`gantry serve` listens only on the address the installation config names, and
+answers only requests addressed to it. `gantry machine-serve` answers readers
+on the one address it is given, and only requests addressed to it. `gantry
+snapshot` and `gantry machine-serve` run `claude agents --json`, which may
+connect as Claude Code does, and open no connection of their own. The data it
+guards is the operator's own: what is in their records, and which projects
 they run. That is the surface this policy covers.
 
-Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder and Claude Code's through the environment or the home
-folder, and reads devagent's config, the state files and planning folders of
-the projects it is given, the session list that `claude agents --json` prints,
-and a part of the transcript of each session in that list. No other command
-finds either folder by itself, reads devagent's state files or a transcript,
-or starts `claude`; the others read only what an installation config names. It
-opens the transcript of every listed session, whatever its project, since that
-is where the issue it works on is found. Of a session it finds to be in a
-project that is not named, it prints the state alone.
+Only `gantry snapshot` and `gantry machine-serve` read without an installation
+config. They find devagent's folder and Claude Code's through the environment
+or the home folder, and read devagent's config, the state files and planning
+folders of the projects they are given, the session list that
+`claude agents --json` prints, and a part of the transcript of each session in
+that list. No other command finds either folder by itself, reads devagent's
+state files or a transcript, or starts `claude`; the others read only what an
+installation config names. They open the transcript of every listed
+session, whatever its project, since that is where the issue it works on is
+found. Of a session they find to be in a project that is not named, they give
+the state alone.
 
 ## Supported versions
 
@@ -64,12 +67,12 @@ report.
   installation config names, or read a git repository the config does not
   point it at
   ([docs/config.md](docs/config.md#where-a-build-may-read-and-write)). So does
-  anything that makes `gantry snapshot` change a file, open a file of a
-  project it was not given (the transcripts of listed sessions aside), or
-  print more of one than a session's state, the name and issue number in a
+  anything that makes `gantry snapshot` or `gantry machine-serve` change a file,
+  open a file of a project it was not given (the transcripts of listed sessions
+  aside), or give more of one than a session's state, the name and issue number in a
   recorded dependency, and the cases that its page states under
   [Limits](docs/live-snapshot.md#limits). So does anything that makes another
-  command read what only that one may, and anything that brings a
+  command read what only those two may, and anything that brings a
   transcript's text into a session that has a state only, into
   `stopped_before` or into a reason in `not_read`.
 - **Private data reaching the public.** Anything that lets real data into
@@ -86,13 +89,31 @@ report.
 - **Network use.** With supported tools, anything that makes a Gantry command
   connect to an address the installation config does not name, and anything
   that makes a command other than `gantry serve` open a connection of its own,
-  or listen for one, except as the next item sets out for `gantry serve`. What
-  `claude` itself connects to, when `gantry snapshot` starts it, is Claude
-  Code's.
+  and anything that makes a command other than `gantry serve` and
+  `gantry machine-serve` listen for one, except as the next two items set out for
+  those two. What `claude` itself connects to, when `gantry snapshot` or
+  `gantry machine-serve` starts it, is Claude Code's.
 - **The page server.** Anything that makes `gantry serve` listen on an
   address the installation config does not name, answer a request whose
   `Host` it should refuse, or serve anything but a file of the live build
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
+- **The machine service.** Anything that makes `gantry machine-serve` listen on
+  another address than the one it is given, answer a request whose `Host` it
+  should refuse, answer anything but `/snapshot.json`, let a request change what
+  is reported, or print text of a snapshot
+  ([The machine service](#the-machine-service)).
+
+## The machine service
+
+`gantry machine-serve` answers with what `gantry snapshot` prints: session names,
+what sessions said, checklists and STUCK files. It has no login, and it speaks
+plain HTTP. Whoever can reach its port can read all of it, other users of the
+same machine included. That is by design, and not a vulnerability.
+
+So the operator must run it only on a private network that encrypts traffic, and
+let only the reading server reach the port. On a machine shared with people who
+must not read this, they must not run it.
+[docs/machine-service.md](docs/machine-service.md#who-can-reach-it) says how.
 
 ## What is out of scope
 
@@ -100,9 +121,10 @@ report.
   mechanism. Report those to Anthropic through its own security channel.
 - devagent, whose files Gantry reads. It has its own security policy.
 - Python, git, browsers, GitHub and GitHub Pages.
-- The private network an operator serves their pages on (who can reach it,
-  its proxy, its access rules), and choices they make in their own
-  installation config, such as pointing a root at a shared folder.
+- The private network an operator serves their pages on, or runs the machine
+  service on (who can reach it, its proxy, its access rules), and choices they
+  make in their own installation config, such as pointing a root at a shared
+  folder.
 - What an operator's own records say.
 
 ## What to expect

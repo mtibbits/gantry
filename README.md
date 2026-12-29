@@ -166,6 +166,10 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   It runs on the machine where the work is, takes no config and itself changes
   nothing
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
+- `gantry machine-serve` answers readers on a private network with that same
+  JSON, on the one address it is given, until it is stopped. It takes no config
+  and has no login
+  ([docs/machine-service.md](docs/machine-service.md)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
 <!-- Editor note: tests/test_plugin_versioning.py pins each way's commands between the upgrade markers and between the uninstall markers below. -->
@@ -226,7 +230,8 @@ line, delete the clone's `build` folder, run Scheduling's pip line again,
 then start the job again. A `gantry serve` started from that install runs
 the code it started with: stop it before the pip line and start it again
 after, as [Starting the server at boot](docs/refresh-and-serve.md#starting-the-server-at-boot)
-set it up.
+set it up. So does a `gantry machine-serve`, on each machine that has one
+([Starting it at boot](docs/machine-service.md#starting-it-at-boot)).
 <!-- upgrade:end -->
 
 ### Uninstall
@@ -285,6 +290,11 @@ Uninstalling removes only the program. What stays:
   `gantry-serve.service`, or delete the "Gantry serve" Task Scheduler task
   ([Starting the server at boot](docs/refresh-and-serve.md#starting-the-server-at-boot)
   shows how each was created).
+- The machine service, on each machine that has one: stop it, then disable and
+  remove `gantry-machine-serve.service`, or delete the "Gantry machine-serve"
+  Task Scheduler task
+  ([Starting it at boot](docs/machine-service.md#starting-it-at-boot) shows how
+  each was created).
 - The two folders Gantry writes, which are deleted by hand: the output
   folder (`output_dir`) and the refresh job's refresh folder
   (`[refresh] dir`).
@@ -298,21 +308,25 @@ holds only the tool, its documentation and made-up sample data.
 - Every data path comes from an installation config that lives outside this
   repository and is named on every run; there is no default location
   ([docs/config.md](docs/config.md)). There is one exception.
-  Only `gantry snapshot` reads without an installation config. It finds
-  devagent's folder and Claude Code's through the environment or the home
-  folder, and reads devagent's config, the state files and planning folders of
-  the projects it is given, the session list that `claude agents --json`
-  prints, and a part of the transcript of each session in that list. No other
-  command finds either folder by itself, reads devagent's state files or a
-  transcript, or starts `claude`; the others read only what an installation
-  config names. It opens the transcript of every listed session, whatever its
-  project, since that is where the issue it works on is found. Of a session it
-  finds to be in a project that is not named, it prints the state alone.
+  Only `gantry snapshot` and `gantry machine-serve` read without an installation
+  config. They find devagent's folder and Claude Code's through the environment
+  or the home folder, and read devagent's config, the state files and planning
+  folders of the projects they are given, the session list that
+  `claude agents --json` prints, and a part of the transcript of each session in
+  that list. No other command finds either folder by itself, reads devagent's
+  state files or a transcript, or starts `claude`; the others read only what an
+  installation config names. They open the transcript of every listed
+  session, whatever its project, since that is where the issue it works on is
+  found. Of a session they find to be in a project that is not named, they give
+  the state alone.
 - What `gantry snapshot` prints is private: session names, what a session
   waits for, the end of what each one last said (`--no-text` leaves that out),
   and whole checklists and STUCK files. It goes to standard output
   and nowhere else, so where it ends up is your choice
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
+  What `gantry machine-serve` answers is the same, and as private. It has no
+  login: whoever can reach its port can read it
+  ([docs/machine-service.md](docs/machine-service.md#who-can-reach-it)).
 - A build opens files only under the roots that config names, plus its own
   package files, and checks this on every access; the linked section also
   says where git, reading a site's history repository, may read above them
@@ -324,10 +338,10 @@ holds only the tool, its documentation and made-up sample data.
   writes them to your output folder and publishes nothing itself.
 - Gantry itself connects only to addresses the installation config names,
   and only from `gantry serve`. It answers only on the address
-  `gantry serve` is given. It has no telemetry and no update check.
-  `gantry refresh` runs the update commands the config lists, which connect
-  only where the operator points them. The promise needs git 2.45 or
-  later: history reads tell git not to fetch missing objects
+  `gantry serve` or `gantry machine-serve` is given. It has no telemetry and no
+  update check. `gantry refresh` runs the update commands the config lists,
+  which connect only where the operator points them. The promise needs git 2.45
+  or later: history reads tell git not to fetch missing objects
   (`GIT_NO_LAZY_FETCH`), and older git ignores that, so in a partial clone
   it may fetch them from the clone's remote.
 - `gantry build` opens no connection, and a page loads nothing from outside
@@ -336,8 +350,10 @@ holds only the tool, its documentation and made-up sample data.
   ([serving the pages](docs/refresh-and-serve.md#serving-the-pages)).
   [docs/refresh-and-serve.md](docs/refresh-and-serve.md) describes it and
   `gantry refresh`.
-  `gantry snapshot` runs `claude agents --json`, which may connect as Claude
-  Code does, and opens no connection of its own.
+  `gantry machine-serve` answers readers on the one address it is given, and
+  only requests addressed to it.
+  `gantry snapshot` and `gantry machine-serve` run `claude agents --json`, which
+  may connect as Claude Code does, and open no connection of their own.
 - A commit check, in CI and as an optional local hook, checks what is
   committed here for real pages, configs, local paths and, in the local
   hook, private names; what it can and cannot catch is in
@@ -552,7 +568,8 @@ on fail. An installation depends on:
   where a change that bumps `record_version` is a break
   ([the update record](docs/refresh-and-serve.md#the-update-record));
 - a command's contract: `gantry build`, `gantry portfolio`, `gantry fires`,
-  `gantry refresh`, `gantry serve`, `gantry snapshot` and `/gantry:build`;
+  `gantry refresh`, `gantry serve`, `gantry snapshot`, `gantry machine-serve` and
+  `/gantry:build`;
 - the tools it runs on: raising a stated oldest supported version of a tool
   under [Supported versions](#supported-versions) is a break.
 

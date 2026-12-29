@@ -105,14 +105,15 @@ acknowledging a security report within seven days (BRule-6).
   version's changelog section.
 - BRule-3: With supported tools, Gantry itself connects only to addresses
   the installation config names, and only from `gantry serve`. It answers
-  only on the address `gantry serve` is given. It has no telemetry and no
-  update check. `gantry refresh` runs the update commands the config lists,
-  which connect only where the operator points them. `gantry build` opens no
-  connection, and a page loads nothing from outside itself. `gantry serve`
-  listens only on the address the installation config names, and answers
-  only requests addressed to it.
-  `gantry snapshot` runs `claude agents --json`, which may connect as Claude
-  Code does, and opens no connection of its own.
+  only on the address `gantry serve` or `gantry machine-serve` is given. It has
+  no telemetry and no update check. `gantry refresh` runs the update commands
+  the config lists, which connect only where the operator points them.
+  `gantry build` opens no connection, and a page loads nothing from outside
+  itself. `gantry serve` listens only on the address the installation config
+  names, and answers only requests addressed to it. `gantry machine-serve`
+  answers readers on the one address it is given, and only requests addressed to
+  it. `gantry snapshot` and `gantry machine-serve` run `claude agents --json`,
+  which may connect as Claude Code does, and open no connection of their own.
   {refines: CON-3}
 - BRule-4: Gantry needs no third-party Python package at run time, only the
   standard library and the supported tools.
@@ -170,16 +171,17 @@ acknowledging a security report within seven days (BRule-6).
   application, so that a build machine can rebuild them on a schedule.
 - SR-3: An installation reads and writes only its own data. Every data root
   comes from the installation's config, which lives outside the repository.
-  Only `gantry snapshot` reads without an installation config. It finds
-  devagent's folder and Claude Code's through the environment or the home
-  folder, and reads devagent's config, the state files and planning folders of
-  the projects it is given, the session list that `claude agents --json`
-  prints, and a part of the transcript of each session in that list. No other
-  command finds either folder by itself, reads devagent's state files or a
-  transcript, or starts `claude`; the others read only what an installation
-  config names. It opens the transcript of every listed session, whatever its
-  project, since that is where the issue it works on is found. Of a session it
-  finds to be in a project that is not named, it prints the state alone.
+  Only `gantry snapshot` and `gantry machine-serve` read without an installation
+  config. They find devagent's folder and Claude Code's through the environment
+  or the home folder, and read devagent's config, the state files and planning
+  folders of the projects they are given, the session list that
+  `claude agents --json` prints, and a part of the transcript of each session in
+  that list. No other command finds either folder by itself, reads devagent's
+  state files or a transcript, or starts `claude`; the others read only what an
+  installation config names. They open the transcript of every listed
+  session, whatever its project, since that is where the issue it works on is
+  found. Of a session they find to be in a project that is not named, they give
+  the state alone.
 - SR-4: Gantry plans with two shared resources, agent lanes and the
   operator's attention, each of them one pool across all sites.
 - SR-5: Gantry stores the requirements trace and shows it. It does not judge
@@ -322,6 +324,11 @@ acknowledging a security report within seven days (BRule-6).
   and an arrow to each issue in another lane that waits for one of them. The
   lanes that need the operator stand out most. A lane whose state rests on a
   snapshot that is no longer current says so. {refines: SR-7}
+- FR-39: `gantry machine-serve` answers readers on the one address it is given
+  with one machine's live snapshot (EI-12), of the projects its command line
+  names. It answers only requests addressed to it, has no login, and lets no
+  request choose what is reported. Several readers at once cost one snapshot, and
+  stopping it ends the snapshot it was taking. {refines: SR-3}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.

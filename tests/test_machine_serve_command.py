@@ -52,6 +52,7 @@ def during(monkeypatch, action):
     monkeypatch.setattr(ms, "wait_for_stop", lambda caught: action())
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_every_interface_is_refused(home, monkeypatch, capsys):
     class Reached(Exception):
         pass
@@ -117,6 +118,7 @@ ASKS_FOR_MORE = {
 }
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_the_command_line_alone_decides_what_is_served(home, monkeypatch, capsys):
     monkeypatch.setattr(ms, "KEEP_SECONDS", -1)  # so that every answer is from a snapshot of its own
     taken, real = [], snapshot_writer.take_snapshot
@@ -206,6 +208,7 @@ def start(port, env, cwd, deadline):
         raise
 
 
+@pytest.mark.verifies("gantry:FR-39")
 @pytest.mark.parametrize("ending", SIGNALS)
 def test_child_ends_a_hung_claude(made, tmp_path, ending):  # noqa: F811
     env, beats = hung_claude(tmp_path)

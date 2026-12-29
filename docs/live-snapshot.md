@@ -9,7 +9,9 @@ It also says [which copy of an issue counts](#which-copy-of-an-issue-counts): a
 machine's, or the planning repository's.
 
 This page is the contract for whatever writes a snapshot.
-[`gantry snapshot`](#writing-one-gantry-snapshot) writes one, and
+[`gantry snapshot`](#writing-one-gantry-snapshot) writes one,
+[`gantry machine-serve`](machine-service.md) answers readers on a private network
+with one, and
 `gantry build` reads one for each configured machine when the config names a lane
 plan, and shows it on the [lane board](lane-board.md#the-page).
 
@@ -185,23 +187,24 @@ repository, a CI log, a chat.
 
 ### What it reads and starts
 
-Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder and Claude Code's through the environment or the home
-folder, and reads devagent's config, the state files and planning folders of
-the projects it is given, the session list that `claude agents --json` prints,
-and a part of the transcript of each session in that list. No other command
-finds either folder by itself, reads devagent's state files or a transcript,
-or starts `claude`; the others read only what an installation config names.
+Only `gantry snapshot` and `gantry machine-serve` read without an installation
+config. They find devagent's folder and Claude Code's through the environment
+or the home folder, and read devagent's config, the state files and planning
+folders of the projects they are given, the session list that
+`claude agents --json` prints, and a part of the transcript of each session in
+that list. No other command finds either folder by itself, reads devagent's
+state files or a transcript, or starts `claude`; the others read only what an
+installation config names.
 
-- It opens the transcript of every listed session, whatever its project, since
-  that is where the issue it works on is found. Of a session it finds to be in
-  a project that is not named, it prints the state alone.
+- They open the transcript of every listed session, whatever its project, since
+  that is where the issue it works on is found. Of a session they find to be in
+  a project that is not named, they give the state alone.
   [What a transcript tells](#what-a-transcript-tells) says how much of it is
   read.
 - devagent's folder is `DA_HOME` when that is not empty, else
   `.claude/devagent` in the home folder. [The formats](devagent-formats.md#config-state-and-dependencies)
   of what is read there are devagent's own.
-- `claude agents --json` is the one program it starts, in the home folder and
+- `claude agents --json` is the one program they start, in the home folder and
   found on `PATH`. A relative entry in `PATH` is passed over. A command run over
   ssh often has a shorter `PATH` than a terminal, and the snapshot then says
   `claude was not found on PATH`.
@@ -371,6 +374,8 @@ two seconds may therefore leave too little time for `claude`.
   signal but Ctrl+C, such as the SIGTERM that `timeout` sends: use `--timeout`
   instead. When Gantry runs as a systemd unit, systemd itself ends them with the
   unit, unless the unit sets `KillMode=process` or `KillMode=none`.
+  [`gantry machine-serve`](machine-service.md#stopping-it), unlike
+  `gantry snapshot`, stops `claude` on SIGTERM itself.
 - A snapshot larger than 8 MB is printed, with a warning on standard error,
   but the reader refuses it. Large checklists and STUCK files in many issues
   at once can make one: name fewer projects then.
@@ -436,7 +441,8 @@ connection, and reports the machine as `missing`, with the reason
 
 ## Fetching one
 
-This section is for whoever serves a snapshot at an address. No command fetches
+This section is for whoever serves a snapshot at an address, as
+[`gantry machine-serve`](machine-service.md) does. No command fetches
 one yet. The module that does, `gantry/live_fetch.py`, is for `gantry serve`
 alone.
 

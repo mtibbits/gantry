@@ -143,6 +143,7 @@ def closed_after(sock, start, deadline):
 # --- the answers --------------------------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_snapshot_is_answered():
     with serving() as server:
         got, head = request(server, PATH), request(server, PATH, method="HEAD")
@@ -155,6 +156,7 @@ def test_snapshot_is_answered():
         assert head.header(name) == got.header(name)
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_other_paths_are_404():
     with serving(never) as server:
         for target in ("/", "/index.html", PATH + "/", "/" + PATH, PATH + "?project=quarry", PATH + "#x",
@@ -171,6 +173,7 @@ def test_other_methods_are_405(method):
             assert reply.status == 405 and reply.header("Allow") == "GET, HEAD"
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_host_rule():
     with serving(hostnames=("gannet.example",)) as server:
         for host in ("127.0.0.1", f"127.0.0.1:{server.server_address[1]}", "GANNET.example:9200"):
@@ -208,6 +211,7 @@ def test_every_response_carries_the_three_headers(status):
         assert reply.header(name) == value, name
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_a_request_body_is_never_read():
     # A server that waited for the body would wait longer than this client does.
     with serving(seconds=60) as server:
@@ -227,6 +231,7 @@ def test_ipv6_with_a_bracketed_host():
         assert request(server, PATH, hosts=("::1",)).status == 421
 
 
+@pytest.mark.verifies("gantry:FR-39")
 @pytest.mark.parametrize("address", ["0.0.0.0", "::", "::ffff:0.0.0.0"])
 def test_start_server_refuses_every_interface(address, monkeypatch):
     def bound(self):
@@ -240,6 +245,7 @@ def test_start_server_refuses_every_interface(address, monkeypatch):
 # --- one snapshot for many readers --------------------------------------------------------
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_ten_readers_cause_one_snapshot(taker, clocks, ends):  # noqa: F811
     with serving(taker, clocks=clocks) as server:
         asking = [Asking(server.server_address) for _ in range(10)]
@@ -453,6 +459,7 @@ def test_run_prints_the_line_then_stops_clean(capfd):
     assert_port_free(port)
 
 
+@pytest.mark.verifies("gantry:FR-39")
 def test_a_stop_signal_ends_a_hung_claude(tmp_path, monkeypatch, capfd):
     made_up_home(tmp_path, monkeypatch)
     env, beats = hung_claude(tmp_path)

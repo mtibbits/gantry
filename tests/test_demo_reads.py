@@ -9,8 +9,9 @@ imported. The child's working directory, home folder and lookup variables
 (`LOOKUP_NAMES`) hold planted configs, at the file names `plant` writes. One
 pure classifier, `violations`, judges the sample runs, the control runs over a
 copy of the samples, and a table of synthetic controls. Every path is built at
-run time. `gantry snapshot` takes no config and does look for devagent's folder
-(#279) and Claude Code's (#280): it is run over the planted folders on its own.
+run time. `gantry snapshot` and `gantry machine-serve` (#281) take no config and do look
+for devagent's folder (#279) and Claude Code's (#280): each is run over the
+planted folders on its own.
 """
 
 import argparse

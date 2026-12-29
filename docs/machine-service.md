@@ -1,0 +1,199 @@
+# The machine service
+
+`gantry machine-serve` answers readers on a private network with one machine's
+[live snapshot](live-snapshot.md): what
+[`gantry snapshot`](live-snapshot.md#writing-one-gantry-snapshot) prints there.
+It runs on the machine where the work is, takes no installation config, and
+writes no file.
+
+```sh
+gantry machine-serve --address <address> --port <port> --project <project>
+```
+
+**What it answers is private text**, and it has no login. Read
+[Who can reach it](#who-can-reach-it) before you start it.
+
+<!-- Editor note: tests/test_docs.py's test_machine_service_* tests read this
+page: its section headings, the status and flag tables, the numbers, the exit
+codes, and the sentences they name. test_machine_service_doc_commands_parse
+gives every `gantry machine-serve` line in a code block to the command's own
+parser, with the placeholders filled in from its table: a new placeholder needs
+an entry there. Reword them together. -->
+
+## What it answers
+
+One path, `/snapshot.json`, for `GET` and `HEAD`. A request must be addressed to
+the service: it carries exactly one `Host` header, which names the address the
+service listens on (an IPv6 address in brackets) or a `--hostname`. Case does
+not count, and any `:<port>` is ignored.
+
+The checks run in this order, and the first that fails decides:
+
+| Status | When |
+|---|---|
+| 421 | `Host` is missing, doubled or names something else |
+| 405 | the method is neither `GET` nor `HEAD`; the answer has `Allow: GET, HEAD` |
+| 404 | the path is not exactly `/snapshot.json`; it takes no query |
+| 503 | there is [no recent snapshot](#one-snapshot-for-many-readers) |
+| 200 | the snapshot, as `application/json` |
+
+A refusal has a short fixed body. `HEAD` answers as `GET` would, with no body.
+A request with no HTTP version gets no answer.
+
+Every answer carries `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+
+**A request changes nothing.** The command line alone decides which projects
+are reported and whether text is left out. The body of a request is not read,
+no address writes anything, and no request is logged. When something fails, one
+line on standard error gives the kind of the failure, and nothing from a
+snapshot.
+
+The snapshot's `taken_at` is always its true time, so a reader can tell how old
+it is.
+
+## The flags
+
+| Flag | Meaning |
+|---|---|
+| `--address <address>` | the one IP address to listen on; required. A host name, the unspecified address (`0.0.0.0`, or `::` in any spelling) and an IPv4-mapped IPv6 address are refused, so it never listens on every interface |
+| `--port <port>` | the port, from 1 to 65535; required |
+| `--hostname <hostname>` | a name that readers use for this machine in place of the address; repeat it for more. Without one, only the address is accepted in `Host` |
+| `--project <project>` | a project in devagent's config; required, and repeated for more than one |
+| `--machine <machine>` | the machine's name. It must equal the reader's `[machine.<name>]` table, or the reader refuses the snapshot. The default is the host name up to its first dot |
+| `--no-text` | leave out what sessions said, and set `text_left_out`. Session names, what a session waits for and STUCK texts stay |
+
+The last three are `gantry snapshot`'s own. In the reader's
+`[machine.<name>]` table, `url` is `http://<hostname>:<port>/snapshot.json`.
+When the host in that `url` is a name, it must be one of the `--hostname`s, or
+every request is 421.
+
+## One snapshot for many readers
+
+Taking a snapshot starts `claude agents --json` and reads devagent's records, so
+the service takes one only when a reader asks, one at a time, and keeps the last
+one in memory.
+
+- A kept snapshot that is at most 5 seconds old is the answer at once.
+- Otherwise a new one is taken, or the one being taken is joined: ten readers at
+  the same moment cost one snapshot. A reader waits 2 seconds at most, and then
+  gets the newest there is, when that is less than two minutes old.
+- With none that recent, the answer is 503. The snapshot goes on being taken,
+  so a later request can have it.
+- A snapshot gets 10 seconds, as with `gantry snapshot`'s default time limit.
+  With a `claude` that hangs it still ends, and `not_read` says what is missing.
+
+## Who can reach it
+
+**It has no login.** Whoever can reach the port, other users of the same machine
+included, reads what sessions said, session names, checklists and STUCK files.
+`--no-text` leaves out only what sessions said.
+
+- **Run it only on a private network that encrypts traffic**, such as a tailnet:
+  the service speaks plain HTTP. Give `--address` the machine's address there.
+- **Let only the reading server reach the port**, with the private network's
+  access rules. No port forwarding, and no public route to the port.
+- **List the names readers use** with `--hostname`. Any other `Host` is refused
+  because a web page that a browser on the private network opens could otherwise
+  point its own name at this address (DNS rebinding) and read the snapshot.
+- **On a machine shared with other people**, the network's rules do not hold
+  its own users back. Do not run it where they must not read this.
+
+The reading server is the one that serves the installation's pages. No Gantry
+command fetches a snapshot from an address yet
+([Fetching one](live-snapshot.md#fetching-one) says what one will ask).
+
+## Starting it at boot
+
+Run it as the user whose sessions it reports: it finds devagent's folder and
+Claude Code's in that user's home folder. It must start after a reboot with no
+one logged in, and only when its address is up.
+
+A service's `PATH` is often shorter than a terminal's. When the snapshot's
+`not_read` says `claude was not found on PATH`, that is why. `<PATH>` below is
+the folder of `claude` and the system's own program folders.
+
+On Linux, a systemd user service (in the user unit folder, then
+`systemctl --user enable --now gantry-machine-serve.service`), with
+`loginctl enable-linger` run once for that user, so that it starts at boot.
+`gantry-machine-serve.service`:
+
+```ini
+[Unit]
+Description=Gantry machine-serve
+StartLimitIntervalSec=0
+
+[Service]
+Environment="PATH=<PATH>"
+ExecStart="<python>" -P -m gantry machine-serve --address <address> --port <port> --hostname <hostname> --machine <machine> --project <project>
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target
+```
+
+`Restart=on-failure` with `RestartSec=10s` starts it again ten seconds after it
+fails, as it does while the address is not up yet, and
+`StartLimitIntervalSec=0` keeps systemd from giving up. A mistake in the command
+line is tried again in the same way: `systemctl --user status
+gantry-machine-serve.service` shows the message.
+
+On Windows, a Task Scheduler task that starts at boot, created from an
+administrator prompt with `/RU <user>` and that user's password (`/RP`), so it
+runs whether or not the user is logged on:
+
+```
+schtasks /Create /TN "Gantry machine-serve" /SC ONSTART /DELAY 0001:00 /RU <user> /RP /TR "\"<python>\" -P -m gantry machine-serve --address <address> --port <port> --hostname <hostname> --machine <machine> --project <project>"
+```
+
+- `schtasks` takes about 260 characters after `/TR`. Enter a longer command in
+  Task Scheduler itself, under Actions.
+- `/DELAY 0001:00` waits a minute after boot, for the network. A service that
+  ends with exit 1 at boot stays down until the next boot or a hand start:
+  lengthen the delay then, and start the task by hand.
+- In the task's Settings, clear "Stop the task if it runs longer than", whose
+  default of 3 days would end the service.
+- The task has the `PATH` of the system and of its user. Add the folder of
+  `claude` to the user's `PATH` when it is missing there.
+
+## Stopping it
+
+Ctrl+C, or SIGTERM where the system sends it, ends the service. It first stops
+the snapshot being taken, a hung `claude` and the processes it started included,
+and waits 5 seconds at most for that. `systemctl --user stop
+gantry-machine-serve.service` sends SIGTERM.
+
+Task Scheduler ends the task by force. Windows then ends `claude` and the
+processes it started too. What a stop cannot reach is under
+[Limits](live-snapshot.md#limits) on the snapshot's page.
+
+A new version of Gantry, or a changed project list, needs a restart.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | it was stopped, by Ctrl+C or SIGTERM, once it listened |
+| 1 | it cannot listen on the address and port. One line on standard error says `cannot listen on <address> port <port>: <reason>` |
+| 2 | a usage error, such as an address that is refused or a project that is not in devagent's config |
+| 130 | Ctrl+C before it listened |
+
+Once it listens it prints one line, `serving on <address> port <port>`. A forced
+end gives the code the system sets.
+
+## Limits
+
+- A read from a drive that does not answer blocks every later snapshot until it
+  ends or the service is restarted. Readers get the last snapshot until it is
+  two minutes old, and then 503. A start waits for such a drive too, before the
+  service listens.
+- It serves 32 connections at a time, and closes one more without an answer.
+- Each connection lasts 10 seconds in all, from the moment the service takes it up
+  to the last byte of the answer. An answer that takes longer is cut off.
+- A snapshot larger than 8 MB is served, and its reader refuses it: name fewer
+  projects then.
+- When a project leaves devagent's config while the service runs, no new
+  snapshot can be taken. Readers get 503 once the last one is two minutes old,
+  and standard error names `UnknownProject`.
+- Every [limit of the snapshot itself](live-snapshot.md#limits) holds here too.

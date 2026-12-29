@@ -113,6 +113,16 @@ def test_lane_board_requirement():
     assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35"]
 
 
+def test_machine_service_requirement():
+    """#281's own: what the machine service answers, and to whom."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-39"].refines) == "gantry:SR-3"
+    text = normalised(reqs["gantry:FR-39"].text)
+    for phrase in ("`gantry machine-serve`", "no login", "lets no request choose"):
+        assert phrase in text, phrase
+    assert "`gantry machine-serve`" in reqs["gantry:SR-3"].text
+
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

@@ -54,6 +54,10 @@ and how to try the demo.
   what the reader accepts, refuses and reports, whether an issue's records
   come from a machine or the planning repository, how `gantry snapshot`
   writes one, and what it takes from a session's transcript.
+- [machine-service.md](machine-service.md): `gantry machine-serve`, which answers
+  readers on a private network with one machine's live snapshot: what it
+  answers, its flags, who can reach it, starting it at boot, stopping it, its
+  exit codes and its limits.
 - [machine-health.md](machine-health.md): each machine's health from the
   installation's Prometheus server: how to name the server and label the
   machines, what each health means and how it is decided, the limits, every
