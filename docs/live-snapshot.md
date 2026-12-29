@@ -370,7 +370,7 @@ two seconds may therefore leave too little time for `claude`.
   Linux Gantry does not stop them, neither after a SIGKILL nor after any other
   signal but Ctrl+C, such as the SIGTERM that `timeout` sends: use `--timeout`
   instead. When Gantry runs as a systemd unit, systemd itself ends them with the
-  unit, unless the unit sets another `KillMode`.
+  unit, unless the unit sets `KillMode=process` or `KillMode=none`.
 - A snapshot larger than 8 MB is printed, with a warning on standard error,
   but the reader refuses it. Large checklists and STUCK files in many issues
   at once can make one: name fewer projects then.

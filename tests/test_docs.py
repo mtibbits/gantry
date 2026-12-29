@@ -1218,7 +1218,7 @@ def test_snapshot_doc_says_what_a_forced_end_does():
     assert "On Windows, `claude` and the processes it started end too." in limits
     assert ("On Linux Gantry does not stop them, neither after a SIGKILL nor after any other signal but Ctrl+C, such as "
             "the SIGTERM that `timeout` sends: use `--timeout` instead.") in limits
-    assert "systemd itself ends them with the unit, unless the unit sets another `KillMode`." in limits
+    assert "systemd itself ends them with the unit, unless the unit sets `KillMode=process` or `KillMode=none`." in limits
     assert "nothing stops `claude`: use" not in limits
 
 
