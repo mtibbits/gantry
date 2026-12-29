@@ -11,7 +11,7 @@ import shutil
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 
 from sample_portfolio import FIXED_TIME
@@ -124,6 +124,25 @@ def roots_around(*paths):
     from gantry.roots import directory_roots
 
     return directory_roots([os.path.dirname(os.path.abspath(p)) for p in paths])
+
+
+# How a page text may spell a path (#127). `repr` is what Python prints for a file name in an OSError
+# message or a `!r` format, quotes included.
+SPELLINGS = {
+    "str": str,
+    "posix": lambda path: path.as_posix(),
+    "repr": lambda path: repr(str(path)),
+}
+
+
+def windows_root():
+    """A read-only `devdoc_dir` root of site `harbor` at a Windows path, the same on every platform (#127):
+    its three SPELLINGS differ. `given` and `path` are different folders, as for a root configured through
+    a link, and both hold `plans`. The paths are written in two parts: no test source holds a path form."""
+    from gantry.roots import Root
+
+    return Root(path=PureWindowsPath("D" + r":\plans\resolved"), given=PureWindowsPath("C" + r":\plans\harbor"),
+                key="devdoc_dir", kind="directory", writable=False, site="harbor")
 
 
 def copy_samples(tmp_path, document=True, actuals=True):
