@@ -123,6 +123,16 @@ def test_machine_service_requirement():
     assert "`gantry machine-serve`" in reqs["gantry:SR-3"].text
 
 
+def test_metrics_requirements():
+    """#339's own: the counts for a monitoring system, and the interface that names them."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-40"].refines) == "gantry:SR-6"
+    text = normalised(reqs["gantry:FR-40"].text)
+    for phrase in ("`gantry machine-serve`", "no text of the snapshot", "no 0 for what was not read", "`unknown`"):
+        assert phrase in text, phrase
+    assert "(machine-service.md#the-metrics)" in reqs["gantry:EI-15"].text
+
+
 def test_layer_floors():
     counts = Counter(r.layer for r in own_set().requirements.values())
     for layer in ("SR", "FR", "QA", "EI"):

@@ -100,6 +100,7 @@ def by_state(samples):
             if (name, label) == (metrics.SESSIONS, "state")}
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_every_state_is_given():
     some = given(snapshot(sessions=(Session("idle"), Session("working"), Session("idle"))))
     assert by_state(some) == {**dict.fromkeys(STATES, 0), "idle": 2, "working": 1}
@@ -108,6 +109,7 @@ def test_every_state_is_given():
     assert some[metrics.OK, None, None] == none[metrics.OK, None, None] == 1
 
 
+@pytest.mark.verifies("gantry:FR-40")
 @pytest.mark.parametrize("sessions", [(), (Session("idle"),)], ids=["not read", "read in part"])
 def test_no_session_count_when_the_list_was_not_read(sessions):
     samples = given(snapshot(sessions=sessions, not_read=(NotRead("sessions", "no answer"),)))
@@ -115,6 +117,7 @@ def test_no_session_count_when_the_list_was_not_read(sessions):
     assert samples[metrics.OK, None, None] == 0 and samples[metrics.UNREAD, None, None] == 1
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_unread_transcripts_leave_the_session_counts():
     """The list was read, so every state is given; what only a transcript tells is `unknown` in the snapshot."""
     samples = given(snapshot(sessions=(Session("unknown"),), not_read=(NotRead("transcripts", "too slow"),)))
@@ -131,6 +134,7 @@ def test_the_table_has_every_part():
     assert set(CAN_HIDE) == {*PARTS, OTHER}
 
 
+@pytest.mark.verifies("gantry:FR-40")
 @pytest.mark.parametrize("part", CAN_HIDE)
 def test_a_count_of_0_questions(part):
     not_read = (NotRead("dependencies", "r", "harbor"), NotRead(part, "r", "harbor", "Issue-9"),
@@ -142,6 +146,7 @@ def test_a_count_of_0_questions(part):
     assert none[metrics.UNREAD, None, None] == one[metrics.UNREAD, None, None] == 3
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_what_counts_as_a_question():
     texts = (STUCK, ANSWERED, STUCK.replace("question", "stuck"), "Step: 2 draft\nReason: Kind: question\n", "", None)
     samples = given(snapshot(issues=tuple(issue(f"Issue-{n}", text) for n, text in enumerate(texts))))
@@ -149,6 +154,7 @@ def test_what_counts_as_a_question():
     assert given(snapshot())[metrics.QUESTIONS, None, None] == 0
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_time_and_duration():
     samples = given(snapshot(), 2.0004)
     assert samples[metrics.TAKEN, None, None] == TAKEN.timestamp() == 1797761472
@@ -156,6 +162,7 @@ def test_time_and_duration():
     assert given(snapshot(), 0.0004)[metrics.DURATION, None, None] == 0  # str() would write 4e-04
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_without_a_snapshot():
     data = metrics.metrics_text(None)
     assert parsed(data) == {(metrics.OK, None, None): 0} and data.count(b"\n") == 3
@@ -197,6 +204,7 @@ def with_issue(taken, record):
     return dataclasses.replace(taken, issues=(*taken.issues, record))
 
 
+@pytest.mark.verifies("gantry:FR-40")
 @pytest.mark.parametrize("own_name", [True, False], ids=["part", "part of another name"])
 @pytest.mark.parametrize("part", ["transcripts", "sessions", "state", "dependencies"])
 def test_no_text_of_a_snapshot_is_given(part, own_name):

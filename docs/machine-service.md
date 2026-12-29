@@ -3,6 +3,7 @@
 `gantry machine-serve` answers readers on a private network with one machine's
 [live snapshot](live-snapshot.md): what
 [`gantry snapshot`](live-snapshot.md#writing-one-gantry-snapshot) prints there.
+It also gives a Prometheus server [counts from it](#the-metrics), with no text.
 It runs on the machine where the work is, takes no installation config, and
 writes no file.
 
@@ -10,7 +11,7 @@ writes no file.
 gantry machine-serve --address <address> --port <port> --project <project>
 ```
 
-**What it answers is private text**, and it has no login. Read
+**The snapshot is private text**, and it has no login. Read
 [Who can reach it](#who-can-reach-it) before you start it.
 
 <!-- Editor note: tests/test_docs.py's test_machine_service_* tests read this
@@ -18,11 +19,13 @@ page: its section headings, the status and flag tables, the numbers, the exit
 codes, and the sentences they name. test_machine_service_doc_commands_parse
 gives every `gantry machine-serve` line in a code block to the command's own
 parser, with the placeholders filled in from its table: a new placeholder needs
-an entry there. Reword them together. -->
+an entry there. The test_metrics_* tests read "The metrics": its table, its
+example, and the sentence on what hides no question. Reword them together. -->
 
 ## What it answers
 
-One path, `/snapshot.json`, for `GET` and `HEAD`. A request must be addressed to
+Two paths, for `GET` and `HEAD`: `/snapshot.json`, the snapshot, and `/metrics`,
+[counts from it](#the-metrics). A request must be addressed to
 the service: it carries exactly one `Host` header, which names the address the
 service listens on (an IPv6 address in brackets) or a `--hostname`. Case does
 not count, and any `:<port>` is ignored.
@@ -33,9 +36,9 @@ The checks run in this order, and the first that fails decides:
 |---|---|
 | 421 | `Host` is missing, doubled or names something else |
 | 405 | the method is neither `GET` nor `HEAD`; the answer has `Allow: GET, HEAD` |
-| 404 | the path is not exactly `/snapshot.json`; it takes no query |
-| 503 | there is [no recent snapshot](#one-snapshot-for-many-readers) |
-| 200 | the snapshot, as `application/json` |
+| 404 | the path is not exactly `/snapshot.json` or `/metrics`, with no query |
+| 503 | the path is `/snapshot.json` and there is [no recent snapshot](#one-snapshot-for-many-readers); `/metrics` answers 200 then |
+| 200 | the snapshot, as `application/json`, or the metrics, as `text/plain; version=0.0.4; charset=utf-8` |
 
 Each of these refusals has a short fixed body. `HEAD` answers as `GET` would,
 with no body. A request whose HTTP version is missing, malformed or not
@@ -76,17 +79,76 @@ Taking a snapshot starts `claude agents --json` and reads devagent's records, so
 the service takes one only when a reader asks, one at a time, and keeps the last
 one in memory.
 
-- A kept snapshot that is at most 5 seconds old is the answer at once.
+- A kept snapshot is the answer at once while it is at most 5 seconds old for
+  `/snapshot.json`, or 30 seconds for `/metrics`. Both paths share it.
 - Otherwise a new one is taken, or the one being taken is joined: ten readers at
   the same moment cost one snapshot. A reader waits 2 seconds at most, and then
   gets the newest there is, when that is less than two minutes old.
-- With none that recent, the answer is 503. The snapshot goes on being taken,
+- With none that recent, `/snapshot.json` answers 503, and `/metrics` gives
+  `gantry_snapshot_ok 0` and nothing else. The snapshot goes on being taken,
   so a later request can have it. Taking one can need more than 2 seconds, so
   the first request may get 503. Where it does, a reader that asks less often
   than every two minutes gets 503 each time, unless it asks again a few seconds
   later.
 - A snapshot gets 10 seconds, as with `gantry snapshot`'s default time limit.
   With a `claude` that hangs it still ends, and `not_read` says what is missing.
+
+## The metrics
+
+`/metrics` gives counts in Prometheus's text format. No label or value holds a
+session name, an issue, a site, a path or a message: the one label is the
+session's state. Every metric is a gauge.
+
+| Metric | Value | Left out when |
+|---|---|---|
+| `gantry_snapshot_ok` | 1 when there is a snapshot less than two minutes old whose session list was read, otherwise 0 | never |
+| `gantry_snapshot_taken_timestamp_seconds` | when the snapshot was taken, in seconds since the Unix epoch | there is no such snapshot |
+| `gantry_snapshot_duration_seconds` | how long taking it took | there is no such snapshot |
+| `gantry_snapshot_unread_parts` | the number of entries in the snapshot's `not_read` list | there is no such snapshot |
+| `gantry_sessions{state="<state>"}` | the sessions in each [state](live-snapshot.md#sessions), 0 included | there is no such snapshot, or its session list was not read, or was read only in part |
+| `gantry_held_questions` | the issues, in the projects the service was told to report, whose STUCK file is a question | there is no such snapshot, or the count is 0 and an unread part could hide a question |
+
+**What was not read is never given as 0.**
+
+- Only `stopped_before` and `dependencies` hide no question. With any other part
+  in `not_read`, a count of 0 questions is left out, and a count above 0 is
+  given.
+- `gantry_snapshot_ok` is about the session list alone. It is 1 also when
+  devagent's records or the transcripts could not be read:
+  `gantry_snapshot_unread_parts` is above 0 then.
+- With transcripts unread, a session whose state only its transcript tells
+  counts as `unknown`, so the other states can be too low.
+- One entry of `not_read` is not one issue or one file: an issue folder can make
+  two entries, and any number of transcripts makes one.
+- Sessions of projects the service was not told to report count too, by their
+  state alone.
+- A question that has an answer counts until devagent moves its file.
+
+In Prometheus's configuration:
+
+```yaml
+scrape_configs:
+  - job_name: gantry
+    scrape_interval: 20s
+    static_configs:
+      - targets: ["<hostname>:<port>"]
+```
+
+- Prometheus sends the name in `targets` as `Host`. Give the service that name
+  with `--hostname`, without the port, or every scrape is 421 and the target
+  counts as down. An address in `targets` needs no `--hostname`.
+- At 20 seconds, about every second scrape takes a new snapshot, which starts
+  `claude`. At 30 seconds or more nearly every scrape does. Keep the interval well
+  under two minutes: where a snapshot needs more than 2 seconds, a scrape gives the
+  one before it, which must not be too old by then.
+- The first scrape after a start can give `gantry_snapshot_ok 0`.
+- `gantry_snapshot_ok` can be 1 for a snapshot up to two minutes old. So an alert
+  should look at `gantry_snapshot_taken_timestamp_seconds` too, which is missing
+  when there is no snapshot.
+- When the installation uses [machine health](machine-health.md#setting-it-up),
+  give this target the machine's label, as every target on it. It answers while
+  the service runs, so a machine whose exporter alone has stopped is then
+  `unknown`, not `down`.
 
 ## Who can reach it
 
@@ -96,8 +158,13 @@ included, reads what sessions said, session names, checklists and STUCK files.
 
 - **Run it only on a private network that encrypts traffic**, such as a tailnet:
   the service speaks plain HTTP. Give `--address` the machine's address there.
-- **Let only the reading server reach the port**, with the private network's
-  access rules. No port forwarding, and no public route to the port.
+- **Let only the reading server and the Prometheus server reach the port**, with
+  the private network's access rules. No port forwarding, and no public route to
+  the port.
+- **The Prometheus server can then read `/snapshot.json` too**: both paths are on
+  one port, with no login. `/metrics` keeps the text out of what Prometheus
+  collects, not away from that server. Without a Prometheus server, let only the
+  other one reach the port.
 - **List the names readers use** with `--hostname`. Any other `Host` is refused
   because a web page that a browser on the private network opens could otherwise
   point its own name at this address (DNS rebinding) and read the snapshot.
@@ -198,17 +265,18 @@ end gives the code the system sets.
 
 - A read from a drive that does not answer blocks every later snapshot until it
   ends or the service is restarted. Readers get the last snapshot until it is
-  two minutes old, and then 503. A start waits for such a drive too, before the
+  two minutes old, and then 503, or `gantry_snapshot_ok 0` from `/metrics`. A start waits for such a drive too, before the
   service listens.
 - It serves 32 connections at a time, and closes one more without an answer.
   Nothing limits how many of them one client holds, so a client that can reach
-  the port can keep the reading server out.
+  the port can keep the reading server and the Prometheus server out.
 - Each connection lasts 10 seconds in all, from the moment the service takes it up
   to the last byte of the answer. An answer that takes longer is cut off.
 - A snapshot larger than 8 MB is served, and its reader refuses it: name fewer
   projects then.
 - When a project leaves devagent's config while the service runs, no new
-  snapshot can be taken. Readers get 503 once the last one is two minutes old,
+  snapshot can be taken. Readers get 503, or `gantry_snapshot_ok 0` from
+  `/metrics`, once the last one is two minutes old,
   and standard error names `UnknownProject`.
 - A process that `claude` leaves in a session of its own, holding `claude`'s
   output open, costs the service one thread and one open file for each snapshot,

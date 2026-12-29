@@ -167,8 +167,8 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   nothing
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
 - `gantry machine-serve` answers readers on a private network with that same
-  JSON, on the one address it is given, until it is stopped. It takes no config
-  and has no login
+  JSON, and a Prometheus server with counts from it, on the one address it is
+  given, until it is stopped. It takes no config and has no login
   ([docs/machine-service.md](docs/machine-service.md)).
 - Every key of the installation config is in [docs/config.md](docs/config.md).
 
@@ -324,8 +324,9 @@ holds only the tool, its documentation and made-up sample data.
   and whole checklists and STUCK files. It goes to standard output
   and nowhere else, so where it ends up is your choice
   ([docs/live-snapshot.md](docs/live-snapshot.md#writing-one-gantry-snapshot)).
-  What `gantry machine-serve` answers is the same, and as private. It has no
-  login: whoever can reach its port can read it
+  What `gantry machine-serve` answers at `/snapshot.json` is the same, and as
+  private. It has no login: whoever can reach its port can read it. Its
+  `/metrics` gives counts for Prometheus, and no text
   ([docs/machine-service.md](docs/machine-service.md#who-can-reach-it)).
 - A build opens files only under the roots that config names, plus its own
   package files, and checks this on every access; the linked section also
@@ -570,6 +571,8 @@ on fail. An installation depends on:
 - a command's contract: `gantry build`, `gantry portfolio`, `gantry fires`,
   `gantry refresh`, `gantry serve`, `gantry snapshot`, `gantry machine-serve` and
   `/gantry:build`;
+- the names of the metrics that `gantry machine-serve` gives, and their label
+  ([the metrics](docs/machine-service.md#the-metrics));
 - the tools it runs on: raising a stated oldest supported version of a tool
   under [Supported versions](#supported-versions) is a break.
 

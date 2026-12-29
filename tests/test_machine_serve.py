@@ -336,6 +336,7 @@ def first_kept(server, taker):  # noqa: F811
     assert asking.got().status == 200
 
 
+@pytest.mark.verifies("gantry:FR-40", "gantry:EI-15")
 def test_metrics_are_answered(clocks):  # noqa: F811
     with serving(lambda stop: whole(), clocks=clocks) as server:
         got, head = request(server, METRICS), request(server, METRICS, method="HEAD")
@@ -373,6 +374,7 @@ def test_metrics_follow_the_request_rules():
         assert check(server, 200).body == metrics.metrics_text(None)
 
 
+@pytest.mark.verifies("gantry:FR-40")
 def test_metrics_use_a_snapshot_up_to_30_seconds_old(whole_taker, clocks):  # noqa: F811
     first = int(clocks.wall)
     with serving(whole_taker, clocks=clocks) as server:
@@ -401,6 +403,7 @@ def test_both_addresses_share_one_snapshot(whole_taker, clocks):  # noqa: F811
         assert len(whole_taker.calls) == 2
 
 
+@pytest.mark.verifies("gantry:FR-40")
 @pytest.mark.parametrize("age", [60, 120, None])
 def test_metrics_with_a_hanging_snapshot(whole_taker, clocks, ends, age):  # noqa: F811
     first = int(clocks.wall)
