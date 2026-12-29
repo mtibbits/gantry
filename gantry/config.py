@@ -512,12 +512,12 @@ def _kind_ok(kind: str, value) -> bool:
     if kind == "int_1_to_65535":
         return _kind_ok("int", value) and 1 <= value <= 65535
     if kind == "hostnames":
-        return isinstance(value, list) and all(_hostname_ok(item) for item in value)
+        return isinstance(value, list) and all(hostname_ok(item) for item in value)
     raise ValueError(f"unknown key kind {kind!r}")
 
 
-def _hostname_ok(value) -> bool:
-    """A `[serve] hostnames` entry: a DNS name by HOSTNAME_RE, never an IP address,
+def hostname_ok(value) -> bool:
+    """A name a server may be addressed by: a DNS name by HOSTNAME_RE, never an IP address,
     since the bound address is matched by value and a listed address would widen it."""
     if not isinstance(value, str) or HOSTNAME_RE.fullmatch(value) is None:
         return False

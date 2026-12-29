@@ -3,12 +3,12 @@
     list_sessions(environ, cwd=..., seconds=..., grace=..., stop=...) -> SessionList
     parse_sessions(data) -> SessionList
 
-list_sessions runs `claude agents --json`, the one program `gantry snapshot`
-starts, for at most `seconds` or until `stop()` is true, and stops it and every
-process it left behind on every way out, within `grace` more. It never raises for
-a fault of claude: the result says what is wrong, in fixed words that quote
-neither its output nor a path. docs/live-snapshot.md states the rules, and what a
-stop cannot reach.
+list_sessions runs `claude agents --json`, the one program that `gantry
+snapshot` and `gantry machine-serve` start, for at most `seconds` or until
+`stop()` is true, and stops it and every process it left behind on every way
+out, within `grace` more. It never raises for a fault of claude: the result
+says what is wrong, in fixed words that quote neither its output nor a path.
+docs/live-snapshot.md states the rules, and what a stop cannot reach.
 """
 
 import os

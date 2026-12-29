@@ -3,12 +3,12 @@
     read_state(names, environ) -> DevagentState
 
 Unlike gantry.sites, which reads the devagent config that an installation's
-config names, this finds devagent's folder by itself: `gantry snapshot` runs on
-machines that have no installation. It reads the config, and for each project
-it is given that project's two state files; nothing of any other project is
-opened. docs/devagent-formats.md states the formats, docs/live-snapshot.md the
-rules. Whatever cannot be read becomes a NotRead with one of REASONS, and the
-rest is kept.
+config names, this finds devagent's folder by itself: `gantry snapshot` and
+`gantry machine-serve` run on machines that have no installation. It reads the
+config, and for each project it is given that project's two state files;
+nothing of any other project is opened. docs/devagent-formats.md states the
+formats, docs/live-snapshot.md the rules. Whatever cannot be read becomes a
+NotRead with one of REASONS, and the rest is kept.
 """
 
 import os

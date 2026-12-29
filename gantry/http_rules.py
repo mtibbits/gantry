@@ -2,17 +2,19 @@
 
     listen_address(text) -> the address, or AddressRefused
     host_allowed(values, bound, hostnames) -> bool
+    class Listener: the settings of a listening server
     class Answers: the checks before an answer, the fixed headers, the refusals
     serve_until_stopped(server, line, until=..., wait=...)
 
 A server may not listen on every interface, answers only requests addressed to
-it, and ends cleanly on a stop signal. gantry/serve.py is the first user; the
-machine service (#281) is to be the second. This module imports no server part
-of the standard library, and must not: the confine scan admits those in
-gantry/serve.py alone (tests/test_confine_scan.py).
+it, and ends cleanly on a stop signal. The users are gantry/serve.py and
+gantry/machine_serve.py. This module imports no server part of the standard
+library, and must not: the confine scan admits those in these two alone
+(tests/test_confine_scan.py).
 """
 
 import ipaddress
+import os
 import re
 import signal
 import time
@@ -31,8 +33,12 @@ BODIES = {421: b"421 Misdirected Request\n", 405: b"405 Method Not Allowed\n"}
 PLAIN = "text/plain; charset=utf-8"
 # The most bytes of a response body offered to one send.
 WRITE_SLICE = 16 * 1024
-# A connection that sends nothing, or takes nothing, for this long is closed.
+# A connection that sends nothing, or takes nothing, for this long is closed. For gantry
+# machine-serve it is the limit of a whole connection.
 READ_TIMEOUT_SECONDS = 10
+# What a server's command prints once it listens, and why it does not.
+SERVING = "serving on {address} port {port}"
+CANNOT_LISTEN = "cannot listen on {address} port {port}: {reason}"
 # How often a command's wait wakes, so Ctrl+C reaches it on Windows too.
 WAIT_STEP = 0.5
 
@@ -107,6 +113,19 @@ def host_allowed(values, bound, hostnames) -> bool:
     return name.lower() in {listed.lower() for listed in hostnames}
 
 
+# --- the listener -----------------------------------------------------------------------
+
+
+class Listener:
+    """The settings of every Gantry server, mixed in before the library's server class."""
+
+    daemon_threads = True
+    # Connections waiting to be accepted: the library's 5 stalls a burst for a second or more.
+    request_queue_size = 128
+    # On Windows the flag would let a second listener take the same port.
+    allow_reuse_address = os.name != "nt"
+
+
 # --- the answers ------------------------------------------------------------------------
 
 
@@ -160,9 +179,9 @@ class Answers:
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         if self.command != "HEAD":
-            # send, not sendall (which wfile.write is): the connection's timeout then bounds each
-            # wait for the system to take more, never the whole page. A reader so slow that its
-            # full buffers free no room for that long is still cut off.
+            # send, not sendall (which wfile.write is): in gantry serve the connection's timeout then
+            # bounds each wait for the system to take more, never the whole page. A reader so slow that
+            # its full buffers free no room for that long is still cut off.
             left = memoryview(body)
             while left:
                 left = left[self.connection.send(left[:WRITE_SLICE]):]

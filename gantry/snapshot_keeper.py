@@ -5,13 +5,11 @@
 
 `take(stop)` gives a snapshot (gantry.snapshot_writer.take_snapshot) and ends
 soon once `stop()` is true. One is taken at a time, and every reader that needs
-it waits for the same one. #281 is to be the first user, and may still change
-this interface.
+it waits for the same one. The user is gantry/machine_serve.py.
 
 A `take` that never ends, such as a read from a drive that does not answer,
 cannot be ended from here. No other snapshot is taken while it lasts, and once
-the kept one is RECENT_SECONDS old, readers get none. The documentation of the
-command that uses this module must say so.
+the kept one is RECENT_SECONDS old, readers get none (docs/machine-service.md).
 """
 
 import sys
@@ -23,6 +21,7 @@ from gantry.live_snapshot import Snapshot
 
 # How long a reader waits, and how old a snapshot it may then be given at most (it must be younger).
 WAIT_SECONDS, RECENT_SECONDS = 2, 120
+# The kind of a failure alone: its message could hold private text.
 NOT_TAKEN = "gantry: warning: the snapshot was not taken: {kind}"
 
 
@@ -41,13 +40,13 @@ def _clocks() -> tuple[float, float]:
     return time.monotonic() if boot is None else time.clock_gettime(boot), time.time()
 
 
-def _warn(failure):
-    """Name the kind of a failure alone: its message could hold private text."""
+def warn(text):
+    """Print one line on standard error, or nothing when it is absent or closed."""
     stream = sys.stderr
     if stream is None:  # print would take standard output instead
         return
     try:
-        print(NOT_TAKEN.format(kind=type(failure).__name__), file=stream, flush=True)
+        print(text, file=stream, flush=True)
     except (OSError, ValueError):
         pass  # nobody can be told
 
@@ -88,7 +87,7 @@ class Keeper:
                 except Exception as e:  # the system has no thread to give
                     failure, ended = e, None
         if failure is not None:
-            _warn(failure)
+            warn(NOT_TAKEN.format(kind=type(failure).__name__))
         if ended is not None:
             ended.wait(self._wait)
         with self._lock:
@@ -128,4 +127,4 @@ class Keeper:
                 self._under_way = None
             ended.set()
         if failure is not None and not stopped:
-            _warn(failure)  # last, so a standard error that blocks holds up nobody
+            warn(NOT_TAKEN.format(kind=type(failure).__name__))  # last, so a standard error that blocks holds up nobody

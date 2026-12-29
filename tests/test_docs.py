@@ -604,31 +604,38 @@ def _command_lines(text, word):
     return found
 
 
-def _commands_parse(word):
+def _commands_parse(word, doc=REFRESH_DOC, placeholders=None):
+    """[(line, its parsed arguments)] of every `gantry <word>` line in the page's code blocks. With
+    `placeholders`, each is filled in from there, and one that is not there fails."""
     import shlex
 
     from gantry.cli import _parser
 
-    found = _command_lines(markdown_text(REFRESH_DOC), word)
+    found, parsed = _command_lines(markdown_text(doc), word), []
     assert {kind for kind, _ in found} == {"plain", "systemd", "schtasks"}, found
     for _, line in found:
+        for placeholder, value in (placeholders or {}).items():
+            line = line.replace(placeholder, value)
+        assert placeholders is None or not re.search(r"<[^>]*>", line), line
         words = shlex.split(line)
-        at = words.index("gantry")
-        args = _parser().parse_args(words[at + 1:])
-        assert (args.command, args.config) == (word, "<config>"), line
+        args = _parser().parse_args(words[words.index("gantry") + 1:])
+        assert args.command == word, line
+        parsed.append((line, args))
+    return parsed
 
 
 def test_refresh_doc_commands_parse():
-    _commands_parse("refresh")
+    for line, args in _commands_parse("refresh"):
+        assert args.config == "<config>", line
 
 
-def _examples_hold_no_path_or_host(heading):
+def _examples_hold_no_path_or_host(heading, doc=REFRESH_DOC, placeholders=("<python>", "<config>")):
     """The section's service examples use the placeholders, and hold no path form or host."""
     from commit_check import path_form_hits
 
-    text = section(markdown_text(REFRESH_DOC), heading)
+    text = section(markdown_text(doc), heading)
     assert "ExecStart=" in text and "schtasks /Create" in text and "/TR " in text
-    for placeholder in ("<python>", "<config>"):
+    for placeholder in placeholders:
         assert placeholder in text, placeholder
     assert path_form_hits(text) == []
     assert not re.search(r"https?://|\\\\|@[a-z]", text)
@@ -656,10 +663,11 @@ PROMISE_HOMES = {
 }
 
 
-# The operator's sentence of 2026-12-22 (#282), the same words in every home. The issue that adds
-# `gantry machine-serve` adds that command to it, everywhere.
+# The operator's sentence of 2026-12-22 (#282), the same words in every home; #281 added
+# `gantry machine-serve` to it.
 PROMISE = ("Gantry itself connects only to addresses the installation config names, and only from `gantry serve`. "
-           "It answers only on the address `gantry serve` is given. It has no telemetry and no update check. "
+           "It answers only on the address `gantry serve` or `gantry machine-serve` is given. It has no telemetry and "
+           "no update check. "
            "`gantry refresh` runs the update commands the config lists, which connect only where the operator "
            "points them.")
 # What each home says the promise rests on: a git that does not fetch by itself.
@@ -677,7 +685,6 @@ def test_network_promise_names_refresh():
         whole = markdown_text(ROOT / name)
         text = _flat(part(whole))
         assert text.count(PROMISE) == 1 and GIT_CONDITION[name] in text, name
-        assert "machine-serve" not in text, name
         # The promises that this one replaced, anywhere in the file.
         for old in ("opens no network connection", "sends nothing anywhere", "make no network connection",
                     "makes no network connection"):
@@ -701,12 +708,51 @@ def test_network_promise_names_serve():
         text = " ".join(part(markdown_text(ROOT / name)).split())
         for clause in ("`gantry serve` listens only on the address", "answers only requests addressed to it"):
             assert clause in text, (name, clause)
-        assert text.count("opens no connection of its own") == 1, name  # `gantry snapshot`, not the server
+        # What starts `claude`, not the page server.
+        assert text.count("open no connection of their own") == 1, name
     security = markdown_text(ROOT / "SECURITY.md")
     in_scope = " ".join(section(security, "## What is in scope").split())
     out_of_scope = " ".join(section(security, "## What is out of scope").split())
     assert "`gantry serve`" in in_scope and "`Host`" in in_scope
     assert "private network" in out_of_scope and "How an operator serves their own pages" not in out_of_scope
+
+
+MACHINE_SERVE_CLAIM = ("`gantry machine-serve` answers readers on the one address it is given, and only requests "
+                       "addressed to it.")
+
+
+@pytest.mark.verifies("gantry:BRule-3", "gantry:FR-39")
+def test_network_promise_names_machine_serve():
+    for name, part in PROMISE_HOMES.items():
+        assert MACHINE_SERVE_CLAIM in _flat(part(markdown_text(ROOT / name))), name
+    security = markdown_text(ROOT / "SECURITY.md")
+    items = _flat(section(security, "## What is in scope")).split("- **")
+    (network,) = [item for item in items if item.startswith("Network use.**")]
+    assert ("anything that makes a command other than `gantry serve` and `gantry machine-serve` listen for one, except "
+            "as the next two items set out for those two.") in network
+    assert "when `gantry snapshot` or `gantry machine-serve` starts it" in network
+    at = items.index(network)
+    assert items[at + 1].startswith("The page server.**")
+    service = items[at + 2]
+    assert service.startswith("The machine service.**")
+    for phrase in ("another address", "`Host` it should refuse", "`/snapshot.json`", "a request change what is reported",
+                   "text of a snapshot"):
+        assert phrase in service, phrase
+    (files,) = [item for item in items if item.startswith("File access outside the configured roots.**")]
+    assert "`gantry snapshot` or `gantry machine-serve`" in files and "what only those two may" in files
+    assert "machine service" in _flat(section(security, "## What is out of scope"))
+    own = _flat(section(security, "## The machine service"))
+    for phrase in ("no login", "other users of the same machine", "private network that encrypts traffic",
+                   "only the reading server", "docs/machine-service.md"):
+        assert phrase in own, phrase
+
+
+def test_unreleased_changelog_quotes_the_promise():
+    """One release states the promise once: #282's fragment, until a release takes it, has today's words."""
+    fragment = ROOT / "changelog.d" / "282.changed.md"
+    if fragment.exists():
+        said = "It answers only on the address `gantry serve` or `gantry machine-serve` is given."
+        assert said in PROMISE and said in _flat(markdown_text(fragment))
 
 
 def test_no_provisional_for_35_left():
@@ -784,7 +830,8 @@ def test_serve_doc_covers_the_setup_points():
 
 
 def test_serve_doc_commands_parse():
-    _commands_parse("serve")
+    for line, args in _commands_parse("serve"):
+        assert args.config == "<config>", line
 
 
 def test_serve_doc_service_examples_hold_no_path_or_host():
@@ -1165,10 +1212,10 @@ def test_fr9_owns_the_p0_match():
 SNAPSHOT_DOC = ROOT / "docs" / "live-snapshot.md"
 # One claim in the same words in each home, so a home that drifts fails here.
 SNAPSHOT_CLAIM = (
-    "Only `gantry snapshot` reads without an installation config. It finds devagent's folder and Claude Code's "
-    "through the environment or the home folder, and reads devagent's config, the state files and planning folders of "
-    "the projects it is given, the session list that `claude agents --json` prints, and a part of the transcript of "
-    "each session in that list. No other command finds either folder by itself, reads devagent's state files or a "
+    "Only `gantry snapshot` and `gantry machine-serve` read without an installation config. They find devagent's folder "
+    "and Claude Code's through the environment or the home folder, and read devagent's config, the state files and "
+    "planning folders of the projects they are given, the session list that `claude agents --json` prints, and a part "
+    "of the transcript of each session in that list. No other command finds either folder by itself, reads devagent's state files or a "
     "transcript, or starts `claude`; the others read only what an installation config names."
 )
 SNAPSHOT_HOMES = {
@@ -1188,8 +1235,8 @@ def test_snapshot_reads_are_stated_in_every_home(name):
 
 # What the first claim leaves open: a transcript is opened before its project is known (#280).
 TRANSCRIPT_CLAIM = (
-    "It opens the transcript of every listed session, whatever its project, since that is where the issue it works on "
-    "is found. Of a session it finds to be in a project that is not named, it prints the state alone."
+    "They open the transcript of every listed session, whatever its project, since that is where the issue it works on "
+    "is found. Of a session they find to be in a project that is not named, they give the state alone."
 )
 
 
@@ -1206,14 +1253,15 @@ def test_confine_scan_says_no_other_command_does():
     import test_confine_scan as scan
 
     for reason in (scan.SNAPSHOT_CLAUDE, scan.SNAPSHOT_STATE, scan.SNAPSHOT_TRANSCRIPTS, scan.SNAPSHOT_COMMAND):
-        assert "gantry snapshot" in reason and ("no other command" in reason or "alone" in reason), reason
+        assert "gantry snapshot and gantry machine-serve" in reason, reason
+        assert "no other command" in reason or "alone" in reason, reason
 
 
 def test_network_promise_names_snapshot():
     for name, part in PROMISE_HOMES.items():
         text = _flat(part(markdown_text(ROOT / name)))
-        assert ("`gantry snapshot` runs `claude agents --json`, which may connect as Claude Code does, and opens no "
-                "connection of its own") in text, name
+        assert ("`gantry snapshot` and `gantry machine-serve` run `claude agents --json`, which may connect as Claude "
+                "Code does, and open no connection of their own.") in text, name
 
 
 def test_snapshot_doc_says_what_a_forced_end_does():
@@ -1358,8 +1406,113 @@ def test_no_stale_snapshot_statement():
         text = _flat(markdown_text(path))
         for stale in ("#279 adds", "nothing here reads the environment", "is the only Gantry code that reads them",
                       "No default config is ever read", "reads no transcript", "#280 reads them",
-                      "It opens nothing of any other project"):
+                      "It opens nothing of any other project", "Only `gantry snapshot` reads",
+                      "`gantry snapshot` alone reads", "#281 is to be", "alone finds devagent's folder",
+                      "no other command starts claude", "when `gantry snapshot` starts it"):
             assert stale not in text, (path.name, stale)
+
+
+# --- the machine service's documentation (#281) ------------------------------------------
+
+SERVICE_DOC = ROOT / "docs" / "machine-service.md"
+SERVICE_SECTIONS = ("What it answers", "The flags", "One snapshot for many readers", "Who can reach it",
+                    "Starting it at boot", "Stopping it", "Exit codes", "Limits")
+# What fills the placeholders of the page's commands; one that is not here fails the test.
+SERVICE_PLACEHOLDERS = {"<python>": "python3", "<address>": "127.0.0.1", "<port>": "8377", "<hostname>": "gannet.example",
+                        "<machine>": "gannet", "<project>": "harbor"}
+
+
+def _service(heading):
+    return section(markdown_text(SERVICE_DOC), f"## {heading}")
+
+
+@pytest.mark.verifies("gantry:FR-39")
+def test_machine_service_doc_states_the_code_values():
+    import argparse
+
+    from gantry import cli, http_rules, machine_serve, snapshot_keeper
+
+    answers = _service("What it answers")
+    assert f"`{machine_serve.SNAPSHOT_PATH}`" in answers
+    (rows,) = [table.rows for table in md_tables(answers) if table.header == ["Status", "When"]]
+    # In the order of the checks; each refusal is one the service has a body for.
+    assert [int(row[0]) for row in rows] == [421, 405, 404, 503, 200]
+    assert {int(row[0]) for row in rows} - {200} == set(machine_serve.BODIES)
+    for name, value in http_rules.HEADERS:
+        assert f"`{name}: {value}`" in answers, name
+    shared, limits = _flat(_service("One snapshot for many readers")), _flat(_service("Limits"))
+    assert snapshot_keeper.RECENT_SECONDS == 120
+    for said, where in (
+            (f"at most {machine_serve.KEEP_SECONDS} seconds old", shared),
+            (f"waits {snapshot_keeper.WAIT_SECONDS} seconds at most", shared),
+            ("less than two minutes old", shared),
+            (f"gets {cli.TIMEOUT_DEFAULT} seconds", shared),
+            (f"{machine_serve.MAX_CONNECTIONS} connections at a time", limits),
+            (f"{http_rules.READ_TIMEOUT_SECONDS} seconds in all", limits),
+            (f"{machine_serve.STOP_SECONDS} seconds at most", _flat(_service("Stopping it")))):
+        assert said in where, said
+    (flags,) = [table.rows for table in md_tables(_service("The flags")) if table.header == ["Flag", "Meaning"]]
+    (commands,) = [a for a in cli._parser()._actions if isinstance(a, argparse._SubParsersAction)]
+    own = [a.option_strings[-1] for a in commands.choices["machine-serve"]._actions if a.dest != "help"]
+    assert sorted(row[0].strip("`").split()[0] for row in flags) == sorted(own)
+
+
+@pytest.mark.verifies("gantry:FR-39")
+def test_machine_service_doc_covers_the_setup_points():
+    text = markdown_text(SERVICE_DOC)
+    headings = [line[3:] for line in unfenced_lines(text) if line and line.startswith("## ")]
+    assert headings == list(SERVICE_SECTIONS)
+    drive = ("A read from a drive that does not answer blocks every later snapshot until it ends or the service is "
+             "restarted.")
+    for heading, phrases in {
+        "What it answers": ("`GET` and `HEAD`", "`Host`", "`taken_at`", "true time", "no query",
+                             "missing, malformed or not supported",
+                             "otherwise malformed or too long gets the error of Python's own server"),
+        "The flags": ("`[machine.<name>]`", "`url`", "never listens on every interface"),
+        "Who can reach it": ("no login", "other users of the same machine", "what sessions said",
+                             "private network that encrypts traffic", "only the reading server", "`--hostname`",
+                             "No Gantry command fetches", "live-snapshot.md#fetching-one"),
+        "Starting it at boot": ("the user whose sessions it reports", "`DA_HOME`", "`CLAUDE_CONFIG_DIR`", "`claude was not found on PATH`",
+                                "Restart=on-failure", "RestartSec=10s", "StartLimitIntervalSec=0",
+                                'Environment="PATH=<PATH>"', "loginctl enable-linger", "/SC ONSTART", "/DELAY 0001:00",
+                                "/RU <user>", "260 characters", "gantry-machine-serve.service",
+                                '"Gantry machine-serve"', "stays down until the next boot or a hand start"),
+        "Stopping it": ("Ctrl+C", "SIGTERM", "the processes it started", "by force", "live-snapshot.md#limits"),
+        "Exit codes": ("130",),
+        "Limits": (drive, "503", "two minutes", "cut off", "8 MB", "`UnknownProject`", "standard error"),
+    }.items():
+        said = _flat(_service(heading))
+        for phrase in phrases:
+            assert phrase in said, (heading, phrase)
+    assert set(_exit_rows(text)) == {0, 1, 2, 130}
+
+
+def test_machine_service_doc_commands_parse():
+    assert "test_machine_service_doc_commands_parse" in markdown_text(SERVICE_DOC)  # the editor's note
+    for line, args in _commands_parse("machine-serve", SERVICE_DOC, SERVICE_PLACEHOLDERS):
+        assert args.project, line
+
+
+def test_machine_service_examples_hold_no_path_or_host():
+    _examples_hold_no_path_or_host("## Starting it at boot", SERVICE_DOC, (*SERVICE_PLACEHOLDERS, "<PATH>", "<user>"))
+    assert not re.search(r"\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b", _service("Starting it at boot"))
+
+
+def test_readme_and_index_list_machine_serve():
+    from test_plugin_versioning import UNINSTALL_BEGIN, UNINSTALL_END, UPGRADE_BEGIN, UPGRADE_END, marked_block
+
+    index = markdown_text(ROOT / "docs" / "README.md")
+    (item,) = [item for item in index.split("\n- ") if item.startswith("[machine-service.md]")]
+    assert "`gantry machine-serve`" in _flat(item)
+    readme = markdown_text(ROOT / "README.md")
+    runs = _flat(readme.split("What a run does", 1)[1].split("<!--", 1)[0])
+    assert "`gantry machine-serve`" in runs and "docs/machine-service.md" in runs
+    contract = _flat(readme.split("a command's contract:", 1)[1].split(";", 1)[0])
+    assert "`gantry machine-serve`" in contract
+    upgrade = _flat(marked_block(readme, UPGRADE_BEGIN, UPGRADE_END))
+    uninstall = _flat(marked_block(readme, UNINSTALL_BEGIN, UNINSTALL_END))
+    assert "`gantry machine-serve`" in upgrade
+    assert "gantry-machine-serve.service" in uninstall and '"Gantry machine-serve"' in uninstall
 
 
 # --- machine health (#287) -----------------------------------------------------------

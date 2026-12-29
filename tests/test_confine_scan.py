@@ -115,7 +115,7 @@ PLAIN_MODULES = {
     "secrets": "random tokens (the refresh job's generation ids, #35); opens nothing",
     "types": "MappingProxyType, a read-only view of a dict (the portfolio reader's actuals, #213); opens nothing",
     "xml.parsers.expat": "parses text handed to it; opens nothing by name (the results reader, #71)",
-    "threading": "the page server's serving thread (#64) and the one that takes a shared snapshot (#338); opens nothing",
+    "threading": "the servers' threads (#64, #281) and the one that takes a shared snapshot (#338); opens nothing",
     "ipaddress": "parses address text (the [serve] keys, #64, and the servers' address and Host rules, #338); opens nothing",
 }
 
@@ -206,6 +206,10 @@ SERVE = (
     "only requests addressed to it and opens no connection of its own; every file it serves "
     "is read through gantry/roots.py"
 )
+MACHINE_SERVE = (
+    "the machine service (#281): it listens only on the address its command line gives, answers only requests "
+    "addressed to it and opens no connection of its own"
+)
 REQUEST_RULES = (
     "the servers' shared request rules (#338): they catch the two signals that stop a server and restore "
     "their handlers; the module imports no server and opens nothing"
@@ -216,20 +220,20 @@ FETCH = (
     "without gantry/roots.py"
 )
 SNAPSHOT_CLAUDE = (
-    "gantry snapshot starts one program, claude agents --json, bounds it and stops its process "
-    "tree (#279); no other command does"
+    "gantry snapshot and gantry machine-serve start one program, claude agents --json, bound it and stop its process "
+    "tree (#279, #281); no other command does"
 )
 SNAPSHOT_STATE = (
-    "gantry snapshot reads devagent's own folder and the named projects' planning folders, with no "
-    "installation config (#279); no other command does"
+    "gantry snapshot and gantry machine-serve read devagent's own folder and the named projects' planning folders, "
+    "with no installation config (#279, #281); no other command does"
 )
 SNAPSHOT_TRANSCRIPTS = (
-    "gantry snapshot alone finds Claude Code's folder and reads a part of each listed session's transcript "
-    "there, with no installation config (#280)"
+    "gantry snapshot and gantry machine-serve alone find Claude Code's folder and read a part of each listed "
+    "session's transcript there, with no installation config (#280, #281)"
 )
 SNAPSHOT_COMMAND = (
-    "gantry snapshot alone finds devagent's folder and claude through the environment, and names "
-    "the machine (#279)"
+    "gantry snapshot and gantry machine-serve alone find devagent's folder and claude through the environment, and "
+    "name the machine (#279, #281)"
 )
 EXCEPTIONS = {
     ("gantry/wbs_history.py", "subprocess.run"): Admit(1, f"starts git: {WBS_GIT}"),
@@ -279,11 +283,16 @@ EXCEPTIONS = {
     ("gantry/serve.py", "http.server.HTTPServer"): Admit(1, SERVE),
     ("gantry/serve.py", "socket"): Admit(1, SERVE),
     ("gantry/serve.py", "socket.AF_INET6"): Admit(1, SERVE),
+    ("gantry/machine_serve.py", "http.server.BaseHTTPRequestHandler"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socket"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socket.AF_INET6"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socketserver"): Admit(1, MACHINE_SERVE),
+    ("gantry/machine_serve.py", "socketserver.ThreadingTCPServer"): Admit(1, MACHINE_SERVE),
     ("gantry/http_rules.py", "signal"): Admit(1, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.signal"): Admit(2, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.SIGINT"): Admit(1, REQUEST_RULES),
     ("gantry/http_rules.py", "signal.SIGTERM"): Admit(1, REQUEST_RULES),
-    ("gantry/cli.py", "os.environ"): Admit(1, SNAPSHOT_COMMAND),
+    ("gantry/cli.py", "os.environ"): Admit(2, SNAPSHOT_COMMAND),
     ("gantry/cli.py", "socket"): Admit(1, SNAPSHOT_COMMAND),
     ("gantry/cli.py", "socket.gethostname"): Admit(1, SNAPSHOT_COMMAND),
     ("gantry/claude_sessions.py", "subprocess.Popen"): Admit(1, SNAPSHOT_CLAUDE),
@@ -339,6 +348,7 @@ KEPT = frozenset({
     "gantry/live_records.py",
     "gantry/live_snapshot.py",
     "gantry/machine_health.py",
+    "gantry/machine_serve.py",
     "gantry/model.py",
     "gantry/network.py",
     "gantry/planner.py",
@@ -1270,6 +1280,11 @@ def test_only_serve_may_lead_to_the_fetch(tmp_path):
     assert leads_to_the_fetch(copy) == {
         ("gantry/views/nav.py", "planted"), ("gantry/lane_board.py", None), ("gantry/build.py", None),
         ("gantry/cli.py", None), ("gantry/cli.py", "_snapshot"), ("gantry/cli.py", "_snapshot._serve")}
+
+
+def test_only_its_command_loads_the_machine_service():
+    """So no build loads a server."""
+    assert importers(ROOT / "gantry", "gantry.machine_serve") == [{("gantry/cli.py", "_machine_serve")}]
 
 
 # --- one origin per name ---------------------------------------------------------

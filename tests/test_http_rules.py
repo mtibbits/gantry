@@ -1,17 +1,19 @@
-"""The request rules two servers share (#338): gantry/http_rules.py, and that gantry serve uses them.
+"""The request rules two servers share (#338): gantry/http_rules.py, and that both servers use them.
 
-What the rules answer over a socket is tests/test_serve.py's to judge, through gantry serve.
+What the rules answer over a socket is tests/test_serve.py's to judge, through gantry serve, and
+tests/test_machine_serve.py's, through gantry machine-serve.
 """
 
 import inspect
 import ipaddress
 import json
+import os
 import subprocess
 import sys
 
 import pytest
 
-from gantry import http_rules, serve
+from gantry import http_rules, machine_serve, serve
 from helpers_demo import child_env
 from test_confine_scan import EXCEPTIONS, PLAIN_MODULES
 from test_samples import ROOT
@@ -45,6 +47,13 @@ def test_listen_address_refuses(row):
         http_rules.listen_address(text)
     assert refused.value.why == why
     assert refused.value.address == (None if why == http_rules.WHY_NOT_LITERAL else ipaddress.ip_address(text))
+
+
+@pytest.mark.parametrize("server", [serve._Server, machine_serve._Server], ids=["serve", "machine-serve"])
+def test_both_servers_take_the_listener_settings(server):
+    assert (server.daemon_threads, server.request_queue_size) == (True, 128)
+    # True on Windows would let a second listener take the same port.
+    assert server.allow_reuse_address is (os.name != "nt")
 
 
 def test_each_refusal_has_a_reason_of_its_own():
@@ -96,6 +105,15 @@ def test_gantry_serve_uses_the_shared_rules(site, monkeypatch, capsys):  # noqa:
     assert capsys.readouterr().out == ""
 
 
+@CON_3
+def test_gantry_machine_serve_uses_the_shared_rules():
+    shared = {name for name, value in vars(http_rules.Answers).items() if inspect.isfunction(value)}
+    assert issubclass(machine_serve._Handler, http_rules.Answers)
+    assert vars(machine_serve._Handler).keys() & (shared | {"timeout"}) == set()
+    for name in ("listen_address", "serve_until_stopped", "wait_for_stop"):
+        assert getattr(machine_serve, name) is getattr(http_rules, name)
+
+
 def loaded_by(module):
     """The SERVER_PARTS a fresh Python has loaded once it imported `module`."""
     code = ("import importlib, json, sys; importlib.import_module(sys.argv[1]); "
@@ -111,9 +129,10 @@ def test_the_shared_module_loads_no_server():
     assert loaded_by("gantry.serve") == ["http.server", "socketserver"]  # control: the check sees one
 
 
-def test_server_parts_are_admitted_in_serve_alone():
+def test_server_parts_are_admitted_in_two_modules_alone():
     def server_part(name):
         return any(name == part or name.startswith(part + ".") for part in SERVER_PARTS)
 
-    assert {file for file, name in EXCEPTIONS if server_part(name)} == {"gantry/serve.py"}
+    assert {file for file, name in EXCEPTIONS if server_part(name)} == {
+        "gantry/serve.py", "gantry/machine_serve.py"}
     assert not [name for name in PLAIN_MODULES if server_part(name)]

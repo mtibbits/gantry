@@ -39,22 +39,27 @@ There is **no default config location**: no home-folder lookup, no
 environment variable and no fallback. A run of any of these commands with no
 `--config` is a usage error (exit 2) naming the flag.
 
-One command takes no installation config, and refuses `--config`:
+Two commands take no installation config, and refuse `--config`:
 
 ```
 gantry snapshot --project <name>
 python -m gantry snapshot --project <name>
+gantry machine-serve --address <address> --port <port> --project <name>
+python -m gantry machine-serve --address <address> --port <port> --project <name>
 ```
 
-It prints one machine's live snapshot, on the machine where the work runs
-([writing one](live-snapshot.md#writing-one-gantry-snapshot)).
-Only `gantry snapshot` reads without an installation config. It finds
-devagent's folder and Claude Code's through the environment or the home
-folder, and reads devagent's config, the state files and planning folders of
-the projects it is given, the session list that `claude agents --json` prints,
-and a part of the transcript of each session in that list. No other command
-finds either folder by itself, reads devagent's state files or a transcript,
-or starts `claude`; the others read only what an installation config names.
+Both run on the machine where the work is. `gantry snapshot` prints its live
+snapshot ([writing one](live-snapshot.md#writing-one-gantry-snapshot)), and
+`gantry machine-serve` answers readers on a private network with it
+([machine-service.md](machine-service.md)).
+Only `gantry snapshot` and `gantry machine-serve` read without an installation
+config. They find devagent's folder and Claude Code's through the environment
+or the home folder, and read devagent's config, the state files and planning
+folders of the projects they are given, the session list that
+`claude agents --json` prints, and a part of the transcript of each session in
+that list. No other command finds either folder by itself, reads devagent's
+state files or a transcript, or starts `claude`; the others read only what an
+installation config names.
 
 ## Keys
 
@@ -346,20 +351,22 @@ given with `--config`, then only the devagent config that file names, and
 only then the planning directories. **No default installation config is ever
 read**, from the working directory, the home folder or the environment.
 
-`gantry snapshot` has roots of its own, all read-only: devagent's
-`config.toml`, the two state files of each project it is given, and that
-project's planning directory, and Claude Code's folder of transcripts,
-`projects` in `CLAUDE_CONFIG_DIR` or in `.claude` in the home folder.
-It opens the transcript of every listed session, whatever its project, since
-that is where the issue it works on is found. Of a session it finds to be in a
-project that is not named, it prints the state alone. It compares the folder
+`gantry snapshot` and `gantry machine-serve` have roots of their own, all
+read-only: devagent's `config.toml`, the two state files of each project they
+are given, and that project's planning directory, and Claude Code's folder of
+transcripts, `projects` in `CLAUDE_CONFIG_DIR` or in `.claude` in the home
+folder.
+They open the transcript of every listed session, whatever its project, since
+that is where the issue it works on is found. Of a session they find to be in a
+project that is not named, they give the state alone. They compare the folder
 each session runs in with the projects' folders, which resolves those paths
 and opens none of them.
 
 **Writable roots** depend on the command. `gantry build` may write only under
 `output_dir`; `gantry portfolio` and `gantry fires` write nothing;
-`gantry refresh` writes only under its `[refresh] dir`, and `gantry serve` and
-`gantry snapshot` write nothing. Every other root is read-only. A write,
+`gantry refresh` writes only under its `[refresh] dir`, and `gantry serve`,
+`gantry snapshot` and `gantry machine-serve` write nothing.
+Every other root is read-only. A write,
 rename or removal must act below some writable root: at a root's own path it
 would change the folder above. Creating the root folder is the one exception.
 A root inside a writable root is an ordinary path of the outer one. A writable
@@ -536,8 +543,9 @@ pages, the index, the reasons and the errors. The page's durations use
 | 2 | a usage error, such as a missing `--config` |
 
 `gantry refresh` has its own exit codes ([refresh-and-serve.md](refresh-and-serve.md#exit-codes)), and so do
-`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)) and
-`gantry snapshot` ([its exit codes](live-snapshot.md#time-and-exit-codes)).
+`gantry serve` ([serving the pages](refresh-and-serve.md#serving-the-pages)),
+`gantry snapshot` ([its exit codes](live-snapshot.md#time-and-exit-codes)) and
+`gantry machine-serve` ([its exit codes](machine-service.md#exit-codes)).
 
 ## Supported platforms
 

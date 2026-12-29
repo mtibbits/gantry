@@ -9,7 +9,7 @@ takes them from there
 The warm-up list (#33) words what the three files say of each task planned for
 the day ([daily-screen.md](daily-screen.md#the-warm-up-list)). These are devagent's internal formats, which devagent
 owns and may change, so one module, `gantry/devagent_records.py`, is the only
-Gantry code that parses them. `gantry snapshot` copies two of them,
+Gantry code that parses them. The live snapshot's writer copies two of them,
 `checklist.md` and `STUCK`, into a [live snapshot](live-snapshot.md) without
 parsing either. This page lists every format it depends on, the devagent
 source lines each mirrors, what it does with each malformed case, and how a
@@ -681,7 +681,8 @@ pins the difference.
 
 ## Config, state and dependencies
 
-`gantry snapshot` alone reads devagent's state files (#279). Its module is
+`gantry snapshot` and `gantry machine-serve` alone read devagent's state files
+(#279). The module that does is
 `gantry/devagent_state.py`, and `test_state_formats_of_devagent` holds it to
 devagent's own writers at both pinned releases. devagent's folder is `DA_HOME`
 when that is not empty, else `.claude/devagent` in the home folder
@@ -716,7 +717,8 @@ folder of one letter. Gantry reads that letter as the drive, on Windows only.
 
 ### Two lines of `next.sh`
 
-`gantry snapshot` takes two more things from devagent, out of a session's
+`gantry snapshot` and `gantry machine-serve` take two more things from
+devagent, out of a session's
 [transcript](live-snapshot.md#what-a-transcript-tells): two lines that
 `scripts/next.sh` prints when the session runs it. Its module is
 `gantry/claude_transcripts.py`, and `test_next_lines_at_both_pins` holds it to
