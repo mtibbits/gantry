@@ -184,11 +184,11 @@ def test_ten_readers_at_once_cause_one_snapshot(taker, clocks, ends):
     assert later.got() not in (None, kept) and len(taker.calls) == 2
 
 
-@pytest.mark.parametrize("seconds, given", [(119, True), (120, False)])
-def test_readers_that_waited_get_it_even_older_than_they_accept(taker, clocks, ends, seconds, given):
+@pytest.mark.parametrize("seconds, wall, given", [(119, 60, True), (120, 120, False)])
+def test_readers_that_waited_get_it_even_older_than_they_accept(taker, clocks, ends, seconds, wall, given):
     waiting = readers(keeper_of(taker), ends, 2)
     call, began = taker.call(1), clocks()
-    clocks.go(seconds)
+    clocks.go(seconds, wall)  # where the two differ, the wall clock was set back meanwhile
     call.end()
     for reader in waiting:
         kept = reader.got()
@@ -230,6 +230,11 @@ def test_a_late_snapshot_is_kept_for_a_later_reader(taker, ends):
     assert keeper.get(5) is not None and len(taker.calls) == 1
 
 
+def test_a_taking_never_keeps_the_process_alive(taker):
+    assert keeper_of(taker, 0.05).get(5) is None
+    assert taker.call(1).thread.daemon
+
+
 # --- one that fails -----------------------------------------------------------------------
 
 
@@ -252,19 +257,23 @@ def test_readers_of_a_failure_do_not_wait_for_the_next_one(taker, ends):
     keeper = keeper_of(taker)
     first, = readers(keeper, ends, 1)
     ends[0].gate = threading.Event()  # it is woken, and goes on only when the next taking is under way
-    taker.call(1).end(ValueError(PLANTED))
+    failed = taker.call(1)
+    failed.end(ValueError(PLANTED))
     until(ends[0].is_set)
     second, = readers(keeper, ends, 1)
     taker.call(2)
     ends[0].gate.set()
     assert first.got() is None and second.is_alive()
+    failed.thread.join(LONG)  # it prints last: not into the next test
+    assert not failed.thread.is_alive()
+
+
+class NoThread(threading.Thread):
+    def start(self):
+        raise RuntimeError(PLANTED)
 
 
 def test_no_thread_to_give_is_a_failure(taker, ends, monkeypatch, capsys):
-    class NoThread(threading.Thread):
-        def start(self):
-            raise RuntimeError(PLANTED)
-
     keeper = keeper_of(taker)
     with monkeypatch.context() as patch:
         patch.setattr(sk, "Thread", NoThread)
@@ -297,6 +306,43 @@ def test_a_failure_with_no_standard_error_prints_nothing_anywhere(taker, ends, m
         assert not call.thread.is_alive()
     assert kinds == [] and capsys.readouterr() == ("", "")
     assert keep_one(keeper, taker, ends) is not None
+
+
+class Full:
+    """A standard error that takes nothing until `go` is set, as a full pipe."""
+
+    def __init__(self):
+        self.asked, self.go = threading.Event(), threading.Event()
+
+    def write(self, text):
+        self.asked.set()
+        assert self.go.wait(60)
+
+    def flush(self):
+        pass
+
+
+@pytest.mark.parametrize("fails", ["take", "thread"])
+def test_a_standard_error_that_blocks_holds_up_nobody_else(taker, ends, monkeypatch, fails):
+    keeper, full = keeper_of(taker), Full()
+    monkeypatch.setattr(sys, "stderr", full)
+    try:
+        if fails == "take":
+            waiting = readers(keeper, ends, 2)
+            taker.call(1).end(ValueError(PLANTED))
+            printing = taker.call(1).thread
+            assert [reader.got() for reader in waiting] == [None, None]
+        else:
+            with monkeypatch.context() as patch:
+                patch.setattr(sk, "Thread", NoThread)
+                printing = Reader(keeper)  # it warns itself
+                assert full.asked.wait(LONG)
+        assert full.asked.wait(LONG) and printing.is_alive()
+        assert keep_one(keeper, taker, ends) is not None
+    finally:
+        full.go.set()
+    printing.join(LONG)
+    assert not printing.is_alive()
 
 
 # --- the stop -----------------------------------------------------------------------------
