@@ -115,7 +115,9 @@ separated by one space. To find them, ask Prometheus
 `count by (chip, sensor) (node_hwmon_temp_celsius{host="gannet"})`
 
 with the machine's `prometheus_label` and `prometheus_value` in place of `host`
-and `gannet`, and copy the two values from its answer. The `chip` label is often
+and `gannet`, and copy the two values from its answer. To see which one is over
+the limit, ask the `sensor` query under [The queries](#the-queries): it gives
+each one's percent of its critical value. The `chip` label is often
 built from the device's path (`platform_coretemp_0`, so the entry is
 `platform_coretemp_0 temp1`); it is not the `chip_name` label of
 `node_hwmon_chip_names`. A machine whose every sensor is left out has

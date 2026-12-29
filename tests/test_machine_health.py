@@ -498,6 +498,9 @@ def test_a_left_out_sensor_is_never_the_worst(tmp_path, serve):
         assert (sensor(got).value, sensor(got).where) == (99, "coretemp temp1")
         got = one(tmp_path, serve, cool, prometheus=leave_out)
         assert (got.health, got.reasons, sensor(got).where) == (mh.UP, (), "coretemp temp1")
+        # Every entry counts, not only the first.
+        got = one(tmp_path, serve, hot, prometheus='leave_out_sensors = ["acpitz temp1", "coretemp temp1"]\n')
+        assert (got.health, got.missing, got.reasons) == (mh.UP, ("sensor",), (NO_SENSOR,))
 
 
 def test_leave_out_sensors_compares_exactly(tmp_path, serve):
