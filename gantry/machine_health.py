@@ -65,6 +65,9 @@ DRIVE_RE = re.compile(r"[A-Za-z]:")
 
 QUERY_PATH = "/api/v1/query?query="
 
+# The last second of the year 9999: a sample's time beyond it is no time.
+LAST_SECOND = 253_402_300_799
+
 # The least window for `rate`, in seconds: it needs two samples of a counter.
 RATE_SECONDS = 300
 IDLE = ',mode="idle"'
@@ -186,7 +189,7 @@ def _samples(doc) -> list[tuple[dict, float, str]]:
         labels, value = (sample.get("metric"), sample.get("value")) if isinstance(sample, dict) else (None, None)
         if not (isinstance(labels, dict) and all(isinstance(text, str) for text in labels.values())
                 and isinstance(value, list) and len(value) == 2
-                and finite_number(value[0]) and isinstance(value[1], str)):
+                and finite_number(value[0]) and 0 <= value[0] <= LAST_SECOND and isinstance(value[1], str)):
             raise _Unknown(SHAPE)
         samples.append((labels, value[0], value[1]))
     return samples

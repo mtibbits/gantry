@@ -23,16 +23,22 @@ machine is `unknown`, `not read by a build`.
 
 A target is what Prometheus asks: one exporter, or any other service, on one
 port. A machine **answers** when any target with its label answered in the last
-90 seconds (`answered_within_seconds`), so one failed scrape does not make it
-`down`. Its figures are the latest from the same time.
+90 seconds (`answered_within_seconds`). Its figures are the latest from the
+same time. So one failed scrape does not make a machine `down`, as long as that
+time holds several scrapes ([setting it up](#setting-it-up)).
 
 ## Setting it up
 
 In Prometheus, give every target of a machine one label that says which machine
 it is on. It must be a target label, one that Prometheus itself puts on
-everything it takes from the target, since the `up` series has no other:
+everything it takes from the target, since the `up` series has no other. Give
+it only to targets that run on the machine itself. A target elsewhere that
+probes the machine, such as a blackbox or SNMP exporter, answers while the
+machine is down, and the machine would read `unknown` and not `down`:
 
 ```yaml
+global:
+  scrape_interval: 15s
 scrape_configs:
   - job_name: node
     static_configs:
@@ -60,7 +66,9 @@ prometheus_value = "gannet"
   also allows other names; Gantry refuses them. The value can hold any
   printable character, and none of them can change the query.
 - For a Prometheus that asks its targets less often than every 30 seconds, set
-  `answered_within_seconds` to three times that interval or more.
+  `answered_within_seconds` to three times that interval or more. Prometheus's
+  own default is one minute: without a `scrape_interval`, set it to 180, or one
+  failed scrape can make a healthy machine `down`.
 - The address follows the rules of a machine's own
   ([fetching one](live-snapshot.md#fetching-one)): only the named address is
   connected to, within `[live] fetch_timeout_seconds`, with no redirect and no
@@ -90,10 +98,11 @@ answers but gives neither load, CPU use, memory nor disk is `unknown`, even
 with a sensor: most often its exporter stopped and another target still
 answers.
 
-**Which disks count.** On Linux, not a `tmpfs`, `ramfs`, `devtmpfs` or
-`rootfs`, and not a read-only file system: a mounted image is always full. On
-Windows, only a volume with a drive letter: a recovery partition is nearly full
-and holds none of your files. `leave_out_disks` names mount points and volumes
+**Which disks count.** On neither system a read-only one: a mounted image is
+always full. So a disk that Linux itself made read-only after an error is left
+out too, and Gantry does not report that fault. On Linux, not a `tmpfs`,
+`ramfs`, `devtmpfs` or `rootfs`. On Windows, only a volume with a drive letter:
+a recovery partition is nearly full and holds none of your files. `leave_out_disks` names mount points and volumes
 to leave out as well, exactly as Prometheus gives them (`/backup`, `E:`).
 
 ## How a health is decided

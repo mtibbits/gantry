@@ -437,6 +437,20 @@ def test_volumes_without_a_drive_letter_do_not_count(tmp_path, serve, volume):
     assert (got.health, disk(got).where) == (mh.UP, "d:")
 
 
+def test_a_read_only_volume_does_not_count(tmp_path, serve):
+    """No recording holds one: a mounted image with a drive letter."""
+    image = {"volume": "D:"}
+    answer = vector(*FINE[:3], ("disk", "60", {"volume": "C:"}), ("disk", "100", image), ("read_only", "1", image))
+    got = one(tmp_path, serve, answer)
+    assert (got.health, disk(got).where) == (mh.UP, "C:")
+
+
+def test_equal_disks_give_the_first_by_name(tmp_path, serve):
+    pair = [("disk", "60", {"mountpoint": place, "fstype": "ext4"}) for place in ("/a", "/b")]
+    for disks in (pair, pair[::-1]):
+        assert disk(one(tmp_path, serve, vector(*FINE[:3], *disks))).where == "/a"
+
+
 def test_leave_out_disks(tmp_path, serve):
     answer = vector(*FINE, ("disk", "99", {"mountpoint": "/backup", "fstype": "ext4"}), ("disk", "98", {"volume": "E:"}))
     assert (one(tmp_path, serve, answer).health, disk(one(tmp_path, serve, answer)).where) == (mh.STRAINED, "/backup")
@@ -493,6 +507,12 @@ def test_worst_of_two_exporters(tmp_path, serve):
         assert found["memory"] == max(v for name in ("linux-up", "windows-up") for _, v in samples(name, "memory"))
         parts = [disk(one(tmp_path, serve, part)).value for part in answers]
         assert found["disk"] == max(parts) != min(parts)
+
+
+def test_every_figure_over_its_limit_is_a_reason(tmp_path, serve):
+    got = one(tmp_path, serve, vector(UP_SAMPLE, ("load", "3", {}), ("memory", "99", {}), ("disk", "99", {"volume": "C:"})))
+    assert (got.health, got.reasons) == (mh.STRAINED, (
+        "load per core is over its limit", "memory is over its limit", "disk is over its limit", NO_SENSOR))
 
 
 def test_limits_are_exclusive(tmp_path, serve):
@@ -589,6 +609,8 @@ WRONG_SHAPES = {
     "time-string": with_value([str(NOW), "1"]),
     "time-true": with_value([True, "1"]),
     "time-1e400": json.dumps(with_value([7, "1"])).replace("[7,", "[1e400,").encode("ascii"),
+    "time-1e308": with_value([1e308, "1"]),
+    "time-negative": with_value([-1, "1"]),
     "up-2": vector(("up", "2", {}), *FINE[1:]),
     "up-half": vector(("up", "0.5", {}), *FINE[1:]),
     "up-nan": vector(("up", "NaN", {}), *FINE[1:]),
