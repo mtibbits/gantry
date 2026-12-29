@@ -24,6 +24,13 @@ CLEAR = ("list-read", "p0-read", "p0-absent", "stuck-read")  # sources that stop
 RECORD = {"record_version": 1, "attempted_at": "2026-01-20T07:44:00+01:00", "ok": True, "steps_run": 2,
           "failed_step": None, "last_ok_at": None, "interval_minutes": 15, "last_build": None}
 
+# What the page's script says in doubt (#330): typed here once, for the page's tests and for the document's.
+STALE_REASON, BEHIND_REASON = "page is stale", "device clock is behind"
+STALE_BANNER = "this page is stale: built {time}, {minutes} minutes ago; the refresh job may have stopped"
+UNREADABLE_BANNER = ("this page is stale: its build time or refresh interval cannot be read; "
+                     "the refresh job may have stopped")
+BEHIND_BANNER = "this page's age cannot be checked: this device's clock is behind the time the page was built"
+
 
 def fire(shape, **changes):
     values = {**SHAPES["fires"][shape], **changes}
@@ -71,3 +78,28 @@ def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, i
 
 def value(*args, **parts):
     return daily_value(result(*args, **parts), local=ZONE)
+
+
+# What `seen` gives for a fresh page of a clear build.
+CONFIRMED = ("none", "nothing on fire", "", [])
+
+
+def seen(page):
+    """(state, headline, banner, reasons) as a page open in the page-script harness shows them (#330)."""
+    (head,), (banner,) = page.query("h1"), page.query("#banner")
+    return head.attrs["data-state"], head.text, banner.text, [one.text for one in page.query("#reasons > li")]
+
+
+def show_again(page):
+    """Hide and show: the page checks itself at this very instant, and no timer runs."""
+    page.set_visible(False)
+    page.set_visible(True)
+
+
+def moments(page):
+    """Three times to look at an open page: now, ten minutes later, and when it is shown again."""
+    yield
+    page.advance(10 * 60)
+    yield
+    show_again(page)
+    yield

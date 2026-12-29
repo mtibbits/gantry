@@ -38,8 +38,9 @@ and how to try the demo.
   reach the pages and first-day failures.
 - [daily-screen.md](daily-screen.md): the daily screen: the fires every
   full build collects across sites, what each status means, the `fires:` line
-  the build prints, and the page, `daily.html`: what it shows and what stops
-  it from confirming that nothing is on fire.
+  the build prints, and the page, `daily.html`: what it shows, what stops
+  it from confirming that nothing is on fire, and how an open page checks its
+  age and reloads itself.
 - [week-plan.md](week-plan.md): how Gantry estimates each leaf's attention
   need, how the build plans the week from the portfolio file's capacity or
   the capacity devagent's config declares, what `week-plan.json` holds and

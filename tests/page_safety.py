@@ -17,6 +17,10 @@ RULES_PATH = HERE / "page_script" / "page_rules.json"
 
 CSP_CONTENT = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 CSP_META = '<meta http-equiv="Content-Security-Policy" content="' + CSP_CONTENT + '">'
+# The one page whose script asks its own address, and the policy it needs there (#330).
+CONNECT_PAGE = "daily.html"
+CONNECT_SCRIPT_ID = "gantry-page"
+CONNECT_CSP_CONTENT = CSP_CONTENT + "; connect-src 'self'"
 RULE_KEYS = ("allowed_attrs", "allowed_tags", "own_script_ids")
 # Attributes that only an <a> to an outside address may carry, whatever the rules file allows (#293).
 OUTSIDE_ONLY = frozenset({"rel", "target"})
@@ -413,12 +417,19 @@ def _resource_lines(events, links):
     return lines
 
 
-def _head_lines(events):
+def _page_csp(events, page_name):
+    """The one policy this page must carry: a caller that names no page gets every other page's (#330)."""
+    asks = page_name == CONNECT_PAGE and any(
+        e.is_start and e.tag == "script" and _attr(e, "id") == CONNECT_SCRIPT_ID for e in events)
+    return CONNECT_CSP_CONTENT if asks else CSP_CONTENT
+
+
+def _head_lines(events, policy):
     lines = []
     csps = [e for e in events if _is_csp(e)]
     if not csps:
         lines.append("no CSP meta")
-    lines += [f"CSP meta content is not the page CSP (line {e.line})" for e in csps if _attr(e, "content") != CSP_CONTENT]
+    lines += [f"CSP meta content is not the page CSP (line {e.line})" for e in csps if _attr(e, "content") != policy]
     at = next((i for i, e in enumerate(events) if _is_charset(e)), None)
     if at is None:
         # The order checks below all hang off the charset meta.
@@ -441,13 +452,15 @@ def _head_lines(events):
     return lines
 
 
-def assert_no_external_resources(page, links=()):
+def assert_no_external_resources(page, links=(), page_name=None):
     """None, or one AssertionError listing every way the page may load a resource, or link outside.
 
     `links` holds the installation's own addresses, each accepted as an outside link in the
-    navigation bar and nowhere else (#293); with none, every absolute link is refused."""
+    navigation bar and nowhere else (#293); with none, every absolute link is refused.
+    `page_name` is the page's path under the output folder: CONNECT_PAGE, when it has its script,
+    must carry CONNECT_CSP_CONTENT, and every other page CSP_CONTENT (#330)."""
     links = check_links(links)
     events = _scan(page)
-    lines = _resource_lines(events, links) + _head_lines(events)
+    lines = _resource_lines(events, links) + _head_lines(events, _page_csp(events, page_name))
     if lines:
         raise AssertionError("page may load external resources:\n  " + "\n  ".join(lines))

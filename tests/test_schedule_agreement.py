@@ -27,7 +27,7 @@ from page_script.gate import CI_SUFFIX
 from page_script.harness import NODE_MISSING, PageScriptError, run_function
 from sample_roles import READABLE
 from test_samples import ROOT
-from test_schedule import REFUSALS
+from test_schedule import ITEM_REFUSALS, REFUSALS
 
 LANES = range(1, 9)
 TOOL = ROOT / "tools" / "check_schedulers.py"
@@ -119,20 +119,57 @@ def test_chain_hours_agree(node, page_path):
         assert run_function(page_path, "gantrySchedule.chainHours", [items]) == chain_hours(items), name
 
 
-# JSON carries no inf or nan, and a whole float lane count reaches JavaScript
-# as an integer, so those three refusals stay Python-only.
-JSON_REFUSALS = [case for case in REFUSALS
-                 if not isinstance(case[1], float)
-                 and all(not isinstance(i["hours"], float) or math.isfinite(i["hours"]) for i in case[0])]
+def json_cases(cases):
+    """The refusal cases JSON can carry to the page.
+
+    JSON has no inf or nan, and a whole float lane count reaches JavaScript as
+    an integer, so those cases stay Python-only.
+    """
+    return [case for case in cases
+            if not isinstance(case[1], float)
+            and all(not isinstance(i["hours"], float) or math.isfinite(i["hours"]) for i in case[0])]
+
+
+# Python's refusal text to the page's, where they differ: Python writes a key or
+# hours with repr, the page with JSON.stringify or String. A text with no row
+# must be the same on both sides, so a new text that quotes a key needs a row.
+PAGE_TEXT = {
+    "plan: duplicate key 'a'": 'plan: duplicate key "a"',
+    "plan: 'a' waits on 'z', which is not an item": 'plan: "a" waits on "z", which is not an item',
+    "plan: 'a' has hours 0; hours must be a finite number above 0":
+        'plan: "a" has hours 0; hours must be a finite number above 0',
+    "plan: 'a' has hours -1.5; hours must be a finite number above 0":
+        'plan: "a" has hours -1.5; hours must be a finite number above 0',
+    "plan: 'a' has hours '3'; hours must be a finite number above 0":
+        'plan: "a" has hours 3; hours must be a finite number above 0',
+    "plan: 'a' has hours True; hours must be a finite number above 0":
+        'plan: "a" has hours true; hours must be a finite number above 0',
+}
+
+
+def assert_same_refusal(path, fn, name, args):
+    """fn(*args) and the page's `name` both refuse args, with the same full text by PAGE_TEXT."""
+    with pytest.raises(ValueError) as python:
+        fn(*args)
+    with pytest.raises(PageScriptError) as page:
+        run_function(path, name, args)
+    text = str(python.value)
+    assert str(page.value) == f"run_function: {name} threw Error: {PAGE_TEXT.get(text, text)}", args
 
 
 def test_refusals_agree(node, page_path):
-    assert len(JSON_REFUSALS) == len(REFUSALS) - 3
-    for items, lanes, message in JSON_REFUSALS:
-        with pytest.raises(ValueError, match="^plan: "):
-            plan(items, lanes)
-        with pytest.raises(PageScriptError, match="plan: "):
-            run_function(page_path, "gantrySchedule.plan", [items, lanes])
+    cases = json_cases(REFUSALS)
+    assert len(cases) == len(REFUSALS) - 3
+    for items, lanes, _ in cases:
+        assert_same_refusal(page_path, plan, "gantrySchedule.plan", [items, lanes])
+
+
+def test_chain_hours_refusals_agree(node, page_path):
+    # Apart from plan's test: the page holds the cycle message twice, and each copy needs its own failing test.
+    cases = json_cases(ITEM_REFUSALS)
+    assert len(cases) == len(ITEM_REFUSALS) - 2
+    for items, _, _ in cases:
+        assert_same_refusal(page_path, chain_hours, "gantrySchedule.chainHours", [items])
 
 
 @pytest.mark.verifies("gantry:FR-4")

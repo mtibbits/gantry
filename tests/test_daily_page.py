@@ -15,7 +15,7 @@ import helpers_portfolio as hp
 import pytest
 from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, sample_build, write_site_tree
 from helpers_docs import section
-from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
+from page_safety import CONNECT_CSP_CONTENT, CSP_CONTENT, HOSTILE, assert_no_external_resources, assert_page_safe
 from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
@@ -332,7 +332,7 @@ def test_one_marker_is_one_marker():
     (h.CLEAR, True), (("p0-not-read", "stuck-read"), True), (("stuck-read", "stuck-not-read"), False),
     (("stuck-problems",), False), (("stuck-no-site",), False), (("fires-step",), False), ((), False)])
 def test_a_count_says_when_it_is_not_whole(sources, all_counted):
-    """A zero is not shown bare when the markers were not read, or the fires step failed."""
+    """A zero is not shown bare when the markers were not read, were read with problems, or the fires step failed."""
     t = draw(sources=sources)
     lines = [words(t, find(t, "p", within=i)[0]) for i, el in enumerate(t.elements) if "data-figure" in el["attrs"]]
     assert len(lines) == 2
@@ -436,6 +436,7 @@ def test_a_failed_draw_has_no_warm_up(tmp_path, monkeypatch, call):
 # --- the sheet --------------------------------------------------------------------------------
 
 TEMPLATE = ROOT / "gantry" / "templates" / "daily.html"
+DATA_BLOCK = {"type": "application/json", "id": "gantry-data"}
 
 
 def sheet():
@@ -446,7 +447,7 @@ def sheet():
 
 
 def test_page_css():
-    """AC6: 16 px text, 44 px targets, nothing wider than 320 px, long words wrapped, no script that runs."""
+    """AC6: 16 px text, 44 px targets, nothing wider than 320 px, long words wrapped."""
     rules = sheet()
     assert "16px" in rule(rules, "body")["font"] and rule(rules, "body")["overflow-wrap"] == "anywhere"
     for prelude, body in rules:
@@ -460,7 +461,7 @@ def test_page_css():
         assert rule(rules, selector)["min-height"] == "44px"
     page = view.render_daily(h.value(many(7)))
     t = tree(page)
-    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [DATA_BLOCK, {"id": "gantry-page"}]
     assert not find(t, "link")
     assert '<meta name="viewport" content="width=device-width, initial-scale=1">' in page
 
@@ -502,6 +503,8 @@ def test_contract_for_the_script():
     assert contract(fallback(built=None, newer=None))[0] == {"data-interval-minutes": "15"}
     for page in (view.render_daily(h.value(sample=True)), fallback(sample=True)):
         assert contract(page)[0] == {}
+    for page in (failed, fallback(sample=True)):
+        assert not [el for el in tree(page).elements if el["attrs"].get("id") in ("reasons", "reasons-head")]
     assert 'id="reasons"' not in failed and "#reasons" not in "".join(
         el["attrs"].get("href", "") for el in tree(failed).elements)
     rules = sheet()
@@ -513,7 +516,7 @@ def test_contract_for_the_script():
 
 def test_the_fallback_page_holds_no_record_text():
     page = fallback(("p0",), record="failed", newer=("quarry",), sources=("p0-not-read",))
-    assert_no_external_resources(page)
+    assert_no_external_resources(page, page_name=view.PAGE)
     assert assert_page_safe(page, []) == {"fallback": True}
     said = " ".join("".join(tree(page).visible).split())
     assert said == f"Daily screen cannot confirm: the daily page could not be built {h.STAMP}"
@@ -566,10 +569,10 @@ def test_hostile_strings(node, tmp_path, text):
     (row,) = [el["attrs"] for el in tree(page).elements if "data-leaf" in el["attrs"]]
     assert (row["data-site"], row["data-leaf"]) == (text, text)
     assert task["href"] == leaf_href(text, text, from_top=True) and f'href="{task["href"]}"' in page
-    assert_no_external_resources(page)
+    assert_no_external_resources(page, page_name=view.PAGE)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
-    with open_page(path) as opened:
+    with open_page(path, clock=h.BUILT) as opened:
         toggles = opened.query("details")
         assert len(toggles) == 2 and not any("open" in one.attrs for one in toggles)
         for i in range(len(toggles)):
@@ -587,7 +590,7 @@ def test_hostile_planner_reason(node, tmp_path, text):
     assert_page_safe(page, planted)
     path = tmp_path / "daily.html"
     path.write_bytes(page.encode("utf-8"))
-    with open_page(path) as opened:
+    with open_page(path, clock=h.BUILT) as opened:
         assert opened.planted_nodes(planted) == Planted([], [], [])
 
 
@@ -684,17 +687,38 @@ CLOSED = {
 }
 
 
+def closed_build(folder, patch, fault):
+    config = load_config(install(folder))
+    fault(folder, patch)
+    result, _, error = build.write_all(build.build_all(config, now=NOW))
+    assert error is None and result.daily_error is None
+    return daily_in(folder / "out")
+
+
 @pytest.mark.verifies("gantry:QA-3")
 @pytest.mark.parametrize("fault, reasons", CLOSED.values(), ids=CLOSED)
 def test_fail_closed_builds(tmp_path, monkeypatch, fault, reasons):
-    config = load_config(install(tmp_path))
-    fault(tmp_path, monkeypatch)
-    result, _, error = build.write_all(build.build_all(config, now=NOW))
-    assert error is None and result.daily_error is None
-    page, data = daily_in(tmp_path / "out")
+    page, data = closed_build(tmp_path, monkeypatch, fault)
     assert data["reasons"] == reasons
     assert data["state"] == ("unchecked" if not reasons else "fires-unconfirmed" if data["fires"] else "cannot-confirm")
-    assert "nothing on fire" not in page
+    assert "nothing on fire" not in "".join(tree(page).visible)
+
+
+def test_every_fault_is_a_row():
+    assert len([reasons for _, reasons in CLOSED.values() if reasons]) == 7
+
+
+@pytest.mark.verifies("gantry:QA-3")
+@pytest.mark.parametrize("fault, reasons", CLOSED.values(), ids=CLOSED)
+def test_fail_closed_after_the_checks(node, tmp_path, monkeypatch, fault, reasons):
+    """The same builds, open in a browser while they are fresh (#330): what a build could not confirm is still
+    named, and the whole build says "nothing on fire" each time."""
+    _, data = closed_build(tmp_path, monkeypatch, fault)
+    want = (data["state"], data["headline"], "", reasons) if reasons else h.CONFIRMED
+    with open_page(tmp_path / "out" / "daily.html", clock=NOW) as page:
+        for _ in h.moments(page):
+            assert h.seen(page) == want
+            assert ("nothing on fire" in page.query("body main")[0].text) == (not reasons)
 
 
 def test_a_build_on_the_real_clock(tmp_path):
@@ -744,10 +768,14 @@ def test_doc_states_the_page():
             *view.STATUS_WORDS.values(), view.OTHER_STATUS, view.NO_SOURCES, view.STAMP, view.DATA_UPDATED,
             view.DATA_NEVER, view.DATA_UNKNOWN, view.AGE_UNKNOWN, view.TODAY, view.UNDER_A_MINUTE, view.NO_SITE,
             view.NOT_A_SITE, view.UNREADABLE, view.STILL_A_FIRE, view.THIS_MACHINE, view.EVERY_REASON, view.MORE,
-            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED]
+            view.ALL_FIRES, view.UPDATED, *view.COUNTS.values(), view.NOT_ALL_COUNTED,
+            h.STALE_REASON, h.BEHIND_REASON, h.STALE_BANNER, h.UNREADABLE_BANNER, h.BEHIND_BANNER]
     assert [one for one in map(in_the_doc, said) if one not in text] == []
-    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "provisional"):
+    for name in ("data-built-at", "data-interval-minutes", "data-state", "banner", "reasons", "reasons-head", "#330", "HEAD", "2xx",
+                 "offline copy"):
         assert name in text, name
+    for gone in ("provisional", "does not check its own age"):
+        assert gone not in text, gone
 
 
 def test_doc_states_the_warm_up_list():
@@ -778,7 +806,19 @@ def assert_sample_page(page, data):
     assert page.count('<p class="label stamp">') == 1 and data["stamp"].startswith("sample data as of ")
     assert "data-built-at" not in page and "data-interval-minutes" not in page
     t = tree(page)
-    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [{"type": "application/json", "id": "gantry-data"}]
+    assert [t.elements[i]["attrs"] for i in find(t, "script")] == [DATA_BLOCK]
+
+
+def test_sample_pages_have_no_script():
+    """The page's script, and the policy that lets it ask the page's own address, are on a live page only (#330)."""
+    for draw_page in (lambda **parts: view.render_daily(h.value(**parts)), fallback):
+        for sample, scripts, policy in ((True, [DATA_BLOCK], CSP_CONTENT),
+                                        (False, [DATA_BLOCK, {"id": "gantry-page"}], CONNECT_CSP_CONTENT)):
+            page = draw_page(sample=sample)
+            t = tree(page)
+            assert [t.elements[i]["attrs"] for i in find(t, "script")] == scripts
+            assert page.count(f'content="{policy}"') == 1
+            assert_no_external_resources(page, page_name=view.PAGE)
 
 
 def test_demo_daily_page(tmp_path, monkeypatch):
@@ -798,10 +838,40 @@ def test_demo_daily_page(tmp_path, monkeypatch):
     assert all(f'data-figure="{figure}"' in page for figure in totals)
 
 
-def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
-    monkeypatch.setattr(stamp, "sample_dir", lambda: tmp_path)
-    code, _, stderr = run_main("--config", str(install(tmp_path)))
+def clear_sample_build(folder, patch):
+    patch.setattr(stamp, "sample_dir", lambda: folder)
+    code, _, stderr = run_main("--config", str(install(folder)))
     assert code == 0, stderr
-    page, data = daily_in(tmp_path / "out")
+    return daily_in(folder / "out")
+
+
+def test_a_clear_sample_build_says_nothing_on_fire(tmp_path, monkeypatch):
+    page, data = clear_sample_build(tmp_path, monkeypatch)
     assert_sample_page(page, data)
     assert (data["state"], data["headline"], data["reasons"]) == ("none", "nothing on fire", [])
+
+
+def assert_does_nothing(path, data):
+    """A sample page a day later: no request, no reload, and all it shows is as it was built."""
+    day = datetime.fromisoformat(data["stamp"].removeprefix("sample data as of ")).replace(tzinfo=timezone.utc)
+    with open_page(path, clock=day) as page:
+        page.set_status(200)
+        built = page.query("body, body *")
+        for move in (lambda: page.advance(24 * 60 * 60), lambda: page.set_clock(day + timedelta(days=2)),
+                     lambda: h.show_again(page)):
+            move()
+            assert (page.requests(), page.reloads()) == ([], 0)
+            assert h.seen(page) == (data["state"], data["headline"], "", data["reasons"])
+            assert page.query("body, body *") == built
+
+
+def test_the_demo_page_does_nothing(node, tmp_path, monkeypatch):
+    (tmp_path / "demo").mkdir()
+    code, out, _, stderr = demo_build(tmp_path / "demo", monkeypatch)
+    assert code == 0, stderr
+    assert_does_nothing(out / "daily.html", daily_in(out)[1])
+    clear = tmp_path / "clear"
+    clear.mkdir()
+    _, data = clear_sample_build(clear, monkeypatch)
+    assert data["headline"] == "nothing on fire"
+    assert_does_nothing(clear / "out" / "daily.html", data)

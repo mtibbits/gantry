@@ -330,8 +330,11 @@ target, and FR-17 refines SR-4.
 
 - QA-1: On a phone, the daily screen's first view, without scrolling,
   answers both questions of UC-3.
-- QA-2: A fire appears on the daily screen within one refresh interval (by
-  default 15 minutes) of its record reaching the build machine.
+- QA-2: A fire appears on the served daily page within one refresh interval
+  (by default 15 minutes) of its record being pushed to the copy the refresh
+  job pulls from, or, for a fires list the build reads in place, of its being
+  saved. A page already open shows it at its next self-reload, up to one
+  interval later.
 - QA-3: A page shows when it was built. Past two refresh intervals, or when
   a source could not be read, it says so and never says "nothing on fire":
   it fails closed.
