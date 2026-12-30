@@ -21,6 +21,7 @@ from helpers_runner import (
     ROOT,
     break_item,
     git,
+    lock_file,
     lock_key,
     make_checkout,
     make_devagent,
@@ -114,7 +115,7 @@ def test_check_refuses_an_unclear_node_major(runner, text):
     assert "test.yml does not name one Node.js major" in ran.stderr
 
 
-@pytest.mark.parametrize("requirement", ["--index-url=x", "tests/evil", "evil.tar.gz", "evil @ file:evil", "file:evil", "x>=1.zip", "", "a\nb"])
+@pytest.mark.parametrize("requirement", ["--index-url=x", "--pre", "-etests", "tests/evil", "evil.tar.gz", "evil @ file:evil", "file:evil", "x>=1.zip", "", "a\nb"])
 def test_check_refuses_a_requirement_that_is_more_than_a_name_and_bounds(runner, requirement):
     """pip takes options, folders, archives and links too, and builds what they name."""
     write(runner.checkout / "pyproject.toml", f"[project.optional-dependencies]\ndev = {json.dumps(['pytest>=7', requirement])}\n")
@@ -379,6 +380,34 @@ def test_npm_runs_no_package_script(world, callers):
     assert args[0] == "ci" and "--ignore-scripts" in args
     assert lines(world, "npm-folder") == ["package-lock.json", "package.json"]
     assert lines(world, "npm-node") == [f"{world.store}/node/{NODE}/bin/node"]
+
+
+@pytest.mark.parametrize("lock", [
+    lock_file(resolved="git+https://registry.npmjs.org/inner.git#0123abc"),
+    lock_file(resolved="git+ssh://git@github.com/someone/inner.git#0123abc"),
+    lock_file(resolved="https://registry.npmjs.org.example/inner.tgz"),
+    lock_file(resolved="https://registry.npmjs.org@example.org/inner.tgz"),
+    lock_file(resolved="http://registry.npmjs.org/inner/-/inner-1.2.3.tgz"),
+    lock_file(resolved="https://registry.npmjs.org/inner.tgz\n"),
+    lock_file(resolved="file:../inner.tgz"),
+    lock_file(resolved="../inner", link=True),
+    lock_file(resolved=None),
+    lock_file(resolved=["https://registry.npmjs.org/inner.tgz"]),
+    {**lock_file(), "lockfileVersion": 1},
+    {"lockfileVersion": 3},
+    {"lockfileVersion": 3, "packages": {}},
+], ids=["git-https", "git-ssh", "longer-host", "user-at-host", "http", "newline", "file", "link", "none", "list",
+        "version-1", "no-packages", "empty"])
+def test_a_lock_file_that_leaves_the_registry_is_refused(world, lock):
+    """npm runs a program that a git package's own .npmrc names, --ignore-scripts or not, and here as root."""
+    write(world.checkout / "tests" / "page_script" / "package-lock.json", json.dumps(lock))
+    ran = fill(world)
+    assert ran.returncode == 1
+    assert ran.stderr.splitlines()[-1] == (
+        "runner_deps: page-script modules (jsdom): tests/page_script/package-lock.json must give each package an "
+        "address at https://registry.npmjs.org/; refused")
+    assert calls(world) == []
+    assert not (world.store / "page-script" / lock_key(world.checkout)).exists() and not list(world.store.glob(".new.*"))
 
 
 def test_node_archive_with_a_wrong_checksum_is_refused(world):

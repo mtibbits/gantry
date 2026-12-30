@@ -218,8 +218,22 @@ add_node() {
   mv -T "$staging/$name" "$found"
 }
 
+registry_only() { # does the lock file take every package from the npm registry?
+  python3 -I -c '
+import json, re, sys
+with open(sys.argv[1], encoding="utf-8") as file:
+    lock = json.load(file)
+packages = [entry for name, entry in lock["packages"].items() if name]
+form = r"https://registry\.npmjs\.org/[A-Za-z0-9@._/-]+\.tgz"
+if lock["lockfileVersion"] != 3 or not packages or not all(re.fullmatch(form, entry["resolved"]) for entry in packages):
+    sys.exit(1)' "$root/tests/page_script/package-lock.json" 2>/dev/null
+}
+
 add_modules() {
   local file work=$staging/page-script
+  # npm would run a program that a git package names in its own .npmrc, --ignore-scripts or not.
+  registry_only ||
+    die "$label: tests/page_script/package-lock.json must give each package an address at https://registry.npmjs.org/; refused"
   mkdir "$work"
   # Only these two: a project .npmrc would be read as well. cat, not cp: the modes are this script's own.
   for file in package.json package-lock.json; do cat "$root/tests/page_script/$file" >"$work/$file"; done

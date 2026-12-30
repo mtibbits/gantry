@@ -41,10 +41,12 @@ It adds what the checked-out commit asks for and is not there, and changes
 nothing when all of it is. Each item is built aside and moved into place whole.
 The Node.js archive is checked against its published checksum, the floor's
 devagent checkout against the commit the fixtures were written at, and the
-latest one against its version. No install or build script of a package runs: npm
-runs no package script, and pip takes wheels only. The fill does start the new
-Python environment, and a package can add code to that start, so you trust the
-packages that the `dev` extra names, and theirs.
+latest one against its version. Every package in the page-script lock file must
+come from the npm registry, because npm can run a program that a package from a
+git address names. No install or build script of a package runs: npm runs no
+package script, and pip takes wheels only. The fill does start the new Python
+environment, and a package can add code to that start, so you trust the packages
+that the `dev` extra names, and theirs.
 
 It never replaces or removes a folder. When one is there but is not right, the
 script stops and names it: remove that folder and run the script again. A fill

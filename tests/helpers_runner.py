@@ -102,6 +102,16 @@ sys.exit(plan.get("code", 0))
 '''
 
 
+def lock_file(**entry):
+    """A lock of jsdom and one package under it; `entry` changes the second one, and None there drops a key."""
+    url = "https://registry.npmjs.org/{0}/-/{0}-{1}.tgz"
+    inner = {"version": "1.2.3", "resolved": url.format("inner", "1.2.3"), **entry}
+    return {"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"jsdom": JSDOM}},
+        "node_modules/jsdom": {"version": JSDOM, "resolved": url.format("jsdom", JSDOM), "dependencies": {"inner": "^1.0.0"}},
+        "node_modules/jsdom/node_modules/inner": {k: v for k, v in inner.items() if v is not None}}}
+
+
 def make_checkout(folder, commits):
     """A committed checkout at `folder`, whose floor pin is at its right commit."""
     make_repo(folder)
@@ -116,7 +126,7 @@ def make_checkout(folder, commits):
     write(folder / "tests" / "devagent.pin", FLOOR + "\n")
     write(folder / "tests" / "devagent-latest.pin", LATEST + "\n")
     write(folder / "tests" / "page_script" / "package.json", json.dumps({"dependencies": {"jsdom": JSDOM}}))
-    write(folder / "tests" / "page_script" / "package-lock.json", '{"lockfileVersion": 3}')
+    write(folder / "tests" / "page_script" / "package-lock.json", json.dumps(lock_file()))
     write(folder / PROVENANCE, json.dumps({"devagent_commit": commits[FLOOR]}))
     write(folder / "gantry" / "__init__.py", "")
     write(folder / "gantry" / "__main__.py", "import sys\n\nfrom gantry.cli import main\n\nsys.exit(main())\n")
