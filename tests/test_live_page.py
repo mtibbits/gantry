@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -227,6 +228,18 @@ def readers(case, number):
 def test_readers_share_one_drawing(case):
     pages = readers(case, 8)
     assert len(set(pages)) == 1 and drawn(pages[0].decode()) and case.fetch.calls.count("machines") == 1
+
+
+def test_drawing_the_sample_takes_under_a_second(case, clock):
+    """The fetch answers at once here."""
+    took = []
+    for _ in range(3):
+        clock.passed += 60
+        started = time.perf_counter()
+        page = case.page()
+        took.append(time.perf_counter() - started)
+        assert drawn(page)
+    assert min(took) < 1
 
 
 # --- the reasons ------------------------------------------------------------------------------

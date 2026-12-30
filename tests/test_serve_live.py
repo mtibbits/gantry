@@ -2,20 +2,34 @@
 
 import json
 import os
+import re
+import shutil
 import socket
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from helpers_config import copy_samples, literal, replace_bytes, run_main, written_bytes
+from helpers_config import copy_samples, demo_build, literal, replace_bytes, run_main, written_bytes
 from helpers_links import symlink
-from helpers_live_fetch import body_of, says, serving
+from helpers_live_fetch import body_of, never, says, serving
 from page_safety import assert_page_safe
-from test_live_page import DATA, MACHINES, PAGE, SAMPLES, copied, drawn
-from test_serve import GENERATION, SLASH, plant_generation, quick_shutdown, request, running  # noqa: F401 (a fixture)
+from page_script.harness import open_url
+from test_live_data_build import live
+from test_live_page import DATA, MACHINES, PAGE, SAMPLES, breaks, copied, drawn, line, reason_line
+from test_serve import (  # noqa: F401 (quick_shutdown is a fixture)
+    GENERATION,
+    SLASH,
+    before_each_request,
+    plant_generation,
+    quick_shutdown,
+    request,
+    running,
+)
 
-from gantry import live_page
+from gantry import lane_board, live_page
 from gantry.config import load_config
+from gantry.views import lanes
 
 START = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
 HEALTH = "prometheus"
@@ -259,3 +273,205 @@ def test_a_failed_page_is_the_built_one_with_its_reason(place):
         page = request(server, "/lanes.html").body.decode()
     assert copied(page) and live_page.NO_DATA in page and place.asked() == NEVER
     assert_page_safe(page, ())
+
+
+# --- end to end -------------------------------------------------------------------------------
+
+
+def page_of(server):
+    reply = request(server, "/lanes.html")
+    assert reply.status == 200
+    return reply.body.decode("utf-8")
+
+
+def lane_of(page, name):
+    return next(one for one in assert_page_safe(page, ())["lanes"] if one["name"] == name)
+
+
+def asks_about_the_lamp():
+    """gannet's snapshot after its idle session at the lighthouse began to ask about Issue-7."""
+    doc = json.loads(answer("gannet"))
+    session, = (one for one in doc["sessions"] if one.get("site") == "lighthouse")
+    assert session.pop("stopped_before") and session["state"] == "idle"
+    session.update(state="needs_operator", issue="Issue-7")
+    return says(body_of(json.dumps(doc).encode()))
+
+
+def test_a_changed_snapshot_shows_after_the_keep_time(place, clock):
+    with running(place.config()) as server:
+        first = page_of(server)
+        assert lane_of(first, "lamp")["state"] == "idle"
+        place.services["gannet"].handler = asks_about_the_lamp()
+        clock.passed += live_page.KEEP_SECONDS - 0.1
+        assert page_of(server) == first
+        clock.passed += 0.2
+        second = page_of(server)
+        assert lane_of(second, "lamp")["state"] == "needs_you"
+        assert second.count(">needs you<") == first.count(">needs you<") + 1
+    assert written_bytes(place.generation) == place.files
+
+
+def test_twenty_readers_cause_one_fetch(place):
+    """The services answer only when all twenty have come."""
+    here, count, lock, pages = threading.Event(), [0], threading.Lock(), []
+
+    def came():
+        with lock:
+            count[0] += 1
+            if count[0] == 20:
+                here.set()
+
+    for name, service in place.services.items():
+        def handler(conn, server, data=body_of(answer(name))):
+            assert here.wait(20)
+            conn.sendall(data)
+        service.handler = handler
+    config = place.config(change=lambda text: text + "\n[live]\nfetch_timeout_seconds = 25\n")
+    with running(config) as server:
+        before_each_request(server, came)
+        threads = [threading.Thread(target=lambda: pages.append(page_of(server))) for _ in range(20)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+    assert here.is_set() and len(pages) == 20 and len(set(pages)) == 1 and drawn(pages[0])
+    assert place.asked() == ONCE
+
+
+def test_everything_hangs(place):
+    place.services["tern"].handler = place.services[HEALTH].handler = never
+    config = place.config(change=lambda text: text + "\n[live]\nfetch_timeout_seconds = 3\n")
+    with running(config) as server:
+        started = time.monotonic()
+        page = page_of(server)
+        assert time.monotonic() - started < 5
+    value = assert_page_safe(page, ())
+    machines = {one["name"]: one for one in value["machines"]}
+    assert drawn(page) and {one["health"]["health"] for one in machines.values()} == {"unknown"}
+    assert "no answer" in machines["tern"]["reason"]
+    states = {(one["machine"], one["name"]): one["state"] for one in value["lanes"]}
+    assert states["tern", "stone"] == "unknown" and states["gannet", "cranes"] == "working"
+
+
+def test_a_failed_page_recovers_by_itself(place, clock, monkeypatch):
+    real = lane_board.lane_value
+    monkeypatch.setattr(lane_board, "lane_value", breaks())
+    with running(place.config()) as server:
+        with open_url(f"http://127.0.0.1:{server.server_port}/lanes.html", clock=START) as page:
+            shown, = page.query("#live")
+            assert shown.attrs["data-live"] == "copy" and shown.text == reason_line(live_page.FAILED)
+            assert page.query("section.lane")
+            monkeypatch.setattr(lane_board, "lane_value", real)
+            page.set_status(200)
+            page.advance(30)
+            shown, = page.query("#live")
+            assert page.reloads() == 1 and shown.attrs["data-live"] == "drawn" and "Live data read" in shown.text
+
+
+def test_a_page_left_open_stays_current(place, clock):
+    """Snapshots that change only their time, for ten minutes; the limit is two."""
+    def fresh(name):
+        def handler(conn, server):
+            doc = json.loads(answer(name))
+            doc["taken_at"] = f"{live_page._now():%Y-%m-%dT%H:%M:%SZ}"
+            conn.sendall(body_of(json.dumps(doc).encode()))
+        return handler
+
+    for name in MACHINES:
+        place.services[name].handler = fresh(name)
+
+    def late(page):
+        return len(page.query(".late:not(.gone)")), sum("now old" in one.text for one in page.query("ul.machines li"))
+
+    with running(place.config(change=lambda text: text.replace("as_of = 2026-01-20\n", ""))) as server:
+        with open_url(f"http://127.0.0.1:{server.server_port}/lanes.html", clock=START) as page:
+            page.set_status(200)
+            for n in range(1, 21):
+                clock.passed += 30
+                page.advance(30)
+                assert page.reloads() == n and late(page) == (0, 0)
+            assert f"{live_page._now():%H:%M:%S} UTC" in page.query("#live")[0].text
+            # A control: a server that no longer answers.
+            page.set_status(None)
+            page.advance(600)
+            assert page.reloads() == 20 and min(late(page)) > 0
+
+
+def test_the_drawn_page_equals_the_built_one(tmp_path, monkeypatch):
+    """The sample installation, whose machines are files and whose time is fixed."""
+    copy = live(copy_samples(tmp_path))
+    replace_bytes(copy / "gantry.sample.toml", "live_pages = true\n",
+                  'live_pages = true\naddress = "127.0.0.1"\n\n[refresh]\ndir = "refresh"\n')
+    code, out, _, err = demo_build(tmp_path, monkeypatch, copy=copy)
+    assert code == 0, err
+    files = written_bytes(out)
+    plant_generation(copy / "refresh", GENERATION, files)
+    (copy / "refresh" / "current").write_bytes(GENERATION.encode("ascii"))
+    with running(load_config(copy / "gantry.sample.toml")) as server:
+        page = page_of(server)
+    assert drawn(page) and "live-" not in files[PAGE].decode()
+    for added in (r"; connect-src 'self'", r'<p class="label" id="live" data-live="drawn">[^<]*</p>',
+                  r'<script id="gantry-live">.*?</script>'):
+        page, times = re.subn(added, "", page, flags=re.DOTALL)
+        assert times == 1, added
+    page, times = re.subn(r'"heard_since":"[^"]*"', '"heard_since":null', page)
+    assert times == 1 and page.encode("utf-8") == files[PAGE]
+
+
+def test_an_unknown_version_gives_the_copy(place):
+    doc = json.loads(place.files[DATA])
+    (place.generation / DATA).write_text(json.dumps({**doc, "live_data_version": 2}), encoding="ascii")
+    with running(place.config()) as server:
+        page = page_of(server)
+    assert copied(page) and line(page) == reason_line(live_page.OTHER_VERSION) and place.asked() == NEVER
+
+
+SECOND = "20261217T130000Z-0a1b2c3e"
+
+
+def second_build(place):
+    """The files of a later build: other titles, another stamp and one page fewer in the bar."""
+    doc = json.loads(place.files[DATA])
+    doc["stamp"], doc["bar"]["views"] = "the second build", [one for one in doc["bar"]["views"] if one != "week.html"]
+    for lane in doc["plan"]["lanes"]:
+        for issue in lane["issues"]:
+            if issue[5] is not None:
+                issue[5][1] = "Second " + issue[5][1]
+    return {**place.files, DATA: json.dumps(doc).encode("ascii"),
+            PAGE: place.files[PAGE].replace(b"<h1>", b"<h1>Second ")}
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_swap_during_the_fetch(place, clock, monkeypatch, fails):
+    """A new build comes, and the old one is deleted, while the machines are asked."""
+    def without_line(page):
+        return page.replace(line(page), "")
+
+    def swap(conn, server):
+        if place.generation.exists():
+            plant_generation(place.refresh, SECOND, second_build(place))
+            place.live(SECOND)
+            shutil.rmtree(place.generation)
+        conn.sendall(body_of(answer("gannet")))
+
+    with running(place.config()) as server:
+        first = page_of(server)
+        clock.passed += 60
+        place.services["gannet"].handler = swap
+        with monkeypatch.context() as patch:
+            if fails:
+                patch.setattr(lane_board, "lane_value", breaks())
+            during = page_of(server)
+        assert not place.generation.exists()
+        if fails:
+            assert during == lanes.with_live_line(place.files[PAGE].decode(), lanes.COPY, reason_line(live_page.FAILED))
+        else:
+            assert without_line(during) == without_line(first)
+        clock.passed += 60
+        after = page_of(server)
+    value = assert_page_safe(after, ())
+    titles = [issue["title"] for lane in value["lanes"] for issue in lane["issues"] if issue["title"]]
+    assert drawn(after) and value["stamp"] == "the second build" and "the second build" not in first
+    assert titles and all(title.startswith("Second ") for title in titles) and "Second " not in first
+    bars = [re.search(r"<nav.*?</nav>", page, re.DOTALL).group() for page in (first, after)]
+    assert "week.html" in bars[0] and "week.html" not in bars[1]
