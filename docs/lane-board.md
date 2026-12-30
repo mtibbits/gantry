@@ -759,8 +759,9 @@ before them still has it until the next refresh that swaps new pages in.
 - Text that is cut to fit has its whole text only in a tooltip, which needs a
   mouse. On a phone, open the issue's link instead.
 - Seven lanes fit a window of 1536 by 780 without scrolling when each has at most
-  six open issues and there are at most three machines. Each further machine takes
-  one more line.
+  six open issues and there are at most three machines, or two on a page that a
+  server draws, whose line at the top takes the room of one. Each further machine
+  takes one more line.
 - Print it on its side (landscape): the page asks for no paper size.
 
 ## Known limits
