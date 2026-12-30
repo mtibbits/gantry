@@ -1,0 +1,26 @@
+# The tests that may skip in a run of tools/runner_suite.sh (#323); docs/runner-suite.md explains it.
+# One per line, "<classname>::<name> | <reason>", both as the results file has them. The test and its
+# reason must both match; any other skip fails the run and is named. Only a test that needs Windows, and
+# the Chrome print test, belong here: a tool a host lacks is installed there, not listed.
+tests.test_roots::test_junction_helper_is_a_link | needs Windows
+tests.test_roots::test_junction_below_a_root_is_refused | needs Windows
+tests.test_roots::test_follow_links_false_refuses_a_junction | needs Windows
+tests.test_roots::test_a_prefixed_root_still_refuses_a_junction | needs Windows
+tests.test_roots::test_outside_names_the_root_changed[junction site] | a junction needs Windows
+tests.test_roots::test_a_prefixed_history_root_is_read_by_its_plain_path[prefixed-root] | needs Windows
+tests.test_roots::test_a_prefixed_history_root_is_read_by_its_plain_path[prefixed-path] | needs Windows
+tests.test_roots::test_resolved_for_comparison_is_equal_in_any_spelling | needs Windows
+tests.test_roots_cost::test_junction_listing_matches_the_lstat_rule | a junction needs Windows
+tests.test_config::test_rooted_output_dir_is_error_on_windows | a /-rooted path is absolute on Linux
+tests.test_config::test_rooted_devdoc_is_site_problem_on_windows | a /-rooted path is absolute on Linux
+tests.test_snapshot_writer::test_session_folder_in_another_case | folder names that differ in case are one folder on Windows
+tests.test_refresh::test_windows_swap_fails_while_current_is_held_open | an open file blocks rename and delete only on Windows
+tests.test_refresh::test_windows_swap_succeeds_once_current_is_released | an open file blocks rename and delete only on Windows
+tests.test_refresh::test_windows_open_file_defers_the_delete | an open file blocks rename and delete only on Windows
+tests.test_refresh::test_windows_minimal_environment_still_stops_the_tree | taskkill.exe is a Windows program
+tests.test_devagent_state::test_git_bash_paths | devagent's Git Bash spelling is Windows'
+tests.test_claude_sessions::test_forced_end_of_gantry_ends_claude_and_its_child | on Linux nothing ends them
+tests.test_claude_sessions::test_child_is_tied_before_anything_else | job objects are Windows'
+tests.test_claude_sessions::test_failed_assignment_kills_the_child | job objects are Windows'
+tests.test_claude_sessions::test_failed_assignment_after_a_good_exit_keeps_the_list | job objects are Windows'
+tests.test_print_tools::test_print_pages_prints_and_measures | set GANTRY_CHROME to a Chrome executable to print the evidence pages
