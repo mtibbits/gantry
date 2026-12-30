@@ -108,15 +108,16 @@ report.
 
 `gantry machine-serve` answers `/snapshot.json` with what `gantry snapshot`
 prints: session names, what sessions said, checklists and STUCK files. `/metrics`
-gives a Prometheus server counts from that, and none of its text. It has no login, and it speaks
-plain HTTP. Whoever can reach its port can read all of it, other users of the
-same machine included. That is by design, and not a vulnerability.
+gives a Prometheus server counts from that, and none of its text. The service has
+no login, and it speaks plain HTTP. Whoever can reach its port can read all of
+it, other users of the same machine included. That is by design, and not a
+vulnerability.
 
 So the operator must run it only on a private network that encrypts traffic, and
 let only the reading server and the Prometheus server reach the port. The
 Prometheus server can then read `/snapshot.json` too: both are on one port, and
-`/metrics` only keeps the text out of what it collects. On a machine shared with people who
-must not read this, they must not run it.
+`/metrics` only keeps the text out of what it collects. On a machine shared with
+people who must not read this, they must not run it.
 [docs/machine-service.md](docs/machine-service.md#who-can-reach-it) says how.
 
 ## What is out of scope

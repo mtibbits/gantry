@@ -1544,7 +1544,8 @@ def test_metrics_doc_says_when_each_is_left_out():
     assert sorted(re.findall(r"`([a-z_]+)`", sentence)) == sorted(metrics.HIDE_NO_QUESTION)
     for phrase in ("counts as `unknown`", "until devagent moves its file", "`gantry_snapshot_ok` can be 1 for a snapshot "
                    "up to two minutes old", "`gantry_snapshot_taken_timestamp_seconds` too",
-                   "(machine-health.md#setting-it-up)"):
+                   "(machine-health.md#setting-it-up)", "a count above 0 is given and can be too low",
+                   "A question in such a folder is not counted, and the count can then be 0"):
         assert phrase in said, phrase
     shared = _flat(_service("One snapshot for many readers"))
     assert (f"at most {machine_serve.KEEP_SECONDS} seconds old for `{machine_serve.SNAPSHOT_PATH}`, or "

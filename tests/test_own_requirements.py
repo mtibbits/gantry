@@ -128,7 +128,7 @@ def test_metrics_requirements():
     reqs = own_set().requirements
     assert str(reqs["gantry:FR-40"].refines) == "gantry:SR-6"
     text = normalised(reqs["gantry:FR-40"].text)
-    for phrase in ("`gantry machine-serve`", "no text of the snapshot", "no 0 for what was not read", "`unknown`"):
+    for phrase in ("`gantry machine-serve`", "no text of the snapshot", "no 0 for what the snapshot names as not read", "`unknown`"):
         assert phrase in text, phrase
     assert "(machine-service.md#the-metrics)" in reqs["gantry:EI-15"].text
 

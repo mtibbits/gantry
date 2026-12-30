@@ -108,11 +108,15 @@ session's state. Every metric is a gauge.
 | `gantry_sessions{state="<state>"}` | the sessions in each [state](live-snapshot.md#sessions), 0 included | there is no such snapshot, or its session list was not read, or was read only in part |
 | `gantry_held_questions` | the issues, in the projects the service was told to report, whose STUCK file is a question | there is no such snapshot, or the count is 0 and an unread part could hide a question |
 
-**What was not read is never given as 0.**
+**What the snapshot names as not read is never given as 0.**
 
 - Only `stopped_before` and `dependencies` hide no question. With any other part
-  in `not_read`, a count of 0 questions is left out, and a count above 0 is
-  given.
+  in `not_read`, a count of 0 questions is left out, and a count above 0 is given
+  and can be too low.
+- One thing is not named: a folder in a planning folder that is a link or cannot
+  be opened, has [a name unlike an issue's](live-snapshot.md#the-issues-and-a-pair-that-changes),
+  and is neither an active or parked issue nor tied to a listed session. A
+  question in such a folder is not counted, and the count can then be 0.
 - `gantry_snapshot_ok` is about the session list alone. It is 1 also when
   devagent's records or the transcripts could not be read:
   `gantry_snapshot_unread_parts` is above 0 then.
@@ -265,8 +269,8 @@ end gives the code the system sets.
 
 - A read from a drive that does not answer blocks every later snapshot until it
   ends or the service is restarted. Readers get the last snapshot until it is
-  two minutes old, and then 503, or `gantry_snapshot_ok 0` from `/metrics`. A start waits for such a drive too, before the
-  service listens.
+  two minutes old, and then 503, or `gantry_snapshot_ok 0` from `/metrics`. A
+  start waits for such a drive too, before the service listens.
 - It serves 32 connections at a time, and closes one more without an answer.
   Nothing limits how many of them one client holds, so a client that can reach
   the port can keep the reading server and the Prometheus server out.
@@ -276,8 +280,8 @@ end gives the code the system sets.
   projects then.
 - When a project leaves devagent's config while the service runs, no new
   snapshot can be taken. Readers get 503, or `gantry_snapshot_ok 0` from
-  `/metrics`, once the last one is two minutes old,
-  and standard error names `UnknownProject`.
+  `/metrics`, once the last one is two minutes old, and standard error names
+  `UnknownProject`.
 - A process that `claude` leaves in a session of its own, holding `claude`'s
   output open, costs the service one thread and one open file for each snapshot,
   until that process ends.

@@ -332,8 +332,8 @@ acknowledging a security report within seven days (BRule-6).
 - FR-40: `gantry machine-serve` also gives a monitoring system counts from that
   snapshot (EI-15): how many sessions are in each state, how many questions are
   held, and whether the records could be read. It gives no text of the snapshot
-  and no 0 for what was not read: such a count is left out, and a session whose
-  state could not be told counts as `unknown`. {refines: SR-6}
+  and no 0 for what the snapshot names as not read: such a count is left out, and
+  a session whose state could not be told counts as `unknown`. {refines: SR-6}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.

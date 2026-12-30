@@ -3,8 +3,10 @@
     metrics_text(kept) -> the bytes of an answer in the text format, sent as CONTENT_TYPE
 
 Nothing of a snapshot's text is given: every byte comes from a constant here, from
-STATES or from a number. A count that could be too low because something was not read
-is left out, never given as 0. The names are a contract (docs/machine-service.md, "The metrics").
+STATES or from a number. A 0 that a part named as not read could make untrue is left out.
+A count of questions above 0 is given all the same and can be too low, and so can a state's
+count when transcripts were not read: the session is then `unknown`. The names are a contract
+(docs/machine-service.md, "The metrics").
 """
 
 from gantry.devagent_records import QUESTION, read_stuck, stuck_kind
