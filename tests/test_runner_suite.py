@@ -1,0 +1,286 @@
+"""tools/runner_suite.sh: the whole suite as one TAP stream, from a prepared directory (#323)."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from helpers_runner import (
+    FLOOR,
+    JSDOM,
+    LATEST,
+    NODE,
+    OTHER,
+    PROVENANCE,
+    ROOT,
+    commit,
+    git,
+    lock_key,
+    make_downloads,
+    needs_linux,
+    put_devagent,
+    put_node,
+    put_python,
+    results_xml,
+    run_script,
+    runner,  # noqa: F401  a fixture
+    snapshot,
+    write,
+)
+
+pytestmark = needs_linux
+
+# What the runner's counter reads, at the start of a line of its joined log; anything else it ignores.
+PLAN, POINT, BAIL = re.compile(r"1\.\.[0-9]+"), re.compile(r"(ok|not ok)( .*|)"), re.compile(r"Bail out!.*")
+OWN = ("suite: ", "runner_suite: ", "runner_deps: ")
+GREEN = results_xml([("test_ok", "passed"), ("test_windows", "skipped", "needs Windows")])
+RED = results_xml([("test_ok", "passed"), ("test_no", "failed")])
+
+
+def suite(runner, env=None, **plan):
+    """Run the script with the stand-in suite doing `plan`; its joined output in `log`."""
+    write(runner.checkout.parent / "plan.json", json.dumps(plan))
+    (runner.checkout.parent / "seen.json").unlink(missing_ok=True)
+    ran = run_script(runner.tmp, runner.checkout / "tools" / "runner_suite.sh",
+                     env={"GANTRY_SUITE_DEPS": str(runner.store), **(env or {})})
+    ran.log = (ran.stdout + ran.stderr).splitlines()
+    return ran
+
+
+def seen(runner):
+    return json.loads((runner.checkout.parent / "seen.json").read_text(encoding="utf-8"))
+
+
+def assert_no_tap(ran):
+    assert not [line for line in ran.log if PLAN.fullmatch(line) or POINT.fullmatch(line) or BAIL.fullmatch(line)]
+
+
+# --- the stream ---------------------------------------------------------------------------------
+
+
+def test_one_stream_whatever_the_suite_prints(runner):
+    noise = "1..5\nok 1 x\nnot ok 2\nBail out!\n"
+    ran = suite(runner, xml=GREEN, out=noise + "ok 3 no newline", err=noise + "1..9")
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout == "1..2\nok 1 tests.test_a::test_ok\nok 2 tests.test_a::test_windows # SKIP needs Windows\n"
+    assert [line for line in ran.log if PLAN.fullmatch(line)] == ["1..2"]
+    assert len([line for line in ran.log if POINT.fullmatch(line)]) == 2
+    assert all(line.startswith(OWN) for line in ran.stderr.splitlines()), ran.stderr
+    assert "suite: Bail out!" in ran.stderr.splitlines()
+
+
+@pytest.mark.parametrize("xml, code", [(RED, 1), (RED, 0), (GREEN, 1)], ids=["both", "only-the-file", "only-the-code"])
+def test_failing_test_fails(runner, xml, code):
+    ran = suite(runner, xml=xml, code=code)
+    assert ran.returncode == 1
+    assert ("not ok 2 tests.test_a::test_no" in ran.stdout.splitlines()) == (xml is RED)
+
+
+def test_unlisted_skip_fails_and_names_the_test(runner):
+    ran = suite(runner, xml=results_xml([("test_ok", "passed"), ("test_new", "skipped", "no such tool")]))
+    assert ran.returncode == 1
+    assert "runner_suite: skip not allowed: tests.test_a::test_new: no such tool" in ran.stderr.splitlines()
+    assert ran.stdout.splitlines()[0] == "1..2"
+
+
+@pytest.mark.parametrize("code", [3, 4, 5, 6, 7, 8, 137])
+def test_no_result_no_tap(runner, code):
+    """An earlier green results file is there, and is not read."""
+    write(runner.checkout / "out" / "test-results" / "pytest.xml", GREEN)
+    ran = suite(runner, code=code, err="suite_results: the reason\n")
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    assert ("suite_results: the reason; if the directory holds it" if code == 5 else f"exited {code}") in ran.stderr
+
+
+def test_code_0_without_a_file_is_an_error(runner):
+    ran = suite(runner, code=0)
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    assert "runner_suite: cannot read the results file" in ran.stderr
+
+
+def test_usage(runner):
+    ran = run_script(runner.tmp, runner.checkout / "tools" / "runner_suite.sh", "-k")
+    assert (ran.returncode, ran.stdout) == (2, "")
+    assert "usage: tools/runner_suite.sh" in ran.stderr
+
+
+# --- what must be there ---------------------------------------------------------------------------
+
+
+def break_item(runner, item):
+    store = runner.store
+    if item.startswith("node"):
+        shutil.rmtree(store / "node")
+        if item == "node-version":
+            put_node(store, "26.15.1")
+        return "Node.js 24"
+    if item == "modules":
+        shutil.rmtree(store / "page-script")
+        return "page-script modules (jsdom)"
+    if item in ("python", "xdist"):
+        shutil.rmtree(store / "python")
+        if item == "xdist":
+            put_python(store, unmet="ERROR: No matching distribution found for stand-in-xdist>=3.9")
+            return "stand-in-xdist>=3.9"
+        return "Python environment"
+    tag = FLOOR if item == "floor" else LATEST
+    shutil.rmtree(store / "devagent" / tag)
+    return f"devagent checkout {tag}"
+
+
+@pytest.mark.parametrize("item", ["node", "node-version", "modules", "python", "xdist", "floor", "latest"])
+def test_missing_item_stops_before_the_suite(runner, item):
+    named = break_item(runner, item)
+    ran = suite(runner, xml=GREEN)
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    assert named in ran.stderr and "sudo tools/runner_deps.sh " in ran.stderr
+    assert not (runner.checkout.parent / "seen.json").exists()
+
+
+@pytest.mark.parametrize("item", ["jsdom", "floor", "latest"])
+def test_suite_results_catches_wrong_versions(runner, item):
+    """The versions the script leaves to the real tools/suite_results.py; its line and ours are one, and the
+    command in it leads to the folder that must go."""
+    shutil.copy(ROOT / "tools" / "suite_results.py", runner.checkout / "tools" / "suite_results.py")
+    commit(runner.checkout)
+    if item == "jsdom":
+        folder = runner.store / "page-script" / lock_key(runner.checkout)
+        write(folder / "node_modules" / "jsdom" / "package.json", '{"version": "1.0.0"}')
+        named = f"jsdom {JSDOM} in "
+    else:
+        tag = FLOOR if item == "floor" else LATEST
+        folder = runner.store / "devagent" / tag
+        shutil.rmtree(folder)
+        put_devagent(runner.store, runner.devagent, tag, at=OTHER)
+        named = "GANTRY_DEVAGENT_DIR at " if item == "floor" else "GANTRY_DEVAGENT_LATEST_DIR holds devagent 3.0.0"
+    ran = suite(runner)
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    [line] = [line for line in ran.stderr.splitlines() if line.startswith("runner_suite: suite_results: not a full run: ")]
+    assert named in line and f"run: sudo tools/runner_deps.sh {runner.store} " in line
+    assert not (runner.checkout / "out" / "test-results" / "pytest.xml").exists()
+    filled = run_script(runner.tmp, runner.checkout / "tools" / "runner_deps.sh", runner.store,
+                        env=make_downloads(runner.tmp, runner.devagent))
+    assert filled.returncode == 1
+    assert f"{folder} is there but " in filled.stderr
+
+
+# --- what the suite is given ------------------------------------------------------------------------
+
+
+def test_gantry_on_path_is_this_commit(runner):
+    assert suite(runner, xml=GREEN).returncode == 0
+    assert seen(runner)["gantry"] == "first"
+    write(runner.checkout / "gantry" / "cli.py", "import sys\ndef main():\n    print('second', sys.argv[1:])\n    return 0\n")
+    commit(runner.checkout)
+    assert suite(runner, xml=GREEN).returncode == 0
+    assert seen(runner)["gantry"] == "second ['word']"
+
+
+def test_each_commit_gets_its_own_devagent(runner):
+    assert suite(runner, xml=GREEN).returncode == 0
+    first = seen(runner)["env"]["GANTRY_DEVAGENT_DIR"]
+    write(runner.checkout / "tests" / "devagent.pin", OTHER + "\n")
+    write(runner.checkout / PROVENANCE, json.dumps({"devagent_commit": runner.commits[OTHER]}))
+    commit(runner.checkout)
+    put_devagent(runner.store, runner.devagent, OTHER)
+    assert suite(runner, xml=GREEN).returncode == 0
+    second = seen(runner)["env"]["GANTRY_DEVAGENT_DIR"]
+    assert [os.path.basename(p) for p in (first, second)] == [FLOOR, OTHER]
+    assert git(second, "rev-parse", "HEAD") == runner.commits[OTHER]
+
+
+def test_no_latest_pin_asks_for_no_second_checkout(runner):
+    assert suite(runner, xml=GREEN).returncode == 0
+    assert os.path.basename(seen(runner)["env"]["GANTRY_DEVAGENT_LATEST_DIR"]) == LATEST
+    (runner.checkout / "tests" / "devagent-latest.pin").unlink()
+    commit(runner.checkout)
+    shutil.rmtree(runner.store / "devagent" / LATEST)
+    ran = suite(runner, xml=GREEN, env={"GANTRY_DEVAGENT_LATEST_DIR": "somewhere"})
+    assert ran.returncode == 0, ran.stderr
+    assert "GANTRY_DEVAGENT_LATEST_DIR" not in seen(runner)["env"]
+
+
+def test_checkouts_are_trusted_through_the_environment(runner):
+    """Git refuses another account's checkout; the script's variables answer that, and keep the caller's."""
+    ran = suite(runner, xml=GREEN, env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "caller.own", "GIT_CONFIG_VALUE_0": "kept"})
+    assert ran.returncode == 0, ran.stderr
+    saw = seen(runner)
+    assert "dubious ownership" in saw["untrusted"]
+    assert saw["trusted"] == runner.commits[FLOOR]
+    assert saw["callers"] == "kept"
+
+
+def test_node_and_ci_are_set(runner):
+    assert suite(runner, xml=GREEN).returncode == 0
+    saw = seen(runner)
+    assert saw["node"] == "v24.15.0" and saw["env"]["CI"] == "true"
+    assert str(runner.store / "node" / NODE / "bin") in saw["env"]["PATH"].split(":")
+
+
+def test_the_run_says_what_it_used(runner):
+    ran = suite(runner, xml=GREEN)
+    sha = git(runner.checkout, "rev-parse", "HEAD")
+    assert (f"runner_suite: commit {sha}; Node.js v24.15.0; {FLOOR} {LATEST}; {runner.store} is writable for this account"
+            in ran.stderr.splitlines())
+
+
+# --- what it leaves ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("before", ["nothing", "stale-link", "right-link"])
+def test_modules_link(runner, before):
+    link = runner.checkout / "tests" / "page_script" / "node_modules"
+    modules = runner.store / "page-script" / lock_key(runner.checkout) / "node_modules"
+    if before != "nothing":
+        link.symlink_to(modules if before == "right-link" else runner.tmp / "gone")
+    ran = suite(runner, xml=GREEN)
+    assert ran.returncode == 0, ran.stderr
+    saw = seen(runner)
+    assert (saw["link"], saw["jsdom"], saw["status"]) == (str(modules), True, "")
+    assert link.is_symlink() == (before == "right-link")
+    assert "runner_suite: git status: clean" in ran.stderr.splitlines()
+
+
+def test_a_real_node_modules_is_refused(runner):
+    folder = runner.checkout / "tests" / "page_script" / "node_modules"
+    write(folder / "jsdom" / "package.json", "{}")
+    before = snapshot(folder)
+    ran = suite(runner, xml=GREEN)
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    assert "tests/page_script/node_modules is a real folder" in ran.stderr
+    assert snapshot(folder) == before
+
+
+def test_a_run_that_litters_fails(runner):
+    ran = suite(runner, xml=GREEN, litter=["left.txt"])
+    assert ran.returncode == 1
+    assert ran.stderr.splitlines()[-2:] == ["runner_suite: the run changed git status:", "runner_suite:   ?? left.txt"]
+
+
+def test_a_checkout_that_was_dirty_before_passes(runner):
+    write(runner.checkout / "mine.txt", "")
+    ran = suite(runner, xml=GREEN)
+    assert ran.returncode == 0
+    assert "runner_suite: git status: unchanged (1 paths were there before)" in ran.stderr.splitlines()
+
+
+def test_writes_only_in_the_checkout_and_tmpdir(runner):
+    before = snapshot(runner.store)
+    assert suite(runner, xml=GREEN).returncode == 0
+    assert snapshot(runner.store) == before
+    assert list((runner.tmp / "home").iterdir()) == []
+    assert list((runner.tmp / "tmp").iterdir()) == []
+
+
+def test_scripts_are_executable_in_git():
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "tools/runner_deps.sh", "tools/runner_suite.sh"],
+                            capture_output=True, text=True, check=True).stdout.splitlines()
+    assert [line.split()[0] for line in listed] == ["100755", "100755"]

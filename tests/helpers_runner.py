@@ -119,6 +119,7 @@ def make_checkout(folder, commits, *, word="first", latest=LATEST):
     write(folder / "tests" / "page_script" / "package-lock.json", '{"lockfileVersion": 3}')
     write(folder / PROVENANCE, json.dumps({"devagent_commit": commits[FLOOR]}))
     write(folder / "gantry" / "__init__.py", "")
+    write(folder / "gantry" / "__main__.py", "import sys\n\nfrom gantry.cli import main\n\nsys.exit(main())\n")
     write(folder / "gantry" / "cli.py", f"def main():\n    print({word!r})\n    return 0\n")
     commit(folder)
     return folder

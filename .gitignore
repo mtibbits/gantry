@@ -6,5 +6,6 @@ __pycache__/
 # Generated pages and per-installation config never belong in this repo.
 out/
 *.local.toml
-# The page-script harness's npm install (tests/page_script); never committed.
-node_modules/
+# The page-script harness's npm install (tests/page_script); never committed. No slash at the end:
+# tools/runner_suite.sh makes it a symlink, which a pattern with one does not match (#323).
+node_modules
