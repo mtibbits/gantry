@@ -31,6 +31,8 @@ from gantry import lane_board, live_page
 from gantry.config import load_config
 from gantry.views import lanes
 
+pytestmark = pytest.mark.verifies("gantry:FR-41")
+
 START = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
 HEALTH = "prometheus"
 SERVE = '\n[serve]\naddress = "127.0.0.1"\nlive_pages = {on}\n\n[refresh]\ndir = {refresh}\n'

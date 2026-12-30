@@ -857,6 +857,37 @@ def test_serve_doc_states_the_code_values():
     assert int(seconds) == serve.READ_TIMEOUT_SECONDS
 
 
+def test_serve_doc_states_the_live_page():
+    from gantry import live_data, live_page
+    from gantry.views import lanes
+
+    text = markdown_text(REFRESH_DOC)
+    said = _flat(section(text, "### The live lane board"))
+    for token in ("`live_pages = true`", f"`{live_data.FILE}`", f"for {live_page.KEEP_SECONDS} seconds",
+                  "`[live] fetch_timeout_seconds`", "`max_age_seconds`", "404", "restart"):
+        assert token in said, token
+    rows = [cells[0].strip("`") for table in md_tables(section(text, "### The live lane board")) for cells in table.rows]
+    assert [row for row in rows if row in live_page.REASONS] == list(live_page.REASONS)
+    files = _flat(section(text, "## The refresh folder"))
+    assert f"`{live_data.FILE}`" in files and "[the live lane board](#the-live-lane-board)" in files
+    board = _flat(section(markdown_text(ROOT / "docs" / "lane-board.md"), "### When a server draws it"))
+    for form in (live_page.READ_LINE + live_page.UPDATED, live_page.NOT_KNOWN, live_page.COPY_LINE):
+        assert "`" + form.strip() + "`" in board, form
+    assert lanes.PAGE in said
+
+
+def test_no_doc_says_that_live_pages_are_still_to_come():
+    """#290 makes them real: nothing still says that no command fetches or asks."""
+    stale = ("comes with #290", "until `gantry serve` uses them", "no command fetches one yet",
+             "nothing asks prometheus yet", "no command fetches it yet", "no command asks it yet",
+             "no gantry command fetches a snapshot from an address yet")
+    paths = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "gantry").rglob("*.py"))]
+    for path in paths:
+        text = " ".join(markdown_text(path).split()).lower()
+        for phrase in stale:
+            assert phrase not in text, (path.name, phrase)
+
+
 def test_readme_and_index_list_serve():
     from test_plugin_versioning import UNINSTALL_BEGIN, UNINSTALL_END, UPGRADE_BEGIN, UPGRADE_END, marked_block
 
@@ -1473,7 +1504,7 @@ def test_machine_service_doc_covers_the_setup_points():
         "The flags": ("`[machine.<name>]`", "`url`", "never listens on every interface"),
         "Who can reach it": ("no login", "other users of the same machine", "what sessions said",
                              "private network that encrypts traffic", "only the reading server", "`--hostname`",
-                             "No Gantry command fetches", "live-snapshot.md#fetching-one"),
+                             "`gantry serve` fetches the snapshot", "live-snapshot.md#fetching-one"),
         "Starting it at boot": ("the user whose sessions it reports", "`DA_HOME`", "`CLAUDE_CONFIG_DIR`", "`claude was not found on PATH`",
                                 "Restart=on-failure", "RestartSec=10s", "StartLimitIntervalSec=0",
                                 'Environment="PATH=<PATH>"', "loginctl enable-linger", "/SC ONSTART", "/DELAY 0001:00",

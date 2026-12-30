@@ -443,9 +443,9 @@ connection, and reports the machine as `missing`, with the reason
 ## Fetching one
 
 This section is for whoever serves a snapshot at an address, as
-[`gantry machine-serve`](machine-service.md) does. No command fetches
-one yet. The module that does, `gantry/live_fetch.py`, is for `gantry serve`
-alone.
+[`gantry machine-serve`](machine-service.md) does. `gantry serve` fetches it for
+[the live lane board](refresh-and-serve.md#the-live-lane-board), and no other
+command does.
 
 All machines are asked at the same time, each with one time limit from the
 lookup of its name to the last byte: `[live] fetch_timeout_seconds`, three

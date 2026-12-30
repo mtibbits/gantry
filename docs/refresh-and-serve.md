@@ -131,15 +131,18 @@ they are pointed (the data clones).
 - `generations/<id>`: one folder per generation, each a complete output
   folder (`index.html`, `sites/`, `daily.html`, `week.html`, `lanes.html` when there is a lane
   plan, `strategic.html`, `rtm.html`, `rtm.csv`, `week-plan.json`,
-  `build.json`, and the look-back pages, `look-back-week-<start>.html`, when
-  the config has a `[look_back]` table). An id is the run's UTC time and a random
+  `build.json`, the look-back pages, `look-back-week-<start>.html`, when
+  the config has a `[look_back]` table, and `live-data.json`, a private file, for
+  [the live lane board](#the-live-lane-board)). An id is the run's UTC time and a random
   suffix, such as `20261119T124503Z-0a1b2c3d`, made only of ASCII letters,
   digits and `-`, and never reused. The live generation and the one before
   it are kept.
 
 `gantry serve` serves only files of the live generation, the one `current`
 names when a request arrives: never `lock`, `update.json`, `last-run.log`
-or `current`, nor anything else at the top of the refresh folder.
+or `current`, nor anything else at the top of the refresh folder. One file of
+the generation is never served either: `live-data.json`. The lane board can be
+[drawn on request](#the-live-lane-board) in place of its file.
 
 ## The update record
 
@@ -301,7 +304,8 @@ A run the scheduler starts while the last one is still going is skipped
 The lane board gets old faster than that. Its lanes turn `unknown` when their
 snapshot is more than `[live] max_age_seconds` old, 120 seconds by default, so
 with a run every 15 minutes most of them say `unknown` most of the time
-([lane-board.md](lane-board.md#what-the-page-does-not-say)).
+([lane-board.md](lane-board.md#what-the-page-does-not-say)). To keep it current,
+let the server draw it ([the live lane board](#the-live-lane-board)).
 
 ## The update list
 
@@ -428,6 +432,56 @@ for a config error (a config with no `[serve] address` or no
 (`cannot listen on <address> port <port>: <reason>`), and with exit 2 for a
 usage error, such as a missing `--config`. Tests start the same server in
 process with `start_server(config, port=0)`, which binds a free port.
+
+### The live lane board
+
+With `live_pages = true` in the `[serve]` table, the server draws the
+[lane board](lane-board.md), `lanes.html`, when it is asked for: from the machines
+and Prometheus as they are then, and from the planning data of the last build. The
+config must have a `lane_plan` and at least one `[machine.<name>]` table. Without
+them the key changes nothing. Every other page stays a file of the live build.
+
+- **What it asks.** The server asks each machine that has a `url`, and the
+  `[prometheus]` server if that has one, all at the same time and each for at most
+  `[live] fetch_timeout_seconds`. So machines that are off delay the page by that
+  time once, not once each. A machine or a `[prometheus]` table with a `file` is
+  read from the file. A request cannot choose an address, and with the key off the
+  server opens no connection.
+- **Readers share the work.** While a page is drawn, others who ask wait for the
+  same one. A drawn page is then given to everybody for 5 seconds.
+- **An open page keeps itself current.** While it is visible and no text on it is
+  selected, it asks its own address every 30 seconds and loads itself again when
+  that answers. The scroll position and what you opened stay as they were. When
+  the server does not answer, the page stays as it is and asks again.
+- **Keep `max_age_seconds` well over 40 seconds.** A page can be 30 seconds old,
+  plus the 5 for which it is kept, plus the time that the machines took to answer.
+  With a lower limit its lanes turn `unknown` between two loads. The default is 120.
+- **A change to the config needs a restart.** The server reads the config once, at
+  start. After you add, remove or rename a machine, the lane board shows the page
+  of the last build until you restart the server. Any other change takes effect
+  at a restart too, without a word on the page. Restart it after an update of
+  Gantry as well.
+
+A line at the top of the page says when its data was read
+([the words](lane-board.md#when-a-server-draws-it)). When the page cannot be drawn,
+the server sends the lane board of the last build with the reason in that line. It
+does not keep such a page: the next request tries again.
+
+| Reason | What to do |
+|---|---|
+| `the last build wrote no data for it` | the last build ran before the key was set: wait for the next refresh |
+| `the data of the last build cannot be read` | the file is damaged: wait for the next refresh |
+| `the data of the last build is from another version of Gantry, and the server needs a restart` | restart the server; if the line stays, refresh with the same version of Gantry |
+| `the configured machines have changed, and the server needs a restart` | restart the server; if the line stays, wait for the next refresh |
+| `an error stopped the drawing` | the server's stderr has one line with the kind of error and its place in Gantry's code: report it |
+
+**`live-data.json` is private.** With the key on, each build writes it beside the
+pages. It holds what the server needs of the planning side: the lane plan, the
+sites' leaves, and the whole checklist and STUCK file of every issue. The server
+answers 404 for it, under any spelling and in any folder. Its format can change in
+any release. Do not publish or copy a folder that was built with the key on. After
+you turn the key off, the generation before the live one still has the file until
+the next refresh that swaps new pages in.
 
 ## Starting the server at boot
 

@@ -687,6 +687,25 @@ The other two lists are the lane plan's problems, and the sessions whose issue i
 not known or in no lane. A session without a name is `a session with no name`. An
 empty list is left out.
 
+### When a server draws it
+
+`gantry serve` can draw the page when it is asked for
+([the live lane board](refresh-and-serve.md#the-live-lane-board)). It is the page
+that a build would write at that moment, except that the server knows more: what
+the machines and Prometheus answer, and what each machine said last since the
+server started. One line at the top is new:
+
+- `Live data read {at}. Planning data last updated {at}.` The second time is that of
+  the last update that succeeded, as [the update record](refresh-and-serve.md#the-update-record)
+  has it.
+- When there is no such record, the second sentence is `Planning data read by the
+  last build {at}; when it was last updated is not known.`
+- `The live version could not be drawn: {reason}. This is the page of the last
+  build.` The page under this line is as old as that build. It keeps asking, so it
+  gets a drawn page by itself once there is one.
+
+A page that `gantry build` writes has no such line, with the key on or off.
+
 ### Who may see it
 
 **The page is private.** It and the data block in it hold the names of sessions,
@@ -705,7 +724,8 @@ before them still has it until the next refresh that swaps new pages in.
 - A page that `gantry build` writes is a picture of one moment. When a snapshot
   passes `[live] max_age_seconds`, 120 seconds unless the config says otherwise,
   the lanes that rest on it turn `unknown` and stay so until a page from a newer
-  build is loaded. A server that keeps the page current comes with #290.
+  build is loaded. A page that [a server draws](#when-a-server-draws-it) loads
+  itself again before that.
 - An open page looks again at the age of the snapshots and at nothing else. A
   merge step that reaches its 30 minutes there does not turn to `needs you`.
 - A config that pins `as_of` outside sample mode judges each snapshot at 00:00 UTC
@@ -714,12 +734,14 @@ before them still has it until the next refresh that swaps new pages in.
 - The words of a late lane are fixed when the page is built. They name every
   machine that the state rests on, not only the late one.
 - A machine's health is as old as the page, and nothing on an open page says that
-  it got old.
+  it got old. On a page that a server draws, the line at the top gives the time.
+- A checklist of more than 262,144 characters counts as not read, whoever draws
+  the page ([which copy counts](live-snapshot.md#which-copy-of-an-issue-counts)).
 - With a server's address in the `[prometheus]` table, a build reads no health:
   each machine with a Prometheus label says `health unknown (not read by a
   build)`.
 - A build fetches no snapshot either, so the sentence about Prometheus comes only
-  from a server (#290). It stands for the reason `no answer`, which a wrong host
+  from [a server](#when-a-server-draws-it). It stands for the reason `no answer`, which a wrong host
   name in the config also gives ([the reasons](live-snapshot.md#fetching-one)). A
   machine that is up and refuses the connection, as Linux does when the service
   is stopped, gives `refused` as the snapshot's reason.

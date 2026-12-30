@@ -110,11 +110,21 @@ def test_lane_board_requirement():
     """#288's own: the lane board, and the use case it serves."""
     reqs = own_set().requirements
     assert str(reqs["gantry:FR-35"].refines) == "gantry:SR-7"
-    assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35"]
+    assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35", "gantry:FR-41"]
     text = normalised(reqs["gantry:FR-35"].text)
     for phrase in ("shows each machine's health in words (ei-16)",
                    "the lanes that need the operator, and those whose machine is down, stand out most"):  # #289
         assert phrase in text, phrase
+
+
+def test_live_lane_board_requirement():
+    """#290's own: the one page that a server draws."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-41"].refines) == "gantry:SR-7"
+    text = normalised(reqs["gantry:FR-41"].text)
+    for phrase in ("`gantry serve`", "share one", "keeps itself current", "the page of the last build with the reason"):
+        assert phrase in text, phrase
+    assert "(fr-41)" in normalised(reqs["gantry:SR-2"].text)
 
 
 def test_machine_service_requirement():

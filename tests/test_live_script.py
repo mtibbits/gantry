@@ -17,7 +17,7 @@ from test_worksite_page import write
 
 from gantry.views import lanes as view
 
-pytestmark = pytest.mark.usefixtures("node")
+pytestmark = [pytest.mark.usefixtures("node"), pytest.mark.verifies("gantry:FR-41")]
 
 NAME, SCRIPT = "lanes.html", '<script id="gantry-live">'
 EVERY, TEN_MINUTES = 30, 600

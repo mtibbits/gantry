@@ -17,6 +17,8 @@ from gantry.config import load_config
 from gantry.sites import config_roots
 from gantry.views import lanes
 
+pytestmark = pytest.mark.verifies("gantry:FR-41")
+
 MACHINES = ("gannet", "tern", "plover")
 START = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
 NOTHING = (None, "no answer")

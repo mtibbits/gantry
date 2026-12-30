@@ -175,9 +175,10 @@ included, reads what sessions said, session names, checklists and STUCK files.
 - **On a machine shared with other people**, the network's rules do not hold
   its own users back. Do not run it where they must not read this.
 
-The reading server is the one that serves the installation's pages. No Gantry
-command fetches a snapshot from an address yet
-([Fetching one](live-snapshot.md#fetching-one) says what one will ask).
+The reading server is the one that serves the installation's pages: `gantry serve`
+fetches the snapshot for
+[the live lane board](refresh-and-serve.md#the-live-lane-board)
+([Fetching one](live-snapshot.md#fetching-one) says what it asks).
 
 ## Starting it at boot
 

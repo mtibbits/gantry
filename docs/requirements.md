@@ -161,14 +161,16 @@ acknowledging a security report within seven days (BRule-6).
   answer. {needs: [FR-32]}
 - UC-11: An operator with several Claude sessions at work sees what each lane
   is doing, which lane needs them and why, and what it takes next.
-  {needs: [FR-35]}
+  {needs: [FR-35, FR-41]}
 
 ## System requirements
 
 - SR-1: Gantry takes its sites from devagent's config and keeps no site list
   of its own. A project added there appears on the next build.
 - SR-2: Gantry builds static, self-contained pages with no server-side
-  application, so that a build machine can rebuild them on a schedule.
+  application, so that a build machine can rebuild them on a schedule. The one
+  exception is the live lane board (FR-41): when the installation asks for it,
+  `gantry serve` draws that page on request.
 - SR-3: An installation reads and writes only its own data. Every data root
   comes from the installation's config, which lives outside the repository.
   Only `gantry snapshot` and `gantry machine-serve` read without an installation
@@ -335,6 +337,11 @@ acknowledging a security report within seven days (BRule-6).
   held, and whether the records could be read. It gives no text of the snapshot
   and no 0 for what the snapshot names as not read: such a count is left out, and
   a session whose state could not be told counts as `unknown`. {refines: SR-6}
+- FR-41: When the installation asks for it, `gantry serve` draws the lane board
+  on request, from what the configured machines and Prometheus answer then and
+  the planning data of the last build. Readers at the same time share one
+  drawing, and an open page keeps itself current. When the page cannot be drawn,
+  the reader gets the page of the last build with the reason. {refines: SR-7}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
