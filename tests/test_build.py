@@ -1150,8 +1150,9 @@ def test_build_homes_name_the_plan_file(capsys):
     assert ("its page paths (`daily.html`, `index.html`, `lanes.html`, `rtm.html`, `strategic.html`, `sites/<name>.html`, `week.html`, "
             "`look-back-week-<start>.html`)") in readme
     doc = " ".join((ROOT / "docs" / "worksite-page.md").read_bytes().decode("utf-8").split())
-    # two of them the daily page's (#34), two the lane board's (#288), three a look-back page's (#300)
-    assert "Fourteen more lines can follow on stderr" in doc
+    # two of them the daily page's (#34), two the lane board's (#288), three the live data's (#290), three a
+    # look-back page's (#300)
+    assert "Seventeen more lines can follow on stderr" in doc
     for rel in ("docs/worksite-page.md", "docs/config.md", "commands/build.md", "gantry/cli.py"):
         text = " ".join((ROOT / rel).read_bytes().decode("utf-8").split())
         assert "the week page cannot be rendered or written" in text, rel

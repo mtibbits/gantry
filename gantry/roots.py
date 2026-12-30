@@ -709,7 +709,7 @@ def replace_confined(roots, src, dst, *, key, site=None):
 
 
 def remove_confined(roots, path, *, key, site=None):
-    """os.remove under a writable root. No Gantry command calls it today."""
+    """os.remove under a writable root. A build removes an earlier live-data.json with it (#290)."""
     resolved = _check_entry(roots, path, key=key, site=site)
     os.remove(resolved)
 

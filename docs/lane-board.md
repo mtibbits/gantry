@@ -695,7 +695,7 @@ machines' mount points or volumes, the names of their sensors, and the addresses
 of their links. Keep the output folder as private as
 a snapshot. What a session last said is not in it.
 
-A build deletes nothing. After you take the `lane_plan` key out, delete the
+A build deletes no page. After you take the `lane_plan` key out, delete the
 `lanes.html` of an earlier `gantry build` yourself: no page links to it, but it is
 still there. `gantry refresh` leaves it out of the new pages, but the generation
 before them still has it until the next refresh that swaps new pages in.

@@ -760,9 +760,11 @@ def test_no_provisional_for_35_left():
         text = " ".join(markdown_text(ROOT / name).split())
         assert "provisional for #35" not in text, name
     roots = markdown_text(ROOT / "gantry" / "roots.py")
-    for function in ("replace_confined", "remove_confined"):
+    # A build removes an earlier live-data.json (#290); nothing calls the other.
+    for function, says in (("replace_confined", "No Gantry command calls it today"),
+                           ("remove_confined", "A build removes an earlier live-data.json with it")):
         body = roots.split(f"def {function}(", 1)[1].split("\ndef ", 1)[0]
-        assert "No Gantry command calls it today" in " ".join(body.split()), function
+        assert says in " ".join(body.split()), function
 
 
 def test_no_provisional_for_64_left():

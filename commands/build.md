@@ -65,7 +65,8 @@ there is a lane plan, the strategic page, the index and at least one site page w
 warnings do not change it); 1 is a config error, devagent's portfolio JSON is missing or
 cannot be read (run `/devagent:portfolio`, then build again), no site page was written, the index or the
 output folder cannot be written, daily.html cannot be made or written, the week page cannot be rendered or
-written, lanes.html cannot be made or written, a look-back page cannot be
+written, lanes.html cannot be made or written, live-data.json cannot be
+written or removed, a look-back page cannot be
 rendered or written or the look-back weeks cannot be worked out, the plan
 file cannot be written, or strategic.html cannot be
 made or written;
