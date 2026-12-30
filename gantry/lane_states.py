@@ -118,6 +118,14 @@ class Need:
 
 
 @dataclass(frozen=True)
+class LaneMachine:
+    """A machine that a lane runs on."""
+
+    machine: str
+    silent: str | None  # why it does not say what its sessions do now; None when it does
+
+
+@dataclass(frozen=True)
 class LaneState:
     name: str
     machine: str
@@ -130,6 +138,8 @@ class LaneState:
     issues: tuple[IssueState, ...]  # in the plan's order
     sessions: tuple[LaneSession, ...]  # by machine, then in the snapshot's order
     rests_on: tuple[str, ...]  # the machines whose snapshots gave the state
+    # Those of its live sessions; else the silent ones that its state needs; else its own. Never empty.
+    runs_on: tuple[LaneMachine, ...]
 
 
 @dataclass(frozen=True)
@@ -504,6 +514,13 @@ class _Lane:
                       if key in self.records and self.records[key].source is not None}
         return tuple(name for name in dict.fromkeys([*self.machines, self.lane.machine]) if name in names)
 
+    def runs_on(self, silent) -> tuple[LaneMachine, ...]:
+        """The machines whose health is the lane's. `rests_on` also names those that only hold a copy of files."""
+        if silent:
+            return tuple(LaneMachine(name, self.silence(name)[0]) for name in silent)
+        names = dict.fromkeys(one.machine for one in self.live) or (self.lane.machine,)
+        return tuple(LaneMachine(name, None) for name in names)
+
     def decide(self, reference, lacking) -> LaneState:
         on, following, needs = self.on(), self.next(), self.needs(reference)
         need, silent = next((need for need in needs if not need.past), None), self.silent()
@@ -511,7 +528,7 @@ class _Lane:
         return LaneState(
             self.lane.name, self.lane.machine, state, reason, since, on and IssueRef(*on),
             following and NextIssue(following.site, following.issue, following.status, lacking[following.site]),
-            needs, self.issues, self.sessions, self.rests_on(state, need, silent))
+            needs, self.issues, self.sessions, self.rests_on(state, need, silent), self.runs_on(silent))
 
 
 # --- the board --------------------------------------------------------------------------------

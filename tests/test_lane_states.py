@@ -722,7 +722,8 @@ def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
 # --- the docs page ----------------------------------------------------------------------------
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "lane-board.md"
-TYPES = (ls.LaneBoard, ls.LaneState, ls.IssueRef, ls.NextIssue, ls.Need, ls.IssueState, ls.Wait, ls.LaneSession)
+TYPES = (ls.LaneBoard, ls.LaneState, ls.IssueRef, ls.NextIssue, ls.Need, ls.IssueState, ls.Wait, ls.LaneSession,
+         ls.LaneMachine)
 
 
 def test_doc_lists_the_states_needs_and_fields():

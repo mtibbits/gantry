@@ -161,6 +161,12 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 | `issues` | every issue of the lane, in its order |
 | `sessions` | the sessions on its issues |
 | `rests_on` | the machines whose snapshots gave the state: when one of them gets old, it may no longer hold |
+| `runs_on` | the machines the lane runs on, at least one: those of its live sessions; with none, those that its state needs and that do not say what their sessions do now; else its own |
+
+| `LaneMachine` | |
+|---|---|
+| `machine` | the machine |
+| `silent` | why it does not say what its sessions do now, or `None` |
 
 | `IssueRef` | |
 |---|---|
@@ -265,6 +271,12 @@ or has no form in UTC.
 | `sessions` | the sessions whose issue is not known or in no lane | there is none |
 | `problems` | the lane plan's problems, in its order | there is none |
 | `notices` | what you should know of the copies of issues' files | there is nothing |
+| `answered_within` | the config's `answered_within_seconds`: how far back Prometheus was asked | health is not configured |
+| `heard_since` | since when the server listens to the machines | in a build |
+
+Health is configured when the config has a `[prometheus]` table
+([config.md](config.md#keys)). Without one, nothing about
+health or a machine's link is in the value.
 
 ### A machine
 
@@ -275,6 +287,8 @@ or has no form in UTC.
 | `taken_at` | when the snapshot was taken | `never` and `by_server` |
 | `reason` | why there is no current snapshot | `current` and `in_part` |
 | `not_read` | what that snapshot says it could not read | nothing, or there is no snapshot |
+| `health` | how the machine is, below | health is not configured |
+| `link` | the link beside its health, below | its config table has none, or health is not configured |
 
 | Kind of machine | When |
 |---|---|
@@ -284,6 +298,30 @@ or has no form in UTC.
 | `last_read` | it gives none now, and the last one read is used; never in a build |
 | `never` | it gives none, and none is left from before |
 | `by_server` | it has an address, which only a running server reads, not a build |
+
+### A machine's health
+
+| Key | Holds | When empty |
+|---|---|---|
+| `health` | `up`, `strained`, `down`, `away` or `unknown` ([machine-health.md](machine-health.md)) | |
+| `over` | the figures over their limits | it is not `strained` |
+| `why` | the other reasons for its health | there is none |
+
+### A figure
+
+| Key | Holds | When null |
+|---|---|---|
+| `kind` | `load per core`, `CPU use`, `memory`, `disk` or `sensor` | |
+| `where` | the disk's mount point or volume, or the sensor's name | it is about the whole machine |
+| `value` | the figure, in percent but for the load | |
+| `limit` | its limit in the config | |
+
+### A machine's link
+
+| Key | Holds |
+|---|---|
+| `label` | its text |
+| `href` | its address, as the config has it |
 
 ### An unread part
 
@@ -310,6 +348,28 @@ or has no form in UTC.
 | `rests_on` | the machines whose snapshots gave the state | |
 | `sessions` | the sessions on its issues, finished ones too | there is none |
 | `issues` | its open issues in the plan's order, the held-back ones last | none is open |
+| `health` | the health of the machine it runs on, below | health is not configured |
+
+### A lane's health
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `machine` | the machine it is about | |
+| `health` | that machine's health; `unknown` for one that is not configured | |
+| `silent` | why that machine does not say what its sessions do now | it does |
+| `no_answer` | whether that is because nobody answered at its address | |
+| `was_working` | whether a session of the lane there was at work, or waited for its own job, when last heard from | |
+| `stranded` | the issues stranded there, as the lane shows them | the machine is not `down`, or there is none |
+
+- Of several machines in `runs_on`, one gives the lane its health: the first that
+  is `down`, then `away` with `was_working`, `away`, `strained`, `up`, `unknown`.
+  Of two alike, the first in `runs_on`.
+- So a lane whose live session is on another machine never takes the health of
+  its own. A past session elsewhere does not hide that the own machine is down.
+- A stranded issue is an open one that is neither held back nor parked, and that
+  a session of the lane on that machine holds, now or when last heard from. One
+  that no session holds is stranded on the lane's own machine. It need not have
+  been started: with the machine gone, the planning copy may still call it `new`.
 
 ### A ref
 
