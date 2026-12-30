@@ -29,6 +29,11 @@ def health_of(*args, **parts):
     return lane_of(*args, **parts)["health"]
 
 
+def on(**machines):
+    """The value's `stranded`: the issues of each machine."""
+    return [{"machine": name, "issues": issues} for name, issues in machines.items()]
+
+
 # --- the machines a lane runs on ----------------------------------------------------------------
 
 ON_TERN = h.old("tern", h.session("idle", 6))
@@ -46,7 +51,8 @@ RUNS_ON = {
     "idle-on-a-finished-issue": ([h.read("gannet"), h.old("tern", h.session("idle", 8))], [("gannet", None)]),
     "in-part": ([h.read("gannet", not_read=[("sessions", "no list")])],
                 [("gannet", "gannet could not read its sessions: no list")]),
-    "not-configured": ([h.read("tern")], [("gannet", "gannet gives no current snapshot: it is not one of the machines")]),
+    "not-configured": ([h.read("tern")],
+                       [("gannet", "gannet gives no current snapshot: it is not one of the machines")]),
 }
 
 
@@ -98,7 +104,7 @@ def test_a_lane_takes_the_health_of_the_machine_its_session_is_on():
     assert (live["machine"], live["health"], live["silent"], live["stranded"]) == ("tern", STRAINED, None, [])
     # A past session elsewhere does not hide that the lane's own machine is down, nor what is stranded there.
     past = health_of(lane, gone, ON_TERN, health=healths(gannet=DOWN, tern=UP))
-    assert (past["machine"], past["health"], past["stranded"]) == ("gannet", DOWN, ["Issue-7"])
+    assert (past["machine"], past["health"], past["stranded"]) == ("gannet", DOWN, on(gannet=["Issue-7"]))
     past = health_of(lane, h.read("gannet"), ON_TERN, health=healths(gannet=UP, tern=UP))
     assert (past["machine"], past["health"], past["silent"]) == ("tern", UP, NO_SNAPSHOT.format("tern"))
 
@@ -109,7 +115,8 @@ def test_a_lane_on_a_machine_that_is_not_configured():
 
 
 # What gives a lane its words, the worst first; None is "no session was working".
-WORST = [(DOWN, "idle"), (AWAY, "working"), (AWAY, "idle"), (STRAINED, "working"), (UP, "working"), (UNKNOWN, "working")]
+WORST = [(DOWN, "idle"), (AWAY, "working"), (AWAY, "idle"), (STRAINED, "working"), (UP, "working"),
+         (UNKNOWN, "working")]
 
 
 @pytest.mark.parametrize("worse, better", list(itertools.combinations(WORST, 2)),
@@ -128,7 +135,7 @@ def test_stranded_issues():
     planning = [h.record(1, h.DONE), h.record(2, h.PARKED), h.record(4, h.NEW), h.record(5, stuck=h.QUESTION),
                 h.record(6, stuck=h.STUCK)]
     got = health_of(lane, h.missing("gannet"), planning=planning, health=healths(gannet=DOWN))
-    assert got["stranded"] == ["Issue-4", "Issue-5", "Issue-6"]
+    assert got["stranded"] == on(gannet=["Issue-4", "Issue-5", "Issue-6"])
     for kind in (AWAY, UP, STRAINED, UNKNOWN):
         assert health_of(lane, h.missing("gannet"), health=healths(gannet=kind))["stranded"] == []
     # One that only a session on another machine holds is that machine's.
@@ -136,12 +143,42 @@ def test_stranded_issues():
     kinds = dict(gannet=UP, tern=UP, plover=UP)
     for name, stranded in (("gannet", ["Issue-8"]), ("tern", ["Issue-6"]), ("plover", ["Issue-7"])):
         got = health_of(h.lane(6, 7, 8), *machines, health=healths(**{**kinds, name: DOWN}))
-        assert (got["machine"], got["stranded"]) == (name, stranded)
+        assert (got["machine"], got["stranded"]) == (name, on(**{name: stranded}))
     # One that two machines held is stranded on the one that is down.
     machines = [h.read("gannet"), h.old("tern", h.session("idle", 6)), h.old("plover", h.session("working", 6))]
-    assert health_of(h.lane(6), *machines, health=healths(gannet=UP, tern=DOWN, plover=UP))["stranded"] == ["Issue-6"]
+    got = health_of(h.lane(6), *machines, health=healths(gannet=UP, tern=DOWN, plover=UP))
+    assert got["stranded"] == on(tern=["Issue-6"])
     two = health_of(h.lane(6, sites=("harbor", "quarry")), h.missing("gannet"), health=healths(gannet=DOWN))
-    assert two["stranded"] == ["harbor:Issue-6"]
+    assert two["stranded"] == on(gannet=["harbor:Issue-6"])
+
+
+def test_stranded_on_several_machines():
+    """An outage takes several machines down together: the lane has what is stranded on each."""
+    gone, tern = h.missing("gannet"), h.old("tern", h.session("working", 6))
+    both = healths(gannet=DOWN, tern=DOWN)
+    got = health_of(h.lane(6), gone, tern, health=both)  # nothing on the own one, so the other comes first
+    assert (got["machine"], got["was_working"], got["stranded"]) == ("tern", True, on(tern=["Issue-6"]))
+    got = health_of(h.lane(6, 7), gone, tern, health=both)  # of two alike, the first
+    assert (got["machine"], got["stranded"]) == ("gannet", on(gannet=["Issue-7"], tern=["Issue-6"]))
+    got = health_of(h.lane(6, 7), h.read("gannet"), tern, h.old("plover", h.session("working", 7)),
+                    health=healths(gannet=UP, tern=DOWN, plover=DOWN))
+    assert {one["machine"]: one["issues"] for one in got["stranded"]} == {"tern": ["Issue-6"], "plover": ["Issue-7"]}
+    got = health_of(h.lane(h.held(6)), gone, tern, health=both)
+    assert (got["machine"], got["health"], got["stranded"]) == ("gannet", DOWN, [])
+
+
+def test_a_down_machine_with_nothing_stranded_gives_way_to_one_where_a_session_worked():
+    lane, gone, tern = h.lane(6), h.missing("gannet"), h.old("tern", h.session("working", 6))
+    for kind in (AWAY, STRAINED, UP, UNKNOWN):
+        got = health_of(lane, gone, tern, health=healths(gannet=DOWN, tern=kind))
+        assert (got["machine"], got["health"], got["stranded"]) == ("tern", kind, []), kind
+    # With something stranded, or with nobody at work on the other, it does not.
+    got = health_of(h.lane(6, 7), gone, tern, health=healths(gannet=DOWN, tern=UP))
+    assert (got["machine"], got["stranded"]) == ("gannet", on(gannet=["Issue-7"]))
+    assert health_of(lane, gone, ON_TERN, health=healths(gannet=DOWN, tern=UP))["machine"] == "gannet"
+    # Nor when a session was working on it too, on an issue that is held back.
+    held = [h.old("gannet", h.session("working", 7)), tern]
+    assert health_of(h.lane(6, h.held(7)), *held, health=healths(gannet=DOWN, tern=UP))["machine"] == "gannet"
 
 
 def test_was_working():
@@ -192,8 +229,8 @@ def test_the_sample_has_a_down_machine_with_a_stranded_issue(tmp_path):
     lanes = [lane["health"] for lane in got["lanes"]]
     assert [one["machine"] for one in lanes] == [lane["machine"] for lane in got["lanes"]]
     (down,) = [one for one in lanes if one["health"] == DOWN]
-    assert down == {"machine": "tern", "health": DOWN, "silent": down["silent"], "no_answer": False, "was_working": True,
-                    "stranded": ["Issue-8"]}
+    assert down == {"machine": "tern", "health": DOWN, "silent": down["silent"], "no_answer": False,
+                    "was_working": True, "stranded": on(tern=["Issue-8"])}
 
 
 def test_a_build_asks_nobody(tmp_path):

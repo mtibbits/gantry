@@ -229,6 +229,17 @@ def _drawn(planned, decided) -> list:
     return sorted(left, key=lambda pair: pair[1].held_back)
 
 
+def _stranded(planned, decided, drawn, name) -> list:
+    """The lane's issues that are stranded on this machine, which is down."""
+    held = {}
+    for one in decided.sessions:
+        held.setdefault((one.session.site, one.session.issue), set()).add(one.machine)
+    # One that no session holds is the own machine's. The planning copy may still call a started issue new.
+    return [shown_issue(planned, state.site, state.issue) for _, state in drawn
+            if not state.held_back and state.status != PARKED
+            and name in held.get((state.site, state.issue), {planned.machine})]
+
+
 def _lane_health(planned, decided, drawn, inputs) -> dict | None:
     """The health of the machine that the lane runs on; of several, of the one with the worst news."""
     if inputs.health is None:
@@ -238,27 +249,26 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
     def health(name):
         return inputs.health[name].health if name in inputs.health else UNKNOWN
 
+    # Each machine that is down has its own list: an outage takes several down together.
+    stranded = {one.machine: _stranded(planned, decided, drawn, one.machine)
+                for one in decided.runs_on if health(one.machine) == DOWN}
+    works_on = any(one.machine in working and one.machine not in stranded for one in decided.runs_on)
+
     def rank(one):
-        kind = health(one.machine)
-        return WORST.index(kind), kind == AWAY and one.machine not in working
+        kind, idle = health(one.machine), one.machine not in working
+        nothing_lost = kind == DOWN and not stranded[one.machine]
+        # One that is down and lost nothing gives way to one that is not down, where a session was working.
+        return nothing_lost and idle and works_on, WORST.index(kind), nothing_lost or kind == AWAY and idle
 
     chosen = min(decided.runs_on, key=rank)  # of two alike, the first
-    name, result, stranded = chosen.machine, inputs.machines.get(chosen.machine), []
-    if health(name) == DOWN:
-        held = {}
-        for one in decided.sessions:
-            held.setdefault((one.session.site, one.session.issue), set()).add(one.machine)
-        # One that no session holds is the own machine's. The planning copy may still call a started issue new.
-        stranded = [shown_issue(planned, state.site, state.issue) for _, state in drawn
-                    if not state.held_back and state.status != PARKED
-                    and name in held.get((state.site, state.issue), {planned.machine})]
+    name, result = chosen.machine, inputs.machines.get(chosen.machine)
     return {
         "machine": name,
         "health": health(name),
         "silent": chosen.silent,
         "no_answer": chosen.silent is not None and result is not None and result.reason == NO_ANSWER,
         "was_working": name in working,
-        "stranded": stranded,
+        "stranded": [{"machine": one, "issues": issues} for one, issues in stranded.items() if issues],
     }
 
 

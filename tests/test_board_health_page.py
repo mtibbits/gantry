@@ -189,6 +189,22 @@ def test_no_issue_is_stranded():
     assert row(t)[1] == "stranded on gannet: Issue-6, Issue-7"
 
 
+def test_issues_stranded_on_two_machines():
+    machines, both = (h.missing("gannet"), h.old("tern", h.session("working", 6))), [
+        h.health("gannet", DOWN), h.health("tern", DOWN)]
+    t = draw(h.lane(6, 7), *machines, health=both)
+    assert row(t)[:2] == ("machine down", "stranded on gannet: Issue-7; stranded on tern: Issue-6")
+    assert row(draw(h.lane(6), *machines, health=both))[:2] == ("machine down", "stranded on tern: Issue-6")
+
+
+def test_a_session_that_worked_elsewhere_is_not_called_down():
+    """The own machine is down with nothing stranded; the one where a session worked is up and does not answer."""
+    healths = [h.health("gannet", DOWN), h.health("tern", UP)]
+    t = draw(h.lane(6), h.missing("gannet"), h.missing("tern", NO_ANSWER), health=healths,
+             last_read=[h.snapshot("tern", h.session("working", 6), taken_at=h.LONG_AGO)])
+    assert (*row(t)[:2], cue(t)) == ("unknown", f"{ANSWERED} (on tern)", "l-unknown")
+
+
 @pytest.mark.parametrize("state, reason, look", [
     ("working", f"{OUT_OF_REACH}; a session was working when it was last heard from", "l-stopped"),
     ("waiting_on_job", f"{OUT_OF_REACH}; a session was working when it was last heard from", "l-stopped"),
@@ -349,7 +365,7 @@ def hostile(text):
     machine.update(health={"health": STRAINED, "over": [figure], "why": [text]},
                    link={"label": text, "href": ADDRESS})
     lane["health"] = {"machine": text, "health": DOWN, "silent": text, "no_answer": False, "was_working": False,
-                      "stranded": [text]}
+                      "stranded": [{"machine": text, "issues": [text]}]}
     lane["state"] = "unknown"
     got["answered_within"] = 90
     return got

@@ -164,8 +164,8 @@ def _by_health(lane, machines, answered_within):
         return None
     kind, name = health["health"], health["machine"]
     if kind == "down":
-        words = STRANDED if health["stranded"] else NONE_STRANDED
-        return MACHINE_DOWN, words.format(machine=name, issues=", ".join(health["stranded"])), "l-stopped"
+        lost = [STRANDED.format(machine=one["machine"], issues=", ".join(one["issues"])) for one in health["stranded"]]
+        return MACHINE_DOWN, "; ".join(lost) or NONE_STRANDED.format(machine=name), "l-stopped"
     if kind == "away":
         reason, working = AWAY_WHY.format(machine=name), health["was_working"]
         return MACHINE_AWAY, reason + AWAY_WORKING if working else reason, "l-stopped" if working else "l-away"

@@ -52,7 +52,7 @@ STATUSES = (READ, OLD, UNREADABLE, UNKNOWN_VERSION, MISSING)
 
 # The reason of a missing machine that has an address: a build asks nobody (#282).
 BY_SERVER = "not read by a build"
-NO_ANSWER = "no answer"  # why a fetch gave nothing: nobody answered in time
+NO_ANSWER = "no answer"  # a fetch's reason for it: docs/live-snapshot.md, "Fetching one"
 
 LABEL = "the snapshot"
 NOT_JSON = "the snapshot is not valid JSON: {reason}"

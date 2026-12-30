@@ -358,15 +358,19 @@ health or a machine's link is in the value.
 | `machine` | the machine it is about | |
 | `health` | that machine's health; `unknown` for one that is not configured | |
 | `silent` | why that machine does not say what its sessions do now | it does |
-| `no_answer` | whether that is because nobody answered at its address | |
+| `no_answer` | whether that is for the reason [`no answer`](live-snapshot.md#fetching-one) | |
 | `was_working` | whether a session of the lane there was at work, or waited for its own job, when last heard from | |
-| `stranded` | the issues stranded there, as the lane shows them | the machine is not `down`, or there is none |
+| `stranded` | for each machine in `runs_on` that is `down` and has some, its name in `machine` and in `issues` the issues stranded there, as the lane shows them | the machine is not `down`, or none is stranded |
 
 - Of several machines in `runs_on`, one gives the lane its health: the first that
   is `down`, then `away` with `was_working`, `away`, `strained`, `up`, `unknown`.
-  Of two alike, the first in `runs_on`.
+  Of two that are `down`, one with stranded issues comes first; of two alike, the
+  first in `runs_on`.
+- One that is `down`, where nothing is stranded and no session was working, gives
+  way to the others when a session was working on one that is not `down`.
 - So a lane whose live session is on another machine never takes the health of
-  its own. A past session elsewhere does not hide that the own machine is down.
+  its own. A past session elsewhere does not hide what is stranded on the own
+  machine.
 - A stranded issue is an open one that is neither held back nor parked, and that
   a session of the lane on that machine holds, now or when last heard from. One
   that no session holds is stranded on the lane's own machine. It need not have
@@ -556,10 +560,10 @@ row is as above.
 | Health | The machine's snapshot | Word | Reason |
 |---|---|---|---|
 | `up`, `strained` | current, or its sessions could be read | as above | as above |
-| `up`, `strained` | nobody answered at its address | `unknown` | `the machine answered Prometheus in the last {n} seconds, but Gantry's service is not answering` |
-| `up`, `strained` | missing, old or unreadable, refused, or with no sessions | `unknown` | the snapshot's own |
+| `up`, `strained` | missing, with the reason [`no answer`](live-snapshot.md#fetching-one) | `unknown` | `the machine answered Prometheus in the last {n} seconds, but Gantry's service is not answering` |
+| `up`, `strained` | missing for another reason, old or unreadable, or with no sessions | `unknown` | the snapshot's own |
 | `up`, `strained` | only a server reads it | as above | as above |
-| `down` | any | `machine down` | `stranded on {machine}: {issues}`, or `no issue is stranded on {machine}` |
+| `down` | any | `machine down` | `stranded on {machine}: {issues}`, once for each machine of the lane that is down and has some, with `; ` between; or `no issue is stranded on {machine}` |
 | `away` | any | `machine away` | `{machine} travels and is out of reach`, and `; a session was working when it was last heard from` if one was |
 
 - Here `{n}` is the config's `answered_within_seconds`. The sentence ends with ` (on
@@ -711,10 +715,13 @@ before them still has it until the next refresh that swaps new pages in.
 - A machine's health is as old as the page, and nothing on an open page says that
   it got old.
 - With a server's address in the `[prometheus]` table, a build reads no health:
-  each machine says `health unknown (not read by a build)`.
-- Only an address where nobody answers in time gives the sentence about
-  Prometheus. A machine that is up and refuses the connection, as Linux does when
-  the service is stopped, gives `refused` as the snapshot's reason.
+  each machine with a Prometheus label says `health unknown (not read by a
+  build)`.
+- A build fetches no snapshot either, so the sentence about Prometheus comes only
+  from a server (#290). It stands for the reason `no answer`, which a wrong host
+  name in the config also gives ([the reasons](live-snapshot.md#fetching-one)). A
+  machine that is up and refuses the connection, as Linux does when the service
+  is stopped, gives `refused` as the snapshot's reason.
 - A lane whose live session is on another machine does not say that its own
   machine is down. That machine's line at the top does.
 - A lane that says `machine down` can also rest on another machine's recent
