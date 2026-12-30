@@ -137,7 +137,8 @@ class LiveBoard:
             data = live_data.from_bytes(raw)
         except live_data.UnknownVersion:
             raise _NoDrawing(OTHER_VERSION) from None
-        except Exception:
+        except Exception as e:
+            self._tell(e)
             raise _NoDrawing(BAD_DATA) from None
         if data.machines != tuple(self._config.machines):
             raise _NoDrawing(OTHER_MACHINES)

@@ -3,6 +3,7 @@
 // address every 30 seconds and loads itself again when that answers. A page saved to a file does nothing.
 (function () {
   const EVERY = 30 * 1000;
+  const GIVE_UP = 2 * 60 * 1000;  // longer than the server needs to ask machines that are all off
   if (document.querySelector("#live[data-live]") === null || !/^https?:$/.test(location.protocol)) return;
 
   const details = Array.from(document.querySelectorAll("details[id]"));
@@ -28,23 +29,28 @@
 
   let timer = null;
   let asked = Date.now();  // the page is as new as an answer
-  let waiting = false;
+  let question = null;  // the one with no answer yet, and what ends it
 
   // A redirect is not followed: a sign-in page's answer is not this page's. After any other answer, or none, the
   // page stays as it is and asks again next time.
   function ask() {
     clearTimeout(timer);
     timer = setTimeout(ask, EVERY);
-    if (waiting || !unattended()) return;
-    waiting = true;
+    if (question !== null && Math.abs(Date.now() - asked) >= GIVE_UP) {
+      question.abort();
+      question = null;
+    }
+    if (question !== null || !unattended()) return;
+    const mine = question = new AbortController();
+    const ended = () => { if (question === mine) question = null; };
     asked = Date.now();
-    fetch(location.href, { method: "HEAD", cache: "no-store", redirect: "manual" }).then((answer) => {
-      waiting = false;
+    fetch(location.href, { method: "HEAD", cache: "no-store", redirect: "manual", signal: mine.signal }).then((answer) => {
+      ended();
       if (answer.ok && unattended()) {
         save();
         location.reload();
       }
-    }, () => { waiting = false; });
+    }, ended);
   }
 
   restore(history.state);

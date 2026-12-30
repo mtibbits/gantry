@@ -20,7 +20,7 @@ from gantry.views import lanes as view
 pytestmark = [pytest.mark.usefixtures("node"), pytest.mark.verifies("gantry:FR-41")]
 
 NAME, SCRIPT = "lanes.html", '<script id="gantry-live">'
-EVERY, TEN_MINUTES = 30, 600
+EVERY, GIVEN_UP, TEN_MINUTES = 30, 120, 600
 
 # Buttons that work the page as a reader would, and #state, which shows the history entry's state as the page's own
 # script finds it.
@@ -156,15 +156,43 @@ def test_text_selected_before_the_answer_waits(served):  # noqa: F811
 
 
 def test_one_question_at_a_time(served):  # noqa: F811
-    """A question that nobody answers is not asked again beside itself."""
-    silent = "window.fetch = () => { asked.textContent += 'x'; return new Promise(() => {}); };"
+    """A question that nobody answers is not asked again beside itself. After two minutes it is given up."""
+    silent = """window.fetch = (_, options) => {
+      asked.textContent += "x";
+      options.signal.addEventListener("abort", () => { asked.textContent += "-"; });
+      return new Promise(() => {});
+    };"""
     asks = "const asked = document.createElement('p'); asked.id = 'asked'; document.body.append(asked);"
     with opened(served, live_page(stub=asks + silent)) as page:
+        page.advance(EVERY)
+        page.set_visible(False)
+        page.advance(GIVEN_UP / 2)
+        page.set_visible(True)
+        page.advance(GIVEN_UP / 2 - 1)
+        assert page.query("#asked")[0].text == "x"
+        page.advance(1)
+        assert page.query("#asked")[0].text == "x-x"
         page.advance(TEN_MINUTES)
+        assert page.query("#asked")[0].text == "x" + "-x" * 6
+
+
+def test_a_hidden_page_gives_up_too(served):  # noqa: F811
+    """And asks again only when it is seen."""
+    hangs = """const real = window.fetch; let first = true;
+    window.fetch = (where, options) => {
+      if (!first) return real(where, options);
+      first = false;
+      return new Promise((_, no) => { options.signal.addEventListener("abort", () => no(new Error("given up"))); });
+    };"""
+    with opened(served, live_page(stub=hangs)) as page:
+        page.set_status(200)
+        page.advance(EVERY)
         page.set_visible(False)
         page.advance(TEN_MINUTES)
+        assert (asked(page), page.reloads()) == (0, 0)
         page.set_visible(True)
-        assert page.query("#asked")[0].text == "x"
+        page.advance(0)
+        assert (asked(page), page.reloads()) == (1, 1)
 
 
 def test_a_built_page_does_not_ask(served, tmp_path):  # noqa: F811

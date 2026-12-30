@@ -272,7 +272,9 @@ def test_each_reason(case, reason):
     assert '<section class="lane"' in lanes_part and lanes_part in page
     case.checked(page)
     if reason != lp.FAILED:
-        assert case.fetch.calls == [] and case.said == []
+        assert case.fetch.calls == []
+    # These two alone need somebody to look at Gantry's own code.
+    assert len(case.said) == (reason in (lp.BAD_DATA, lp.FAILED))
     # It is not kept.
     case.asked.clear()
     assert copied(case.page()) and PAGE in case.asked
@@ -290,6 +292,8 @@ def other_shape(doc):
 def test_a_file_that_is_almost_right_cannot_be_read(case, change):
     case.data(change)
     assert line(case.page()) == reason_line(lp.BAD_DATA) and case.fetch.calls == []
+    said, = case.said
+    assert "ValueError at gantry.live_data:" in said and "more" not in said
 
 
 def test_a_built_page_with_no_place_for_the_line_is_sent_as_it_is(case):

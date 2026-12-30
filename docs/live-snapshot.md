@@ -583,7 +583,9 @@ result.
 - A copy whose checklist or STUCK file was not read is not used. If only the
   planning copy is left, it is used for both files.
 - A checklist of more than 262,144 characters counts as not read, in every
-  copy: comparing two very long logs can take many seconds.
+  copy: comparing two very long logs can take many seconds. The limit is for one
+  checklist. A snapshot with many that are just under it can still hold up the
+  lane board for several seconds.
 - An old snapshot is compared like any other. So is the last one read from a
   machine that gives none now. What comes from either is **past**, with its time.
 - An issue that no machine lists keeps its planning copy. A STUCK file there is
