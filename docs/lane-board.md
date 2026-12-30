@@ -745,10 +745,9 @@ before them still has it until the next refresh that swaps new pages in.
   name in the config also gives ([the reasons](live-snapshot.md#fetching-one)). A
   machine that is up and refuses the connection, as Linux does when the service
   is stopped, gives `refused` as the snapshot's reason.
-- A lane does not say that its own machine is down when its live session is on
-  another machine, or when nothing is stranded on its own and a session was
-  working [on another one](#a-lanes-health). The line of its own machine at the
-  top does.
+- A lane does not always say that its own machine is down, since its health can
+  come [from another machine](#a-lanes-health). The line of its own machine at the
+  top always says so.
 - A lane that says `machine down` can also rest on another machine's recent
   snapshot, one that could not read its sessions. When that gets old on an open
   page, the lane turns to the quiet `unknown`, with `Before that: machine down: …`

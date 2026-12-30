@@ -469,7 +469,7 @@ does not keep such a page: the next request tries again.
 
 | Reason | What to do |
 |---|---|
-| `the last build wrote no data for it` | the last build ran before the key was set: wait for the next refresh |
+| `the last build wrote no data for it` | the last build ran before the key was set: wait for the next refresh; if the line stays, the build could not write `live-data.json` (its output says why), or the server's user cannot read it |
 | `the data of the last build cannot be read` | the file is damaged: wait for the next refresh |
 | `the data of the last build is from another version of Gantry, and the server needs a restart` | restart the server; if the line stays, refresh with the same version of Gantry |
 | `the configured machines have changed, and the server needs a restart` | restart the server; if the line stays, wait for the next refresh |
