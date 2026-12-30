@@ -262,8 +262,8 @@ def test_header_states_the_workflow_test_rule():
     assert states_workflow_rule(own_text())
 
 
-RULE = "The issue that builds a use case adds its workflow test"
 BUILDER = "The issue that builds a use case"
+RULE = BUILDER + " adds its workflow test"
 
 
 @pytest.mark.parametrize("clause, states", [

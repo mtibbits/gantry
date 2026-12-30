@@ -28,7 +28,7 @@ def pytest_collection_finish(session):
 
 
 def collected(root, tmp_path):
-    """(node id, the IDs its verifies marks name) for every test pytest collects in root."""
+    """[node id, the IDs its verifies marks name] for every test pytest collects in root."""
     out = tmp_path / "marks.json"
     folder = tmp_path / "plugin"
     folder.mkdir()
@@ -38,11 +38,11 @@ def collected(root, tmp_path):
                           "-p", "list_verifies"], cwd=root, env=env, stdin=subprocess.DEVNULL,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=COLLECT_TIMEOUT)
     assert ran.returncode == 0, ran.stdout.decode("utf-8", "replace")[-2000:]
-    return [(node, ids) for node, ids in json.loads(out.read_text(encoding="utf-8"))]
+    return json.loads(out.read_text(encoding="utf-8"))
 
 
 def use_case_links(rows):
-    return {node: ids for node, ids in rows if any("UC-" in i for i in ids)}
+    return [node for node, ids in rows if any("UC-" in i for i in ids)]
 
 
 def outside(rows):
