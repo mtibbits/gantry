@@ -77,8 +77,9 @@ them; 1 when the snapshot could not be written, such as to a pipe whose reader
 has ended; 2 for a usage error, a name that is not in devagent's config
 included; and 130 on Ctrl+C.
 
-`gantry machine-serve` (#281) answers requests for that snapshot on the one
-address it is given (gantry/machine_serve.py, docs/machine-service.md). It exits
+`gantry machine-serve` (#281) answers requests for that snapshot, and for counts
+from it for Prometheus (#339), on the one address it is given
+(gantry/machine_serve.py, docs/machine-service.md). It exits
 0 on Ctrl+C or SIGTERM once it listens; 130 on Ctrl+C before that; 1 for an
 address it cannot listen on; 2 for a usage error, an address no server may
 listen on and a name that is not in devagent's config included.
@@ -238,11 +239,12 @@ def _parser():
     )
     machine_serve = commands.add_parser(
         "machine-serve",
-        help="answer requests for this machine's snapshot on one private network address",
-        description="Answer GET and HEAD requests for /snapshot.json with what `gantry snapshot` prints, on one address "
-        "and only when they are addressed to it, until interrupted. It takes no config. It has no login: whoever can "
-        "reach the port can read the snapshot, which is private, so run it only on a private network that encrypts "
-        "traffic (docs/machine-service.md). Exit 0 on Ctrl+C or SIGTERM; 1 for an address it cannot listen on; 2 for "
+        help="answer requests for this machine's snapshot, and for counts from it, on one private network address",
+        description="Answer GET and HEAD requests for /snapshot.json with what `gantry snapshot` prints, and for "
+        "/metrics with counts from it for Prometheus and no text, on one address and only when they are addressed to "
+        "it, until interrupted. It takes no config. It has no login: whoever can reach the port can read the "
+        "snapshot, which is private, so run it only on a private network that encrypts traffic "
+        "(docs/machine-service.md). Exit 0 on Ctrl+C or SIGTERM; 1 for an address it cannot listen on; 2 for "
         "a usage error.",
     )
     machine_serve.add_argument("--address", required=True, type=_address, metavar="IP",

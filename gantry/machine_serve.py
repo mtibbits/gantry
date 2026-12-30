@@ -3,8 +3,9 @@
     start_server(address, port, keeper, hostnames=...) -> the running server
     run(address, port, hostnames=..., take=...) -> the exit code
 
-It answers one path, SNAPSHOT_PATH, with this machine's live snapshot, on one
-address and only to requests addressed to it. The request rules and the clean
+It answers two paths, on one address and only to requests addressed to it:
+SNAPSHOT_PATH with this machine's live snapshot, and METRICS_PATH with counts
+from it for Prometheus (gantry/metrics.py, #339). The request rules and the clean
 end are the ones every Gantry server shares (gantry/http_rules.py); the readers
 share one snapshot (gantry/snapshot_keeper.py). What is new here is the time
 limit for a whole connection, the limit on connections, and a stop that ends
@@ -21,7 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingTCPServer
 
-from gantry import http_rules
+from gantry import http_rules, metrics
 from gantry.config import error_reason
 from gantry.http_rules import (
     CANNOT_LISTEN,
@@ -36,9 +37,9 @@ from gantry.http_rules import (
 from gantry.snapshot_keeper import Keeper, warn
 from gantry.snapshot_writer import to_json
 
-SNAPSHOT_PATH = "/snapshot.json"
-# A snapshot this old, in seconds, still answers a new reader.
-KEEP_SECONDS = 5
+SNAPSHOT_PATH, METRICS_PATH = "/snapshot.json", "/metrics"
+# A snapshot this old, in seconds, still answers a new reader of the one path or the other.
+KEEP_SECONDS, METRICS_KEEP_SECONDS = 5, 30
 # Connections at one time; one more is closed unanswered.
 MAX_CONNECTIONS = 32
 # How long a stop waits for the snapshot under way.
@@ -87,7 +88,8 @@ class _Timed(io.RawIOBase):
 
 
 class _Handler(Answers, BaseHTTPRequestHandler):
-    """One request: the shared checks (Answers), then the path (404), then a recent snapshot (503).
+    """One request: the shared checks (Answers), then the path (404), then a recent snapshot. Without one
+    the snapshot's path is a 503; the metrics are a 200 that says so, since Prometheus drops an error's body.
 
     start_server makes a subclass per call that carries the keeper, the bound address,
     the listed names and the time limit."""
@@ -96,6 +98,8 @@ class _Handler(Answers, BaseHTTPRequestHandler):
     bodies = BODIES
 
     def answer(self, target):
+        if target == METRICS_PATH:
+            return self.reply(200, metrics.metrics_text(self.keeper.get(METRICS_KEEP_SECONDS)), metrics.CONTENT_TYPE)
         if target != SNAPSHOT_PATH:
             return self.refuse(404)
         kept = self.keeper.get(KEEP_SECONDS)

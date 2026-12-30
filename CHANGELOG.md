@@ -12,6 +12,136 @@ into its section here.
 
 New entries are files in changelog.d/; README's "Versioning & releases" says how.
 
+## [0.4.1] — 2026-12-30
+
+### Added
+
+- The daily page's "Warm-up" section lists today's planned tasks, in the week
+  plan's order (FR-11): each with its site, a link to its leaf, its estimate, its
+  place in the day, and up to two lines on where it stands, from the issue's
+  checklist, STUCK marker and plan as the build machine sees them. No line is left
+  blank: with nothing else to say, it names the missing or unreadable record. On a
+  day with nothing planned it shows the next planned day
+  (docs/daily-screen.md#the-warm-up-list).
+- The daily screen: every full build writes `daily.html`, one column for a
+  phone, with the number of fires, the first five and then all of them, and
+  every reason the list may not be complete: a source not read, a failed or old
+  update of the records, or a `WBS.md` newer than devagent's data. On a real
+  installation the build itself never writes "nothing on fire": the open page
+  says it once it has checked its own age. A build that cannot make the page
+  writes a fallback page that confirms nothing, and exits 1
+  (docs/daily-screen.md#the-page).
+- Each page built from the samples now ends its "sample data as of" line with a
+  link, "About Gantry", to the folder above the output folder: on the published
+  demo, the public site. Pages built from your own projects do not have it
+  (docs/worksite-page.md#the-build-stamp-and-sample-mode).
+- `gantry snapshot` now says what each Claude session is doing, from the start
+  and the end of its transcript: whether it needs you, waits for its own
+  background job or is idle, the issue it works on, and the step its devagent
+  chain stopped before. It says `unknown` when it cannot tell. The output now
+  holds the end of what each session last said: `--no-text` leaves that out,
+  and the names, what a session waits for and the STUCK texts stay
+  (docs/live-snapshot.md#what-a-transcript-tells).
+- `gantry machine-serve` answers readers on a private network with one machine's
+  live snapshot, on the one address it is given and only when they address it.
+  It has no login: run it only on a private network that encrypts traffic, and
+  let only the servers that read it reach the port. No Gantry command reads it yet
+  ([docs/machine-service.md](docs/machine-service.md)).
+- A machine's live snapshot can have an address: a `[machine.<name>]` table
+  takes a `url` in place of `file`, never both, and
+  `[live] fetch_timeout_seconds` (3 to 60, 3 by default) limits how long a
+  fetch may take. No command fetches one yet: `gantry build` shows such a
+  machine as `not read by a build`. A config with either key is refused by an
+  older Gantry as an unknown key; no `config_version` bump (docs/config.md).
+  What a service at such an address must answer is in docs/live-snapshot.md.
+- The installation config can name your Prometheus server, from which Gantry
+  will tell whether each machine is up, strained, down, away or unknown, and
+  why: a `[prometheus]` table with a `url`, or a `file` of answers, and the
+  limits for load, CPU use, memory, disk and temperature. Each
+  `[machine.<name>]` table takes `prometheus_label` and `prometheus_value`,
+  the label that identifies the machine there, and `travels = true` for one
+  that may be away. No page shows a machine's health yet, no command asks
+  Prometheus yet, and `gantry build` never will. A config with any of these
+  keys is refused by an older Gantry as an unknown key; no `config_version`
+  bump (docs/config.md). The rules, every query and the exporter releases
+  that were tested are in docs/machine-health.md.
+- The navigation bar of every page can end with links of your own, such as a
+  monitoring dashboard. List them in the installation config as `[[link]]`
+  tables, at most 8, each with a `label` (1 to 30 characters) and an `address`
+  (at most 2048). The address is an `https` one; an `http` one needs
+  `allow_http = true` in the same table. Each link is marked as an outside
+  link and opens in a new tab. Gantry never opens the address. With no such
+  table every page is unchanged. A config with one is refused by an older
+  Gantry as an unknown key; no `config_version` bump (docs/config.md).
+- A full `gantry build` writes a look-back page for the week in progress and
+  for each of the last weeks, when the installation config has the new
+  optional `[look_back]` table (FR-32). `week_start` is the local day and
+  time a week starts at, such as `"friday 09:00"` (default `"monday 00:00"`),
+  and `weeks` is how many weeks before the week in progress get a page, from
+  1 to 26 (default 4). A page is `look-back-week-<start>.html`, with the same
+  name from build to build. Each page links the week before it and the week
+  after it. The index and the navigation bar link the newest finished week,
+  and the strategic page links each week's row to its look-back, or the
+  newest finished week once. With no table no such page is written and every
+  other page is unchanged. A week that cannot be rendered or written is
+  reported and the build exits 1; the other weeks are still written. A config
+  with the table is refused by an older Gantry as an unknown key; no
+  `config_version` bump (docs/look-back.md#the-pages-a-build-writes).
+- An open daily page checks its own age, on load, every minute and when it is
+  shown again. It says "nothing on fire" only while it is fresh. Past two
+  refresh intervals a banner says that the page is stale and that the refresh
+  job may have stopped; when the device's clock is behind the build, a banner
+  says that the age cannot be checked. Once each refresh interval the page asks
+  its own address and reloads when that answers, so a phone or a wall screen
+  left open shows new builds and never lands on an error page. Nothing is kept
+  on the device: there is no offline copy
+  (docs/daily-screen.md#the-page-checks-its-age).
+- `gantry machine-serve` also answers `/metrics`, with counts for Prometheus: the
+  sessions in each state, the held questions, the parts that could not be read,
+  and when the snapshot was taken. They hold no text of the snapshot, and what
+  it names as not read is left out, not given as 0. A Prometheus server that may
+  reach the port can read the snapshot too
+  ([docs/machine-service.md](docs/machine-service.md#the-metrics)).
+- `[prometheus] leave_out_sensors` names temperature sensors that never count
+  in a machine's health, on every machine, so that a board that reports too
+  low a critical value no longer keeps its machine strained. Each entry is the
+  sensor's `chip` and `sensor` labels, separated by one space and compared
+  exactly; docs/machine-health.md has the query that lists them. A config with
+  the key is refused by an older Gantry as an unknown key; no `config_version`
+  bump (docs/config.md).
+
+### Changed
+
+- A worksite page writes an hour figure with at most two decimals, as the week
+  view does: `1.83 h`, where it was `1.83333 h`. The figures that its script
+  writes are as they were (docs/worksite-page.md#the-network).
+- The network promise is narrower. It was "Gantry itself opens no network
+  connection". It is now "Gantry itself connects only to addresses the
+  installation config names, and only from `gantry serve`. It answers only on
+  the address `gantry serve` or `gantry machine-serve` is given. It has no
+  telemetry and no update check." The reason is live pages, which will show
+  what an installation's own machines are doing. In this version no command
+  connects yet, and `gantry build` never will
+  ([README](README.md#your-data-stays-private)).
+- On Windows, when Gantry is ended by force while it takes a snapshot, `claude`
+  and the processes it started now end with it. On Linux Gantry still does not
+  stop a hung `claude` then (docs/live-snapshot.md#limits).
+
+### Fixed
+
+- An epic's title with a character that UTF-8 cannot hold no longer stops the
+  build. Every page shows such a character as its code, such as `\udcff`
+  (docs/worksite-page.md#text-that-utf-8-cannot-hold).
+- A requirements file, portfolio file or fires list with thousands of code
+  fences that are never closed, each shorter than the one before, no longer
+  takes seconds to minutes to read. What Gantry reads from any file is
+  unchanged.
+- A page, the index or an error line that quotes a configured path with forward
+  slashes, or with its backslashes doubled as Python prints them, now shows the
+  path's label, such as `devdoc_dir of harbor`, as it already did for the
+  path's usual spelling. The reason a full build could not write a page or file
+  shows the label too.
+
 ## [0.4.0] — 2026-12-24
 
 ### Added

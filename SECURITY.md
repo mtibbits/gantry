@@ -99,20 +99,25 @@ report.
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - **The machine service.** Anything that makes `gantry machine-serve` listen on
   another address than the one it is given, answer a request whose `Host` it
-  should refuse, answer anything but `/snapshot.json`, let a request change what
-  is reported, or print text of a snapshot
+  should refuse, answer anything but `/snapshot.json` and `/metrics`, put any text
+  of a snapshot in the metrics, let a request change what is reported, or print
+  text of a snapshot
   ([The machine service](#the-machine-service)).
 
 ## The machine service
 
-`gantry machine-serve` answers with what `gantry snapshot` prints: session names,
-what sessions said, checklists and STUCK files. It has no login, and it speaks
-plain HTTP. Whoever can reach its port can read all of it, other users of the
-same machine included. That is by design, and not a vulnerability.
+`gantry machine-serve` answers `/snapshot.json` with what `gantry snapshot`
+prints: session names, what sessions said, checklists and STUCK files. `/metrics`
+gives a Prometheus server counts from that, and none of its text. The service has
+no login, and it speaks plain HTTP. Whoever can reach its port can read all of
+it, other users of the same machine included. That is by design, and not a
+vulnerability.
 
 So the operator must run it only on a private network that encrypts traffic, and
-let only the reading server reach the port. On a machine shared with people who
-must not read this, they must not run it.
+let only the reading server and the Prometheus server reach the port. The
+Prometheus server can then read `/snapshot.json` too: both are on one port, and
+`/metrics` only keeps the text out of what it collects. On a machine shared with
+people who must not read this, they must not run it.
 [docs/machine-service.md](docs/machine-service.md#who-can-reach-it) says how.
 
 ## What is out of scope
