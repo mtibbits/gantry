@@ -13,6 +13,7 @@ from pathlib import Path
 import helpers_portfolio as hp
 
 from gantry import live_snapshot as ls
+from gantry import machine_health as mh
 from gantry.actuals import leaf_issues
 from gantry.lane_plan import LEAVES_UNKNOWN, NO_LEAF, Lane, LaneIssue, LanePlan
 from gantry.lane_states import decide_lanes
@@ -121,6 +122,19 @@ def old(machine, *content, **parts):
 
 def missing(machine, reason=REASON):
     return MachineSnapshot(machine, ls.MISSING, None, reason)
+
+
+FULL_DISK = mh.Figure(mh.DISK, 97.2, 95, "C:")
+
+
+def health(machine, kind, *reasons, figures=None):
+    """A machine's health, with a reason of its own kind when none is given. A strained one has a full disk."""
+    if not reasons:
+        reasons = {mh.DOWN: (mh.NOBODY.format(n=90),), mh.AWAY: (mh.NOBODY.format(n=90),),
+                   mh.UNKNOWN: (mh.NO_LABEL,), mh.STRAINED: (mh.OVER.format(figure=mh.DISK),)}.get(kind, ())
+    if figures is None:
+        figures = (FULL_DISK,) if kind == mh.STRAINED else ()
+    return mh.MachineHealth(machine, kind, tuple(reasons), tuple(figures), ())
 
 
 # --- lanes, sites and the call ----------------------------------------------------------------

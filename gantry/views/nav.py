@@ -38,6 +38,12 @@ def css():
     return sheet(SHEET)
 
 
+def outside_link(label, address) -> str:
+    """An outside link: one of the bar's, or a machine's beside its health on the lane board (#289)."""
+    return (f'<a href="{esc(address)}" {OUTSIDE_ATTRS} aria-label="{esc(label + OUTSIDE_WORDS)}">'
+            f"{esc(label + OUTSIDE_MARK)}</a>")
+
+
 def bar(views, current, look_back=None, outside=()) -> str:
     """The bar linking each file of VIEWS that is in `views`, then the others below; "" when there is none.
 
@@ -56,9 +62,7 @@ def bar(views, current, look_back=None, outside=()) -> str:
     for file, label in entries:
         attr = f' aria-current="{mark}"' if file == marked else ""
         links.append(f'<a href="{up}{esc(file)}"{attr}>{esc(label)}</a>')
-    for link in outside:
-        links.append(f'<a href="{esc(link.address)}" {OUTSIDE_ATTRS} aria-label="{esc(link.label + OUTSIDE_WORDS)}">'
-                     f"{esc(link.label + OUTSIDE_MARK)}</a>")
+    links += [outside_link(link.label, link.address) for link in outside]
     return f'<nav aria-label="{LABEL}">{"".join(links)}</nav>' if links else ""
 
 

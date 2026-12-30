@@ -9,11 +9,12 @@
   "text_left_out": true,
   "sessions": [
     {
-      "state": "idle",
+      "state": "working",
       "id": "tern-1",
       "name": "quarry survey",
       "since": "2026-01-19T21:48:00Z",
       "site": "quarry",
+      "issue": "Issue-8",
       "last_activity": "2026-01-19T21:48:00Z"
     }
   ],

@@ -8,13 +8,13 @@
       {"metric": {"chip": "coretemp", "gantry": "sensor", "host": "gannet", "instance": "127.0.0.1:19100", "job": "node", "sensor": "temp1"}, "value": [1768867180, "94"]}
     ]}},
   "tern": {"status": "success", "data": {"resultType": "vector", "result": [
-      {"metric": {"gantry": "up"}, "value": [1768867180, "1"]},
-      {"metric": {"gantry": "cpu", "instance": "127.0.0.1:19182", "job": "windows"}, "value": [1768867180, "53.876781798245624"]},
-      {"metric": {"gantry": "memory", "host": "tern", "instance": "127.0.0.1:19182", "job": "windows"}, "value": [1768867180, "73.24224177524057"]},
-      {"metric": {"gantry": "disk", "host": "tern", "instance": "127.0.0.1:19182", "job": "windows", "volume": "C:"}, "value": [1768867180, "97.2"]},
-      {"metric": {"gantry": "disk", "host": "tern", "instance": "127.0.0.1:19182", "job": "windows", "volume": "HarddiskVolume5"}, "value": [1768867180, "99.08001910556075"]}
+      {"metric": {"gantry": "up"}, "value": [1768867180, "0"]}
     ]}},
   "plover": {"status": "success", "data": {"resultType": "vector", "result": [
-      {"metric": {"gantry": "up"}, "value": [1768867180, "0"]}
+      {"metric": {"gantry": "up"}, "value": [1768867180, "1"]},
+      {"metric": {"gantry": "cpu", "instance": "127.0.0.1:19182", "job": "windows"}, "value": [1768867180, "53.876781798245624"]},
+      {"metric": {"gantry": "memory", "host": "plover", "instance": "127.0.0.1:19182", "job": "windows"}, "value": [1768867180, "73.24224177524057"]},
+      {"metric": {"gantry": "disk", "host": "plover", "instance": "127.0.0.1:19182", "job": "windows", "volume": "C:"}, "value": [1768867180, "97.2"]},
+      {"metric": {"gantry": "disk", "host": "plover", "instance": "127.0.0.1:19182", "job": "windows", "volume": "HarddiskVolume5"}, "value": [1768867180, "99.08001910556075"]}
     ]}}
 }

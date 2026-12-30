@@ -544,19 +544,38 @@ function hasRawAncestor(node) {
 
 const ASCII_SPACE = /[ \t\n\r\f]+/;
 
+const blank = (text) => text.split(ASCII_SPACE).join("") === "";
+
+// Whether text other than ASCII whitespace stands before `node`, directly in the same element.
+function textBefore(node) {
+  for (let at = node.previousSibling; at !== null; at = at.previousSibling) {
+    if (at.nodeType === 3 && !blank(at.data)) return true;
+  }
+  return false;
+}
+
 // Whether `el` stands directly in the navigation bar: the nav that opens the
 // body, with nothing but ASCII whitespace before it.
 function inBar(document, el) {
   const bar = document.body === null ? null : document.body.firstElementChild;
-  if (bar === null || tagOf(bar) !== "nav" || el.parentElement !== bar) return false;
-  for (let node = bar.previousSibling; node !== null; node = node.previousSibling) {
-    if (node.nodeType === 3 && node.data.split(ASCII_SPACE).join("") !== "") return false;
-  }
-  return true;
+  return bar !== null && tagOf(bar) === "nav" && el.parentElement === bar && !textBefore(bar);
+}
+
+// Whether `el` stands right after the word of machine n's health (#289), and `value` is that machine's own
+// address: li#machine-<n> > span.health > el, after one b of plain text and nothing else.
+function besideHealth(el, value, machineLinks) {
+  const span = el.parentElement;
+  const line = span === null ? null : span.parentElement;
+  if (line === null || tagOf(span) !== "span" || !span.classList.contains("health") || tagOf(line) !== "li") return false;
+  const n = machineLinks.findIndex((_, i) => line.getAttribute("id") === "machine-" + i);
+  const word = span.firstElementChild;
+  if (n === -1 || machineLinks[n] !== value || tagOf(word) !== "b" || word.nextElementSibling !== el) return false;
+  return !textBefore(el) && word.childElementCount === 0 && !blank(word.textContent);
 }
 
 // page_safety's rule for an href, on the live element: empty, a fragment, a
-// relative link on an a, or a configured outside link in the bar (#293).
+// relative link on an a, or a configured outside link in the bar (#293) or
+// beside its machine's health (#289).
 function hrefOk(document, el, value, hrefs) {
   const ends = "[" + hrefs.strip + "]+";
   const stripped = value.replace(new RegExp("^" + ends + "|" + ends + "$", "g"), "");
@@ -564,8 +583,8 @@ function hrefOk(document, el, value, hrefs) {
   if (tagOf(el) !== "a") return false;
   if (new RegExp("^(?:" + hrefs.relative + ")$").test(stripped)) return true;
   const rel = (el.getAttribute("rel") || "").split(ASCII_SPACE);
-  return hrefs.links.includes(value) && el.getAttribute("target") === "_blank"
-    && rel.includes("noopener") && rel.includes("noreferrer") && inBar(document, el);
+  return el.getAttribute("target") === "_blank" && rel.includes("noopener") && rel.includes("noreferrer")
+    && ((hrefs.links.includes(value) && inBar(document, el)) || besideHealth(el, value, hrefs.machine_links));
 }
 
 function plantedReport(page, { planted, rules, hrefs }) {

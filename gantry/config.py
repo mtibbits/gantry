@@ -116,6 +116,7 @@ MACHINE_KEYS = (
     Key("prometheus_label", "string", False, None, "#287", "`prometheus_label`"),
     Key("prometheus_value", "string", False, None, "#287", "`prometheus_value`"),
     Key("travels", "bool", False, False, "#287", "`travels`"),
+    Key("link", "table", False, None, "#289", "`link`"),
 )
 _MACHINE_KEYS_BY_NAME = {key.name: key for key in MACHINE_KEYS}
 LIVE_KEYS = (
@@ -163,7 +164,7 @@ WEEK_START_RE = re.compile(
     re.ASCII | re.IGNORECASE,
 )
 
-# One table per link of the installation's own in the navigation bar (#293).
+# One table per link of the installation's own: in the navigation bar (#293), or beside a machine's health (#289).
 LINK_KEYS = (
     Key("label", "string", True, None, "#293", "`label`"),
     Key("address", "string", True, None, "#293", "`address`"),
@@ -228,6 +229,16 @@ class RefreshSettings:
 
 
 @dataclass(frozen=True)
+class LinkSettings:
+    """One of the installation's own links: a `[[link]]` table, for the navigation bar (#293), or a machine's `link`
+    (#289)."""
+
+    label: str
+    address: str
+    allow_http: bool
+
+
+@dataclass(frozen=True)
 class MachineSettings:
     """A `[machine.<name>]` table: where the machine's live snapshot is read from, one of the two, and the label
     that Prometheus knows the machine by, both parts or neither (#287)."""
@@ -237,6 +248,7 @@ class MachineSettings:
     prometheus_label: str | None = None
     prometheus_value: str | None = None
     travels: bool = False  # it may be out of reach with nothing wrong
+    link: LinkSettings | None = None  # shown beside the machine's health on the lane board (#289)
 
 
 @dataclass(frozen=True)
@@ -285,15 +297,6 @@ class LookBackSettings:
 
     week_start: WeekStart
     weeks: int
-
-
-@dataclass(frozen=True)
-class LinkSettings:
-    """A `[[link]]` table (#293): one of the installation's own links in the navigation bar."""
-
-    label: str
-    address: str
-    allow_http: bool
 
 
 @dataclass(frozen=True)
@@ -625,30 +628,31 @@ def _check_label(dotted, table, fail):
                    f"not {quoted(value)}")
 
 
+def _link(table, dotted, fail) -> LinkSettings:
+    """One link's table, checked, for the bar and for a machine alike."""
+    problem = _table_problem(table, LINK_KEYS, dotted + ".")
+    if problem:
+        raise fail(problem)
+    link = LinkSettings(table["label"], table["address"],
+                        table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default))
+    label, address = link.label, link.address
+    if not (1 <= len(label) <= LABEL_MAX and label.isprintable() and label == label.strip()):
+        raise fail(f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
+                   f"with no space at either end, not {quoted(label)}")
+    _check_address(f"{dotted}.address", address, ADDRESS_RE,
+                   '"https://monitor.example/computers?view=all": https, or http with allow_http = true, '
+                   "a host of lower-case letters, digits, '-' and '.', an optional port, "
+                   "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'", fail)
+    if address.startswith("http:") and not link.allow_http:
+        raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
+    return link
+
+
 def _links(tables, fail) -> tuple[LinkSettings, ...]:
     """The `[[link]]` tables, checked; the first problem raises fail(message)."""
     if len(tables) > LINKS_MAX:
         raise fail(f"key 'link' lists more than {LINKS_MAX} links ({len(tables)})")
-    links = []
-    for n, table in enumerate(tables, 1):
-        dotted = f"link[{n}]"
-        problem = _table_problem(table, LINK_KEYS, dotted + ".")
-        if problem:
-            raise fail(problem)
-        link = LinkSettings(table["label"], table["address"],
-                            table.get("allow_http", _LINK_KEYS_BY_NAME["allow_http"].default))
-        label, address = link.label, link.address
-        if not (1 <= len(label) <= LABEL_MAX and label.isprintable() and label == label.strip()):
-            raise fail(f"key '{dotted}.label' must be 1 to {LABEL_MAX} printable characters "
-                       f"with no space at either end, not {quoted(label)}")
-        _check_address(f"{dotted}.address", address, ADDRESS_RE,
-                       '"https://monitor.example/computers?view=all": https, or http with allow_http = true, '
-                       "a host of lower-case letters, digits, '-' and '.', an optional port, "
-                       "a path of letters, digits and '._~-', and a query of letters, digits and '._~&=-'", fail)
-        if address.startswith("http:") and not link.allow_http:
-            raise fail(f"key '{dotted}.address' is http: write https, or set allow_http = true in this table")
-        links.append(link)
-    return tuple(links)
+    return tuple(_link(table, f"link[{n}]", fail) for n, table in enumerate(tables, 1))
 
 
 def load_config(path) -> Config:
@@ -713,7 +717,7 @@ def load_config(path) -> Config:
         if "url" in prometheus_table:
             _check_address("prometheus.url", prometheus_table["url"], SERVICE_RE, PROMETHEUS_RULE, fail)
 
-    machine_tables = raw.get("machine", {})
+    machine_tables, machine_links = raw.get("machine", {}), {}
     for name, table in machine_tables.items():
         dotted = f"machine.{name}"
         if not _kind_ok("id_token", name):
@@ -730,6 +734,8 @@ def load_config(path) -> Config:
         if "url" in table:
             _check_address(f"{dotted}.url", table["url"], SERVICE_RE, MACHINE_RULE, fail)
         _check_label(dotted, table, fail)
+        if "link" in table:
+            machine_links[name] = _link(table["link"], f"{dotted}.link", fail)
 
     serve_table = raw.get("serve", {})
     problem = _table_problem(serve_table, SERVE_KEYS, "serve.")
@@ -815,6 +821,7 @@ def load_config(path) -> Config:
             prometheus_label=table.get("prometheus_label"),
             prometheus_value=table.get("prometheus_value"),
             travels=table.get("travels", _MACHINE_KEYS_BY_NAME["travels"].default),
+            link=machine_links.get(name),
         )
         for name, table in machine_tables.items()
     }

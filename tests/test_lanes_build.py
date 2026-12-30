@@ -9,7 +9,7 @@ import pytest
 from helpers_config import copy_samples, demo_build, lands, replace_bytes, written_bytes
 from helpers_docs import markdown_text, section
 from test_build import BUILD_HOMES, heading_slugs, view_links
-from test_lanes_page import box, items, machine_line
+from test_lanes_page import box, items, machine_line, row
 from test_nav import block
 from test_samples import ROOT
 from test_worksite_page import by_id, find, text_of, tree
@@ -66,9 +66,13 @@ def test_the_sample_shows_every_state(tmp_path, monkeypatch):
         ("quay", "gannet", "empty")]
     assert {lane["state"] for lane in data["lanes"]} == set(lane_states.STATES)
     assert machine_line(t, 0).startswith(
-        "gannet: snapshot taken 2026-01-19 23:59 UTC, 40 seconds before the sample's time, read in part")
-    assert machine_line(t, 1).startswith("tern: old snapshot, taken ")
-    assert machine_line(t, 2).startswith("plover: no snapshot (")
+        "gannet: up; snapshot taken 2026-01-19 23:59 UTC, 40 seconds before the sample's time, read in part")
+    assert machine_line(t, 1) == (
+        "tern: down (no target of the machine answered Prometheus in the last 90 seconds); "
+        "old snapshot, taken 2026-01-19 22:10 UTC, 110 minutes before the sample's time")
+    assert machine_line(t, 2).startswith("plover: strained (disk C: at 97.2%, limit 95%")
+    assert row(t, 2) == ("machine down", "stranded on tern: Issue-8",
+                         "Last heard from tern at 2026-01-19 22:10 UTC: a session was working on Issue-8.")
     assert (data["problems"], data["notices"]) == ([], [])
 
 
@@ -103,9 +107,9 @@ def test_a_machine_with_an_address_is_not_read_by_a_build(tmp_path, monkeypatch)
     code, files, _, stderr = built(tmp_path, monkeypatch, copy)
     assert code == 0, stderr
     t = board(files)
-    assert machine_line(t, 0).startswith("gannet: not read by a build")
-    assert machine_line(t, 1).startswith("tern: old snapshot, taken ")
-    assert machine_line(t, 2).startswith("plover: no snapshot (")
+    assert machine_line(t, 0).startswith("gannet: up; snapshot not read by a build")
+    assert machine_line(t, 1).startswith("tern: down (")
+    assert machine_line(t, 2).startswith("plover: strained (")
 
 
 # --- a plan with faults -----------------------------------------------------------------------
@@ -254,11 +258,15 @@ def test_doc_states_the_page():
     text = markdown_text(ROOT / "docs" / "lane-board.md")
     page = " ".join(section(text, "## The page").split())
     for phrase in ("With no such key there is no page, no link to one, and no other change",
-                   "A lane plan that cannot be read still gives a page", "**The page is private.**"):
+                   "A lane plan that cannot be read still gives a page", "**The page is private.**",
+                   "the addresses of their links"):
         assert phrase in page, phrase
     limits = " ".join(section(text, "### What the page does not say").split())
     for phrase in ("is a picture of one moment", "120 seconds unless the config says otherwise",
-                   "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens"):
+                   "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens",
+                   "A machine's health is as old as the page", "a build reads no health",
+                   "gives `refused` as the snapshot's reason", "does not say that its own machine is down",
+                   "turns to the quiet `unknown`, with `Before that: machine down: …`"):
         assert phrase in limits, phrase
     assert {"the-page", "the-pages-value", "what-the-page-does-not-say"} <= heading_slugs(text)
 
