@@ -59,15 +59,18 @@ read_wants() { # sets node_major lock floor latest dev items
     latest=$(release_of tests/devagent-latest.pin)
     items+=(latest)
   fi
-  # A requirement starts with a letter or a digit, so none can be an option of pip's.
+  # A name, its extras and its version bounds: pip would take an option, a folder, an archive or a link as well, and
+  # build what that names.
   list=$(python3 -I -c '
 import re, sys, tomllib
 with open(sys.argv[1], "rb") as file:
     dev = tomllib.load(file)["project"]["optional-dependencies"]["dev"]
-if not dev or not all(re.fullmatch(r"[A-Za-z0-9][ -~]*", item) for item in dev):
+bound = r"([<>]=?|[=!~]=)[0-9]+(\.[0-9]+)*(\.\*)?"
+form = rf"[A-Za-z0-9][A-Za-z0-9_-]*(\[[A-Za-z0-9_,-]+\])?({bound}(,{bound})*)?"
+if not dev or not all(re.fullmatch(form, item) for item in dev):
     sys.exit(1)
 print("\n".join(dev))' "$root/pyproject.toml" 2>/dev/null) ||
-    die "cannot read the dev extra of pyproject.toml (this needs Python 3.11 or later)"
+    die "cannot use the dev extra of pyproject.toml: it takes names with version bounds only, and Python 3.11 or later"
   mapfile -t dev <<<"$list"
 }
 

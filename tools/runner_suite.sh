@@ -62,9 +62,9 @@ trust() { # <checkout>: another account owns it, so git asks; answered here and 
   export "GIT_CONFIG_KEY_$n=safe.directory" "GIT_CONFIG_VALUE_$n=$1" GIT_CONFIG_COUNT=$((n + 1))
 }
 
-can_write() { # is the directory, or an item this run uses, writable for this account?
+can_write() { # is the directory, or a folder that holds an item, writable for this account?
   local path
-  for path in "$store" "$store"/* "$node" "$modules" "$python" "$floor" "$latest"; do
+  for path in "$store" "$store"/* "$store"/*/* "$modules"; do
     if [ -w "$path" ]; then return; fi
   done
   return 1

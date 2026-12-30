@@ -238,14 +238,17 @@ def test_the_run_says_what_it_used(runner):
 
 
 @pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root can write everywhere")
-def test_one_writable_item_makes_the_directory_writable(runner):
+def test_one_writable_folder_makes_the_directory_writable(runner):
     folders = [runner.store, *(p for p in runner.store.rglob("*") if p.is_dir() and not p.is_symlink())]
     try:
         for folder in folders:
             folder.chmod(0o555)
         assert f"{runner.store} is not writable for this account" in suite(runner, xml=GREEN).stderr
-        (runner.store / "devagent" / FLOOR).chmod(0o755)
-        assert f"{runner.store} is writable for this account" in suite(runner, xml=GREEN).stderr
+        modules = f"page-script/{lock_key(runner.checkout)}"
+        for name in (".", "node", f"node/{NODE}", modules, f"{modules}/node_modules", f"devagent/{FLOOR}"):
+            (runner.store / name).chmod(0o755)
+            assert f"{runner.store} is writable for this account" in suite(runner, xml=GREEN).stderr, name
+            (runner.store / name).chmod(0o555)
     finally:
         for folder in folders:
             folder.chmod(0o755)

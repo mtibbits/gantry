@@ -113,11 +113,19 @@ def test_check_refuses_an_unclear_node_major(runner, text):
     assert "test.yml does not name one Node.js major" in ran.stderr
 
 
-def test_check_refuses_a_requirement_that_is_an_option(runner):
-    write(runner.checkout / "pyproject.toml", '[project.optional-dependencies]\ndev = ["--index-url=x"]\n')
+@pytest.mark.parametrize("requirement", ["--index-url=x", "tests/evil", "evil.tar.gz", "evil @ file:evil", "file:evil", "x>=1.zip", "", "a\nb"])
+def test_check_refuses_a_requirement_that_is_more_than_a_name_and_bounds(runner, requirement):
+    """pip takes options, folders, archives and links too, and builds what they name."""
+    write(runner.checkout / "pyproject.toml", f"[project.optional-dependencies]\ndev = {json.dumps(['pytest>=7', requirement])}\n")
     ran = check(runner)
     assert (ran.returncode, ran.stdout) == (1, "")
-    assert "pyproject.toml" in ran.stderr
+    assert "the dev extra of pyproject.toml" in ran.stderr
+
+
+@pytest.mark.parametrize("requirement", ["pytest", "pytest-xdist>=3.9", "pytest[testing]~=7.1,!=7.1.2", "pytest==7.*"])
+def test_check_takes_a_name_and_bounds(runner, requirement):
+    write(runner.checkout / "pyproject.toml", f"[project.optional-dependencies]\ndev = {json.dumps([requirement])}\n")
+    assert check(runner).returncode == 0
 
 
 def test_check_changes_nothing(runner):

@@ -41,8 +41,10 @@ It adds what the checked-out commit asks for and is not there, and changes
 nothing when all of it is. Each item is built aside and moved into place whole.
 The Node.js archive is checked against its published checksum, the floor's
 devagent checkout against the commit the fixtures were written at, and the
-latest one against its version. No package's own code runs: npm runs no package
-script, and pip takes wheels only.
+latest one against its version. No install or build script of a package runs: npm
+runs no package script, and pip takes wheels only. The fill does start the new
+Python environment, and a package can add code to that start, so you trust the
+packages that the `dev` extra names, and theirs.
 
 It never replaces or removes a folder. When one is there but is not right, the
 script stops and names it: remove that folder and run the script again. A fill
@@ -56,7 +58,8 @@ the branch of a pin change:
 - `tools/runner_deps.sh`;
 - `tests/devagent.pin` and `tests/devagent-latest.pin`;
 - `tests/page_script/package.json` and `tests/page_script/package-lock.json`;
-- the `dev` extra in `pyproject.toml`;
+- the `dev` extra in `pyproject.toml`, which may hold names and version bounds
+  only;
 - the `node-version` line in `.github/workflows/test.yml`;
 - `tests/fixtures/devagent_records/written/Issue-6/provenance.json`.
 
@@ -118,12 +121,12 @@ error that says so. Merge `main` into the branch.
 7. compares `git status` with what it was at the start.
 
 Before the suite starts it says which commit and tools it uses, and whether the
-account can write to the directory's folders or to an item it uses.
+account can write to the directory or to the folder of any item in it.
 
 Standard output is the TAP and nothing else. All other lines go to standard
 error, behind `suite: ` (pytest's own output), `runner_suite: ` or
-`runner_deps: `, so the two streams can share one log. Only an error line of
-`git` or `bash` itself can come without a prefix.
+`runner_deps: `, so the two streams can share one log. Only an error line of a
+system tool, such as `git`, can come without a prefix.
 
 | Exit code | Meaning |
 |---|---|
