@@ -18,6 +18,7 @@ tests.test_refresh::test_windows_swap_fails_while_current_is_held_open | an open
 tests.test_refresh::test_windows_swap_succeeds_once_current_is_released | an open file blocks rename and delete only on Windows
 tests.test_refresh::test_windows_open_file_defers_the_delete | an open file blocks rename and delete only on Windows
 tests.test_refresh::test_windows_minimal_environment_still_stops_the_tree | taskkill.exe is a Windows program
+tests.test_suite_results::test_open_file | only Windows refuses to replace an open file
 tests.test_devagent_state::test_git_bash_paths | devagent's Git Bash spelling is Windows'
 tests.test_claude_sessions::test_forced_end_of_gantry_ends_claude_and_its_child | on Linux nothing ends them
 tests.test_claude_sessions::test_child_is_tied_before_anything_else | job objects are Windows'

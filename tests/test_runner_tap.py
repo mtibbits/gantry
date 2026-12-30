@@ -22,6 +22,7 @@ WINDOWS_REASONS = {
     "a /-rooted path is absolute on Linux",
     "folder names that differ in case are one folder on Windows",
     "an open file blocks rename and delete only on Windows",
+    "only Windows refuses to replace an open file",
     "taskkill.exe is a Windows program",
     "devagent's Git Bash spelling is Windows'",
     "on Linux nothing ends them",
