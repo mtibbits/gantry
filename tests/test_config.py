@@ -5,6 +5,7 @@ by concatenation, so this source holds none of those forms.
 """
 
 import dataclasses
+import itertools
 import json
 import os
 import tomllib
@@ -1158,6 +1159,34 @@ def test_serve_defaults_and_values(tmp_path):
     for n, address in enumerate(("0.0.0.0", "")):
         p = write_config(tmp_path / f"address-{n}", tail=SV + f'address = "{address}"\n')
         assert cfg.load_config(p).serve.address == address
+
+
+def test_live_pages_key(tmp_path, capsys):
+    """A test of its own, not rows of ERROR_CASES: SERVE_ROWS counts #64's (#290)."""
+    assert cfg.load_config(write_config(tmp_path / "absent", tail=SV)).serve.live_pages is False
+    for given, expected in (("true", True), ("false", False)):
+        p = write_config(tmp_path / given, tail=SV + f"live_pages = {given}\n")
+        assert cfg.load_config(p).serve == cfg.ServeSettings(None, 8080, (), expected)
+    for n, (given, shown) in enumerate((("1", "1"), ('"yes"', "a string"))):
+        p = write_config(tmp_path / f"bad-{n}", tail=SV + f"live_pages = {given}\n")
+        assert main(["build", "--config", str(p)]) == 1
+        assert f"key 'serve.live_pages' must be true or false, not {shown}" in (
+            capsys.readouterr().err)
+
+
+def test_live_pages_on_needs_a_lane_plan_and_machines(tmp_path):
+    found = {}
+    for n, (key, plan, machine) in enumerate(itertools.product((False, True), repeat=3)):
+        tail = (SV + "live_pages = true\n" if key else "") + (GANNET + 'file = "g.json"\n' if machine else "")
+        p = write_config(tmp_path / str(n), lane_plan='"lanes.toml"' if plan else None, tail=tail)
+        found[key, plan, machine] = cfg.live_pages_on(cfg.load_config(p))
+    assert len(found) == 8 and [case for case, on in found.items() if on] == [(True, True, True)]
+
+
+def test_config_doc_live_pages_row():
+    cells = [cell.strip() for cell in _doc_row("live_pages", "#290").split("|")[1:-1]]
+    assert (cells[1], cells[2], cells[3], cells[5]) == ("true or false", "no", "`false`", "#290")
+    assert "`lane_plan`" in cells[4] and "`[machine.<name>]`" in cells[4]
 
 
 def test_config_doc_serve_rows():
