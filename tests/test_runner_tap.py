@@ -1,15 +1,15 @@
 """tools/runner_tap.py: a results file as TAP, and its skips against the allowed list (#323)."""
 
 import os
-import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from xml.sax.saxutils import quoteattr
 
 import pytest
 
+import runner_tap
+from helpers_runner import case, results
 from page_script.gate import require_node
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,21 +27,6 @@ WINDOWS_REASONS = {
     "on Linux nothing ends them",
     "job objects are Windows'",
 }
-
-
-def case(name, *children, module="tests.test_a"):
-    """One testcase element: children are tags, or (tag, message) pairs."""
-    inner = "".join(
-        f"<{c}/>" if isinstance(c, str)
-        else f'<{c[0]} type="pytest.skip" message={quoteattr(c[1])}>somefile.py:1: {c[1]}</{c[0]}>'
-        for c in children
-    )
-    return f"<testcase classname={quoteattr(module)} name={quoteattr(name)} time=\"0.1\">{inner}</testcase>"
-
-
-def results(*cases):
-    return ('<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest">'
-            + "".join(cases) + "</testsuite></testsuites>")
 
 
 @pytest.fixture
@@ -148,8 +133,7 @@ def test_usage(tmp_path):
 
 
 def listed():
-    lines = [line for line in ALLOWED.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    return [tuple(line.split(" | ", 1)) for line in lines]
+    return runner_tap.read_allowed(ALLOWED.read_text(encoding="utf-8"))
 
 
 def test_allowed_list_holds_only_windows_and_chrome():
@@ -172,8 +156,6 @@ def test_allowed_list_is_what_skips_here(tmp_path):
            if k not in ("GANTRY_CHROME", "PYTEST_ADDOPTS") and not k.startswith("PYTEST_XDIST")}
     out = tmp_path / "listed.xml"
     ran = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--junitxml", str(out), *ids],
-                         cwd=ROOT, env=env, capture_output=True, text=True)
+                         cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
     assert ran.returncode == 0, ran.stdout[-3000:] + ran.stderr[-1000:]
-    skipped = {(f"{c.get('classname')}::{c.get('name')}", re.sub(r"\s+", " ", c.find("skipped").get("message")))
-               for c in ET.parse(out).getroot().iter("testcase") if c.find("skipped") is not None}
-    assert skipped == set(rows)
+    assert {(c.test, c.reason) for c in runner_tap.read_cases(out) if c.outcome == "skipped"} == rows

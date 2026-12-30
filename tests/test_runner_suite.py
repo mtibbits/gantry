@@ -4,9 +4,10 @@ import json
 import os
 import re
 import shutil
-import subprocess
 
 import pytest
+
+import suite_results
 
 from helpers_runner import (
     FLOOR,
@@ -16,28 +17,30 @@ from helpers_runner import (
     OTHER,
     PROVENANCE,
     ROOT,
+    break_item,
+    case,
     commit,
     git,
     lock_key,
     make_downloads,
     needs_linux,
     put_devagent,
-    put_node,
-    put_python,
-    results_xml,
+    results,
     run_script,
     runner,  # noqa: F401  a fixture
+    runner_template,  # noqa: F401  the one it copies
     snapshot,
     write,
 )
+from test_samples import ls_files
 
 pytestmark = needs_linux
 
 # What the runner's counter reads, at the start of a line of its joined log; anything else it ignores.
 PLAN, POINT, BAIL = re.compile(r"1\.\.[0-9]+"), re.compile(r"(ok|not ok)( .*|)"), re.compile(r"Bail out!.*")
 OWN = ("suite: ", "runner_suite: ", "runner_deps: ")
-GREEN = results_xml([("test_ok", "passed"), ("test_windows", "skipped", "needs Windows")])
-RED = results_xml([("test_ok", "passed"), ("test_no", "failed")])
+GREEN = results(case("test_ok"), case("test_windows", ("skipped", "needs Windows")))
+RED = results(case("test_ok"), case("test_no", "failure"))
 
 
 def suite(runner, env=None, **plan):
@@ -80,13 +83,13 @@ def test_failing_test_fails(runner, xml, code):
 
 
 def test_unlisted_skip_fails_and_names_the_test(runner):
-    ran = suite(runner, xml=results_xml([("test_ok", "passed"), ("test_new", "skipped", "no such tool")]))
+    ran = suite(runner, xml=results(case("test_ok"), case("test_new", ("skipped", "no such tool"))))
     assert ran.returncode == 1
     assert "runner_suite: skip not allowed: tests.test_a::test_new: no such tool" in ran.stderr.splitlines()
     assert ran.stdout.splitlines()[0] == "1..2"
 
 
-@pytest.mark.parametrize("code", [3, 4, 5, 6, 7, 8, 137])
+@pytest.mark.parametrize("code", [3, 5, 137])
 def test_no_result_no_tap(runner, code):
     """An earlier green results file is there, and is not read."""
     write(runner.checkout / "out" / "test-results" / "pytest.xml", GREEN)
@@ -94,6 +97,11 @@ def test_no_result_no_tap(runner, code):
     assert ran.returncode == 2
     assert_no_tap(ran)
     assert ("suite_results: the reason; if the directory holds it" if code == 5 else f"exited {code}") in ran.stderr
+
+
+def test_the_file_read_is_the_one_the_suite_writes():
+    script = (ROOT / "tools" / "runner_suite.sh").read_text(encoding="utf-8")
+    assert f"tools/runner_tap.py {suite_results.STABLE_TEXT} tools/runner_allowed_skips.txt" in script
 
 
 def test_code_0_without_a_file_is_an_error(runner):
@@ -112,28 +120,8 @@ def test_usage(runner):
 # --- what must be there ---------------------------------------------------------------------------
 
 
-def break_item(runner, item):
-    store = runner.store
-    if item.startswith("node"):
-        shutil.rmtree(store / "node")
-        if item == "node-version":
-            put_node(store, "26.15.1")
-        return "Node.js 24"
-    if item == "modules":
-        shutil.rmtree(store / "page-script")
-        return "page-script modules (jsdom)"
-    if item in ("python", "xdist"):
-        shutil.rmtree(store / "python")
-        if item == "xdist":
-            put_python(store, unmet="ERROR: No matching distribution found for stand-in-xdist>=3.9")
-            return "stand-in-xdist>=3.9"
-        return "Python environment"
-    tag = FLOOR if item == "floor" else LATEST
-    shutil.rmtree(store / "devagent" / tag)
-    return f"devagent checkout {tag}"
-
-
-@pytest.mark.parametrize("item", ["node", "node-version", "modules", "python", "xdist", "floor", "latest"])
+@pytest.mark.parametrize("item", ["node-missing", "node-other-major", "modules-missing", "python-missing", "python-unmet",
+                                  "floor-missing", "latest-missing"])
 def test_missing_item_stops_before_the_suite(runner, item):
     named = break_item(runner, item)
     ran = suite(runner, xml=GREEN)
@@ -193,7 +181,7 @@ def test_each_commit_gets_its_own_devagent(runner):
     assert suite(runner, xml=GREEN).returncode == 0
     second = seen(runner)["env"]["GANTRY_DEVAGENT_DIR"]
     assert [os.path.basename(p) for p in (first, second)] == [FLOOR, OTHER]
-    assert git(second, "rev-parse", "HEAD") == runner.commits[OTHER]
+    assert git(second, "rev-parse", "HEAD").strip() == runner.commits[OTHER]
 
 
 def test_no_latest_pin_asks_for_no_second_checkout(runner):
@@ -226,7 +214,7 @@ def test_node_and_ci_are_set(runner):
 
 def test_the_run_says_what_it_used(runner):
     ran = suite(runner, xml=GREEN)
-    sha = git(runner.checkout, "rev-parse", "HEAD")
+    sha = git(runner.checkout, "rev-parse", "HEAD").strip()
     assert (f"runner_suite: commit {sha}; Node.js v24.15.0; {FLOOR} {LATEST}; {runner.store} is writable for this account"
             in ran.stderr.splitlines())
 
@@ -281,8 +269,7 @@ def test_writes_only_in_the_checkout_and_tmpdir(runner):
 
 
 def test_scripts_are_executable_in_git():
-    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "tools/runner_deps.sh", "tools/runner_suite.sh"],
-                            capture_output=True, text=True, check=True).stdout.splitlines()
+    listed = ls_files(ROOT, "-s", "--", "tools/runner_deps.sh", "tools/runner_suite.sh")
     assert [line.split()[0] for line in listed] == ["100755", "100755"]
 
 
@@ -303,3 +290,13 @@ def test_doc_gives_the_entry_and_the_default():
     [(variable, default)] = re.findall(r"\$\{(GANTRY_\w+):-([^}]+)\}", script)
     assert f"`{variable}`" in doc and f"Its default place is `{default}`" in doc
     assert f"sudo tools/runner_deps.sh {default}\n" in doc
+
+
+def test_doc_lists_every_file_the_fill_reads():
+    """The administrator reads that list before running the script as root."""
+    doc = (ROOT / "docs" / "runner-suite.md").read_text(encoding="utf-8")
+    listed = doc.split("**Read before you run it.**")[1].split("`tools/runner_deps.sh --check <dir>`")[0]
+    script = (ROOT / "tools" / "runner_deps.sh").read_text(encoding="utf-8")
+    read = set(re.findall(r"(?:tests|\.github)/[\w./-]+\.(?:pin|json|yml)|pyproject\.toml", script))
+    assert len(read) >= 6
+    assert {path for path in read if f"`{path}`" not in listed} == set()

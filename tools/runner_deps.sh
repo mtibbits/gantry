@@ -6,9 +6,8 @@
 #   --check: change nothing. Print the path of each item, one <name>=<path> line each (node, modules,
 #            python, floor, and latest when the commit has that pin), or name the first bad one and exit 1.
 #
-# What the commit asks for is read from .github/workflows/test.yml (the Node.js major), pyproject.toml (the
-# dev extra), the lock file of tests/page_script, and tests/devagent.pin and tests/devagent-latest.pin.
-# docs/runner-suite.md says what to read before running this as root.
+# What the commit asks for is read from its own files. docs/runner-suite.md, "Filling it", lists them: read them
+# all, and this script, before running it as root.
 #
 # Without --check it adds the items that are missing, each built aside and moved into place whole. It never
 # replaces or removes what is there: a folder that is not right is named, for the administrator to remove.
@@ -82,9 +81,8 @@ node_ok() {
   why="$1: bin/node is ${version:-of no known version}"
   [[ $version =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]] || return 1
   IFS=. read -ra want <<<"$NODE_FLOOR"
-  ((BASH_REMATCH[1] == node_major)) || return 1
-  ((BASH_REMATCH[1] != want[0] ? BASH_REMATCH[1] > want[0] :
-    BASH_REMATCH[2] != want[1] ? BASH_REMATCH[2] > want[1] : BASH_REMATCH[3] >= want[2]))
+  ((BASH_REMATCH[1] == node_major &&
+    (BASH_REMATCH[1] * 1000 + BASH_REMATCH[2]) * 1000 + BASH_REMATCH[3] >= (want[0] * 1000 + want[1]) * 1000 + want[2]))
 }
 
 # shellcheck disable=SC2329  # any_of calls it by name
@@ -110,6 +108,13 @@ any_of() { # <test> <parent>: the first folder of <parent> that passes, the last
   found=''
 }
 
+place() { # <item>: its one folder, or nothing for an item with candidates (Node.js, Python)
+  case $1 in
+    modules) printf '%s\n' "$store/page-script/$lock" ;;
+    floor | latest) printf '%s\n' "$store/devagent/${!1}" ;;
+  esac
+}
+
 at_place() { # <folder> <file that must be in it>
   found=$1
   if [ ! -e "$1/$2" ]; then found='' why="there is no $1/$2"; fi
@@ -119,9 +124,9 @@ look() { # <item>: sets label, and found, or why it is not there
   found='' why=''
   case $1 in
     node) label="Node.js $node_major (at least $NODE_FLOOR)"; any_of node_ok "$store/node" ;;
-    modules) label='page-script modules (jsdom)'; at_place "$store/page-script/$lock/node_modules" jsdom/package.json ;;
+    modules) label='page-script modules (jsdom)'; at_place "$(place modules)/node_modules" jsdom/package.json ;;
     python) label="Python environment (${dev[*]})"; any_of python_ok "$store/python" ;;
-    *) label="devagent checkout ${!1}"; at_place "$store/devagent/${!1}" .claude-plugin/plugin.json ;;
+    *) label="devagent checkout ${!1}"; at_place "$(place "$1")" .claude-plugin/plugin.json ;;
   esac
 }
 
@@ -170,10 +175,10 @@ exact() { # <item> <folder>: is it exactly what the commit pins? --check leaves 
   esac
 }
 
-keep_or_refuse() { # <item with a fixed place>: a folder that is there must be right
-  local folder=$store/devagent/${!1-}
-  if [ "$1" = modules ]; then folder=$store/page-script/$lock; fi
-  if [ ! -e "$folder" ]; then return; fi
+keep_or_refuse() { # <item>: a folder that is there, at an item's one place, must be right
+  local folder
+  folder=$(place "$1")
+  if [ -z "$folder" ] || [ ! -e "$folder" ]; then return; fi
   look "$1"
   if [ -n "$found" ] && exact "$1" "$found"; then return; fi
   die "$label: $folder is there but $why; remove it and run this again"
@@ -205,7 +210,8 @@ add_node() {
   # Run by root, tar would otherwise restore the archive's own owner and modes.
   tar --no-same-owner --no-same-permissions -C "$staging" -xzf "$staging/$archive" || die "$label: cannot unpack $archive"
   node_ok "$staging/$name" || die "$label: ${why#"$staging/"}; refused"
-  mv -T "$staging/$name" "$store/node/$name"
+  found=$store/node/$name
+  mv -T "$staging/$name" "$found"
 }
 
 add_modules() {
@@ -217,7 +223,7 @@ add_modules() {
   (cd "$work" && PATH="$node/bin:$PATH" npm ci --ignore-scripts --no-audit --no-fund --cache "$staging/npm-cache") >&2 ||
     die "$label: npm ci failed"
   exact modules "$work/node_modules" || die "$label: $why; refused"
-  mv -T "$work" "$store/page-script/$lock"
+  mv -T "$work" "$(place modules)"
 }
 
 add_python() {
@@ -235,11 +241,11 @@ add_devagent() { # floor | latest
   local tag=${!1} work=$staging/$1
   git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$DEVAGENT" "$work" || die "$label: cannot clone $DEVAGENT"
   exact "$1" "$work" || die "$label: $why; refused"
-  mv -T "$work" "$store/devagent/$tag"
+  mv -T "$work" "$(place "$1")"
 }
 
 fill() {
-  local tool item added=''
+  local tool item
   for tool in curl tar gzip sha256sum git python3; do
     command -v "$tool" >/dev/null || die "$tool is not on PATH; the fill needs it"
   done
@@ -251,7 +257,7 @@ fill() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   for item in "${items[@]}"; do
-    case $item in modules | floor | latest) keep_or_refuse "$item" ;; esac
+    keep_or_refuse "$item"
   done
   for item in "${items[@]}"; do
     look "$item"
@@ -262,12 +268,10 @@ fill() {
         *) "add_$item" ;;
       esac
       say "added $label"
-      added=1
-      look "$item"
     fi
     if [ "$item" = node ]; then node=$found; fi
   done
-  if [ -z "$added" ]; then say "nothing to add: $store has what this commit needs"; fi
+  if [ -z "$staging" ]; then say "nothing to add: $store has what this commit needs"; fi
 }
 
 read_wants

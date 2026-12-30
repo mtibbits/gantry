@@ -4,7 +4,6 @@ import json
 import re
 import shutil
 import stat
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +17,8 @@ from helpers_runner import (
     OTHER,
     PROVENANCE,
     ROOT,
+    break_item,
+    git,
     lock_key,
     make_checkout,
     make_devagent,
@@ -29,6 +30,7 @@ from helpers_runner import (
     put_python,
     run_script,
     runner,  # noqa: F401  a fixture
+    runner_template,  # noqa: F401  the one it copies
     snapshot,
     write,
 )
@@ -64,43 +66,11 @@ def test_check_without_the_latest_pin(runner):
     assert ran.stdout.splitlines() == expected_lines(runner)[:4]
 
 
-def bad_item(runner, case):
-    """Break one item of the store; the words its line must hold."""
-    store, node = runner.store, runner.store / "node"
-    unmet = "ERROR: No matching distribution found for stand-in-xdist>=3.9"
-    if case.startswith("node"):
-        shutil.rmtree(node)
-        if case == "node-other-major":
-            put_node(store, "26.15.1")
-        elif case == "node-below-floor":
-            put_node(store, "24.14.9")
-        elif case == "node-does-not-run":
-            put_node(store).write_bytes(b"#!/bin/sh\nexit 3\n")
-        return "Node.js 24 (at least 24.15.0)"
-    if case == "modules-missing":
-        shutil.rmtree(store / "page-script")
-        return "page-script modules (jsdom)"
-    if case.startswith("python"):
-        shutil.rmtree(store / "python")
-        if case == "python-unmet":
-            put_python(store, unmet=unmet)
-            return f"Python environment ({' '.join(DEV)}): {store.resolve()}/python/20260101T000000Z: {unmet}"
-        if case == "python-holds-gantry":
-            put_python(store, gantry=True)
-            return "holds gantry itself"
-        if case == "python-does-not-run":
-            (put_python(store) / "bin" / "python").unlink()
-        return f"Python environment ({' '.join(DEV)})"
-    tag = FLOOR if case == "floor-missing" else LATEST
-    shutil.rmtree(store / "devagent" / tag)
-    return f"devagent checkout {tag}"
-
-
 @pytest.mark.parametrize("case", [
     "node-missing", "node-other-major", "node-below-floor", "node-does-not-run", "modules-missing", "python-missing",
     "python-unmet", "python-holds-gantry", "python-does-not-run", "floor-missing", "latest-missing"])
 def test_check_names_the_bad_item(runner, case):
-    named = bad_item(runner, case)
+    named = break_item(runner, case)
     ran = check(runner)
     assert (ran.returncode, ran.stdout) == (1, "")
     assert len(ran.stderr.splitlines()) == 1, ran.stderr
@@ -189,10 +159,12 @@ def filled(tmp_path_factory):
 
 @pytest.fixture
 def world(filled, tmp_path):
-    """A copy of the filled folder and its checkout, with stand-ins that have been asked nothing yet."""
+    """A copy of the filled folder and its checkout, with stand-ins that have been asked nothing yet. Its Python is
+    one too, but for test_second_fill_changes_nothing: the real one makes every run slow."""
     copy = SimpleNamespace(tmp=tmp_path, commits=filled.commits, devagent=filled.devagent, store=tmp_path / "deps",
                            checkout=tmp_path / "tree", record=tmp_path / "record", env=make_downloads(tmp_path, filled.devagent))
-    shutil.copytree(filled.store, copy.store, symlinks=True)
+    shutil.copytree(filled.store, copy.store, symlinks=True, ignore=shutil.ignore_patterns("python"))
+    put_python(copy.store)
     shutil.copytree(filled.checkout, copy.checkout, symlinks=True)
     return copy
 
@@ -230,7 +202,9 @@ def test_the_job_account_can_read_all_and_write_none(filled):
         assert mode == 0o755 if path.is_dir() else (mode & 0o022 == 0 and mode & 0o044 == 0o044), (path, oct(mode))
 
 
-def test_second_fill_changes_nothing(world):
+def test_second_fill_changes_nothing(world, filled):
+    shutil.rmtree(world.store / "python")
+    shutil.copytree(filled.store / "python", world.store / "python", symlinks=True)
     before = snapshot(world.store)
     ran = fill(world)
     assert (ran.returncode, ran.stdout) == (0, ""), ran.stderr
@@ -263,7 +237,7 @@ def test_floor_at_another_commit_is_refused_when_new(world):
 
 @pytest.mark.parametrize("item", ["modules", "jsdom-version", "jsdom-unreadable", "floor", "floor-commit", "latest-version"])
 def test_a_folder_that_is_not_right_is_refused_by_name(world, item):
-    """It is never replaced: the line names it, nothing is asked for, and with it gone the next fill is whole."""
+    """It is never replaced: the line names it, and nothing is asked for."""
     store, tag = world.store, LATEST if item.startswith("latest") else FLOOR
     folder = store / "page-script" / lock_key(world.checkout) if item == "modules" or item.startswith("jsdom") else store / "devagent" / tag
     jsdom = folder / "node_modules" / "jsdom" / "package.json"
@@ -291,7 +265,12 @@ def test_a_folder_that_is_not_right_is_refused_by_name(world, item):
     assert f": {folder} is there but " in last and why in last and last.endswith("; remove it and run this again"), last
     assert snapshot(store) == before
     assert calls(world) == []
-    shutil.rmtree(folder)
+
+
+def test_removed_folders_come_back(world):
+    """What a refusal asks for: with the folder gone, the next fill is whole."""
+    for folder in (world.store / "page-script" / lock_key(world.checkout), *(world.store / "devagent").iterdir()):
+        shutil.rmtree(folder)
     assert fill(world).returncode == 0
     assert check(world).returncode == 0
 
@@ -310,7 +289,7 @@ def test_a_new_latest_at_another_version_is_refused(world):
     """A tag whose plugin.json says something else."""
     repo = world.tmp / "devagent-other"
     shutil.copytree(world.devagent, repo)
-    subprocess.run(["git", "-C", str(repo), "tag", "-f", LATEST, OTHER], check=True, capture_output=True)
+    git(repo, "tag", "-f", LATEST, OTHER)
     shutil.rmtree(world.store / "devagent" / LATEST)
     ran = fill(world, GIT_CONFIG_KEY_0=f"url.{repo.as_uri()}.insteadOf")
     assert ran.returncode == 1

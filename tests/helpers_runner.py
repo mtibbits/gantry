@@ -5,17 +5,24 @@ package.json of its own, a gantry package that prints one word, and a tools/suit
 does what a test's plan says. Node.js, npm and curl are stand-ins; git, python3 and tar are real.
 """
 
+import hashlib
+import io
 import json
 import os
 import shutil
 import stat
 import subprocess
 import sys
+import tarfile
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from xml.sax.saxutils import quoteattr
 
 import pytest
+
+from helpers_history import git, make_repo
+from suite_results import PROVENANCE
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ("runner_deps.sh", "runner_suite.sh", "runner_tap.py")
@@ -23,7 +30,6 @@ NODE = "node-v24.15.0-linux-x64"
 FLOOR, LATEST, OTHER = "devagent--v1.0.0", "devagent--v2.0.0", "devagent--v3.0.0"
 JSDOM = "9.8.7"
 DEV = ["stand-in-pytest>=7", "stand-in-xdist>=3.9"]
-PROVENANCE = "tests/fixtures/devagent_records/written/Issue-6/provenance.json"
 ALLOWED = "tests.test_a::test_windows | needs Windows\n"
 
 needs_linux = pytest.mark.skipif(os.name == "nt", reason="the runner scripts run on Linux")
@@ -37,26 +43,15 @@ def write(path, text, mode=None):
     return path
 
 
-def git(folder, *args):
-    """git with no configuration but its own arguments; its output."""
-    env = {"PATH": os.environ["PATH"], "HOME": str(folder), "GIT_CONFIG_NOSYSTEM": "1"}
-    ran = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main",
-                          "-c", "advice.detachedHead=false", "-C", str(folder), *args],
-                         env=env, capture_output=True, text=True, check=False)
-    assert ran.returncode == 0, (args, ran.stderr)
-    return ran.stdout.strip()
-
-
 def commit(folder, message="a change"):
     git(folder, "add", "-A")
     git(folder, "commit", "-q", "-m", message)
-    return git(folder, "rev-parse", "HEAD")
+    return git(folder, "rev-parse", "HEAD").strip()
 
 
 def make_devagent(folder):
     """A repository with three releases; {tag: commit}."""
-    folder.mkdir(parents=True)
-    git(folder, "init", "-q")
+    make_repo(folder)
     commits = {}
     for tag in (FLOOR, LATEST, OTHER):
         write(folder / ".claude-plugin" / "plugin.json", json.dumps({"version": tag.removeprefix("devagent--v")}))
@@ -99,35 +94,30 @@ sys.exit(plan.get("code", 0))
 '''
 
 
-def make_checkout(folder, commits, *, word="first", latest=LATEST):
+def make_checkout(folder, commits):
     """A committed checkout at `folder`, whose floor pin is at its right commit."""
-    folder.mkdir(parents=True)
-    git(folder, "init", "-q")
+    make_repo(folder)
+    (folder / "tools").mkdir()
     for name in TOOLS:
-        if (ROOT / "tools" / name).exists():
-            (folder / "tools").mkdir(exist_ok=True)
-            shutil.copy(ROOT / "tools" / name, folder / "tools" / name)
+        shutil.copy(ROOT / "tools" / name, folder / "tools" / name)
     shutil.copy(ROOT / ".gitignore", folder / ".gitignore")
     write(folder / "tools" / "runner_allowed_skips.txt", ALLOWED)
     write(folder / "tools" / "suite_results.py", SUITE_STAND_IN)
     write(folder / ".github" / "workflows" / "test.yml", 'jobs:\n      - with:\n          node-version: "24"\n')
     write(folder / "pyproject.toml", f"[project.optional-dependencies]\ndev = {json.dumps(DEV)}\n")
     write(folder / "tests" / "devagent.pin", FLOOR + "\n")
-    if latest:
-        write(folder / "tests" / "devagent-latest.pin", latest + "\n")
+    write(folder / "tests" / "devagent-latest.pin", LATEST + "\n")
     write(folder / "tests" / "page_script" / "package.json", json.dumps({"dependencies": {"jsdom": JSDOM}}))
     write(folder / "tests" / "page_script" / "package-lock.json", '{"lockfileVersion": 3}')
     write(folder / PROVENANCE, json.dumps({"devagent_commit": commits[FLOOR]}))
     write(folder / "gantry" / "__init__.py", "")
     write(folder / "gantry" / "__main__.py", "import sys\n\nfrom gantry.cli import main\n\nsys.exit(main())\n")
-    write(folder / "gantry" / "cli.py", f"def main():\n    print({word!r})\n    return 0\n")
+    write(folder / "gantry" / "cli.py", "def main():\n    print('first')\n    return 0\n")
     commit(folder)
     return folder
 
 
 def lock_key(checkout):
-    import hashlib
-
     return hashlib.sha256((checkout / "tests" / "page_script" / "package-lock.json").read_bytes()).hexdigest()[:16]
 
 
@@ -151,29 +141,67 @@ def make_store(store, checkout, devagent):
     put_node(store)
     put_python(store)
     write(store / "page-script" / lock_key(checkout) / "node_modules" / "jsdom" / "package.json", json.dumps({"version": JSDOM}))
-    for pin in ("devagent.pin", "devagent-latest.pin"):
-        if (checkout / "tests" / pin).exists():
-            put_devagent(store, devagent, (checkout / "tests" / pin).read_text(encoding="utf-8").strip())
+    for tag in (FLOOR, LATEST):
+        put_devagent(store, devagent, tag)
     return store
 
 
 def put_devagent(store, devagent, tag, at=None):
     """Clone the release `at` (default: `tag` itself) as the store's checkout of `tag`."""
     target = store / "devagent" / tag
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        git(target.parent, "clone", "-q", "--branch", at or tag, str(devagent), str(target))
-    return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    git(target.parent, "clone", "-q", "--branch", at or tag, str(devagent), str(target))
+
+
+@pytest.fixture(scope="session")
+def runner_template(tmp_path_factory):
+    """The checkout, store and devagent repository that each test's `runner` copies."""
+    tmp = tmp_path_factory.mktemp("runner-template")
+    commits = make_devagent(tmp / "devagent-repo")
+    make_store(tmp / "store", make_checkout(tmp / "job" / "tree", commits), tmp / "devagent-repo")
+    return SimpleNamespace(tmp=tmp, commits=commits)
 
 
 @pytest.fixture
-def runner(tmp_path):
-    """A checkout, a filled store and the folders a runner gives a job."""
-    devagent = tmp_path / "devagent-repo"
-    commits = make_devagent(devagent)
-    checkout = make_checkout(tmp_path / "job" / "tree", commits)
-    store = make_store(tmp_path / "store", checkout, devagent)
-    return SimpleNamespace(tmp=tmp_path, checkout=checkout, store=store, devagent=devagent, commits=commits)
+def runner(runner_template, tmp_path):
+    """A checkout and a filled store of the test's own."""
+    for name in ("job", "store"):
+        shutil.copytree(runner_template.tmp / name, tmp_path / name, symlinks=True)
+    return SimpleNamespace(tmp=tmp_path, checkout=tmp_path / "job" / "tree", store=tmp_path / "store",
+                           devagent=runner_template.tmp / "devagent-repo", commits=runner_template.commits)
+
+
+UNMET = "ERROR: No matching distribution found for stand-in-xdist>=3.9"
+
+
+def break_item(runner, case):
+    """Break one item of the store; the words the line that names it must hold."""
+    store = runner.store
+    if case.startswith("node"):
+        shutil.rmtree(store / "node")
+        if case == "node-other-major":
+            put_node(store, "26.15.1")
+        elif case == "node-below-floor":
+            put_node(store, "24.14.9")
+        elif case == "node-does-not-run":
+            put_node(store).write_bytes(b"#!/bin/sh\nexit 3\n")
+        return "Node.js 24 (at least 24.15.0)"
+    if case == "modules-missing":
+        shutil.rmtree(store / "page-script")
+        return "page-script modules (jsdom)"
+    if case.startswith("python"):
+        shutil.rmtree(store / "python")
+        if case == "python-unmet":
+            return f"Python environment ({' '.join(DEV)}): {put_python(store, unmet=UNMET).resolve()}: {UNMET}"
+        if case == "python-holds-gantry":
+            put_python(store, gantry=True)
+            return "holds gantry itself"
+        if case == "python-does-not-run":
+            (put_python(store) / "bin" / "python").unlink()
+        return f"Python environment ({' '.join(DEV)})"
+    tag = FLOOR if case == "floor-missing" else LATEST
+    shutil.rmtree(store / "devagent" / tag)
+    return f"devagent checkout {tag}"
 
 
 def bin_folder(tmp):
@@ -206,13 +234,20 @@ def snapshot(folder):
     return seen
 
 
-def results_xml(cases):
-    """A results file from (name, outcome[, reason]) entries of tests.test_a."""
-    inner = {"passed": lambda _: "", "failed": lambda _: "<failure/>",
-             "skipped": lambda reason: f"<skipped message={quoteattr(reason)}/>"}
-    body = "".join(f"<testcase classname=\"tests.test_a\" name={quoteattr(name)}>{inner[outcome](*(rest or ['']))}</testcase>"
-                   for name, outcome, *rest in cases)
-    return f"<testsuites><testsuite>{body}</testsuite></testsuites>"
+def case(name, *children):
+    """One testcase of tests.test_a: a child is a tag, or a (tag, message) pair."""
+    inner = "".join(
+        f"<{c}/>" if isinstance(c, str)
+        else f'<{c[0]} type="pytest.skip" message={quoteattr(c[1])}>somefile.py:1: {c[1]}</{c[0]}>'
+        for c in children
+    )
+    return f'<testcase classname="tests.test_a" name={quoteattr(name)} time="0.1">{inner}</testcase>'
+
+
+def results(*cases):
+    """A results file, as pytest writes it, from `case` texts."""
+    return ('<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest">'
+            + "".join(cases) + "</testsuite></testsuites>")
 
 
 # --- what a fill downloads, all of it local ---------------------------------------------------
@@ -241,17 +276,13 @@ echo '{{"version": "{JSDOM}"}}' >node_modules/jsdom/package.json
 
 def node_archive(web, version="24.15.0", checksum=None):
     """A Node.js archive and its checksum list, as the download site has them."""
-    import hashlib
-    import io
-    import tarfile
-
     folder, data = f"node-v{version}-linux-x64", io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
         for name, text in (("node", NODE_STAND_IN.replace("{version}", version)), ("npm", NPM_STAND_IN)):
             member = tarfile.TarInfo(f"{folder}/bin/{name}")
             member.size, member.mode = len(text), 0o755
             archive.addfile(member, io.BytesIO(text.encode("utf-8")))
-    write(web / "x", "").unlink()
+    web.mkdir(exist_ok=True)
     (web / f"{folder}.tar.gz").write_bytes(data.getvalue())
     right = hashlib.sha256(data.getvalue()).hexdigest()
     write(web / "SHASUMS256.txt", "".join(f"{sha}  node-v{version}{rest}\n" for sha, rest in (
@@ -260,8 +291,6 @@ def node_archive(web, version="24.15.0", checksum=None):
 
 
 def wheel(folder, name, version, *requires):
-    import zipfile
-
     stem = f"{name.replace('-', '_')}-{version}"
     with zipfile.ZipFile(folder / f"{stem}-py3-none-any.whl", "w") as archive:
         archive.writestr(f"{stem}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
