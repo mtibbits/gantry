@@ -547,7 +547,7 @@ def test_the_function_is_pure(monkeypatch):
 
 
 # The modules that use the choice. Only the live pages may (#285), and they add themselves here.
-LIVE_USERS = frozenset({"lane_board.py"})
+LIVE_USERS = frozenset({"lane_board.py", "live_data.py"})
 
 
 def importers(package):
