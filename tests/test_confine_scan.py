@@ -150,6 +150,7 @@ ALLOWED_NAMES = {
     "os.path.normpath": "pure string collapse of . and ..",
     "os.path.isabs": "pure string test",
     "os.path.sep": "a constant",
+    "os.path.samestat": "compares two stat results; opens nothing",
     "os.path.expanduser": "reads the home folder from process state; opens nothing (#7's ~ rule)",
     "os.path.abspath": "joins the working folder from process state; opens nothing",
     "posixpath.join": "pure string join; builds the HEAD:<path> blob name for git; opens nothing",
@@ -202,9 +203,12 @@ REFRESH = (
     "the descriptor open_confined gave it; every file it reads or writes goes through gantry/roots.py"
 )
 SERVE = (
-    "the page server (#64): it listens only on the address [serve] address names, answers "
-    "only requests addressed to it and opens no connection of its own; every file it serves "
-    "is read through gantry/roots.py"
+    "the page server (#64): it listens only on the address [serve] address names and answers "
+    "only requests addressed to it; every file it serves is read through gantry/roots.py"
+)
+SERVE_FETCH = (
+    "the live lane board (#290): with [serve] live_pages the page server asks the machines and the Prometheus "
+    "server that the config names, through the one module that opens a connection"
 )
 MACHINE_SERVE = (
     "the machine service (#281): it listens only on the address its command line gives, answers only requests "
@@ -283,6 +287,7 @@ EXCEPTIONS = {
     ("gantry/serve.py", "http.server.HTTPServer"): Admit(1, SERVE),
     ("gantry/serve.py", "socket"): Admit(1, SERVE),
     ("gantry/serve.py", "socket.AF_INET6"): Admit(1, SERVE),
+    ("gantry/serve.py", "gantry.live_fetch"): Admit(1, SERVE_FETCH),
     ("gantry/machine_serve.py", "http.server.BaseHTTPRequestHandler"): Admit(1, MACHINE_SERVE),
     ("gantry/machine_serve.py", "socket"): Admit(1, MACHINE_SERVE),
     ("gantry/machine_serve.py", "socket.AF_INET6"): Admit(1, MACHINE_SERVE),
