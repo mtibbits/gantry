@@ -73,7 +73,7 @@ class LaneInputs:
     links: dict  # {machine: LinkSettings}, those that have one
     answered_within: int | None  # [prometheus] answered_within_seconds
     heard_since: datetime | None  # aware: when the server began to listen to machines; a build has none
-    planning: LanePlanning | None  # of every issue folder, for the live data file; None when the build writes none
+    planning: LanePlanning  # what the rest was made from; the live data file holds it
 
 
 # --- plain leaves and rows --------------------------------------------------------------------
@@ -127,14 +127,14 @@ def _unread(site, issue, unread):
 def _planning_records(roots, sites, site_records, keys, taken_at) -> PlanningRecords:
     """The planning repository's copy of each (site, issue) of `keys`, as text. Each site was read as a whole.
 
-    A second read is made only for a folder that the build's own records (`site_records`) hold, so an id that is
-    no folder's name is never used as a path. An issue whose files could not be read is named, never left out."""
+    Each key must be a folder that `site_records` hold, since its id is used as a path. An issue whose files could
+    not be read is named, never left out."""
     folders, issues, not_read = {site.name: site.planning_dir for site in sites}, [], []
     for site, issue in sorted(keys):
         why, unread = why_unread(site_records[site], issue), {}
         if why is not None:
             unread = dict.fromkeys(RECORD_PARTS, why)
-        elif issue in site_records[site].issues:
+        else:
             texts = read_issue_texts(roots, folders[site], issue, site=site)
             if texts is not None:
                 issues.append(IssueRecord(site, issue, texts.checklist, texts.stuck))
@@ -155,7 +155,8 @@ def _keys(plan, with_stuck, snapshots, names) -> set:
 
 def read_planning(result, config, sites, reference, machines) -> LanePlanning:
     """The planning side of the board. `machines` is what read_machines gave: only the issue folders that count
-    beside them are read again. With None every folder is, since a machine may name any issue later."""
+    beside them are read again. With None every folder is, since a machine may name any issue later. An id that is
+    no folder's name, as a machine may give, is never used as a path."""
     leaves = site_leaves(result)
     plan = _plain_plan(read_lane_plan(config, result.roots, leaves))
     data = {site.name: None if leaves.get(site.name) is None else plain_site(result.inputs[site.name].data)
@@ -201,7 +202,7 @@ def lane_inputs(planning, config, roots, reference, machines, *, health_answers,
         answered_within = config.prometheus.answered_within_seconds
     links = {name: machine.link for name, machine in config.machines.items() if machine.link is not None}
     return LaneInputs(planning.plan, machines, last_read, records, reference, board, health=health, links=links,
-                      answered_within=answered_within, heard_since=heard_since, planning=None)
+                      answered_within=answered_within, heard_since=heard_since, planning=planning)
 
 
 def read_lanes(result, config, sites, now) -> LaneInputs | None:
@@ -209,13 +210,12 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
     `sites` its sites."""
     if config.lane_plan is None:
         return None
-    live, reference = live_pages_on(config), fire_reference(config, now)
+    reference = fire_reference(config, now)
     machines = read_machines(config, result.roots, [site.name for site in sites], reference,
                              answers=None)  # a build asks nobody
-    planning = read_planning(result, config, sites, reference, None if live else machines)
-    inputs = lane_inputs(planning, config, result.roots, reference, machines, health_answers=None, last_read={},
-                         last_with_sessions={}, heard_since=None)
-    return replace(inputs, planning=planning) if live else inputs
+    planning = read_planning(result, config, sites, reference, None if live_pages_on(config) else machines)
+    return lane_inputs(planning, config, result.roots, reference, machines, health_answers=None, last_read={},
+                       last_with_sessions={}, heard_since=None)
 
 
 # --- the value --------------------------------------------------------------------------------

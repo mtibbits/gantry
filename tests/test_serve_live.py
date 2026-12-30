@@ -7,7 +7,6 @@ import shutil
 import socket
 import threading
 import time
-from datetime import datetime, timedelta, timezone
 
 import pytest
 from helpers_config import copy_samples, demo_build, literal, replace_bytes, run_main, written_bytes
@@ -16,7 +15,19 @@ from helpers_live_fetch import body_of, never, says, serving
 from page_safety import assert_page_safe
 from page_script.harness import open_url
 from test_live_data_build import live
-from test_live_page import DATA, MACHINES, PAGE, SAMPLES, breaks, copied, drawn, line, reason_line
+from test_live_page import (  # noqa: F401 (clock is a fixture)
+    DATA,
+    MACHINES,
+    PAGE,
+    SAMPLES,
+    START,
+    breaks,
+    clock,
+    copied,
+    drawn,
+    line,
+    reason_line,
+)
 from test_serve import (  # noqa: F401 (quick_shutdown is a fixture)
     GENERATION,
     SLASH,
@@ -33,7 +44,6 @@ from gantry.views import lanes
 
 pytestmark = pytest.mark.verifies("gantry:FR-41")
 
-START = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
 HEALTH = "prometheus"
 SERVE = '\n[serve]\naddress = "127.0.0.1"\nlive_pages = {on}\n\n[refresh]\ndir = {refresh}\n'
 
@@ -102,20 +112,6 @@ def place(install, tmp_path):
 
 ONCE = {"gannet": 1, "tern": 1, "plover": 1, HEALTH: 3}
 NEVER = dict.fromkeys(ONCE, 0)
-
-
-class Clock:
-    """The live page's two clocks, moved by hand."""
-
-    def __init__(self, monkeypatch):
-        self.passed = 0.0
-        monkeypatch.setattr(live_page, "_now", lambda: START + timedelta(seconds=self.passed))
-        monkeypatch.setattr(live_page, "_monotonic", lambda: 1000.0 + self.passed)
-
-
-@pytest.fixture
-def clock(monkeypatch):
-    return Clock(monkeypatch)
 
 
 # --- the data file is never sent --------------------------------------------------------------

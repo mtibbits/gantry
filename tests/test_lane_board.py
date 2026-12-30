@@ -18,7 +18,7 @@ from pathlib import Path, PurePath
 import helpers_lanes as h
 import helpers_portfolio as hp
 import pytest
-from helpers_config import copy_samples, replace_bytes
+from helpers_config import append_bytes, copy_samples, replace_bytes
 from helpers_docs import markdown_text, section
 from helpers_links import symlink
 from test_build import spy_on
@@ -636,7 +636,7 @@ def test_all_folders_read_decides_the_same(tmp_path, change):
         issues = result.records["quarry"].issues
         issues["Issue-20"] = replace(issues["Issue-20"], stuck=dr.Record(dr.LISTED, None, "a reason"))
     some, every, (first, second) = both_ways(result, config)
-    assert first == second
+    assert first == replace(second, planning=first.planning)
     assert value_of(result, first) == value_of(result, second)
     assert len(every.records.issues) > len(some.records.issues)
 
@@ -715,13 +715,13 @@ def test_a_folder_that_changes_during_the_read(tmp_path, change):
         assert [(one.checklist, bool(one.stuck)) for one in kept] == [(None, True)] and unread == ["checklist"]
 
 
-def test_a_build_keeps_the_planning_side_only_with_the_key(tmp_path):
+def test_a_build_reads_every_issue_folder_only_with_the_key(tmp_path):
     copy = copy_samples(tmp_path)
-    assert read(copy)[1].planning is None
-    path = copy / "gantry.sample.toml"
-    path.write_bytes(path.read_bytes() + b"\n[serve]\nlive_pages = true\n")
+    without = read(copy)[1].planning.records
+    append_bytes(copy / "gantry.sample.toml", "\n[serve]\nlive_pages = true\n")
     result, got = read(copy)
     assert got.planning == lb.read_planning(result, config_of(copy), result.sites, got.reference, None)
+    assert len(without.issues) < len(got.planning.records.issues)
 
 
 def test_a_key_that_is_no_issue_here_stops_nothing(tmp_path):

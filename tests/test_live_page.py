@@ -6,7 +6,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from helpers_config import copy_samples, replace_bytes
+from helpers_config import append_bytes, copy_samples, replace_bytes
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
 from test_live_data_build import KEY
 from test_samples import ROOT
@@ -68,7 +68,7 @@ class Clock:
 def built(tmp_path_factory):
     """(config, {file: bytes}) of a build whose machines and Prometheus have addresses."""
     path = copy_samples(tmp_path_factory.mktemp("live-page")) / "gantry.sample.toml"
-    path.write_bytes(path.read_bytes() + KEY)
+    append_bytes(path, KEY)
     for name in MACHINES:
         replace_bytes(path, f'file = "live/{name}.json"', f'url = "http://{name}.example/snapshot.json"')
     replace_bytes(path, 'file = "live/health.json"', 'url = "http://prometheus.example"')

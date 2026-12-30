@@ -3,9 +3,10 @@
 import shutil
 
 import pytest
-from helpers_config import copy_samples, demo_build, replace_bytes, written_bytes
+from helpers_config import append_bytes, copy_samples, demo_build, replace_bytes, written_bytes
 from test_build import spy_on
 from test_lane_board import value_of
+from test_lanes_build import broken
 from test_nav import block
 from test_samples import ROOT
 
@@ -14,13 +15,12 @@ from gantry import live_data as ld
 from gantry.config import load_config
 
 FILE = "live-data.json"
-KEY = b"\n[serve]\nlive_pages = true\n"
+KEY = "\n[serve]\nlive_pages = true\n"
 
 
 def live(copy):
     """The samples copy with the key turned on."""
-    path = copy / "gantry.sample.toml"
-    path.write_bytes(path.read_bytes() + KEY)
+    append_bytes(copy / "gantry.sample.toml", KEY)
     return copy
 
 
@@ -28,10 +28,6 @@ def files_of(tmp_path, monkeypatch, copy):
     """(exit code, {path: bytes}, stdout, stderr) of `gantry build` on the copy."""
     code, out, stdout, stderr = demo_build(tmp_path, monkeypatch, copy=copy)
     return code, written_bytes(out), stdout, stderr
-
-
-def broken(*args, **kwargs):
-    raise RuntimeError("it broke")
 
 
 def test_key_on_writes_the_data(tmp_path, monkeypatch):
@@ -74,8 +70,7 @@ def test_key_off_writes_the_same_files(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
     code, files, stdout, stderr = files_of(tmp_path, monkeypatch, copy)
     assert code == 0 and FILE not in files and FILE not in stdout + stderr
-    path = copy / "gantry.sample.toml"
-    path.write_bytes(path.read_bytes() + KEY.replace(b"true", b"false"))
+    append_bytes(copy / "gantry.sample.toml", KEY.replace("true", "false"))
     shutil.rmtree(copy / "out")
     assert files_of(tmp_path, monkeypatch, copy) == (code, files, stdout, stderr)
 

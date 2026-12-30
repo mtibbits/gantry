@@ -45,7 +45,7 @@ from datetime import date, datetime, timedelta, timezone
 from gantry import actuals, binding, lane_board, live_data, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
-from gantry.config import Config, error_reason
+from gantry.config import Config, error_reason, live_pages_on
 from gantry.crosssite import resolve_foreign
 from gantry.devagent_records import (
     NOT_READ,
@@ -1043,7 +1043,7 @@ def _write_live_data(result, out, written):
     """Write the live data file (#290) beside a lane board that this build wrote, and add it to `written`. In any
     other case remove the one an earlier build left: it holds the text of private files. None, or what failed."""
     path = out / live_data.FILE
-    if result.lanes is None or result.lanes.planning is None or out / lanes.PAGE not in written:
+    if not live_pages_on(result.config) or out / lanes.PAGE not in written:
         try:
             remove_confined(result.roots, path, key="output_dir")
         except FileNotFoundError:

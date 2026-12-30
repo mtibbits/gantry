@@ -11,13 +11,13 @@ KEEP_SECONDS. A drawing that fails gives the page of the last build with one of 
 waited for that drawing and is not kept, so the next request draws again.
 """
 
-import sys
 import threading
 import time
 from datetime import datetime, timezone
 
 from gantry import lane_board, live_data, live_snapshot, machine_health
 from gantry.fires import fire_reference
+from gantry.snapshot_keeper import warn
 from gantry.views import lanes, nav
 
 # How long a drawn page is given to every reader, counted from the end of its drawing. It covers the question of the
@@ -55,13 +55,6 @@ def _monotonic() -> float:
     return time.monotonic()
 
 
-def _say(text):
-    try:
-        print(text, file=sys.stderr, flush=True)
-    except (OSError, ValueError):
-        pass  # a server whose stderr is gone still answers
-
-
 def _shown(at) -> str:
     return f"{at.astimezone(timezone.utc):%Y-%m-%d %H:%M:%S} UTC"
 
@@ -80,7 +73,7 @@ def _place(error) -> str:
 class LiveBoard:
     """One server's lane board. Safe to use from many threads."""
 
-    def __init__(self, config, roots, fetch, *, said=_say):
+    def __init__(self, config, roots, fetch, *, said=warn):
         self._config, self._roots, self._fetch, self._say = config, roots, fetch, said
         self._last, self._started = fetch.LastSnapshots(), _now()
         self._lock = threading.Lock()  # held over a whole drawing
