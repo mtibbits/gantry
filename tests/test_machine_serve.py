@@ -66,8 +66,10 @@ def snapshot(taken_at=TAKEN, text="ready"):
 class Snapshots(Taker):
     """A `take` whose every call waits for its own end(), and then gives a real Snapshot."""
 
+    make = staticmethod(snapshot)
+
     def __call__(self, stop):
-        return snapshot(super().__call__(stop).taken_at)
+        return self.make(super().__call__(stop).taken_at)
 
 
 @pytest.fixture
@@ -309,19 +311,11 @@ def whole(taken_at=TAKEN):
         issues=(IssueRecord("harbor", PLANTED, PLANTED, f"Kind: question\nReason: {PLANTED}\n"),))
 
 
-class Whole(Taker):
-    """As Snapshots, but nothing is missing from what it gives."""
-
-    def __call__(self, stop):
-        return whole(super().__call__(stop).taken_at)
-
-
 @pytest.fixture
-def whole_taker(clocks):  # noqa: F811
-    made = Whole(clocks)
-    yield made
-    for call in made.calls:
-        call.go.set()
+def whole_taker(taker):
+    """As `taker`, but nothing is missing from the snapshots it gives."""
+    taker.make = whole
+    return taker
 
 
 def metric(reply, name, *label):

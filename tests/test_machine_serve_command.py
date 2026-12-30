@@ -169,9 +169,8 @@ def test_the_command_line_alone_decides_what_is_served(home, monkeypatch, capsys
 
 
 def test_metrics_count_the_named_projects_alone(home, monkeypatch, capsys):
-    folder = home.planning("quarry") / "Issue-7"
-    folder.mkdir(parents=True)
-    (folder / "STUCK").write_bytes(b"Kind: question\nReason: Which crane?\n")
+    home.planning("quarry").mkdir()
+    home.write_issue("quarry", "Issue-7", stuck=b"Kind: question\nReason: Which crane?\n")
     counts = []
 
     def ask_both():

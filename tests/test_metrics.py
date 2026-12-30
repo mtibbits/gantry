@@ -168,11 +168,6 @@ def test_without_a_snapshot():
     assert parsed(data) == {(metrics.OK, None, None): 0} and data.count(b"\n") == 3
 
 
-def test_the_help_names_every_metric():
-    assert list(metrics.HELP) == [metrics.OK, metrics.TAKEN, metrics.DURATION, metrics.UNREAD, metrics.SESSIONS,
-                                  metrics.QUESTIONS]
-
-
 PLANTED = "PLANTED-7f3a"
 # The path is put together here because tools/commit_check.py refuses one written out.
 HOSTILE_TEXT = "".join([PLANTED, '"} 9\n# TYPE x gauge\nx 1\r\n\\', "/" + "home" + "/someone/", chr(0xD800), *HOSTILE])

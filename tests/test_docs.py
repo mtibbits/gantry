@@ -1521,14 +1521,11 @@ def test_readme_and_index_list_machine_serve():
 @pytest.mark.verifies("gantry:EI-15")
 def test_metrics_doc_lists_every_metric():
     """The code's side is an answer with nothing left out, so neither list can miss a name of the other."""
-    from datetime import datetime, timezone
-
     from gantry import metrics
-    from gantry.snapshot_keeper import Kept
-    from test_metrics import parsed
+    from test_metrics import given as metrics_of
+    from test_metrics import snapshot
 
-    taken = live_snapshot.Snapshot("gannet", datetime(2026, 12, 20, tzinfo=timezone.utc), 0, (), False, (), (), (), ())
-    given = parsed(metrics.metrics_text(Kept(taken, 1.5, (0, 0))))
+    given = metrics_of(snapshot())
     (rows,) = [table.rows for table in md_tables(_service("The metrics"))
                if table.header == ["Metric", "Value", "Left out when"]]
     names = [row[0].strip("`").split("{")[0] for row in rows]
