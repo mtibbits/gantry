@@ -1798,7 +1798,8 @@ level, such as the index, it is `sites/<name>.html#leaf-<key>`. A browser
 matches the fragment, as written, to the id. `gantry/links.py` builds the
 anchor and every href, so every view uses the same encoding, and the folder
 works opened from disk and under any path prefix. Besides the installation's
-own links in [the navigation bar](#the-navigation-bar), the only link that
+own links, in [the navigation bar](#the-navigation-bar) and beside a machine's
+health on the [lane board](lane-board.md#the-words-of-a-machine), the only link that
 leaves the folder is "About Gantry", in the stamp of a page built in sample mode
 ([The build stamp and sample mode](#the-build-stamp-and-sample-mode)). A test
 and the demo's check ([demo.md](demo.md)) refuse any other.
@@ -2117,9 +2118,10 @@ bar (`gantry/templates/nav_outside.css`):
   While the pointer is on the bar this is off, so a wheel can scroll the bar;
   when the pointer leaves, the bar goes back to the focused link.
 
-These are the only links on a page to an address of their own, and
-[the page checkers](page-safety.md#outside-links) accept each configured
-address in the bar and nowhere else.
+[The page checkers](page-safety.md#outside-links) accept each of these addresses in
+the bar and nowhere else. The only other links to an address of the
+installation's own are those beside a machine's health on the
+[lane board](lane-board.md#the-words-of-a-machine).
 
 ### Adding a view
 

@@ -321,9 +321,10 @@ acknowledging a security report within seven days (BRule-6).
   when it cannot tell. It takes no command from a transcript. {refines: SR-6}
 - FR-35: The lane board shows one row for each lane of the operator's lane
   plan (EI-13): its state in words with the reason, its open issues in order,
-  and an arrow to each issue in another lane that waits for one of them. The
-  lanes that need the operator stand out most. A lane whose state rests on a
-  snapshot that is no longer current says so. {refines: SR-7}
+  and an arrow to each issue in another lane that waits for one of them. It
+  shows each machine's health in words (EI-16). The lanes that need the
+  operator, and those whose machine is down, stand out most. A lane whose state
+  rests on a snapshot that is no longer current says so. {refines: SR-7}
 - FR-39: `gantry machine-serve` answers readers on the one address it is given
   with one machine's live snapshot (EI-12), of the projects its command line
   names. It answers only requests addressed to it, has no login, and lets no

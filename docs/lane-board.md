@@ -684,7 +684,9 @@ empty list is left out.
 ### Who may see it
 
 **The page is private.** It and the data block in it hold the names of sessions,
-what they wait for and the lane plan's notes. Keep the output folder as private as
+what they wait for and the lane plan's notes. With health, they also hold the
+machines' mount points or volumes, the names of their sensors, and the addresses
+of their links. Keep the output folder as private as
 a snapshot. What a session last said is not in it.
 
 A build deletes nothing. After you take the `lane_plan` key out, delete the
@@ -705,6 +707,19 @@ before them still has it until the next refresh that swaps new pages in.
   `unknown` as soon as the page opens.
 - The words of a late lane are fixed when the page is built. They name every
   machine that the state rests on, not only the late one.
+- A machine's health is as old as the page, and nothing on an open page says that
+  it got old.
+- With a server's address in the `[prometheus]` table, a build reads no health:
+  each machine says `health unknown (not read by a build)`.
+- Only an address where nobody answers in time gives the sentence about
+  Prometheus. A machine that is up and refuses the connection, as Linux does when
+  the service is stopped, gives `refused` as the snapshot's reason.
+- A lane whose live session is on another machine does not say that its own
+  machine is down. That machine's line at the top does.
+- A lane that says `machine down` can also rest on another machine's recent
+  snapshot, one that could not read its sessions. When that gets old on an open
+  page, the lane turns to the quiet `unknown`, with `Before that: machine down: …`
+  on its second line. A lane that needs you does the same.
 - Two devices whose clocks differ can show the same page differently.
 - With scripts off, no age is shown and no lane turns `unknown`: the page still
   gives the time at which each snapshot was taken.

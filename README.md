@@ -36,7 +36,7 @@ Every number on those pages comes from records already kept.
   attention. See [The week view page](docs/week-plan.md#the-week-view-page).
 - **Lane board**: one row for each place where a Claude session works through
   issues in order: what it is doing, whether it needs you and why, and what it
-  takes next. See [The page](docs/lane-board.md#the-page).
+  takes next. With Prometheus's answers it also shows how each machine is. See [The page](docs/lane-board.md#the-page).
 - **Look-back**: one page for each of the last weeks, showing which issues
   finished, on which machine and in which phases, when each was worked on or
   waited, and what was not measured. A build writes them when the

@@ -111,6 +111,10 @@ def test_lane_board_requirement():
     reqs = own_set().requirements
     assert str(reqs["gantry:FR-35"].refines) == "gantry:SR-7"
     assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35"]
+    text = normalised(reqs["gantry:FR-35"].text)
+    for phrase in ("shows each machine's health in words (ei-16)",
+                   "the lanes that need the operator, and those whose machine is down, stand out most"):  # #289
+        assert phrase in text, phrase
 
 
 def test_machine_service_requirement():

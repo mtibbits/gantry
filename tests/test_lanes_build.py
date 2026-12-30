@@ -258,11 +258,15 @@ def test_doc_states_the_page():
     text = markdown_text(ROOT / "docs" / "lane-board.md")
     page = " ".join(section(text, "## The page").split())
     for phrase in ("With no such key there is no page, no link to one, and no other change",
-                   "A lane plan that cannot be read still gives a page", "**The page is private.**"):
+                   "A lane plan that cannot be read still gives a page", "**The page is private.**",
+                   "the addresses of their links"):
         assert phrase in page, phrase
     limits = " ".join(section(text, "### What the page does not say").split())
     for phrase in ("is a picture of one moment", "120 seconds unless the config says otherwise",
-                   "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens"):
+                   "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens",
+                   "A machine's health is as old as the page", "a build reads no health",
+                   "gives `refused` as the snapshot's reason", "does not say that its own machine is down",
+                   "turns to the quiet `unknown`, with `Before that: machine down: …`"):
         assert phrase in limits, phrase
     assert {"the-page", "the-pages-value", "what-the-page-does-not-say"} <= heading_slugs(text)
 
