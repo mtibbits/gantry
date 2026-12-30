@@ -10,12 +10,18 @@
 # dev extra), the lock file of tests/page_script, and tests/devagent.pin and tests/devagent-latest.pin.
 # docs/runner-suite.md says what to read before running this as root.
 #
+# Without --check it adds the items that are missing, each built aside and moved into place whole. It never
+# replaces or removes what is there: a folder that is not right is named, for the administrator to remove.
+#
 # Exit 0 done; 1 an item is missing, wrong or refused, or a step failed; 2 usage.
 set -euo pipefail
 shopt -s nullglob
 export LC_ALL=C
 
 NODE_FLOOR=24.15.0
+NODE_SITE=https://nodejs.org/dist
+DEVAGENT=https://github.com/mtibbits/devagent
+PROVENANCE=tests/fixtures/devagent_records/written/Issue-6/provenance.json
 
 say() { printf 'runner_deps: %s\n' "$*" >&2; }
 die() { say "$*"; exit 1; }
@@ -67,8 +73,8 @@ print("\n".join(dev))' "$root/pyproject.toml" 2>/dev/null) ||
 
 # --- is an item there, and right? ------------------------------------------------------------------------
 # Each *_ok <folder> sets why when it returns 1. They run nothing that writes in the directory.
-# shellcheck disable=SC2329  # any_of calls them by name
 
+# shellcheck disable=SC2329  # any_of calls it by name
 node_ok() {
   local version want
   why="$1: bin/node does not run"
@@ -81,6 +87,7 @@ node_ok() {
     BASH_REMATCH[2] != want[1] ? BASH_REMATCH[2] > want[1] : BASH_REMATCH[3] >= want[2]))
 }
 
+# shellcheck disable=SC2329  # any_of calls it by name
 python_ok() {
   local out held=("$1"/lib/python3*/site-packages/*gantry*)
   why="$1: it holds gantry itself"
@@ -128,7 +135,141 @@ check() {
   printf '%s\n' "${lines[@]}"
 }
 
+# --- the fill ----------------------------------------------------------------------------------------------
+
+json_of() { # <file> <key>...: the string there
+  python3 -I -c '
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as file:
+    data = json.load(file)
+for key in sys.argv[2:]:
+    data = data[key]
+print(data)' "$@" 2>/dev/null || die "cannot read ${*:2} in $1"
+}
+
+same() { # <got> <want> <words>: else sets why
+  why="it $3 $1, not $2"
+  [ -n "$1" ] && [ "$1" = "$2" ]
+}
+
+exact() { # <item> <folder>: is it exactly what the commit pins? --check leaves this to tools/suite_results.py
+  local got want
+  why='it cannot be read'
+  case $1 in
+    modules)
+      got=$(json_of "$2/jsdom/package.json" version) || return 1
+      want=$(json_of "$root/tests/page_script/package.json" dependencies jsdom) || return 1
+      same "$got" "$want" 'holds jsdom' ;;
+    floor)
+      got=$(git -c safe.directory="$2" -C "$2" rev-parse HEAD) || return 1
+      want=$(json_of "$root/$PROVENANCE" devagent_commit) || return 1
+      same "$got" "$want" 'is at' ;;
+    latest)
+      got=$(json_of "$2/.claude-plugin/plugin.json" version) || return 1
+      same "$got" "${latest#devagent--v}" 'is at' ;;
+  esac
+}
+
+keep_or_refuse() { # <item with a fixed place>: a folder that is there must be right
+  local folder=$store/devagent/${!1-}
+  if [ "$1" = modules ]; then folder=$store/page-script/$lock; fi
+  if [ ! -e "$folder" ]; then return; fi
+  look "$1"
+  if [ -n "$found" ] && exact "$1" "$found"; then return; fi
+  die "$label: $folder is there but $why; remove it and run this again"
+}
+
+stage() { # a folder of the fill's own beside the items, so that a move into place is one rename
+  if [ -z "$staging" ]; then staging=$(mktemp -d "$store/.new.XXXXXX") || die "cannot write in $store"; fi
+}
+
+download() { # <url> <file>
+  curl --fail --silent --show-error --location --proto '=https' -o "$2" "$1" || die "$label: cannot download $1"
+}
+
+add_node() {
+  local site=$NODE_SITE/latest-v$node_major.x arch line archive name
+  case $(uname -m) in
+    x86_64) arch=x64 ;;
+    aarch64 | arm64) arch=arm64 ;;
+    *) die "$label: no archive for this processor" ;;
+  esac
+  download "$site/SHASUMS256.txt" "$staging/SHASUMS256.txt"
+  line=$(grep -E "^[0-9a-f]{64}  node-v$node_major\.[0-9]+\.[0-9]+-linux-$arch\.tar\.gz$" "$staging/SHASUMS256.txt") || line=''
+  if [ -z "$line" ] || [[ $line == *$'\n'* ]]; then die "$label: $site/SHASUMS256.txt does not list one archive"; fi
+  archive=${line##* }
+  name=${archive%.tar.gz}
+  if [ -e "$store/node/$name" ]; then die "$label: $why; remove $store/node/$name and run this again"; fi
+  download "$site/$archive" "$staging/$archive"
+  (cd "$staging" && sha256sum --check --status <<<"$line") || die "$label: $archive does not match its published checksum; refused"
+  # Run by root, tar would otherwise restore the archive's own owner and modes.
+  tar --no-same-owner --no-same-permissions -C "$staging" -xzf "$staging/$archive" || die "$label: cannot unpack $archive"
+  node_ok "$staging/$name" || die "$label: ${why#"$staging/"}; refused"
+  mv -T "$staging/$name" "$store/node/$name"
+}
+
+add_modules() {
+  local file work=$staging/page-script
+  mkdir "$work"
+  # Only these two: a project .npmrc would be read as well. cat, not cp: the modes are this script's own.
+  for file in package.json package-lock.json; do cat "$root/tests/page_script/$file" >"$work/$file"; done
+  # npm starts `node` from PATH, which must be the directory's own.
+  (cd "$work" && PATH="$node/bin:$PATH" npm ci --ignore-scripts --no-audit --no-fund --cache "$staging/npm-cache") >&2 ||
+    die "$label: npm ci failed"
+  exact modules "$work/node_modules" || die "$label: $why; refused"
+  mv -T "$work" "$store/page-script/$lock"
+}
+
+add_python() {
+  local work=$staging/python name
+  python3 -m venv "$work" >&2 || die "$label: python3 cannot make a virtual environment"
+  # Not --isolated: the administrator's proxy or index settings must work here.
+  "$work/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check "${dev[@]}" >&2 || die "$label: pip install failed"
+  "$work/bin/python" -m pip --disable-pip-version-check freeze >"$work/versions.txt" || die "$label: pip freeze failed"
+  python_ok "$work" || die "$label: ${why#"$work: "}; refused"
+  name=$(date -u +%Y%m%dT%H%M%SZ)
+  mv -T "$work" "$store/python/$name"
+}
+
+add_devagent() { # floor | latest
+  local tag=${!1} work=$staging/$1
+  git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$DEVAGENT" "$work" || die "$label: cannot clone $DEVAGENT"
+  exact "$1" "$work" || die "$label: $why; refused"
+  mv -T "$work" "$store/devagent/$tag"
+}
+
+fill() {
+  local tool item added=''
+  for tool in curl tar gzip sha256sum git python3; do
+    command -v "$tool" >/dev/null || die "$tool is not on PATH; the fill needs it"
+  done
+  umask 022 # the account that runs the suite reads all of it
+  mkdir -p "$store"/{node,page-script,python,devagent}
+  store=$(CDPATH='' cd -- "$store" && pwd -P)
+  staging=''
+  trap 'rm -rf -- "$staging"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  for item in "${items[@]}"; do
+    case $item in modules | floor | latest) keep_or_refuse "$item" ;; esac
+  done
+  for item in "${items[@]}"; do
+    look "$item"
+    if [ -z "$found" ]; then
+      stage
+      case $item in
+        floor | latest) add_devagent "$item" ;;
+        *) "add_$item" ;;
+      esac
+      say "added $label"
+      added=1
+      look "$item"
+    fi
+    if [ "$item" = node ]; then node=$found; fi
+  done
+  if [ -z "$added" ]; then say "nothing to add: $store has what this commit needs"; fi
+}
+
 read_wants
 if [ -d "$store" ]; then store=$(CDPATH='' cd -- "$store" && pwd -P) || die "cannot enter $store"; fi
-if [ -n "$checking" ]; then check; exit; fi
-die "filling is not written yet"
+if [ -n "$checking" ]; then check; else fill; fi

@@ -212,3 +212,73 @@ def results_xml(cases):
     body = "".join(f"<testcase classname=\"tests.test_a\" name={quoteattr(name)}>{inner[outcome](*(rest or ['']))}</testcase>"
                    for name, outcome, *rest in cases)
     return f"<testsuites><testsuite>{body}</testsuite></testsuites>"
+
+
+# --- what a fill downloads, all of it local ---------------------------------------------------
+
+RECORD = "RUNNER_TEST_RECORD"  # the folder the stand-ins below keep their notes in
+CURL = f'''\
+import json, os, shutil, sys
+from pathlib import Path
+record, args = Path(os.environ["{RECORD}"]), sys.argv[1:]
+with open(record / "curl.jsonl", "a", encoding="utf-8") as calls:
+    calls.write(json.dumps(args) + "\\n")
+shutil.copyfile(record / "web" / args[-1].rsplit("/", 1)[1], args[args.index("-o") + 1])
+'''
+# Node.js runs one thing here, npm's launcher, which finds it through `env node` as the real one does.
+NODE_STAND_IN = '#!/bin/sh\nif [ "$1" = --version ]; then echo v{version}; exit; fi\nexec /bin/sh "$@"\n'
+NPM_STAND_IN = f'''\
+#!/usr/bin/env node
+[ ! -e "${RECORD}/npm-fails" ] || {{ rm "${RECORD}/npm-fails"; echo "npm: no" >&2; exit 1; }}
+printf '%s\\n' "$@" >"${RECORD}/npm-args"
+ls -A >"${RECORD}/npm-folder"
+command -v node >"${RECORD}/npm-node"
+mkdir -p node_modules/jsdom
+echo '{{"version": "{JSDOM}"}}' >node_modules/jsdom/package.json
+'''
+
+
+def node_archive(web, version="24.15.0", checksum=None):
+    """A Node.js archive and its checksum list, as the download site has them."""
+    import hashlib
+    import io
+    import tarfile
+
+    folder, data = f"node-v{version}-linux-x64", io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:gz") as archive:
+        for name, text in (("node", NODE_STAND_IN.replace("{version}", version)), ("npm", NPM_STAND_IN)):
+            member = tarfile.TarInfo(f"{folder}/bin/{name}")
+            member.size, member.mode = len(text), 0o755
+            archive.addfile(member, io.BytesIO(text.encode("utf-8")))
+    write(web / "x", "").unlink()
+    (web / f"{folder}.tar.gz").write_bytes(data.getvalue())
+    right = hashlib.sha256(data.getvalue()).hexdigest()
+    write(web / "SHASUMS256.txt", "".join(f"{sha}  node-v{version}{rest}\n" for sha, rest in (
+        ("0" * 64, "-darwin-x64.tar.gz"), (checksum or right, "-linux-x64.tar.gz"),
+        ("1" * 64, "-linux-x64.tar.xz"), ("2" * 64, ".tar.gz"))))
+
+
+def wheel(folder, name, version, *requires):
+    import zipfile
+
+    stem = f"{name.replace('-', '_')}-{version}"
+    with zipfile.ZipFile(folder / f"{stem}-py3-none-any.whl", "w") as archive:
+        archive.writestr(f"{stem}.dist-info/METADATA", f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+                         + "".join(f"Requires-Dist: {r}\n" for r in requires))
+        archive.writestr(f"{stem}.dist-info/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+        archive.writestr(f"{stem}.dist-info/RECORD", "")
+
+
+def make_downloads(tmp, devagent):
+    """The stand-ins on PATH and the environment a fill runs with; its notes start empty."""
+    record, tools = tmp / "record", bin_folder(tmp)
+    record.mkdir()
+    node_archive(record / "web")
+    write(tools / "curl", f"#!{sys.executable}\n{CURL}", 0o755)
+    write(tools / "uname", "#!/bin/sh\necho x86_64\n", 0o755)
+    write(tools / "tar", f'#!/bin/sh\nprintf \'%s\\n\' "$@" >"${RECORD}/tar-args"\nexec {shutil.which("tar")} "$@"\n', 0o755)
+    wheel(record / "web", "stand-in-pytest", "7.1.0")
+    wheel(record / "web", "stand-in-xdist", "3.9.0", "stand-in-pytest>=7")
+    return {RECORD: str(record), "PIP_NO_INDEX": "1", "PIP_FIND_LINKS": str(record / "web"), "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{devagent.as_uri()}.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://github.com/mtibbits/devagent"}
