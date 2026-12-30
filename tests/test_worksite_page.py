@@ -67,7 +67,7 @@ PAGE_ASSETS = ("gantry/templates/worksite.html", "gantry/templates/index.html", 
                "gantry/templates/rtm.html", "gantry/static/rtm.js", "gantry/templates/look_back.html",
                "gantry/static/look_back.js", "gantry/templates/nav.css", "gantry/templates/lanes.html",
                "gantry/static/lanes.js", "gantry/templates/daily.html", "gantry/templates/nav_outside.css",
-               "gantry/static/daily.js")
+               "gantry/static/daily.js", "gantry/static/live.js")
 
 
 def fixture(name):
@@ -664,7 +664,7 @@ def test_page_assets_are_package_data():
     globs = setuptools["package-data"]["gantry"]
     assets = sorted(p.relative_to(ROOT / "gantry").as_posix()
                     for folder in ("templates", "static") for p in (ROOT / "gantry" / folder).iterdir())
-    assert assets == ["static/daily.js", "static/lanes.js", "static/look_back.js", "static/rtm.js", "static/schedule.js",
+    assert assets == ["static/daily.js", "static/lanes.js", "static/live.js", "static/look_back.js", "static/rtm.js", "static/schedule.js",
                       "static/week.js", "static/worksite.js", "templates/daily.html", "templates/index.html",
                       "templates/lanes.html", "templates/leaf_colours.css", "templates/leaf_phases.css", "templates/look_back.html",
                       "templates/nav.css", "templates/nav_outside.css", "templates/rtm.html", "templates/strategic.html",
