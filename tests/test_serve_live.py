@@ -225,7 +225,7 @@ def test_other_pages_and_other_spellings_are_the_built_ones(place):
     assert place.asked() == NEVER
 
 
-def test_head_and_query_use_the_kept_page(place, clock):
+def test_head_and_query_use_the_kept_page(place, clock):  # noqa: F811
     with running(place.config()) as server:
         head = request(server, "/lanes.html", method="HEAD")
         got, query, escaped = (request(server, target) for target in ("/lanes.html", "/lanes.html?x=1", "/lanes%2Ehtml"))
@@ -249,7 +249,7 @@ def test_the_shared_rules_hold(place):
 
 
 @pytest.mark.verifies("gantry:SR-3")
-def test_a_request_cannot_choose_an_address(place, clock):
+def test_a_request_cannot_choose_an_address(place, clock):  # noqa: F811
     with serving() as start:
         other = start(says(body_of(answer("gannet"))))
         address = other.url()
@@ -295,7 +295,7 @@ def asks_about_the_lamp():
     return says(body_of(json.dumps(doc).encode()))
 
 
-def test_a_changed_snapshot_shows_after_the_keep_time(place, clock):
+def test_a_changed_snapshot_shows_after_the_keep_time(place, clock):  # noqa: F811
     with running(place.config()) as server:
         first = page_of(server)
         assert lane_of(first, "lamp")["state"] == "idle"
@@ -351,7 +351,7 @@ def test_everything_hangs(place):
     assert states["tern", "stone"] == "unknown" and states["gannet", "cranes"] == "working"
 
 
-def test_a_failed_page_recovers_by_itself(place, clock, monkeypatch):
+def test_a_failed_page_recovers_by_itself(place, clock, monkeypatch):  # noqa: F811
     real = lane_board.lane_value
     monkeypatch.setattr(lane_board, "lane_value", breaks())
     with running(place.config()) as server:
@@ -366,7 +366,7 @@ def test_a_failed_page_recovers_by_itself(place, clock, monkeypatch):
             assert page.reloads() == 1 and shown.attrs["data-live"] == "drawn" and "Live data read" in shown.text
 
 
-def test_a_page_left_open_stays_current(place, clock):
+def test_a_page_left_open_stays_current(place, clock):  # noqa: F811
     """Snapshots that change only their time, for ten minutes; the limit is two."""
     def fresh(name):
         def handler(conn, server):
@@ -440,7 +440,7 @@ def second_build(place):
 
 
 @pytest.mark.parametrize("fails", [False, True])
-def test_a_swap_during_the_fetch(place, clock, monkeypatch, fails):
+def test_a_swap_during_the_fetch(place, clock, monkeypatch, fails):  # noqa: F811
     """A new build comes, and the old one is deleted, while the machines are asked."""
     def without_line(page):
         return page.replace(line(page), "")
