@@ -50,10 +50,12 @@ from page_script.harness import (
     open_page,
     run_function,
 )
-from helpers_docs import section
+from helpers_docs import markdown_text, section
 from helpers_gate import gate_run
+from test_pages_workflow import _steps, read_workflow
 from test_samples import ROOT
 from test_source_scan import ALLOW
+from test_test_workflow import SUITE_STEPS
 
 COMMENT_OPEN = "<" + "!--"
 KNOWN_BAD = RULES_PATH.parent / "known_bad"
@@ -1449,11 +1451,14 @@ def test_test_workflow_installs_node():
         at = hits[0]
     assert "os: [ubuntu-latest, windows-latest]" in lines
     assert 'python: ["3.11", "3.x"]' in lines
-    # The only conditional steps are the two Linux-only demo steps (#12): the sample portfolio
-    # needs devagent's toolchain, and the console-script build reads that document.
-    guarded = [lines[n + 1] for n, line in enumerate(lines) if line.startswith(("if:", "- if:"))]
-    assert [line for line in lines if line.startswith(("if:", "- if:"))] == ["- if: runner.os == 'Linux'"] * 2
-    assert guarded == ["run: python tools/sample_portfolio.py", "run: gantry build --config samples/gantry.sample.toml"]
+    # The only conditional steps: the suite's own (#245), and the two Linux-only demo steps (#12): the
+    # sample portfolio needs devagent's toolchain, and the console-script build reads that document.
+    steps = _steps(read_workflow(markdown_text(ROOT / WORKFLOW)), "pytest")
+    assert [(step["if"], step["run"]) for step in steps if "if" in step] == [
+        *((step["if"], step["run"]) for step in SUITE_STEPS),
+        ("runner.os == 'Linux'", "python tools/sample_portfolio.py"),
+        ("runner.os == 'Linux'", "gantry build --config samples/gantry.sample.toml"),
+    ]
     assert not [line for line in lines if "run:" in line and "&&" in line]
 
 
