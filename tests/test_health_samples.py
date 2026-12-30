@@ -16,7 +16,7 @@ from test_samples import ROOT
 
 pytestmark = pytest.mark.verifies("gantry:EI-16")
 
-FOUND = {"gannet": machine_health.UP, "tern": machine_health.STRAINED, "plover": machine_health.DOWN}
+FOUND = {"gannet": machine_health.UP, "tern": machine_health.DOWN, "plover": machine_health.STRAINED}
 
 
 def test_sample_health(tmp_path):
@@ -29,9 +29,9 @@ def test_sample_health(tmp_path):
     gannet, tern, plover = got.values()
     # A busy, healthy machine: a sensor at 94%, and a full tmpfs that is not a disk.
     assert (gannet.reasons, gannet.figures[-1].value) == ((), 94)
-    assert [(f.kind, f.where) for f in tern.figures if f.over] == [(machine_health.DISK, "C:")]
-    assert tern.reasons == ("disk is over its limit", "no figure for sensor")
-    assert plover.reasons == ("no target of the machine answered Prometheus in the last 90 seconds",)
+    assert [(f.kind, f.where) for f in plover.figures if f.over] == [(machine_health.DISK, "C:")]
+    assert plover.reasons == ("disk is over its limit", "no figure for sensor")
+    assert tern.reasons == ("no target of the machine answered Prometheus in the last 90 seconds",)
     text = (ROOT / "samples" / "live" / "health.json").read_text(encoding="utf-8")
     assert '"fstype": "tmpfs"' in text and '"volume": "HarddiskVolume' in text
 

@@ -7,9 +7,12 @@ already, and gives each machine in the installation config one **health** with
 its reasons and figures. `gantry/machine_health.py` holds the rules on this
 page.
 
-**Nothing asks Prometheus yet.** `gantry serve` will, and pages will show the
-result. `gantry build` never does: with a server's address in the config, each
-machine is `unknown`, `not read by a build`.
+The [lane board](lane-board.md#the-words-of-a-machine) shows each machine's
+health, and what it means for the machine's lanes.
+
+**Nothing asks Prometheus yet.** `gantry serve` will. `gantry build` never does:
+with a server's address in the config, each machine is `unknown`, `not read by a
+build`. A build shows a health only from a [file of answers](#the-health-file).
 
 ## The healths
 

@@ -87,7 +87,7 @@ reword it and that test together. -->
 | `[refresh]` | table | no | none | the refresh job's settings, which `gantry refresh` reads ([the job](refresh-and-serve.md)); `gantry build` reads the update record in its `dir`, a read-only root, and its `interval_minutes`, both for [the daily page](daily-screen.md#what-stops-confirmation) | #35 |
 | `[machine.<name>]` | table | no | none | one table per machine whose live snapshot Gantry reads ([the format](live-snapshot.md)); the name matches `[A-Za-z0-9][A-Za-z0-9_.-]*` (any other is refused) and is the machine's name in its snapshot | #278 |
 | `[live]` | table | no | none | settings for every machine's live snapshot | #278 |
-| `[prometheus]` | table | no | none | the installation's Prometheus server, or a file of its answers, from which Gantry works out [each machine's health](machine-health.md), and the limits it uses. No page shows health yet | #287 |
+| `[prometheus]` | table | no | none | the installation's Prometheus server, or a file of its answers, from which Gantry works out [each machine's health](machine-health.md), and the limits it uses. The [lane board](lane-board.md#the-words-of-a-machine) shows it | #287 |
 | `lane_plan` | path | no | none | the operator's lane plan, a TOML file that says which lanes exist, on which machine, and which issues each takes in which order ([format](lane-plan.md)); with it, `gantry build` writes the [lane board](lane-board.md#the-page), `lanes.html`; without it there is no such page and no link to one | #283 |
 | `[serve]` | table | no | none | the page server's settings, which only `gantry serve` reads ([serving](refresh-and-serve.md#serving-the-pages)) | #64 |
 | `[look_back]` | table | no | none | the weekly look-back pages that a full `gantry build` writes ([the pages](look-back.md#the-pages-a-build-writes)); with no table no such page is written and every other page is unchanged, and an empty table takes both defaults | #300 |
@@ -120,6 +120,7 @@ Keys of a `[machine.<name>]` table:
 | `prometheus_label` | a string: a Prometheus label name of ASCII letters, digits and `_`, with no digit first and not `__` first (any other name is refused, also the UTF-8 names that Prometheus 3 allows) | no, but together with `prometheus_value` | none | the name of the label that identifies the machine in Prometheus. It must be a target label, one that Prometheus itself puts on every target of the machine, since the `up` series has no other ([setting it up](machine-health.md#setting-it-up)). A machine with none has the health `unknown`. It may be set without a `[prometheus]` table | #287 |
 | `prometheus_value` | a string of 1 to 128 printable characters | no, but together with `prometheus_label` | none | that label's value for this machine, compared exactly; quotes and backslashes are allowed, and stand for themselves | #287 |
 | `travels` | true or false | no | `false` | `true` for a machine that may be out of reach with nothing wrong, such as a laptop: when no target of it answers Prometheus it is `away`, not `down` | #287 |
+| `link` | table | no | none | a link of the machine's own, such as a dashboard with its history: the [lane board](lane-board.md#the-words-of-a-machine) shows it beside the machine's health, so only when there is a `[prometheus]` table. Its keys are those of a `[[link]]` table, below | #289 |
 
 Keys of the `[live]` table:
 
@@ -161,11 +162,11 @@ Keys of the `[look_back]` table:
 | `week_start` | a string: a day and a 24-hour time with one space between, such as `"friday 09:00"`; the day is a full English name in any case, the hour is `00` to `23` and the minute `00` to `59` (a short name, `24:00`, a missing time or a space before or after is refused) | no | `"monday 00:00"` | the local day and time at which a look-back week starts. Local time is the build machine's, as for `as_of`; in [sample mode](demo.md) it is UTC. When the time is one that the clock skips on that day, the week starts within the hour of it: the file name and the links between weeks give the time written here, and the page's own heading gives the instant, so the two can differ on that one week | #300 |
 | `weeks` | an integer from 1 to 26 (a float or a boolean is refused) | no | `4` | how many weeks before the week in progress get a page; a build writes one page more than this, for the week in progress | #300 |
 
-Keys of a `[[link]]` table:
+Keys of a `[[link]]` table, and of a machine's `link` table:
 
 | Key | Type | Required | Default | Meaning | Owner |
 |---|---|---|---|---|---|
-| `label` | a string of 1 to 30 printable characters, with no space at either end | yes | none | the link's words in the bar | #293 |
+| `label` | a string of 1 to 30 printable characters, with no space at either end | yes | none | the link's words | #293 |
 | `address` | a string of at most 2048 characters: `https://`, a host of lower-case letters, digits, `-` and `.`, an optional port, a path of letters, digits and `._~-` between slashes, and an optional query, `?` and then letters, digits and `._~&=-` | yes | none | where the link goes. The path may be absent and may end in one `/`. A user name, a fragment (`#`), a `%`, a space, an empty path segment, and a `.` or `..` segment are refused, as is a host that ends in a number but is not an IP address of four numbers from 0 to 255; the message does not repeat the address, which may hold a password. Gantry never opens the address or checks that it answers | #293 |
 | `allow_http` | true or false | no | `false` | `true` lets this link's address start with `http://`; it does nothing to an `https` one | #293 |
 
@@ -178,6 +179,10 @@ address = "https://monitor.example/computers?view=all"
 label = "Garage"
 address = "http://garage:3000"
 allow_http = true
+
+[machine.gannet.link]
+label = "History"
+address = "https://monitor.example/gannet"
 ```
 
 Keys of the `[requirements]` table:
@@ -610,7 +615,7 @@ A later issue that needs a key adds it, in its own change, to:
    `PROMETHEUS_KEYS` for a key of the `[prometheus]` table,
    `SERVE_KEYS` for a key of the `[serve]` table, `LOOK_BACK_KEYS` for
    a key of the `[look_back]` table, or `LINK_KEYS` for a key of a
-   `[[link]]` table), with its
+   `[[link]]` table or of a machine's `link`), with its
    type, whether it is required, its default and its owning issue;
 2. a field of the same name on `Config` (or `SiteOverride` for a per-site
    key, `RequirementsSettings` for a `[requirements]` key,

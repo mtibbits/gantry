@@ -33,9 +33,9 @@ from http.client import HTTPConnection, HTTPException
 from typing import NamedTuple
 from urllib.parse import urlsplit
 
-from gantry.live_snapshot import MAX_BYTES, Snapshot, lists_sessions
+from gantry.live_snapshot import MAX_BYTES, NO_ANSWER, Snapshot, lists_sessions
 
-NO_ANSWER, REFUSED, WRONG_STATUS, TOO_LARGE = "no answer", "refused", "wrong status", "too large"
+REFUSED, WRONG_STATUS, TOO_LARGE = "refused", "wrong status", "too large"
 REASONS = (NO_ANSWER, REFUSED, WRONG_STATUS, TOO_LARGE)
 
 DEFAULT_PORTS = {"http": 80, "https": 443}

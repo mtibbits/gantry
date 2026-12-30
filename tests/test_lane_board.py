@@ -27,7 +27,7 @@ from gantry import devagent_records as dr
 from gantry import lane_board as lb
 from gantry import lane_states, live_snapshot, phases
 from gantry.build import build_all
-from gantry.config import load_config
+from gantry.config import LinkSettings, load_config
 from gantry.lane_plan import PLAN_UNREADABLE, LaneProblem
 from gantry.live_records import NOT_READ, OLDER, PARTED, SAME_LOG
 from gantry.live_snapshot import BY_SERVER, MachineSnapshot, NotRead
@@ -44,9 +44,11 @@ CI = "waiting (16): tests: pending"
 A, B, C = (h.entry(f"entry {n}", 100 - n, step="draft") for n in range(3))
 
 
-def inputs(*args, **parts):
-    """What read_lanes gives for these."""
-    return lb.LaneInputs(*h.decide_parts(*args, **parts))
+def inputs(*args, health=None, links=None, answered_within=90, heard_since=None, **parts):
+    """What read_lanes gives for these. `health` lists each machine's; with None, health is not configured."""
+    known = None if health is None else {one.machine: one for one in health}
+    return lb.LaneInputs(*h.decide_parts(*args, **parts), health=known, links=links or {},
+                         answered_within=None if health is None else answered_within, heard_since=heard_since)
 
 
 def value(*args, roots=NO_ROOTS, pages=("harbor", "quarry"), **parts):
@@ -98,9 +100,18 @@ def full_board():
         parts=dict(planning=[parted[1]], glyphs={11: "x"}, problems=[LaneProblem("bad_lane", "lane[8]", "a fault")]))
 
 
-def full_value():
+def full_value(**parts):
     board = full_board()
-    return value(board["lanes"], *board["machines"], **board["parts"])
+    return value(board["lanes"], *board["machines"], **board["parts"], **parts)
+
+
+FULL_HEALTH = (h.health("gannet", "strained"), h.health("tern", "down"), h.health("plover", "up"))
+
+
+def full_value_with_health():
+    return full_value(health=FULL_HEALTH,
+                      links={"gannet": LinkSettings("History", "https://monitor.example/gannet", False)},
+                      heard_since=h.LONG_AGO)
 
 
 # --- the shape --------------------------------------------------------------------------------
@@ -129,6 +140,10 @@ def objects(got):
         "A session": [*got["sessions"], *(session for lane in lanes for session in lane["sessions"])],
         "A problem": got["problems"],
         "A notice": got["notices"],
+        "A machine's health": [one["health"] for one in got["machines"] if one["health"] is not None],
+        "A figure": [figure for one in got["machines"] if one["health"] for figure in one["health"]["over"]],
+        "A machine's link": [one["link"] for one in got["machines"] if one["link"] is not None],
+        "A lane's health": [lane["health"] for lane in lanes if lane["health"] is not None],
     }
 
 
@@ -140,7 +155,7 @@ def value_tables():
 
 def test_the_keys_are_the_ones_the_docs_state():
     stated = {heading: keys for (heading, first), keys in value_tables().items() if first == "Key"}
-    found = objects(full_value())
+    found = objects(full_value_with_health())
     assert stated.keys() == found.keys()
     for heading, made in found.items():
         assert made, heading
@@ -157,7 +172,7 @@ def times(item):
     """Every value under a time's key."""
     if isinstance(item, dict):
         for key, one in item.items():
-            if key in ("reference", "taken_at", "seen_at", "since"):
+            if key in ("reference", "taken_at", "seen_at", "since", "heard_since"):
                 yield one
             else:
                 yield from times(one)
@@ -176,7 +191,7 @@ def test_every_time_has_one_form():
     assert [lane["since"] for lane in got["lanes"]] == ["2026-01-20T11:51:00Z"] * 2 + ["2026-01-20T09:00:00Z"]
     assert got["reference"] == "2026-01-20T12:00:00Z"
     assert (got["sessions"][0]["since"], got["sessions"][0]["seen_at"]) == (LONG_AGO, TAKEN)
-    for one in (got, full_value()):
+    for one in (got, full_value_with_health()):
         written = [time for time in times(one) if time is not None]
         assert len(written) >= 7
         assert all(live_snapshot.TIME_RE.fullmatch(time) for time in written), written
@@ -210,16 +225,16 @@ def test_the_value_is_made_from_its_inputs_alone(monkeypatch):
         raise AssertionError("the function opened a file")
 
     board = full_board()
-    given = inputs(board["lanes"], *board["machines"], **board["parts"])
+    given = inputs(board["lanes"], *board["machines"], **board["parts"], health=FULL_HEALTH)
     before = copies.deepcopy(given)
     frozen = replace(given, **{name: types.MappingProxyType(getattr(given, name))
-                               for name in ("machines", "last_read", "records")})
+                               for name in ("machines", "last_read", "records", "health", "links")})
     monkeypatch.setattr(lb, "datetime", NoClock)
     monkeypatch.setattr(live_snapshot, "datetime", NoClock)
     monkeypatch.setattr(builtins, "open", no_open)
     got = lb.lane_value(frozen, roots=NO_ROOTS, pages=("harbor", "quarry"), **PAGE)
     monkeypatch.undo()
-    assert got == full_value()
+    assert got == full_value(health=FULL_HEALTH)
     assert given == before
 
 
@@ -332,7 +347,8 @@ def test_each_way_a_snapshot_can_stand():
     for machine, last, kind, taken_at, reason, not_read in STANDS:
         got = value(h.lane(6), machine, last_read=[last] if last else [])
         assert got["machines"] == [
-            {"name": "gannet", "kind": kind, "taken_at": taken_at, "reason": reason, "not_read": not_read}], kind
+            {"name": "gannet", "kind": kind, "taken_at": taken_at, "reason": reason, "not_read": not_read,
+             "health": None, "link": None}], kind
 
 
 @pytest.mark.parametrize("own, kind, past", [

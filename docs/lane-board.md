@@ -161,6 +161,12 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 | `issues` | every issue of the lane, in its order |
 | `sessions` | the sessions on its issues |
 | `rests_on` | the machines whose snapshots gave the state: when one of them gets old, it may no longer hold |
+| `runs_on` | the machines the lane runs on, at least one: those of its live sessions; with none, those that its state needs and that do not say what their sessions do now; else its own |
+
+| `LaneMachine` | |
+|---|---|
+| `machine` | the machine |
+| `silent` | why it does not say what its sessions do now, or `None` |
 
 | `IssueRef` | |
 |---|---|
@@ -265,6 +271,12 @@ or has no form in UTC.
 | `sessions` | the sessions whose issue is not known or in no lane | there is none |
 | `problems` | the lane plan's problems, in its order | there is none |
 | `notices` | what you should know of the copies of issues' files | there is nothing |
+| `answered_within` | the config's `answered_within_seconds`: how far back Prometheus was asked | health is not configured |
+| `heard_since` | since when the server listens to the machines | in a build |
+
+Health is configured when the config has a `[prometheus]` table
+([config.md](config.md#keys)). Without one, nothing about
+health or a machine's link is in the value.
 
 ### A machine
 
@@ -275,6 +287,8 @@ or has no form in UTC.
 | `taken_at` | when the snapshot was taken | `never` and `by_server` |
 | `reason` | why there is no current snapshot | `current` and `in_part` |
 | `not_read` | what that snapshot says it could not read | nothing, or there is no snapshot |
+| `health` | how the machine is, below | health is not configured |
+| `link` | the link beside its health, below | its config table has none, or health is not configured |
 
 | Kind of machine | When |
 |---|---|
@@ -284,6 +298,31 @@ or has no form in UTC.
 | `last_read` | it gives none now, and the last one read is used; never in a build |
 | `never` | it gives none, and none is left from before |
 | `by_server` | it has an address, which only a running server reads, not a build |
+
+### A machine's health
+
+| Key | Holds | When empty |
+|---|---|---|
+| `health` | `up`, `strained`, `down`, `away` or `unknown` ([machine-health.md](machine-health.md)) | |
+| `over` | the figures over their limits | it is not `strained` |
+| `why` | the other reasons for its health | there is none |
+
+### A figure
+
+| Key | Holds | When null |
+|---|---|---|
+| `kind` | `load per core`, `CPU use`, `memory`, `disk` or `sensor` | |
+| `where` | the disk's mount point or volume, or the sensor's name | it is about the whole machine |
+| `value` | the figure, in percent but for the load | |
+| `limit` | its limit in the config | |
+| `unit` | what stands after both: `%`, or nothing for the load | |
+
+### A machine's link
+
+| Key | Holds |
+|---|---|
+| `label` | its text |
+| `href` | its address, as the config has it |
 
 ### An unread part
 
@@ -310,6 +349,34 @@ or has no form in UTC.
 | `rests_on` | the machines whose snapshots gave the state | |
 | `sessions` | the sessions on its issues, finished ones too | there is none |
 | `issues` | its open issues in the plan's order, the held-back ones last | none is open |
+| `health` | the health of the machine it runs on, below | health is not configured |
+
+### A lane's health
+
+| Key | Holds | When null or empty |
+|---|---|---|
+| `machine` | the machine it is about | |
+| `health` | that machine's health; `unknown` for one that is not configured | |
+| `silent` | why that machine does not say what its sessions do now | it does |
+| `no_answer` | whether that is for the reason [`no answer`](live-snapshot.md#fetching-one) | |
+| `was_working` | whether a session of the lane there was at work, or waited for its own job, when last heard from | |
+| `stranded` | for each machine in `runs_on` that is `down` and has some, its name in `machine` and in `issues` the issues stranded there, as the lane shows them | the machine is not `down`, or none is stranded |
+
+- Of several machines in `runs_on`, one gives the lane its health: the first that
+  is `down`, then `away` with `was_working`, `away`, `strained`, `up`, `unknown`.
+  Of two that are `down`, one with stranded issues comes first, then one with
+  `was_working`; of two alike, the first in `runs_on`. `stranded` has the same
+  order.
+- When that one is `down`, nothing is stranded there and no session was working
+  there, it gives way to one where a session was working and whose health is
+  neither `down` nor `unknown`.
+- So a lane whose live session is on another machine never takes the health of
+  its own. A past session elsewhere does not hide what is stranded on the own
+  machine.
+- A stranded issue is an open one that is neither held back nor parked, and that
+  a session of the lane on that machine holds, now or when last heard from. One
+  that no session holds is stranded on the lane's own machine. It need not have
+  been started: with the machine gone, the planning copy may still call it `new`.
 
 ### A ref
 
@@ -474,6 +541,10 @@ line also says what it was doing when its snapshot is old or gone:
 - `{machine}'s sessions were read in part: {what}.` This is for a recent snapshot
   that could not read all its sessions, and only when it gave one.
 
+After a server restart, a machine that gave nothing usable since then has another
+sentence: `What it was doing is not known: {machine} has given no usable snapshot
+since the server started at {at}.` A build never says it.
+
 | Session's state | Words |
 |---|---|
 | `working` | `working` |
@@ -481,6 +552,34 @@ line also says what it was doing when its snapshot is old or gone:
 | `needs_operator` | `waiting for you` |
 | `idle` | `idle` |
 | `unknown` | `in a state that is not known` |
+
+### What a machine's health changes in a row
+
+Each lane takes the health of [one machine](#a-lanes-health), which need not be
+its own. When health is not configured or `unknown`, the row is as above.
+
+| Health | The machine's snapshot | Word | Reason |
+|---|---|---|---|
+| `up`, `strained` | current, or its sessions could be read | as above | as above |
+| `up`, `strained` | missing, with the reason [`no answer`](live-snapshot.md#fetching-one) | `unknown` | `the machine answered Prometheus in the last {n} seconds, but Gantry's service is not answering` |
+| `up`, `strained` | missing for another reason, old or unreadable, or with no sessions | `unknown` | the snapshot's own |
+| `up`, `strained` | only a server reads it | as above | as above |
+| `down` | any | `machine down` | `stranded on {machine}: {issues}`, once for each machine of the lane that is down and has some, with `; ` between; or `no issue is stranded on {machine}` |
+| `away` | any | `machine away` | `{machine} travels and is out of reach`, and `; a session was working when it was last heard from` if one was |
+
+- Here `{n}` is the config's `answered_within_seconds`. The sentence ends with ` (on
+  {machine})` when that is not the lane's own machine.
+- `machine down`, and `machine away` with a session that was working, look like
+  `needs you`: a filled badge in capitals and a solid bar. Another `machine away`
+  has a dotted bar and a muted word.
+- An issue is stranded when it is open, neither held back nor parked, and was the
+  work of that machine. A session was working when it was `working` or
+  `waiting_on_job`.
+- The second line of a lane on a strained machine also says `{machine} is
+  strained.`, after since when.
+- For `down` and `away`, the second line says first what that machine was doing. For
+  one that only a server reads: `What it was doing is not known: only the server
+  reads {machine}.`
 
 ### The words of a box
 
@@ -524,6 +623,27 @@ plan gives no lane.`
 | `last_read` | `{name}: no snapshot now ({reason}); the last one read was taken {at}` |
 | `never` | `{name}: no snapshot ({reason})` |
 | `by_server` | `{name}: not read by a build` |
+
+When [health is configured](config.md#keys), the machine's health stands before
+that, as in `tern: down (no target of the machine answered Prometheus in the last
+90 seconds); old snapshot, taken …`. `by_server` then reads `snapshot not read by a
+build`.
+
+| Health | Words | Cue beside color |
+|---|---|---|
+| `up` | `up` | bold |
+| `strained` | `strained` | bold and underlined |
+| `down` | `down` | a filled badge in capitals |
+| `away` | `away` | bold |
+| `unknown` | `health unknown` | bold |
+
+In brackets after the word are the reasons ([machine-health.md](machine-health.md)).
+For each figure over its limit, that is `{what} at {value}, limit {limit}`: `disk
+C: at 97.2%, limit 95%`. A value has one decimal, or more when it would else read
+as its limit.
+
+A machine's own link, from the `link` table of its config, stands right after the
+word, so that a line cut to fit still shows it. It is not shown without health.
 
 After `{at}` stands the snapshot's age. The sample has a fixed one: `40 seconds
 before the sample's time`. On every other page the script writes it, by the clock
@@ -570,7 +690,9 @@ empty list is left out.
 ### Who may see it
 
 **The page is private.** It and the data block in it hold the names of sessions,
-what they wait for and the lane plan's notes. Keep the output folder as private as
+what they wait for and the lane plan's notes. With health, they also hold the
+machines' mount points or volumes, the names of their sensors, and the addresses
+of their links. Keep the output folder as private as
 a snapshot. What a session last said is not in it.
 
 A build deletes nothing. After you take the `lane_plan` key out, delete the
@@ -591,6 +713,24 @@ before them still has it until the next refresh that swaps new pages in.
   `unknown` as soon as the page opens.
 - The words of a late lane are fixed when the page is built. They name every
   machine that the state rests on, not only the late one.
+- A machine's health is as old as the page, and nothing on an open page says that
+  it got old.
+- With a server's address in the `[prometheus]` table, a build reads no health:
+  each machine with a Prometheus label says `health unknown (not read by a
+  build)`.
+- A build fetches no snapshot either, so the sentence about Prometheus comes only
+  from a server (#290). It stands for the reason `no answer`, which a wrong host
+  name in the config also gives ([the reasons](live-snapshot.md#fetching-one)). A
+  machine that is up and refuses the connection, as Linux does when the service
+  is stopped, gives `refused` as the snapshot's reason.
+- A lane does not say that its own machine is down when its live session is on
+  another machine, or when nothing is stranded on its own and a session was
+  working [on another one](#a-lanes-health). The line of its own machine at the
+  top does.
+- A lane that says `machine down` can also rest on another machine's recent
+  snapshot, one that could not read its sessions. When that gets old on an open
+  page, the lane turns to the quiet `unknown`, with `Before that: machine down: …`
+  on its second line. A lane that needs you does the same.
 - Two devices whose clocks differ can show the same page differently.
 - With scripts off, no age is shown and no lane turns `unknown`: the page still
   gives the time at which each snapshot was taken.

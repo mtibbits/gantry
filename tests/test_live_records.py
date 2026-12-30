@@ -478,9 +478,10 @@ def test_the_sample_machines(tmp_path):
     assert {key for key, value in got.items() if name_of(value.source) == "gannet"} == {
         ("harbor", "Issue-6"), ("harbor", "Issue-13")}
     assert got["harbor", "Issue-13"].stuck is not None and got["harbor", "Issue-13"].unused[0].why == lr.SAME_LOG
-    assert {key for key, value in got.items() if value.unknown} == {("quarry", "Issue-4")}
+    assert {key for key, value in got.items() if value.unknown} == {
+        ("quarry", "Issue-4"), ("quarry", "Issue-8")}  # tern's session works on the second; no copy has its files
     assert got["quarry", "Issue-4"].source is None
-    assert len(got) == len(issues) + 1 and len(issues) > 10
+    assert len(got) == len(issues) + 2 and len(issues) > 10
     assert all(value.left_over is None for value in got.values())  # tern is old, and plover is missing
 
 

@@ -90,15 +90,18 @@ public tools (in prose, in the `samples/devagent/` folder name and in
   dependency of an issue it does not list, and one checklist it could not
   read. Its two harbor records are the text of `harbor/Issue-13` and
   `harbor/Issue-6`; change those files and the snapshot together.
-  `tern.json` was taken almost two hours before, so it is old. The third
+  `tern.json` was taken almost two hours before, so it is old. It holds one
+  session, at work on `quarry/Issue-8`, whose files no copy has, so its phases
+  are not known. The third
   machine, `plover`, names a file that does not exist on purpose. A build
   reads the snapshots for `lanes.html`.
   `health.json` holds what a Prometheus would answer about the three (#287),
   in [Gantry's form](../docs/machine-health.md#the-health-file): cut down from
   real recorded answers (`tests/fixtures/machine_health/`), dated 20 seconds
   before the `as_of`, with the names above. `gannet` is up, with a sensor at 94% of its
-  critical value and a full `tmpfs`; `tern` is strained, with its `C:` disk
-  raised to 97%; `plover` is down. No page shows it yet.
+  critical value and a full `tmpfs`; `tern` is down, so the issue of its session
+  is stranded there; `plover` is strained, with its `C:` disk raised to 97%.
+  `lanes.html` shows all three.
 - `gantry.sample.toml`: the sample installation config (#7); its paths are
   relative to `samples/` and its pages go to the ignored `samples/out/`.
   Its `[look_back]` table (#300) asks for the look-back pages of the week
