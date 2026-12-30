@@ -61,6 +61,10 @@ those two fields (#235) runs devagent's own aggregator there
 It is never bumped: it goes when this pin moves to that release or past
 it, as #39's second pin did when the pin moved.
 
+`tools/runner_deps.sh` clones both releases too, for the hosts that run the
+suite with no network. Moving a pin means running it again on each of them
+([runner-suite.md](runner-suite.md#filling-it)).
+
 ## Where the records are
 
 devagent keeps an issue's records in `<planning directory>/<issue>/`

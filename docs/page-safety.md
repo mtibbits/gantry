@@ -528,7 +528,9 @@ npm ci --prefix tests/page_script
 ```
 
 `node_modules` is never committed; every fresh checkout or worktree runs
-`npm ci --prefix tests/page_script` again. Before Node.js 24 reaches its end
+`npm ci --prefix tests/page_script` again. In a run of
+`tools/runner_suite.sh` it is a link to modules installed beforehand
+([runner-suite.md](runner-suite.md)). Before Node.js 24 reaches its end
 of life, the major moves to the next LTS line, with the jsdom pin and the
 lock, in a change of its own. A bump regenerates the lock and runs the
 commit check on it again; a hit inside an integrity hash takes an

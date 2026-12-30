@@ -284,3 +284,22 @@ def test_scripts_are_executable_in_git():
     listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "tools/runner_deps.sh", "tools/runner_suite.sh"],
                             capture_output=True, text=True, check=True).stdout.splitlines()
     assert [line.split()[0] for line in listed] == ["100755", "100755"]
+
+
+# --- the page ---------------------------------------------------------------------------------------------
+
+
+def test_doc_gives_the_entry_and_the_default():
+    """The entry a host copies is in the runner's grammar and names our script; the defaults are the script's."""
+    doc = (ROOT / "docs" / "runner-suite.md").read_text(encoding="utf-8")
+    script = (ROOT / "tools" / "runner_suite.sh").read_text(encoding="utf-8")
+    [entry] = [block for block in re.findall(r"^```\n(.*?)^```$", doc, re.M | re.S) if block.startswith("[gantry/full]\n")]
+    keys = dict(line.split(" = ", 1) for line in entry.splitlines()[1:])
+    assert list(keys) == ["origin", "root", "command", "jobs", "timeout_min", "parser"]
+    assert re.fullmatch(r"[0-9a-f]{40}", keys["root"]) and keys["parser"] == "tap"
+    [command] = keys["command"].split(" ")
+    assert re.fullmatch(r"[A-Za-z0-9_./=:{}+-]+", command)
+    assert os.access(ROOT / command, os.X_OK)
+    [(variable, default)] = re.findall(r"\$\{(GANTRY_\w+):-([^}]+)\}", script)
+    assert f"`{variable}`" in doc and f"Its default place is `{default}`" in doc
+    assert f"sudo tools/runner_deps.sh {default}\n" in doc

@@ -458,6 +458,20 @@ whether it wrote the file:
   pytest code);
 - 8: an internal error.
 
+`tools/runner_suite.sh` runs that command on Linux with no network and prints
+its results as one TAP stream. It takes everything the suite needs from a
+directory that `tools/runner_deps.sh` fills beforehand, so a locked-down host
+can run it, and it fails on any skip that `tools/runner_allowed_skips.txt` does
+not list. It refuses a checkout whose `tests/page_script/node_modules` came from
+`npm ci`; run `tools/suite_results.py` there. See
+[docs/runner-suite.md](docs/runner-suite.md).
+
+The tests of those two scripts (`tests/test_runner_deps.py` and
+`tests/test_runner_suite.py`) use local stand-ins for every download. They need
+`bash`, `git`, GNU coreutils, `tar`, `gzip` and a Python that can make a virtual
+environment (`python3-venv` on Debian and Ubuntu). On Windows they always skip;
+anywhere else they fail without them.
+
 `tests/test_docs.py` checks every relative link and anchor in this README and under
 `docs/`, so a new doc needs its line in `docs/README.md`, and the change that
 adds a view turns its line above into a link.
