@@ -80,9 +80,12 @@ origin = https://github.com/mtibbits/gantry
 root = f085324db4e6f0743c123b2a9719269b4de21228
 command = tools/runner_suite.sh
 jobs = 1
-timeout_min = 60
+timeout_min = 90
 parser = tap
 ```
+
+The suite runs serially. On a machine busy with other work one run took 46
+minutes, so the limit leaves room for that.
 
 A runner clears the environment, so a host whose directory is elsewhere names it
 in the command: `command = env GANTRY_SUITE_DEPS=<dir> tools/runner_suite.sh`.
