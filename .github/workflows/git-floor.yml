@@ -111,6 +111,14 @@ jobs:
       # Four workers, fixed here so the count is known from this file (#240); --dist loadfile
       # keeps each test file on one worker (tests/helpers_parallel.py DIST, README Development).
       - run: python -m pytest -q -rs -n 4 --dist loadfile
+        if: runner.os == 'Linux'
+      # The two Windows steps are here only to match test.yml's (this file's
+      # header); this job runs on Ubuntu, so they are always skipped.
+      - run: python tools/suite_results.py
+        if: runner.os == 'Windows'
+      - run: test -f out/test-results/pytest.xml
+        if: runner.os == 'Windows'
+        shell: bash
       # The sample portfolio JSON the sample config reads (#12), written by the
       # pinned devagent's own aggregator. Linux only: devagent's toolchain is
       # bash and GNU coreutils (docs/demo.md).

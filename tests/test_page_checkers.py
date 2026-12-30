@@ -1449,11 +1449,18 @@ def test_test_workflow_installs_node():
         at = hits[0]
     assert "os: [ubuntu-latest, windows-latest]" in lines
     assert 'python: ["3.11", "3.x"]' in lines
-    # The only conditional steps are the two Linux-only demo steps (#12): the sample portfolio
-    # needs devagent's toolchain, and the console-script build reads that document.
-    guarded = [lines[n + 1] for n, line in enumerate(lines) if line.startswith(("if:", "- if:"))]
-    assert [line for line in lines if line.startswith(("if:", "- if:"))] == ["- if: runner.os == 'Linux'"] * 2
-    assert guarded == ["run: python tools/sample_portfolio.py", "run: gantry build --config samples/gantry.sample.toml"]
+    # The only conditional steps: the suite's step for each OS and the results file's check (#245), and
+    # the two Linux-only demo steps (#12): the sample portfolio needs devagent's toolchain, and the
+    # console-script build reads that document. `- if:` is above its command, `if:` below it.
+    guarded = [(line.removeprefix("- "), lines[n + 1] if line.startswith("- ") else lines[n - 1].removeprefix("- "))
+               for n, line in enumerate(lines) if line.startswith(("if:", "- if:"))]
+    assert guarded == [
+        ("if: runner.os == 'Linux'", "run: python -m pytest -q -rs -n 4 --dist loadfile"),
+        ("if: runner.os == 'Windows'", "run: python tools/suite_results.py"),
+        ("if: runner.os == 'Windows'", "run: test -f out/test-results/pytest.xml"),
+        ("if: runner.os == 'Linux'", "run: python tools/sample_portfolio.py"),
+        ("if: runner.os == 'Linux'", "run: gantry build --config samples/gantry.sample.toml"),
+    ]
     assert not [line for line in lines if "run:" in line and "&&" in line]
 
 

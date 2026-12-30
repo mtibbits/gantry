@@ -441,11 +441,13 @@ to the end, passed or failed. It takes no arguments, so a run of some tests
 The file reflects the last full run in that checkout, whichever branch it
 was on. An installation reads it through the `verification` key
 ([docs/verification.md](docs/verification.md#the-config-key)), and the RTM
-page shows each requirement's state ([docs/rtm.md](docs/rtm.md)). CI runs
-`python -m pytest -q -rs -n 4 --dist loadfile` and writes no results file;
+page shows each requirement's state ([docs/rtm.md](docs/rtm.md)).
 `tools/suite_results.py` runs the suite serially: its own command has no
-`-n`, and it refuses arguments and `PYTEST_ADDOPTS`. The command was measured on Linux. Its exit code says
-whether it wrote the file:
+`-n`, and it refuses arguments and `PYTEST_ADDOPTS`. On Linux, CI runs
+`python -m pytest -q -rs -n 4 --dist loadfile` and writes no results file.
+On Windows, CI runs `python tools/suite_results.py` and checks that the file
+is there; it keeps no copy of it. Ctrl+C was measured on Linux only. The
+command's exit code says whether it wrote the file:
 
 - 0 or 1: written, and pytest's own code (1: some tests failed);
 - 3: the file could not be replaced;
