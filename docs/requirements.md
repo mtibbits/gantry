@@ -329,6 +329,11 @@ acknowledging a security report within seven days (BRule-6).
   names. It answers only requests addressed to it, has no login, and lets no
   request choose what is reported. Several readers at once cost one snapshot, and
   stopping it ends the snapshot it was taking. {refines: SR-3}
+- FR-40: `gantry machine-serve` also gives a monitoring system counts from that
+  snapshot (EI-15): how many sessions are in each state, how many questions are
+  held, and whether the records could be read. It gives no text of the snapshot
+  and no 0 for what the snapshot names as not read: such a count is left out, and
+  a session whose state could not be told counts as `unknown`. {refines: SR-6}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.
@@ -413,6 +418,9 @@ case's own: UC-3 needs QA-1.
   transcripts. The transcripts are no promised interface: one module knows
   their format, and skips a line it does not understand
   ([what is taken from them](live-snapshot.md#what-a-transcript-tells)).
+- EI-15: The machine service's metrics: their names and their one label, `state`,
+  in Prometheus's text format ([the metrics](machine-service.md#the-metrics)).
+  Gantry defines the names, so a change to one follows Gantry's version rule.
 - EI-16: The installation's Prometheus server: the answers of its instant
   query to the queries Gantry defines, over the metrics of node_exporter and
   windows_exporter ([the queries](machine-health.md#the-queries)). They come from the server

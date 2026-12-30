@@ -1415,7 +1415,7 @@ def test_no_stale_snapshot_statement():
 # --- the machine service's documentation (#281) ------------------------------------------
 
 SERVICE_DOC = ROOT / "docs" / "machine-service.md"
-SERVICE_SECTIONS = ("What it answers", "The flags", "One snapshot for many readers", "Who can reach it",
+SERVICE_SECTIONS = ("What it answers", "The flags", "One snapshot for many readers", "The metrics", "Who can reach it",
                     "Starting it at boot", "Stopping it", "Exit codes", "Limits")
 # What fills the placeholders of the page's commands; one that is not here fails the test.
 SERVICE_PLACEHOLDERS = {"<python>": "python3", "<address>": "127.0.0.1", "<port>": "8377", "<hostname>": "gannet.example",
@@ -1513,6 +1513,93 @@ def test_readme_and_index_list_machine_serve():
     uninstall = _flat(marked_block(readme, UNINSTALL_BEGIN, UNINSTALL_END))
     assert "`gantry machine-serve`" in upgrade
     assert "gantry-machine-serve.service" in uninstall and '"Gantry machine-serve"' in uninstall
+
+
+# --- the machine service's metrics (#339) ---------------------------------------------
+
+
+@pytest.mark.verifies("gantry:EI-15")
+def test_metrics_doc_lists_every_metric():
+    """The code's side is an answer with nothing left out, so neither list can miss a name of the other."""
+    from gantry import metrics
+    from test_metrics import given as metrics_of
+    from test_metrics import snapshot
+
+    given = metrics_of(snapshot())
+    (rows,) = [table.rows for table in md_tables(_service("The metrics"))
+               if table.header == ["Metric", "Value", "Left out when"]]
+    names = [row[0].strip("`").split("{")[0] for row in rows]
+    assert names == list(dict.fromkeys(name for name, _, _ in given)) == list(metrics.HELP)
+    labelled = {name: label for name, label, _ in given if label}
+    assert labelled == {metrics.SESSIONS: "state"}
+    assert [row[0] for row in rows if "{" in row[0]] == [f'`{metrics.SESSIONS}{{state="<state>"}}`']
+
+
+@pytest.mark.verifies("gantry:FR-40")
+def test_metrics_doc_says_when_each_is_left_out():
+    from gantry import machine_serve, metrics
+
+    said = _flat(_service("The metrics"))
+    (sentence,) = re.findall(r"Only (`[^.]*) hide no question\.", said)
+    assert sorted(re.findall(r"`([a-z_]+)`", sentence)) == sorted(metrics.HIDE_NO_QUESTION)
+    for phrase in ("counts as `unknown`", "until devagent moves its file", "`gantry_snapshot_ok` can be 1 for a snapshot "
+                   "up to two minutes old", "`gantry_snapshot_taken_timestamp_seconds` too",
+                   "(machine-health.md#setting-it-up)", "a count above 0 is given and can be too low",
+                   "A question in such a folder is not counted, and the count can then be 0"):
+        assert phrase in said, phrase
+    shared = _flat(_service("One snapshot for many readers"))
+    assert (f"at most {machine_serve.KEEP_SECONDS} seconds old for `{machine_serve.SNAPSHOT_PATH}`, or "
+            f"{machine_serve.METRICS_KEEP_SECONDS} seconds for `{machine_serve.METRICS_PATH}`") in shared
+    assert "`gantry_snapshot_ok 0`" in shared
+    answers = _flat(_service("What it answers"))
+    assert f"`{machine_serve.METRICS_PATH}`" in answers and f"`{metrics.CONTENT_TYPE}`" in answers
+
+
+def test_metrics_example_scrapes():
+    from gantry import machine_serve, snapshot_keeper
+
+    part = _service("The metrics")
+    (example,) = re.findall(r"^```yaml\n(.*?)^```$", part, re.MULTILINE | re.DOTALL)
+    assert re.findall(r"targets: (.*)", example) == ['["<hostname>:<port>"]']
+    assert "metrics_path" not in example and machine_serve.METRICS_PATH == "/metrics"  # Prometheus's own default
+    (interval,) = map(int, re.findall(r"scrape_interval: ([0-9]+)s$", example, re.MULTILINE))
+    assert interval < machine_serve.METRICS_KEEP_SECONDS and interval * 4 <= snapshot_keeper.RECENT_SECONDS
+    said = _flat(part)
+    assert "`Host`" in said and "with `--hostname`, without the port" in said
+
+
+@pytest.mark.verifies("gantry:FR-40")
+def test_who_may_reach_the_port():
+    security = markdown_text(ROOT / "SECURITY.md")
+    for part in (_service("Who can reach it"), section(security, "## The machine service")):
+        said = _flat(part)
+        assert "only the reading server and the Prometheus server reach the port" in said
+        assert "The Prometheus server can then read `/snapshot.json` too" in said
+    (service,) = [item for item in _flat(section(security, "## What is in scope")).split("- **")
+                  if item.startswith("The machine service.**")]
+    assert "answer anything but `/snapshot.json` and `/metrics`" in service
+    assert "put any text of a snapshot in the metrics" in service
+
+
+def test_the_metric_names_are_kept_stable():
+    kept = _flat(markdown_text(ROOT / "README.md").split("a command's contract:", 1)[1].split("One exception covers", 1)[0])
+    assert "the names of the metrics that `gantry machine-serve` gives" in kept
+    assert "docs/machine-service.md#the-metrics" in kept
+    fragment = ROOT / "changelog.d" / "339.added.md"
+    if fragment.exists():
+        assert "`/metrics`" in markdown_text(fragment)
+
+
+def test_no_stale_machine_service_statement():
+    """What was true while the service answered one path only."""
+    files = [*ROOT.glob("*.md"), *(ROOT / "docs").glob("*.md"), *(ROOT / "gantry").glob("*.py"),
+             *(ROOT / "changelog.d").glob("*.md")]
+    assert len(files) > 40
+    for path in files:
+        said = _flat(markdown_text(path)).lower()
+        for stale in ("one path, `/snapshot.json`", "answers one path", "answer anything but `/snapshot.json`,",
+                      "let only the reading server reach"):
+            assert stale not in said, (path.name, stale)
 
 
 # --- machine health (#287) -----------------------------------------------------------
