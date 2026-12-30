@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -63,7 +64,7 @@ def make_devagent(folder):
 # Stands in for tools/suite_results.py. plan.json (beside the checkout) says what it does; seen.json
 # is what it saw. It asks its questions of the environment the script gave it.
 SUITE_STAND_IN = '''\
-import json, os, subprocess, sys
+import json, os, subprocess, sys, time
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 plan = json.loads((root.parent / "plan.json").read_text(encoding="utf-8"))
@@ -74,7 +75,7 @@ floor, link = os.environ.get("GANTRY_DEVAGENT_DIR", ""), root / "tests" / "page_
 others = {**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
 bare = {k: v for k, v in others.items() if not k.startswith("GIT_CONFIG_")}
 seen = {
-    "env": dict(os.environ), "gantry": ask("gantry", "word", cwd="/"), "node": ask("node", "--version"),
+    "env": dict(os.environ), "gantry": ask("gantry", "word", cwd=plan.get("gantry_in", "/")), "node": ask("node", "--version"),
     "link": os.readlink(link) if link.is_symlink() else None, "jsdom": (link / "jsdom" / "package.json").is_file(),
     "status": ask("git", "-C", str(root), "status", "--porcelain"),
     "trusted": ask("git", "-C", floor, "rev-parse", "HEAD", env=others),
@@ -82,6 +83,8 @@ seen = {
     "callers": ask("git", "config", "--get", "caller.own", cwd="/"),
 }
 (root.parent / "seen.json").write_text(json.dumps(seen), encoding="utf-8")
+if "spoil" in plan:
+    (root / plan["spoil"]).write_bytes(b"")
 for name in plan.get("litter", []):
     (root / name).write_text("left", encoding="utf-8")
 sys.stdout.write(plan.get("out", "")); sys.stdout.flush()
@@ -89,7 +92,10 @@ sys.stderr.write(plan.get("err", "")); sys.stderr.flush()
 if plan.get("xml") is not None:
     out = root / "out" / "test-results" / "pytest.xml"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(plan["xml"], encoding="utf-8")
+    partial = out.with_name("partial")  # as the real one: a new file, moved over the earlier one
+    partial.write_text(plan["xml"], encoding="utf-8")
+    os.replace(partial, out)
+time.sleep(plan.get("sleep", 0))
 sys.exit(plan.get("code", 0))
 '''
 
@@ -212,16 +218,27 @@ def bin_folder(tmp):
     return folder
 
 
-def run_script(tmp, script, *args, env=None):
-    """Run a script as a runner does: an environment made from nothing, umask 077, no input."""
+def start_script(tmp, script, *args, env=None, cwd=None):
+    """Start a script as a runner does: an environment made from nothing, umask 077, no input, a process group of its own."""
     home, temp = tmp / "home", tmp / "tmp"
     home.mkdir(exist_ok=True)
     temp.mkdir(exist_ok=True)
-    return subprocess.run(
-        [str(script), *map(str, args)], cwd=script.parents[1], stdin=subprocess.DEVNULL, umask=0o077,
+    return subprocess.Popen(
+        [str(script), *map(str, args)], cwd=cwd or script.parents[1], stdin=subprocess.DEVNULL, umask=0o077,
         env={"HOME": str(home), "TMPDIR": str(temp), "LANG": "C.UTF-8", "SHELL": "/bin/bash",
              "PATH": f"{bin_folder(tmp)}:{os.environ['PATH']}", **(env or {})},
-        capture_output=True, text=True, timeout=120, check=False)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+
+
+def run_script(tmp, script, *args, **more):
+    """Run a script to its end, as `start_script` starts it."""
+    with start_script(tmp, script, *args, **more) as ran:
+        try:
+            out, err = ran.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(ran.pid, signal.SIGKILL)
+            raise
+    return subprocess.CompletedProcess(ran.args, ran.returncode, out, err)
 
 
 def snapshot(folder):

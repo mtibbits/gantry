@@ -5,16 +5,18 @@
 #
 # What the suite needs is read from one prepared directory, GANTRY_SUITE_DEPS (default
 # /opt/gantry-suite-deps), which tools/runner_deps.sh fills. The suite is run by tools/suite_results.py.
-# The TAP is the only thing on standard output; all else goes to standard error behind a prefix, so the
-# two can share a log. It writes only in the checkout and in TMPDIR. docs/runner-suite.md has the rest.
+# The TAP is the only thing on standard output; all else goes to standard error, the suite's own output behind
+# a prefix, so the two can share a log. It writes only in the checkout and in TMPDIR. docs/runner-suite.md has the rest.
 #
 # Exit 0 every test passed or skipped as tools/runner_allowed_skips.txt allows; 1 a test failed, a skip is
-# not allowed, or the run changed `git status`; 2 no result, and then no TAP: usage, something missing or
+# not allowed, or the run changed `git status` or broke it; 2 no result, and then no TAP: usage, something missing or
 # wrong in the directory, or a suite that did not run to its end.
 set -uo pipefail
 
 store=${GANTRY_SUITE_DEPS:-/opt/gantry-suite-deps}
+if [[ $store != /* ]]; then store=$PWD/$store; fi
 modules_link=tests/page_script/node_modules
+results=out/test-results/pytest.xml
 temp='' linked=''
 
 say() { printf 'runner_suite: %s\n' "$*" >&2; }
@@ -60,13 +62,23 @@ trust() { # <checkout>: another account owns it, so git asks; answered here and 
   export "GIT_CONFIG_KEY_$n=safe.directory" "GIT_CONFIG_VALUE_$n=$1" GIT_CONFIG_COUNT=$((n + 1))
 }
 
+can_write() { # is the directory, or an item this run uses, writable for this account?
+  local path
+  for path in "$store" "$store"/* "$node" "$modules" "$python" "$floor" "$latest"; do
+    if [ -w "$path" ]; then return; fi
+  done
+  return 1
+}
+
+inode() { stat -c %i -- "$results" 2>/dev/null; } # suite_results.py moves a new file into place, so its number changes
+
 if [ $# -ne 0 ]; then
   echo "usage: tools/runner_suite.sh  (no arguments: it runs the whole suite)" >&2
   exit 2
 fi
 root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || die "cannot find the checkout"
 cd -- "$root" || die "cannot enter $root"
-status_before=$(git status --porcelain)
+status_before=$(git status --porcelain) || die "git status failed in this checkout"
 
 node='' modules='' python='' floor='' latest=''
 paths=$(tools/runner_deps.sh --check "$store") || exit 2
@@ -89,15 +101,17 @@ if [ -n "$latest" ]; then
   trust "$latest"
 fi
 
-if [ -w "$store" ]; then access=writable; else access='not writable'; fi
+if can_write; then access=writable; else access='not writable'; fi
 say "commit $(git rev-parse HEAD); Node.js $(node --version); ${floor##*/}${latest:+ ${latest##*/}}; $store is $access for this account"
 
+earlier=$(inode)
 "$python/bin/python" tools/suite_results.py 2>&1 | prefixed >&2
 code=${PIPESTATUS[0]}
+if [[ $code == [01] && $(inode) == "$earlier" ]]; then code="$code and wrote no results file"; fi # Python's own 1, say
 result=0
 case $code in
-  0 | 1) # only these two say that this run wrote the results file
-    "$python/bin/python" tools/runner_tap.py out/test-results/pytest.xml tools/runner_allowed_skips.txt || result=$?
+  0 | 1)
+    "$python/bin/python" tools/runner_tap.py "$results" tools/runner_allowed_skips.txt || result=$?
     if [ "$result" -eq 0 ]; then result=$code; fi
     ;;
   5)
@@ -112,8 +126,10 @@ case $code in
 esac
 
 unlink_modules
-status_after=$(git status --porcelain)
-if [ "$status_after" != "$status_before" ]; then
+if ! status_after=$(git status --porcelain); then
+  say "git status failed, so what the run left behind is not known"
+  if [ "$result" -eq 0 ]; then result=1; fi
+elif [ "$status_after" != "$status_before" ]; then
   say "the run changed git status:"
   while IFS= read -r line; do say "  $line"; done < <(diff <(echo "$status_before") <(echo "$status_after") | sed -n 's/^[<>] //p' | grep .)
   if [ "$result" -eq 0 ]; then result=1; fi

@@ -41,10 +41,13 @@ It adds what the checked-out commit asks for and is not there, and changes
 nothing when all of it is. Each item is built aside and moved into place whole.
 The Node.js archive is checked against its published checksum, the floor's
 devagent checkout against the commit the fixtures were written at, and the
-latest one against its version. npm runs no package script.
+latest one against its version. No package's own code runs: npm runs no package
+script, and pip takes wheels only.
 
 It never replaces or removes a folder. When one is there but is not right, the
-script stops and names it: remove that folder and run the script again.
+script stops and names it: remove that folder and run the script again. A fill
+that was killed outright (SIGKILL) leaves a `.new.*` folder in the directory;
+remove that too.
 
 **Read before you run it.** It runs as root on files of the commit. Run it
 only from a commit whose own copies of these you have read, which is `main` or
@@ -57,8 +60,12 @@ the branch of a pin change:
 - the `node-version` line in `.github/workflows/test.yml`;
 - `tests/fixtures/devagent_records/written/Issue-6/provenance.json`.
 
+It runs no other file of the commit.
+
 `tools/runner_deps.sh --check <dir>` changes nothing: it prints the path of each
-item, or names the first one that is missing.
+item, or names the first one that is missing or that it finds wrong. It does not
+compare the version of jsdom or of the devagent checkouts. The fill does, and so
+does `tools/suite_results.py` at the start of each run.
 
 **After a pin change**, or a change of the lock file, the Node.js major or the
 `dev` extra, run it again on each host, from that change's branch, before the
@@ -110,15 +117,19 @@ error that says so. Merge `main` into the branch.
    `tools/runner_allowed_skips.txt`;
 7. compares `git status` with what it was at the start.
 
+Before the suite starts it says which commit and tools it uses, and whether the
+account can write to the directory's folders or to an item it uses.
+
 Standard output is the TAP and nothing else. All other lines go to standard
 error, behind `suite: ` (pytest's own output), `runner_suite: ` or
-`runner_deps: `, so the two streams can share one log.
+`runner_deps: `, so the two streams can share one log. Only an error line of
+`git` or `bash` itself can come without a prefix.
 
 | Exit code | Meaning |
 |---|---|
 | 0 | every test passed, or skipped as the list allows |
-| 1 | a test failed, a skip is not on the list, or the run changed `git status` |
-| 2 | there is no result, and no TAP: something is missing, or the suite did not run to its end |
+| 1 | a test failed, a skip is not on the list, or the run changed `git status` or made it fail |
+| 2 | there is no result, and no TAP: something is missing, or the suite did not start or did not run to its end |
 
 It refuses a checkout whose `tests/page_script/node_modules` is a real folder,
 as `npm ci` makes it: move the folder away, or run `tools/suite_results.py`

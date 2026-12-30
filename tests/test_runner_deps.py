@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import stat
+import tarfile
 from types import SimpleNamespace
 
 import pytest
@@ -32,6 +33,7 @@ from helpers_runner import (
     runner,  # noqa: F401  a fixture
     runner_template,  # noqa: F401  the one it copies
     snapshot,
+    wheel,
     write,
 )
 from test_page_checkers import NODE_FLOOR
@@ -295,6 +297,59 @@ def test_a_new_latest_at_another_version_is_refused(world):
     assert ran.returncode == 1
     assert ran.stderr.splitlines()[-1] == f"runner_deps: devagent checkout {LATEST}: it is at 3.0.0, not 2.0.0; refused"
     assert not (world.store / "devagent" / LATEST).exists()
+
+
+def test_modules_other_than_the_pinned_are_refused(world):
+    write(world.checkout / "tests" / "page_script" / "package.json", json.dumps({"dependencies": {"jsdom": "1.1.1"}}))
+    shutil.rmtree(world.store / "page-script")
+    ran = fill(world)
+    assert ran.returncode == 1
+    assert ran.stderr.splitlines()[-1] == f"runner_deps: page-script modules (jsdom): it holds jsdom {JSDOM}, not 1.1.1; refused"
+    assert list((world.store / "page-script").iterdir()) == []
+
+
+def ask_for(world, *requirements):
+    """No Python environment is there, and the dev extra asks for these."""
+    shutil.rmtree(world.store / "python")
+    write(world.checkout / "pyproject.toml", f"[project.optional-dependencies]\ndev = {json.dumps(requirements)}\n")
+
+
+def test_a_python_environment_that_holds_gantry_is_refused(world):
+    wheel(world.record / "web", "gantry-plugin", "1.0")
+    ask_for(world, "gantry-plugin")
+    ran = fill(world)
+    assert ran.returncode == 1
+    assert ran.stderr.splitlines()[-1] == "runner_deps: Python environment (gantry-plugin): it holds gantry itself; refused"
+    assert list((world.store / "python").iterdir()) == []
+
+
+def test_no_file_beside_the_listed_ones_runs(world):
+    """The fill runs as root in the checkout, and the administrator read only the files the page lists."""
+    ran_file = world.tmp / "a-commits-file-ran"
+    for name in ("venv", "ensurepip", "pip", "logging", "json", "tomllib", "subprocess", "site", "sitecustomize"):
+        write(world.checkout / f"{name}.py", f"print(__file__, file=open({str(ran_file)!r}, 'a'))\n")
+    shutil.rmtree(world.store / "python")
+    ran = fill(world)
+    assert not ran_file.exists(), ran_file.read_text(encoding="utf-8")
+    assert ran.returncode == 0, ran.stderr
+    checked = check(world)
+    assert not ran_file.exists(), ran_file.read_text(encoding="utf-8")
+    assert checked.returncode == 0, checked.stderr
+
+
+def test_pip_builds_no_package(world):
+    """Building a source distribution runs the package's own code, as root."""
+    ran_file, source = world.tmp / "a-build-ran", world.tmp / "source_only-1.0"
+    write(source / "pyproject.toml", '[build-system]\nrequires = []\nbuild-backend = "backend"\nbackend-path = ["."]\n')
+    write(source / "backend.py", f"open({str(ran_file)!r}, 'w').close()\n")
+    write(source / "PKG-INFO", "Metadata-Version: 2.1\nName: source-only\nVersion: 1.0\n")
+    with tarfile.open(world.record / "web" / "source_only-1.0.tar.gz", "w:gz") as archive:
+        archive.add(source, source.name)
+    ask_for(world, "source-only")
+    ran = fill(world)
+    assert ran.returncode == 1
+    assert ran.stderr.splitlines()[-1] == "runner_deps: Python environment (source-only): pip install failed"
+    assert not ran_file.exists()
 
 
 @pytest.mark.parametrize("callers", ["another", "none"])

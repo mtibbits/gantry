@@ -4,6 +4,8 @@ import json
 import os
 import re
 import shutil
+import signal
+import time
 
 import pytest
 
@@ -30,6 +32,7 @@ from helpers_runner import (
     runner,  # noqa: F401  a fixture
     runner_template,  # noqa: F401  the one it copies
     snapshot,
+    start_script,
     write,
 )
 from test_samples import ls_files
@@ -43,11 +46,11 @@ GREEN = results(case("test_ok"), case("test_windows", ("skipped", "needs Windows
 RED = results(case("test_ok"), case("test_no", "failure"))
 
 
-def suite(runner, env=None, **plan):
+def suite(runner, env=None, cwd=None, **plan):
     """Run the script with the stand-in suite doing `plan`; its joined output in `log`."""
     write(runner.checkout.parent / "plan.json", json.dumps(plan))
     (runner.checkout.parent / "seen.json").unlink(missing_ok=True)
-    ran = run_script(runner.tmp, runner.checkout / "tools" / "runner_suite.sh",
+    ran = run_script(runner.tmp, runner.checkout / "tools" / "runner_suite.sh", cwd=cwd,
                      env={"GANTRY_SUITE_DEPS": str(runner.store), **(env or {})})
     ran.log = (ran.stdout + ran.stderr).splitlines()
     return ran
@@ -89,26 +92,24 @@ def test_unlisted_skip_fails_and_names_the_test(runner):
     assert ran.stdout.splitlines()[0] == "1..2"
 
 
-@pytest.mark.parametrize("code", [3, 5, 137])
-def test_no_result_no_tap(runner, code):
-    """An earlier green results file is there, and is not read."""
-    write(runner.checkout / "out" / "test-results" / "pytest.xml", GREEN)
-    ran = suite(runner, code=code, err="suite_results: the reason\n")
+@pytest.mark.parametrize("earlier", [True, False], ids=["earlier-file", "no-file"])
+@pytest.mark.parametrize("code", [0, 1, 3, 5, 137])
+def test_no_result_no_tap(runner, code, earlier):
+    """An earlier green results file is not read; Python itself exits 1 when the suite's tool cannot start."""
+    if earlier:
+        write(runner.checkout / "out" / "test-results" / "pytest.xml", GREEN)
+    ran = suite(runner, code=code, err="suite_results: the reason")
     assert ran.returncode == 2
     assert_no_tap(ran)
-    assert ("suite_results: the reason; if the directory holds it" if code == 5 else f"exited {code}") in ran.stderr
+    assert "suite: suite_results: the reason" in ran.stderr.splitlines(), "an unfinished last line is shown too"
+    assert ("suite_results: the reason; if the directory holds it" if code == 5
+            else f"runner_suite: tools/suite_results.py exited {code}{' and wrote no results file' * (code < 2)}, so there is no result"
+            ) in ran.stderr
 
 
 def test_the_file_read_is_the_one_the_suite_writes():
     script = (ROOT / "tools" / "runner_suite.sh").read_text(encoding="utf-8")
-    assert f"tools/runner_tap.py {suite_results.STABLE_TEXT} tools/runner_allowed_skips.txt" in script
-
-
-def test_code_0_without_a_file_is_an_error(runner):
-    ran = suite(runner, code=0)
-    assert ran.returncode == 2
-    assert_no_tap(ran)
-    assert "runner_suite: cannot read the results file" in ran.stderr
+    assert f"\nresults={suite_results.STABLE_TEXT}\n" in script
 
 
 def test_usage(runner):
@@ -171,6 +172,23 @@ def test_gantry_on_path_is_this_commit(runner):
     assert seen(runner)["gantry"] == "second ['word']"
 
 
+def test_gantry_is_not_the_working_folders_and_keeps_the_callers_path(runner):
+    other = runner.tmp / "other"
+    write(other / "gantry" / "__init__.py", "")
+    write(other / "gantry" / "__main__.py", "print('the wrong one')\n")
+    write(runner.checkout / "gantry" / "cli.py", "import os\ndef main():\n    print(os.environ['PYTHONPATH'])\n    return 0\n")
+    commit(runner.checkout)
+    assert suite(runner, xml=GREEN, gantry_in=str(other), env={"PYTHONPATH": "/callers"}).returncode == 0
+    assert seen(runner)["gantry"] == f"{runner.checkout}:/callers"
+
+
+def test_a_relative_directory_is_the_callers(runner):
+    ran = suite(runner, xml=GREEN, env={"GANTRY_SUITE_DEPS": "store"}, cwd=runner.tmp)
+    assert ran.returncode == 0, ran.stderr
+    ran = suite(runner, xml=GREEN, env={"GANTRY_SUITE_DEPS": "gone"}, cwd=runner.tmp)
+    assert ran.stderr.splitlines()[-1].endswith(f"sudo tools/runner_deps.sh {runner.tmp}/gone")
+
+
 def test_each_commit_gets_its_own_devagent(runner):
     assert suite(runner, xml=GREEN).returncode == 0
     first = seen(runner)["env"]["GANTRY_DEVAGENT_DIR"]
@@ -219,6 +237,20 @@ def test_the_run_says_what_it_used(runner):
             in ran.stderr.splitlines())
 
 
+@pytest.mark.skipif(os.name != "nt" and os.geteuid() == 0, reason="root can write everywhere")
+def test_one_writable_item_makes_the_directory_writable(runner):
+    folders = [runner.store, *(p for p in runner.store.rglob("*") if p.is_dir() and not p.is_symlink())]
+    try:
+        for folder in folders:
+            folder.chmod(0o555)
+        assert f"{runner.store} is not writable for this account" in suite(runner, xml=GREEN).stderr
+        (runner.store / "devagent" / FLOOR).chmod(0o755)
+        assert f"{runner.store} is writable for this account" in suite(runner, xml=GREEN).stderr
+    finally:
+        for folder in folders:
+            folder.chmod(0o755)
+
+
 # --- what it leaves ------------------------------------------------------------------------------------
 
 
@@ -251,6 +283,42 @@ def test_a_run_that_litters_fails(runner):
     ran = suite(runner, xml=GREEN, litter=["left.txt"])
     assert ran.returncode == 1
     assert ran.stderr.splitlines()[-2:] == ["runner_suite: the run changed git status:", "runner_suite:   ?? left.txt"]
+
+
+def test_a_run_without_a_result_stays_an_error_when_it_litters(runner):
+    assert suite(runner, code=3, litter=["left.txt"]).returncode == 2
+
+
+def test_a_git_status_that_fails_is_never_clean(runner):
+    """Before the run it stops it; after the run it fails it."""
+    index = runner.checkout / ".git" / "index"
+    ran = suite(runner, xml=GREEN, spoil=".git/index")
+    assert ran.returncode == 1
+    assert "runner_suite: git status failed, so what the run left behind is not known" in ran.stderr.splitlines()
+    assert index.read_bytes() == b""
+    ran = suite(runner, xml=GREEN)
+    assert ran.returncode == 2
+    assert_no_tap(ran)
+    assert ran.stderr.splitlines()[-1] == "runner_suite: git status failed in this checkout"
+    assert "git status: clean" not in ran.stderr
+
+
+def test_a_stopped_run_leaves_nothing(runner):
+    """A runner's time limit signals the whole process group."""
+    write(runner.checkout.parent / "plan.json", json.dumps({"xml": GREEN, "sleep": 60}))
+    link = runner.checkout / "tests" / "page_script" / "node_modules"
+    results_file = runner.checkout / "out" / "test-results" / "pytest.xml"
+    with start_script(runner.tmp, runner.checkout / "tools" / "runner_suite.sh",
+                      env={"GANTRY_SUITE_DEPS": str(runner.store)}) as ran:
+        until = time.monotonic() + 60
+        while not results_file.exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        assert link.is_symlink()
+        os.killpg(ran.pid, signal.SIGTERM)
+        out, _ = ran.communicate(timeout=60)
+    assert (ran.returncode, out) == (143, "")
+    assert not link.is_symlink()
+    assert list((runner.tmp / "tmp").iterdir()) == []
 
 
 def test_a_checkout_that_was_dirty_before_passes(runner):
@@ -298,5 +366,5 @@ def test_doc_lists_every_file_the_fill_reads():
     listed = doc.split("**Read before you run it.**")[1].split("`tools/runner_deps.sh --check <dir>`")[0]
     script = (ROOT / "tools" / "runner_deps.sh").read_text(encoding="utf-8")
     read = set(re.findall(r"(?:tests|\.github)/[\w./-]+\.(?:pin|json|yml)|pyproject\.toml", script))
-    assert len(read) >= 6
+    assert len(read) >= 6  # what Python would import from the checkout is test_runner_deps.py's
     assert {path for path in read if f"`{path}`" not in listed} == set()

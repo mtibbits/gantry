@@ -7,7 +7,8 @@
 #            python, floor, and latest when the commit has that pin), or name the first bad one and exit 1.
 #
 # What the commit asks for is read from its own files. docs/runner-suite.md, "Filling it", lists them: read them
-# all, and this script, before running it as root.
+# all, and this script, before running it as root. Python always starts with -I here: without it, a venv.py or
+# pip.py in the checkout would run too.
 #
 # Without --check it adds the items that are missing, each built aside and moved into place whole. It never
 # replaces or removes what is there: a folder that is not right is named, for the administrator to remove.
@@ -228,10 +229,11 @@ add_modules() {
 
 add_python() {
   local work=$staging/python name
-  python3 -m venv "$work" >&2 || die "$label: python3 cannot make a virtual environment"
-  # Not --isolated: the administrator's proxy or index settings must work here.
-  "$work/bin/python" -m pip install --quiet --no-cache-dir --disable-pip-version-check "${dev[@]}" >&2 || die "$label: pip install failed"
-  "$work/bin/python" -m pip --disable-pip-version-check freeze >"$work/versions.txt" || die "$label: pip freeze failed"
+  python3 -I -m venv "$work" >&2 || die "$label: python3 cannot make a virtual environment"
+  # Not --isolated: the administrator's proxy or index settings must work here. Wheels only: a build runs the package's code.
+  "$work/bin/python" -I -m pip install --quiet --only-binary=:all: --no-cache-dir --disable-pip-version-check "${dev[@]}" >&2 ||
+    die "$label: pip install failed"
+  "$work/bin/python" -I -m pip --disable-pip-version-check freeze >"$work/versions.txt" || die "$label: pip freeze failed"
   python_ok "$work" || die "$label: ${why#"$work: "}; refused"
   name=$(date -u +%Y%m%dT%H%M%SZ)
   mv -T "$work" "$store/python/$name"
