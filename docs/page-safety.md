@@ -119,9 +119,10 @@ is refused with `TypeError`.
 
 ## `assert_no_external_resources`
 
-`assert_no_external_resources(page, links=(), page_name=None)` raises one
-`AssertionError` listing every problem, or returns `None`. `links` is for the
-installation's own addresses ([Outside links](#outside-links)). `page_name`
+`assert_no_external_resources(page, links=(), page_name=None, machine_links=())`
+raises one `AssertionError` listing every problem, or returns `None`. `links`
+and `machine_links` are for the installation's own addresses
+([Outside links](#outside-links)). `page_name`
 is the page's path under the output folder, which decides the policy it must
 carry ([The daily page's policy](#the-daily-pages-policy)).
 
@@ -144,6 +145,7 @@ above the output folder, only by relative links. The one exception is an
 | `sites/other.html#leaf-1` on an `a` | `data:`, `blob:` or `javascript:` |
 | `../index.html` on an `a` | a root-relative link such as `/x.html` |
 | an address in `links`, on an `a` in the bar | that address anywhere else |
+| a machine's address in `machine_links`, on an `a` beside that machine's health | that address anywhere else |
 | | a link with a query, or a backslash |
 | | a relative `src`, such as `a.png` |
 
@@ -164,11 +166,25 @@ these hold:
   the bar. For this rule every start tag opens an element, so a link after an
   unclosed one is refused.
 
-With no `links`, which is the default, every absolute link fails. The
+A machine may have a link of its own, which the lane board shows beside the
+machine's health (#289). Its caller passes `machine_links`, with one item for
+each machine in the config's order: an address, or `None` for a machine without
+one. The link is written as one in the bar is, and only its place differs:
+
+- it stands directly in a `span` with the class `health`. Before it, that
+  `span` holds one `b`, whose text is not blank and which holds no element,
+  and otherwise only ASCII whitespace;
+- the `span` stands directly in an `li` with the id `machine-<n>`, where `n`
+  counts the machines from 0;
+- the `href` is item `n` of `machine_links`: that machine's own address.
+
+`links` does not cover this place, and `machine_links` does not cover the bar.
+
+With neither, which is the default, every absolute link fails. An
 address must also look like one: `check_links` raises `TypeError` for one
 string or an item that is not a string, and `ValueError` for a string that
 `ADDRESS_PATTERN` does not match in full, so no test can hand a checker
-`javascript:`. The pattern is the config's own, `ADDRESS_PATTERN` in
+`javascript:`. `check_machine_links` does the same, and takes `None` too. The pattern is the config's own, `ADDRESS_PATTERN` in
 `gantry/links.py`; a test holds the two strings equal and runs one table of
 addresses through Python and JavaScript.
 
@@ -222,7 +238,8 @@ checker is the guard.
 2. `data = assert_page_safe(text, planted)`: the page breaks no rule, and the
    planted values reached the data.
 3. `assert_no_external_resources(text)`, with `links=` only for a page of an
-   installation that lists links of its own, and with `page_name=` for the
+   installation that lists links of its own, `machine_links=` only for a lane
+   board whose machines have links, and `page_name=` for the
    daily page.
 4. Assert on `data`, which is what the page's own script will read.
 
@@ -320,7 +337,8 @@ page with `open_page` (or a served one with `open_url`), works it with
   equal one it rebuilt, which `query` cannot. The harness holds the
   references and writes nothing to the page. It compares elements only, so a
   kept element whose text was rewritten is still the same.
-- `page.planted_nodes(planted, rules=None, links=())` reports three lists:
+- `page.planted_nodes(planted, rules=None, links=(), machine_links=())`
+  reports three lists:
   - `created`: each element or attribute a planted value built, because the
     page wrote it as markup. The harness parses each value inertly, as markup
     and inside a double-quoted, single-quoted and unquoted attribute, and
@@ -328,8 +346,8 @@ page with `open_page` (or a served one with `open_url`), works it with
   - `violations`: each break of the page rules in the live document, in the
     same shapes as `page_findings` (`rule`, `tag`, `attr`). It has one rule
     more, `href`: an `href`, on any element, that
-    `assert_no_external_resources` would refuse. `links` works as it does
-    there, so a link the page's own script built is held to the
+    `assert_no_external_resources` would refuse. `links` and
+    `machine_links` work as they do there, so a link the page's own script built is held to the
     [outside link](#outside-links) rule too.
   - `unrendered`: each planted value that is in neither an attribute value
     nor any text outside `script`, `style` and `template`, and built nothing
@@ -580,7 +598,7 @@ end of its stdout and stderr.
 3. `page.drive(...)` through the controls the view offers.
 4. `page.query(...)` to assert on what the page shows.
 5. `page.planted_nodes(HOSTILE)`: `created`, `violations` and `unrendered`
-   are all empty; `links=` as for the static checker.
+   are all empty; `links=` and `machine_links=` as for the static checker.
 6. `run_function(path, ...)` for a pure function the page's script exposes.
 
 For a page that checks itself on a timer:

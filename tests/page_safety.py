@@ -301,6 +301,22 @@ def check_links(links):
     return frozenset(links)
 
 
+def check_machine_links(machine_links):
+    """The address of each machine's own link (#289), None for a machine without one, as a tuple in the config's order;
+    TypeError or ValueError naming a bad one."""
+    if isinstance(machine_links, str):
+        raise TypeError("machine_links must be a collection of addresses, not one string")
+    machine_links = tuple(machine_links)
+    for link in machine_links:
+        if link is None:
+            continue
+        if not isinstance(link, str):
+            raise TypeError(f"machine_links item {link!r} is not a string or None")
+        if re.fullmatch(ADDRESS_PATTERN, link) is None:
+            raise ValueError(f"machine_links item {link!r} is not an outside address")
+    return machine_links
+
+
 def _is_csp(event):
     return event.is_start and event.tag == "meta" and (_attr(event, "http-equiv") or "").lower() == "content-security-policy"
 
@@ -376,6 +392,38 @@ def _bar_links(events):
     return frozenset(found)
 
 
+def _health_links(events, machine_links):
+    """{index of an <a> event: the one address it may have}: those that stand right after the word of a machine's
+    health (#289), in the machine's own line of the lane board.
+
+    The line is an li with the id machine-<n>, n being the machine's place in the config. Directly in it stands a span
+    of the class `health`, and directly in that, before the link, one b of plain text and nothing else. Start and end
+    tags are read as in the bar."""
+    lines = {f"machine-{n}": address for n, address in enumerate(machine_links) if address is not None}
+    found = {}
+    for at, line in enumerate(events):
+        if not (line.is_start and line.tag == "li" and _attr(line, "id") in lines):
+            continue
+        # `before` lists the elements in the span so far; `said` is whether its b has text, `loose` whether it has some.
+        opened, health, before, said, loose = [], False, [], False, False
+        for i in range(at + 1, len(events)):
+            e = events[i]
+            if e.is_start:
+                if not opened:
+                    classes = re.split(f"[{ASCII_SPACE}]", _attr(e, "class") or "")
+                    health, before, said, loose = e.tag == "span" and "health" in classes, [], False, False
+                else:
+                    if e.tag == "a" and health and opened == ["span"] and before == ["b"] and said and not loose:
+                        found[i] = lines[_attr(line, "id")]
+                    before.append(e.tag)
+                opened.append(e.tag)
+            elif e.kind == "text" and not _blank(e):
+                said, loose = said or opened == ["span", "b"], loose or opened == ["span"]
+            elif e.kind == "end" and (not opened or opened.pop() != e.tag):
+                break
+    return found
+
+
 def _outside_link(event, links):
     """Whether an <a> is written as an outside link: a configured address as its raw href, a new tab, no referrer."""
     rel = re.split(f"[{ASCII_SPACE}]", _attr(event, "rel") or "")
@@ -383,9 +431,10 @@ def _outside_link(event, links):
             and "noopener" in rel and "noreferrer" in rel)
 
 
-def _resource_lines(events, links):
+def _resource_lines(events, links, machine_links):
     lines = []
     outside = {i for i in _bar_links(events) if _outside_link(events[i], links)} if links else frozenset()
+    outside |= {i for i, address in _health_links(events, machine_links).items() if _outside_link(events[i], {address})}
     # A style's sheet is all its text up to </style>: in foreign content the
     # text comes in pieces between child tags, and the pieces join.
     style_line, style_text = None, []
@@ -452,15 +501,17 @@ def _head_lines(events, policy):
     return lines
 
 
-def assert_no_external_resources(page, links=(), page_name=None):
+def assert_no_external_resources(page, links=(), page_name=None, machine_links=()):
     """None, or one AssertionError listing every way the page may load a resource, or link outside.
 
     `links` holds the installation's own addresses, each accepted as an outside link in the
-    navigation bar and nowhere else (#293); with none, every absolute link is refused.
+    navigation bar and nowhere else (#293). `machine_links` holds the address of each machine's own link, or
+    None, in the config's order: each is accepted beside that machine's health and nowhere else (#289). With
+    neither, every absolute link is refused.
     `page_name` is the page's path under the output folder: CONNECT_PAGE, when it has its script,
     must carry CONNECT_CSP_CONTENT, and every other page CSP_CONTENT (#330)."""
-    links = check_links(links)
+    links, machine_links = check_links(links), check_machine_links(machine_links)
     events = _scan(page)
-    lines = _resource_lines(events, links) + _head_lines(events, _page_csp(events, page_name))
+    lines = _resource_lines(events, links, machine_links) + _head_lines(events, _page_csp(events, page_name))
     if lines:
         raise AssertionError("page may load external resources:\n  " + "\n  ".join(lines))

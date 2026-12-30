@@ -555,8 +555,25 @@ function inBar(document, el) {
   return true;
 }
 
+// Whether `el` stands right after the word of machine n's health (#289), and `value` is that machine's own
+// address: li#machine-<n> > span.health > el, after one b of plain text and nothing else.
+function besideHealth(el, value, machineLinks) {
+  const span = el.parentElement;
+  const line = span === null ? null : span.parentElement;
+  if (line === null || tagOf(span) !== "span" || !span.classList.contains("health") || tagOf(line) !== "li") return false;
+  const n = machineLinks.findIndex((_, i) => line.getAttribute("id") === "machine-" + i);
+  const word = span.firstElementChild;
+  if (n === -1 || machineLinks[n] !== value || tagOf(word) !== "b" || word.nextElementSibling !== el) return false;
+  const blank = (text) => text.split(ASCII_SPACE).join("") === "";
+  for (let node = el.previousSibling; node !== null; node = node.previousSibling) {
+    if (node.nodeType === 3 && !blank(node.data)) return false;
+  }
+  return word.childElementCount === 0 && !blank(word.textContent);
+}
+
 // page_safety's rule for an href, on the live element: empty, a fragment, a
-// relative link on an a, or a configured outside link in the bar (#293).
+// relative link on an a, or a configured outside link in the bar (#293) or
+// beside its machine's health (#289).
 function hrefOk(document, el, value, hrefs) {
   const ends = "[" + hrefs.strip + "]+";
   const stripped = value.replace(new RegExp("^" + ends + "|" + ends + "$", "g"), "");
@@ -564,8 +581,8 @@ function hrefOk(document, el, value, hrefs) {
   if (tagOf(el) !== "a") return false;
   if (new RegExp("^(?:" + hrefs.relative + ")$").test(stripped)) return true;
   const rel = (el.getAttribute("rel") || "").split(ASCII_SPACE);
-  return hrefs.links.includes(value) && el.getAttribute("target") === "_blank"
-    && rel.includes("noopener") && rel.includes("noreferrer") && inBar(document, el);
+  return el.getAttribute("target") === "_blank" && rel.includes("noopener") && rel.includes("noreferrer")
+    && ((hrefs.links.includes(value) && inBar(document, el)) || besideHealth(el, value, hrefs.machine_links));
 }
 
 function plantedReport(page, { planted, rules, hrefs }) {
