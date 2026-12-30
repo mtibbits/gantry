@@ -240,6 +240,70 @@ def test_header_states_the_id_rule():
     assert [p for p in RULE_PHRASES if p not in text] == []
 
 
+# The rule that the issue which builds a use case adds its workflow test, in an active and a passive
+# form (#245). The one that builds is tied to the one that adds: the same words anywhere in a clause
+# would also accept a sentence that hands the test to another issue. Limits: a contradiction in a
+# separate clause is not seen, and a rewording outside the two forms fails here until its form is added.
+BUILDS = r"(?:builds?|implements?|delivers?)"
+RULE_RE = re.compile(
+    rf"\bissues? (?:that|which) {BUILDS} (?:a|the|each|every) use case"
+    r" (?:adds?|writes?|brings?|includes?) (?:its|the|a) workflow test\b"
+    rf"|\bworkflow test is (?:added|written) by the issue (?:that|which) {BUILDS}"
+    r" (?:it|(?:a|the|each|every|that) use case)\b", re.I)
+WEAKENS_RE = re.compile(r"\b(?:no|not|never|unless|except|only|if|when|optional(?:ly)?)\b", re.I)
+
+
+def states_workflow_rule(text):
+    clauses = re.split(r"[.;](?:\s|$)", normalised(header(text)))
+    return any(RULE_RE.search(clause) and not WEAKENS_RE.search(clause) for clause in clauses)
+
+
+def test_header_states_the_workflow_test_rule():
+    assert states_workflow_rule(own_text())
+
+
+RULE = "The issue that builds a use case adds its workflow test"
+BUILDER = "The issue that builds a use case"
+
+
+@pytest.mark.parametrize("clause, states", [
+    (RULE + ", linked to the use case; a use case that is not built has none", True),
+    ("Each issue which builds a use case adds its workflow test", True),
+    ("A use case's workflow test is added by the issue that builds the use case", True),
+    ("The issue that implements a use case writes its workflow test", True),
+    ("A use case reads verified only through a workflow test", False),
+    (BUILDER + " does not add its workflow test", False),
+    (BUILDER + " need not add its workflow test", False),
+    (BUILDER + " cannot add its workflow test", False),
+    (BUILDER + " may add its workflow test", False),
+    (BUILDER + " rarely adds its workflow test", False),
+    (BUILDER + " has its workflow test added by the next issue", False),
+    (BUILDER + " adds its page, and the release adds its workflow test", False),
+    ("A later issue adds its workflow test", False),
+    ("The release that builds a use case adds its workflow test", False),
+    (BUILDER + " adds its documentation", False),
+    (BUILDER + " adds a unit test", False),
+    ("A use case's workflow test is added by the issue that follows", False),
+    # One row for each weakening word, so that none can go unseen.
+    ("No issue that builds a use case adds its workflow test", False),
+    ("It is not so that the issue that builds a use case adds its workflow test", False),
+    ("Never is it so that the issue that builds a use case adds its workflow test", False),
+    (RULE + " unless it is small", False),
+    (RULE + " except for a small one", False),
+    (RULE + " only on request", False),
+    (RULE + " if asked", False),
+    (RULE + " when asked", False),
+    ("It is optional that the issue that builds a use case adds its workflow test", False),
+    ("Optionally, the issue that builds a use case adds its workflow test", False),
+])
+def test_workflow_rule_wordings(clause, states):
+    assert states_workflow_rule(f"# Made-up requirements\n\n{clause}.\n\n## Section\n") is states
+
+
+def test_workflow_rule_is_read_from_the_header():
+    assert not states_workflow_rule(f"# Made-up requirements\n\n## Section\n\n{RULE}.\n")
+
+
 def test_header_holds_no_id():
     # tools/next_requirement_id.py counts every mention in this file, so an
     # example number in the header would be skipped for good.
