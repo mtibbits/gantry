@@ -1,7 +1,7 @@
 """tools/suite_results.py's exit codes, refusals and publish rule (#245).
 
 Every run is in a made-up repository under tmp_path, with a byte copy of the
-tool and a one-test suite. Nothing here runs Gantry's own suite or touches the
+tool and a suite of one or two tests. Nothing here runs Gantry's own suite or touches the
 real out/test-results, so this file can run under xdist and inside the results
 command itself, which holds the real lock while it does.
 """
@@ -42,6 +42,9 @@ def test_tiny():
     Path("ran.txt").write_text("\\n".join([(out / ".lock").read_text().strip(), str(os.getppid()),
                                (out / "pytest.xml").read_text().strip(), *names]))
     assert RESULT
+
+def test_after():
+    pass
 '''
 SLEEPS = '''
 import time
@@ -127,7 +130,27 @@ def test_published(mini, passes, code):
     assert names == [".lock", "pytest.xml"]
     assert results(mini) == ["pytest.xml"]
     (suite,) = ET.parse(mini / tool.STABLE).getroot().iter("testsuite")
-    assert (suite.get("tests"), suite.get("failures")) == ("1", str(code))
+    assert (suite.get("tests"), suite.get("failures")) == ("2", str(code))  # it goes on after a failure
+
+
+def test_whole_suite(mini, monkeypatch):
+    """The exact command: any other argument could leave tests out, and the run would still be published."""
+    started = []
+
+    def popen(command, cwd):
+        started.append((command[:-1], cwd))
+        return SimpleNamespace(wait=lambda: 5)
+
+    monkeypatch.setattr(tool, "subprocess", SimpleNamespace(run=subprocess.run, Popen=popen))
+    assert tool.main() == 7
+    assert started == [([sys.executable, "-m", "pytest", "-q", "-rs", "--junitxml"], mini)]
+
+
+def test_first_run_makes_the_folder(mini, monkeypatch):
+    shutil.rmtree(mini / "out")
+    fake_pytest(monkeypatch, lambda: 0)
+    assert tool.main() == 0
+    assert results(mini) == ["pytest.xml"]
 
 
 NO_FILE = "import os\n\ndef pytest_sessionstart():\n    os._exit(0)\n"
@@ -255,27 +278,29 @@ def fake_pytest(monkeypatch, wait, starting=lambda: None):
 
 
 def refuse(monkeypatch, times):
-    """os.replace onto the results file is refused this many times, as Windows does while a reader has it open."""
-    tries, real = [], os.replace
+    """os.replace onto the results file is refused this many times, as Windows does while a reader has it open.
+
+    Returns what the tool does, in order: "try" for each replace, "wait" for each sleep above 0 s."""
+    did, real = [], os.replace
 
     def replace(src, dst, **kw):
         if os.fspath(dst) != os.fspath(tool.ROOT / tool.STABLE):
             return real(src, dst, **kw)
-        tries.append(1)
-        if len(tries) <= times:
+        did.append("try")
+        if did.count("try") <= times:
             raise PermissionError(13, "Permission denied")
         return real(src, dst, **kw)
 
     monkeypatch.setattr(os, "replace", replace)
-    monkeypatch.setattr(tool, "time", SimpleNamespace(sleep=lambda s: None))
-    return tries
+    monkeypatch.setattr(tool, "time", SimpleNamespace(sleep=lambda s: did.append("wait" if s > 0 else "no wait")))
+    return did
 
 
 def test_never_replaced(mini, monkeypatch, capsys):
     fake_pytest(monkeypatch, lambda: 0)
-    tries = refuse(monkeypatch, 99)
+    did = refuse(monkeypatch, 99)
     assert tool.main() == 3
-    assert len(tries) == tool.REPLACE_TRIES
+    assert did.count("try") == tool.REPLACE_TRIES
     assert capsys.readouterr().err == (
         "suite_results: could not replace out/test-results/pytest.xml: Permission denied; it was not written\n")
     untouched(mini)
@@ -283,9 +308,9 @@ def test_never_replaced(mini, monkeypatch, capsys):
 
 def test_replaced_once_let_go(mini, monkeypatch):
     fake_pytest(monkeypatch, lambda: 0)
-    tries = refuse(monkeypatch, 2)  # a literal: a count taken from REPLACE_TRIES passes with the retry removed
+    did = refuse(monkeypatch, 2)  # a literal: a count taken from REPLACE_TRIES passes with the retry removed
     assert tool.main() == 0
-    assert len(tries) == 3
+    assert did == ["try", "wait", "try", "wait", "try"]
     assert results(mini) == ["pytest.xml"] and (mini / tool.STABLE).read_bytes() == b"<whole/>"
 
 

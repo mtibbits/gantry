@@ -3,10 +3,12 @@
 The marks are read from a child `pytest --collect-only` over the whole suite:
 this session's own items may be a part of it (`-k`, one file), and a mark inside
 a string, as in tests/test_verification.py's made-up suite, is not a mark. No
-test body runs. It reads marks, not a `[verifies: ...]` group in a test's name.
+test body runs. A `[verifies: ...]` group that ends a test's name links it too
+(docs/verification.md), so the names are read as well.
 """
 
 import json
+import re
 import subprocess
 import sys
 
@@ -42,7 +44,8 @@ def collected(root, tmp_path):
 
 
 def use_case_links(rows):
-    return [node for node, ids in rows if any("UC-" in i for i in ids)]
+    return [node for node, ids in rows
+            if any("UC-" in i for i in ids) or re.search(r"\[verifies:[^\]]*UC-[^\]]*\]$", node)]
 
 
 def outside(rows):
@@ -73,6 +76,9 @@ class TestGroup:
 
 @pytest.mark.parametrize("n", [1, pytest.param(2, marks=pytest.mark.verifies("a:UC-4"))])
 def test_param(n): pass
+
+@pytest.mark.parametrize("n", [1, 2], ids=["verifies: a:FR-3", "verifies: a:FR-3, a:UC-6"])
+def test_named(n): pass
 '''
 
 
@@ -85,7 +91,9 @@ def test_planted_links_are_found(tmp_path):
         'import pytest\npytestmark = pytest.mark.verifies("a:UC-5")\ndef test_a(): pass\n')
     (root / WORKFLOWS).write_text('import pytest\n@pytest.mark.verifies("a:UC-1")\ndef test_walk(): pass\n')
     rows = collected(root, tmp_path)
-    assert len(rows) == 7
+    assert len(rows) == 9
     assert outside(rows) == ["tests/test_module.py::test_a", "tests/test_planted.py::TestGroup::test_in_class",
-                             "tests/test_planted.py::test_marked", "tests/test_planted.py::test_param[2]"]
+                             "tests/test_planted.py::test_marked",
+                             "tests/test_planted.py::test_named[verifies: a:FR-3, a:UC-6]",
+                             "tests/test_planted.py::test_param[2]"]
     assert f"{WORKFLOWS}::test_walk" in use_case_links(rows)
