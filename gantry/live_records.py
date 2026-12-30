@@ -10,7 +10,7 @@ It is pure: it opens no file, reads no clock and changes nothing it is given. On
 docs/live-snapshot.md states the rules. Text comes back as it was written: a page that shows it escapes it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry.devagent_records import ChecklistState, LogEntry, StuckMarker, read_checklist, read_log, read_stuck
@@ -23,6 +23,11 @@ WHYS = (OLDER, SAME_LOG, PARTED, NOT_READ)
 
 # The reason for an issue that a session works on and its snapshot neither lists nor names as not read.
 NOT_LISTED = "a session works on the issue, and the snapshot does not list it"
+
+# A longer checklist, in characters, is not compared: two hostile logs of 4 MB took 10 to 28 seconds (#285). The
+# longest real one seen had 31 KB.
+MAX_CHECKLIST = 262_144
+TOO_LARGE = "the checklist is too large to compare"
 
 # Logs give local times with no zone, so two that are closer than this cannot be put in order by them.
 ZONES_APART = timedelta(days=1)
@@ -198,6 +203,10 @@ def prefer_records(planning, machines, *, last_read, sites) -> dict[tuple[str, s
         for record in issues:
             if record.site in sites:
                 named.add((record.site, record.issue))
+                if len(record.checklist or "") > MAX_CHECKLIST:
+                    unread.setdefault((record.site, record.issue), []).append(
+                        PartNotRead(source, "checklist", TOO_LARGE))
+                    record = replace(record, checklist=None)
                 copies.setdefault((record.site, record.issue), []).append(_copy(source, record))
         for entry in not_read:
             if entry.site in sites and entry.part in RECORD_PARTS:

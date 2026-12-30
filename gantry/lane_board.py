@@ -6,11 +6,20 @@
 read_lanes does all the reading, once per build. lane_value turns that into dicts, lists, texts, numbers, true,
 false and null: it opens no file, reads no clock and changes nothing it is given. docs/lane-board.md, "The page's
 value", states the shape. The page (gantry/views/lanes.py) is drawn from the value alone. gantry/build.py calls both.
+
+read_lanes is made of two steps, since `gantry serve` draws the page from newer snapshots (#290):
+
+    read_planning(result, config, sites, reference, machines) -> LanePlanning
+    lane_inputs(planning, config, roots, reference, machines, ...) -> LaneInputs
+
+The first opens the repositories, and only a build calls it. The second takes everything that comes from the machines.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
+from gantry import devagent_records as dr
+from gantry.config import live_pages_on
 from gantry.devagent_records import LISTED, PRESENT, read_issue_texts
 from gantry.fires import fire_reference
 from gantry.lane_plan import LEAVES_UNKNOWN, NO_LEAF, LanePlan, read_lane_plan
@@ -21,6 +30,7 @@ from gantry.live_snapshot import (BY_SERVER, NO_ANSWER, READ, RECORD_PARTS, Issu
                                   time_text)
 from gantry.machine_health import AWAY, DOWN, LOAD, OVER, STRAINED, UNKNOWN, UP, read_health
 from gantry.milestone import site_leaves
+from gantry.model import Leaf, Row, SiteData
 from gantry.phases import WHY_NOT_READ, checklist_row, unknown_row, why_unread
 from gantry.stamp import label_paths, path_labels
 
@@ -38,6 +48,18 @@ WORST = (DOWN, AWAY, STRAINED, UP, UNKNOWN)
 
 
 @dataclass(frozen=True)
+class LanePlanning:
+    """What the lane board takes from the lane plan and the repositories. Its leaves and rows are plain ones, so
+    that a build decides from no more than the live data file holds (gantry/live_data.py)."""
+
+    plan: LanePlan
+    sites: dict  # {site: SiteData, or None for one that was not built}, every site in config order
+    records: PlanningRecords  # `taken_at` is the build's reference time
+    why: dict  # {site: why none of its issue folders could be read}, those sites only
+    with_stuck: frozenset  # {(site, issue)}: a STUCK file was seen there, even one that was not opened
+
+
+@dataclass(frozen=True)
 class LaneInputs:
     """What the value is made from."""
 
@@ -51,47 +73,135 @@ class LaneInputs:
     links: dict  # {machine: LinkSettings}, those that have one
     answered_within: int | None  # [prometheus] answered_within_seconds
     heard_since: datetime | None  # aware: when the server began to listen to machines; a build has none
+    planning: LanePlanning | None  # of every issue folder, for the live data file; None when the build writes none
+
+
+# --- plain leaves and rows --------------------------------------------------------------------
+
+
+def _meta(depends_on) -> dict:
+    return {} if depends_on is None else {"depends_on": depends_on}
+
+
+def plain_leaf(key, *, title="", issue=None, outline="", state="", is_open=False, depends_on=None) -> Leaf:
+    """A leaf with the fields that the lane board uses. Every other field has the same empty value in each."""
+    return Leaf(key=key, issue=issue, outline=outline, title=title, glyph="", state=state, open=is_open, priority=None,
+                deps=(), meta=_meta(depends_on), epic=None, line=0)
+
+
+def plain_row(key, *, issue, outline, glyph, depends_on) -> Row:
+    """A row with the fields that the lane board uses, as plain_leaf."""
+    return Row(key=key, issue=issue, outline=outline, title="", glyph=glyph, state="", line=0, parent=None,
+               meta=_meta(depends_on))
+
+
+def plain_data(leaves, rows) -> SiteData:
+    return SiteData(tuple(leaves), tuple(rows), (), (), (), False)
+
+
+def plain_site(data) -> SiteData:
+    """The site with plain leaves and rows."""
+    return plain_data(
+        (plain_leaf(leaf.key, issue=leaf.issue, outline=leaf.outline, state=leaf.state, is_open=leaf.open,
+                    depends_on=leaf.meta.get("depends_on")) for leaf in data.leaves),
+        (plain_row(row.key, issue=row.issue, outline=row.outline, glyph=row.glyph,
+                   depends_on=row.meta.get("depends_on")) for row in data.rows))
+
+
+def _plain_plan(plan) -> LanePlan:
+    """The plan; its leaves keep what an issue's box shows of them."""
+    def issue(one):
+        return one if one.leaf is None else replace(one, leaf=plain_leaf(one.leaf.key, title=one.leaf.title))
+
+    return replace(plan, lanes=tuple(replace(lane, issues=tuple(issue(one) for one in lane.issues))
+                                     for lane in plan.lanes))
 
 
 # --- the reading ------------------------------------------------------------------------------
 
 
-def planning_records(roots, sites, site_records, keys, taken_at) -> PlanningRecords:
-    """The planning repository's copy of each (site, issue) of `keys`, as text.
+def _unread(site, issue, unread):
+    return (NotRead(part, reason, site, issue) for part, reason in unread.items())
+
+
+def _planning_records(roots, sites, site_records, keys, taken_at) -> PlanningRecords:
+    """The planning repository's copy of each (site, issue) of `keys`, as text. Each site was read as a whole.
 
     A second read is made only for a folder that the build's own records (`site_records`) hold, so an id that is
     no folder's name is never used as a path. An issue whose files could not be read is named, never left out."""
-    entries, issues, not_read = {site.name: site for site in sites}, [], []
+    folders, issues, not_read = {site.name: site.planning_dir for site in sites}, [], []
     for site, issue in sorted(keys):
-        records, unread = site_records.get(site), {}
-        if records is None:  # the site has no planning directory
-            why = WHY_NOT_READ.format(reason=entries[site].problem)
-        else:
-            why = why_unread(records, issue)
+        why, unread = why_unread(site_records[site], issue), {}
         if why is not None:
             unread = dict.fromkeys(RECORD_PARTS, why)
-        elif issue in records.issues:
-            texts = read_issue_texts(roots, entries[site].planning_dir, issue, site=site)
+        elif issue in site_records[site].issues:
+            texts = read_issue_texts(roots, folders[site], issue, site=site)
             if texts is not None:
                 issues.append(IssueRecord(site, issue, texts.checklist, texts.stuck))
                 unread = texts.not_read
-        not_read.extend(NotRead(part, reason, site, issue) for part, reason in unread.items())
+        not_read.extend(_unread(site, issue, unread))
     return PlanningRecords(taken_at, tuple(issues), tuple(not_read))
 
 
-def _keys(plan, machines, site_records, names) -> set:
-    """The issues whose planning copy is read again: those in a lane, those that a snapshot names, and those with
-    a STUCK file. A snapshot may name a project that is not here, or a part of a whole project."""
-    keys = {(planned.site, planned.issue) for lane in plan.lanes for planned in lane.issues}
-    for result in machines.values():
-        if result.snapshot is not None:
-            named = (*result.snapshot.issues, *result.snapshot.not_read, *result.snapshot.sessions)
-            keys.update((one.site, one.issue) for one in named)
-    for site, records in site_records.items():
-        # Not one that could not be read: it has nothing to show for an issue that no lane or snapshot names.
-        keys.update((site, issue) for issue, record in records.issues.items()
-                    if record.stuck.status in (PRESENT, LISTED))
+def _keys(plan, with_stuck, snapshots, names) -> set:
+    """The issues whose planning copy counts: those in a lane, those that a snapshot names, and those with a STUCK
+    file. A snapshot may name a project that is not here, or a part of a whole project."""
+    keys = {(planned.site, planned.issue) for lane in plan.lanes for planned in lane.issues} | with_stuck
+    for snapshot in snapshots:
+        if snapshot is not None:
+            keys.update((one.site, one.issue) for one in (*snapshot.issues, *snapshot.not_read, *snapshot.sessions))
     return {(site, issue) for site, issue in keys if site in names and issue is not None}
+
+
+def read_planning(result, config, sites, reference, machines) -> LanePlanning:
+    """The planning side of the board. `machines` is what read_machines gave: only the issue folders that count
+    beside them are read again. With None every folder is, since a machine may name any issue later."""
+    leaves = site_leaves(result)
+    plan = _plain_plan(read_lane_plan(config, result.roots, leaves))
+    data = {site.name: None if leaves.get(site.name) is None else plain_site(result.inputs[site.name].data)
+            for site in sites}
+    why, with_stuck, folders = {}, set(), set()
+    for site in sites:
+        records = result.records.get(site.name)
+        if records is None:  # the site has no planning directory
+            why[site.name] = WHY_NOT_READ.format(reason=site.problem)
+        elif records.status != dr.READ:
+            why[site.name] = WHY_NOT_READ.format(reason=records.reason)
+        else:
+            folders.update((site.name, issue) for issue in (*records.issues, *records.skipped))
+            with_stuck.update((site.name, issue) for issue, record in records.issues.items()
+                              if record.stuck.status in (PRESENT, LISTED))
+    if machines is not None:
+        folders &= _keys(plan, with_stuck, [found.snapshot for found in machines.values()], data)
+    records = _planning_records(result.roots, sites, result.records, folders, reference)
+    return LanePlanning(plan, data, records, why, frozenset(with_stuck))
+
+
+def lane_inputs(planning, config, roots, reference, machines, *, health_answers, last_read, last_with_sessions,
+                heard_since) -> LaneInputs:
+    """The board for these machines. `machines` is what read_machines gave, `health_answers` what
+    machine_health.ask gave, and the two `last_` ones what live_fetch.LastSnapshots keeps. A build has no answers,
+    no last snapshots and no `heard_since`. The only file it opens is the one that [prometheus] may name."""
+    shown = [found.snapshot or last_read.get(name) for name, found in machines.items()]
+    keys = _keys(planning.plan, planning.with_stuck, shown, planning.sites)
+    copies = planning.records
+    # Copies of an issue that nothing names are left out: the page would tell of them, and no lane asks for them.
+    not_read = [part for part in copies.not_read if (part.site, part.issue) in keys]
+    for site, issue in sorted(keys):
+        if site in planning.why:
+            not_read.extend(_unread(site, issue, dict.fromkeys(RECORD_PARTS, planning.why[site])))
+    records = prefer_records(
+        replace(copies, issues=tuple(one for one in copies.issues if (one.site, one.issue) in keys),
+                not_read=tuple(not_read)), machines, last_read=last_read, sites=planning.sites)
+    board = decide_lanes(planning.plan, records, machines, reference, last_read=last_with_sessions,
+                         sites=planning.sites)
+    health = answered_within = None
+    if config.prometheus is not None:
+        health = read_health(config, roots, reference, answers=health_answers, snapshots=machines)
+        answered_within = config.prometheus.answered_within_seconds
+    links = {name: machine.link for name, machine in config.machines.items() if machine.link is not None}
+    return LaneInputs(planning.plan, machines, last_read, records, reference, board, health=health, links=links,
+                      answered_within=answered_within, heard_since=heard_since, planning=None)
 
 
 def read_lanes(result, config, sites, now) -> LaneInputs | None:
@@ -99,23 +209,13 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
     `sites` its sites."""
     if config.lane_plan is None:
         return None
-    leaves = site_leaves(result)
-    plan = read_lane_plan(config, result.roots, leaves)
-    reference = fire_reference(config, now)
-    names = [site.name for site in sites]
-    machines = read_machines(config, result.roots, names, reference, answers=None)  # a build asks nobody
-    keys = _keys(plan, machines, result.records, frozenset(names))
-    planning = planning_records(result.roots, sites, result.records, keys, reference)
-    records = prefer_records(planning, machines, last_read={}, sites=names)
-    data = {name: None if leaves.get(name) is None else result.inputs[name].data for name in names}
-    board = decide_lanes(plan, records, machines, reference, last_read={}, sites=data)
-    health = answered_within = None
-    if config.prometheus is not None:
-        health = read_health(config, result.roots, reference, answers=None, snapshots=machines)
-        answered_within = config.prometheus.answered_within_seconds
-    links = {name: machine.link for name, machine in config.machines.items() if machine.link is not None}
-    return LaneInputs(plan, machines, {}, records, reference, board, health=health, links=links,
-                      answered_within=answered_within, heard_since=None)
+    live, reference = live_pages_on(config), fire_reference(config, now)
+    machines = read_machines(config, result.roots, [site.name for site in sites], reference,
+                             answers=None)  # a build asks nobody
+    planning = read_planning(result, config, sites, reference, None if live else machines)
+    inputs = lane_inputs(planning, config, result.roots, reference, machines, health_answers=None, last_read={},
+                         last_with_sessions={}, heard_since=None)
+    return replace(inputs, planning=planning) if live else inputs
 
 
 # --- the value --------------------------------------------------------------------------------

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePath
 
 import helpers_lanes as h
+import helpers_portfolio as hp
 import pytest
 from helpers_config import copy_samples, replace_bytes
 from helpers_docs import markdown_text, section
@@ -48,7 +49,8 @@ def inputs(*args, health=None, links=None, answered_within=90, heard_since=None,
     """What read_lanes gives for these. `health` lists each machine's; with None, health is not configured."""
     known = None if health is None else {one.machine: one for one in health}
     return lb.LaneInputs(*h.decide_parts(*args, **parts), health=known, links=links or {},
-                         answered_within=None if health is None else answered_within, heard_since=heard_since)
+                         answered_within=None if health is None else answered_within, heard_since=heard_since,
+                         planning=None)
 
 
 def value(*args, roots=NO_ROOTS, pages=("harbor", "quarry"), **parts):
@@ -597,6 +599,129 @@ def test_only_three_groups_are_read_again(tmp_path, monkeypatch):
     assert sorted(opened) == sorted(expected)
     for folder in ("harbor/Issue-6", "quarry/Issue-3", "lighthouse/Issue-9"):  # in no group
         assert (copy / folder / "checklist.md").exists()
+
+
+# --- the planning side, read apart from the machines (#290) ------------------------------------
+
+
+def both_ways(result, config, machines=None, last_read=None):
+    """The planning side read for these machines alone, and read for whatever a machine may name later."""
+    if machines is None:
+        machines = lb.read_machines(config, result.roots, [site.name for site in result.sites], h.NOW, answers=None)
+    some = lb.read_planning(result, config, result.sites, h.NOW, machines)
+    every = lb.read_planning(result, config, result.sites, h.NOW, None)
+    made = [lb.lane_inputs(planning, config, result.roots, h.NOW, machines, health_answers=None,
+                           last_read=last_read or {}, last_with_sessions={}, heard_since=None)
+            for planning in (some, every)]
+    return some, every, made
+
+
+def stuck_is_listed(copy):
+    """Nothing on disk: the test marks quarry's Issue-20 as listed only, in the build's records."""
+
+
+@pytest.mark.parametrize("change", [
+    lambda copy: None, folder_is_a_file, folder_is_gone, no_devdoc_dir, issue_is_a_link, checklist_is_not_utf8,
+    stuck_is_listed,
+], ids=["sample", "folder_is_a_file", "folder_is_gone", "no_devdoc_dir", "issue_is_a_link", "not_utf8", "listed"])
+def test_all_folders_read_decides_the_same(tmp_path, change):
+    copy = copy_samples(tmp_path)
+    write_plan(copy, ("stone", "gannet", ["quarry"], ["Issue-3", "Issue-9"]),
+               ("cranes", "tern", ["harbor"], ["Issue-6"]), ("whole", "plover", ["lighthouse"], []))
+    edit_snapshot(copy, lambda data: data["not_read"].append(
+        {"part": "checklist", "site": "quarry", "issue": "Issue-5", "reason": "a reason"}))
+    change(copy)
+    result, config = build(copy)
+    if change is stuck_is_listed:
+        issues = result.records["quarry"].issues
+        issues["Issue-20"] = replace(issues["Issue-20"], stuck=dr.Record(dr.LISTED, None, "a reason"))
+    some, every, (first, second) = both_ways(result, config)
+    assert first == second
+    assert value_of(result, first) == value_of(result, second)
+    assert len(every.records.issues) > len(some.records.issues)
+
+
+def test_the_last_snapshot_read_names_issues_too(tmp_path):
+    """A machine that gives none now: the planning copy still stands beside the last one read from it."""
+    copy = copy_samples(tmp_path)
+    write_plan(copy, ("stone", "gannet", ["quarry"], ["Issue-9"]))
+    result, config = build(copy)
+    machines = {name: h.missing(name) for name in config.machines}
+    last = {"gannet": h.snapshot("gannet", h.record(6, logged(A)))}
+    some, every, made = both_ways(result, config, machines, last)
+    assert ("harbor", "Issue-6") not in {(one.site, one.issue) for one in some.records.issues}
+    record = made[1].records["harbor", "Issue-6"]
+    assert {None, "gannet"} == {record.source.machine, *(copy.source.machine for copy in record.unused)}
+    assert made[1].last_read == last
+
+
+def nested():
+    """harbor: a finished leaf and an open one in a row that waits for the row after it; a leaf with no issue."""
+    return h.site(
+        hp.node("Quay", h.leaf(1), h.leaf(2, "x"), h.leaf(3, "P", depends_on=["Issue-1", "quarry:Issue-9", "a:b:c"]),
+                issue="Issue-10", depends_on=["Issue-11", "Issue-10"]),
+        hp.node("Yard", h.leaf(4, "~"), h.leaf(5, "?"), hp.node("no issue"), issue="Issue-11", glyph="~"),
+        hp.node("Closed", h.leaf(6), issue="Issue-12", glyph="x", depends_on=["Issue-4"]),
+        h.leaf(7, depends_on="Issue-12"))
+
+
+@pytest.mark.parametrize("lanes", [
+    [h.lane(1, 2, 3, 4), h.lane(5, 6, 7, 99, title="more")],
+    [h.lane(title="whole"), h.lane(h.held(3), 1, title="part", sites=("harbor", "quarry"))],
+], ids=["issues", "whole-project"])
+def test_reduced_sites_decide_the_same(lanes):
+    full = nested()
+    assert len(full.rows) == 3 and any(row.meta.get("depends_on") for row in full.rows)
+    small = lb.plain_site(full)
+    assert small != full and {field: getattr(small, field) for field in ("links", "held_out", "report")} == {
+        "links": (), "held_out": (), "report": ()}
+    machines = [h.read("gannet", h.record(1), h.session("working", 4), waits=[(5, "Issue-7", "Issue-10")])]
+    whole, reduced = (h.decide(lanes, *machines, sites={"harbor": site}) for site in (full, small))
+    assert whole == reduced
+    assert any(issue.waits_for for lane in whole.lanes for issue in lane.issues)
+
+
+def test_key_on_reads_every_folder(tmp_path, monkeypatch):
+    copy = copy_samples(tmp_path)
+    empty_machines(copy)
+    result, config = build(copy)
+    opened = spy(monkeypatch, "read_bytes_confined")
+    got = lb.read_planning(result, config, result.sites, h.NOW, None)
+    names = {(site, issue) for site, records in result.records.items() for issue in records.issues}
+    assert {("harbor", "Issue-6"), ("quarry", "Issue-3"), ("lighthouse", "Issue-9")} <= names
+    assert {(one.site, one.issue) for one in got.records.issues} == names
+    folders = {(path.parent.parent.name, path.parent.name) for path in opened}
+    held = {key for key in names if any((copy.joinpath(*key) / name).exists() for name in ("checklist.md", "STUCK"))}
+    assert folders == held
+
+
+@pytest.mark.parametrize("change", ["folder", "checklist"])
+def test_a_folder_that_changes_during_the_read(tmp_path, change):
+    copy = copy_samples(tmp_path)
+    result, config = build(copy)
+    folder = copy / "quarry" / "Issue-20"
+    assert (folder / "checklist.md").exists() and (folder / "STUCK").exists()
+    if change == "folder":
+        shutil.rmtree(folder)
+    else:
+        (folder / "checklist.md").unlink()
+        (folder / "checklist.md").mkdir()
+    got = lb.read_planning(result, config, result.sites, h.NOW, None).records
+    kept = [one for one in got.issues if (one.site, one.issue) == ("quarry", "Issue-20")]
+    unread = [one.part for one in got.not_read if (one.site, one.issue) == ("quarry", "Issue-20")]
+    if change == "folder":
+        assert kept == [] and unread == []  # as a folder that was never there
+    else:
+        assert [(one.checklist, bool(one.stuck)) for one in kept] == [(None, True)] and unread == ["checklist"]
+
+
+def test_a_build_keeps_the_planning_side_only_with_the_key(tmp_path):
+    copy = copy_samples(tmp_path)
+    assert read(copy)[1].planning is None
+    path = copy / "gantry.sample.toml"
+    path.write_bytes(path.read_bytes() + b"\n[serve]\nlive_pages = true\n")
+    result, got = read(copy)
+    assert got.planning == lb.read_planning(result, config_of(copy), result.sites, got.reference, None)
 
 
 def test_a_key_that_is_no_issue_here_stops_nothing(tmp_path):

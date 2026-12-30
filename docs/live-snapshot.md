@@ -582,6 +582,8 @@ result.
   sorts first.
 - A copy whose checklist or STUCK file was not read is not used. If only the
   planning copy is left, it is used for both files.
+- A checklist of more than 262,144 characters counts as not read, in every
+  copy: comparing two very long logs can take many seconds.
 - An old snapshot is compared like any other. So is the last one read from a
   machine that gives none now. What comes from either is **past**, with its time.
 - An issue that no machine lists keeps its planning copy. A STUCK file there is
@@ -604,7 +606,7 @@ An issue that a session works on, and that is in neither `issues` nor
 | `source` | the copy used: its machine, or none for the planning copy; its time; the machine's UTC offset; and whether it is past. `None` when no copy could be read |
 | `checklist`, `log`, `stuck` | the records of that copy |
 | `left_over` | a STUCK file that is left over; `stuck` is then `None` |
-| `unused` | every other copy that was given: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word. A machine's copy with a part that was not read is in `not_read` alone, since a snapshot does not list it |
+| `unused` | every other copy that was given: its source, why it is not used, and its STUCK file, if it has one. That STUCK file holds nothing, but it is never dropped without a word. A machine's copy with a part that was not read is in `not_read` alone, since a snapshot does not list it; one whose checklist is too large is in both |
 | `conflict` | the unused copies that have parted from the one used |
 | `not_read` | each of the issue's two files that was not read: its source, the part and the reason. The part is `None` when a session works on the issue and that machine's snapshot does not list it |
 | `unknown` | whether a copy of the issue's files is known to have gone unread: no copy could be read, or a machine could not read its own |
@@ -626,7 +628,7 @@ and `not_read` too.
 | `older` | the log of the copy used holds all of its entries, and more |
 | `same_log` | the logs are equal |
 | `parted` | each log has an entry that the other lacks, or has them in another order |
-| `not_read` | its checklist or its STUCK file could not be read; only a planning copy can have this |
+| `not_read` | its checklist or its STUCK file could not be read; a machine's copy has this only when its checklist is too large |
 
 ### Known limits
 
