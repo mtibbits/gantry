@@ -252,15 +252,17 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
     # Each machine that is down has its own list: an outage takes several down together.
     stranded = {one.machine: _stranded(planned, decided, drawn, one.machine)
                 for one in decided.runs_on if health(one.machine) == DOWN}
-    works_on = any(one.machine in working and one.machine not in stranded for one in decided.runs_on)
 
     def rank(one):
-        kind, idle = health(one.machine), one.machine not in working
-        nothing_lost = kind == DOWN and not stranded[one.machine]
-        # One that is down and lost nothing gives way to one that is not down, where a session was working.
-        return nothing_lost and idle and works_on, WORST.index(kind), nothing_lost or kind == AWAY and idle
+        kind = health(one.machine)
+        return (WORST.index(kind), kind == DOWN and not stranded[one.machine],
+                kind in (DOWN, AWAY) and one.machine not in working)
 
-    chosen = min(decided.runs_on, key=rank)  # of two alike, the first
+    ranked = sorted(decided.runs_on, key=rank)  # of two alike, the first
+    chosen = ranked[0]
+    if health(chosen.machine) == DOWN and not stranded[chosen.machine]:
+        # It lost nothing, so a machine where a session was working says more, if its own health is known.
+        chosen = next((one for one in ranked if one.machine in working and health(one.machine) != UNKNOWN), chosen)
     name, result = chosen.machine, inputs.machines.get(chosen.machine)
     return {
         "machine": name,
@@ -268,7 +270,8 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
         "silent": chosen.silent,
         "no_answer": chosen.silent is not None and result is not None and result.reason == NO_ANSWER,
         "was_working": name in working,
-        "stranded": [{"machine": one, "issues": issues} for one, issues in stranded.items() if issues],
+        "stranded": [{"machine": one.machine, "issues": stranded[one.machine]} for one in ranked
+                     if stranded.get(one.machine)],
     }
 
 

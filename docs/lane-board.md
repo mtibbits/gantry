@@ -364,10 +364,12 @@ health or a machine's link is in the value.
 
 - Of several machines in `runs_on`, one gives the lane its health: the first that
   is `down`, then `away` with `was_working`, `away`, `strained`, `up`, `unknown`.
-  Of two that are `down`, one with stranded issues comes first; of two alike, the
-  first in `runs_on`.
-- One that is `down`, where nothing is stranded and no session was working, gives
-  way to the others when a session was working on one that is not `down`.
+  Of two that are `down`, one with stranded issues comes first, then one with
+  `was_working`; of two alike, the first in `runs_on`. `stranded` has the same
+  order.
+- When that one is `down`, nothing is stranded there and no session was working
+  there, it gives way to one where a session was working and whose health is
+  neither `down` nor `unknown`.
 - So a lane whose live session is on another machine never takes the health of
   its own. A past session elsewhere does not hide what is stranded on the own
   machine.
@@ -553,9 +555,8 @@ since the server started at {at}.` A build never says it.
 
 ### What a machine's health changes in a row
 
-Each lane takes the health of [one machine](#a-lanes-health): the one its live
-session is on, or else its own. When health is not configured or `unknown`, the
-row is as above.
+Each lane takes the health of [one machine](#a-lanes-health), which need not be
+its own. When health is not configured or `unknown`, the row is as above.
 
 | Health | The machine's snapshot | Word | Reason |
 |---|---|---|---|
@@ -722,8 +723,10 @@ before them still has it until the next refresh that swaps new pages in.
   name in the config also gives ([the reasons](live-snapshot.md#fetching-one)). A
   machine that is up and refuses the connection, as Linux does when the service
   is stopped, gives `refused` as the snapshot's reason.
-- A lane whose live session is on another machine does not say that its own
-  machine is down. That machine's line at the top does.
+- A lane does not say that its own machine is down when its live session is on
+  another machine, or when nothing is stranded on its own and a session was
+  working [on another one](#a-lanes-health). The line of its own machine at the
+  top does.
 - A lane that says `machine down` can also rest on another machine's recent
   snapshot, one that could not read its sessions. When that gets old on an open
   page, the lane turns to the quiet `unknown`, with `Before that: machine down: …`

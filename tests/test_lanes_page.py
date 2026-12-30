@@ -657,6 +657,6 @@ def test_doc_states_the_words():
     for words in (view.SERVER_ONLY_WHY, view.LAST_HEARD, view.NEVER_HEARD, view.IN_PART_HEARD, view.NO_SESSION,
                   view.SESSIONS_UNREAD, view.NOT_CURRENT, view.OWN_LATE, view.LATE_WHY, view.LATE_BEFORE, view.NEXT,
                   view.NEXT_UNSURE, view.NO_STATUS, view.NO_ISSUE, view.NO_LANE, view.OLD_COPY, view.NO_NAME,
-                  view.SNAPSHOT_BY_SERVER, view.MACHINE_DOWN, view.MACHINE_AWAY, view.STRANDED, view.NONE_STRANDED, view.AWAY_WHY,
-                  view.AWAY_WORKING, view.ANSWERED, view.IS_STRAINED, view.RESTARTED, view.SERVER_HEARD):
+                  view.SNAPSHOT_BY_SERVER, view.MACHINE_DOWN, view.MACHINE_AWAY, view.STRANDED, view.NONE_STRANDED,
+                  view.AWAY_WHY, view.AWAY_WORKING, view.ANSWERED, view.IS_STRAINED, view.RESTARTED, view.SERVER_HEARD):
         assert words in text, words
