@@ -480,6 +480,11 @@ the count; two calls in one step count 2 and load once. A reload during
 `planted_nodes` and every other call act on the current page; a name
 `remember` kept before a reload reads false in `same` after it.
 
+As in a browser, the history entry keeps its state: `history.state` is there
+again before the page's first script runs, and a page opened new has `null`.
+The harness carries it as JSON, so a state that JSON does not hold, such as a
+`Map`, a `Date` or a cycle, fails the step and the page is not loaded again.
+
 - A step that fails drops its pending reload; the count stands. A browser
   would reload anyway.
 - Work the reloading step queued, for example a `postMessage`, runs on the
