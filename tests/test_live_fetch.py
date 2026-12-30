@@ -362,7 +362,8 @@ def test_a_build_with_only_addresses_opens_no_socket(tmp_path):
                                                             "the hook raised: socket.__new__"]
     page = tree((copy / "out" / "lanes.html").read_bytes().decode("utf-8"))
     for n, name in enumerate(names):
-        assert machine_line(page, n).startswith(f"{name}: not read by a build")
+        assert machine_line(page, n) == (f"{name}: health unknown (not read by a build); "
+                                         "snapshot not read by a build")
 
 
 # --- the configured machines ----------------------------------------------------------------------
