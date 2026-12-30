@@ -11,8 +11,8 @@ docs/machine-health.md is the contract, and docs/config.md has the keys.
 
 This module fetches nothing and does not import gantry/live_fetch.py: `ask` is
 given it, so a build that imports this module cannot open a connection. It
-reads no clock: the reference time is passed. The signatures are provisional
-until `gantry serve` uses them (#290).
+reads no clock: the reference time is passed. `gantry serve` calls it for each
+lane board it draws (gantry/live_page.py).
 """
 
 import math
