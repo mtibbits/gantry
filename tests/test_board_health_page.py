@@ -7,11 +7,11 @@ import re
 import helpers_lanes as h
 import pytest
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from page_script.harness import open_page
+from page_script.harness import Planted, open_page
 from test_lane_board import STANDS, full_value, full_value_with_health, value
-from test_lanes_page import AGE, AT, LONG_AGE, LONG_AT, SESSIONS_UNREAD, machine_line, planted, row, sheet
+from test_lanes_page import AGE, AT, LONG_AGE, LONG_AT, SESSIONS_UNREAD, draw, machine_line, planted, row, sheet
 from test_leaf_pane import decls, rule, selectors
-from test_lanes_script import opened, shown
+from test_lanes_script import OLD_AT, opened, shown
 from test_worksite_page import by_id, find, text_of, tree, write
 
 from gantry import lane_board as lb
@@ -33,10 +33,6 @@ pytestmark = pytest.mark.verifies("gantry:FR-35", "gantry:EI-16")
 
 def page(*args, **parts):
     return view.render_lanes(value(*args, **parts))
-
-
-def draw(*args, **parts):
-    return tree(page(*args, **parts))
 
 
 def cue(t, lane=0):
@@ -345,17 +341,24 @@ def test_a_page_with_health_draws_from_json_alone():
 # --- hostile text, and a page that gets old -----------------------------------------------------
 
 
-@pytest.mark.parametrize("n", range(len(HOSTILE)))
-def test_hostile_health(n, tmp_path, node):
-    text, got = HOSTILE[n], planted(HOSTILE[n])
+def hostile(text):
+    """A value whose first machine is strained and whose first lane's machine is down, with `text` in each place."""
+    got = planted(text)
     lane, machine = got["lanes"][0], got["machines"][0]
-    figure = {"kind": "disk", "where": text, "value": 97.2, "limit": 95}
+    figure = {"kind": "disk", "where": text, "value": 97.2, "limit": 95, "unit": "%"}
     machine.update(health={"health": STRAINED, "over": [figure], "why": [text]},
                    link={"label": text, "href": ADDRESS})
     lane["health"] = {"machine": text, "health": DOWN, "silent": text, "no_answer": False, "was_working": False,
                       "stranded": [text]}
     lane["state"] = "unknown"
     got["answered_within"] = 90
+    return got
+
+
+@pytest.mark.parametrize("n", range(len(HOSTILE)))
+def test_hostile_health(n):
+    text, got = HOSTILE[n], hostile(HOSTILE[n])
+    lane = got["lanes"][0]
     for kind in (DOWN, AWAY, UP, STRAINED):
         lane["health"]["health"] = kind
         drawn = view.render_lanes(got)
@@ -365,11 +368,15 @@ def test_hostile_health(n, tmp_path, node):
     assert machine_line(t).count(text) == 8  # the five of its snapshot, the figure's place, the reason, the label
     assert row(t)[1] == text and f"{text} is strained." in row(t)[2]
     lane["health"]["health"] = DOWN
-    drawn = view.render_lanes(got)
-    assert row(tree(drawn))[1] == f"stranded on {text}: {text}"
-    with open_page(write(tmp_path, drawn)) as live:
-        result = live.planted_nodes([text], machine_links=[ADDRESS])
-        assert not result.violations
+    assert row(tree(view.render_lanes(got)))[1] == f"stranded on {text}: {text}"
+
+
+def test_hostile_health_stays_text(tmp_path, node):
+    """One live page with a lane and a machine for each text."""
+    each = [hostile(text) for text in HOSTILE]
+    got = {**each[0], "sample": False, **{key: [one[key][0] for one in each] for key in ("lanes", "machines")}}
+    with opened(tmp_path, got, OLD_AT) as live:
+        assert live.planted_nodes(HOSTILE, machine_links=[ADDRESS] * len(HOSTILE)) == Planted([], [], [])
 
 
 def test_the_late_words_name_a_machine_that_is_down(tmp_path, node):

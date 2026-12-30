@@ -19,7 +19,7 @@ from gantry.links import leaf_href
 from gantry.live_records import PlanningRecords, prefer_records
 from gantry.live_snapshot import (BY_SERVER, NO_ANSWER, READ, RECORD_PARTS, IssueRecord, NotRead, read_machines,
                                   time_text)
-from gantry.machine_health import AWAY, DOWN, OVER, STRAINED, UNKNOWN, UP, read_health
+from gantry.machine_health import AWAY, DOWN, LOAD, OVER, STRAINED, UNKNOWN, UP, read_health
 from gantry.milestone import site_leaves
 from gantry.phases import WHY_NOT_READ, checklist_row, unknown_row, why_unread
 from gantry.stamp import label_paths, path_labels
@@ -33,9 +33,8 @@ NOT_BUILT, NOT_WRITTEN = "not_built", "not_written"
 NO_LINKS = NO_LEAF, NOT_BUILT, NOT_WRITTEN
 # Copies of an issue's files that have parted; a STUCK that only the planning copy still has; one in an unused copy.
 NOTICES = CONFLICT, LEFT_OVER, UNUSED_STUCK = "conflict", "left_over", "unused_stuck"
-# Which machine gives a lane its health, when it runs on several: the first of these, as (health, whether a session of
-# the lane was working there). Only for `away` does the second count.
-WORST = ((DOWN, False), (AWAY, True), (AWAY, False), (STRAINED, False), (UP, False), (UNKNOWN, False))
+# Which machine gives a lane its health, when it runs on several: the first of these.
+WORST = (DOWN, AWAY, STRAINED, UP, UNKNOWN)
 
 
 @dataclass(frozen=True)
@@ -110,13 +109,13 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
     records = prefer_records(planning, machines, last_read={}, sites=names)
     data = {name: None if leaves.get(name) is None else result.inputs[name].data for name in names}
     board = decide_lanes(plan, records, machines, reference, last_read={}, sites=data)
-    prometheus = config.prometheus
-    if prometheus is None:
-        return LaneInputs(plan, machines, {}, records, reference, board, None, {}, None, None)
-    health = read_health(config, result.roots, reference, answers=None, snapshots=machines)
+    health = answered_within = None
+    if config.prometheus is not None:
+        health = read_health(config, result.roots, reference, answers=None, snapshots=machines)
+        answered_within = config.prometheus.answered_within_seconds
     links = {name: machine.link for name, machine in config.machines.items() if machine.link is not None}
-    return LaneInputs(plan, machines, {}, records, reference, board, health, links,
-                      prometheus.answered_within_seconds, None)
+    return LaneInputs(plan, machines, {}, records, reference, board, health=health, links=links,
+                      answered_within=answered_within, heard_since=None)
 
 
 # --- the value --------------------------------------------------------------------------------
@@ -139,7 +138,8 @@ def _health(one) -> dict:
     told = {OVER.format(figure=figure.kind) for figure in one.figures}
     return {
         "health": one.health,
-        "over": [{"kind": figure.kind, "where": figure.where, "value": figure.value, "limit": figure.limit}
+        "over": [{"kind": figure.kind, "where": figure.where, "value": figure.value, "limit": figure.limit,
+                  "unit": "" if figure.kind == LOAD else "%"}
                  for figure in one.figures if figure.over and one.health == STRAINED],
         "why": [reason for reason in one.reasons if reason not in told],
     }
@@ -240,7 +240,7 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
 
     def rank(one):
         kind = health(one.machine)
-        return WORST.index((kind, kind == AWAY and one.machine in working))
+        return WORST.index(kind), kind == AWAY and one.machine not in working
 
     chosen = min(decided.runs_on, key=rank)  # of two alike, the first
     name, result, stranded = chosen.machine, inputs.machines.get(chosen.machine), []

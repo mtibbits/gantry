@@ -315,6 +315,7 @@ health or a machine's link is in the value.
 | `where` | the disk's mount point or volume, or the sensor's name | it is about the whole machine |
 | `value` | the figure, in percent but for the load | |
 | `limit` | its limit in the config | |
+| `unit` | what stands after both: `%`, or nothing for the load | |
 
 ### A machine's link
 

@@ -25,12 +25,12 @@ FRESH = ("current", "in_part")  # the kinds of machine whose snapshot is recent,
 STATE_WORDS = {"unknown": "unknown", "needs_you": "needs you", "working": "working", "waiting": "waiting",
                "idle": "idle", "blocked": "blocked", "empty": "empty"}
 MACHINE_WORDS = {
-    "current": "{name}: snapshot taken {at}",
-    "in_part": "{name}: snapshot taken {at}, read in part; not read: {parts}",
-    "old": "{name}: old snapshot, taken {at}",
-    "last_read": "{name}: no snapshot now ({reason}); the last one read was taken {at}",
-    "never": "{name}: no snapshot ({reason})",
-    "by_server": "{name}: not read by a build",
+    "current": "snapshot taken {at}",
+    "in_part": "snapshot taken {at}, read in part; not read: {parts}",
+    "old": "old snapshot, taken {at}",
+    "last_read": "no snapshot now ({reason}); the last one read was taken {at}",
+    "never": "no snapshot ({reason})",
+    "by_server": "not read by a build",
 }
 HEALTH_WORDS = {"up": "up", "strained": "strained", "down": "down", "away": "away", "unknown": "health unknown"}
 OVER = "{what} at {value}, limit {limit}"
@@ -101,7 +101,7 @@ def _sample_age(value, taken_at) -> str:
 
 def _over(figure) -> str:
     """A figure over its limit. One that would round to the limit is shown in full."""
-    value, unit = f"{figure['value']:.1f}", "" if figure["kind"] == "load per core" else "%"
+    value, unit = f"{figure['value']:.1f}", figure["unit"]
     if float(value) <= figure["limit"]:
         value = str(figure["value"])
     what = " ".join(part for part in (figure["kind"], figure["where"]) if part)
@@ -109,10 +109,13 @@ def _over(figure) -> str:
 
 
 def _health(machine) -> tuple[str, str]:
-    """(text, markup) of a machine's health. The link follows the word, so that a line cut to fit still shows it."""
+    """(text, markup) of a machine's health, each ready for the snapshot's words after it; empty when health is not
+    configured. The link follows the word, so that a line cut to fit still shows it."""
     health, link = machine["health"], machine["link"]
+    if health is None:
+        return "", ""
     word, why = HEALTH_WORDS[health["health"]], "; ".join([*map(_over, health["over"]), *health["why"]])
-    why = f" ({why})" if why else ""
+    why = f" ({why}); " if why else "; "
     beside = "" if link is None else " " + nav.outside_link(link["label"], link["href"])
     return word + why, f'<span class="health h-{health["health"]}"><b>{esc(word)}</b>{beside}</span>{esc(why)}'
 
@@ -120,20 +123,17 @@ def _health(machine) -> tuple[str, str]:
 def _machine_line(value, n, machine) -> str:
     """One line for each machine; the sheet cuts it, and its tooltip has the whole text but the age and the link."""
     at, words = machine["taken_at"], MACHINE_WORDS[machine["kind"]]
-    health = drawn = None
-    if machine["health"] is not None:
-        health, drawn = _health(machine)
-        if machine["kind"] == "by_server":
-            words = "{name}: " + SNAPSHOT_BY_SERVER
-        words = words.replace("{name}: ", "{name}: {health}; ", 1)
+    health, drawn = _health(machine)
+    if health and machine["kind"] == "by_server":
+        words = SNAPSHOT_BY_SERVER
     parts = [" ".join(part[key] for key in ("part", "site", "issue") if part[key] is not None) + f": {part['reason']}"
              for part in machine["not_read"]]
-    said = {"name": machine["name"], "reason": machine["reason"], "parts": "; ".join(parts), "at": at and _time(at),
-            "health": health}
-    shown = {**{key: esc(text) for key, text in said.items()}, "health": drawn}
+    said = {"reason": machine["reason"], "parts": "; ".join(parts), "at": at and _time(at)}
+    shown = {key: esc(text) for key, text in said.items()}
     if at is not None:
         shown["at"] += f'<span class="age">{esc(_sample_age(value, at)) if value["sample"] else ""}</span>'
-    return f'<li id="machine-{n}" title="{esc(words.format(**said))}">{words.format(**shown)}</li>'
+    name, title = machine["name"], f"{machine['name']}: {health}{words.format(**said)}"
+    return f'<li id="machine-{n}" title="{esc(title)}">{esc(name)}: {drawn}{words.format(**shown)}</li>'
 
 
 def _doing(session) -> str:
@@ -160,6 +160,8 @@ def _heard(machine, sessions, since) -> str | None:
 def _by_health(lane, machines, answered_within):
     """(state word, reason, class) that the health of a lane's machine gives instead of the state's, or None."""
     health = lane["health"]
+    if health is None:
+        return None
     kind, name = health["health"], health["machine"]
     if kind == "down":
         words = STRANDED if health["stranded"] else NONE_STRANDED
@@ -182,22 +184,20 @@ def _state(lane, machines, value) -> tuple[str, str, str, str]:
     kind = machines[name]["kind"]
     if kind == "by_server" and not known and name in rests_on:
         word, reason = SERVER_ONLY, SERVER_ONLY_WHY.format(machine=name)
-    look, health, about = f"l-{lane['state']}", lane["health"], [name, *rests_on]
-    if health is not None:
-        word, reason, look = _by_health(lane, machines, value["answered_within"]) or (word, reason, look)
-    gone = health is not None and health["health"] in ("down", "away")
-    if gone:
-        about.insert(0, health["machine"])
+    word, reason, look = _by_health(lane, machines, value["answered_within"]) or (word, reason, f"l-{lane['state']}")
+    health = lane["health"] or {"health": None}
+    gone = health["machine"] if health["health"] in ("down", "away") else None  # the machine to speak of first
     first = [f"since {_time(lane['since'])}"] if known and lane["since"] else []
     if lane["needs"] > 1 and lane["state"] == "needs_you":
         first.append(f"{lane['needs'] - 1} more")
-    told = [_heard(machines[one], lane["sessions"], value["heard_since"]) for one in dict.fromkeys(about)]
+    told = [_heard(machines[one], lane["sessions"], value["heard_since"])
+            for one in dict.fromkeys([gone or name, name, *rests_on])]
     if kind not in FRESH and name not in rests_on:
         told.insert(0, NOT_CURRENT.format(machine=name))
-    if health is not None and health["health"] == "strained":
+    if health["health"] == "strained":
         told.insert(0, IS_STRAINED.format(machine=health["machine"]))
-    elif gone and machines[about[0]]["kind"] == "by_server":
-        told.insert(0, SERVER_HEARD.format(machine=about[0]))
+    elif gone and machines[gone]["kind"] == "by_server":
+        told.insert(0, SERVER_HEARD.format(machine=gone))
     told = " ".join(one for one in told if one)
     return word, reason, ". ".join(part for part in ("; ".join(first), told) if part), look
 

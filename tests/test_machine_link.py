@@ -176,38 +176,45 @@ def test_check_machine_links_refuses():
             assert_no_external_resources(html_page(""), machine_links=[bad])
 
 
-def live_page(tmp_path, body, **changes):
-    """The page of `body`, whose own script puts the link in place of its mark, so a static read sees none of it."""
-    attrs = [[k, v] for k, v in {**ATTRS, **changes}.items() if v is not None]
+def live_page(tmp_path, *cases):
+    """The page of the bodies of `cases`, each (body, changes to its link). The page's own script puts each link in
+    place of its mark, so a static read sees none of them."""
+    attrs = [[[k, v] for k, v in {**ATTRS, **changes}.items() if v is not None] for _, changes in cases]
     script = f"""
-const a = document.createElement("a");
-a.textContent = "x";
-for (const [name, value] of {json.dumps(attrs)}) a.setAttribute(name, value);
-document.querySelector(".mark").replaceWith(a);"""
+const marks = document.querySelectorAll(".mark");
+{json.dumps(attrs)}.forEach((each, n) => {{
+  const a = document.createElement("a");
+  a.textContent = "x";
+  for (const [name, value] of each) a.setAttribute(name, value);
+  marks[n].replaceWith(a);
+}});"""
+    body = "".join(body for body, _ in cases)
+    assert body.count(anchor()) == len(cases)
     page = html_page(body.replace(anchor(), '<i class="mark"></i>'), script)
     assert resource_lines(page) == []
     return write_page(tmp_path, page)
 
 
-LIVE = {
-    "accepted": (board(item(health())), {}, []),
-    "accepted-with-more-after": (board(item(health(anchor() + "<b>x</b>"))), {}, []),
-    **{name: (body, {}, [HREF_VIOLATION]) for name, body in BAD_PLACES.items()},
-    **{name: (board(item(health())), change, [HREF_VIOLATION] + NEW_TAB_VIOLATIONS * (name in NO_ADDRESS))
-       for name, change in BAD_ATTRS.items()},
-}
+@pytest.mark.verifies("gantry:QA-5")
+def test_the_harness_takes_the_same_places(node, tmp_path):
+    more_after = item(health(anchor() + "<b>x</b>"), 1)
+    with open_page(live_page(tmp_path, (board(item(health())), {}), (more_after, {}))) as page:
+        assert violations(page, machine_links=[ADDRESS, ADDRESS]) == []
 
 
 @pytest.mark.verifies("gantry:QA-5")
-@pytest.mark.parametrize("name", LIVE)
-def test_the_harness_has_the_same_rule(node, tmp_path, name):
-    body, changes, expected = LIVE[name]
-    with open_page(live_page(tmp_path, body, **changes)) as page:
-        assert violations(page, machine_links=[ADDRESS]) == expected
+def test_the_harness_refuses_the_same_places(node, tmp_path):
+    """Every refused link on one page, since each page is a process: with one of them accepted, the count is short."""
+    assert next(iter(BAD_PLACES)) == "in-the-bar"  # the first nav is the bar
+    places = [(body, {}) for body in BAD_PLACES.values()]
+    written = [(board(item(health())), changes) for changes in BAD_ATTRS.values()]
+    expected = [HREF_VIOLATION] * len(places + written) + NEW_TAB_VIOLATIONS * len(NO_ADDRESS)
+    with open_page(live_page(tmp_path, *places, *written)) as page:
+        assert sorted(violations(page, machine_links=[ADDRESS])) == sorted(expected)
 
 
 def test_the_harness_takes_the_argument(node, tmp_path, monkeypatch):
-    with open_page(live_page(tmp_path, board(item("up"), item(health(), 1)))) as page:
+    with open_page(live_page(tmp_path, (board(item("up"), item(health(), 1)), {}))) as page:
         assert violations(page, machine_links=[None, ADDRESS]) == []
         assert violations(page) == violations(page, links=[ADDRESS]) == [HREF_VIOLATION]
         assert violations(page, machine_links=[ADDRESS]) == [HREF_VIOLATION]

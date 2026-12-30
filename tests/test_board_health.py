@@ -13,6 +13,7 @@ from gantry.live_snapshot import BY_SERVER, NO_ANSWER, STATES, UNREADABLE, Machi
 from gantry.roots import Root, Roots
 from helpers_config import copy_samples, replace_bytes
 from test_lane_board import full_value, lane_of, read, value, value_of
+from test_week_page import without_table
 
 pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-16")
 
@@ -76,8 +77,8 @@ def test_a_machines_health_in_the_value():
         UP: (h.health("gannet", UP, missing, figures=[fine]), [], [missing]),
         STRAINED: (h.health("gannet", STRAINED, mh.OVER.format(figure=mh.LOAD), mh.OVER.format(figure=mh.DISK), missing,
                             figures=[load, fine, h.FULL_DISK]),
-                   [{"kind": "load per core", "where": None, "value": 3.4, "limit": 2},
-                    {"kind": "disk", "where": "C:", "value": 97.2, "limit": 95}], [missing]),
+                   [{"kind": "load per core", "where": None, "value": 3.4, "limit": 2, "unit": ""},
+                    {"kind": "disk", "where": "C:", "value": 97.2, "limit": 95, "unit": "%"}], [missing]),
         DOWN: (h.health("gannet", DOWN), [], [mh.NOBODY.format(n=90)]),
         AWAY: (h.health("gannet", AWAY), [], [mh.NOBODY.format(n=90)]),
         # A sensor over its limit does not make a machine strained when nothing else is known of it.
@@ -185,7 +186,8 @@ def test_the_sample_has_a_down_machine_with_a_stranded_issue(tmp_path):
     got = value_of(*read(copy))
     machines = {one["name"]: one["health"] for one in got["machines"]}
     assert {name: one["health"] for name, one in machines.items()} == {"gannet": UP, "tern": DOWN, "plover": STRAINED}
-    assert machines["plover"]["over"] == [{"kind": "disk", "where": "C:", "value": 97.2, "limit": 95}]
+    assert machines["plover"]["over"] == [
+        {"kind": "disk", "where": "C:", "value": 97.2, "limit": 95, "unit": "%"}]
     assert (got["answered_within"], got["heard_since"]) == (90, None)
     lanes = [lane["health"] for lane in got["lanes"]]
     assert [one["machine"] for one in lanes] == [lane["machine"] for lane in got["lanes"]]
@@ -207,9 +209,8 @@ def test_a_build_asks_nobody(tmp_path):
 
 def test_no_prometheus_table_is_no_health(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
-    text = (copy / "gantry.sample.toml").read_text(encoding="utf-8")
-    start = text.index("[prometheus]")
-    (copy / "gantry.sample.toml").write_text(text[:start] + text[text.index("\n[", start) + 1:], encoding="utf-8")
+    path = copy / "gantry.sample.toml"
+    path.write_text(without_table(path.read_text(encoding="utf-8"), "prometheus"), encoding="utf-8")
 
     def refused(*args, **kwargs):
         raise AssertionError("health was read")

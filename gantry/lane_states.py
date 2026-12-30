@@ -504,9 +504,9 @@ class _Lane:
             return BLOCKED, self.blocked(), since
         return EMPTY, "the lane has no open issue", since
 
-    def rests_on(self, state, need, silent) -> tuple[str, ...]:
+    def rests_on(self, state, need, silent, runs_on) -> tuple[str, ...]:
         """The machines whose snapshots gave the state: when one of them gets old, it may no longer hold."""
-        names = set(silent) or {s.machine for s in self.live} or {self.lane.machine}
+        names = {one.machine for one in runs_on}
         if state == NEEDS_YOU:
             names.add(need.machine)
         elif state != WORKING and not silent:
@@ -524,11 +524,11 @@ class _Lane:
     def decide(self, reference, lacking) -> LaneState:
         on, following, needs = self.on(), self.next(), self.needs(reference)
         need, silent = next((need for need in needs if not need.past), None), self.silent()
-        state, reason, since = self.state(on, following, need, silent)
+        runs_on, (state, reason, since) = self.runs_on(silent), self.state(on, following, need, silent)
         return LaneState(
             self.lane.name, self.lane.machine, state, reason, since, on and IssueRef(*on),
             following and NextIssue(following.site, following.issue, following.status, lacking[following.site]),
-            needs, self.issues, self.sessions, self.rests_on(state, need, silent), self.runs_on(silent))
+            needs, self.issues, self.sessions, self.rests_on(state, need, silent, runs_on), runs_on)
 
 
 # --- the board --------------------------------------------------------------------------------

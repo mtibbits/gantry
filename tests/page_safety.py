@@ -288,33 +288,31 @@ def _url_ok(tag, attr, value):
     return v == "" or v.startswith("#") or (attr == "href" and tag == "a" and LINK_RE.fullmatch(v) is not None)
 
 
+def _checked(name, links, kind):
+    """The addresses of the argument `name`; TypeError or ValueError naming a bad one. None passes when `kind`, what
+    an item must be, allows it."""
+    if isinstance(links, str):
+        raise TypeError(f"{name} must be a collection of addresses, not one string")
+    links = tuple(links)
+    for link in links:
+        if link is None and "None" in kind:
+            continue
+        if not isinstance(link, str):
+            raise TypeError(f"{name} item {link!r} is not {kind}")
+        if re.fullmatch(ADDRESS_PATTERN, link) is None:
+            raise ValueError(f"{name} item {link!r} is not an outside address")
+    return links
+
+
 def check_links(links):
     """The outside addresses a checker may accept, as a frozenset; TypeError or ValueError naming a bad one."""
-    if isinstance(links, str):
-        raise TypeError("links must be a collection of addresses, not one string")
-    links = list(links)
-    for link in links:
-        if not isinstance(link, str):
-            raise TypeError(f"links item {link!r} is not a string")
-        if re.fullmatch(ADDRESS_PATTERN, link) is None:
-            raise ValueError(f"links item {link!r} is not an outside address")
-    return frozenset(links)
+    return frozenset(_checked("links", links, "a string"))
 
 
 def check_machine_links(machine_links):
     """The address of each machine's own link (#289), None for a machine without one, as a tuple in the config's order;
     TypeError or ValueError naming a bad one."""
-    if isinstance(machine_links, str):
-        raise TypeError("machine_links must be a collection of addresses, not one string")
-    machine_links = tuple(machine_links)
-    for link in machine_links:
-        if link is None:
-            continue
-        if not isinstance(link, str):
-            raise TypeError(f"machine_links item {link!r} is not a string or None")
-        if re.fullmatch(ADDRESS_PATTERN, link) is None:
-            raise ValueError(f"machine_links item {link!r} is not an outside address")
-    return machine_links
+    return _checked("machine_links", machine_links, "a string or None")
 
 
 def _is_csp(event):
