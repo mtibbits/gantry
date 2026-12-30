@@ -30,7 +30,12 @@ h1 { font: 600 1.3rem/1.2 var(--f-display); margin: 0 0 4px; }
 h2, p, ul { margin: 0; }
 a { color: var(--link); }
 .label { color: var(--muted); font-size: .8rem; }
-.machines { list-style: none; padding: 0; margin: 0 0 6px; }
+.machines { list-style: none; padding: 0; margin: 0 0 6px;
+            print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+/* A machine's health is a word; the badge adds no height, or the last lane would leave the screen. */
+.h-down b { background: var(--loud); color: var(--loud-ink); text-transform: uppercase; padding: 0 5px;
+            border-radius: 3px; }
+.h-strained b { text-decoration: underline; }
 .list { margin-top: 14px; }
 .list h2 { font-size: .95rem; }
 .list ul { padding-left: 1.1rem; }
@@ -55,14 +60,16 @@ a { color: var(--link); }
               color: var(--muted); }
 
 /* The state: a word, and a cue that is not colour. The class is on the block that says the state, so the words for
-   an old snapshot have a cue of their own. */
+   an old snapshot have a cue of their own. A machine that is down, or away while a session worked there, stops its
+   lanes: they look as those that need you. */
 .now::before, .late::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; }
-.l-needs_you::before { border-left: calc(6 * var(--u)) solid var(--loud); }
-.l-needs_you .word { background: var(--loud); color: var(--loud-ink); text-transform: uppercase;
+.l-needs_you::before, .l-stopped::before { border-left: calc(6 * var(--u)) solid var(--loud); }
+.l-needs_you .word, .l-stopped .word {
+                 background: var(--loud); color: var(--loud-ink); text-transform: uppercase;
                  padding: 0 calc(5 * var(--u)); border-radius: calc(3 * var(--u)); }
-.l-unknown::before { border-left: calc(5 * var(--u)) dotted var(--muted); }
+.l-unknown::before, .l-away::before { border-left: calc(5 * var(--u)) dotted var(--muted); }
 .l-idle .word, .l-blocked .word { text-decoration: underline; }
-.l-working .word, .l-waiting .word, .l-empty .word { color: var(--muted); }
+.l-working .word, .l-waiting .word, .l-empty .word, .l-away .word { color: var(--muted); }
 
 .line { display: flex; height: calc(86 * var(--u)); box-sizing: border-box; padding-top: calc(6 * var(--u)); }
 .line .none { color: var(--muted); font-size: calc(12.5 * var(--u)); line-height: calc(74 * var(--u)); }

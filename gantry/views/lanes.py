@@ -32,6 +32,8 @@ MACHINE_WORDS = {
     "never": "{name}: no snapshot ({reason})",
     "by_server": "{name}: not read by a build",
 }
+HEALTH_WORDS = {"up": "up", "strained": "strained", "down": "down", "away": "away", "unknown": "health unknown"}
+OVER = "{what} at {value}, limit {limit}"
 SESSION_WORDS = {"working": "working", "waiting_on_job": "waiting for its own background job",
                  "needs_operator": "waiting for you", "idle": "idle", "unknown": "in a state that is not known"}
 NO_LINK_WORDS = {"no_leaf": "no leaf, so no link", "not_built": "its site is not built, so no link",
@@ -48,9 +50,19 @@ NOTICE_REASONS = {"older": "a newer copy counts", "same_log": "another copy with
 
 SERVER_ONLY = "not read by a build"  # the state word of a lane whose own machine only the server reads
 SERVER_ONLY_WHY = "only the server reads {machine}; the issues and phases are the planning copy's"
+SNAPSHOT_BY_SERVER = "snapshot not read by a build"  # what `by_server` says beside a health
+MACHINE_DOWN, MACHINE_AWAY = "machine down", "machine away"  # the state words that a health gives
+STRANDED, NONE_STRANDED = "stranded on {machine}: {issues}", "no issue is stranded on {machine}"
+AWAY_WHY = "{machine} travels and is out of reach"
+AWAY_WORKING = "; a session was working when it was last heard from"
+ANSWERED = "the machine answered Prometheus in the last {n} seconds, but Gantry's service is not answering"
+IS_STRAINED = "{machine} is strained."
 NOT_CURRENT = "{machine} has no current snapshot."
 LAST_HEARD = "Last heard from {machine} at {at}: {what}."
 NEVER_HEARD = "What it was doing is not known: {machine} was never heard from."
+RESTARTED = ("What it was doing is not known: {machine} has given no usable snapshot since the server started at "
+             "{at}.")
+SERVER_HEARD = "What it was doing is not known: only the server reads {machine}."
 IN_PART_HEARD = "{machine}'s sessions were read in part: {what}."
 NO_SESSION, SESSIONS_UNREAD = "no session was on its issues", "its sessions could not be read"
 OWN_LATE = "{machine}'s snapshot is no longer current."
@@ -87,13 +99,38 @@ def _sample_age(value, taken_at) -> str:
     return f", {age_words(seconds)} before the sample's time"
 
 
+def _over(figure) -> str:
+    """A figure over its limit. One that would round to the limit is shown in full."""
+    value, unit = f"{figure['value']:.1f}", "" if figure["kind"] == "load per core" else "%"
+    if float(value) <= figure["limit"]:
+        value = str(figure["value"])
+    what = " ".join(part for part in (figure["kind"], figure["where"]) if part)
+    return OVER.format(what=what, value=value + unit, limit=f"{figure['limit']}{unit}")
+
+
+def _health(machine) -> tuple[str, str]:
+    """(text, markup) of a machine's health. The link follows the word, so that a line cut to fit still shows it."""
+    health, link = machine["health"], machine["link"]
+    word, why = HEALTH_WORDS[health["health"]], "; ".join([*map(_over, health["over"]), *health["why"]])
+    why = f" ({why})" if why else ""
+    beside = "" if link is None else " " + nav.outside_link(link["label"], link["href"])
+    return word + why, f'<span class="health h-{health["health"]}"><b>{esc(word)}</b>{beside}</span>{esc(why)}'
+
+
 def _machine_line(value, n, machine) -> str:
-    """One line for each machine; the sheet cuts it, and its tooltip has the whole text but the age."""
+    """One line for each machine; the sheet cuts it, and its tooltip has the whole text but the age and the link."""
     at, words = machine["taken_at"], MACHINE_WORDS[machine["kind"]]
+    health = drawn = None
+    if machine["health"] is not None:
+        health, drawn = _health(machine)
+        if machine["kind"] == "by_server":
+            words = "{name}: " + SNAPSHOT_BY_SERVER
+        words = words.replace("{name}: ", "{name}: {health}; ", 1)
     parts = [" ".join(part[key] for key in ("part", "site", "issue") if part[key] is not None) + f": {part['reason']}"
              for part in machine["not_read"]]
-    said = {"name": machine["name"], "reason": machine["reason"], "parts": "; ".join(parts), "at": at and _time(at)}
-    shown = {key: esc(text) for key, text in said.items()}
+    said = {"name": machine["name"], "reason": machine["reason"], "parts": "; ".join(parts), "at": at and _time(at),
+            "health": health}
+    shown = {**{key: esc(text) for key, text in said.items()}, "health": drawn}
     if at is not None:
         shown["at"] += f'<span class="age">{esc(_sample_age(value, at)) if value["sample"] else ""}</span>'
     return f'<li id="machine-{n}" title="{esc(words.format(**said))}">{words.format(**shown)}</li>'
@@ -103,13 +140,14 @@ def _doing(session) -> str:
     return f"{'was ' if session['past'] else ''}{SESSION_WORDS[session['state']]}"
 
 
-def _heard(machine, sessions) -> str | None:
-    """What a lane's sessions on a machine were doing when it was last heard from, if its snapshot is not whole."""
+def _heard(machine, sessions, since) -> str | None:
+    """What a lane's sessions on a machine were doing when it was last heard from, if its snapshot is not whole.
+    `since` is when the server began to listen, or None."""
     name, kind = machine["name"], machine["kind"]
     if kind in ("current", "by_server"):
         return None
     if kind == "never":
-        return NEVER_HEARD.format(machine=name)
+        return RESTARTED.format(machine=name, at=_time(since)) if since else NEVER_HEARD.format(machine=name)
     told = "; ".join(f"a session {'' if one['past'] else 'is '}{_doing(one)} on {one['shown']}"
                      for one in sessions if one["machine"] == name)
     unread = any(part["part"] == "sessions" for part in machine["not_read"])
@@ -119,21 +157,49 @@ def _heard(machine, sessions) -> str | None:
     return LAST_HEARD.format(machine=name, at=_time(machine["taken_at"]), what=what)
 
 
-def _state(lane, machines) -> tuple[str, str, str]:
-    """(state word, reason, second line) of a lane, as long as no snapshot gets old."""
+def _by_health(lane, machines, answered_within):
+    """(state word, reason, class) that the health of a lane's machine gives instead of the state's, or None."""
+    health = lane["health"]
+    kind, name = health["health"], health["machine"]
+    if kind == "down":
+        words = STRANDED if health["stranded"] else NONE_STRANDED
+        return MACHINE_DOWN, words.format(machine=name, issues=", ".join(health["stranded"])), "l-stopped"
+    if kind == "away":
+        reason, working = AWAY_WHY.format(machine=name), health["was_working"]
+        return MACHINE_AWAY, reason + AWAY_WORKING if working else reason, "l-stopped" if working else "l-away"
+    if kind == "unknown" or health["silent"] is None or machines[name]["kind"] == "by_server":
+        return None
+    reason = health["silent"]
+    if health["no_answer"]:
+        reason = ANSWERED.format(n=answered_within) + (f" (on {name})" if name != lane["machine"] else "")
+    return STATE_WORDS["unknown"], reason, "l-unknown"
+
+
+def _state(lane, machines, value) -> tuple[str, str, str, str]:
+    """(state word, reason, second line, class) of a lane, as long as no snapshot gets old."""
     name, rests_on = lane["machine"], lane["rests_on"]
     word, reason, known = STATE_WORDS[lane["state"]], lane["reason"], lane["state"] != "unknown"
     kind = machines[name]["kind"]
     if kind == "by_server" and not known and name in rests_on:
         word, reason = SERVER_ONLY, SERVER_ONLY_WHY.format(machine=name)
+    look, health, about = f"l-{lane['state']}", lane["health"], [name, *rests_on]
+    if health is not None:
+        word, reason, look = _by_health(lane, machines, value["answered_within"]) or (word, reason, look)
+    gone = health is not None and health["health"] in ("down", "away")
+    if gone:
+        about.insert(0, health["machine"])
     first = [f"since {_time(lane['since'])}"] if known and lane["since"] else []
     if lane["needs"] > 1 and lane["state"] == "needs_you":
         first.append(f"{lane['needs'] - 1} more")
-    told = [_heard(machines[one], lane["sessions"]) for one in dict.fromkeys([name, *rests_on])]
+    told = [_heard(machines[one], lane["sessions"], value["heard_since"]) for one in dict.fromkeys(about)]
     if kind not in FRESH and name not in rests_on:
         told.insert(0, NOT_CURRENT.format(machine=name))
+    if health is not None and health["health"] == "strained":
+        told.insert(0, IS_STRAINED.format(machine=health["machine"]))
+    elif gone and machines[about[0]]["kind"] == "by_server":
+        told.insert(0, SERVER_HEARD.format(machine=about[0]))
     told = " ".join(one for one in told if one)
-    return word, reason, ". ".join(part for part in ("; ".join(first), told) if part)
+    return word, reason, ". ".join(part for part in ("; ".join(first), told) if part), look
 
 
 def _facts(issue, lane, following) -> list[str]:
@@ -167,11 +233,11 @@ def _block(classes, word, reason, more, before="") -> str:
             + _cut("p", "more", more, before + esc(more)) + "</div>")
 
 
-def _head(lane, machines) -> str:
+def _head(lane, machines, value) -> str:
     """The lane's name and its state. A lane that rests on a recent snapshot also has the words for when that gets
     old, hidden; the script only switches between the two."""
     name, rests_on = lane["machine"], lane["rests_on"]
-    word, reason, more = _state(lane, machines)
+    word, reason, more, look = _state(lane, machines, value)
     own_late = late = ""
     if name not in rests_on:
         said = OWN_LATE.format(machine=name)
@@ -180,7 +246,7 @@ def _head(lane, machines) -> str:
         late = _block("late l-unknown gone", STATE_WORDS["unknown"], LATE_WHY.format(machines=", ".join(rests_on)),
                       LATE_BEFORE.format(word=word, reason=reason))
     title = _cut("h2", "lane-name", f"{lane['name']} on {name}", f"{esc(lane['name'])} <span>on {esc(name)}</span>")
-    now = _block(f"now l-{lane['state']}", word, reason, more, own_late)
+    now = _block(f"now {look}", word, reason, more, own_late)
     return f'<div class="head">{title}{now}{late}</div>'
 
 
@@ -318,8 +384,8 @@ def _list(ident, heading, items) -> str:
 def _body(value) -> str:
     machines, lanes = {machine["name"]: machine for machine in value["machines"]}, value["lanes"]
     said = "".join(_machine_line(value, n, one) for n, one in enumerate(value["machines"]))
-    rows = "".join(f'<section class="lane" id="lane-{n}">{_head(lane, machines)}<div class="issues">{_lines(lane)}'
-                   "</div></section>" for n, lane in enumerate(lanes))
+    rows = "".join(f'<section class="lane" id="lane-{n}">{_head(lane, machines, value)}'
+                   f'<div class="issues">{_lines(lane)}</div></section>' for n, lane in enumerate(lanes))
     board = (f'<div class="frame"><div class="board">{_arrows(lanes)}{rows}</div></div>' if lanes
              else f'<p class="none">{NO_LANE}</p>')
     problems = [f"{one['where']}: {one['message']}" if one["where"] else one["message"] for one in value["problems"]]

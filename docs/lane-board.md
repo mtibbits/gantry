@@ -534,6 +534,10 @@ line also says what it was doing when its snapshot is old or gone:
 - `{machine}'s sessions were read in part: {what}.` This is for a recent snapshot
   that could not read all its sessions, and only when it gave one.
 
+After a server restart, a machine that gave nothing usable since then has another
+sentence: `What it was doing is not known: {machine} has given no usable snapshot
+since the server started at {at}.` A build never says it.
+
 | Session's state | Words |
 |---|---|
 | `working` | `working` |
@@ -541,6 +545,35 @@ line also says what it was doing when its snapshot is old or gone:
 | `needs_operator` | `waiting for you` |
 | `idle` | `idle` |
 | `unknown` | `in a state that is not known` |
+
+### What a machine's health changes in a row
+
+Each lane takes the health of [one machine](#a-lanes-health): the one its live
+session is on, or else its own. When health is not configured or `unknown`, the
+row is as above.
+
+| Health | The machine's snapshot | Word | Reason |
+|---|---|---|---|
+| `up`, `strained` | current, or its sessions could be read | as above | as above |
+| `up`, `strained` | nobody answered at its address | `unknown` | `the machine answered Prometheus in the last {n} seconds, but Gantry's service is not answering` |
+| `up`, `strained` | missing, old or unreadable, refused, or with no sessions | `unknown` | the snapshot's own |
+| `up`, `strained` | only a server reads it | as above | as above |
+| `down` | any | `machine down` | `stranded on {machine}: {issues}`, or `no issue is stranded on {machine}` |
+| `away` | any | `machine away` | `{machine} travels and is out of reach`, and `; a session was working when it was last heard from` if one was |
+
+- Here `{n}` is the config's `answered_within_seconds`. The sentence ends with ` (on
+  {machine})` when that is not the lane's own machine.
+- `machine down`, and `machine away` with a session that was working, look like
+  `needs you`: a filled badge in capitals and a solid bar. Another `machine away`
+  has a dotted bar and a muted word.
+- An issue is stranded when it is open, neither held back nor parked, and was the
+  work of that machine. A session was working when it was `working` or
+  `waiting_on_job`.
+- The second line of a lane on a strained machine also says `{machine} is
+  strained.`, after since when.
+- For `down` and `away`, the second line says first what that machine was doing. For
+  one that only a server reads: `What it was doing is not known: only the server
+  reads {machine}.`
 
 ### The words of a box
 
@@ -584,6 +617,27 @@ plan gives no lane.`
 | `last_read` | `{name}: no snapshot now ({reason}); the last one read was taken {at}` |
 | `never` | `{name}: no snapshot ({reason})` |
 | `by_server` | `{name}: not read by a build` |
+
+When [health is configured](config.md#keys), the machine's health stands before
+that, as in `tern: down (no target of the machine answered Prometheus in the last
+90 seconds); old snapshot, taken …`. `by_server` then reads `snapshot not read by a
+build`.
+
+| Health | Words | Cue beside color |
+|---|---|---|
+| `up` | `up` | bold |
+| `strained` | `strained` | bold and underlined |
+| `down` | `down` | a filled badge in capitals |
+| `away` | `away` | bold |
+| `unknown` | `health unknown` | bold |
+
+In brackets after the word are the reasons ([machine-health.md](machine-health.md)).
+For each figure over its limit, that is `{what} at {value}, limit {limit}`: `disk
+C: at 97.2%, limit 95%`. A value has one decimal, or more when it would else read
+as its limit.
+
+A machine's own link, from the `link` table of its config, stands right after the
+word, so that a line cut to fit still shows it. It is not shown without health.
 
 After `{at}` stands the snapshot's age. The sample has a fixed one: `40 seconds
 before the sample's time`. On every other page the script writes it, by the clock
