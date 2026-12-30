@@ -215,6 +215,7 @@ def test_no_latest_pin_asks_for_no_second_checkout(runner):
 
 def test_checkouts_are_trusted_through_the_environment(runner):
     """Git refuses another account's checkout; the script's variables answer that, and keep the caller's."""
+    write(runner.tmp / "home" / ".gitconfig", "[safe]\n\tdirectory = *\n")  # a host may trust every folder already
     ran = suite(runner, xml=GREEN, env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "caller.own", "GIT_CONFIG_VALUE_0": "kept"})
     assert ran.returncode == 0, ran.stderr
     saw = seen(runner)

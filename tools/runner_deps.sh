@@ -238,6 +238,8 @@ add_python() {
     die "$label: pip install failed"
   "$work/bin/python" -I -m pip --disable-pip-version-check freeze >"$work/versions.txt" || die "$label: pip freeze failed"
   python_ok "$work" || die "$label: ${why#"$work: "}; refused"
+  # venv copies the modes of Python's own files, and some installs let anyone write to those.
+  chmod -R go-w "$work" || die "$label: cannot set its modes"
   name=$(date -u +%Y%m%dT%H%M%SZ)
   mv -T "$work" "$store/python/$name"
 }

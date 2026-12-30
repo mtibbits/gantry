@@ -72,8 +72,10 @@ def ask(*argv, **more):
     ran = subprocess.run(argv, capture_output=True, text=True, **more)
     return ran.stdout.strip() if ran.returncode == 0 else f"exit {ran.returncode}: {ran.stderr.strip()}"
 floor, link = os.environ.get("GANTRY_DEVAGENT_DIR", ""), root / "tests" / "page_script" / "node_modules"
-others = {**os.environ, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
-bare = {k: v for k, v in others.items() if not k.startswith("GIT_CONFIG_")}
+# Not the host's own git settings: they may trust every folder, as on GitHub's hosted runners.
+alone = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+others = {**os.environ, **alone}
+bare = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_")}, **alone}
 seen = {
     "env": dict(os.environ), "gantry": ask("gantry", "word", cwd=plan.get("gantry_in", "/")), "node": ask("node", "--version"),
     "link": os.readlink(link) if link.is_symlink() else None, "jsdom": (link / "jsdom" / "package.json").is_file(),

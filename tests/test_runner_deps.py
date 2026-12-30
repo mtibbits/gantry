@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import stat
+import sys
 import tarfile
 from types import SimpleNamespace
 
@@ -161,6 +162,11 @@ def filled(tmp_path_factory):
     world = SimpleNamespace(tmp=tmp, commits=commits, devagent=tmp / "devagent-repo", store=tmp / "opt" / "deps",
                             checkout=make_checkout(tmp / "tree", commits))
     world.env = make_downloads(tmp, world.devagent)
+    # A python3 whose own files anyone may change, as on GitHub's hosted runners: venv copies their modes.
+    write(tmp / "bin" / "python3", f'''#!/bin/sh
+"{sys.executable}" "$@" || exit
+case "$*" in *"-m venv "*) for folder; do :; done; chmod 777 "$folder/bin/activate.fish" ;; esac
+''', 0o755)
     world.record = tmp / "record"
     world.ran = fill(world)
     assert world.ran.returncode == 0, world.ran.stderr
