@@ -488,6 +488,80 @@ def test_a_phase_break_that_another_session_carried_on(state, want):
     assert (got.state, "phase_break" in kinds(got, past=True)) == ("unknown", want == "needs_you")
 
 
+# How current a list of sessions is: the first word of docs/lane-board.md's rules for a stop and a phase break.
+CURRENT, PART, OLD, LAST = "current", "part", "old", "last"
+LISTS = (CURRENT, PART, OLD, LAST)
+
+
+def listing(kind, machine, *content):
+    """(the machine, the last snapshot read from it or None), whose list of sessions is of the kind."""
+    if kind == LAST:
+        return h.missing(machine), h.snapshot(machine, *content, taken_at=h.LONG_AGO)
+    if kind == OLD:
+        return h.old(machine, *content), None
+    return h.read(machine, *content, not_read=[("sessions", "no list")] if kind == PART else []), None
+
+
+def beside(kind, session, other, others, third=None):
+    """The lane of Issue-6 and Issue-7 with `session` on Issue-6 on gannet, `others` on tern, whose lists are of the
+    two kinds, and, with `third`, a session at work on Issue-7 on heron, whose list is of that kind."""
+    found = [listing(kind, "gannet", h.record(6), session), listing(other, "tern", h.record(6), *others)]
+    if third is not None:
+        found.append(listing(third, "heron", h.record(7), h.session("working", 7)))
+    return h.one(h.lane(6, 7), *(machine for machine, _ in found), last_read=[last for _, last in found if last])
+
+
+def on_gannet(got, kind):
+    return any(need.kind == kind and need.machine == "gannet" for need in got.needs)
+
+
+@pytest.mark.parametrize("at_break", [AT_BREAK, h.session("needs_operator", 6, stopped_before=h.BREAK)],
+                         ids=["idle", "asks"])
+@pytest.mark.parametrize("state", ls.BUSY)
+@pytest.mark.parametrize("other", [OLD, LAST])
+def test_an_old_session_does_not_end_a_phase_break_on_a_machine_read_in_part(at_break, state, other):
+    got = beside(PART, at_break, other, [h.session(state, 6)])
+    assert (kinds(got), kinds(got, past=True)) == (["phase_break"], [])
+
+
+@pytest.mark.parametrize("at_break", [AT_BREAK, h.session("needs_operator", 6, stopped_before=h.BREAK)],
+                         ids=["idle", "asks"])
+@pytest.mark.parametrize("state", ls.BUSY)
+def test_a_current_session_ends_it(at_break, state):
+    assert beside(PART, at_break, CURRENT, [h.session(state, 6)]).needs == ()
+
+
+@pytest.mark.parametrize("third", [None, *LISTS])
+@pytest.mark.parametrize("other", LISTS)
+@pytest.mark.parametrize("mine", LISTS)
+def test_which_session_ends_a_phase_break(mine, other, third):
+    """The lane's most current sessions decide, but what is old never ends a break that a machine gives now."""
+    ended = {CURRENT: True, PART: CURRENT not in (mine, third),
+             OLD: mine in (OLD, LAST) and third != CURRENT, LAST: mine in (OLD, LAST) and third != CURRENT}[other]
+    for state in ls.BUSY:
+        assert on_gannet(beside(mine, AT_BREAK, other, [h.session(state, 6)], third), "phase_break") is not ended, state
+    assert on_gannet(beside(mine, AT_BREAK, other, [h.session("idle", 6)], third), "phase_break")
+
+
+def test_an_old_break_is_judged_as_before():
+    """Another machine that was read in part, and works on another issue, does not bring it back."""
+    machines = [h.read("gannet", h.record(7), h.session("working", 7), not_read=[("sessions", "no list")]),
+                h.old("tern", h.record(6), AT_BREAK, h.session("working", 6))]
+    assert h.one(h.lane(6, 7), *machines).needs == ()
+
+
+@pytest.mark.parametrize("third", [None, *LISTS])
+@pytest.mark.parametrize("other", LISTS)
+@pytest.mark.parametrize("mine", LISTS)
+def test_which_session_hides_a_stop(mine, other, third):
+    """One in a list that is at least as current. An old list and the last one read are alike. A session that asks
+    is left out: it is a need of its own, which replaces the stop."""
+    rank = {CURRENT: 0, PART: 1, OLD: 2, LAST: 2}
+    for state in ls.BUSY:
+        got = beside(mine, h.session("idle", 6), other, [h.session(state, 6)], third)
+        assert on_gannet(got, "stopped") is not (rank[other] <= rank[mine]), state
+
+
 # --- what is past -----------------------------------------------------------------------------
 
 
@@ -748,7 +822,9 @@ def test_doc_states_the_rules():
             "An issue with no leaf counts as open, and is never the next issue",
             "It never decides the state",
             "A dependency that matches no leaf counts as not closed",
-            "`gantry build` writes [the page](#the-page) when"):
+            "`gantry build` writes [the page](#the-page) when",
+            "only by one whose list is at least as current as its own",
+            "only such a session can end a phase break"):
         assert phrase in text, phrase
     said = section(markdown_text(DOC), "## What the result does not say")
     assert len(re.findall(r"^- ", said, re.M)) == 6

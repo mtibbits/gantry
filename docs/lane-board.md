@@ -86,11 +86,14 @@ Each thing is returned, in this order, and the first one gives the reason.
   issue may have started after it.
 - At a phase break, a session that names what it waits for has `asked`.
 - A session has not `stopped` while another one that is not idle holds the same
-  issue. A phase break is over once another one that is working or unknown holds
-  it.
-- When the lane has a session on a current machine, only such a session can hide
-  a stop or a phase break. What an old snapshot shows hides nothing then, nor
-  does a session that a machine lists now although it could not read them all.
+  issue. Its stop is hidden only by one whose list is at least as current as its
+  own. The list of a current machine comes first, then one that a machine gives
+  now but could read only in part, then an old one or the last one read.
+- A phase break is over once another session that is working, waits for its job or
+  is unknown holds the issue. When the lane has a session on a current machine,
+  only such a session can end a phase break. With none, one in a list read in
+  part can, and one in an old list can end only a phase break that is itself
+  `past`.
 - A STUCK file that is no need is still in the result, with its issue.
 
 A need from an old snapshot, or from the last one read, is marked `past`. It

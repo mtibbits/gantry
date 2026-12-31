@@ -339,7 +339,6 @@ class _Lane:
         # The sessions that say what the lane does: a current one before all that are not.
         self.telling = self.live or self.holding
         self.now = [s for s in self.holding if not s.past]  # the live ones, and those in a list read in part
-        self.busy = {self.key(s) for s in self.telling if s.session.state in BUSY}
 
     @staticmethod
     def key(session):
@@ -367,6 +366,12 @@ class _Lane:
                      if self.bar(key, issue) is None and issue.not_known is None and key not in held), None)
 
     # What needs the operator.
+
+    def carried_on(self, one) -> bool:
+        """Whether another session carried on what `one` stopped at a phase break. The lane's live sessions say; with
+        none, what is past does not end a break that is known now."""
+        telling = self.live or (self.holding if one.past else self.now)
+        return any(s.session.state in BUSY and self.key(s) == self.key(one) for s in telling)
 
     def needs(self, reference) -> tuple[Need, ...]:
         found = [*self.record_needs(reference), *self.session_needs()]
@@ -406,7 +411,7 @@ class _Lane:
             asks = session.state == "needs_operator"
             if (session.stopped_before is not None and self.by_key[key].status not in (FINISHED, PARKED)
                     and (session.state == "idle" or asks and not session.waiting_for)):
-                if key not in self.busy:  # else another session carried it on
+                if not self.carried_on(one):
                     yield Need(PHASE_BREAK, *key, one.machine, session.since, one.past, None)
             elif asks:
                 yield Need(ASKED, *key, one.machine, session.since, one.past, None)
