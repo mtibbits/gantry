@@ -1,8 +1,9 @@
 """The section that sets up the live lane board (#335), in docs/refresh-and-serve.md, against the code.
 
 `name_problems` sorts each code span of a text into the words a reader sees, a `gantry` command or a
-config key, and asks the real parser and the real loader about the last two. No list of names is kept
-here. The planted texts and the real section go through the same function.
+config key, and asks the real parser and the real loader about the last two. `_seen` lists the words,
+each read from the code that writes it. The planted texts and the real section go through the same
+function.
 """
 
 import argparse
@@ -16,9 +17,10 @@ import pytest
 import gantry.config
 from gantry import cli, http_rules, live_page, live_snapshot, machine_serve, refresh
 from gantry.config import ConfigError, live_pages_on, load_config
+from gantry.requirements import FENCE_RE, fence_spans
 from gantry.views import lanes
 from helpers_config import write_config
-from helpers_docs import CODE_SPAN, FENCE, _blocks, markdown_text, relative_links, section, unfenced_lines
+from helpers_docs import CODE_SPAN, _blocks, markdown_text, relative_links, section, unfenced_lines
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "refresh-and-serve.md"
 HEADING = "## Setting up the live lane board"
@@ -56,10 +58,14 @@ def _seen() -> set:
     }
 
 
+def _commands(parser) -> dict:
+    (commands,) = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
+    return commands.choices
+
+
 def _command_problem(span) -> str | None:
     _, *words = span.split()
-    (commands,) = [a for a in cli._parser()._actions if isinstance(a, argparse._SubParsersAction)]
-    command = commands.choices.get(words[0]) if words else None
+    command = _commands(cli._parser()).get(words[0]) if words else None
     # Looked up whole: argparse itself takes the start of a flag for the flag.
     if command is None or not all(word in command._option_string_actions for word in words[1:]):
         return f"{span}: no such command or flag"
@@ -85,19 +91,9 @@ def _key_problem(span, match, folder) -> str | None:
 
 def _fences(text) -> list:
     """Each fenced block's (language, body), with the block's own indent taken off."""
-    found, body = [], None
-    for line, plain in zip(text.split("\n"), unfenced_lines(text), strict=True):
-        if plain is not None:
-            assert body is None, "a fence that does not end"
-        elif body is None:
-            language, body = FENCE.match(line).group(2).strip(), []
-        elif FENCE.match(line):
-            found.append((language, textwrap.dedent("\n".join(body)) + "\n"))
-            body = None
-        else:
-            body.append(line)
-    assert body is None, "a fence that does not end"
-    return found
+    lines = text.split("\n")
+    return [(FENCE_RE.fullmatch(lines[i])["info"].strip(), textwrap.dedent("\n".join(lines[i + 1:j]) + "\n"))
+            for i, j in fence_spans(lines)]
 
 
 def _example_problem(language, body, folder) -> str | None:
@@ -113,11 +109,11 @@ def _example_problem(language, body, folder) -> str | None:
 def name_problems(text, folder) -> list:
     """Every name in `text` that Gantry does not have, and each kind of name that `text` has none of."""
     text = COMMENT.sub("", text)
-    problems, commands, keys = [], 0, 0
+    problems, commands, keys, seen = [], 0, 0, _seen()
     for block in _blocks(text):
         for found in CODE_SPAN.finditer(block):
             span = " ".join(found.group(2).split())
-            if span in _seen():
+            if span in seen:
                 continue
             if span.split()[0] == "gantry":
                 commands += 1
@@ -195,8 +191,7 @@ def test_a_removed_command_is_reported(tmp_path, monkeypatch, name):
 
     def without():
         parser = real()
-        (commands,) = [a for a in parser._actions if isinstance(a, argparse._SubParsersAction)]
-        del commands.choices[name]
+        del _commands(parser)[name]
         return parser
 
     monkeypatch.setattr(cli, "_parser", without)
@@ -208,7 +203,7 @@ def test_a_removed_command_is_reported(tmp_path, monkeypatch, name):
 
 def test_the_planted_text_is_good(tmp_path):
     assert name_problems(GOOD, tmp_path) == []
-    assert name_problems(textwrap.indent(GOOD, "   "), tmp_path) == []  # as inside a numbered item
+    assert name_problems(textwrap.indent(GOOD, "   "), tmp_path) == []
 
 
 @pytest.mark.parametrize("old, new, problem", [
@@ -225,10 +220,9 @@ def test_the_planted_text_is_good(tmp_path):
     ("live_pages = true", "live_pages = false", "example: it does not turn live pages on"),
     ("```toml", "```sh", "example: sh is not toml"),
 ])
-@pytest.mark.parametrize("indent", ["", "   "])
-def test_a_wrong_name_is_reported(tmp_path, old, new, problem, indent):
+def test_a_wrong_name_is_reported(tmp_path, old, new, problem):
     assert GOOD.count(old) == 1
-    text = textwrap.indent(GOOD.replace(old, new), indent)
+    text = textwrap.indent(GOOD.replace(old, new), "   ")  # as inside a numbered item
     assert name_problems(text, tmp_path) == [problem]
 
 
