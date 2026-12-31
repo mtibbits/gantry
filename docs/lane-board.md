@@ -108,6 +108,22 @@ itself. So it becomes `merge_again` when it is 30 minutes or more after the
 entry, no session of the lane is working or unknown, and the issue waits for no
 other lane. A session that is past counts here only when the lane has no other.
 
+### An issue in no lane
+
+An issue that the plan puts in no lane can need you too. The board's `loose` has
+each such issue that has a record or a session, with what it
+[needs](#what-needs-you) by the same rules, as if it had a lane of its own. Three
+things differ:
+
+- It has no machine of its own, so whether its records are known is judged by the
+  machine that the session runs on, for each session.
+- It has no state, no next issue and no place in an order.
+- An issue of a project that Gantry does not know, one that the config has no
+  site for, is left out. Its sessions are still in the board's `sessions`, as are
+  those of every loose issue.
+
+`lanes.html` does not show these needs.
+
 ## The issue a lane is on
 
 It is the one that a session holds. Of several, the first in this order:
@@ -150,6 +166,7 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 |---|---|
 | `lanes` | a `LaneState` for each lane, in the plan's order |
 | `sessions` | the sessions whose issue is not known or in no lane |
+| `loose` | a `LooseIssue` for each [issue in no lane](#an-issue-in-no-lane), by site and then by id |
 
 | `LaneState` | |
 |---|---|
@@ -218,6 +235,15 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 | `site` | the site it names, or `None` for an entry that is not an issue's name |
 | `issue` | the issue, or `None` |
 | `lane` | the index of the lane that lists it, or `None` |
+
+| `LooseIssue` | |
+|---|---|
+| `issue` | its `IssueState`; `not_known` is why its records are not known, or else why those of a machine with a session on it are not |
+| `needs` | what needs you, past needs too |
+| `sessions` | the sessions on it |
+
+A machine whose snapshot is old or missing adds nothing to that `not_known`:
+`past` on the issue's sessions and needs says it.
 
 | `LaneSession` | |
 |---|---|
@@ -777,3 +803,6 @@ before them still has it until the next refresh that swaps new pages in.
   cases. A STUCK file on an issue whose checklist is finished is a fire and no
   need, and so is one that holds no question on a held-back issue. One on an
   issue with no leaf is a need and no fire.
+- An issue in no lane can show a past `stopped` or a past `phase_break` although
+  its checklist says that it is finished. This happens when only the last sessions
+  read from a machine name the issue: its planning copy is then not looked at.
