@@ -26,7 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from gantry import fires_list, priority
-from gantry.config import ID_TOKEN_RE
+from gantry.devagent_commands import NO_COMMAND_WHY, command
 from gantry.devagent_records import (
     ABSENT,
     FOLDER_MISSING,
@@ -68,9 +68,6 @@ class Fire:
     date_only: bool = False
     age: timedelta | None = None  # never below 0; None exactly when since is None
     still_a_fire: bool | None = None  # None unless "fires_list" is in kinds
-    # The devagent command that finishes an answer which stopped part way (#284), built by finish_command and
-    # never copied from a file. Provisional until the Do list (#296), its first reader, lands.
-    command: str | None = None
 
     @property
     def this_machine(self) -> bool:
@@ -357,49 +354,33 @@ def marker_why(record) -> str:
     return f"{step}: {reason}"
 
 
-# The three parts of the finish command, each used with fullmatch. A site name is devagent's project name; the
-# issue is narrower than a folder's name can be, since devagent's answer.sh takes no `.` in one.
-ANSWER_ISSUE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
-ANSWER_NUMBER_RE = re.compile(r"[0-9]{2,4}")
-FINISH_COMMAND = "/devagent:answer {site} {issue} {number} --finish"
 NOT_FINISHED_WHY = "answered, but the answer was not finished"
 FINISH_WHY = "finish it with {command}"
-NO_COMMAND_WHY = "no command, because the {part} is not in the form the command takes"
 OPTIONS_UNKNOWN_WHY = "its options are unknown: STUCK could not be read"
 KIND_UNKNOWN_WHY = "not known whether it is a question: STUCK could not be read"
 
 
-def finish_command(site, issue, number) -> tuple[str | None, str | None]:
-    """(the command that finishes question `number`'s answer, None), or (None, the part that is not in the
-    form the command takes). A refused value is never repeated: it goes into no command and no message."""
-    for part, pattern, value in (("site name", ID_TOKEN_RE, site), ("issue name", ANSWER_ISSUE_RE, issue),
-                                 ("question number", ANSWER_NUMBER_RE, number)):
-        if value is None or pattern.fullmatch(value) is None:
-            return None, part
-    return FINISH_COMMAND.format(site=site, issue=issue, number=number), None
-
-
-def stuck_why(record, site, issue) -> tuple[str, str | None]:
-    """(the marker's text, its finish command or None). A question (#284) says that it is one, with its
-    number, and an answer that stopped part way says how to finish it. A marker whose documented file could
-    not be opened says what is not known; any other reads as marker_why."""
+def stuck_why(record, site, issue) -> str:
+    """The marker's text. A question (#284) says that it is one, with its number, and an answer that stopped
+    part way says how to finish it. A marker whose documented file could not be opened says what is not known;
+    any other reads as marker_why."""
     why = marker_why(record)
     if record.status != PRESENT:
-        return why, None
+        return why
     marker = record.value
     if stuck_kind(marker) != QUESTION:
-        return (why if record.reason is None else f"{why}; {KIND_UNKNOWN_WHY}"), None
+        return why if record.reason is None else f"{why}; {KIND_UNKNOWN_WHY}"
     if not isinstance(marker, QuestionMarker):  # the document's: the file was not read
-        return f"question: {why}; {OPTIONS_UNKNOWN_WHY}", None
+        return f"question: {why}; {OPTIONS_UNKNOWN_WHY}"
     label = "question" if marker.number is None else f"question {marker.number}"
     if not marker.answered:
-        return f"{label}: {why}", None
+        return f"{label}: {why}"
     if QUESTION_ANSWER_DAMAGED in marker.problems:
-        command, part = None, "answer block"
+        finish, part = None, "answer block"
     else:
-        command, part = finish_command(site, issue, marker.number)
-    how = NO_COMMAND_WHY.format(part=part) if command is None else FINISH_WHY.format(command=command)
-    return f"{label}: {NOT_FINISHED_WHY}; {how}; {why}", command
+        finish, part = command("finish", project=site, issue=issue, number=marker.number)
+    how = NO_COMMAND_WHY.format(part=part) if finish is None else FINISH_WHY.format(command=finish)
+    return f"{label}: {NOT_FINISHED_WHY}; {how}; {why}"
 
 
 def documented_marker(context, entry, issue, folder):
@@ -484,14 +465,14 @@ class StuckSource(PerSiteSource):
         record = folder.stuck
         created = record.value.created if record.status == PRESENT else None
         since = _in_zone(created, context.reference)
-        why, command = stuck_why(record, site, issue)
+        why = stuck_why(record, site, issue)
         if closed_why is not None:
             why = f"{closed_why}; {why}"
         return Fire(
             kinds=(self.name,), why=(why,), site=site, issue=issue,
             leaf_key=None if leaf is None else leaf.key, title=None if leaf is None else leaf.title,
             unreadable=record.status != PRESENT, fail_closed=fail_closed, since=since,
-            age=_age(since, context.reference), command=command,
+            age=_age(since, context.reference),
         )
 
 
@@ -501,8 +482,8 @@ SOURCES = (FiresListSource(), P0Source(), StuckSource())
 
 def _merge(p0_fires, stuck_fires):
     """(P0 fires, STUCK fires left): a STUCK fire on an open P0 leaf joins
-    that leaf's fire, carrying the marker's time, unreadability, fail-closed
-    value and command."""
+    that leaf's fire, carrying the marker's time, unreadability and fail-closed
+    value."""
     merged = list(p0_fires)
     at = {(f.site, f.leaf_key): i for i, f in enumerate(merged)}
     left = []
@@ -513,7 +494,7 @@ def _merge(p0_fires, stuck_fires):
             continue
         p = merged[i]
         merged[i] = replace(p, kinds=p.kinds + fire.kinds, why=p.why + fire.why, since=fire.since, age=fire.age,
-                            unreadable=fire.unreadable, fail_closed=fire.fail_closed, command=fire.command)
+                            unreadable=fire.unreadable, fail_closed=fire.fail_closed)
     return merged, left
 
 

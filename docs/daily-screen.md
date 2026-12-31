@@ -133,12 +133,13 @@ Its fire says so after the number, and names the command that finishes it:
 - `answered, but the answer was not finished; finish it with /devagent:answer <site> <issue> <number> --finish`
 - `answered, but the answer was not finished; no command, because the <part> is not in the form the command takes`
 
-Gantry builds the command, and never copies one from the file. The site name
-must match `[A-Za-z0-9][A-Za-z0-9_.-]*`, the issue
-`[A-Za-z0-9][A-Za-z0-9_-]{0,63}` and the number `[0-9]{2,4}`. `<part>` is the
-first that does not (`site name`, `issue name` or `question number`), or
-`answer block` when the answer itself is damaged and devagent would refuse to
-finish it.
+Gantry builds the command, and never copies one from the file. `<part>` is the
+first part that is not in the form the command takes (`site name`, `issue name`
+or `question number`), or `answer block` when the answer itself is damaged and
+devagent would refuse to finish it. An issue's name must match
+`[A-Za-z][A-Za-z0-9_-]{0,63}`, so one that starts with a digit gets no command.
+The forms and the patterns of all parts are the same for every command that
+Gantry shows ([devagent-formats.md](devagent-formats.md#the-commands-gantry-shows)).
 
 A documented marker whose file had to be opened and could not be read keeps
 the JSON's step, reason and time, and its fire says what is not known: `its
@@ -315,9 +316,7 @@ above, `sources` (every status), `stuck_parked` and `stuck_no_open_leaf`
 `p0_leaf`, `stuck`), one reason per kind, its site (or the `@name` as
 written when that names no site), its issue, leaf and title, whether it is
 `unreadable`, its fail-closed value (`leaf_unknown` or `parked_unknown`),
-when it began and its age, `this_machine`, and its `command`: the one that
-finishes a stopped answer, else `None` (provisional until the Do list, #296,
-reads it). Text is kept as written:
+when it began and its age, and `this_machine`. Text is kept as written:
 escaping happens where a page shows it.
 
 ### Adding a source

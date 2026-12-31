@@ -190,6 +190,7 @@ def test_every_pair_has_a_row_or_a_reason():
 
 STOPPED = h.session("idle", 6)
 AT_BREAK = h.session("idle", 6, stopped_before=h.BREAK)
+AT_BREAKS = {"idle": AT_BREAK, "asks": h.session("needs_operator", 6, stopped_before=h.BREAK)}
 EACH_NEED = {
     "question": ([ASKED], NINE, None, "Issue-6 holds a question for you"),
     "stuck": ([h.record(6, stuck=h.STUCK)], NINE, None, "Issue-6 is stuck"),
@@ -488,6 +489,78 @@ def test_a_phase_break_that_another_session_carried_on(state, want):
     assert (got.state, "phase_break" in kinds(got, past=True)) == ("unknown", want == "needs_you")
 
 
+# How current a list of sessions is: the first word of docs/lane-board.md's rules for a stop and a phase break.
+CURRENT, PART, OLD, LAST = "current", "part", "old", "last"
+LISTS = (CURRENT, PART, OLD, LAST)
+
+
+def listing(kind, machine, *content):
+    """(the machine, the last snapshot read from it or None), whose list of sessions is of the kind."""
+    if kind == LAST:
+        return h.missing(machine), h.snapshot(machine, *content, taken_at=h.LONG_AGO)
+    if kind == OLD:
+        return h.old(machine, *content), None
+    return h.read(machine, *content, not_read=[("sessions", "no list")] if kind == PART else []), None
+
+
+def beside(kind, session, other, others, third=None):
+    """The lane of Issue-6 and Issue-7 with `session` on Issue-6 on gannet, `others` on tern, whose lists are of the
+    two kinds, and, with `third`, a session at work on Issue-7 on heron, whose list is of that kind."""
+    found = [listing(kind, "gannet", h.record(6), session), listing(other, "tern", h.record(6), *others)]
+    if third is not None:
+        found.append(listing(third, "heron", h.record(7), h.session("working", 7)))
+    return h.one(h.lane(6, 7), *(machine for machine, _ in found), last_read=[last for _, last in found if last])
+
+
+def on_gannet(got, kind):
+    return any(need.kind == kind and need.machine == "gannet" for need in got.needs)
+
+
+@pytest.mark.parametrize("at_break", AT_BREAKS.values(), ids=AT_BREAKS)
+@pytest.mark.parametrize("state", ls.BUSY)
+@pytest.mark.parametrize("other", [OLD, LAST])
+def test_an_old_session_does_not_end_a_phase_break_on_a_machine_read_in_part(at_break, state, other):
+    got = beside(PART, at_break, other, [h.session(state, 6)])
+    assert (kinds(got), kinds(got, past=True)) == (["phase_break"], [])
+
+
+@pytest.mark.parametrize("at_break", AT_BREAKS.values(), ids=AT_BREAKS)
+@pytest.mark.parametrize("state", ls.BUSY)
+def test_a_current_session_ends_it(at_break, state):
+    assert beside(PART, at_break, CURRENT, [h.session(state, 6)]).needs == ()
+
+
+@pytest.mark.parametrize("third", [None, *LISTS])
+@pytest.mark.parametrize("other", LISTS)
+@pytest.mark.parametrize("mine", LISTS)
+def test_which_session_ends_a_phase_break(mine, other, third):
+    """The lane's most current sessions decide, but what is old never ends a break that a machine gives now."""
+    by_old = mine in (OLD, LAST) and third != CURRENT
+    ended = {CURRENT: True, PART: CURRENT not in (mine, third), OLD: by_old, LAST: by_old}[other]
+    for state in ls.BUSY:
+        assert on_gannet(beside(mine, AT_BREAK, other, [h.session(state, 6)], third), "phase_break") is not ended, state
+    assert on_gannet(beside(mine, AT_BREAK, other, [h.session("idle", 6)], third), "phase_break")
+
+
+def test_an_old_break_is_judged_as_before():
+    """Another machine that was read in part, and works on another issue, does not bring it back."""
+    machines = [h.read("gannet", h.record(7), h.session("working", 7), not_read=[("sessions", "no list")]),
+                h.old("tern", h.record(6), AT_BREAK, h.session("working", 6))]
+    assert h.one(h.lane(6, 7), *machines).needs == ()
+
+
+@pytest.mark.parametrize("third", [None, *LISTS])
+@pytest.mark.parametrize("other", LISTS)
+@pytest.mark.parametrize("mine", LISTS)
+def test_which_session_hides_a_stop(mine, other, third):
+    """One in a list that is at least as current. An old list and the last one read are alike. A session that asks
+    is left out: it is a need of its own, which replaces the stop."""
+    rank = {CURRENT: 0, PART: 1, OLD: 2, LAST: 2}
+    for state in ls.BUSY:
+        got = beside(mine, h.session("idle", 6), other, [h.session(state, 6)], third)
+        assert on_gannet(got, "stopped") is not (rank[other] <= rank[mine]), state
+
+
 # --- what is past -----------------------------------------------------------------------------
 
 
@@ -591,24 +664,36 @@ def test_a_lane_that_was_not_read_whole():
 # --- many lanes, hostile text and JSON --------------------------------------------------------
 
 
-def test_generated_lanes_keep_the_promises():
-    records = {"none": None, "open": h.OPEN, "parked": h.PARKED, "ci": h.merging(CI, minutes=10),
-               "late": h.merging(CI, minutes=40), "asks": h.QUESTION, "finished": h.DONE}
+RECORDS = {"none": None, "open": (h.OPEN,), "parked": (h.PARKED,), "ci": (h.merging(CI, minutes=10),),
+           "late": (h.merging(CI, minutes=40),), "asks": (h.OPEN, h.QUESTION), "finished": (h.DONE,)}
+MORE_RECORDS = {"person": (h.merging("waiting (5): draft PR", minutes=1),), "stuck": (h.OPEN, h.STUCK)}
+SITES = {"harbor": h.site(h.leaf(1), h.leaf(6), h.leaf(7))}
+
+
+def one_machine_cases(records, sessions):
+    """(case, gannet, last_read, its sessions): Issue-6 and Issue-7 with each pair of the records and each session,
+    None for none, on Issue-6, for each way that a machine can be read."""
     machines = {
         "read": lambda *c: (h.read("gannet", *c), []), "old": lambda *c: (h.old("gannet", *c), []),
         "missing": lambda *c: (h.missing("gannet"), []),
         "last": lambda *c: (h.missing("gannet"), [h.snapshot("gannet", *c)]),
         "no-sessions": lambda *c: (h.read("gannet", *c, not_read=[("sessions", "no list")]), [])}
+    for (how, make), session, first, second in itertools.product(machines.items(), sessions, records, records):
+        content = [h.record(n, *records[name]) for n, name in ((6, first), (7, second)) if records[name] is not None]
+        found = [] if session is None else [session]
+        yield (how, session and session.state, first, second), *make(*content, *found), found
+
+
+ANY_SESSION = (None, *(h.session(state, 6) for state in ls.SESSION_ORDER))
+
+
+def test_generated_lanes_keep_the_promises():
     sites = {"harbor": h.site(h.leaf(6), h.leaf(7))}
     seen, count = set(), 0
-    for (how, make), state, first, second, back in itertools.product(
-            machines.items(), (None, *ls.SESSION_ORDER), records, records, (False, True)):
-        content = [h.record(n, h.OPEN if name == "asks" else records[name], h.QUESTION if name == "asks" else None)
-                   for n, name in ((6, first), (7, second)) if name != "none"]
-        sessions = [] if state is None else [h.session(state, 6)]
-        machine, last = make(*content, *sessions)
+    for (case, machine, last, sessions), back in itertools.product(
+            one_machine_cases(RECORDS, ANY_SESSION), (False, True)):
+        how, state, *_ = case = (*case, back)
         got = h.one(h.lane(6, h.held(7) if back else 7), machine, last_read=last, sites=sites)
-        case = (how, state, first, second, back)
         assert got.state in STATES and "None" not in got.reason, case
         if how != "read":
             assert got.state == "unknown" and got.next is None, case
@@ -628,21 +713,29 @@ def test_generated_lanes_keep_the_promises():
     assert (count, seen) == (5 * 6 * 7 * 7 * 2, set(STATES))
 
 
-def test_a_second_machine_that_is_not_current_on_the_same_issue():
-    """gannet's session on Issue-6 beside tern's, which comes from a snapshot that does not say what is so now."""
+MERGE_TEXTS = (h.OPEN, h.PARKED, h.merging(CI, minutes=10), h.merging(CI, minutes=40), h.OUTSIDE)
+
+
+def two_machine_cases(texts, mine, theirs):
+    """(case, gannet, tern, last_read): Issue-6 with each text and a session of `mine`, None for none, on gannet and
+    of `theirs` on tern, whose snapshot does not say what is so now."""
     not_current = {
         "old": lambda *c: (h.old("tern", *c), []),
         "missing": lambda *c: (h.missing("tern"), [h.snapshot("tern", *c)]),
         "part": lambda *c: (h.read("tern", *c, not_read=[("sessions", "no list")]), []),
         "last": lambda *c: (h.read("tern", c[0], not_read=[("sessions", "no list")]), [h.snapshot("tern", *c)])}
-    texts = (h.OPEN, h.PARKED, h.merging(CI, minutes=10), h.merging(CI, minutes=40), h.OUTSIDE)
+    for (how, make), one, other, text in itertools.product(not_current.items(), mine, theirs, texts):
+        gannet = h.read("gannet", h.record(6, text), *([] if one is None else [one]))
+        yield (how, one and one.state, other.state, text), gannet, *make(h.record(6, text), other)
+
+
+def test_a_second_machine_that_is_not_current_on_the_same_issue():
+    """gannet's session on Issue-6 beside tern's, which comes from a snapshot that does not say what is so now."""
     seen, count = set(), 0
-    for (how, make), mine, theirs, text, lane in itertools.product(
-            not_current.items(), (None, *ls.SESSION_ORDER), ls.SESSION_ORDER, texts, (h.lane(6), h.lane(6, 7))):
-        gannet = h.read("gannet", h.record(6, text), *([] if mine is None else [h.session(mine, 6)]))
-        tern, last = make(h.record(6, text), h.session(theirs, 6))
+    for (case, gannet, tern, last), lane in itertools.product(
+            two_machine_cases(MERGE_TEXTS, ANY_SESSION, ANY_SESSION[1:]), (h.lane(6), h.lane(6, 7))):
+        how, mine, theirs, text, _ = case = (*case, len(lane.issues))
         got, alone = h.one(lane, gannet, tern, last_read=last), h.one(lane, gannet)
-        case = (how, mine, theirs, text, len(lane.issues))
         assert "None" not in got.reason, case
         assert len(got.sessions) == len(alone.sessions) + 1, case
         parked = text == h.PARKED
@@ -663,6 +756,98 @@ def test_a_second_machine_that_is_not_current_on_the_same_issue():
     assert (count, seen) == (4 * 6 * 5 * 5 * 2, {"unknown", "needs_you", "working", "waiting", "idle"})
 
 
+# --- an issue in no lane ----------------------------------------------------------------------
+
+
+def loose_and_in_lanes(lanes, *machines, **options):
+    """What an issue needs in no lane, () when nothing is known of it, and in a lane of its own, for each of `lanes`,
+    (issue, machine). The board has one other lane, and each site is as SITES has it."""
+    other = h.lane(1, title="other")
+    *_, records, _, board = h.decide_parts([other], *machines, sites=SITES, **options)
+    loose = {got.issue.issue: got.needs for got in board.loose}
+    assert loose.keys() == {issue for _, issue in records} | {one.session.issue for one in board.sessions}
+    for issue, on in lanes:
+        board = h.decide([other, h.lane(issue, machine=on, title="own")], *machines, sites=SITES, **options)
+        assert h.name(issue) not in {got.issue.issue for got in board.loose}
+        yield loose.get(h.name(issue), ()), board.lanes[1].needs
+
+
+def test_a_loose_issue_needs_what_it_needs_in_a_lane_of_its_own():
+    records, seen = RECORDS | MORE_RECORDS, set()
+    for case, machine, last, _ in one_machine_cases(records, (*ANY_SESSION, *AT_BREAKS.values())):
+        for loose, own in loose_and_in_lanes([(6, "gannet"), (7, "gannet")], machine, last_read=last):
+            assert loose == own, case
+            seen |= {need.kind for need in loose}
+    assert seen == set(NEEDS)
+    for case, gannet, tern, last in two_machine_cases(
+            (*MERGE_TEXTS, *records["person"]), (*ANY_SESSION, *AT_BREAKS.values()),
+            (*ANY_SESSION[1:], *AT_BREAKS.values())):
+        with_session = ("tern",) if case[1] is None else ("gannet", "tern")
+        for loose, own in loose_and_in_lanes([(6, on) for on in with_session], gannet, tern, last_read=last):
+            assert loose == own, case
+
+
+def test_the_machine_with_the_session_judges_the_records():
+    """tern does not have the project, so a lane there does not know the records."""
+    machines = [h.read("gannet", h.record(6), STOPPED), h.read("tern", projects=())]
+    (loose, on_gannets_lane), (_, on_terns_lane) = loose_and_in_lanes([(6, "gannet"), (6, "tern")], *machines)
+    assert loose == on_gannets_lane == (ls.Need("stopped", "harbor", "Issue-6", "gannet", h.LONG_AGO, False, None),)
+    assert on_terns_lane == ()
+
+
+@pytest.mark.parametrize("one, other", [("gannet", "tern"), ("tern", "gannet")])
+def test_each_session_is_judged_by_its_own_machine(one, other):
+    """The other machine could read neither its sessions nor the project's state: only the last read has a session."""
+    machines = [h.read(one, h.record(6), STOPPED),
+                h.read(other, projects=("quarry",), not_read=[("sessions", "no list"), ("state", "no state", "harbor")])]
+    (got,) = h.decide(h.lane(1), *machines, sites=SITES,
+                      last_read=[h.snapshot(other, STOPPED, taken_at=h.LONG_AGO)]).loose
+    assert got.needs == (ls.Need("stopped", "harbor", "Issue-6", one, h.LONG_AGO, False, None),)
+    assert (got.issue.not_known, {s.machine for s in got.sessions}) == ("no state", {one, other})
+
+
+@pytest.mark.parametrize("machine, why", [
+    (h.read("gannet", h.record(6), not_read=[("stuck", "it changed", "harbor", "Issue-6")]), "it changed"),
+    (h.old("gannet", h.record(6)), "only an old snapshot of gannet has them"),
+])
+def test_a_loose_issue_whose_record_was_not_read_says_so(machine, why):
+    (got,) = h.decide(h.lane(1), machine, sites=SITES).loose
+    assert (got.issue.issue, got.issue.not_known, got.needs, got.sessions) == ("Issue-6", why, (), ())
+
+
+def test_an_issue_of_an_unknown_project():
+    mine = h.session("idle", 3, site="elsewhere")
+    board = h.decide(h.lane(1), h.read("gannet", h.record(3, site="elsewhere"), mine), sites=SITES)
+    assert (board.loose, [s.session for s in board.sessions]) == ((), [mine])
+
+
+def test_which_issues_are_loose():
+    content = [h.record(1), h.session("working", 1), h.record(7), h.session("working", 6),
+               h.record(9, site="quarry"), h.session("working")]
+    board = h.decide(h.lane(1), h.read("gannet", *content), sites=SITES)
+    assert [(one.issue.site, one.issue.issue, len(one.sessions)) for one in board.loose] == [
+        ("harbor", "Issue-6", 1), ("harbor", "Issue-7", 0), ("quarry", "Issue-9", 0)]
+    assert {s.session.issue for s in board.sessions} == {None, "Issue-6"}
+
+
+def test_a_loose_issue_waits_for_a_recorded_dependency():
+    lane = h.lane(8, sites=("quarry",))
+    for waits, want in (([(6, "quarry:Issue-8")], []), ([], ["stopped"])):
+        machine = h.read("gannet", h.record(6), STOPPED, waits=waits)
+        (got,) = h.decide(lane, machine, sites=SITES).loose
+        assert ([need.kind for need in got.needs], [wait.lane for wait in got.issue.waits_for]) == (want, [0] * len(waits))
+        own = h.decide([lane, h.lane(6)], machine, sites=SITES).lanes[1]
+        assert own.needs == got.needs
+
+
+@pytest.mark.parametrize("machines, planning, where", [
+    ([h.read("gannet", ASKED)], (), "gannet"), ([h.missing("gannet")], (ASKED,), None)])
+def test_a_question_on_a_loose_issue(machines, planning, where):
+    (got,) = h.decide(h.lane(1), *machines, planning=planning, sites=SITES).loose
+    assert [(need.kind, need.machine) for need in got.needs] == [("question", where)]
+    assert [option.id for option in got.issue.stuck.options] == ["east", "west"]
+
+
 HOSTILE = "".join(HOSTILE_TEXTS)
 BIDI, LONE = "\u202e", "\ud800"
 
@@ -678,6 +863,7 @@ def hostile_board():
             boards.append(h.decide(
                 [h.lane(6, 7, title=text), h.lane(text, 8, title=text)],
                 h.read("gannet", h.record(6, extreme, h.stuck_text(created)), h.record(7, extreme),
+                       h.record(text + "!", extreme, h.stuck_text(created)), h.session("idle", text + "!", name=text),
                        h.session("unknown", 7, name=text, last_said=text, waiting_for=text), h.session("idle", text),
                        waits=[(7, text), (text, text)], not_read=[(text, text), ("checklist", text, "harbor", text)],
                        offset=offset), sites=sites))
@@ -687,6 +873,8 @@ def hostile_board():
 def test_hostile_text_never_raises():
     for board in hostile_board():
         assert board.lanes[0].state in STATES and len(board.lanes[0].sessions) + len(board.lanes[1].sessions) == 2
+        assert [(one.issue.issue, len(one.sessions)) for one in board.loose] == [(HOSTILE + "\n\x1b[2J" + BIDI + LONE + "!", 1)]
+        assert "stuck" in [need.kind for need in board.loose[0].needs]
     text = HOSTILE + BIDI + LONE
     got = h.one(h.lane(6), h.read("gannet", h.record(6), h.session("unknown", 6, name=text)))
     assert got.reason == f"what the session {text} on Issue-6 is doing is not known"
@@ -723,7 +911,7 @@ def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "lane-board.md"
 TYPES = (ls.LaneBoard, ls.LaneState, ls.IssueRef, ls.NextIssue, ls.Need, ls.IssueState, ls.Wait, ls.LaneSession,
-         ls.LaneMachine)
+         ls.LaneMachine, ls.LooseIssue)
 
 
 def test_doc_lists_the_states_needs_and_fields():
@@ -748,7 +936,11 @@ def test_doc_states_the_rules():
             "An issue with no leaf counts as open, and is never the next issue",
             "It never decides the state",
             "A dependency that matches no leaf counts as not closed",
-            "`gantry build` writes [the page](#the-page) when"):
+            "`gantry build` writes [the page](#the-page) when",
+            "only by one whose list is at least as current as its own",
+            "only such a session can end a phase break",
+            "judged by the machine that the session runs on",
+            "of a project that Gantry does not know"):
         assert phrase in text, phrase
     said = section(markdown_text(DOC), "## What the result does not say")
     assert len(re.findall(r"^- ", said, re.M)) == 6
@@ -756,6 +948,6 @@ def test_doc_states_the_rules():
                    "was ever read from it", "with no id"):
         assert phrase in " ".join(said.split()), phrase
     limits = section(markdown_text(DOC), "## Known limits")
-    assert len(re.findall(r"^- ", limits, re.M)) == 3
-    for phrase in ("only when its text changes", "summer time", "differ from the fires"):
+    assert len(re.findall(r"^- ", limits, re.M)) == 4
+    for phrase in ("only when its text changes", "summer time", "differ from the fires", "in no lane can show"):
         assert phrase in " ".join(limits.split()), phrase

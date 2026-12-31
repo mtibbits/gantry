@@ -10,6 +10,7 @@ import pytest
 
 from gantry import devagent_records as dr
 from gantry import fires
+from gantry.devagent_commands import FORMS, NO_COMMAND_WHY, PARTS
 from gantry.portfolio_json import IssueStuck
 from test_fires import (
     PARKED,
@@ -57,7 +58,7 @@ def test_question_fire_has_one_line_and_an_age():
     fire = only_fire(report)
     assert fire.why == ("question 01: " + ASKED,) and "\n" not in fire.why[0]
     assert (fire.since, fire.age) == (NOON, REFERENCE - NOON) and fire.age == timedelta(days=7, hours=14, minutes=30)
-    assert fire.unreadable is False and fire.command is None
+    assert fire.unreadable is False
     assert by_source(report, "stuck") == [("harbor", "read", None)]
 
 
@@ -101,45 +102,22 @@ def test_question_in_an_unread_site_fails_closed():
 
 def test_answered_question_names_the_finish_command():
     fire = only_fire(report_of(read(question_text(answer_block())), checklist=PARKED))
-    assert fire.command == COMMAND
     assert fire.why == (f"question 01: {NOT_FINISHED}; finish it with {COMMAND}; {ASKED}",)
 
 
-def test_damaged_answer_has_no_command():
-    fire = only_fire(report_of(read(question_text(answer_block(By=None)))))
-    assert fire.command is None
+@pytest.mark.parametrize("text", [
+    question_text(answer_block(By=None)),
+    question_text("\n\n## Evidence\n\nOnce more." + answer_block(Option="gone")),
+], ids=["key_missing", "unknown_option_beside_a_repeated_section"])
+def test_damaged_answer_has_no_command(text):
+    fire = only_fire(report_of(read(text)))
     assert fire.why == (f"question 01: {NOT_FINISHED}; no command, because the answer block is not in the form the "
                         f"command takes; {ASKED}",)
 
 
-def test_finish_command_from_three_checked_parts():
-    assert fires.finish_command("harbor", "Issue-13", "01") == (COMMAND, None)
-    assert fires.finish_command("dock_2.x", "I" * 64, "1234") == (f"/devagent:answer dock_2.x {'I' * 64} 1234 --finish",
-                                                                 None)
-
-
-@pytest.mark.parametrize(("name", "issue", "number", "part"), [
-    ("har bor", "Issue-13", "01", "site name"),
-    ("harbor\n", "Issue-13", "01", "site name"),
-    ("--capture", "Issue-13", "01", "site name"),
-    ("", "Issue-13", "01", "site name"),
-    ("harbor", "Issue-5.1", "01", "issue name"),
-    ("harbor", "I" * 65, "01", "issue name"),
-    ("harbor", "Issue-13\n", "01", "issue name"),
-    ("harbor", "Issue-13;id", "01", "issue name"),
-    ("harbor", "\u0406ssue-13", "01", "issue name"),
-    ("harbor", "Issue-13", None, "question number"),
-    ("harbor", "Issue-13", "1", "question number"),
-    ("harbor", "Issue-13", "12345", "question number"),
-    ("harbor", "Issue-13", "\u0660\u0661", "question number"),
-])
-def test_no_command_says_why(name, issue, number, part):
-    assert fires.finish_command(name, issue, number) == (None, part)
-
-
-def test_fire_with_no_command_does_not_repeat_the_value():
-    fire = only_fire(report_of(read(question_text(answer_block())), issue="Issue-5.1"))
-    assert fire.command is None and "Issue-5.1" not in fire.why[0]
+@pytest.mark.parametrize("issue", ["Issue-5.1", "13"])
+def test_fire_with_no_command_names_the_part_and_not_its_value(issue):
+    fire = only_fire(report_of(read(question_text(answer_block())), issue=issue))
     assert fire.why == (f"question 01: {NOT_FINISHED}; no command, because the issue name is not in the form the "
                         f"command takes; {ASKED}",)
 
@@ -149,7 +127,7 @@ def test_question_on_a_p0_leaf_merges():
     report = collect(result, {"harbor": site_records(folder("Issue-13", read(question_text(answer_block())), PARKED))})
     fire = only_fire(report)
     assert fire.kinds == ("p0_leaf", "stuck") and fire.why[0] == "P0 leaf"
-    assert (fire.command, fire.since, fire.age) == (COMMAND, NOON, REFERENCE - NOON)
+    assert COMMAND in fire.why[1] and (fire.since, fire.age) == (NOON, REFERENCE - NOON)
 
 
 # --- a documented STUCK file that could not be opened ------------------------------------------------------
@@ -167,7 +145,7 @@ def test_unopened_question_says_so(state):
     report = report_of(UNOPENED, state=state, issue_facts=documented("question"))
     fire = only_fire(report)
     assert fire.why == (f"question: {ASKED}; its options are unknown: STUCK could not be read",)
-    assert (fire.since, fire.unreadable, fire.command) == (NOON, False, None)
+    assert (fire.since, fire.unreadable) == (NOON, False)
     assert by_source(report, "stuck") == [("harbor", "read_with_problems", "documented STUCK files not read: 1")]
 
 
@@ -194,7 +172,7 @@ def test_listed_marker_with_no_reason_reads_as_before():
 def test_watchdog_fire_reads_as_before():
     fire = only_fire(report_of(read(kind_text())))
     assert fire.why == ("step 3 implement: No progress for 40 minutes.",)
-    assert (fire.since, fire.command, fire.unreadable) == (NOON, None, False)
+    assert (fire.since, fire.unreadable) == (NOON, False)
 
 
 # --- the doc ----------------------------------------------------------------------------------------------
@@ -202,10 +180,10 @@ def test_watchdog_fire_reads_as_before():
 
 def test_daily_screen_doc_states_the_question_texts():
     text = daily_screen_text()
-    command = fires.FINISH_COMMAND.format(site="<site>", issue="<issue>", number="<number>")
-    for said in (f"{fires.NOT_FINISHED_WHY}; {fires.FINISH_WHY.format(command=command)}",
-                 f"{fires.NOT_FINISHED_WHY}; {fires.NO_COMMAND_WHY.format(part='<part>')}",
+    finish = FORMS["finish"].template.format(project="<site>", issue="<issue>", number="<number>")
+    for said in (f"{fires.NOT_FINISHED_WHY}; {fires.FINISH_WHY.format(command=finish)}",
+                 f"{fires.NOT_FINISHED_WHY}; {NO_COMMAND_WHY.format(part='<part>')}",
                  fires.OPTIONS_UNKNOWN_WHY, fires.KIND_UNKNOWN_WHY, "documented STUCK files not read: 1",
-                 f"`{fires.ANSWER_ISSUE_RE.pattern}`", f"`{fires.ANSWER_NUMBER_RE.pattern}`",
-                 f"`{fires.ID_TOKEN_RE.pattern}`", "`answer block`"):
+                 *(f"`{part.name}`" for part in FORMS["finish"].parts.values()), "`answer block`",
+                 f"`{PARTS['issue'].pattern.pattern}`"):
         assert said in text, said

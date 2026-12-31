@@ -73,7 +73,7 @@ class Lane:
     """One lane; every tuple is in the file's order."""
 
     name: str
-    machine: str
+    machine: str | None  # None only in lane_states, for an issue in no lane; a lane of the plan has one
     sites: tuple[str, ...]
     issues: tuple[LaneIssue, ...]
     # False when `issues` is no list, or an entry was left out for any reason but that a lane

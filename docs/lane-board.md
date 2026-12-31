@@ -86,11 +86,14 @@ Each thing is returned, in this order, and the first one gives the reason.
   issue may have started after it.
 - At a phase break, a session that names what it waits for has `asked`.
 - A session has not `stopped` while another one that is not idle holds the same
-  issue. A phase break is over once another one that is working or unknown holds
-  it.
-- When the lane has a session on a current machine, only such a session can hide
-  a stop or a phase break. What an old snapshot shows hides nothing then, nor
-  does a session that a machine lists now although it could not read them all.
+  issue. Its stop is hidden only by one whose list is at least as current as its
+  own. The list of a current machine comes first, then one that a machine gives
+  now but could read only in part, then an old one or the last one read.
+- A phase break is over once another session that is working, waits for its job or
+  is unknown holds the issue. When the lane has a session on a current machine,
+  only such a session can end a phase break. With none, one in a list read in
+  part can, and one in an old list can end only a phase break that is itself
+  `past`.
 - A STUCK file that is no need is still in the result, with its issue.
 
 A need from an old snapshot, or from the last one read, is marked `past`. It
@@ -104,6 +107,22 @@ For any other rule the issue waits, but devagent does not check again by
 itself. So it becomes `merge_again` when it is 30 minutes or more after the
 entry, no session of the lane is working or unknown, and the issue waits for no
 other lane. A session that is past counts here only when the lane has no other.
+
+### An issue in no lane
+
+An issue that the plan puts in no lane can need you too. The board's `loose` has
+each such issue that has a record or a session, with what it
+[needs](#what-needs-you) by the same rules, as if it had a lane of its own. Three
+things differ:
+
+- It has no machine of its own, so whether its records are known is judged by the
+  machine that the session runs on, for each session.
+- It has no state, no next issue and no place in an order.
+- An issue of a project that Gantry does not know, one that the config has no
+  site for, is left out. Its sessions are still in the board's `sessions`, as are
+  those of every loose issue.
+
+`lanes.html` does not show these needs.
 
 ## The issue a lane is on
 
@@ -147,6 +166,7 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 |---|---|
 | `lanes` | a `LaneState` for each lane, in the plan's order |
 | `sessions` | the sessions whose issue is not known or in no lane |
+| `loose` | a `LooseIssue` for each [issue in no lane](#an-issue-in-no-lane), by site and then by id |
 
 | `LaneState` | |
 |---|---|
@@ -215,6 +235,15 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 | `site` | the site it names, or `None` for an entry that is not an issue's name |
 | `issue` | the issue, or `None` |
 | `lane` | the index of the lane that lists it, or `None` |
+
+| `LooseIssue` | |
+|---|---|
+| `issue` | its `IssueState`; `not_known` is why its records are not known, or else why those of a machine with a session on it are not |
+| `needs` | what needs you, past needs too |
+| `sessions` | the sessions on it |
+
+A machine whose snapshot is old or missing adds nothing to that `not_known`:
+`past` on the issue's sessions and needs says it.
 
 | `LaneSession` | |
 |---|---|
@@ -774,3 +803,6 @@ before them still has it until the next refresh that swaps new pages in.
   cases. A STUCK file on an issue whose checklist is finished is a fire and no
   need, and so is one that holds no question on a held-back issue. One on an
   issue with no leaf is a need and no fire.
+- An issue in no lane can show a past `stopped` or a past `phase_break` although
+  its checklist says that it is finished. This happens when only the last sessions
+  read from a machine name the issue: its planning copy is then not looked at.

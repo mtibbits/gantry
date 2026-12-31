@@ -14,6 +14,7 @@ from gantry.actuals import leaf_issues
 from gantry.deps import classify, inside, issue_holders, open_sources, passed_over, refs
 from gantry.devagent_records import (MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked, last_merge_wait,
                                      stuck_kind)
+from gantry.lane_plan import Lane, LaneIssue
 from gantry.live_snapshot import PARTS, READ, Session, lists_sessions
 from gantry.model import Row
 
@@ -143,9 +144,19 @@ class LaneState:
 
 
 @dataclass(frozen=True)
+class LooseIssue:
+    """An issue that is in no lane, with what about it needs the operator: by the rules of a lane."""
+
+    issue: IssueState
+    needs: tuple[Need, ...]  # in the order of NEEDS
+    sessions: tuple[LaneSession, ...]  # those on it; the board's `sessions` have them too
+
+
+@dataclass(frozen=True)
 class LaneBoard:
     lanes: tuple[LaneState, ...]  # in the plan's order
     sessions: tuple[LaneSession, ...]  # those whose issue is not known or in no lane
+    loose: tuple[LooseIssue, ...]  # by site, then by issue: those of the sites that have records or a session
 
 
 # --- what the machines say --------------------------------------------------------------------
@@ -261,13 +272,21 @@ class _Sites:
                 yield ref.raw, ref.site, ref.issue
 
 
-def _not_known(record, result, site, issue) -> str | None:
+def _not_known(record, results, site, issue) -> str | None:
+    """Why the issue's records are not known: what its record says, else the first of the machines' `results`."""
     if record is not None and record.unknown:
         # A machine's reason first: a planning copy that was not read is no fault when a machine's was.
         return min(record.not_read, key=lambda part: part.source.machine is None).reason
     if record is not None and record.source.past:
         return PAST_WHY.format(machine=record.source.machine)
-    return _hidden(result, site, issue)
+    return next(filter(None, (_hidden(result, site, issue) for result in results)), None)
+
+
+def _judges(lane, machines, sessions) -> list:
+    """What the machines gave that say whether an issue's records are known: the lane's own machine or, for an issue
+    in no lane, those of its `sessions`."""
+    names = [lane.machine] if lane.machine is not None else dict.fromkeys(one.machine for one in sessions)
+    return [machines.get(name) for name in names]
 
 
 def shown_issue(lane, site, issue) -> str:
@@ -280,7 +299,7 @@ def stuck_need(marker) -> str:
     return QUESTION if stuck_kind(marker) == QUESTION else STUCK
 
 
-def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
+def _issue(lane, planned, results, sites, recorded, lane_of) -> IssueState:
     site, issue = key = planned.site, planned.issue
     leaf, record, checklist = sites.leaf(*key), sites.records.get(key), sites.checklist(*key)
     finished = sites.finished(site, issue, leaf)
@@ -299,7 +318,7 @@ def _issue(lane, planned, result, sites, recorded, lane_of) -> IssueState:
         waits.setdefault(wait.text, wait)
     stuck = None if record is None else record.stuck
     return IssueState(site, issue, status, planned.held_back, leaf is not None,
-                      None if finished else _not_known(record, result, site, issue),
+                      None if finished else _not_known(record, results, site, issue),
                       stuck, stuck is not None and record.source.past, tuple(waits.values()))
 
 
@@ -315,7 +334,8 @@ def _blocked_outside(state, checklist, leaf) -> bool:
 
 
 class _Lane:
-    """One lane while its state is worked out."""
+    """One lane while its state is worked out. An issue in no lane is the one issue of a lane that has no machine and
+    no index: only its needs are asked for."""
 
     def __init__(self, lane, index, machines, last_read, sites, issues, sessions):
         self.lane, self.index, self.machines, self.last_read = lane, index, machines, last_read
@@ -339,7 +359,6 @@ class _Lane:
         # The sessions that say what the lane does: a current one before all that are not.
         self.telling = self.live or self.holding
         self.now = [s for s in self.holding if not s.past]  # the live ones, and those in a list read in part
-        self.busy = {self.key(s) for s in self.telling if s.session.state in BUSY}
 
     @staticmethod
     def key(session):
@@ -368,6 +387,17 @@ class _Lane:
 
     # What needs the operator.
 
+    def known(self, one) -> bool:
+        """Whether the records of a session's issue are known, as far as that session goes."""
+        key = self.key(one)
+        return _not_known(self.records.get(key), _judges(self.lane, self.machines, [one]), *key) is None
+
+    def carried_on(self, one) -> bool:
+        """Whether another session carried on what `one` stopped at a phase break. The lane's live sessions say; with
+        none, what is past does not end a break that is known now."""
+        telling = self.live or (self.holding if one.past else self.now)
+        return any(s.session.state in BUSY and self.key(s) == self.key(one) for s in telling)
+
     def needs(self, reference) -> tuple[Need, ...]:
         found = [*self.record_needs(reference), *self.session_needs()]
         # What is less current does not hide that a session has stopped.
@@ -378,7 +408,7 @@ class _Lane:
             told |= self.outside | {self.key(s) for s in sessions if s.session.state != "idle"}
             for one in sessions:
                 key = self.key(one)
-                if (one.session.state == "idle" and key not in told and self.open[key].not_known is None
+                if (one.session.state == "idle" and key not in told and self.known(one)
                         and not self.other_lanes(self.open[key])):
                     told.add(key)
                     found.append(Need(STOPPED, *key, one.machine, one.session.since, one.past, None))
@@ -406,7 +436,7 @@ class _Lane:
             asks = session.state == "needs_operator"
             if (session.stopped_before is not None and self.by_key[key].status not in (FINISHED, PARKED)
                     and (session.state == "idle" or asks and not session.waiting_for)):
-                if key not in self.busy:  # else another session carried it on
+                if not self.carried_on(one):
                     yield Need(PHASE_BREAK, *key, one.machine, session.since, one.past, None)
             elif asks:
                 yield Need(ASKED, *key, one.machine, session.since, one.past, None)
@@ -546,14 +576,28 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     for i, lane in enumerate(plan.lanes):
         for planned in lane.issues:
             lane_of.setdefault((planned.site, planned.issue), i)
-    placed = {}
+    placed, loose = {}, {key: [] for key in records}
     for session in _sessions(machines, last_read):
-        placed.setdefault(lane_of.get((session.session.site, session.session.issue)), []).append(session)
-    recorded, lacking = _recorded(machines, last_read, {site for site, _ in lane_of})
+        key = session.session.site, session.session.issue
+        placed.setdefault(lane_of.get(key), []).append(session)
+        loose.setdefault(key, []).append(session)
+    loose = {key: tuple(found) for key, found in loose.items()
+             if key not in lane_of and key[0] in sites and key[1] is not None}
+    recorded, lacking = _recorded(machines, last_read, {site for site, _ in [*lane_of, *loose]})
     sites, lanes = _Sites(sites, records), []
     for i, lane in enumerate(plan.lanes):
-        issues = tuple(_issue(lane, planned, machines.get(lane.machine), sites, recorded, lane_of)
-                       for planned in lane.issues)
+        results = _judges(lane, machines, ())
+        issues = tuple(_issue(lane, planned, results, sites, recorded, lane_of) for planned in lane.issues)
         one = _Lane(lane, i, machines, last_read, sites, issues, tuple(placed.get(i, ())))
         lanes.append(one.decide(reference, lacking))
-    return LaneBoard(tuple(lanes), tuple(placed.get(None, ())))
+    return LaneBoard(tuple(lanes), tuple(placed.get(None, ())), tuple(
+        _loose(key, loose[key], machines, last_read, sites, recorded, lane_of, reference) for key in sorted(loose)))
+
+
+def _loose(key, sessions, machines, last_read, sites, recorded, lane_of, reference) -> LooseIssue:
+    site, issue = key
+    planned = LaneIssue(site, issue, held_back=False, note=None, leaf=None, unmatched=None)
+    lane = Lane("", None, (site,), (planned,), complete=True)
+    state = _issue(lane, planned, _judges(lane, machines, sessions), sites, recorded, lane_of)
+    needs = _Lane(lane, None, machines, last_read, sites, (state,), sessions).needs(reference)
+    return LooseIssue(state, needs, sessions)

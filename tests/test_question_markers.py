@@ -288,6 +288,21 @@ def test_damaged_options_do_not_damage_the_answer(options, problem):
     assert got.answered and got.problems == (problem,)
 
 
+@pytest.mark.parametrize("heading", ["Question", "Impediment", "Evidence", "How to answer"])
+def test_unknown_option_is_damaged_when_another_section_is_repeated(heading):
+    """Every option was read, so the answer's can be checked (#361)."""
+    repeated = f"\n\n## {heading}\n\nOnce more." + answer_block(Option="gone")
+    got = dr.read_stuck(question_text(repeated))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True,
+                          "problems": ("question_section_repeated", "question_answer_damaged")}
+
+
+@pytest.mark.parametrize("heading", ["Question", "Impediment", "Evidence", "How to answer"])
+def test_a_known_option_beside_a_repeated_section_is_whole(heading):
+    got = dr.read_stuck(question_text(f"\n\n## {heading}\n\nOnce more." + answer_block()))
+    assert parts(got) == {**WHOLE_QUESTION, "answered": True, "problems": ("question_section_repeated",)}
+
+
 def test_first_value_of_an_answer_counts():
     got = dr.read_stuck(question_text(answer_block() + "\nOption:      gone"))
     assert parts(got) == {**WHOLE_QUESTION, "answered": True}

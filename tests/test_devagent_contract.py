@@ -302,6 +302,7 @@ CITES = (
     ("scripts/lib/log.sh", 24, 24, 'line="- $(_log_now)  ${step}: ${msg}"'),
     ("scripts/lib/log.sh", 35, 58, "in_log = ($0 ~ /^## Log/) ? 1 : 0"),
     ("scripts/lib/log.sh", 60, 60, "chmod --reference="),
+    ("scripts/ship.sh", 359, 359, 'log_append "$issue_dir" ship "MR $mr_url'),
     ("scripts/mergemr.sh", 143, 143, 'local line="waiting ($1): $2" msg="${3:-waiting ($1): $2}"'),
     ("scripts/mergemr.sh", 741, 742, '"merge accepted $mr_url by'),
     ("scripts/lib/wbs-tracker.py", 172, 172, 'PROGRESS_GLYPHS = {"x", "~"}'),
