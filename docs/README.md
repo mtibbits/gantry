@@ -35,7 +35,8 @@ and how to try the demo.
   refresh`, and the page server, `gantry serve`: what one run does, the
   refresh folder, the update record, its exit codes, scheduling it, the
   update list, serving the pages, the live lane board, starting the server at
-  boot, who can reach the pages and first-day failures.
+  boot, who can reach the pages, setting up the live lane board and
+  first-day failures.
 - [daily-screen.md](daily-screen.md): the daily screen: the fires every
   full build collects across sites, what each status means, the `fires:` line
   the build prints, and the page, `daily.html`: what it shows, what stops

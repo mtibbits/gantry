@@ -497,7 +497,8 @@ change. A lane plan that cannot be read still gives a page: it shows the problem
 and no lane. `gantry/views/lanes.py` draws the page from
 [the value](#the-pages-value) and
 nothing else. In the texts below, a word in braces is a place for a name, a time
-or another text.
+or another text. [Setting up the live lane board](refresh-and-serve.md#setting-up-the-live-lane-board)
+says how to get one that keeps itself current.
 
 At the top, one line for each machine says how old its snapshot is. Under it is
 one row for each lane, in the plan's order: the lane's name and machine, its

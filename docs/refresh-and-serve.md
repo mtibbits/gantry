@@ -572,6 +572,123 @@ was up: lengthen the `/DELAY`, and start the task by hand (`schtasks /Run
   that organization's network and device policy, not a personal private
   network or phone.
 
+## Setting up the live lane board
+
+<!-- Editor note: tests/test_live_setup_doc.py reads this section. Write every config
+key as `[table] key` and every command as `gantry <command>`, each in a code span: a
+name outside a code span is not checked. A code span that is neither must hold words
+that Gantry shows. Keep the example indented inside step 5: a test of the page's own
+`[serve]` example counts the unindented ones. -->
+
+These steps are for an installation whose pages the [refresh job](#scheduling)
+already builds and the [page server](#starting-the-server-at-boot) already serves.
+After them the [lane board](lane-board.md) shows what each machine's Claude sessions
+are doing when you look at it.
+
+The refresh job and the server run on one machine that does not sleep, "the server"
+below. It must be able to reach every machine in the lane plan. The config must not
+set `as_of`: with a fixed date, a real snapshot reads as
+[taken in the future](live-snapshot.md#the-status).
+
+Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
+
+1. **Take one snapshot by hand.** Install Gantry on the machine, and run
+   [`gantry snapshot`](live-snapshot.md#writing-one-gantry-snapshot) as the user whose
+   sessions it is to report. Name the projects of the machine's lanes with
+   `gantry snapshot --project`, and the machine with `gantry snapshot --machine`. The
+   config and the lane plan must use exactly that name. The output is private.
+
+   **Check:** it prints one JSON object. Its `machine` is the name you gave, and its
+   `not_read` list is empty.
+2. **Start the machine service.** Let [`gantry machine-serve`](machine-service.md#starting-it-at-boot)
+   start at boot, with the same projects and the same machine name. Give it each name
+   that the server and Prometheus use for the machine, with
+   `gantry machine-serve --hostname`. Let
+   [only those two reach its port](machine-service.md#who-can-reach-it).
+
+   **Check:** it prints `serving on <address> port <port>`. Ask for `/snapshot.json` at
+   that address from the server: `machine` is right and `not_read` is empty here too.
+   Step 1 does not prove that, since a service can have a shorter PATH than your terminal. If
+   the first answer is an error 503, ask again a few seconds later. From a device that is
+   neither the server nor Prometheus there is no answer.
+3. **Label the machine in Prometheus.** Without a Prometheus server, skip this step, and
+   leave the two label keys and `[prometheus]` out in step 5. The board then shows no
+   machine's health. Otherwise let Prometheus
+   [collect the service's numbers](machine-service.md#the-metrics), and put
+   [one label](machine-health.md#setting-it-up) that names the machine on that target and
+   on every other target that runs on the machine.
+
+   **Check:** Prometheus's own list of targets shows each of them as up, with the label.
+4. **Write the lane plan.** It is [one file](lane-plan.md) that says which lanes there are,
+   on which machine, and which issues each takes in which order. An issue with no leaf in
+   WBS.md is on the board without a title and is never offered as next. The board knows a
+   dependency only when it is in a leaf or was
+   [recorded with devagent](lane-board.md#the-next-issue).
+
+   **Check:** steps 1 and 2 are done on every machine that the plan names. Gantry itself
+   reads the file in step 6, and lists what is wrong with it there.
+5. **Add the keys to the installation config** ([every key](config.md#keys)):
+   `lane_plan`, `[machine.<name>] url` for each machine, `[serve] live_pages`, and for
+   Prometheus `[machine.<name>] prometheus_label`, `[machine.<name>] prometheus_value` and
+   `[prometheus] url`. For one machine:
+
+   ```toml
+   lane_plan = "lane-plan.toml"
+
+   [machine.gannet]
+   url = "http://gannet.example:8377/snapshot.json"
+   prometheus_label = "host"
+   prometheus_value = "gannet"
+
+   [prometheus]
+   url = "https://prometheus.example:9090"
+
+   [serve]
+   live_pages = true
+   ```
+
+   Put `lane_plan` above the first table, and `[serve] live_pages` into the `[serve]` table
+   that you have: TOML allows each table once. From now on every build also writes
+   [a private data file](#the-live-lane-board) beside the pages, so do not publish or copy
+   that folder.
+
+   **Check:** step 6 ends with an error that names a key when it is misspelt or has a wrong
+   value. It cannot see a key that you left out: without `lane_plan` there is no lane board
+   in step 6, and without `[serve] live_pages` the line `Live data read` is missing in
+   step 7.
+6. **Refresh once.** Run `gantry refresh` by hand, or wait for the scheduler. Do this before
+   step 7: until a build has read the lane plan, the server has no lane board to show.
+
+   **Check:** it prints no error and exits 0. If it says
+   `skipped: a refresh is still running`, it did nothing: run it again. The index page now has
+   a link `Lane board`, which opens `lanes.html`. That page has no list with the heading
+   "Problems in the lane plan". Each machine says `not read by a build`, which is right: only
+   the server asks the machines.
+7. **Restart the server.** [`gantry serve`](#the-live-lane-board) reads the config once, at
+   start.
+
+   **Check:** open the lane board from one of your devices.
+
+   - The line at the top starts with `Live data read`. Leave the page open, and the time in
+     it moves on by itself.
+   - Each machine says `snapshot taken` with a time, and does not go on with `read in part`.
+     One that is missing at first can be there the next time the page loads. With Prometheus,
+     no machine says `health unknown`.
+   - In a session where devagent's next command has started a step of an issue in a lane, let Claude
+     ask you something. The lane turns to `needs you`. A session that Gantry
+     [cannot tie to an issue](live-snapshot.md#which-project-and-issue-a-session-is-in) changes
+     no lane.
+
+When a check fails, look up the words you see: a machine's reason under
+[Fetching one](live-snapshot.md#fetching-one), a page that could not be drawn live under
+[The live lane board](#the-live-lane-board), and the rest under
+[First-day failures](#first-day-failures). A later change to the lane plan shows after the
+next refresh, since the server takes the plan from the last build.
+
+Gantry has no Do list yet (#296). Until it has one, the lane board says which lanes need you.
+The daily page lists [the fires](daily-screen.md#fires) as the last build read them, and no
+server draws it live.
+
 ## First-day failures
 
 - **The pull's credentials must work under the scheduler**, which runs with
