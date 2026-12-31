@@ -13,9 +13,9 @@ import helpers_devagent as hd
 import helpers_hold as hh
 import sample_portfolio as sp
 from gantry import devagent_records as dr
-from gantry import fires
 from gantry.build import build_all
 from gantry.config import load_config
+from gantry.devagent_commands import command
 from helpers_config import write_config
 
 PINS = ("floor", "latest")
@@ -101,9 +101,9 @@ def test_finish_command_finishes_a_stopped_answer(tmp_path):
     assert stopped.returncode == 5, stopped.stderr
     got = read(held)
     assert (got.answered, got.number, got.problems) == (True, "01", ())
-    command, part = fires.finish_command("orchard", "Issue-5", got.number)
+    finish, part = command("finish", project="orchard", issue="Issue-5", number=got.number)
     assert part is None
-    name, *args = shlex.split(command)
+    name, *args = shlex.split(finish)
     assert name == "/devagent:answer"
     finished = held.run("answer.sh", *args)
     assert finished.returncode == 0, finished.stderr

@@ -426,6 +426,15 @@ was accepted and the pull request is still open, `merge accepted <url> ...`
 when the text changes. [lane-board.md](lane-board.md#what-needs-you) says which
 rules wait for a person.
 
+**The pull request's number.** devagent's ship step logs `ship: MR <address>`,
+with ` — <note>` after it when it was given one (`scripts/ship.sh:359`).
+`gantry.devagent_commands.ship_number` reads the number from the last `ship`
+line, whose message must match
+`MR https?://\S+/(?:pull|merge_requests)/([0-9]{1,9})(?:\s.*)?` as a whole. Any
+other last `ship` line gives none, also one written by hand that holds an
+address, since that can be another pull request's. So no number does not mean
+that there is no pull request.
+
 ## Plans
 
 devagent's plan template puts tasks under `## Tasks` as `- [ ] Task N` lines
@@ -734,6 +743,45 @@ both pinned releases.
 
 Only the output of a command that runs `next.sh` counts. Nothing else on
 either line is kept.
+
+## The commands Gantry shows
+
+Gantry shows commands for you to run, and runs none itself. Each is built in
+`gantry/devagent_commands.py`, from this list only. `<number>` is the digits of
+the issue's id.
+
+| Command | For | Oldest release |
+|---|---|---|
+| `/devagent:answer <project> <issue> <NN> <option-id>` | answering a held question | devagent 5.0.0 |
+| `/devagent:answer <project> <issue> <NN> --finish` | finishing an answer that stopped part way | devagent 5.0.0 |
+| `/devagent:mergemr <project> <issue>` | running a merge step again | devagent 3.0.0 |
+| `/devagent:where <project>` | seeing which issue a session is on | devagent 1.0.0 |
+| `/clear` | starting the next phase | Claude Code's own |
+| `/devagent:next <project> --auto` | going on | devagent 1.0.0 |
+| `DEVAGENT_ACTIVE_PROJECT=<project> DEVAGENT_ACTIVE_ISSUE=<issue> claude` | opening a session pinned to an issue | both variables devagent 1.0.0; `claude` is Claude Code's own |
+| `/devagent:pull <project> <number> --origin` | starting a new issue of the origin's tracker | devagent 3.1.0 |
+| `/devagent:pull <project> <number> --fork` | starting a new issue of the fork's tracker | devagent 3.1.0 |
+| `/devagent:resume <project> <issue>` | going on with a parked issue | devagent 1.0.0 |
+
+Each part must match its pattern as a whole. When one does not, there is no
+command, and the message names the part and never its value.
+
+- The project: `[A-Za-z0-9][A-Za-z0-9_.-]*`.
+- The issue: `[A-Za-z][A-Za-z0-9_-]{0,63}`. It starts with a letter, because some
+  devagent commands read a bare number as an issue's number.
+- The question's number, `<NN>`: `[0-9]{2,4}`.
+- The option's id: `[a-z0-9][a-z0-9-]{0,31}`.
+- The issue to pull: `Issue-([0-9]{1,9})` for `--origin` and
+  `Issue-Fork-([0-9]{1,9})` for `--fork`. These are devagent's usual folder
+  prefixes. An issue of a project that has others gets no `pull` command, unless
+  its ids have one of these two shapes.
+
+`/devagent:next` takes no issue at the releases above: it goes on with the one
+that the session is on. A session opened with the two variables is on the issue
+they name, unless the project folder's own Claude settings set them too, since
+those can win. `/devagent:where` shows which issue it is.
+`tests/test_command_contract.py` runs each devagent command at the release that
+`tests/devagent-latest.pin` names.
 
 ## Fixtures and the contract test
 
