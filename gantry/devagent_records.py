@@ -242,7 +242,7 @@ def _answer_whole(lines, ids) -> bool:
 def _read_question(lines) -> tuple[list[str], tuple]:
     """(problems, QuestionMarker's own fields) of a question's body. Every section is read on its own, so a
     damaged one costs only itself."""
-    sections, problems = {}, set()
+    sections, problems, options_repeated = {}, set(), False
     current = []  # the lines before the first heading belong to no section
     for line in lines:
         if not line.startswith("## "):
@@ -253,6 +253,7 @@ def _read_question(lines) -> tuple[list[str], tuple]:
             problems.add(QUESTION_UNKNOWN_SECTION)
         elif line in sections:
             problems.add(QUESTION_SECTION_REPEATED)
+            options_repeated = options_repeated or line == OPTIONS_SECTION
         else:
             sections[line] = current
 
@@ -277,8 +278,7 @@ def _read_question(lines) -> tuple[list[str], tuple]:
 
     answered = ANSWER_HEADING in lines
     if answered:
-        unread = malformed or QUESTION_SECTION_REPEATED in problems
-        ids = None if unread else {option.id for option in options}
+        ids = None if malformed or options_repeated else {option.id for option in options}
         if not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], ids):
             problems.add(QUESTION_ANSWER_DAMAGED)
     return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],

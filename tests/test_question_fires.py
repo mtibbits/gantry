@@ -112,6 +112,13 @@ def test_damaged_answer_has_no_command():
                         f"command takes; {ASKED}",)
 
 
+def test_unknown_option_beside_a_repeated_section_says_why():
+    repeated = "\n\n## Evidence\n\nOnce more." + answer_block(Option="gone")
+    fire = only_fire(report_of(read(question_text(repeated))))
+    assert fire.why == (f"question 01: {NOT_FINISHED}; no command, because the answer block is not in the form the "
+                        f"command takes; {ASKED}",)
+
+
 def test_finish_command_from_three_checked_parts():
     assert fires.finish_command("harbor", "Issue-13", "01") == (COMMAND, None)
     assert fires.finish_command("dock_2.x", "I" * 64, "1234") == (f"/devagent:answer dock_2.x {'I' * 64} 1234 --finish",
