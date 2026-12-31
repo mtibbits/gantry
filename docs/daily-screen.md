@@ -133,12 +133,11 @@ Its fire says so after the number, and names the command that finishes it:
 - `answered, but the answer was not finished; finish it with /devagent:answer <site> <issue> <number> --finish`
 - `answered, but the answer was not finished; no command, because the <part> is not in the form the command takes`
 
-Gantry builds the command, and never copies one from the file. The site name
-must match `[A-Za-z0-9][A-Za-z0-9_.-]*`, the issue
-`[A-Za-z][A-Za-z0-9_-]{0,63}` and the number `[0-9]{2,4}`. `<part>` is the
-first that does not (`site name`, `issue name` or `question number`), or
-`answer block` when the answer itself is damaged and devagent would refuse to
-finish it. Every command that Gantry shows is built in the same way
+Gantry builds the command, and never copies one from the file. `<part>` is the
+first part that is not in the form the command takes (`site name`, `issue name`
+or `question number`), or `answer block` when the answer itself is damaged and
+devagent would refuse to finish it. The forms and the patterns of their parts
+are the same for every command that Gantry shows
 ([devagent-formats.md](devagent-formats.md#the-commands-gantry-shows)).
 
 A documented marker whose file had to be opened and could not be read keeps

@@ -282,6 +282,13 @@ def _not_known(record, results, site, issue) -> str | None:
     return next(filter(None, (_hidden(result, site, issue) for result in results)), None)
 
 
+def _judges(lane, machines, sessions) -> list:
+    """What the machines gave that say whether an issue's records are known: the lane's own machine or, for an issue
+    in no lane, those of its `sessions`."""
+    names = [lane.machine] if lane.machine is not None else dict.fromkeys(one.machine for one in sessions)
+    return [machines.get(name) for name in names]
+
+
 def shown_issue(lane, site, issue) -> str:
     """An issue's name in a lane: with its site, unless that is the lane's only one."""
     return issue if lane.sites == (site,) else f"{site}:{issue}"
@@ -381,11 +388,9 @@ class _Lane:
     # What needs the operator.
 
     def known(self, one) -> bool:
-        """Whether the records of a session's issue are known: on the lane's machine, or on the session's own when
-        the lane has none."""
+        """Whether the records of a session's issue are known, as far as that session goes."""
         key = self.key(one)
-        result = self.machines.get(one.machine if self.lane.machine is None else self.lane.machine)
-        return _not_known(self.records.get(key), (result,), *key) is None
+        return _not_known(self.records.get(key), _judges(self.lane, self.machines, [one]), *key) is None
 
     def carried_on(self, one) -> bool:
         """Whether another session carried on what `one` stopped at a phase break. The lane's live sessions say; with
@@ -581,8 +586,8 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
     recorded, lacking = _recorded(machines, last_read, {site for site, _ in [*lane_of, *loose]})
     sites, lanes = _Sites(sites, records), []
     for i, lane in enumerate(plan.lanes):
-        issues = tuple(_issue(lane, planned, (machines.get(lane.machine),), sites, recorded, lane_of)
-                       for planned in lane.issues)
+        results = _judges(lane, machines, ())
+        issues = tuple(_issue(lane, planned, results, sites, recorded, lane_of) for planned in lane.issues)
         one = _Lane(lane, i, machines, last_read, sites, issues, tuple(placed.get(i, ())))
         lanes.append(one.decide(reference, lacking))
     return LaneBoard(tuple(lanes), tuple(placed.get(None, ())), tuple(
@@ -592,7 +597,6 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
 def _loose(key, sessions, machines, last_read, sites, recorded, lane_of, reference) -> LooseIssue:
     site, issue = key
     lane = Lane("", None, (site,), (LaneIssue(site, issue, False, None, None, None),), True)
-    results = [machines.get(name) for name in dict.fromkeys(one.machine for one in sessions)]
-    state = _issue(lane, lane.issues[0], results, sites, recorded, lane_of)
+    state = _issue(lane, lane.issues[0], _judges(lane, machines, sessions), sites, recorded, lane_of)
     needs = _Lane(lane, None, machines, last_read, sites, (state,), sessions).needs(reference)
     return LooseIssue(state, needs, sessions)

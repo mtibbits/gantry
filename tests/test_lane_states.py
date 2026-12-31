@@ -190,6 +190,7 @@ def test_every_pair_has_a_row_or_a_reason():
 
 STOPPED = h.session("idle", 6)
 AT_BREAK = h.session("idle", 6, stopped_before=h.BREAK)
+AT_BREAKS = {"idle": AT_BREAK, "asks": h.session("needs_operator", 6, stopped_before=h.BREAK)}
 EACH_NEED = {
     "question": ([ASKED], NINE, None, "Issue-6 holds a question for you"),
     "stuck": ([h.record(6, stuck=h.STUCK)], NINE, None, "Issue-6 is stuck"),
@@ -515,8 +516,7 @@ def on_gannet(got, kind):
     return any(need.kind == kind and need.machine == "gannet" for need in got.needs)
 
 
-@pytest.mark.parametrize("at_break", [AT_BREAK, h.session("needs_operator", 6, stopped_before=h.BREAK)],
-                         ids=["idle", "asks"])
+@pytest.mark.parametrize("at_break", AT_BREAKS.values(), ids=AT_BREAKS)
 @pytest.mark.parametrize("state", ls.BUSY)
 @pytest.mark.parametrize("other", [OLD, LAST])
 def test_an_old_session_does_not_end_a_phase_break_on_a_machine_read_in_part(at_break, state, other):
@@ -524,8 +524,7 @@ def test_an_old_session_does_not_end_a_phase_break_on_a_machine_read_in_part(at_
     assert (kinds(got), kinds(got, past=True)) == (["phase_break"], [])
 
 
-@pytest.mark.parametrize("at_break", [AT_BREAK, h.session("needs_operator", 6, stopped_before=h.BREAK)],
-                         ids=["idle", "asks"])
+@pytest.mark.parametrize("at_break", AT_BREAKS.values(), ids=AT_BREAKS)
 @pytest.mark.parametrize("state", ls.BUSY)
 def test_a_current_session_ends_it(at_break, state):
     assert beside(PART, at_break, CURRENT, [h.session(state, 6)]).needs == ()
@@ -536,8 +535,8 @@ def test_a_current_session_ends_it(at_break, state):
 @pytest.mark.parametrize("mine", LISTS)
 def test_which_session_ends_a_phase_break(mine, other, third):
     """The lane's most current sessions decide, but what is old never ends a break that a machine gives now."""
-    ended = {CURRENT: True, PART: CURRENT not in (mine, third),
-             OLD: mine in (OLD, LAST) and third != CURRENT, LAST: mine in (OLD, LAST) and third != CURRENT}[other]
+    by_old = mine in (OLD, LAST) and third != CURRENT
+    ended = {CURRENT: True, PART: CURRENT not in (mine, third), OLD: by_old, LAST: by_old}[other]
     for state in ls.BUSY:
         assert on_gannet(beside(mine, AT_BREAK, other, [h.session(state, 6)], third), "phase_break") is not ended, state
     assert on_gannet(beside(mine, AT_BREAK, other, [h.session("idle", 6)], third), "phase_break")
@@ -760,38 +759,36 @@ def test_a_second_machine_that_is_not_current_on_the_same_issue():
 # --- an issue in no lane ----------------------------------------------------------------------
 
 
-def loose_and_in_a_lane(issue, *machines, on="gannet", **options):
-    """What the issue needs in no lane, () when the board does not have it, and in a lane of its own on the machine
-    `on`. The board has one other lane, and each site is as SITES has it."""
-    other, name = h.lane(1, title="other"), h.name(issue)
+def loose_and_in_lanes(lanes, *machines, **options):
+    """What an issue needs in no lane, () when the board does not have it, and in a lane of its own, for each of
+    `lanes`, (issue, machine). The board has one other lane, and each site is as SITES has it."""
+    other = h.lane(1, title="other")
     loose = {got.issue.issue: got.needs for got in h.decide([other], *machines, sites=SITES, **options).loose}
-    board = h.decide([other, h.lane(issue, machine=on, title="own")], *machines, sites=SITES, **options)
-    assert name not in {got.issue.issue for got in board.loose}
-    return loose.get(name, ()), board.lanes[1].needs
+    for issue, on in lanes:
+        board = h.decide([other, h.lane(issue, machine=on, title="own")], *machines, sites=SITES, **options)
+        assert h.name(issue) not in {got.issue.issue for got in board.loose}
+        yield loose.get(h.name(issue), ()), board.lanes[1].needs
 
 
 def test_a_loose_issue_needs_what_it_needs_in_a_lane_of_its_own():
     records, seen = RECORDS | MORE_RECORDS, set()
-    at_breaks = (AT_BREAK, h.session("needs_operator", 6, stopped_before=h.BREAK))
-    for case, machine, last, _ in one_machine_cases(records, (*ANY_SESSION, *at_breaks)):
-        for issue in (6, 7):
-            loose, own = loose_and_in_a_lane(issue, machine, last_read=last)
-            assert loose == own, (case, issue)
+    for case, machine, last, _ in one_machine_cases(records, (*ANY_SESSION, *AT_BREAKS.values())):
+        for loose, own in loose_and_in_lanes([(6, "gannet"), (7, "gannet")], machine, last_read=last):
+            assert loose == own, case
             seen |= {need.kind for need in loose}
     assert seen == set(NEEDS)
-    texts = (*MERGE_TEXTS, *(records["person"]))
     for case, gannet, tern, last in two_machine_cases(
-            texts, (*ANY_SESSION, *at_breaks), (*ANY_SESSION[1:], *at_breaks)):
-        for on in ("tern",) if case[1] is None else ("gannet", "tern"):
-            loose, own = loose_and_in_a_lane(6, gannet, tern, on=on, last_read=last)
-            assert loose == own, (case, on)
+            (*MERGE_TEXTS, *records["person"]), (*ANY_SESSION, *AT_BREAKS.values()),
+            (*ANY_SESSION[1:], *AT_BREAKS.values())):
+        with_session = ("tern",) if case[1] is None else ("gannet", "tern")
+        for loose, own in loose_and_in_lanes([(6, on) for on in with_session], gannet, tern, last_read=last):
+            assert loose == own, case
 
 
 def test_the_machine_with_the_session_judges_the_records():
     """tern does not have the project, so a lane there does not know the records."""
     machines = [h.read("gannet", h.record(6), STOPPED), h.read("tern", projects=())]
-    loose, on_gannets_lane = loose_and_in_a_lane(6, *machines)
-    _, on_terns_lane = loose_and_in_a_lane(6, *machines, on="tern")
+    (loose, on_gannets_lane), (_, on_terns_lane) = loose_and_in_lanes([(6, "gannet"), (6, "tern")], *machines)
     assert loose == on_gannets_lane == (ls.Need("stopped", "harbor", "Issue-6", "gannet", h.LONG_AGO, False, None),)
     assert on_terns_lane == ()
 

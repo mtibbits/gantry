@@ -1,15 +1,18 @@
 """One issue held on a question by a devagent release's own scripts (#284), for tests/test_question_contract.py.
-`run` alone also serves tests/test_command_contract.py.
+`run` and `stop_part_way` also serve tests/test_command_contract.py.
 
 A plain module, like helpers_devagent. Everything is written under the caller's tmp_path: a devagent home,
 a planning folder with the one issue, and the question file. The scripts get only PATH, HOME, DA_HOME, TZ
 and LC_ALL, so no setting of the host reaches them.
 """
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+import pytest
 
 from devagent_record_fixtures import writer_env
 
@@ -65,6 +68,20 @@ def with_test_tag(tree, tmp_path) -> Path:
     tag = (tree / "tests" / "fixtures" / "hold" / "test-tag.sh").read_bytes()
     library.write_bytes(library.read_bytes() + b"\n" + tag)
     return copy
+
+
+def stop_part_way(issue_dir, answer):
+    """Runs `answer`, a call of answer.sh for the held issue in `issue_dir`. It writes `## Answer` into STUCK, then
+    moves the file, and a folder that it cannot write to stops it in between."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes to a read-only folder")
+    (issue_dir / "questions").mkdir(exist_ok=True)
+    issue_dir.chmod(0o555)
+    try:
+        stopped = answer()
+    finally:
+        issue_dir.chmod(0o755)
+    assert stopped.returncode == 5 and (issue_dir / "STUCK").exists(), stopped.stderr
 
 
 def held_issue(tree, tmp_path, *, project="orchard", issue="Issue-5", step="draft", reason=REASON, question=QUESTION,

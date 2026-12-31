@@ -6,10 +6,9 @@ is a skill, whose body runs scripts/next.sh; every other command runs the script
 `claude` are Claude Code's own and are not run. helpers_devagent says when these tests skip and when they fail.
 """
 
-import hashlib
 import os
 import shlex
-import subprocess
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +17,9 @@ import pytest
 import helpers_devagent as hd
 import helpers_hold as hh
 from gantry.devagent_commands import FORMS, command
+from gantry.devagent_records import read_checklist
+from helpers_config import written_bytes
+from helpers_history import make_repo
 
 pytestmark = pytest.mark.verifies("gantry:EI-4")
 
@@ -100,16 +102,14 @@ class Home:
         after = self.folders()
         return got.stdout, {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
 
-    def folders(self) -> dict[str, dict[str, str]]:
-        return {folder.name: {str(path.relative_to(folder)): hashlib.sha256(path.read_bytes()).hexdigest()
-                              for path in sorted(folder.rglob("*")) if path.is_file()}
-                for folder in self.plan.iterdir() if folder.is_dir()}
+    def folders(self) -> dict[str, dict[str, bytes]]:
+        return {folder.name: written_bytes(folder) for folder in self.plan.iterdir() if folder.is_dir()}
 
-    def row(self, issue, step) -> str:
-        """The step's row in the issue's checklist, without its blanks: `[x]20.mergemr`."""
-        lines = (self.plan / issue / "checklist.md").read_text(encoding="utf-8").splitlines()
-        (row,) = [line for line in lines if line.startswith("- [") and line.split(". ")[-1].split()[0] == step]
-        return row[2:].replace(" ", "")
+    def glyph(self, issue, step) -> str:
+        """The glyph of the step in the issue's checklist."""
+        checklist = read_checklist((self.plan / issue / "checklist.md").read_text(encoding="utf-8"))
+        (row,) = [row for row in checklist.steps if row.name == step]
+        return row.glyph
 
     def hold(self, issue):
         asked = self.path / "question.md"
@@ -118,24 +118,34 @@ class Home:
                   "--no-ask", session=issue)
 
 
-@pytest.fixture
-def home(tmp_path) -> Home:
-    """Issue-5 and Issue-6 in progress, Issue-6 the one that every session with no variable is on, and Issue-8
-    parked. devagent's own scripts write every folder and state file."""
+@pytest.fixture(scope="module")
+def made(tmp_path_factory) -> tuple[Home, Path]:
+    """(the home, a copy of its folder as it was made). Issue-5 and Issue-6 are in progress, Issue-6 the one that
+    every session with no variable is on, and Issue-8 is parked. devagent's own scripts write every folder and state
+    file."""
     tree = hd.require_devagent(pin="latest")
-    path = tmp_path / "devagent-home"
-    for folder in ("home", "bin", "src", "plan/quay", f"plan/{PROJECT}"):
+    path = tmp_path_factory.mktemp("commands") / "devagent-home"
+    for folder in ("home", "bin", "plan/quay", f"plan/{PROJECT}"):
         (path / folder).mkdir(parents=True)
     (path / "config.toml").write_text(CONFIG.format(home=path.as_posix()), encoding="utf-8")
     (path / "bin" / "gh").write_text(GH, encoding="utf-8")
     (path / "bin" / "gh").chmod(0o755)
-    subprocess.run(["git", "init", "-q", str(path / "src")], check=True, capture_output=True)
+    make_repo(path / "src")
     made = Home(tree, path)
     made.done("pull.sh", PROJECT, "5", session="Issue-5")
     made.done("pull.sh", PROJECT, "8", session="Issue-8")
     made.done("park.sh", PROJECT, "Issue-8")
     made.done("pull.sh", PROJECT, "6")
-    return made
+    return made, Path(shutil.copytree(path, path.with_name("as-made"), symlinks=True))
+
+
+@pytest.fixture
+def home(made) -> Home:
+    """The home as it was made, at its own path, since its files name that path."""
+    home, as_made = made
+    shutil.rmtree(home.path)
+    shutil.copytree(as_made, home.path, symlinks=True)
+    return home
 
 
 # --- each form acts on its own issue ----------------------------------------------------------------------
@@ -149,13 +159,13 @@ def test_starting_an_issue(home, form, issue, repo):
     _, changed = home.show(form, issue, issue=issue)
     assert changed == {issue}
     assert home.gh_calls[-1].startswith(f"issue view 9 --repo {repo} ")
-    assert home.row(issue, "pull") == "[x]0.pull"
+    assert home.glyph(issue, "pull") == "x"
 
 
 def test_resuming_a_parked_issue(home):
-    assert home.row("Issue-8", "draft").startswith("[P]")
+    assert home.glyph("Issue-8", "draft") == "P"
     _, changed = home.show("resume", "Issue-8", issue="Issue-8")
-    assert changed == {"Issue-8"} and home.row("Issue-8", "draft").startswith("[~]")
+    assert changed == {"Issue-8"} and home.glyph("Issue-8", "draft") == "~"
 
 
 def test_going_on_with_one(home):
@@ -168,7 +178,7 @@ def test_the_merge_step_acts_on_its_issue(home):
         home.done("checklist-mark.sh", "--by-name", home.plan / issue, "ship", "x")
     _, changed = home.show("mergemr", "Issue-6", issue="Issue-5")
     assert changed == {"Issue-5"}
-    assert home.row("Issue-5", "mergemr").startswith("[?]") and home.row("Issue-6", "mergemr").startswith("[]")
+    assert (home.glyph("Issue-5", "mergemr"), home.glyph("Issue-6", "mergemr")) == ("?", " ")
 
 
 def test_an_answer_acts_on_its_issue(home):
@@ -180,19 +190,10 @@ def test_an_answer_acts_on_its_issue(home):
 
 
 def test_finishing_an_answer_acts_on_its_issue(home):
-    """The answer stops part way when devagent cannot move the STUCK file, as in test_question_contract.py."""
-    if os.geteuid() == 0:
-        pytest.skip("root writes to a read-only folder")
     for issue in ("Issue-5", "Issue-6"):
         home.hold(issue)
     folder = home.plan / "Issue-5"
-    (folder / "questions").mkdir(exist_ok=True)
-    folder.chmod(0o555)
-    try:
-        stopped = home.script("answer.sh", PROJECT, "Issue-5", "01", "west", session="Issue-6")
-    finally:
-        folder.chmod(0o755)
-    assert stopped.returncode == 5 and (folder / "STUCK").exists(), stopped.stderr
+    hh.stop_part_way(folder, lambda: home.script("answer.sh", PROJECT, "Issue-5", "01", "west", session="Issue-6"))
     _, changed = home.show("finish", "Issue-6", issue="Issue-5", number="01")
     assert changed == {"Issue-5"}
     assert not (folder / "STUCK").exists() and (home.plan / "Issue-6" / "STUCK").exists()

@@ -2,7 +2,6 @@
 release write, and Gantry reads. helpers_devagent says when these tests skip and when they fail.
 """
 
-import os
 import re
 import shlex
 from datetime import datetime, timezone
@@ -85,20 +84,10 @@ def test_full_build_keeps_the_options(pin, kind, tmp_path):
 
 
 def test_finish_command_finishes_a_stopped_answer(tmp_path):
-    """answer.sh writes `## Answer` into STUCK, then moves the file. A folder it cannot write to stops it in
-    between, and the command Gantry names then finishes the answer."""
-    tree = hd.require_devagent(pin="latest")
-    if os.geteuid() == 0:
-        pytest.skip("root writes to a read-only folder")
-    held = hh.held_issue(tree, tmp_path)
+    """The command Gantry names finishes an answer that stopped part way."""
+    held = hh.held_issue(hd.require_devagent(pin="latest"), tmp_path)
     assert held.done.returncode == 0, held.done.stderr
-    (held.issue_dir / "questions").mkdir(exist_ok=True)
-    held.issue_dir.chmod(0o555)
-    try:
-        stopped = held.run("answer.sh", "orchard", "Issue-5", "01", "east")
-    finally:
-        held.issue_dir.chmod(0o755)
-    assert stopped.returncode == 5, stopped.stderr
+    hh.stop_part_way(held.issue_dir, lambda: held.run("answer.sh", "orchard", "Issue-5", "01", "east"))
     got = read(held)
     assert (got.answered, got.number, got.problems) == (True, "01", ())
     finish, part = command("finish", project="orchard", issue="Issue-5", number=got.number)

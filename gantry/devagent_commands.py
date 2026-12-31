@@ -12,6 +12,7 @@ from string import Formatter
 from typing import NamedTuple
 
 from gantry.config import ID_TOKEN_RE
+from gantry.devagent_records import OPTION_ID, QUESTION_NUMBER
 
 
 class Part(NamedTuple):
@@ -29,8 +30,8 @@ class Form(NamedTuple):
 PARTS = {
     "project": Part("site name", ID_TOKEN_RE),
     "issue": Part("issue name", re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")),
-    "number": Part("question number", re.compile(r"[0-9]{2,4}")),
-    "option": Part("option id", re.compile(r"[a-z0-9][a-z0-9-]{0,31}")),
+    "number": Part("question number", re.compile(QUESTION_NUMBER)),
+    "option": Part("option id", re.compile(OPTION_ID)),
 }
 ORIGIN_ISSUE = Part("issue name", re.compile(r"Issue-([0-9]{1,9})"))
 FORK_ISSUE = Part("issue name", re.compile(r"Issue-Fork-([0-9]{1,9})"))
@@ -65,7 +66,7 @@ def command(form: str, **parts: str | None) -> tuple[str | None, str | None]:
         raise TypeError(f"{form} takes {', '.join(wanted) or 'no part'}")
     checked = {}
     for field, part in wanted.items():
-        match = None if parts[field] is None else part.pattern.fullmatch(parts[field])
+        match = part.pattern.fullmatch(parts[field] or "")  # no pattern takes the empty text
         if match is None:
             return None, part.name
         checked[field] = match[match.lastindex or 0]
@@ -75,8 +76,8 @@ def command(form: str, **parts: str | None) -> tuple[str | None, str | None]:
 def pull(project: str | None, issue: str | None) -> tuple[str | None, str | None]:
     """command() for the pull that starts `issue`, given by its full id: from the origin's tracker or from the
     fork's, as the id says. An id of any other shape has no such command."""
-    fork = issue is not None and FORK_ISSUE.pattern.fullmatch(issue) is not None
-    return command("pull_fork" if fork else "pull_origin", project=project, issue=issue)
+    form = "pull_fork" if FORK_ISSUE.pattern.fullmatch(issue or "") else "pull_origin"
+    return command(form, project=project, issue=issue)
 
 
 SHIP_STEP = "ship"

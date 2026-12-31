@@ -5,14 +5,13 @@ against devagent itself.
 """
 
 import re
-from string import Formatter
 
 import pytest
 
 from gantry import devagent_commands as dc
 from gantry.devagent_records import read_log
-from helpers_docs import markdown_text
-from test_samples import ROOT
+from helpers_docs import markdown_text, section
+from test_samples import ROOT, md_tables
 
 GANTRY = ROOT / "gantry"
 DOC = ROOT / "docs" / "devagent-formats.md"
@@ -83,10 +82,8 @@ def test_a_part_that_reads_as_an_option_or_is_missing_gives_no_command(form, fie
 
 def test_every_form_is_in_the_hostile_test():
     """A form that is added without a row in GOOD, or a part without a value there, fails here."""
-    fields = {name: {field for _, field, _, _ in Formatter().parse(form.template) if field is not None}
-              for name, form in dc.FORMS.items()}
-    assert {name: set(parts) for name, parts in GOOD.items()} == fields
-    assert {name: set(form.parts) for name, form in dc.FORMS.items()} == fields
+    assert {name: set(parts) for name, parts in GOOD.items()} == {
+        name: set(form.parts) for name, form in dc.FORMS.items()}
 
 
 def test_the_first_refused_part_is_named():
@@ -138,6 +135,15 @@ def test_an_issue_name_starts_with_a_letter():
             assert part is None and name in got
 
 
+def test_the_bounds_of_a_name_and_a_number():
+    parts = {"project": "dock_2.x", "issue": "Issue-13"}
+    for number in ("01", "1234"):
+        assert dc.command("finish", **parts, number=number) == (
+            f"/devagent:answer dock_2.x Issue-13 {number} --finish", None)
+    for number in ("1", "12345"):
+        assert dc.command("finish", **parts, number=number) == (None, "question number")
+
+
 # --- the pull request's number ----------------------------------------------------------------------------
 
 PULL = "https://github.com/harbor/crane/pull/224"
@@ -182,14 +188,12 @@ def test_ship_number_passes_over_a_line_of_another_form():
 
 
 def test_docs_list_the_forms():
-    section = markdown_text(DOC).split("\n## The commands Gantry shows\n")[1].split("\n## ")[0]
-    rows = [[cell.strip() for cell in line.strip("|").split("|")]
-            for line in section.splitlines() if line.startswith("| `")]
+    (table,) = md_tables(section(markdown_text(DOC), "## The commands Gantry shows"))
     drawn = [form.template.format_map({"project": "<project>", "number": "<NN>", "option": "<option-id>",
                                        "issue": "<number>" if name.startswith("pull") else "<issue>"})
              for name, form in dc.FORMS.items()]
-    assert [row[0] for row in rows] == [f"`{form}`" for form in drawn]
-    for _, _, release in rows:
+    assert [row[0] for row in table.rows] == [f"`{form}`" for form in drawn]
+    for _, _, release in table.rows:
         assert re.search(r"\b[0-9]+\.[0-9]+\.[0-9]+\b|Claude Code's", release), release
     patterns = {part.pattern.pattern for form in dc.FORMS.values() for part in form.parts.values()}
     patterns.add(dc.SHIP_RE.pattern)

@@ -54,12 +54,14 @@ KIND_PREFIX = "Kind:"
 NO_KIND = "stuck"  # the portfolio JSON's `kind` for a marker with no `Kind:` line
 QUESTION = "question"  # the `Kind:` of a marker that holds a question for the operator
 
+OPTION_ID = r"[a-z0-9][a-z0-9-]{0,31}"
+QUESTION_NUMBER = r"[0-9]{2,4}"
 # One line of a question's `## Options`: `- `id` [(recommended)] [[tag: value]] text`. A text that starts
 # with OPTION_NOT_TEXT is a mark the pattern could not read, so the line is malformed.
-OPTION_RE = re.compile(r"- `([a-z0-9][a-z0-9-]{0,31})`( \(recommended\))?"
+OPTION_RE = re.compile(rf"- `({OPTION_ID})`( \(recommended\))?"
                        r"(?: \[([a-z][a-z0-9-]{0,31}): ([^\]]+)\])? ([^ \t\v\f].*)")  # fullmatch
 OPTION_NOT_TEXT = ("(recommended)", "[")
-HOW_LINE_RE = re.compile(r"/devagent:answer [^ ]+ [^ ]+ ([0-9]{2,4}) [a-z0-9][a-z0-9-]{0,31}")  # fullmatch
+HOW_LINE_RE = re.compile(rf"/devagent:answer [^ ]+ [^ ]+ ({QUESTION_NUMBER}) {OPTION_ID}")  # fullmatch
 ANSWER_VALUE_RE = re.compile(r"(Option|Text|Answered|By|Done):[ ]+([^ ].*)")  # fullmatch
 
 QUESTION_SECTION = "## Question"
@@ -242,7 +244,7 @@ def _answer_whole(lines, ids) -> bool:
 def _read_question(lines) -> tuple[list[str], tuple]:
     """(problems, QuestionMarker's own fields) of a question's body. Every section is read on its own, so a
     damaged one costs only itself."""
-    sections, problems, options_repeated = {}, set(), False
+    sections, problems = {}, set()
     current = []  # the lines before the first heading belong to no section
     for line in lines:
         if not line.startswith("## "):
@@ -253,7 +255,6 @@ def _read_question(lines) -> tuple[list[str], tuple]:
             problems.add(QUESTION_UNKNOWN_SECTION)
         elif line in sections:
             problems.add(QUESTION_SECTION_REPEATED)
-            options_repeated = options_repeated or line == OPTIONS_SECTION
         else:
             sections[line] = current
 
@@ -278,7 +279,7 @@ def _read_question(lines) -> tuple[list[str], tuple]:
 
     answered = ANSWER_HEADING in lines
     if answered:
-        ids = None if malformed or options_repeated else {option.id for option in options}
+        ids = None if malformed or lines.count(OPTIONS_SECTION) > 1 else {option.id for option in options}
         if not _answer_whole(lines[lines.index(ANSWER_HEADING) + 1:], ids):
             problems.add(QUESTION_ANSWER_DAMAGED)
     return ([kind for kind in QUESTION_PROBLEM_KINDS if kind in problems],
