@@ -680,9 +680,11 @@ for each of them, and steps 4 to 7 on the server.
    - The line at the top starts with `Live data read`. Leave the page open, and the time in
      it moves on by itself.
    - Each machine says `snapshot taken` with a time, and does not go on with `read in part`.
-     One that is missing at first can be there the next time the page loads. One that still
-     says `wrong status` a minute later most likely gets the error 421 of step 2: do that
-     step's check again.
+     One that is missing at first can be there the next time the page loads. If one still
+     says `wrong status` a minute later, ask from the server for exactly the address in its
+     `[machine.<name>] url`. [The status](machine-service.md#what-it-answers) says why: an
+     error 421 is the one of step 2, and an error 404 means that the address does not end
+     in `/snapshot.json`.
    - With Prometheus, each machine's line has its health before the snapshot's words, `up`
      when all is well, and none says `health unknown`. A line with no health at all means
      that the config has no `[prometheus]` table.
