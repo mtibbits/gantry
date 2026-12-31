@@ -169,10 +169,13 @@ def log_of(*messages):
     ([f"ship: MR {PULL}#x"], None),
     ([f"ship: reviewed again, per operator ruling Round 2; PR {PULL}"], None),
     ([f"ship: MR {PULL}", "ship: pushed by hand"], None),
+    ([f"ship: MR {PULL},{MERGE}"], None),
+    (["ship: MR http://127.0.0.1:8443/crane/pull/5"], "5"),
     ([f"redmr: MR {PULL}"], None),
     ([], None),
 ], ids=["pull_request", "merge_request", "with_a_note", "address_in_the_note", "later_steps", "last_one_counts",
         "auto_skipped", "no_address", "local", "files_page", "fragment", "written_by_hand", "hidden_by_a_later_line",
+        "two_addresses_joined", "a_port",
         "another_step", "no_ship_line"])
 @pytest.mark.verifies("gantry:EI-4")
 def test_ship_number(messages, number):

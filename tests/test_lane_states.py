@@ -760,10 +760,12 @@ def test_a_second_machine_that_is_not_current_on_the_same_issue():
 
 
 def loose_and_in_lanes(lanes, *machines, **options):
-    """What an issue needs in no lane, () when the board does not have it, and in a lane of its own, for each of
-    `lanes`, (issue, machine). The board has one other lane, and each site is as SITES has it."""
+    """What an issue needs in no lane, () when nothing is known of it, and in a lane of its own, for each of `lanes`,
+    (issue, machine). The board has one other lane, and each site is as SITES has it."""
     other = h.lane(1, title="other")
-    loose = {got.issue.issue: got.needs for got in h.decide([other], *machines, sites=SITES, **options).loose}
+    *_, records, _, board = h.decide_parts([other], *machines, sites=SITES, **options)
+    loose = {got.issue.issue: got.needs for got in board.loose}
+    assert loose.keys() == {issue for _, issue in records} | {one.session.issue for one in board.sessions}
     for issue, on in lanes:
         board = h.decide([other, h.lane(issue, machine=on, title="own")], *machines, sites=SITES, **options)
         assert h.name(issue) not in {got.issue.issue for got in board.loose}

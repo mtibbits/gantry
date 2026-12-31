@@ -430,10 +430,10 @@ rules wait for a person.
 with ` — <note>` after it when it was given one (`scripts/ship.sh:359`).
 `gantry.devagent_commands.ship_number` reads the number from the last `ship`
 line, whose message must match
-`MR https?://\S+/(?:pull|merge_requests)/([0-9]{1,9})(?:\s.*)?` as a whole. Any
-other last `ship` line gives none, also one written by hand that holds an
-address, since that can be another pull request's. So no number does not mean
-that there is no pull request.
+`MR https?://(?:(?!://)\S)+/(?:pull|merge_requests)/([0-9]{1,9})(?:\s.*)?` as a whole. A
+last `ship` line of any other form gives none, even when it holds an address,
+since that can be another pull request's. So no number does not mean that there
+is no pull request.
 
 ## Plans
 

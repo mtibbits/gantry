@@ -136,9 +136,10 @@ Its fire says so after the number, and names the command that finishes it:
 Gantry builds the command, and never copies one from the file. `<part>` is the
 first part that is not in the form the command takes (`site name`, `issue name`
 or `question number`), or `answer block` when the answer itself is damaged and
-devagent would refuse to finish it. The forms and the patterns of their parts
-are the same for every command that Gantry shows
-([devagent-formats.md](devagent-formats.md#the-commands-gantry-shows)).
+devagent would refuse to finish it. An issue's name must match
+`[A-Za-z][A-Za-z0-9_-]{0,63}`, so one that starts with a digit gets no command.
+The forms and the patterns of all parts are the same for every command that
+Gantry shows ([devagent-formats.md](devagent-formats.md#the-commands-gantry-shows)).
 
 A documented marker whose file had to be opened and could not be read keeps
 the JSON's step, reason and time, and its fire says what is not known: `its

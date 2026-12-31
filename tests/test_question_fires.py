@@ -10,7 +10,7 @@ import pytest
 
 from gantry import devagent_records as dr
 from gantry import fires
-from gantry.devagent_commands import FORMS, NO_COMMAND_WHY
+from gantry.devagent_commands import FORMS, NO_COMMAND_WHY, PARTS
 from gantry.portfolio_json import IssueStuck
 from test_fires import (
     PARKED,
@@ -184,5 +184,6 @@ def test_daily_screen_doc_states_the_question_texts():
     for said in (f"{fires.NOT_FINISHED_WHY}; {fires.FINISH_WHY.format(command=finish)}",
                  f"{fires.NOT_FINISHED_WHY}; {NO_COMMAND_WHY.format(part='<part>')}",
                  fires.OPTIONS_UNKNOWN_WHY, fires.KIND_UNKNOWN_WHY, "documented STUCK files not read: 1",
-                 *(f"`{part.name}`" for part in FORMS["finish"].parts.values()), "`answer block`"):
+                 *(f"`{part.name}`" for part in FORMS["finish"].parts.values()), "`answer block`",
+                 f"`{PARTS['issue'].pattern.pattern}`"):
         assert said in text, said

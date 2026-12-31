@@ -596,7 +596,8 @@ def decide_lanes(plan, records, machines, reference, *, last_read, sites) -> Lan
 
 def _loose(key, sessions, machines, last_read, sites, recorded, lane_of, reference) -> LooseIssue:
     site, issue = key
-    lane = Lane("", None, (site,), (LaneIssue(site, issue, False, None, None, None),), True)
-    state = _issue(lane, lane.issues[0], _judges(lane, machines, sessions), sites, recorded, lane_of)
+    planned = LaneIssue(site, issue, held_back=False, note=None, leaf=None, unmatched=None)
+    lane = Lane("", None, (site,), (planned,), complete=True)
+    state = _issue(lane, planned, _judges(lane, machines, sessions), sites, recorded, lane_of)
     needs = _Lane(lane, None, machines, last_read, sites, (state,), sessions).needs(reference)
     return LooseIssue(state, needs, sessions)

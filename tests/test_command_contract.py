@@ -97,6 +97,9 @@ class Home:
         text, refused = command(form, project=PROJECT, **parts)
         assert refused is None
         name, args = script_of(text)
+        # What the operator types is the slash command, which is a file of its own beside the script.
+        typed = name.removesuffix(".sh")
+        assert any((self.tree / path).is_file() for path in (f"commands/{typed}.md", f"skills/{typed}/SKILL.md")), text
         before = self.folders()
         got = self.done(name, *args, session=session)
         after = self.folders()

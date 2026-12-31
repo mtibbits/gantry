@@ -81,14 +81,14 @@ def pull(project: str | None, issue: str | None) -> tuple[str | None, str | None
 
 
 SHIP_STEP = "ship"
-SHIP_RE = re.compile(r"MR https?://\S+/(?:pull|merge_requests)/([0-9]{1,9})(?:\s.*)?")  # fullmatch
+SHIP_RE = re.compile(r"MR https?://(?:(?!://)\S)+/(?:pull|merge_requests)/([0-9]{1,9})(?:\s.*)?")  # fullmatch
 
 
 def ship_number(log) -> str | None:
     """The number of the pull request in the last `ship` entry of `log` (read_log's), as digits, or None.
 
-    Only the form that devagent's ship step writes counts, since another line can name another pull request. None
-    does not mean that there is no pull request: a later `ship` line written by hand hides an earlier one."""
+    Only a line in the form that devagent's ship step writes counts, since another one can name another pull request.
+    None does not mean that there is no pull request: a later `ship` line of another form hides an earlier one."""
     last = next((entry for entry in reversed(log) if entry.step == SHIP_STEP), None)
     match = last and SHIP_RE.fullmatch(last.message)
     return match[1] if match else None
