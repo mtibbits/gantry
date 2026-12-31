@@ -441,6 +441,8 @@ With `live_pages = true` in the `[serve]` table, the server draws the
 and Prometheus as they are then, and from the planning data of the last build. The
 config must have a `lane_plan` and at least one `[machine.<name>]` table. Without
 them the key changes nothing. Every other page stays a file of the live build.
+[Setting up the live lane board](#setting-up-the-live-lane-board) has the steps in
+order, each with a check.
 
 - **What it asks.** The server asks each machine that has a `url`, and the
   `[prometheus]` server if that has one, all at the same time and each for at most
@@ -586,11 +588,12 @@ After them the [lane board](lane-board.md) shows what each machine's Claude sess
 are doing when you look at it.
 
 The refresh job and the server run on one machine that does not sleep, "the server"
-below. It must be able to reach every machine in the lane plan. The config must not
-set `as_of`: with a fixed date, a real snapshot reads as
+below. It must be able to reach every machine in the lane plan, and Prometheus if you
+have it. The config must not set `as_of`: with a fixed date, a real snapshot reads as
 [taken in the future](live-snapshot.md#the-status).
 
-Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
+Do steps 1 and 2 on each machine that has a lane, step 3 in Prometheus's configuration
+for each of them, and steps 4 to 7 on the server.
 
 1. **Take one snapshot by hand.** Install Gantry on the machine, and run
    [`gantry snapshot`](live-snapshot.md#writing-one-gantry-snapshot) as the user whose
@@ -606,11 +609,15 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
    `gantry machine-serve --hostname`. Let
    [only those two reach its port](machine-service.md#who-can-reach-it).
 
-   **Check:** it prints `serving on <address> port <port>`. Ask for `/snapshot.json` at
-   that address from the server: `machine` is right and `not_read` is empty here too.
-   Step 1 does not prove that, since a service can have a shorter PATH than your terminal. If
-   the first answer is an error 503, ask again a few seconds later. From a device that is
-   neither the server nor Prometheus there is no answer.
+   **Check:** it prints `serving on <address> port <port>`. From the server, ask for
+   `/snapshot.json` with the name or the address that step 5 will put into
+   `[machine.<name>] url`: `machine` is right and `not_read` is empty here too.
+   Step 1 does not prove that, since a service can have a shorter PATH than your terminal.
+   An error 421 means that the name you asked with is not among the
+   `gantry machine-serve --hostname` names. Asking with the address does not show this:
+   the service always takes its own address. If the first answer is an error 503, ask again
+   a few seconds later. From a device that is neither the server nor Prometheus there is no
+   answer.
 3. **Label the machine in Prometheus.** Without a Prometheus server, skip this step, and
    leave the two label keys and `[prometheus]` out in step 5. The board then shows no
    machine's health. Otherwise let Prometheus
@@ -620,10 +627,10 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
 
    **Check:** Prometheus's own list of targets shows each of them as up, with the label.
 4. **Write the lane plan.** It is [one file](lane-plan.md) that says which lanes there are,
-   on which machine, and which issues each takes in which order. An issue with no leaf in
-   WBS.md is on the board without a title and is never offered as next. The board knows a
-   dependency only when it is in a leaf or was
-   [recorded with devagent](lane-board.md#the-next-issue).
+   on which machine, and which issues each takes in which order. Give each issue a leaf in
+   WBS.md: an issue with none stays on the board without a title, is never offered as next,
+   and is listed as a problem in step 6. The board knows a dependency only when it is in a
+   leaf or was [recorded with devagent](lane-board.md#the-next-issue).
 
    **Check:** steps 1 and 2 are done on every machine that the plan names. Gantry itself
    reads the file in step 6, and lists what is wrong with it there.
@@ -654,17 +661,17 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
 
    **Check:** step 6 ends with an error that names a key when it is misspelt or has a wrong
    value. It cannot see a key that you left out: without `lane_plan` there is no lane board
-   in step 6, and without `[serve] live_pages` the line `Live data read` is missing in
-   step 7.
+   in step 6, without `[serve] live_pages` the line `Live data read` is missing in step 7,
+   and without `[prometheus]` no machine's line has a health there.
 6. **Refresh once.** Run `gantry refresh` by hand, or wait for the scheduler. Do this before
    step 7: until a build has read the lane plan, the server has no lane board to show.
 
    **Check:** it prints no error and exits 0. If it says
    `skipped: a refresh is still running`, it did nothing: run it again. The index page now has
    a link `Lane board`, which opens `lanes.html`. That page has no list with the heading
-   "Problems in the lane plan". Each machine says `not read by a build`, and with Prometheus
-   `health unknown` too. Both are right here: only the server asks the machines and
-   Prometheus.
+   `Problems in the lane plan`: if it has one, each line of it says what is wrong. Each
+   machine says `not read by a build`, and with Prometheus `health unknown` too. Both are
+   right here: only the server asks the machines and Prometheus.
 7. **Restart the server.** [`gantry serve`](#the-live-lane-board) reads the config once, at
    start.
 
@@ -673,8 +680,12 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
    - The line at the top starts with `Live data read`. Leave the page open, and the time in
      it moves on by itself.
    - Each machine says `snapshot taken` with a time, and does not go on with `read in part`.
-     One that is missing at first can be there the next time the page loads. With Prometheus,
-     no machine says `health unknown`.
+     One that is missing at first can be there the next time the page loads. One that still
+     says `wrong status` a minute later most likely gets the error 421 of step 2: do that
+     step's check again.
+   - With Prometheus, each machine's line has its health before the snapshot's words, `up`
+     when all is well, and none says `health unknown`. A line with no health at all means
+     that the config has no `[prometheus]` table.
    - In a session where devagent's next command has started a step of an issue in a lane,
      let Claude ask you something. The lane turns to `needs you`. A session that Gantry
      [cannot tie to an issue](live-snapshot.md#which-project-and-issue-a-session-is-in)

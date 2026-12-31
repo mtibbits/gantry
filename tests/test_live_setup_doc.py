@@ -15,12 +15,13 @@ from pathlib import Path
 import pytest
 
 import gantry.config
-from gantry import cli, http_rules, live_page, live_snapshot, machine_serve, refresh
+from gantry import cli, http_rules, live_fetch, live_page, live_snapshot, machine_serve, refresh
 from gantry.config import ConfigError, live_pages_on, load_config
 from gantry.requirements import FENCE_RE, fence_spans
 from gantry.views import lanes
 from helpers_config import write_config
 from helpers_docs import CODE_SPAN, _blocks, markdown_text, relative_links, section, unfenced_lines
+from test_lane_board import full_value
 
 DOC = Path(__file__).resolve().parent.parent / "docs" / "refresh-and-serve.md"
 HEADING = "## Setting up the live lane board"
@@ -45,6 +46,13 @@ live_pages = true
 """
 
 
+def _problems_heading() -> str:
+    """The heading over the lane board's list of plan problems, from a page drawn with one."""
+    value = full_value()
+    value["problems"] = [{"where": None, "message": "a fault"}]
+    return re.search(r'id="problems"><h2>([^<]+)</h2>', lanes.render_lanes(value)).group(1)
+
+
 def _seen() -> set:
     """What a reader sees on a page, in a snapshot or on a terminal, from the code that writes it."""
     fields = {field.name for field in dataclasses.fields(live_snapshot.Snapshot)}
@@ -52,9 +60,10 @@ def _seen() -> set:
     in_part = re.search(r", ([^;{]+);", lanes.MACHINE_WORDS["in_part"]).group(1)
     return {
         "machine", "not_read", in_part, lanes.PAGE, lanes.TITLE, machine_serve.SNAPSHOT_PATH, refresh.SKIPPED,
-        http_rules.SERVING.format(address="<address>", port="<port>"),
+        http_rules.SERVING.format(address="<address>", port="<port>"), live_fetch.WRONG_STATUS,
         lanes.MACHINE_WORDS["by_server"], lanes.MACHINE_WORDS["current"].split("{")[0].strip(),
         live_page.READ_LINE.split("{")[0].strip(), lanes.STATE_WORDS["needs_you"], lanes.HEALTH_WORDS["unknown"],
+        lanes.HEALTH_WORDS["up"], _problems_heading(),
     }
 
 
@@ -197,6 +206,14 @@ def test_a_removed_command_is_reported(tmp_path, monkeypatch, name):
     monkeypatch.setattr(cli, "_parser", without)
     problems = name_problems(_section(), tmp_path)
     assert problems and all(re.match(rf"gantry {name}( |:)", problem) for problem in problems), problems
+
+
+def test_a_reworded_problems_heading_is_reported(tmp_path, monkeypatch):
+    """Step 6's check is that this heading is absent, so the section must quote the page's own words."""
+    heading, real = _problems_heading(), lanes._list
+    monkeypatch.setattr(lanes, "_list", lambda ident, title, items: real(ident, title[::-1], items))
+    assert _problems_heading() != heading
+    assert name_problems(_section(), tmp_path) == [f"{heading}: neither a key, a command nor words Gantry shows"]
 
 
 # --- planted texts ------------------------------------------------------------------------
