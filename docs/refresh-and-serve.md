@@ -662,8 +662,9 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
    **Check:** it prints no error and exits 0. If it says
    `skipped: a refresh is still running`, it did nothing: run it again. The index page now has
    a link `Lane board`, which opens `lanes.html`. That page has no list with the heading
-   "Problems in the lane plan". Each machine says `not read by a build`, which is right: only
-   the server asks the machines.
+   "Problems in the lane plan". Each machine says `not read by a build`, and with Prometheus
+   `health unknown` too. Both are right here: only the server asks the machines and
+   Prometheus.
 7. **Restart the server.** [`gantry serve`](#the-live-lane-board) reads the config once, at
    start.
 
@@ -674,10 +675,10 @@ Do steps 1 to 3 on each machine that has a lane, and steps 4 to 7 on the server.
    - Each machine says `snapshot taken` with a time, and does not go on with `read in part`.
      One that is missing at first can be there the next time the page loads. With Prometheus,
      no machine says `health unknown`.
-   - In a session where devagent's next command has started a step of an issue in a lane, let Claude
-     ask you something. The lane turns to `needs you`. A session that Gantry
-     [cannot tie to an issue](live-snapshot.md#which-project-and-issue-a-session-is-in) changes
-     no lane.
+   - In a session where devagent's next command has started a step of an issue in a lane,
+     let Claude ask you something. The lane turns to `needs you`. A session that Gantry
+     [cannot tie to an issue](live-snapshot.md#which-project-and-issue-a-session-is-in)
+     changes no lane.
 
 When a check fails, look up the words you see: a machine's reason under
 [Fetching one](live-snapshot.md#fetching-one), a page that could not be drawn live under
