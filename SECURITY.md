@@ -95,7 +95,9 @@ report.
   `gantry machine-serve` starts it, is Claude Code's.
 - **The page server.** Anything that makes `gantry serve` listen on an
   address the installation config does not name, answer a request whose
-  `Host` it should refuse, or serve anything but a file of the live build
+  `Host` it should refuse, serve anything but a file of the live build or
+  [the lane board it draws](docs/refresh-and-serve.md#the-live-lane-board), serve
+  the private file `live-data.json`, or let a request choose what it connects to
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - **The machine service.** Anything that makes `gantry machine-serve` listen on
   another address than the one it is given, answer a request whose `Host` it

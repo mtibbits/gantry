@@ -10,6 +10,7 @@ import builtins
 import copy
 import itertools
 import types
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -319,6 +320,28 @@ def test_a_planning_part_that_was_not_read():
     assert got.unknown and not got.unconfirmed
 
 
+def long_record(source, length, stuck=False):
+    """A record whose checklist has `length` characters, all of its log at the start."""
+    made = record(source, [A, B, C], stuck)
+    return replace(made, checklist=made.checklist + "x" * (length - len(made.checklist)))
+
+
+@pytest.mark.parametrize("long, other", [("gannet", PLANNING), (PLANNING, "gannet")])
+def test_a_very_long_checklist_is_not_compared(long, other):
+    """Two hostile logs of 4 MB took 10 to 28 seconds to compare (#285, #290)."""
+    source = lr.Source("gannet", TAKEN, 0, False) if long == "gannet" else lr.Source(None, PUSHED, None, False)
+    for length, used in ((lr.MAX_CHECKLIST, long), (lr.MAX_CHECKLIST + 1, other)):
+        copies = {long: long_record(long, length, stuck=True), other: record(other, [A])}
+        got = one(planning(copies[PLANNING]), machine("gannet", copies["gannet"]))
+        assert name_of(got.source) == got.checklist.next_step.name == used
+        if used == long:
+            assert got.not_read == () and unused(got) == [(other, lr.OLDER, None)]
+        else:
+            assert got.not_read == (lr.PartNotRead(source, "checklist", lr.TOO_LARGE),)
+            assert unused(got) == [(long, lr.NOT_READ, long)]
+            assert got.unknown == got.unconfirmed == (long == "gannet")
+
+
 def test_a_part_an_old_snapshot_could_not_read():
     plan = planning(record(PLANNING, [A]))
     last = {"gannet": snapshot("gannet", not_read=[missed()])}
@@ -524,7 +547,7 @@ def test_the_function_is_pure(monkeypatch):
 
 
 # The modules that use the choice. Only the live pages may (#285), and they add themselves here.
-LIVE_USERS = frozenset({"lane_board.py"})
+LIVE_USERS = frozenset({"lane_board.py", "live_data.py"})
 
 
 def importers(package):
@@ -576,6 +599,7 @@ def test_doc_lists_every_why():
     "never mixed from two sources", "every entry of the other, in order, and more", "With equal logs",
     "more than a day", "not read", "is **past**", "**left over**", "At least one machine must be configured",
     "File times are never compared", "(page-safety.md)", "`unconfirmed`", "not about a whole machine",
+    f"{lr.MAX_CHECKLIST:,} characters",
 ])
 def test_doc_states_the_rules(phrase):
     text = section(markdown_text(DOC), "## Which copy of an issue counts")

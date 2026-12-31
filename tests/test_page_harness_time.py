@@ -587,6 +587,51 @@ def test_reload_during_advance(node, tmp_path):
         assert text(page, "#now") == str(MS0 + 70000)
 
 
+COUNT_LOADS = "\n".join([
+    "var before = history.state;",
+    'history.replaceState({loads: before === null ? 1 : before.loads + 1, was: before}, "");',
+    write("#state", "JSON.stringify(history.state)"),
+    write("#own", "before === null || Object.getPrototypeOf(before) === Object.prototype"),
+    on_click("reload", "location.reload();"),
+])
+
+
+def test_a_reload_keeps_the_history_state(node, tmp_path):
+    """As a browser does, and there before the page's first script runs (#290)."""
+    path = make_page(tmp_path, '<p id="state"></p><p id="own"></p>' + buttons("reload"), COUNT_LOADS)
+    with open_page(path, clock=T0) as page:
+        address = text(page, "#href")
+        assert text(page, "#state") == '{"loads":1,"was":null}'
+        page.drive("reload", "now")
+        assert text(page, "#state") == '{"loads":2,"was":{"loads":1,"was":null}}'
+        page.drive("reload", "now")
+        assert text(page, "#state").startswith('{"loads":3,')
+        # An object of the page's own realm, on the address it had.
+        assert text(page, "#own") == "true"
+        assert text(page, "#href") == address
+
+
+def test_a_new_page_has_no_history_state(node, tmp_path):
+    path = make_page(tmp_path, '<p id="state"></p><p id="own"></p>' + buttons("reload"), COUNT_LOADS)
+    for _ in range(2):
+        with open_page(path, clock=T0) as page:
+            assert text(page, "#state") == '{"loads":1,"was":null}'
+
+
+@pytest.mark.parametrize("state", ["{a: new Map([[1, 2]])}", "{a: undefined}", "NaN", "undefined", "new Date(0)",
+                                   "(function () { var a = []; a.push(a); return a; })()"],
+                         ids=["map", "undefined_in", "nan", "undefined", "date", "cycle"])
+def test_a_state_that_json_cannot_hold_is_an_error(node, tmp_path, state):
+    script = on_click("reload", f'history.replaceState({state}, ""); location.reload();') + on_click("noop", "")
+    path = make_page(tmp_path, '<p id="v">v1</p>' + buttons("reload", "noop"), script)
+    with open_page(path, clock=T0) as page:
+        with pytest.raises(PageScriptError, match="reload: the harness cannot keep a history.state that JSON does not hold"):
+            page.drive("reload", "now")
+        # The page is still the one that asked, and it goes on.
+        page.drive("noop", "now")
+        assert text(page, "#v") == "v1"
+
+
 RELOAD_LIMIT = "reload limit: more than 100 reloads in one step"
 EVERY_SECOND = "setInterval(function () { location.reload(); }, 1000);"
 

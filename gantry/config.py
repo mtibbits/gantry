@@ -146,6 +146,7 @@ SERVE_KEYS = (
     Key("address", "string", False, None, "#64", "`address`"),
     Key("port", "int_1_to_65535", False, 8080, "#64", "`port`"),
     Key("hostnames", "hostnames", False, (), "#64", "`hostnames`"),
+    Key("live_pages", "bool", False, False, "#290", "`live_pages`"),
 )
 _SERVE_KEYS_BY_NAME = {key.name: key for key in SERVE_KEYS}
 
@@ -282,6 +283,7 @@ class ServeSettings:
     address: str | None
     port: int
     hostnames: tuple[str, ...]
+    live_pages: bool = False  # ask live_pages_on, which also needs a lane plan and a machine
 
 
 class WeekStart(NamedTuple):
@@ -655,6 +657,11 @@ def _links(tables, fail) -> tuple[LinkSettings, ...]:
     return tuple(_link(table, f"link[{n}]", fail) for n, table in enumerate(tables, 1))
 
 
+def live_pages_on(config) -> bool:
+    """Whether `gantry serve` draws live pages (#290), and a build writes the data they need: the one rule for both."""
+    return config.serve.live_pages and config.lane_plan is not None and bool(config.machines)
+
+
 def load_config(path) -> Config:
     """Load and check an installation config; raise ConfigError if refused."""
     file = str(path)
@@ -873,6 +880,7 @@ def load_config(path) -> Config:
             address=serve_table.get("address", _SERVE_KEYS_BY_NAME["address"].default),
             port=serve_table.get("port", _SERVE_KEYS_BY_NAME["port"].default),
             hostnames=tuple(serve_table.get("hostnames", _SERVE_KEYS_BY_NAME["hostnames"].default)),
+            live_pages=serve_table.get("live_pages", _SERVE_KEYS_BY_NAME["live_pages"].default),
         ),
         look_back=look_back,
         links=links,

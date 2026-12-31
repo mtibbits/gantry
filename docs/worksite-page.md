@@ -2174,7 +2174,9 @@ writes the week plan to `<output_dir>/week-plan.json`
 one absolute path per file it wrote: the pages in config order, then
 `daily.html`, then `week.html`, then `lanes.html`, then the look-back pages, newest first, then
 the strategic page, then `rtm.html` and `rtm.csv` (both
-or neither), then the index, then the plan file. Then, for each page it wrote whose site is in the trace or whose
+or neither), then the index, then `live-data.json` when
+[the live lane board](refresh-and-serve.md) is on, then the plan file. Then,
+for each page it wrote whose site is in the trace or whose
 trace report has an item, in config order, one line
 `trace <site>: unreadable N, malformed N, duplicate N, misplaced N, cycle N, undefined N, unserved N, untraced N`,
 every category in that order, zeros included; a site not in the trace
@@ -2193,7 +2195,8 @@ that site's `render error:`, and the site is listed among the sites not read
 (#21). In a `--site` build the trace is built inside the render step
 ([Reading the trace](#reading-the-trace)). Each file is written to a temporary file in its folder, then renamed
 into place, so no partial page is ever left; it gets the mode any new file
-gets. The build deletes nothing in the output folder: a page an earlier run
+gets. The build deletes nothing in the output folder but a `live-data.json` that it does not
+write again ([refresh-and-serve.md](refresh-and-serve.md)): a page an earlier run
 wrote for a site that is no longer built stays until the output folder is
 replaced; `gantry refresh` builds each generation from nothing and swaps it
 in whole ([refresh-and-serve.md](refresh-and-serve.md#what-one-run-does)).
@@ -2255,7 +2258,7 @@ the exit code is unchanged. The new `rtm.csv` is printed when only `rtm.html`
 failed; a file left by an earlier build that was not replaced is kept ([rtm.md](rtm.md#when-it-cannot-be-built)).
 
 A reason names the site and a config key or file kind, never an absolute
-path. Fourteen more lines can follow on stderr:
+path. Seventeen more lines can follow on stderr:
 
 - `gantry: error: cannot write <index path>: <reason>`: the index cannot be
   written. When the output folder itself cannot be made, this is the only
@@ -2292,6 +2295,15 @@ path. Fourteen more lines can follow on stderr:
   line and before the plan file's, and is not attempted when the output folder
   itself cannot be made. The index is still written, without its "Lane board"
   link, and a `lanes.html` left by an earlier build is not deleted;
+- `gantry: error: cannot write live-data.json: <type>: <message>`, or
+  `gantry: error: cannot write live-data.json: <type>` when the message is
+  empty: the live data file (#290) cannot be made;
+- `gantry: error: cannot write live-data.json: <reason>`: it cannot be
+  written;
+- `gantry: error: cannot remove live-data.json: <reason>`: this build writes
+  none, and the one of an earlier build is still there. It holds the text of
+  checklists. At most one of the live data lines is printed. It names no path
+  and comes after the lane board's line, and every page is written;
 - `gantry: error: cannot render look-back-week-<start>.html: <type>: <message>`, or
   `gantry: error: cannot render look-back-week-<start>.html: <type>`
   when the message is empty: that week's look-back page (#300) cannot be
@@ -2324,7 +2336,7 @@ path. Fourteen more lines can follow on stderr:
 | Exit | When |
 |---|---|
 | 0 | the daily page, the week view, the lane board when there is a lane plan, the strategic page, every look-back page the config asks for and the index were written and at least one site page was written (sites not built and warnings do not change it); with `--site`, its page was written |
-| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
+| 1 | a config error; no site page was written (the index is still written); the index or the output folder cannot be written; daily.html cannot be made or written; the week page cannot be rendered or written; lanes.html cannot be made or written; live-data.json cannot be written or removed; a look-back page cannot be rendered or written, or the look-back weeks cannot be worked out; the plan file cannot be written; strategic.html cannot be made or written; with `--site`, any of the errors below |
 | 2 | a usage error, such as a missing `--config` |
 
 ### Text that UTF-8 cannot hold

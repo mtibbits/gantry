@@ -13,7 +13,7 @@ import helpers_lanes as h
 import pytest
 from helpers_docs import markdown_text, section
 from page_safety import HOSTILE, assert_no_external_resources, assert_page_safe
-from test_lane_board import DOC, STANDS, UNREAD, full_value, value
+from test_lane_board import DOC, STANDS, UNREAD, full_value, full_value_with_health, value
 from test_leaf_pane import blocks, decls, media, rule, selectors
 from test_leafbox import page_style
 from test_samples import ROOT
@@ -629,6 +629,51 @@ def test_hostile_text(n):
     assert machine_line(t).count(text) == 5
     assert items(t, "problems") == [f"{text}: {text}"]
     assert items(t, "records")[0].count(text) == 3 and items(t, "sessions")[0].count(text) == 4
+
+
+# --- what gantry serve adds (#290) ------------------------------------------------------------
+
+
+def live_script():
+    return (ROOT / "gantry" / "static" / "live.js").read_text(encoding="utf-8")
+
+
+def test_with_live_line_adds_three_things():
+    built = view.render_lanes(full_value())
+    page = view.with_live_line(built, view.DRAWN, "Live data read then.")
+    for added, instead in (("; connect-src 'self'", ""),
+                           ('<p class="label" id="live" data-live="drawn">Live data read then.</p>', ""),
+                           ('<script id="gantry-live">' + live_script() + "</script>", "")):
+        assert page.count(added) == 1
+        page = page.replace(added, instead)
+    assert page == built
+
+
+@pytest.mark.parametrize("n", range(len(HOSTILE)))
+def test_each_anchor_is_there_once(n):
+    """Text from data cannot hold one: it is escaped, and the page's JSON has no `<`."""
+    for page in (view.render_lanes(planted(HOSTILE[n])), view.render_lanes(full_value())):
+        assert [page.count(anchor) for anchor in view.LIVE_ANCHORS] == [1, 1, 1]
+        assert view.with_live_line(page, view.COPY, HOSTILE[n]).count('id="gantry-live"') == 1
+
+
+def test_a_missing_or_second_anchor_raises():
+    page = view.render_lanes(full_value())
+    for anchor in view.LIVE_ANCHORS:
+        for changed in (page.replace(anchor, ""), page.replace(anchor, anchor + anchor)):
+            with pytest.raises(ValueError, match="once"):
+                view.with_live_line(changed, view.DRAWN, "x")
+
+
+@pytest.mark.parametrize("n", range(len(HOSTILE)))
+@pytest.mark.parametrize("kind", ["drawn", "copy"])
+def test_the_live_line_escapes_its_text(n, kind):
+    page = view.with_live_line(view.render_lanes(full_value_with_health()), kind, HOSTILE[n])
+    assert_page_safe(page, ())
+    assert_no_external_resources(page, page_name=view.PAGE, machine_links=("https://monitor.example/gannet", None, None))
+    t = tree(page)
+    at = by_id(t, "live")
+    assert t.elements[at]["attrs"]["data-live"] == kind and text_of(t, at) == HOSTILE[n]
 
 
 def test_it_draws_from_json_alone():

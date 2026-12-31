@@ -124,7 +124,7 @@ raises one `AssertionError` listing every problem, or returns `None`. `links`
 and `machine_links` are for the installation's own addresses
 ([Outside links](#outside-links)). `page_name`
 is the page's path under the output folder, which decides the policy it must
-carry ([The daily page's policy](#the-daily-pages-policy)).
+carry ([The two pages that may ask](#the-two-pages-that-may-ask)).
 
 **URL attributes.** On any element, each of `src`, `href`, `xlink:href`,
 `srcset`, `action`, `formaction`, `poster` and `data` must be empty or a
@@ -210,22 +210,25 @@ so a browser cannot meet a body element before the CSP. The CSP meta is
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 ```
 
-#### The daily page's policy
+#### The two pages that may ask
 
-One page differs: `daily.html` outside sample mode (`CONNECT_PAGE`, #330). Its
-script asks the page's own address with a `HEAD` request before it reloads
-the page, and a browser sends that request only when the policy allows it. So
-its policy is `CONNECT_CSP_CONTENT`, which adds one source and nothing else:
+Two pages differ: `daily.html` outside sample mode (#330), and `lanes.html` as
+`gantry serve` sends it when the live lane board is on (#290). A script on each
+asks the page's own address with a `HEAD` request before it reloads the page,
+and a browser sends that request only when the policy allows it. So their
+policy is `CONNECT_CSP_CONTENT`, which adds one source and nothing else:
 
 ```html
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; connect-src 'self'">
 ```
 
-The checker asks for this policy, exactly, when `page_name` is `daily.html`
-and the page holds the script `gantry-page`. It asks every other page for
-`CSP_META`: the sample's `daily.html`, which has no script, a site's page
+`CONNECT_SCRIPTS` names each page and its script. The checker asks for this
+policy, exactly, when `page_name` is `daily.html` and the page holds the script
+`gantry-page`, or is `lanes.html` and it holds `gantry-live`. It asks every
+other page for `CSP_META`: the sample's `daily.html`, which has no script, the
+`lanes.html` that a build writes, which has only `gantry-page`, a site's page
 such as `sites/daily.html`, and any page checked with no `page_name`. No
-other `connect-src` source is taken on any page, and a daily page that has
+other `connect-src` source is taken on any page, and one of the two that has
 its script and not this policy fails too, because it could never reload.
 
 The CSP guards a browser only. It allows inline script, because a page's
@@ -240,7 +243,7 @@ checker is the guard.
 3. `assert_no_external_resources(text)`, with `links=` only for a page of an
    installation that lists links of its own, `machine_links=` only for a lane
    board whose machines have links, and `page_name=` for the
-   daily page.
+   daily page and a lane board that was served live.
 4. Assert on `data`, which is what the page's own script will read.
 
 The two committed pages in `tests/page_script/known_bad/` show each checker
@@ -479,6 +482,11 @@ the count; two calls in one step count 2 and load once. A reload during
 `advance` lets the new page's timers run in the rest of the span. `query`,
 `planted_nodes` and every other call act on the current page; a name
 `remember` kept before a reload reads false in `same` after it.
+
+As in a browser, the history entry keeps its state: `history.state` is there
+again before the page's first script runs, and a page opened new has `null`.
+The harness carries it as JSON, so a state that JSON does not hold, such as a
+`Map`, a `Date` or a cycle, fails the step and the page is not loaded again.
 
 - A step that fails drops its pending reload; the count stands. A browser
   would reload anyway.

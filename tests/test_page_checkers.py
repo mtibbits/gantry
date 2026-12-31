@@ -21,7 +21,7 @@ import commit_check
 import page_safety
 from page_safety import (
     CONNECT_CSP_CONTENT,
-    CONNECT_PAGE,
+    CONNECT_SCRIPTS,
     CSP_CONTENT,
     CSP_META,
     HOSTILE,
@@ -511,35 +511,41 @@ def test_no_external_resources_without_explicit_head():
     assert_no_external_resources(ext_page(body=CLEAN_BODY, explicit_head=False))
 
 
-DAILY = "daily.html"
+DAILY, LANES = "daily.html", "lanes.html"
 CONNECT = "; connect-src 'self'"
-PAGE_SCRIPT_TAG = '<script id="gantry-page">1</script>'
+PAGE, LIVE = "gantry-page", "gantry-live"
 NOT_THE_CSP = "CSP meta content is not the page CSP"
 
 
-def policy_page(policy, script=True):
-    return ext_page(head=HEAD.replace(CSP_CONTENT, policy), body=PAGE_SCRIPT_TAG if script else "")
+def policy_page(policy, script=PAGE):
+    return ext_page(head=HEAD.replace(CSP_CONTENT, policy), body=f'<script id="{script}">1</script>' if script else "")
 
 
 @pytest.mark.parametrize("policy, name, script", [
-    (CSP_CONTENT + CONNECT, DAILY, True), (CSP_CONTENT, DAILY, False), (CSP_CONTENT, None, True),
-    (CSP_CONTENT, "week.html", True)], ids=["daily", "daily_no_script", "no_name", "another_page"])
-def test_connect_src_on_the_daily_page_only(policy, name, script):
-    """One exact policy for each page (#330): the daily page's own request, where the page has its script."""
+    (CSP_CONTENT + CONNECT, DAILY, PAGE), (CSP_CONTENT, DAILY, None), (CSP_CONTENT, None, PAGE),
+    (CSP_CONTENT, "week.html", PAGE), (CSP_CONTENT + CONNECT, LANES, LIVE), (CSP_CONTENT, LANES, PAGE)],
+    ids=["daily", "daily_no_script", "no_name", "another_page", "live_lanes", "built_lanes"])
+def test_connect_src_on_the_two_pages_only(policy, name, script):
+    """One exact policy for each page: the request of the daily page's own script (#330), and of the script that
+    the server adds to the lane board (#290)."""
     assert_no_external_resources(policy_page(policy, script), page_name=name)
 
 
 @pytest.mark.parametrize("policy, name, script", [
-    (CSP_CONTENT + CONNECT, None, True), (CSP_CONTENT + CONNECT, "week.html", True),
-    (CSP_CONTENT + CONNECT, "sites/daily.html", True), (CSP_CONTENT + CONNECT, DAILY, False),
-    (CSP_CONTENT, DAILY, True),
-    (CSP_CONTENT + "; connect-src *", DAILY, True),
-    (CSP_CONTENT + "; connect-src 'self' https://example.invalid", DAILY, True),
-    (CSP_CONTENT + "; connect-src https://example.invalid", DAILY, True),
-    (CSP_CONTENT + "; connect-src 'none'", DAILY, True),
-    (CSP_CONTENT.replace("script-src ", "script-src 'self' ") + CONNECT, DAILY, True),
+    (CSP_CONTENT + CONNECT, None, PAGE), (CSP_CONTENT + CONNECT, "week.html", PAGE),
+    (CSP_CONTENT + CONNECT, "sites/daily.html", PAGE), (CSP_CONTENT + CONNECT, DAILY, None),
+    (CSP_CONTENT, DAILY, PAGE),
+    (CSP_CONTENT + "; connect-src *", DAILY, PAGE),
+    (CSP_CONTENT + "; connect-src 'self' https://example.invalid", DAILY, PAGE),
+    (CSP_CONTENT + "; connect-src https://example.invalid", DAILY, PAGE),
+    (CSP_CONTENT + "; connect-src 'none'", DAILY, PAGE),
+    (CSP_CONTENT.replace("script-src ", "script-src 'self' ") + CONNECT, DAILY, PAGE),
+    (CSP_CONTENT + CONNECT, LANES, PAGE), (CSP_CONTENT, LANES, LIVE), (CSP_CONTENT + CONNECT, "week.html", LIVE),
+    (CSP_CONTENT + CONNECT, DAILY, LIVE), (CSP_CONTENT + CONNECT, None, LIVE),
 ], ids=["no_name", "another_page", "a_site_named_daily", "no_script", "script_without_connect", "any_source",
-        "a_second_source", "another_source", "no_source", "another_directive"])
+        "a_second_source", "another_source", "no_source", "another_directive",
+        "built_lanes", "live_lanes_without_connect", "live_on_another_page", "live_on_the_daily_page",
+        "live_with_no_name"])
 def test_connect_src_is_refused_elsewhere(policy, name, script):
     with pytest.raises(AssertionError, match=NOT_THE_CSP):
         assert_no_external_resources(policy_page(policy, script), page_name=name)
@@ -593,9 +599,9 @@ def test_page_safety_doc_states_contract():
     doc = repo_text(DOC)
     assert CSP_META in doc
     assert CSP_META.replace(CSP_CONTENT, CONNECT_CSP_CONTENT) in doc
-    assert (CONNECT_PAGE, CONNECT_CSP_CONTENT) == (DAILY, CSP_CONTENT + CONNECT)
+    assert (CONNECT_SCRIPTS, CONNECT_CSP_CONTENT) == ({DAILY: PAGE, LANES: LIVE}, CSP_CONTENT + CONNECT)
     names = [
-        CONNECT_PAGE, "CONNECT_PAGE", "CONNECT_CSP_CONTENT", "page_name",
+        *CONNECT_SCRIPTS, *CONNECT_SCRIPTS.values(), "CONNECT_SCRIPTS", "CONNECT_CSP_CONTENT", "page_name",
         "HOSTILE", "RULES", "check_rules", "page_findings", "assert_page_safe",
         "assert_no_external_resources", "check_links", "links", "CSP_META", "page_rules.json", "tests/page_script/known_bad/",
         *RULE_KEYS, *sorted(URL_ATTRS),

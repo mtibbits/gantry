@@ -395,6 +395,23 @@ def _body(value) -> str:
             + _list("sessions", "Sessions in no lane", map(_session, value["sessions"])))
 
 
+# What `gantry serve` adds to the page (#290), each at a place that must be there exactly once.
+LIVE_KINDS = DRAWN, COPY = "drawn", "copy"
+LIVE_ANCHORS = POLICY_END, MAIN, BODY_END = "form-action 'none'\">", '<main class="wrap">', "</body>"
+
+
+def with_live_line(page, kind, text) -> str:
+    """The finished page with a line that says when its data was read, the script that asks for a newer page, and
+    the policy that lets it ask. `kind` is DRAWN, or COPY for the page of the last build."""
+    for anchor in LIVE_ANCHORS:
+        if page.count(anchor) != 1:
+            raise ValueError(f"the page must hold {anchor!r} once, not {page.count(anchor)} times")
+    line = f'<p class="label" id="live" data-live="{esc(kind)}">{esc(text)}</p>'
+    script = f'<script id="gantry-live">{_script("static/live.js")}</script>'
+    return (page.replace(POLICY_END, "form-action 'none'; connect-src 'self'\">").replace(MAIN, MAIN + line)
+            .replace(BODY_END, script + BODY_END))
+
+
 def render_lanes(value) -> str:
     """The page, from the value of gantry/lane_board.py or from what JSON gives back for it."""
     return fill(asset("templates/lanes.html"), LEAF_COLOURS=leafbox.colours(), PHASE_CSS=leafbox.phases_css(),

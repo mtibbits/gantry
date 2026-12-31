@@ -160,7 +160,7 @@ What a run does (`gantry` here is `python3 -m gantry` when you run in place):
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md)).
 - `gantry serve --config <file>` serves that live build on the
   installation's private network until it is stopped, answering only
-  requests addressed to it
+  requests addressed to it. With one key it draws the lane board live
   ([docs/refresh-and-serve.md](docs/refresh-and-serve.md#serving-the-pages)).
 - `gantry snapshot --project <name>` prints one machine's Claude sessions,
   what each is doing and devagent's state, for the projects you name, as JSON.
@@ -349,7 +349,11 @@ holds only the tool, its documentation and made-up sample data.
 - `gantry build` opens no connection, and a page loads nothing from outside
   itself. `gantry serve` listens only on the address your installation
   config names, and answers only requests addressed to it
-  ([serving the pages](docs/refresh-and-serve.md#serving-the-pages)).
+  ([serving the pages](docs/refresh-and-serve.md#serving-the-pages)). It opens a
+  connection only to draw
+  [the live lane board](docs/refresh-and-serve.md#the-live-lane-board), when that is
+  turned on. Each build then also writes `live-data.json` in the output folder: it
+  holds whole checklists and STUCK files, and no request can get it.
   [docs/refresh-and-serve.md](docs/refresh-and-serve.md) describes it and
   `gantry refresh`.
   `gantry machine-serve` answers readers on the one address it is given, and

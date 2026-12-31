@@ -8,6 +8,11 @@ fixed headers and the clean end are the ones every Gantry server shares
 before any file is touched. Every file it serves is read through
 gantry/roots.py under the roots of the "serve" purpose, which has no writable
 root (docs/refresh-and-serve.md).
+
+With [serve] live_pages it draws the lane board on request (#290,
+gantry/live_page.py). Then, and only then, it opens connections: to the
+machines and the Prometheus server that the config names. It never sends the
+file it draws from, gantry/live_data.py's, which holds private text.
 """
 
 import os
@@ -20,8 +25,8 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 
-from gantry import http_rules
-from gantry.config import ConfigError, error_reason, quoted
+from gantry import http_rules, live_data, live_fetch
+from gantry.config import ConfigError, error_reason, live_pages_on, quoted
 from gantry.http_rules import (
     CANNOT_LISTEN,
     READ_TIMEOUT_SECONDS,
@@ -37,9 +42,11 @@ from gantry.http_rules import (
     serve_until_stopped,
 )
 from gantry.http_rules import wait_for_stop as _wait
+from gantry.live_page import LiveBoard
 from gantry.refresh import GENERATIONS, REFRESH_KEY, read_current
 from gantry.roots import OutsideRoots, entry_confined, is_within, read_bytes_confined, resolve_confined, stat_confined
 from gantry.sites import config_roots
+from gantry.views import lanes
 
 # How many times `current` is read while it names no generation, and the seconds between
 # tries: on Windows a read that meets the refresh job's swap can fail for a moment (#35).
@@ -136,15 +143,16 @@ def content_type(name) -> str:
 
 class _Handler(Answers, BaseHTTPRequestHandler):
     """One request: the shared checks (Answers), then in this order the live generation
-    (503), the target rule and the file (404), then 200.
+    (503), the target rule and the live page or the file (404), then 200.
 
     start_server makes a subclass per call that carries the run's roots, the refresh
-    folder, the bound address, the listed names and the read timeout, so nothing leaks
-    between servers.
+    folder, the live pages, the bound address, the listed names and the read timeout, so
+    nothing leaks between servers.
     """
 
     roots = None
     folder = None
+    live = {}  # the segments of a page drawn on request -> what draws it, from the generation's files
     bodies = BODIES
 
     def answer(self, target):
@@ -152,7 +160,12 @@ class _Handler(Answers, BaseHTTPRequestHandler):
         if generation is None:
             return self.refuse(503)
         segments = target_segments(target)
-        data = None if segments is None else self._file(generation, segments)
+        if segments is None:
+            data = None
+        elif segments in self.live:
+            data = self.live[segments](lambda name: self._file(generation, (name,), own=True))
+        else:
+            data = self._file(generation, segments)
         if data is None:
             return self.refuse(404)
         self.reply(200, data, content_type(segments[-1]))
@@ -175,19 +188,31 @@ class _Handler(Answers, BaseHTTPRequestHandler):
             return None
         return generation if entry.is_dir and not entry.is_link else None
 
-    def _file(self, generation, segments):
+    def _file(self, generation, segments, *, own=False):
         """A regular file's bytes, when it lies inside the generation with links followed;
-        else None. A file gone from a half-deleted generation is gone."""
+        else None. A file gone from a half-deleted generation is gone. The live data file is
+        None too, whatever it is called, unless the server asks for its `own` use."""
         try:
             base = resolve_confined(self.roots, generation, key=REFRESH_KEY)
             path = resolve_confined(self.roots, os.path.join(generation, *segments), key=REFRESH_KEY)
             if not is_within(path, base):
                 return None
-            if not stat.S_ISREG(stat_confined(self.roots, path, key=REFRESH_KEY).st_mode):
+            found = stat_confined(self.roots, path, key=REFRESH_KEY)
+            if not stat.S_ISREG(found.st_mode) or not own and self._is_live_data(base, path, found):
                 return None
             return read_bytes_confined(self.roots, path, key=REFRESH_KEY)
         except (OSError, OutsideRoots, ValueError):
             return None
+
+    def _is_live_data(self, base, path, found) -> bool:
+        """Whether the file, at `path` with the stat result `found`, is live data: by its name, for one in any
+        folder, or as the same file, for a short name, a trailing dot or a hard link."""
+        if path.name.casefold() == live_data.FILE:
+            return True
+        try:
+            return os.path.samestat(found, stat_confined(self.roots, base / live_data.FILE, key=REFRESH_KEY))
+        except FileNotFoundError:
+            return False
 
 
 class _Server(Listener, ThreadingHTTPServer):
@@ -212,8 +237,10 @@ def start_server(config, *, port=None, read_timeout=None):
     if config.refresh.dir is None:
         raise ConfigError(NO_DIR.format(config=config.path))
     roots = config_roots(config, purpose="serve")
+    live = {(lanes.PAGE,): LiveBoard(config, roots, live_fetch).page} if live_pages_on(config) else {}
     handler = type("Handler", (_Handler,), {
-        "roots": roots, "folder": config.refresh.dir, "bound": address, "hostnames": config.serve.hostnames,
+        "roots": roots, "folder": config.refresh.dir, "live": live, "bound": address,
+        "hostnames": config.serve.hostnames,
         "timeout": READ_TIMEOUT_SECONDS if read_timeout is None else read_timeout})
     server_class = type("Server", (_Server,), {"address_family": socket.AF_INET6} if address.version == 6 else {})
     server = server_class((str(address), config.serve.port if port is None else port), handler)

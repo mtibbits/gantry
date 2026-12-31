@@ -8,7 +8,7 @@ const http = require("http");
 const { createRequire } = require("module");
 const readline = require("readline");
 const { pathToFileURL } = require("url");
-const { types } = require("util");
+const { isDeepStrictEqual, types } = require("util");
 
 // Each open page's record, by its window: jsdom's own calls name a window,
 // and an inline script runs inside the JSDOM constructor, before it returns.
@@ -228,6 +228,8 @@ function beforeParse(page, window) {
     installClock(page, window);
     installNetwork(page, window, page.errors);
   }
+  // The history entry outlives its document, so a reload keeps its state (#290).
+  if (page.historyState !== null) window.history.replaceState(window.JSON.parse(page.historyState), "");
 }
 
 function settle() {
@@ -368,10 +370,24 @@ async function readSource(source) {
   return fs.readFileSync(source.path, "utf8");
 }
 
+// history.state as JSON text. A browser clones it, and a Map or a Date with it;
+// a state that JSON changes is refused, never carried over as something else.
+function stateText(window) {
+  const state = window.history.state;
+  try {
+    const text = JSON.stringify(state);
+    if (isDeepStrictEqual(window.JSON.parse(text), state)) return text;
+  } catch (e) {
+    // A cycle, or a value with no JSON text: the refusal below.
+  }
+  throw new PageError("reload: the harness cannot keep a history.state that JSON does not hold");
+}
+
 // Load the page again from where it was opened, into the same record: the
 // clock, visibility, status, request log and counts are kept; the old
 // window and its timers are dropped. A failed read closes the page.
 async function reload(page) {
+  page.historyState = stateText(page.window);
   let text;
   try {
     text = await readSource(page.source);
@@ -434,6 +450,8 @@ async function load(source, clock, errors, scrolls = false) {
     pendingReload: false,
     carried: 0,
     closed: false,
+    // The history entry's state as JSON text, taken at a reload; null on a page opened new.
+    historyState: null,
   };
   try {
     await build(page, await readSource(source));

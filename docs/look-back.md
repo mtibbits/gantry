@@ -441,7 +441,7 @@ build writes none.
   the other. The links give no count for that reason.
 - **With no actuals** the pages are still written, each with the reason in
   place of its figures.
-- **Older pages.** `gantry build` deletes nothing, so the page of an older
+- **Older pages.** `gantry build` deletes no page, so the page of an older
   week from an earlier build stays in the output folder. No page links it.
   `gantry refresh` builds each generation in a new folder, so such pages are
   not there.

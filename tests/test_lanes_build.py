@@ -265,7 +265,7 @@ def test_doc_states_the_page():
     for phrase in ("is a picture of one moment", "120 seconds unless the config says otherwise",
                    "does not turn to `needs you`", "at 00:00 UTC of that day", "`unknown` as soon as the page opens",
                    "A machine's health is as old as the page", "a build reads no health",
-                   "gives `refused` as the snapshot's reason", "does not say that its own machine is down",
+                   "gives `refused` as the snapshot's reason", "does not always say that its own machine is down",
                    "turns to the quiet `unknown`, with `Before that: machine down: …`"):
         assert phrase in limits, phrase
     assert {"the-page", "the-pages-value", "what-the-page-does-not-say"} <= heading_slugs(text)

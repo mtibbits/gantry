@@ -10,9 +10,10 @@ page.
 The [lane board](lane-board.md#the-words-of-a-machine) shows each machine's
 health, and what it means for the machine's lanes.
 
-**Nothing asks Prometheus yet.** `gantry serve` will. `gantry build` never does:
-with a server's address in the config, each machine is `unknown`, `not read by a
-build`. A build shows a health only from a [file of answers](#the-health-file).
+**Only `gantry serve` asks Prometheus**, for
+[the live lane board](refresh-and-serve.md#the-live-lane-board). `gantry build`
+never does: with a server's address in the config, each machine is `unknown`,
+`not read by a build`. A build shows a health only from a [file of answers](#the-health-file).
 
 ## The healths
 

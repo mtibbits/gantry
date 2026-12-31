@@ -48,7 +48,8 @@ docs/refresh-and-serve.md). Exit codes:
 - 1: a config error, or devagent's portfolio JSON missing, unreadable, not
   JSON or of another schema major (nothing is written); the full build wrote no site page (the index is still
   written) or cannot write the index or the output folder, daily.html cannot be made or written, the week page
-  cannot be rendered or written, lanes.html cannot be made or written, a
+  cannot be rendered or written, lanes.html cannot be made or written,
+  live-data.json cannot be written or removed, a
   look-back page cannot be rendered or written or the look-back weeks cannot
   be worked out, the plan file cannot be written, or strategic.html cannot be
   made or written; `--site` names no
@@ -495,7 +496,7 @@ def _build_all(config, *, marker=False):
     # Without the strategic page it has no headline or shares either (#23). A look-back line is a page
     # that could not be drawn or written, or the weeks not worked out (#300).
     plan_line = None if plan_error is None else f"cannot write {PLAN_FILE}: {plan_error}"
-    errors = [error for error in (result.daily_error, result.week_error, result.lanes_error,
+    errors = [error for error in (result.daily_error, result.week_error, result.lanes_error, result.live_data_error,
                                   *result.look_back_errors, plan_line, result.strategic_error) if error is not None]
     for error in errors:
         print(f"gantry: error: {_flagged(error, marker)}", file=sys.stderr)

@@ -42,10 +42,10 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import actuals, binding, lane_board, milestone, strategic, thieves, wbs_history
+from gantry import actuals, binding, lane_board, live_data, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
-from gantry.config import Config, error_reason
+from gantry.config import Config, error_reason, live_pages_on
 from gantry.crosssite import resolve_foreign
 from gantry.devagent_records import (
     NOT_READ,
@@ -66,7 +66,7 @@ from gantry.portfolio_file import Portfolio, PortfolioEntry, report_entries
 from gantry.portfolio_json import PortfolioInput, read_portfolio
 from gantry.render import stamp_html
 from gantry.requirements import in_trace_sites
-from gantry.roots import OutsideRoots, Roots, mkdir_confined, stat_confined, write_confined
+from gantry.roots import OutsideRoots, Roots, mkdir_confined, remove_confined, stat_confined, write_confined
 from gantry.sites import (
     EMPTY_DEVDOC_DIR,
     NO_DEVDOC_DIR,
@@ -119,6 +119,11 @@ DAILY_FALLBACK_ERROR_BARE = "nor its fallback page: {type}"
 LANES_WRITE_ERROR = "cannot write lanes.html: {why}"
 LANES_RENDER_ERROR = "cannot render lanes.html: {type}: {message}"
 LANES_RENDER_ERROR_BARE = "cannot render lanes.html: {type}"
+# The live data file's (#290): it could not be made or written, or an earlier build's could not be removed.
+LIVE_DATA_WRITE_ERROR = "cannot write live-data.json: {why}"
+LIVE_DATA_REMOVE_ERROR = "cannot remove live-data.json: {why}"
+LIVE_DATA_ERROR = "cannot write live-data.json: {type}: {message}"
+LIVE_DATA_ERROR_BARE = "cannot write live-data.json: {type}"
 # strategic.html's, in the week view's forms (#23): a model or render fault, or a write fault.
 STRATEGIC_WRITE_ERROR = "cannot write strategic.html: {why}"
 STRATEGIC_RENDER_ERROR = "cannot render strategic.html: {type}: {message}"
@@ -224,6 +229,9 @@ class BuildResult:
     # when the reading failed. lanes_error is then set there, or later by write_all, as week_error is.
     lanes: lane_board.LaneInputs | None = None
     lanes_error: str | None = None
+    # Set by write_all when live-data.json (#290) could not be written or removed: the clause after
+    # "gantry: error: ", naming no path. Every page is written all the same.
+    live_data_error: str | None = None
     # Set by write_all when strategic.html could not be made or written (#23): the clause after
     # "gantry: error: ", naming no path. The index then has no headline or shares, and its own list of
     # views no link to it.
@@ -881,8 +889,8 @@ def why_not_written(e: Exception, roots, folder=None, what=None) -> str:
 
 def write_all(result):
     """Render every view once, then write each page, then daily.html (#34), the week view, lanes.html (#288),
-    the look-back pages (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index; delete nothing
-    (#292).
+    the look-back pages (#300), strategic.html (#23), rtm.csv and rtm.html (#73), then the index, and last
+    live-data.json (#290); delete nothing (#292) but a live-data.json that this build does not write.
 
     Returns (result, written paths, index error). A page that cannot be
     written turns its site into a not-built one in the returned result.
@@ -1018,7 +1026,39 @@ def write_all(result):
             index_error = _write_view(result, out, nav.INDEX, index_text, INDEX_WRITE_ERROR)
         if index_error is None:
             written.append(out / nav.INDEX)
-    return result, written, index_error
+    error = _write_live_data(result, out, written)
+    return replace(result, live_data_error=error), written, index_error
+
+
+def _live_data(result) -> live_data.LiveData:
+    record = None if result.update is None else result.update.record
+    updated = None if record is None or record.last_ok_at is None else datetime.fromisoformat(record.last_ok_at)
+    return live_data.LiveData(
+        result.lanes.planning, result.stamp, result.sample_mode, updated, tuple(result.pages), result.views,
+        result.look_back_newest, tuple(live_data.BarLink(link.label, link.address) for link in result.config.links),
+        tuple(result.config.machines))
+
+
+def _write_live_data(result, out, written):
+    """Write the live data file (#290) beside a lane board that this build wrote, and add it to `written`. In any
+    other case remove the one an earlier build left: it holds the text of private files. None, or what failed."""
+    path = out / live_data.FILE
+    if not live_pages_on(result.config) or out / lanes.PAGE not in written:
+        try:
+            remove_confined(result.roots, path, key="output_dir")
+        except FileNotFoundError:
+            pass
+        except (OSError, OutsideRoots) as e:
+            return LIVE_DATA_REMOVE_ERROR.format(why=why_not_written(e, result.roots))
+        return None
+    try:
+        write_confined(result.roots, path, live_data.to_bytes(_live_data(result)), key="output_dir")
+    except (OSError, OutsideRoots) as e:
+        return LIVE_DATA_WRITE_ERROR.format(why=why_not_written(e, result.roots))
+    except Exception as e:  # the build has not ended, and the pages are good
+        return render_reason(e, result.roots, (LIVE_DATA_ERROR, LIVE_DATA_ERROR_BARE))
+    written.append(path)
+    return None
 
 
 def _write_view(result, out, file, text, form):

@@ -17,9 +17,9 @@ RULES_PATH = HERE / "page_script" / "page_rules.json"
 
 CSP_CONTENT = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
 CSP_META = '<meta http-equiv="Content-Security-Policy" content="' + CSP_CONTENT + '">'
-# The one page whose script asks its own address, and the policy it needs there (#330).
-CONNECT_PAGE = "daily.html"
-CONNECT_SCRIPT_ID = "gantry-page"
+# The pages with a script that asks the page's own address, each with that script's id, and the policy it needs
+# there: the daily page (#330), and the lane board as `gantry serve` sends it (#290).
+CONNECT_SCRIPTS = {"daily.html": "gantry-page", "lanes.html": "gantry-live"}
 CONNECT_CSP_CONTENT = CSP_CONTENT + "; connect-src 'self'"
 RULE_KEYS = ("allowed_attrs", "allowed_tags", "own_script_ids")
 # Attributes that only an <a> to an outside address may carry, whatever the rules file allows (#293).
@@ -466,8 +466,8 @@ def _resource_lines(events, links, machine_links):
 
 def _page_csp(events, page_name):
     """The one policy this page must carry: a caller that names no page gets every other page's (#330)."""
-    asks = page_name == CONNECT_PAGE and any(
-        e.is_start and e.tag == "script" and _attr(e, "id") == CONNECT_SCRIPT_ID for e in events)
+    asks = page_name in CONNECT_SCRIPTS and any(
+        e.is_start and e.tag == "script" and _attr(e, "id") == CONNECT_SCRIPTS[page_name] for e in events)
     return CONNECT_CSP_CONTENT if asks else CSP_CONTENT
 
 
@@ -506,8 +506,8 @@ def assert_no_external_resources(page, links=(), page_name=None, machine_links=(
     navigation bar and nowhere else (#293). `machine_links` holds the address of each machine's own link, or
     None, in the config's order: each is accepted beside that machine's health and nowhere else (#289). With
     neither, every absolute link is refused.
-    `page_name` is the page's path under the output folder: CONNECT_PAGE, when it has its script,
-    must carry CONNECT_CSP_CONTENT, and every other page CSP_CONTENT (#330)."""
+    `page_name` is the page's path under the output folder: one in CONNECT_SCRIPTS, when it has the script
+    named there, must carry CONNECT_CSP_CONTENT, and every other page CSP_CONTENT (#330, #290)."""
     links, machine_links = check_links(links), check_machine_links(machine_links)
     events = _scan(page)
     lines = _resource_lines(events, links, machine_links) + _head_lines(events, _page_csp(events, page_name))
