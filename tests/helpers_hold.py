@@ -1,4 +1,5 @@
 """One issue held on a question by a devagent release's own scripts (#284), for tests/test_question_contract.py.
+`run` alone also serves tests/test_command_contract.py.
 
 A plain module, like helpers_devagent. Everything is written under the caller's tmp_path: a devagent home,
 a planning folder with the one issue, and the question file. The scripts get only PATH, HOME, DA_HOME, TZ
@@ -48,9 +49,10 @@ class Held:
         return run(self.tree, self.home, script, *args)
 
 
-def run(tree, home, script, *args):
-    env = {**writer_env(home), "DA_HOME": str(home)}
-    return subprocess.run(["bash", str(tree / "scripts" / script), *map(str, args)], env=env, cwd=home,
+def run(tree, home, script, *args, env=(), cwd=None):
+    """`env` adds to the few variables a script gets, or replaces one; `cwd` is its working folder, else `home`."""
+    env = {**writer_env(home), "DA_HOME": str(home), **dict(env)}
+    return subprocess.run(["bash", str(tree / "scripts" / script), *map(str, args)], env=env, cwd=cwd or home,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 
