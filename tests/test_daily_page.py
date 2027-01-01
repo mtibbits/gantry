@@ -889,10 +889,10 @@ def write_record(folder, now, **changes):
     (folder / "refresh" / "update.json").write_bytes(json.dumps({**record, **changes}).encode("utf-8"))
 
 
-def install(folder, now=NOW):
+def install(folder, now=NOW, tail="", **raw):
     """The config of two sites, an empty fires list and a fresh update record: a build of it confirms everything."""
-    config = write_site_tree(folder, {"alpha": SITE, "beta": SITE}, tail='\n[refresh]\ndir = "refresh"\n',
-                             fires_list='"fires.md"')
+    config = write_site_tree(folder, {"alpha": SITE, "beta": SITE}, tail='\n[refresh]\ndir = "refresh"\n' + tail,
+                             fires_list='"fires.md"', **raw)
     (folder / "fires.md").write_bytes(b"")
     write_record(folder, now)
     return config

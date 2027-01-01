@@ -174,8 +174,9 @@ def test_no_lane_plan_writes_the_same_files(tmp_path, monkeypatch):
     kept = without_entries(files)
     assert kept.keys() == bare.keys()
     assert re.sub(rb"\s+", b"", kept["index.html"]) == re.sub(rb"\s+", b"", bare["index.html"])
-    assert {path: data for path, data in kept.items() if path != "index.html"} == {
-        path: data for path, data in bare.items() if path != "index.html"}
+    assert b'<section id="do">' in kept["daily.html"] and b'id="do' not in bare["daily.html"]
+    others = kept.keys() - {"index.html", "daily.html"}
+    assert {path: kept[path] for path in others} == {path: bare[path] for path in others}
     assert stdout.replace(f"{copy / 'out' / 'lanes.html'}\n", "") == bare_stdout
     assert (stderr, stdout.count("lanes.html")) == (bare_stderr, 1)
 

@@ -524,10 +524,12 @@ def running(value):
 
 def test_waiting_on_its_own_job_is_running():
     got = do(h.lane(6, 7, 8), h.read("gannet", h.record(6), h.session("waiting_on_job", 6), h.record(7),
-                                     h.session("working", 7), h.session("working", 7), h.session("working")))
+                                     h.session("working", 7), h.session("working", 7), h.session("working"),
+                                     replace(h.session("working"), site="harbor")))
     assert items(got) == [] and got["state"] == "unchecked"
     assert running(got) == ["harbor:Issue-6, on gannet", "harbor:Issue-7, on gannet",
-                            "a session whose issue is not known, on gannet"]
+                            "a session whose issue is not known, on gannet",
+                            "a session of harbor whose issue is not known, on gannet"]
     assert got["running"][0]["href"] == "sites/harbor.html#leaf-Issue-6" and got["running"][2]["href"] is None
     # What an old snapshot says is no longer running, and an issue with an item is not listed twice.
     assert running(do(h.lane(6), h.old("gannet", h.record(6), h.session("working", 6)))) == []

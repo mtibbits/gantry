@@ -94,6 +94,7 @@ LATE_TEXT = "cannot confirm: {machine}'s snapshot is no longer current"
 
 RUNNING_TEXT = "{issue}, on {machine}"
 RUNNING_NO_ISSUE = "a session whose issue is not known, on {machine}"
+RUNNING_OF = "a session of {site} whose issue is not known, on {machine}"
 
 # What could not be confirmed.
 NOT_WORKED_OUT = "the lanes could not be worked out"
@@ -452,7 +453,8 @@ class _Items:
             if one.past or session.state not in WORKING_WHY:
                 continue
             if session.issue is None:
-                found[n] = {"text": RUNNING_NO_ISSUE.format(machine=one.machine), "href": None}
+                text = RUNNING_NO_ISSUE if session.site is None else RUNNING_OF
+                found[n] = {"text": text.format(site=session.site, machine=one.machine), "href": None}
             elif anchor(self.roots, *key) not in listed:
                 href = self.item(NEXT, key)["href"] if key in self.issues else None
                 text = RUNNING_TEXT.format(issue=_named(key), machine=one.machine)
