@@ -3,6 +3,7 @@
 The records, machines and lanes come from helpers_lanes, through the real prefer_records and decide_lanes.
 """
 
+import itertools
 import json
 import types
 from dataclasses import replace
@@ -11,13 +12,15 @@ from pathlib import PurePath
 
 import helpers_lanes as h
 import pytest
+import test_lane_states
 from test_devagent_commands import HOSTILE
 from test_lane_states import hostile_board, hostile_text
 
 from gantry import devagent_commands as dc
-from gantry import do_list, lane_board, phases
-from gantry.lane_states import NEEDS, PERSON_RULES
+from gantry import do_list, lane_board, lane_plan, phases
+from gantry.lane_states import NEEDS, PERSON_RULES, STATES
 from gantry.links import item_anchor
+from gantry.live_snapshot import BY_SERVER
 from gantry.machine_health import AWAY, DOWN, UP
 from gantry.roots import Root, Roots
 
@@ -237,7 +240,7 @@ def test_source_table(kind):
         else:
             assert items(got) == []
     assert items(do(lane, h.missing("gannet"))) == []
-    assert items(do(lane, h.missing("gannet", lane_board.BY_SERVER))) == []
+    assert items(do(lane, h.missing("gannet", BY_SERVER))) == []
 
 
 @pytest.mark.parametrize("kind", [*HELD_KINDS, "merge"])
@@ -510,3 +513,266 @@ def test_it_changes_nothing_it_is_given():
     given = inputs(h.lane(6, 7), h.read("gannet", *NEED_KINDS["question"], h.record(7)))
     before = repr(given)
     assert do_list.do_value(given, **OPTIONS) == do_list.do_value(given, **OPTIONS) and repr(given) == before
+
+
+# --- what is running --------------------------------------------------------------------------
+
+
+def running(value):
+    return [one["text"] for one in value["running"]]
+
+
+def test_waiting_on_its_own_job_is_running():
+    got = do(h.lane(6, 7, 8), h.read("gannet", h.record(6), h.session("waiting_on_job", 6), h.record(7),
+                                     h.session("working", 7), h.session("working", 7), h.session("working")))
+    assert items(got) == [] and got["state"] == "unchecked"
+    assert running(got) == ["harbor:Issue-6, on gannet", "harbor:Issue-7, on gannet",
+                            "a session whose issue is not known, on gannet"]
+    assert got["running"][0]["href"] == "sites/harbor.html#leaf-Issue-6" and got["running"][2]["href"] is None
+    # What an old snapshot says is no longer running, and an issue with an item is not listed twice.
+    assert running(do(h.lane(6), h.old("gannet", h.record(6), h.session("working", 6)))) == []
+    got = do(h.lane(6), h.read("gannet", h.record(6, stuck=h.STUCK), h.session("working", 6)))
+    assert running(got) == [] and only(got)["kind"] == "stuck"
+
+
+# --- what could not be confirmed --------------------------------------------------------------
+
+NO_ISSUE = "the session berth on gannet {what}, and its issue is not known"
+
+
+def test_a_machine_that_is_missing_old_or_read_in_part_is_named():
+    lanes = [h.lane(6), h.lane(7, title="stone")]
+    late = ", so nothing is known of the lanes cranes, stone"
+    for machine, line in (
+            (h.missing("gannet"), "gannet: a reason" + late),
+            (h.old("gannet"), "gannet: a reason" + late),
+            (h.read("gannet", not_read=[("sessions", "no list")]), "gannet: sessions not read: no list" + late),
+            (h.read("gannet", not_read=[("transcripts", "no folder")]), "gannet: transcripts not read: no folder"),
+            (h.read("gannet", not_read=[("dependencies", "a bad byte", "harbor")]),
+             "gannet: dependencies of harbor not read: a bad byte"),
+            (h.missing("gannet", BY_SERVER), "gannet: not read by a build" + late)):
+        got = do(lanes, machine)
+        assert got["unconfirmed"] == [line]
+        if "transcripts" not in line and "dependencies" not in line:
+            assert (got["state"], got["text"]) == ("cannot-confirm", f"cannot confirm: {line}")
+        assert got["checked"] is None and got["state"] != "none"
+
+
+def test_a_machine_with_an_item_is_not_named_twice():
+    healths = [h.health("gannet", DOWN)]
+    got = do(h.lane(6), h.missing("gannet"), health=healths)
+    assert only(got)["kind"] == "down" and got["unconfirmed"] == []
+    assert "nothing is known of the lane cranes" in only(got)["why"]
+    assert (got["state"], got["text"]) == ("needs-unconfirmed",
+                                           "1 thing needs you; cannot confirm the list is complete")
+    got = do(h.lane(6), h.missing("gannet"), health=[h.health("gannet", AWAY)])
+    assert items(got) == []
+    assert got["unconfirmed"] == ["gannet: it travels and is out of reach, so nothing is known of the lane cranes"]
+
+
+def test_an_unknown_session_lane_or_record_is_named():
+    def lines(*content, lanes=h.lane(6), **parts):
+        got = do(lanes, h.read("gannet", *content, **parts))
+        assert got["state"] in ("cannot-confirm", "needs-unconfirmed") and got["checked"] is None
+        return got["unconfirmed"]
+
+    assert lines(h.record(6), h.session("unknown", 6, name="berth")) == [
+        "what the session berth on harbor:Issue-6 is doing is not known"]
+    assert lines(h.record(6), h.session("unknown", name="berth")) == [
+        "what the session berth on gannet is doing is not known"]
+    bad = ("checklist", "a bad byte", "harbor", "Issue-6")
+    assert lines(not_read=[bad]) == ["gannet: checklist of harbor:Issue-6 not read: a bad byte",
+                                     "the records of harbor:Issue-6 are not known: a bad byte"]
+    assert lines(h.record(6, UNUSABLE["checklist_no_steps"])) == [
+        "the checklist of harbor:Issue-6 cannot be used: checklist.md has no step line"]
+    assert lines(lanes=h.lane(complete=False)) == [
+        "cranes: some entries of this lane could not be read from the lane plan"]
+
+
+@pytest.mark.parametrize(("fields", "what"), [
+    ({"state": "needs_operator"}, "waits for you"),
+    ({"state": "idle", "stopped_before": h.BREAK}, "stopped at a phase break"),
+])
+def test_a_session_with_no_issue_that_asks_is_named(fields, what):
+    got = do(h.lane(h.held(6)), h.read("gannet", h.session(**fields, name="berth")))
+    assert got["unconfirmed"] == [NO_ISSUE.format(what=what)] and got["state"] == "cannot-confirm"
+    assert do(h.lane(h.held(6)), h.read("gannet", h.session("idle")))["unconfirmed"] == []
+
+
+@pytest.mark.parametrize("kind", lane_plan.KINDS)
+def test_a_lane_plan_that_hides_something_is_named(kind):
+    problem = lane_plan.LaneProblem(kind, "lane[1]", "a fault.")
+    got = do(h.lane(h.held(6)), h.read("gannet"), problems=[problem])
+    harmless = kind in (lane_plan.REPEATED_ISSUE, lane_plan.NO_LEAF)
+    assert got["unconfirmed"] == ([] if harmless else ["the lane plan, lane[1]: a fault."])
+
+
+def test_a_parted_copy_with_a_stuck_file_is_named():
+    a, b, c = (h.entry(f"entry {n}", 100 - n, step="draft") for n in range(3))
+
+    def copy(*log, **more):
+        return h.record(6, h.checklist("x pull", "~ draft", log=log), **more)
+
+    other = h.stuck_text("2026-01-20T08:00:00+00:00")
+    got = do(h.lane(6), h.read("gannet", copy(a, b, stuck=h.STUCK)), h.read("tern", copy(a, c, stuck=other)))
+    unused = {"gannet": "tern", "tern": "gannet"}[only(got)["machine"]]
+    assert got["unconfirmed"] == [f"another copy of harbor:Issue-6, on {unused}, has a STUCK file"]
+    # One that is no news: the same STUCK file, or a copy that is only older.
+    got = do(h.lane(6), h.read("gannet", copy(a, b, stuck=h.STUCK)), h.read("tern", copy(a, c, stuck=h.STUCK)))
+    assert got["unconfirmed"] == []
+    got = do(h.lane(6), h.read("gannet", copy(a, b, c)), h.read("tern", copy(a)))
+    assert got["unconfirmed"] == []
+
+
+@pytest.mark.parametrize("loose", [False, True])
+def test_a_merge_wait_that_cannot_be_read_is_named(loose):
+    """#371: devagent's `waiting (gate)` has no need, so nothing else would tell of it."""
+    def lines(*messages, minutes=5):
+        content = h.record(6, h.merging(*messages, minutes=minutes))
+        lane = h.lane(h.held(1)) if loose else h.lane(6)
+        return do(lane, h.read("gannet", content))["unconfirmed"]
+
+    assert lines("waiting (gate): merge gate open: check the crane") == [
+        "harbor:Issue-6 waits at its merge step, and for what is not known"]
+    assert lines() == ["harbor:Issue-6 waits at its merge step, and for what is not known"]
+    assert lines(CI) == []
+    got = do(h.lane(6), h.missing("gannet"), planning=[h.record(6, h.merging(CI))])
+    assert "harbor:Issue-6 waits at its merge step, and for how long is not known" in got["unconfirmed"]
+
+
+# --- the state --------------------------------------------------------------------------------
+
+NOTHING = (h.lane(h.held(6)), [h.read("gannet")])
+START_ONE = (h.lane(6), [h.read("gannet")])
+START_TWO = ([h.lane(6), h.lane(7, title="stone")], [h.read("gannet")])
+NEEDS_ONE = (h.lane(6), [h.read("gannet", h.record(6, stuck=h.STUCK))])
+NEEDS_TWO = (h.lane(6, 7), [h.read("gannet", h.record(6, stuck=h.STUCK), h.record(7, stuck=h.STUCK))])
+IN_PART = (h.lane(6, 7), [h.read("gannet", h.record(6, stuck=h.STUCK), h.record(7, stuck=h.STUCK), not_read=PART)])
+SILENT = (h.lane(6), [h.missing("gannet")])
+OLD_DATA = {"reasons": ["no data-root update recorded"]}
+UNCHECKED = ("unchecked", "cannot confirm: this page has not checked its age")
+
+
+@pytest.mark.parametrize(("given", "options", "state", "text", "comforting"), [
+    (NEEDS_ONE, {}, "needs", "1 thing needs you", False),
+    (NEEDS_TWO, {"fires": True}, "needs", "2 things need you", False),
+    (IN_PART, {}, "needs-unconfirmed", "2 things need you; cannot confirm the list is complete", False),
+    (NEEDS_ONE, OLD_DATA, "needs-unconfirmed", "1 thing needs you; cannot confirm the list is complete", False),
+    (SILENT, {}, "cannot-confirm",
+     "cannot confirm: gannet: a reason, so nothing is known of the lane cranes", False),
+    (SILENT, OLD_DATA, "cannot-confirm",
+     "cannot confirm: gannet: a reason, so nothing is known of the lane cranes", False),
+    (NOTHING, OLD_DATA, "cannot-confirm", "cannot confirm: no data-root update recorded", False),
+    (NOTHING, {"fires": True}, "fires-only", "only the fires above", True),
+    (START_ONE, {"fires": True}, "fires-only", "only the fires above; 1 lane can start", True),
+    (START_TWO, {"fires": True}, "fires-only", "only the fires above; 2 lanes can start", True),
+    (START_ONE, {}, "can-start", "nothing to decide; 1 lane can start", True),
+    (START_TWO, {}, "can-start", "nothing to decide; 2 lanes can start", True),
+    (NOTHING, {}, "none", "nothing needs you", True),
+])
+def test_state_table(given, options, state, text, comforting):
+    lanes, machines = given
+    got = do(lanes, *machines, options={**options, "sample": True})
+    assert (got["state"], got["text"], got["checked"]) == (state, text, None)
+    got = do(lanes, *machines, options=options)
+    if comforting:
+        assert (got["state"], got["text"]) == UNCHECKED and got["checked"] == {"state": state, "text": text}
+    else:
+        assert (got["state"], got["text"], got["checked"]) == (state, text, None)
+
+
+def test_every_state_is_in_the_table():
+    rows = next(mark for mark in test_state_table.pytestmark if mark.name == "parametrize").args[1]
+    assert {row[2] for row in rows} | {"unchecked"} == set(do_list.DO_STATES)
+    assert {row[2] for row in rows if row[4]} == set(do_list.COMFORTING)
+
+
+def test_can_start_beside_other_things():
+    lanes = [h.lane(6), h.lane(7, title="stone")]
+    merging = h.record(6, h.merging(WAIT))
+    for machines, options, text in (
+            ([h.read("gannet", merging)], {}, "1 thing needs you"),
+            ([h.read("gannet", merging)], {"fires": True}, "1 thing needs you"),
+            ([h.read("gannet", h.record(6, h.DONE)), h.missing("tern")], {}, "cannot confirm: tern: a reason"),
+            ([h.read("gannet", h.record(6, h.DONE))], OLD_DATA, "cannot confirm: no data-root update recorded")):
+        got = do(lanes, *machines, options=options)
+        assert (got["text"], got["checked"], len(got["start"])) == (text, None, 1)
+
+
+def test_at_build_counts_questions_and_stuck():
+    def pair(*content, options=None):
+        return do(h.lane(6, 7), h.read("gannet", *content), options=options)["at_build"]
+
+    for stuck in (h.QUESTION, h.STUCK, ANSWERED):
+        assert pair(h.record(6, stuck=stuck)) == {
+            "state": "none-at-build", "text": "nothing on fire at the last build; 1 thing needs you"}
+    assert pair(h.record(6, stuck=h.STUCK), h.record(7, h.merging(WAIT)))["text"].endswith("; 2 things need you")
+    assert pair(h.record(6), h.session("needs_operator", 6)) is None
+    assert pair() is None
+    for options in ({"fires": True}, OLD_DATA):
+        assert pair(h.record(6, stuck=h.STUCK), options=options) is None
+
+
+def test_oldest_and_late_text():
+    def clock(*machines, lanes=h.lane(h.held(6)), **options):
+        got = do(lanes, *machines, options=options)
+        return got["oldest"], got["late_text"]
+
+    gannet, tern = h.read("gannet"), h.read("tern", taken_at=ago(2))
+    late = "cannot confirm: {}'s snapshot is no longer current"
+    assert clock(gannet, tern) == ("2026-01-20T11:58:00Z", late.format("tern"))
+    assert clock(gannet) == ("2026-01-20T11:59:00Z", late.format("gannet"))
+    assert clock(*NEEDS_ONE[1], lanes=NEEDS_ONE[0])[0] == "2026-01-20T11:59:00Z"
+    assert do(*NOTHING[:1], *NOTHING[1])["limit"] == 120
+    # A page that no check changes has nothing to check: the sample, and what could not be confirmed anyway.
+    assert clock(gannet, sample=True) == (None, None)
+    assert clock(gannet, h.missing("tern")) == (None, None)
+
+
+def test_lanes_that_could_not_be_worked_out():
+    got = do_list.do_value(None, **OPTIONS)
+    assert (got["state"], got["text"]) == ("cannot-confirm", "cannot confirm: the lanes could not be worked out")
+    assert items(got) == got["running"] == got["unconfirmed"] == [] and got["checked"] is got["at_build"] is None
+    assert got.keys() == do(*NOTHING[:1], *NOTHING[1]).keys()
+
+
+# --- over every state -------------------------------------------------------------------------
+
+
+def generated():
+    """Two machines, each current, read in part, old or missing, and a third, current one on a sibling issue."""
+    content = {
+        "question": [h.record(6, stuck=h.QUESTION)], "asks": [h.record(6), h.session("needs_operator", 6)],
+        "stopped": [h.record(6), h.session("idle", 6)], "merge": [h.record(6, h.merging(WAIT))],
+        "break": [h.record(6), h.session("idle", 6, stopped_before=h.BREAK)],
+        "works": [h.record(6), h.session("working", 6)], "nothing": [], "done": [h.record(6, h.DONE)],
+    }
+    how = {"current": h.read, "part": lambda *args: h.read(*args, not_read=[("sessions", "a reason")]), "old": h.old,
+           "missing": lambda name, *_: h.missing(name)}
+    for (_, first), (_, second) in itertools.product(content.items(), repeat=2):
+        for one, two in itertools.product(how.values(), repeat=2):
+            for third in ([], [h.record(7), h.session("working", 7)], [h.record(7, h.DONE)]):
+                yield h.lane(6, 7), [one("gannet", *first), two("tern", *second), h.read("plover", *third)], {}
+
+
+def test_never_nothing_while_a_lane_needs_you():
+    cases = [(lanes, machines, options) for lanes, machines, options, *_ in test_lane_states.ALONE.values()]
+    cases += [given for _, *both in test_lane_states.PAIRS.values() for given in both]
+    cases += [*generated(), (*NOTHING, {}), (*START_ONE, {})]
+    met, comforting = set(), set()
+    for lanes, machines, options in cases:
+        given = inputs(lanes, *machines, **options)
+        value = do_list.do_value(given, **{**OPTIONS, "sample": True})
+        board = given.board
+        met |= {lane.state for lane in board.lanes}
+        needs = [need for one in [*board.lanes, *board.loose] for need in one.needs]
+        wanted = {(need.site, need.issue) for need in needs if not need.past or need.kind in ("question", "stuck")}
+        assert {(item["site"], item["issue"]) for item in value["decide"] + value["quick"]} == wanted
+        if any(lane.state == "needs_you" for lane in board.lanes):
+            assert value["state"] in ("needs", "needs-unconfirmed")
+        if value["state"] in do_list.COMFORTING:
+            comforting.add(value["state"])
+            assert all(one.status == "read" and not one.snapshot.not_read for one in given.machines.values())
+            assert all(lane.state != "unknown" for lane in board.lanes) and not value["unconfirmed"]
+        assert not (value["state"] == "none" and value["start"])
+    assert met == set(STATES) and comforting == {"none", "can-start"}

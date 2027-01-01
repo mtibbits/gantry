@@ -18,11 +18,14 @@ from typing import NamedTuple
 from gantry import phases
 from gantry.actuals import leaf_issues
 from gantry.devagent_commands import NO_COMMAND_WHY, command, pull, ship_number
-from gantry.devagent_records import (QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS, QUESTION_OPTION_MALFORMED,
-                                     QUESTION_SECTION_REPEATED, KindMarker)
+from gantry.devagent_records import (MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
+                                     QUESTION_OPTION_MALFORMED, QUESTION_SECTION_REPEATED, WAITING_GLYPH, KindMarker,
+                                     last_merge_wait)
 from gantry.lane_board import is_stranded, lane_time, public
+from gantry.lane_plan import NO_LEAF, REPEATED_ISSUE
 from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, NEED_WHY, NEEDS, NEW,
-                                PARKED, PHASE_BREAK, STOPPED, STUCK, WORKING_WHY, IssueState, Need)
+                                PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY, STOPPED, STUCK, UNKNOWN,
+                                WORKING_WHY, IssueState, Need, stuck_need)
 from gantry.links import item_anchor, leaf_href
 from gantry.live_snapshot import READ
 from gantry.machine_health import AWAY, DOWN
@@ -72,6 +75,41 @@ QUESTION_LABEL, IMPEDIMENT_LABEL, EVIDENCE_LABEL = "Question", "Impediment", "Ev
 STEP_LABEL, REASON_LABEL, TEXT_LABEL = "Step", "Reason", "Text"
 WAITS_LABEL, SAID_LABEL, STRANDED_LABEL = "It waits for", "The last thing it said", "Stranded on it"
 AT_WORK_LABEL = "At work when last heard from"
+
+# What the list as a whole says. With any of the COMFORTING states nothing was left unconfirmed; outside the sample the
+# page's script shows one only after it has checked the age of the page and of the snapshots.
+NEEDS_YOU, NEEDS_UNCONFIRMED, CANNOT_CONFIRM = "needs", "needs-unconfirmed", "cannot-confirm"
+COMFORTING = FIRES_ONLY, CAN_START, NOTHING = "fires-only", "can-start", "none"
+UNCHECKED, NONE_AT_BUILD = "unchecked", "none-at-build"
+DO_STATES = (NEEDS_YOU, NEEDS_UNCONFIRMED, CANNOT_CONFIRM, *COMFORTING, UNCHECKED)
+ONE_NEEDS, SOME_NEED = "1 thing needs you", "{n} things need you"
+ONE_CAN_START, SOME_CAN_START = "1 lane can start", "{n} lanes can start"
+NOT_COMPLETE = "{text}; cannot confirm the list is complete"
+CANNOT_TEXT = "cannot confirm: {reason}"
+UNCHECKED_TEXT = "cannot confirm: this page has not checked its age"
+FIRES_TEXT, FIRES_START_TEXT = "only the fires above", "only the fires above; {lanes}"
+START_TEXT, NOTHING_TEXT = "nothing to decide; {lanes}", "nothing needs you"
+AT_BUILD_TEXT = "nothing on fire at the last build; {text}"
+LATE_TEXT = "cannot confirm: {machine}'s snapshot is no longer current"
+
+RUNNING_TEXT = "{issue}, on {machine}"
+RUNNING_NO_ISSUE = "a session whose issue is not known, on {machine}"
+
+# What could not be confirmed.
+NOT_WORKED_OUT = "the lanes could not be worked out"
+MACHINE_LINE = "{machine}: {why}"
+OUT_OF_REACH = "it travels and is out of reach"
+NOT_READ_PART = "{part} not read: {reason}"
+NOT_READ_OF = "{part} of {of} not read: {reason}"
+SILENT_LANE, SILENT_LANES = "nothing is known of the lane {lanes}", "nothing is known of the lanes {lanes}"
+SESSION_ON = "what the session {session} on {machine} is doing is not known"
+ASKS_NO_ISSUE = "the session {session} on {machine} waits for you, and its issue is not known"
+BREAK_NO_ISSUE = "the session {session} on {machine} stopped at a phase break, and its issue is not known"
+CHECKLIST_LINE = "the checklist of {issue} cannot be used: {why}"
+MERGE_WAITS = "{issue} waits at its merge step, and for {what} is not known"
+PLAN_LINE, PLAN_LINE_WHOLE = "the lane plan, {where}: {message}", "the lane plan: {message}"
+PARTED_STUCK = "another copy of {issue}, on {machine}, has a STUCK file"
+HARMLESS_PROBLEMS = frozenset({REPEATED_ISSUE, NO_LEAF})  # they hide no lane and no issue
 
 
 class _Issue(NamedTuple):
@@ -360,7 +398,7 @@ class _Items:
             return None
         snapshot = self.snapshot(name)
         return {"anchor": item_anchor(public(name, self.roots)), "kind": health, "site": None, "issue": None,
-                "title": name, "href": None, "machine": name, "why": [why],
+                "title": name, "href": None, "machine": name, "why": [why, *filter(None, [self.silent_lanes(name)])],
                 "since": None if snapshot is None else lane_time(snapshot.taken_at), "seen": None,
                 "parts": _part(label, ", ".join(map(_named, keys)) or None), "more": [], "options": [], "steps": [],
                 "no_command": None}, keys
@@ -403,6 +441,117 @@ class _Items:
                     groups[START].append(item)
         return groups
 
+    # What runs, and what is not known.
+
+    def running(self, listed) -> list:
+        """One entry for each issue that a session is at work on and that has no item, and for each such session with no
+        known issue. `listed` holds the anchors of the items."""
+        found = {}
+        for n, one in enumerate(self.sessions):
+            session, key = one.session, (one.session.site, one.session.issue)
+            if one.past or session.state not in WORKING_WHY:
+                continue
+            if session.issue is None:
+                found[n] = {"text": RUNNING_NO_ISSUE.format(machine=one.machine), "href": None}
+            elif anchor(self.roots, *key) not in listed:
+                href = self.item(NEXT, key)["href"] if key in self.issues else None
+                text = RUNNING_TEXT.format(issue=_named(key), machine=one.machine)
+                found.setdefault(key, {"text": text, "href": href})
+        return list(found.values())
+
+    def doubtful(self, name) -> bool:
+        """Whether the machine's snapshot is not current and whole."""
+        result = self.inputs.machines[name]
+        return result.status != READ or bool(result.snapshot.not_read)
+
+    def silent_lanes(self, name) -> str | None:
+        """The lanes that nothing is known of because this machine is silent."""
+        names = [lane.name for lane in self.inputs.board.lanes if lane.state == UNKNOWN
+                 and any(one.machine == name and one.silent is not None for one in lane.runs_on)]
+        return (SILENT_LANE if len(names) == 1 else SILENT_LANES).format(lanes=", ".join(names)) if names else None
+
+    def machine_line(self, name) -> str:
+        result = self.inputs.machines[name]
+        if self.health(name) == AWAY:
+            why = OUT_OF_REACH
+        elif result.status != READ:
+            why = result.reason
+        else:
+            why = "; ".join(
+                NOT_READ_PART.format(part=part.part, reason=part.reason) if part.site is None else
+                NOT_READ_OF.format(part=part.part, reason=part.reason,
+                                   of=_named(filter(None, (part.site, part.issue))))
+                for part in result.snapshot.not_read)
+        lanes = self.silent_lanes(name)
+        return MACHINE_LINE.format(machine=name, why=why if lanes is None else f"{why}, so {lanes}")
+
+    def unconfirmed(self, listed) -> list:
+        """What could not be confirmed, one line each. `listed` holds the anchors of the items."""
+        board, lines = self.inputs.board, []
+        for name in self.inputs.machines:
+            if self.doubtful(name) and item_anchor(public(name, self.roots)) not in listed:
+                lines.append(self.machine_line(name))
+        for one in self.sessions:
+            if not one.past:
+                lines += self.session_line(one)
+        for key, issue in self.issues.items():
+            lines += self.issue_lines(key, issue.state)
+        for lane in board.lanes:
+            # A machine's silence is told above, and so are a session and an issue that are not known.
+            told = (any(one.silent is not None and one.machine in self.inputs.machines for one in lane.runs_on)
+                    or any(one.session.state == "unknown" and not one.past for one in lane.sessions)
+                    or any(issue.not_known is not None for issue in lane.issues))
+            if lane.state == UNKNOWN and not told:
+                lines.append(MACHINE_LINE.format(machine=lane.name, why=lane.reason))
+        for problem in self.inputs.plan.problems:
+            if problem.kind not in HARMLESS_PROBLEMS:
+                form = PLAN_LINE_WHOLE if problem.where is None else PLAN_LINE
+                lines.append(form.format(where=problem.where, message=problem.message))
+        for key, record in self.inputs.records.items():
+            lines += [PARTED_STUCK.format(issue=_named(key), machine=copy.source.machine or "no machine")
+                      for copy in record.conflict if copy.stuck not in (None, record.stuck)]
+        return list(dict.fromkeys(lines))
+
+    @staticmethod
+    def session_line(one) -> list:
+        session = one.session
+        shown = session.name or session.id or "with no name"
+        if session.state == "unknown":
+            if session.issue is not None:
+                return [SESSION_WHY.format(session=shown, issue=_named((session.site, session.issue)))]
+            return [SESSION_ON.format(session=shown, machine=one.machine)]
+        if session.issue is not None:
+            return []
+        if session.state == "needs_operator":
+            return [ASKS_NO_ISSUE.format(session=shown, machine=one.machine)]
+        if session.state == "idle" and session.stopped_before is not None:
+            return [BREAK_NO_ISSUE.format(session=shown, machine=one.machine)]
+        return []
+
+    def issue_lines(self, key, state) -> list:
+        record, shown = self.record(key), _named(key)
+        if state.status == FINISHED or record is not None and record.source is not None and record.source.past:
+            return []  # the machine of an old snapshot is named
+        lines = [] if state.not_known is None else [RECORDS_WHY.format(issue=shown, why=state.not_known)]
+        why = self.unusable(key)
+        if why is not None:
+            lines.append(CHECKLIST_LINE.format(issue=shown, why=why))
+        checklist = record and record.checklist
+        step = checklist and checklist.next_step
+        held = state.stuck is not None and stuck_need(state.stuck) == QUESTION
+        if step and (step.name, step.glyph) == (MERGE_STEP, WAITING_GLYPH) and not held:
+            # lane_states has a need for a rule it knows, and for any other one only with a time.
+            rule, at = last_merge_wait(record.log)
+            if rule is None:
+                lines.append(MERGE_WAITS.format(issue=shown, what="what"))
+            elif rule not in PERSON_RULES and record.source.aware(at) is None:
+                lines.append(MERGE_WAITS.format(issue=shown, what="how long"))
+        return lines
+
+    def oldest(self):
+        """(when the oldest current snapshot was taken, its machine)."""
+        return min((result.snapshot.taken_at, name) for name, result in self.inputs.machines.items())
+
     @staticmethod
     def rank(holds_up, since, place, key):
         return not holds_up, since is None, 0 if since is None else since.timestamp(), place, key
@@ -415,9 +564,51 @@ def _step(say, text) -> dict:
     return {"say": say, "command": text}
 
 
+def _counted(n, one, some) -> str:
+    return one if n == 1 else some.format(n=n)
+
+
+def _state(need, start, fires, reason) -> tuple[str, str]:
+    """(state, text) of the list: for the number of things that need the operator and of lanes that can start, whether
+    the page shows a fire, and the first thing that could not be confirmed."""
+    if need:
+        text = _counted(need, ONE_NEEDS, SOME_NEED)
+        return (NEEDS_YOU, text) if reason is None else (NEEDS_UNCONFIRMED, NOT_COMPLETE.format(text=text))
+    if reason is not None:
+        return CANNOT_CONFIRM, CANNOT_TEXT.format(reason=reason)
+    lanes = _counted(start, ONE_CAN_START, SOME_CAN_START)
+    if fires:
+        return FIRES_ONLY, FIRES_START_TEXT.format(lanes=lanes) if start else FIRES_TEXT
+    return (CAN_START, START_TEXT.format(lanes=lanes)) if start else (NOTHING, NOTHING_TEXT)
+
+
+def _pair(state, text) -> dict:
+    return {"state": state, "text": text}
+
+
 def do_value(inputs, *, roots, pages, fires, reasons, limit, sample) -> dict:
-    """The value. `roots` are the run's; `pages` holds the sites that have a page; `fires` is whether the page shows a
-    fire and `reasons` what else stops it from confirming its fires; `limit` is the age in seconds past which a
-    snapshot is old; `sample` says whether this is the sample."""
-    groups = _Items(inputs, roots, pages).grouped()
-    return public({"reference": lane_time(inputs.reference), **groups}, roots)
+    """The value. `inputs` is None when the lanes could not be worked out. `roots` are the run's; `pages` holds the
+    sites that have a page; `fires` is whether the page shows a fire and `reasons` what else stops it from confirming
+    its fires; `limit` is the age in seconds past which a snapshot is old; `sample` says whether this is the sample."""
+    value = {"reference": None, DECIDE: [], QUICK: [], START: [], "running": [], "unconfirmed": [], "checked": None,
+             "at_build": None, "oldest": None, "limit": limit, "late_text": None}
+    if inputs is None:
+        return {**value, **_pair(CANNOT_CONFIRM, CANNOT_TEXT.format(reason=NOT_WORKED_OUT))}
+    made = _Items(inputs, roots, pages)
+    groups = made.grouped()
+    waiting = [*groups[DECIDE], *groups[QUICK]]
+    listed = {item["anchor"] for item in waiting}
+    unconfirmed = made.unconfirmed(listed)
+    doubts = [*unconfirmed, *(name for name in inputs.machines if made.doubtful(name)), *reasons]
+    state, text = _state(len(waiting), len(groups[START]), fires, doubts[0] if doubts else None)
+    value.update(reference=lane_time(inputs.reference), **groups, running=made.running(listed), unconfirmed=unconfirmed)
+    if not fires and not reasons and any(item["kind"] in (QUESTION, UNFINISHED, STUCK) for item in waiting):
+        text_then = AT_BUILD_TEXT.format(text=_counted(len(waiting), ONE_NEEDS, SOME_NEED))
+        value["at_build"] = _pair(NONE_AT_BUILD, text_then)
+    if not sample and (state == NEEDS_YOU or state in COMFORTING):
+        at, machine = made.oldest()
+        value.update(oldest=lane_time(at), late_text=LATE_TEXT.format(machine=machine))
+        if state in COMFORTING:
+            value["checked"] = _pair(state, text)
+            state, text = UNCHECKED, UNCHECKED_TEXT
+    return public({**value, **_pair(state, text)}, roots)
