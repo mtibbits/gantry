@@ -393,9 +393,10 @@ def seconds_until_closed(sock, deadline) -> float:
         sock.settimeout(deadline.left())
         try:
             if sock.recv(1024) == b"":
-                return time.monotonic() - start
+                break
         except (ConnectionResetError, ConnectionAbortedError):
-            return time.monotonic() - start
+            break
+    return time.monotonic() - start
 
 
 def exchange(server, data: bytes, deadline=None) -> bytes:
@@ -957,15 +958,16 @@ def test_seconds_until_closed_takes_an_ended_connection_as_closed(error):
     assert sock.script == []
 
 
-@pytest.mark.parametrize("reader", ["exchange_to", "seconds_until_closed"])
-def test_a_timeout_still_raises_in_the_readers(monkeypatch, reader):
+def test_a_timeout_still_raises_in_exchange(monkeypatch):
     sock = ScriptedSocket(TimeoutError())
     monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: sock)
     with pytest.raises(TimeoutError):
-        if reader == "exchange_to":
-            exchange_to(("127.0.0.1", 1), b"x")
-        else:
-            seconds_until_closed(sock, Deadline())
+        exchange_to(("127.0.0.1", 1), b"x")
+
+
+def test_a_timeout_still_raises_in_seconds_until_closed():
+    with pytest.raises(TimeoutError):
+        seconds_until_closed(ScriptedSocket(TimeoutError()), Deadline())
 
 
 @CON_3
