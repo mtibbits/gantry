@@ -107,28 +107,40 @@ at the very end of a file with no final line feed is dropped too.
 ## Notes under an entry
 
 A bullet indented two or three spaces is a **note** when it comes after an
-entry or another note, with only blank lines between, unless its text
-reaches a box, a box-like pair (`[]`, `[xx]`, `[WIP]`, followed by a space,
-a tab, the end of the line or a date attempt) or a date attempt through an
-optional number marker and marks alone. A note is not read. This is how a
-phone editor nests a line under an entry:
+entry or another note, with only blank lines and indented text between,
+unless its text reaches a box, a box-like pair (`[]`, `[xx]`, `[WIP]`,
+followed by a space, a tab, the end of the line or a date attempt) or a date
+attempt through an optional number marker and marks alone. A note is not
+read. This is how a phone editor nests a line under an entry, here with a
+note that goes on to a second line:
 
 ```
 - [ ] 2026-10-24 @harbor the release build is red
   - reran it, same failure
+    on both runners
+  - asked for a new runner
 ```
 
-Any other line ends a run of notes: a heading, a paragraph, a thematic
-break, an item that holds nothing, a fence, an entry-like line that
-holds nothing, or a bullet indented four or more spaces that is not an
-entry-like line (a sub-note: the next two-space note is then an entry).
-The same bullet with no entry or note above it (first in the file, or
-after a heading or a paragraph) is an unreadable entry. A two- or
-three-space bullet that starts with a box, a box-like pair or a date is
-always an entry, so `  - [] 2026-10-25 …` and `  - [WIP] still digging`
-under an entry are unreadable entries, not notes, and
-a bullet at column 0 or indented one space is always an entry, so
-`- call the supplier back` with no box is an unreadable fire, not a note.
+In a run of notes, indented text continues the run: a line that starts
+with two spaces or a tab and is not a list item at the top level, an
+entry-like line, a heading, a thematic break or a fence. It is not read.
+So a note, or the entry's own line, may wrap, and a note may have
+sub-notes. A bullet with no box, indented two or three spaces after such
+text, is therefore read as a note. Any line that is not an entry, a
+note, blank or such indented text ends the run: for example a heading or
+a thematic break (up to three spaces in), a fence, an item that holds
+nothing, an entry-like line that holds nothing, or text at column 0 or
+indented one space. A bare `  -`, an empty bullet four or more spaces in
+and an indented `1.` line with no box or date are indented text, but
+`  - ` with its trailing space is an item that holds nothing. A two- or
+three-space bullet with no entry or note above it (first in the file, or
+after a heading, or a paragraph at column 0 or indented one space) is an
+unreadable entry. A two- or three-space bullet that starts with a box, a
+box-like pair or a date is always an entry, so `  - [] 2026-10-25 …` and
+`  - [WIP] still digging` under an entry are unreadable entries, not
+notes, and a bullet at column 0 or indented one space is always an
+entry, so `- call the supplier back` with no box is an unreadable fire,
+not a note.
 
 Marks before the box do not make a note either (#168). Under an entry, a
 two- or three-space bullet whose text runs, after an optional number marker

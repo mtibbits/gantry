@@ -201,14 +201,57 @@ CHAIN_ENDS = {
     "unclosed fence opener": ["~~~"],
     "heading": ["# Later"],
     "paragraph": ["Some prose."],
+    "paragraph indented one space": [" Some prose."],
+    "heading indented two spaces": ["  # Later"],
 }
 
 
 def test_note_chain_ends():
-    assert len(CHAIN_ENDS) == 7
+    assert len(CHAIN_ENDS) == 9
     for name, block in CHAIN_ENDS.items():
         result = parse(LF.join([ENTRY, *block, "  - a bullet"]) + LF)
         assert lines_of(result) == [1, len(block) + 2], name
+
+
+N = "  - called the supplier, who said"
+WRAPPED = {
+    "note, four spaces": ([N], "    they would ring back"),
+    "note, two spaces": ([N], "  they would ring back"),
+    "note, tab": ([N], "\tthey would ring back"),
+    "sub-note, four spaces": ([N], "    - ask for the part number"),
+    "sub-note, tab": ([N], "\t- ask for the part number"),
+    "entry line, two spaces": ([], "  and flooded the yard"),
+    "entry line, four spaces": ([], "    and flooded the yard"),
+    "bare bullet": ([N], "  -"),
+    "hash line": ([N], "    # 4471 is the ticket"),
+    "dashes": ([N], "    ---"),
+    "number item": ([N], "  1. rang the depot"),
+    "quote": ([N], "  > they said"),
+}
+
+
+@pytest.mark.parametrize("blank", [False, True], ids=["no blank", "blank"])
+@pytest.mark.parametrize("box", ["x", " "], ids=["resolved", "open"])
+@pytest.mark.parametrize("shape", list(WRAPPED))
+def test_wrapped_note_continues_the_run(shape, box, blank):
+    before, indented = WRAPPED[shape]
+    entry = f"- [{box}] 2026-01-10 @harbor the pump leaked"
+    result = parse(LF.join([entry, *before, *([""] if blank else []), indented, "  - rang again"]) + LF)
+    assert (result.status, lines_of(result), result.report) == ("read", [1], ())
+
+
+@pytest.mark.parametrize("line", ["    - [ ] order the part", "    - 2026-01-11 order the part"])
+def test_indented_box_or_date_under_a_note_is_reported(line):
+    result = parse(LF.join([ENTRY, "  - called the supplier", line]) + LF)
+    assert lines_of(result) == [1, 3]
+    assert kinds_of(result) == [(3, "fires_bad_entry")]
+
+
+@pytest.mark.parametrize("opener", ["  ~~~", "    ```", "\t```"])
+def test_indented_unclosed_fence_ends_the_run(opener):
+    result = parse(LF.join([ENTRY, "  - a note", opener, "  - a bullet"]) + LF)
+    assert lines_of(result) == [1, 4]
+    assert kinds_of(result) == [(3, "fires_unclosed_fence"), (4, "fires_bad_entry")]
 
 
 def test_entry_like_lines():
@@ -1253,7 +1296,7 @@ def test_doc_examples_read_as_documented():
     assert (result.status, len(result.entries)) == ("read", 4)
     notes = fence_under("## Notes under an entry")
     result = parse(LF.join(notes) + LF, names=("harbor", "quarry"))
-    assert (result.status, lines_of(result), len(notes)) == ("read", [1], 2)
+    assert (result.status, lines_of(result), len(notes)) == ("read", [1], 4)
 
 
 def entry_like_section():
