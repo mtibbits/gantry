@@ -332,9 +332,8 @@ the header's, and costs only itself; its text is still in `body`:
 | `question_answer_damaged` | the text after `## Answer` has no value for `Option:`, `Text:`, `Answered:` or `By:`, or has one for `Done:`; or its option is not one of the question's, unless an option line is malformed or `## Options` is repeated; or it has neither an option nor a text. `--finish` refuses such an answer |
 
 The fires use the number and whether the question is answered
-([daily-screen.md](daily-screen.md#stuck-markers)). No page reads the other
-parts or `body` yet, so their shape is provisional until the Do list
-lands (#296).
+([daily-screen.md](daily-screen.md#stuck-markers)). The Do list on the daily
+page shows the other parts, and `body` when a part could not be read.
 
 **The held park.** `scripts/hold.sh` marks the step's row `?`
 (`scripts/hold.sh:207`) and parks the issue, and for an issue whose STUCK is

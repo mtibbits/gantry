@@ -221,7 +221,7 @@ def read_lanes(result, config, sites, now) -> LaneInputs | None:
 # --- the value --------------------------------------------------------------------------------
 
 
-def _time(at) -> str | None:
+def lane_time(at) -> str | None:
     """An aware time in UTC; None for one that has no form there, such as the first hour of year 1 east of it."""
     try:
         return None if at is None else time_text(at)
@@ -257,7 +257,7 @@ def _machine(name, result, last, health, link) -> dict:
     return {
         "name": name,
         "kind": kind,
-        "taken_at": snapshot and _time(snapshot.taken_at),
+        "taken_at": snapshot and lane_time(snapshot.taken_at),
         "reason": result.reason,
         "not_read": [{"part": part.part, "reason": part.reason, "site": part.site, "issue": part.issue}
                      for part in parts],
@@ -273,14 +273,14 @@ def _session(one, lane=None) -> dict:
         shown = f"{session.site}:{session.issue}" if lane is None else shown_issue(lane, session.site, session.issue)
     return {
         "machine": one.machine,
-        "seen_at": _time(one.seen_at),
+        "seen_at": lane_time(one.seen_at),
         "past": one.past,
         "state": session.state,
         "name": session.name,
         "waiting_for": session.waiting_for,
         "site": session.site,
         "issue": session.issue,
-        "since": _time(session.since),
+        "since": lane_time(session.since),
         "shown": shown,
     }
 
@@ -329,15 +329,14 @@ def _drawn(planned, decided) -> list:
     return sorted(left, key=lambda pair: pair[1].held_back)
 
 
-def _stranded(planned, decided, drawn, name) -> list:
-    """The lane's issues that are stranded on this machine, which is down."""
-    held = {}
-    for one in decided.sessions:
-        held.setdefault((one.session.site, one.session.issue), set()).add(one.machine)
+def is_stranded(planned, decided, state, name) -> bool:
+    """Whether the lane's issue is stranded on this machine, which is down."""
+    if state.held_back or state.status in (PARKED, FINISHED):
+        return False
+    on = {one.machine for one in decided.sessions
+          if (one.session.site, one.session.issue) == (state.site, state.issue)}
     # One that no session holds is the own machine's. The planning copy may still call a started issue new.
-    return [shown_issue(planned, state.site, state.issue) for _, state in drawn
-            if not state.held_back and state.status != PARKED
-            and name in held.get((state.site, state.issue), {planned.machine})]
+    return name in (on or {planned.machine})
 
 
 def _lane_health(planned, decided, drawn, inputs) -> dict | None:
@@ -350,7 +349,8 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
         return inputs.health[name].health if name in inputs.health else UNKNOWN
 
     # Each machine that is down has its own list: an outage takes several down together.
-    stranded = {one.machine: _stranded(planned, decided, drawn, one.machine)
+    stranded = {one.machine: [shown_issue(planned, state.site, state.issue) for _, state in drawn
+                              if is_stranded(planned, decided, state, one.machine)]
                 for one in decided.runs_on if health(one.machine) == DOWN}
 
     def rank(one):
@@ -381,7 +381,7 @@ def _lane(planned, decided, drawn, inputs, places, pages) -> dict:
         "machine": decided.machine,
         "state": decided.state,
         "reason": decided.reason,
-        "since": _time(decided.since),
+        "since": lane_time(decided.since),
         "on": _ref(decided.on),
         "next": _ref(decided.next),
         "next_unsure": [] if decided.next is None else list(decided.next.dependencies_not_read),
@@ -406,15 +406,23 @@ def _notices(records):
                    "why": why}
 
 
+# What Gantry builds itself, and no root's path is looked for in: an address is ASCII by its making, and a root such as
+# /harbor is a part of sites/harbor.html, as one at /devagent is of a command (gantry/do_list.py).
+BUILT_KEYS = frozenset({"href", "anchor", "command"})
+
+
+def public(item, roots):
+    """The finished value, or one text, with no root's path in it, and nothing that UTF-8 cannot write."""
+    return _public(item, path_labels(roots))
+
+
 def _public(item, labels):
-    """The finished value with no root's path in its text, and none that UTF-8 cannot write."""
     if isinstance(item, str):
         return label_paths(item, labels).encode("utf-8", "backslashreplace").decode("utf-8")
     if isinstance(item, list):
         return [_public(one, labels) for one in item]
     if isinstance(item, dict):
-        # An address is ASCII by its making, and a root such as /harbor is a part of sites/harbor.html.
-        return {key: one if key == "href" else _public(one, labels) for key, one in item.items()}
+        return {key: one if key in BUILT_KEYS else _public(one, labels) for key, one in item.items()}
     return item
 
 
@@ -426,10 +434,10 @@ def lane_value(inputs, *, roots, stamp, sample, limit, pages) -> dict:
     places = {(state.site, state.issue): [n, place]
               for n, (_, _, drawn) in enumerate(lanes) for place, (_, state) in enumerate(drawn)}
     health = inputs.health
-    return _public({
+    return public({
         "stamp": stamp,
         "sample": sample,
-        "reference": _time(inputs.reference),
+        "reference": lane_time(inputs.reference),
         "limit": limit,
         "machines": [_machine(name, result, inputs.last_read.get(name), None if health is None else health[name],
                               None if health is None else inputs.links.get(name))
@@ -439,5 +447,5 @@ def lane_value(inputs, *, roots, stamp, sample, limit, pages) -> dict:
         "problems": [{"where": problem.where, "message": problem.message} for problem in inputs.plan.problems],
         "notices": list(_notices(inputs.records)),
         "answered_within": inputs.answered_within,
-        "heard_since": _time(inputs.heard_since),
-    }, path_labels(roots))
+        "heard_since": lane_time(inputs.heard_since),
+    }, roots)

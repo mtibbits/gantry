@@ -852,15 +852,19 @@ HOSTILE = "".join(HOSTILE_TEXTS)
 BIDI, LONE = "\u202e", "\ud800"
 
 
-def hostile_board():
-    text = HOSTILE + "\n\x1b[2J" + BIDI + LONE
+def hostile_text():
+    return HOSTILE + "\n\x1b[2J" + BIDI + LONE
+
+
+def hostile_board(build=h.decide):
+    text = hostile_text()
     sites = {"harbor": h.site(h.leaf(6, depends_on=[text, "a:b:c"]), h.leaf(7))}
     extreme = h.checklist("x pull", "? mergemr", log=[
         "- 0001-01-01 00:00  mergemr: " + CI, "- 9999-12-31 23:59  mergemr: waiting (16): " + BIDI])
     boards = []
     for created in ("0001-01-01T00:00:00+14:00", "9999-12-31T23:59:00-12:00", "0001-01-01 00:00", "9999-12-31 23:59", text):
         for offset in (-1439, 1439):
-            boards.append(h.decide(
+            boards.append(build(
                 [h.lane(6, 7, title=text), h.lane(text, 8, title=text)],
                 h.read("gannet", h.record(6, extreme, h.stuck_text(created)), h.record(7, extreme),
                        h.record(text + "!", extreme, h.stuck_text(created)), h.session("idle", text + "!", name=text),

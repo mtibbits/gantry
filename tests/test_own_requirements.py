@@ -106,11 +106,22 @@ def test_session_requirements():
     assert "no promised interface" in normalised(reqs["gantry:EI-14"].text)
 
 
+def test_do_list_requirement():
+    """#296's own: the Do list, and the two use cases it serves."""
+    reqs = own_set().requirements
+    assert str(reqs["gantry:FR-42"].refines) == "gantry:SR-6"
+    for case in ("UC-3", "UC-11"):
+        assert "gantry:FR-42" in [str(need) for need in reqs[f"gantry:{case}"].needs]
+    text = normalised(reqs["gantry:FR-42"].text)
+    for phrase in ("below its fires", "act on that issue and on no other", "it names what it could not confirm"):
+        assert phrase in text
+
+
 def test_lane_board_requirement():
     """#288's own: the lane board, and the use case it serves."""
     reqs = own_set().requirements
     assert str(reqs["gantry:FR-35"].refines) == "gantry:SR-7"
-    assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35", "gantry:FR-41"]
+    assert [str(need) for need in reqs["gantry:UC-11"].needs] == ["gantry:FR-35", "gantry:FR-41", "gantry:FR-42"]
     text = normalised(reqs["gantry:FR-35"].text)
     for phrase in ("shows each machine's health in words (ei-16)",
                    "the lanes that need the operator, and those whose machine is down, stand out most"):  # #289

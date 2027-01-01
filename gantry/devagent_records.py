@@ -125,8 +125,7 @@ class StuckMarker:
 
 @dataclass(frozen=True)
 class KindMarker(StuckMarker):
-    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the Do list
-    (#296), its first caller, lands."""
+    """A marker whose first line is `Kind:` (#284)."""
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
@@ -134,7 +133,7 @@ class KindMarker(StuckMarker):
 
 @dataclass(frozen=True)
 class Option:
-    """One option of a held question. Provisional, as QuestionMarker's parts are."""
+    """One option of a held question."""
 
     id: str
     text: str
@@ -145,8 +144,7 @@ class Option:
 @dataclass(frozen=True)
 class QuestionMarker(KindMarker):
     """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
-    the options, and `problems` names it; `body` still holds its text. The fires read `number` and
-    `answered`; the other parts' shape is provisional until the Do list (#296), their first caller, lands."""
+    the options, and `problems` names it; `body` still holds its text."""
 
     number: str | None  # as written: "01"
     question: str | None

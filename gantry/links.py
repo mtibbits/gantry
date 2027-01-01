@@ -73,6 +73,12 @@ def leaf_anchor(key: str) -> str:
     return "leaf-" + quote(key, safe="")
 
 
+def item_anchor(name: str) -> str:
+    """The id of an item of the Do list (#296), from `<site>:<issue>` or a machine's name. Joined by a colon, which no
+    machine's name has, so that no two items share one. The text must be one that UTF-8 can write."""
+    return "item-" + quote(name, safe="")
+
+
 def page_href(site: str, *, from_top: bool) -> str:
     return ("sites/" if from_top else "") + quote(site, safe="") + ".html"
 
