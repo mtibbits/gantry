@@ -42,7 +42,7 @@ import stat
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
 
-from gantry import actuals, binding, lane_board, live_data, milestone, strategic, thieves, wbs_history
+from gantry import actuals, binding, do_list, lane_board, live_data, milestone, strategic, thieves, wbs_history
 from gantry.attention import check_h
 from gantry.capacity import read_declared_capacity
 from gantry.config import Config, error_reason, live_pages_on
@@ -113,6 +113,9 @@ WEEK_RENDER_ERROR_BARE = "cannot render week.html: {type}"
 DAILY_WRITE_ERROR = "cannot write daily.html: {why}"
 DAILY_RENDER_ERROR = "cannot render daily.html: {type}: {message}"
 DAILY_RENDER_ERROR_BARE = "cannot render daily.html: {type}"
+# A fault in its Do list (#296): the page is drawn all the same, with a list that says it could not be worked out.
+DO_LIST_ERROR = "cannot draw the Do list on daily.html: {type}: {message}"
+DO_LIST_ERROR_BARE = "cannot draw the Do list on daily.html: {type}"
 DAILY_FALLBACK_ERROR = "nor its fallback page: {type}: {message}"
 DAILY_FALLBACK_ERROR_BARE = "nor its fallback page: {type}"
 # lanes.html's, in the same forms (#288): a fault in reading, deciding or rendering, or a write fault.
@@ -285,7 +288,7 @@ class BuildResult:
     # The sites whose WBS.md is newer than the portfolio JSON (wbs_newer), one with no page too, in config
     # order; None means not checked.
     newer_sites: tuple[str, ...] | None = None
-    # Set by write_all when the daily page could not be made or written, as week_error is.
+    # Set by write_all when the daily page or its Do list could not be made, or the page not written, as week_error is.
     daily_error: str | None = None
     # Set by write_all (#292): the files of the views this build rendered, in nav.VIEWS's order, which
     # every page's bar links. One that could not be written is still here; write_all's paths leave it out.
@@ -901,7 +904,8 @@ def write_all(result):
     whose second render fails is not written.
 
     The daily page is the one view that is written after a failed render: its fixed
-    fallback page takes its place, and `daily_error` says why. The index has no
+    fallback page takes its place, and `daily_error` says why. When only its Do
+    list fails (#296), the page is written with its fires, and `daily_error` says so. The index has no
     link to it only when no daily.html was written.
 
     A strategic page that cannot be made or written sets the returned
@@ -934,7 +938,7 @@ def write_all(result):
     except (OSError, OutsideRoots) as e:
         return replace(result, wrote_nothing=True), [], why_not_written(e, roots, out, "output_dir")
 
-    daily_text, error = _render_daily(result)
+    daily_text, error, fell_back = _render_daily(result)
     result = replace(result, daily_error=error)
     history, plain = {}, {}
     for file, render, error_field, _ in PLAIN_VIEWS:
@@ -969,8 +973,8 @@ def write_all(result):
     result = replace(result, pages=pages, summaries=summaries)
 
     stale = bool(failed)  # a view rendered so far may not report the latest failure
-    if stale and result.daily_error is None:
-        daily_text, error = _render_daily(result)
+    if stale and not fell_back:
+        daily_text, error, _ = _render_daily(result)
         result = replace(result, daily_error=error)
     if daily_text is not None:
         error = _write_view(result, out, daily.PAGE, daily_text, DAILY_WRITE_ERROR)
@@ -1072,18 +1076,38 @@ def _write_view(result, out, file, text, form):
     return None
 
 
+def _with_do(result, value, inputs):
+    """The daily page's value with its Do list (#296); `inputs` is None when the lanes could not be worked out."""
+    do = do_list.do_value(inputs, roots=result.roots, pages=result.pages, fires=bool(value["fires"]),
+                          reasons=value["reasons"], limit=result.config.live.max_age_seconds,
+                          sample=result.sample_mode)
+    return daily.with_do(value, do, result.fires.fires, result.roots)
+
+
 def _render_daily(result):
-    """(the daily page's text, None), or (its fallback page's text, why the page could not be rendered); the
-    text is None when the fallback could not be made either (#34)."""
+    """(the daily page's text, None or why its Do list could not be drawn, False), or (its fallback page's text, why
+    the page could not be rendered, True); the text is None when the fallback could not be made either (#34).
+
+    There is a Do list only with a lane plan and a machine. A fault in it never takes the fires off the page: the list
+    then says that the lanes could not be worked out, as it does when they were not read, which lanes_error reports."""
+    error = None
     try:
-        return daily.render_daily(daily.daily_value(result)), None
+        value = daily.daily_value(result)
+        if result.config.lane_plan is None or not result.config.machines:
+            return daily.render_daily(value), None, False
+        try:
+            return daily.render_daily(_with_do(result, value, result.lanes)), None, False
+        except Exception as e:
+            error = render_reason(e, result.roots, (DO_LIST_ERROR, DO_LIST_ERROR_BARE))
+        return daily.render_daily(_with_do(result, value, None)), error, False
     except Exception as e:
-        error = render_reason(e, result.roots, (DAILY_RENDER_ERROR, DAILY_RENDER_ERROR_BARE))
+        why = render_reason(e, result.roots, (DAILY_RENDER_ERROR, DAILY_RENDER_ERROR_BARE))
+        error = "; ".join(filter(None, (error, why)))
     try:
-        return daily.fallback_page(result), error
+        return daily.fallback_page(result), error, True
     except Exception as e:
         more = render_reason(e, result.roots, (DAILY_FALLBACK_ERROR, DAILY_FALLBACK_ERROR_BARE))
-        return None, f"{error}; {more}"
+        return None, f"{error}; {more}", True
 
 
 def _render_index(result, slots, daily_page):

@@ -125,8 +125,7 @@ class StuckMarker:
 
 @dataclass(frozen=True)
 class KindMarker(StuckMarker):
-    """A marker whose first line is `Kind:` (#284). `body`'s shape is provisional until the Do list
-    (#296), its first caller, lands."""
+    """A marker whose first line is `Kind:` (#284)."""
 
     kind: str
     body: str | None  # the text after the header; None when the marker came from the portfolio JSON
@@ -134,7 +133,7 @@ class KindMarker(StuckMarker):
 
 @dataclass(frozen=True)
 class Option:
-    """One option of a held question. Provisional, as QuestionMarker's parts are."""
+    """One option of a held question."""
 
     id: str
     text: str
@@ -145,8 +144,7 @@ class Option:
 @dataclass(frozen=True)
 class QuestionMarker(KindMarker):
     """A question devagent holds for the operator (#284). A part that could not be read is None, or () for
-    the options, and `problems` names it; `body` still holds its text. The fires read `number` and
-    `answered`; the other parts' shape is provisional until the Do list (#296), their first caller, lands."""
+    the options, and `problems` names it; `body` still holds its text."""
 
     number: str | None  # as written: "01"
     question: str | None
@@ -528,6 +526,7 @@ def read_log(text: str) -> tuple[LogEntry, ...]:
 MERGE_STEP = "mergemr"
 MERGE_WAIT_RE = re.compile(r"waiting \(([0-9]{1,3}|read)\):")  # match
 MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
+MERGE_WAIT = "waiting ("  # how every wait but rule 19's starts, one whose rule cannot be read too
 
 
 def last_merge_wait(log) -> tuple[str | None, datetime | None]:
@@ -538,6 +537,13 @@ def last_merge_wait(log) -> tuple[str | None, datetime | None]:
             if match or entry.message.startswith(MERGE_ACCEPTED):
                 return match[1] if match else MERGE_ACCEPTED_RULE, entry.at
     return None, None
+
+
+def merge_wait_unread(log) -> bool:
+    """Whether the last wait of the merge step is one whose rule cannot be read, which last_merge_wait passes over."""
+    last = next((entry.message for entry in reversed(log) if entry.step == MERGE_STEP
+                 and entry.message.startswith((MERGE_WAIT, MERGE_ACCEPTED))), "")
+    return last.startswith(MERGE_WAIT) and MERGE_WAIT_RE.match(last) is None
 
 
 # --- plans -----------------------------------------------------------------------------------

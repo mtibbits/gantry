@@ -4,9 +4,10 @@ A **lane** is one place where a Claude session works through issues in order
 ([lane-plan.md](lane-plan.md)). This page states how Gantry decides, for each
 lane, what state it is in, whether it needs you, which issue it is on and which
 comes next. `decide_lanes` in `gantry/lane_states.py` applies the rules. The
-lane board, `lanes.html`, shows its result, and the Do list (#296) will ask it
-too, so that they agree. `gantry build` writes [the page](#the-page) when the
-installation config names a lane plan.
+lane board, `lanes.html`, shows its result, and
+[the Do list](daily-screen.md#the-do-list) of the daily page asks it too, so that
+they agree, but for one merge wait that the list calls not known. `gantry build`
+writes [the page](#the-page) when the installation config names a lane plan.
 
 ```
 decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
@@ -122,7 +123,8 @@ things differ:
   site for, is left out. Its sessions are still in the board's `sessions`, as are
   those of every loose issue.
 
-`lanes.html` does not show these needs.
+`lanes.html` does not show these needs. [The Do list](daily-screen.md#the-do-list)
+of the daily page does.
 
 ## The issue a lane is on
 

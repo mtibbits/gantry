@@ -1,4 +1,4 @@
-"""The daily page's script (#330): gantry/static/daily.js, run through the page-script harness.
+"""The daily page's script (#330, #296): gantry/static/daily.js, run through the page-script harness.
 
 docs/daily-screen.md, "The page checks its age", states the checks and the words.
 """
@@ -8,14 +8,16 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import helpers_daily as h
+import helpers_lanes as hl
 import pytest
 from helpers_daily import CONFIRMED, seen, show_again
 from page_safety import HOSTILE
 from page_script.harness import Planted, Request, open_page
-from test_daily_page import THREE, ClocksGoBack, fallback
+from test_daily_page import COMFORT, THREE, ClocksGoBack, asks, do_inputs, fallback, many
+from test_do_list import IN_PART, NEEDS_ONE, NEEDS_TWO, NOTHING, SILENT, START_ONE, START_TWO, inputs
 from test_worksite_page import find, tree, write
 
-from gantry import config, render
+from gantry import config, do_list, render
 from gantry.views import daily as view
 
 pytestmark = pytest.mark.verifies("gantry:QA-3")
@@ -228,20 +230,21 @@ WATCH = """
       body.dataset.changed = (body.dataset.changed || "") + " " + el.tagName + ":" + el.getAttribute("aria-live");
     }
   });
-  for (const selector of ["#banner", "h1", "#reasons"]) {
-    watch.observe(document.querySelector(selector), { attributes: true, characterData: true, childList: true, subtree: true });
+  for (const el of document.querySelectorAll("#banner, h1, #reasons, #do-state")) {
+    watch.observe(el, { attributes: true, characterData: true, childList: true, subtree: true });
   }
 })();
 """
+
+
+def changed(live):
+    return live.query("body")[0].attrs.get("data-changed", "").split()
 
 
 def test_order_and_quiet_checks(node, tmp_path):
     """The first check runs before any timer is set, and a check that finds nothing new writes nothing:
     the banner is an alert, so a rewrite would be read aloud every minute."""
     page = before_the_script(draw(), WATCH)
-
-    def changed(live):
-        return live.query("body")[0].attrs.get("data-changed", "").split()
 
     with opened(tmp_path, page, h.BUILT) as live:
         assert live.query("body")[0].attrs["data-first-timer"] == "none"
@@ -255,6 +258,262 @@ def test_order_and_quiet_checks(node, tmp_path):
         assert changed(live)[len(before):] == ["SPAN:off"] * 10
         assert seen(live)[2] == stale(41)
         assert [one.text for one in live.query("#banner > span")] == ["41"]
+
+
+# --- the Do list (#296) -----------------------------------------------------------------------
+
+LISTS = {  # {the state the list has once it is checked: (lane inputs, fires)}
+    "needs": (NEEDS_TWO, ()), "needs-unconfirmed": (IN_PART, ()), "cannot-confirm": (SILENT, ()),
+    "fires-only": (START_ONE, THREE), "can-start": (START_TWO, ()), "none": (NOTHING, ())}
+SAYS_NOT_CURRENT = "cannot confirm: gannet's snapshot is no longer current"
+NOT_COMPLETE = "; cannot confirm the list is complete"
+
+
+def do_page(given=NOTHING, fires=(), **parts):
+    return view.render_daily(h.value_with_do(do_inputs(given), fires, **parts))
+
+
+def listed(page):
+    """(state, text) of the Do list on an open page."""
+    (one,) = page.query("#do-state")
+    return one.attrs["data-state"], one.text
+
+
+def comforts(page):
+    return [one for one in COMFORT if one in page.query("main")[0].text]
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("limit", (600, 86400))
+@pytest.mark.parametrize("state", LISTS)
+def test_do_state_table(node, tmp_path, state, limit):
+    """Each state in every doubt and back: each check starts from what the build wrote (I2), and no comforting text
+    outlives a doubt (I3). With the long limit the page's age alone is in doubt."""
+    given, fires = LISTS[state]
+    value = h.value_with_do(do_inputs(given), fires, limit=limit)
+    built, checked = value["do"], value["do"]["checked"]
+    assert (checked or built)["state"] == state
+    clear = (state, (checked or built)["text"])
+
+    def want(late, reason):
+        if state == "needs" and (late or reason):
+            return "needs-unconfirmed", built["text"] + NOT_COMPLETE
+        if checked is None or not (late or reason):
+            return clear
+        return "cannot-confirm", f"cannot confirm: {reason}" if reason else SAYS_NOT_CURRENT
+
+    with opened(tmp_path, view.render_daily(value), hl.NOW) as page:
+        assert listed(page) == clear
+        for minutes, reason in ((15, None), (31, h.STALE_REASON), (0, None), (-20, h.BEHIND_REASON), (15, None),
+                                (0, None), (31, h.STALE_REASON), (15, None), (5, None)):
+            late = limit == 600 and minutes not in (0, 5)
+            page.set_clock(hl.NOW + minutes * MINUTE)
+            page.advance(1)
+            assert listed(page) == want(late, reason), minutes
+            if late or reason:
+                assert not set(comforts(page)) - ({"nothing on fire"} if reason is None else set())
+
+
+def test_every_do_state_has_a_row():
+    assert {*LISTS, "unchecked"} == set(do_list.DO_STATES)
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("age, current", [(120, True), (121, False), (-120, True), (-121, False)])
+def test_snapshot_age_limits(node, tmp_path, age, current):
+    """At the limit a snapshot is current, by a device's clock that is ahead or behind."""
+    with opened(tmp_path, do_page(), hl.TAKEN + timedelta(seconds=age)) as page:
+        assert listed(page) == (("none", "nothing needs you") if current else ("cannot-confirm", SAYS_NOT_CURRENT))
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_left_open_until_a_snapshot_is_old(node, tmp_path):
+    """AC6, to the second; the fires are as sure as before."""
+    with opened(tmp_path, do_page(), hl.TAKEN) as page:
+        assert listed(page) == ("none", "nothing needs you")
+        page.advance(120)
+        assert listed(page) == ("none", "nothing needs you")
+        page.advance(1)
+        assert listed(page) == ("cannot-confirm", SAYS_NOT_CURRENT)
+        assert seen(page) == CONFIRMED
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("given, text", [(START_ONE, "nothing to decide; 1 lane can start"),
+                                         (START_TWO, "nothing to decide; 2 lanes can start")])
+def test_can_start_follows_the_check(node, tmp_path, given, text):
+    built = do_page(given)
+    page = tree(built)
+    (i,) = [n for n, el in enumerate(page.elements) if el["attrs"].get("id") == "do-state"]
+    assert page.elements[i]["attrs"]["data-state"] == "unchecked"
+    unchecked = "cannot confirm: this page has not checked its age</p>"
+    saved = swap(swap(built, '<p id="do-state" data-state="unchecked"', '<p id="do-state" data-state="can-start"'),
+                 unchecked, f"{text}</p>")
+    for one in (built, saved):
+        with opened(tmp_path, one, hl.NOW) as page:
+            for minutes, state, said in (
+                    (0, "can-start", text), (10, "cannot-confirm", SAYS_NOT_CURRENT),
+                    (31, "cannot-confirm", "cannot confirm: page is stale"),
+                    (-6, "cannot-confirm", "cannot confirm: device clock is behind"), (0, "can-start", text)):
+                page.set_clock(hl.NOW + minutes * MINUTE)
+                show_again(page)
+                assert listed(page) == (state, said)
+                assert (text in page.query("main")[0].text) == (state == "can-start")
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_at_build_headline(node, tmp_path):
+    """A snapshot that is no longer current leaves the headline; the page's own age does not."""
+    text = "nothing on fire at the last build; 1 thing needs you"
+    built = do_page(NEEDS_ONE)
+    head = "cannot confirm: this page has not checked its age</h1>"
+    saved = swap(swap(built, '<h1 data-state="unchecked"', '<h1 data-state="none-at-build"'), head, f"{text}</h1>")
+    for one in (built, saved):
+        with opened(tmp_path, one, hl.NOW) as page:
+            for minutes, want in ((0, ("none-at-build", text, "", [])), (10, ("none-at-build", text, "", [])),
+                                  (31, ("cannot-confirm", "cannot confirm: page is stale",
+                                        stale(31, "2026-01-20 13:00 (UTC+01:00)"), ["page is stale"])),
+                                  (0, ("none-at-build", text, "", []))):
+                page.set_clock(hl.NOW + minutes * MINUTE)
+                show_again(page)
+                assert seen(page) == want
+
+
+OLDEST, LIMIT = ' data-oldest="2026-01-20T11:59:00Z"', ' data-limit-seconds="120"'
+LATE = ' data-late-text="cannot confirm: gannet&#x27;s snapshot is no longer current"'
+DO_PAIR = (' data-checked-state="none"', ' data-checked-text="nothing needs you"')
+HEAD_TEXT = ' data-checked-text="nothing on fire"'
+DAMAGED = ("cannot-confirm", f"cannot confirm: {h.DAMAGED_REASON}")
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("old, new, want", [
+    (OLDEST, "", ("cannot-confirm", SAYS_NOT_CURRENT)),
+    *((OLDEST, f' data-oldest="{one}"', ("cannot-confirm", SAYS_NOT_CURRENT)) for one in (
+        "", "soon", "2026-02-30T11:59:00Z", "2026-01-20T11:59")),
+    *((LIMIT, new, ("cannot-confirm", SAYS_NOT_CURRENT)) for new in (
+        "", *(f' data-limit-seconds="{one}"' for one in ("", "0", "-5", "1.5", "x", "120 ")))),
+    (LATE, "", DAMAGED), (LATE, ' data-late-text=""', DAMAGED), (DO_PAIR[1], "", DAMAGED),
+    (DO_PAIR[1], ' data-checked-text=""', DAMAGED)])
+def test_unreadable_do_attributes_are_a_doubt(node, tmp_path, old, new, want):
+    """Each missing or damaged, on a page that is fresh; the headline does not use them."""
+    with opened(tmp_path, swap(do_page(), old, new), hl.NOW) as page:
+        for _ in range(2):
+            assert listed(page) == want and seen(page) == CONFIRMED
+            page.advance(1)
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("state", ("", *(f' data-checked-state="{one}"' for one in ("", "needs", "odd"))))
+def test_a_damaged_checked_state_is_a_doubt(node, tmp_path, state):
+    built = do_page()
+    head, do = (f'{start} data-state="unchecked"{DO_PAIR[0]}' for start in ("<h1", '<p id="do-state"'))
+    with opened(tmp_path, swap(built, do, do.replace(DO_PAIR[0], state)), hl.NOW) as page:
+        assert listed(page) == DAMAGED and seen(page) == CONFIRMED
+    headline_in_doubt(tmp_path, swap(built, head, head.replace(DO_PAIR[0], state)))
+
+
+def headline_in_doubt(tmp_path, page):
+    with opened(tmp_path, page, hl.NOW) as live:
+        assert seen(live) == (*DAMAGED, "", [h.DAMAGED_REASON])
+        assert listed(live) == ("none", "nothing needs you")
+        live.advance(31 * 60)
+        assert seen(live)[:2] == ("cannot-confirm", "cannot confirm: page is stale")
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_a_headline_with_no_checked_text_is_a_doubt(node, tmp_path):
+    headline_in_doubt(tmp_path, swap(do_page(), HEAD_TEXT, ""))
+    with opened(tmp_path, draw(), h.BUILT) as page:  # the control: with no Do list there is no pair to read
+        assert "data-checked-state" not in page.query("h1")[0].attrs and seen(page) == CONFIRMED
+
+
+def test_a_do_state_that_is_not_known_stays(node, tmp_path):
+    page = swap(do_page(), '<p id="do-state" data-state="unchecked"', '<p id="do-state" data-state="odd"')
+    with opened(tmp_path, page, hl.NOW) as live:
+        for minutes in (0, 10, 31):
+            live.set_clock(hl.NOW + minutes * MINUTE)
+            show_again(live)
+            assert listed(live) == ("odd", "cannot confirm: this page has not checked its age")
+
+
+def parts_of(page):
+    return {one.attrs["id"]: "open" in one.attrs for one in page.query("details[id]")}
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_an_open_list_stays_open_over_the_reload(node, tmp_path):
+    def build(minutes):
+        at, working = hl.NOW + minutes * MINUTE, [hl.record(7), hl.session("working", 7)]
+        return view.render_daily(h.value_with_do(
+            inputs(hl.lane(6, 7), hl.read("gannet", hl.record(6, stuck=hl.QUESTION), *working)),
+            built=at, record=h.update("fresh", last_ok_at=at.isoformat())))
+
+    more = "more-item-harbor%3AIssue-6"
+    with opened(tmp_path, build(0), hl.NOW) as page:
+        page.set_status(200)
+        assert parts_of(page) == {more: False, "running": False}
+        page.click(("summary", [one.attrs["id"] for one in page.query("details[id]")].index("running")))
+        write(tmp_path, build(15), name="daily.html")
+        page.advance(15 * 60)
+        assert page.reloads() == 1 and parts_of(page) == {more: False, "running": True}
+        page.click(("summary", 0))
+        page.click(("summary", 1))
+        page.advance(15 * 60)
+        assert page.reloads() == 2 and parts_of(page) == {more: True, "running": False}
+
+
+@pytest.mark.parametrize("state", (
+    "null", "7", '"open"', "{}", '{"open": "running"}', '{"open": [1, null, "no-such"]}'))
+def test_a_strange_history_state_is_ignored(node, tmp_path, state):
+    page = view.render_daily(h.value_with_do(do_inputs(asks())))
+    with opened(tmp_path, before_the_script(page, f'history.replaceState({state}, "");'), hl.NOW) as live:
+        assert set(parts_of(live).values()) == {False} and listed(live)[0] == "needs"
+
+
+KEPT = "document.body.dataset.kept = JSON.stringify(history.state);"
+
+
+def test_a_page_with_no_part_to_open_leaves_the_history(node, tmp_path):
+    for page, kept in ((draw(), "null"), (do_page(), "null"), (do_page(asks()), '{"open":[]}')):
+        with opened(tmp_path, before_the_script(page, KEPT), hl.NOW if "do-state" in page else h.BUILT) as live:
+            live.set_status(200)
+            assert live.query("body")[0].attrs["data-kept"] == "null"
+            live.advance(15 * 60)
+            assert live.reloads() == 1 and live.query("body")[0].attrs["data-kept"] == kept
+
+
+def test_the_reload_itself_keeps_what_is_open(node, tmp_path):
+    """A part that was opened just before: its event has not come yet."""
+    stub = 'addEventListener("toggle", (event) => event.stopImmediatePropagation(), true);'
+    with opened(tmp_path, before_the_script(do_page(asks()), stub), hl.NOW) as live:
+        live.set_status(200)
+        live.click(("summary", 0))
+        live.advance(15 * 60)
+        assert live.reloads() == 1 and set(parts_of(live).values()) == {True}
+
+
+def test_quiet_checks_of_a_do_list(node, tmp_path):
+    """The check of each second writes only when something changes."""
+    with opened(tmp_path, before_the_script(do_page(), WATCH), hl.NOW) as live:
+        assert live.query("body")[0].attrs["data-first-timer"] == "none"
+        before = changed(live)
+        assert before != []
+        live.advance(60)
+        assert changed(live) == before
+        live.advance(1)
+        after = changed(live)
+        assert set(after[len(before):]) == {"P:null"}
+        live.advance(10 * 60)
+        assert changed(live) == after
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("fires", (0, 7))
+def test_a_stale_page_says_nothing_comforting(node, tmp_path, fires):
+    for given in (NOTHING, START_ONE, NEEDS_ONE):
+        with opened(tmp_path, do_page(given, many(fires), limit=86400), hl.NOW + 31 * MINUTE) as page:
+            assert comforts(page) == []
 
 
 # --- the reload -------------------------------------------------------------------------------

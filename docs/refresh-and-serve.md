@@ -699,9 +699,10 @@ When a check fails, look up the words you see: a machine's reason under
 [First-day failures](#first-day-failures). A later change to the lane plan shows after the
 next refresh, since the server takes the plan from the last build.
 
-Gantry has no Do list yet (#296). Until it has one, the lane board says which lanes need you.
-The daily page lists [the fires](daily-screen.md#fires) as the last build read them, and no
-server draws it live.
+The daily page lists [the fires](daily-screen.md#fires) and [what you must do
+now](daily-screen.md#the-do-list) as the last build read them, and no server draws it live. A
+build asks no machine, so the list names each machine that has an address as not
+confirmed. Until the page is drawn live, the lane board says which lanes need you.
 
 ## First-day failures
 

@@ -1435,14 +1435,15 @@ def daily_page(out):
 
 
 def raise_on(monkeypatch, call, error=ValueError):
-    """Make the daily view raise on this call, counted from 1, with record text in its message."""
+    """Make the daily view raise on this call, counted from 1, and on each one after it, with record text in its
+    message. A page whose Do list cannot be drawn is drawn again without one (#296)."""
     from gantry.views import daily
 
     real, made = daily.render_daily, []
 
     def render(value):
         made.append(value)
-        if len(made) == call:
+        if len(made) >= call:
             raise error("Pump the bilge")
         return real(value)
 

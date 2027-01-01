@@ -140,7 +140,7 @@ acknowledging a security report within seven days (BRule-6).
   resource. {needs: [FR-6, FR-13, FR-14, FR-15, FR-16, FR-19, FR-31]}
 - UC-3: An operator opens the daily screen on a phone and sees at a glance
   whether anything is on fire and what to start warming up on today.
-  {needs: [FR-9, FR-10, FR-11, QA-1, QA-2, QA-3]}
+  {needs: [FR-9, FR-10, FR-11, FR-42, QA-1, QA-2, QA-3]}
 - UC-4: An operator reads the tactical week view to see which day and which
   block each planned issue falls on. {needs: [FR-17, FR-18, FR-19, FR-26, QA-4]}
 - UC-5: An operator follows the trace from a leaf to the requirements it
@@ -161,7 +161,7 @@ acknowledging a security report within seven days (BRule-6).
   answer. {needs: [FR-32]}
 - UC-11: An operator with several Claude sessions at work sees what each lane
   is doing, which lane needs them and why, and what it takes next.
-  {needs: [FR-35, FR-41]}
+  {needs: [FR-35, FR-41, FR-42]}
 
 ## System requirements
 
@@ -231,8 +231,9 @@ acknowledging a security report within seven days (BRule-6).
 - FR-10: The daily screen lists fires first: open P0 leaves, stuck markers
   on open issues that are not parked, questions held for the operator on
   open issues, parked or not, and fires-list entries. It says "nothing on
-  fire" only when every source was read and the page is fresh.
-  {refines: SR-6}
+  fire" only when every source was read and the page is fresh. While the
+  operator must decide something that is no fire, it says so in the same
+  headline. {refines: SR-6}
 - FR-11: The warm-up list shows today's planned tasks in order, each with
   its site, its estimate and context from the issue's records: the
   checklist's next step and the plan's next task. {refines: SR-1}
@@ -342,6 +343,13 @@ acknowledging a security report within seven days (BRule-6).
   the planning data of the last build. Readers at the same time share one
   drawing, and an open page keeps itself current. When the page cannot be drawn,
   the reader gets the page of the last build with the reason. {refines: SR-7}
+- FR-42: Below its fires, the daily page lists what the operator must do now:
+  first what waits for a decision, then what one command settles, then what an
+  idle lane can start. Each item says why it is there, since when and on which
+  machine, and gives the commands that act on that issue and on no other. The
+  page says "nothing needs you" only when every configured machine was read, is
+  current and left nothing unknown; otherwise it names what it could not
+  confirm. {refines: SR-6}
 
 In FR-17, "(EI-1)" is a reference, not a link. A requirement refines one
 target, and FR-17 refines SR-4.

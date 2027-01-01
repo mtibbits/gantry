@@ -1,7 +1,7 @@
 # The daily screen
 
 The daily screen is the operator's phone view: anything on fire first, then
-today's tasks to start warming up on. This document states what a full build
+what the operator must do now, and today's tasks to start warming up on. This document states what a full build
 collects for it ([Fires](#fires), [The warm-up list](#the-warm-up-list)) and
 what its page shows ([The page](#the-page)).
 
@@ -342,7 +342,8 @@ tests/helpers_daily.py. -->
 Every full build writes `<output_dir>/daily.html`, one column for a phone. It
 is drawn from [the report](#the-report), [the warm-up list](#the-warm-up-list),
 the refresh job's [update record](refresh-and-serve.md#the-update-record) and
-the sites whose `WBS.md` is newer than devagent's data. Text from a record is shown as text.
+the sites whose `WBS.md` is newer than devagent's data. With a lane plan and a
+machine it also holds [the Do list](#the-do-list). Text from a record is shown as text.
 The page loads nothing. Outside sample mode it asks its own address whether
 it still answers, and nothing else.
 
@@ -369,18 +370,20 @@ From the top, below [the navigation bar](worksite-page.md#the-navigation-bar):
 3. The first five fires, in [the order of fires](#the-order-of-fires). With
    more, a link `and <n> more` leads to `All <n> fires`, the whole list at the
    end of the page.
-4. "Not confirmed": every reason, in the order below.
-5. "Nothing to read": the sources whose status is `absent`, such as a site
+4. [The Do list](#the-do-list): what you must do now, when the config has a lane plan
+   and a machine.
+5. "Not confirmed": every reason, in the order below.
+6. "Nothing to read": the sources whose status is `absent`, such as a site
    with no `WBS.md`. They stop nothing.
-6. "Data": `data root last updated <time>`, when the record holds a time.
-7. "STUCK markers that are not fires": `<markers> on issues with no open leaf`
+7. "Data": `data root last updated <time>`, when the record holds a time.
+8. "STUCK markers that are not fires": `<markers> on issues with no open leaf`
    and `<markers> on parked issues`, each opening to its sites and issues. Both
    are always shown, a zero too. When a site's markers were not read or were
    read with problems, or the fires could not be collected, both add
    `not every marker could be counted`.
-8. "Warm-up": the day's tasks to start warming up on
+9. "Warm-up": the day's tasks to start warming up on
    ([The warm-up list](#the-warm-up-list)).
-9. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
+10. Outside sample mode, [the build stamp](worksite-page.md#the-build-stamp-and-sample-mode)
    of every page, which holds the date of the build. Its times are UTC.
 
 A fire's row holds its site, its age, its leaf, every reason it is a fire, and
@@ -412,6 +415,253 @@ is shown as its code, such as `\udcff`, as on
 | `cannot-confirm` | `cannot confirm: <reason>` | no fire, and at least one reason: the first one is shown |
 | `unchecked` | `cannot confirm: this page has not checked its age` | no fire and no reason, outside sample mode: what the build writes, and what a page with scripts off keeps |
 | `none` | `nothing on fire` | no fire and no reason: written by the build in sample mode only, and otherwise what a fresh `unchecked` page becomes when it [checks its age](#the-page-checks-its-age) |
+| `none-at-build` | `nothing on fire at the last build; <text>` | in place of `none`, when the [Do list](#the-do-list) holds a question or another STUCK. `<text>` is how many things need the operator, such as `2 things need you` |
+
+### The Do list
+
+<!-- Editor note: tests/test_daily_page.py::test_doc_states_the_do_list pins
+every state, text and sentence of this section, read from gantry/do_list.py,
+gantry/views/daily.py and gantry/lane_states.py. -->
+
+Below the first five fires the page lists what you must do now, with the
+commands for it. The page has the list only when the config has a
+[lane plan](lane-plan.md) and at least one machine; without them it is as the
+rest of this section describes it.
+
+Whether an issue needs you is decided in one place, for this list and for the
+lane board alike ([What needs you](lane-board.md#what-needs-you)). They differ
+in one case: when Gantry cannot read the last wait at a merge step, the lane
+board still shows the wait before it, and this list says that the wait is not
+known. The list adds the machines that are down or away, and the next issue of
+each idle lane. It also has the issues
+[in no lane](lane-board.md#an-issue-in-no-lane), which the lane board's page
+does not show.
+
+The page runs no command and sends nothing. You copy a command: one tap or
+click on it selects the whole of it.
+
+#### The items
+
+An issue has one item, however many things it needs: the first row of the table
+that applies gives its group, its machine and its commands, and each other need
+adds a sentence, which names its machine when that is another one: `<why> (on
+<machine>)`. An empty group is left out.
+
+| Group | Item | `data-kind` | Commands |
+|---|---|---|---|
+| Decide | a held question | `question` | one for each option, which records that answer |
+| Decide | another STUCK file | `stuck` | none: its step, its reason and its text |
+| Decide | a session that waits for you | `asked` | none: `reply in that session` |
+| Decide | a session that stopped on an unfinished issue | `stopped` | none: `reply in that session` |
+| Decide | a machine that is down | `down` | none: the issues stranded on it, of every lane |
+| Decide | a machine that is away, when a session was working there | `away` | none |
+| Quick commands | a question whose answer stopped part way | `unfinished` | the one that finishes the answer |
+| Quick commands | a session that stopped at a phase break | `phase_break` | `/clear`, then the one that goes on |
+| Quick commands | a pull request that you must merge | `merge` | none: the sentence names the pull request |
+| Quick commands | a merge step to run again | `merge_again` | the one that runs it |
+| Start next | the next issue of an idle lane | `next` | the line that opens a session for the issue, then the ones that start it or go on with it |
+
+In Decide and Quick commands, an item that another open issue waits for comes
+first; a machine counts when an issue stranded on it does. Then comes the one
+that has waited longest, with an unknown time last, then the plan's order. An item with
+several needs has waited as long as the one that waits longest. Start
+next is in the plan's order. An idle lane whose next issue has to wait is not in
+the list.
+
+A fire that has an item here keeps its row among the fires. The row gets a link,
+`what to do`, to the item.
+
+**Each item shows** its project and issue, how long it has waited, a link to its
+leaf when the leaf's page was written, the machine to act on, and why it is
+there:
+
+- The machine is `on <machine>`, or `machine not known: only the planning copy
+  shows it`. A question or STUCK file that only an old snapshot has is there too,
+  with `last seen <time>`.
+- A question shows `Question`, `Impediment`, and each option with its id, its
+  text, its tags and `(recommended)`. `Evidence` is in a part that you open.
+- Another STUCK file shows `Step`, `Reason` and, when it has one, its `Text`. A
+  question that cannot be read in full shows its `Text` too, in the part that you
+  open.
+- A session shows its name as `Session`, when the snapshot has one.
+- A waiting or stopped session shows `It waits for`, when the snapshot says it,
+  and, in a part that you open, `The last thing it said`. Without that the item
+  says `the machine service leaves out what sessions said` or `what it last said
+  is not known`.
+- A machine shows `Stranded on it` when it is down, and `At work when last heard
+  from` when it is away.
+
+| Why it is there | Sentence |
+|---|---|
+| a question | `<issue> holds a question for you` |
+| its answer is not finished | `the answer to the question of <issue> stopped part way` |
+| another STUCK file | `<issue> is stuck` |
+| a session asks | `the session on <issue> waits for you` |
+| a session stopped | `the session on <issue> stopped, and the issue is not finished` |
+| a phase break | `the session on <issue> stopped at a phase break` |
+| a merge, rule 2 of devagent's merge step | `merge <pull> by hand: devagent has no address for it` |
+| rule 5 | `merge <pull>: it is a draft, so make it ready first` |
+| rule 6 | `merge <pull>: it is stacked on another branch, so that one comes first` |
+| rule 8 | `merge <pull>: devagent waits for you to do it` |
+| any other rule that needs a person | `its merge step waits for you (rule <rule>)` |
+| a merge step to run again | `<issue> has waited at its merge step for 30 minutes or more, and nothing checks again by itself: run the step again` |
+| the next issue, a new one | `no session is working in the lane <lane>, and <issue> could start` |
+| one that is parked | `no session is working in the lane <lane>, and <issue>, which is parked, could go on` |
+| one in progress | `no session is working in the lane <lane>, and <issue> could go on` |
+| a machine that is down | `the machine is down` |
+| a machine that is away | `the machine is away, and a session was working on it when it was last heard from` |
+
+`<pull>` is `pull request <number>`, from the last `ship` line of the
+checklist's log, or `its pull request` when no such line gives a number. Two
+more sentences can follow:
+
+- `it may wait for another issue: the recorded dependencies of <machines> were not
+  read`, on a next issue.
+- `another session of this project is on <machine>; both work in one checkout
+  unless the project uses worktrees`, on a next issue or a phase break.
+
+#### The commands
+
+Gantry builds every command itself.
+[The commands Gantry shows](devagent-formats.md#the-commands-gantry-shows) lists
+the forms and the devagent release that each needs. Text from a question, a STUCK
+file, a snapshot or a session is never shown as a command, and a command stands in
+a box of its own.
+
+- **To start an issue**, run the first line `in the project's folder on <machine>,
+  in Git Bash on Windows`. It opens a session that is on that issue. Give the
+  others `in that session`, in order, with `then` between them.
+- **At a phase break**, the commands belong in the session that stopped. When
+  another issue of the project may be in progress on the machine,
+  `/devagent:where <project>` comes first, `in that session; go on only when it
+  prints <issue>`.
+- **The others**, those that answer a question among them, work `in a session of
+  this project`, whichever issue it is on.
+
+**A pin in the project's folder wins.** When `.claude/settings.local.json` in the
+project's folder sets `DEVAGENT_ACTIVE_PROJECT` or `DEVAGENT_ACTIVE_ISSUE`, the new
+session is on the issue that the file names, not on the one in the line that
+opened it. Gantry cannot see that file. So in a folder that may have one, run
+`/devagent:where <project>` in the new session, and run `/devagent:next` only when
+it prints the issue you want.
+
+An item has no command, and says so, in these cases. The first that applies is
+shown:
+
+- `no command, because the <part> is not in the form the command takes`.
+- `no command, because not every option could be read`: the file may hold an option
+  that is not in the list.
+- `no command, because its answer could not be read`.
+- `no command, because its checklist cannot be used: <why>`, also when the issue's
+  records are not known.
+- `no command, because another session is on it, on <machine>`: the issue of a phase
+  break was picked up elsewhere.
+
+#### What the list says
+
+The line under the heading is the list's own state. `<n>` counts the items in
+Decide and Quick commands, and `<lanes>` the items in Start next: `1 lane can
+start` or `<n> lanes can start`. A lane that can start is not a thing that needs
+you. The first row that applies:
+
+| State | Text | When |
+|---|---|---|
+| `needs` | `1 thing needs you`, `<n> things need you` | there is such an item, and everything was confirmed |
+| `needs-unconfirmed` | `<text>; cannot confirm the list is complete` | there is one, and something was not confirmed |
+| `cannot-confirm` | `cannot confirm: <reason>` | there is none, and something was not confirmed: the first thing is shown |
+| `fires-only` | `only the fires above`, `only the fires above; <lanes>` | there is none, and there is a fire |
+| `can-start` | `nothing to decide; <lanes>` | no item, no fire, and a lane can start |
+| `none` | `nothing needs you` | none of these |
+| `unchecked` | `cannot confirm: this page has not checked its age` | what the build writes outside sample mode in place of each of the last three |
+
+"Everything was confirmed" means that every machine of the config was read, is
+current and left nothing unread, that nothing is under "Could not confirm", and that
+nothing [stops the fires from being confirmed](#what-stops-confirmation). When the
+lanes could not be worked out at all, the reason is `the lanes could not be worked
+out`.
+
+With no fire, and nothing that stops the fires from being confirmed, a question or another STUCK file in the list
+changes [the headline](#the-headline) to `nothing on fire at the last build;
+<text>`: a STUCK file on another machine is no fire, since a build reads only its
+own machine's files.
+
+**`<n> running without you`** opens to the issues that a session is at work on, or
+waits on a job of its own for, and that have no item in Decide or Quick commands:
+`<issue>, on <machine>`. A session with no known issue is `a session of <site> whose
+issue is not known, on <machine>`, or `a session whose issue is not known, on
+<machine>`.
+
+**Could not confirm** names each thing that was not:
+
+| What | Line |
+|---|---|
+| a machine that was not read, is old or is read in part, unless it has an item | `<machine>: <why>` |
+| one that is away | the same, with `it travels and is out of reach` |
+| each part that its snapshot could not read | the same, with `<part> not read: <reason>` or `<part> of <of> not read: <reason>` |
+| the lanes that depend on it | at the end of its line or in its item: `nothing is known of the lane <lanes>`, `nothing is known of the lanes <lanes>` |
+| a session of unknown state | `what the session <session> on <issue> is doing is not known`, `what the session <session> on <machine> is doing is not known` |
+| a session that asks, with no known issue | `the session <session> on <machine> waits for you, and its issue is not known` |
+| one at a phase break, with no known issue | `the session <session> on <machine> stopped at a phase break, and its issue is not known` |
+| an open issue whose records are not known | `the records of <issue> are not known: <why>` |
+| one whose checklist cannot be used | `the checklist of <issue> cannot be used: <why>` |
+| one at its merge step, when Gantry cannot read what for, or since when | `<issue> waits at its merge step, and for <what> is not known` |
+| a fault in the lane plan that may hide a lane or an issue | `the lane plan, <where>: <message>`, `the lane plan: <message>` |
+| a STUCK file in a machine's copy of the records that was not used, when the issue is open and the file is not the one used | `another copy of <issue>, on <machine>, has a STUCK file` |
+| one in a copy, on a machine or in the planning files, that has [parted](live-snapshot.md#the-rules) from the one used | the same |
+
+Where a fact comes from decides what it can do:
+
+| Source | A question or STUCK file | A session or a merge step | Start next | Could not confirm |
+|---|---|---|---|---|
+| a current snapshot, read whole | an item | an item | an item | no |
+| a current one, read in part | an item | an item, unless what is missing could change it | only when the lane is known to be idle | the machine, with each part |
+| an old one, or the last one read | an item, with the time it was seen | no item | no item | the machine |
+| a machine that gave none | no item | no item | no item | the machine |
+| a machine that only a server asks | no item | no item | no item | the machine: a build asks nobody |
+| the planning copy alone | an item, with no machine | a merge step: an item, with no machine | no item | no |
+
+#### While the page is open
+
+The script checks the list together with [the page's age](#the-page-checks-its-age),
+each second. It compares the time of the oldest snapshot with the device's clock. A
+snapshot is in doubt when that time is further off than `[live] max_age_seconds`
+([config.md](config.md)), before or after, or cannot be read.
+
+| The build wrote | With no doubt | A snapshot in doubt | The page's age in doubt |
+|---|---|---|---|
+| `unchecked` | `fires-only`, `can-start` or `none`, as the build worked it out | `cannot-confirm`: `cannot confirm: <machine>'s snapshot is no longer current` | `cannot-confirm`: `cannot confirm: <reason>` |
+| `needs` | as built | `needs-unconfirmed` | `needs-unconfirmed` |
+| `needs-unconfirmed`, `cannot-confirm` | as built | as built | as built |
+
+A snapshot in doubt does not change the headline. When the page does not hold what
+the script needs in a form it knows, the line, or the headline, says `cannot confirm:
+this page's own data cannot be read`.
+
+A snapshot is old after two minutes unless the config says otherwise. So a page that a
+build wrote soon stops saying "nothing needs you", and a page opened some minutes
+after the build never says it.
+
+What is open stays open when the page reloads itself.
+
+#### What the list does not say
+
+- It does not say what a merge step waits for when Gantry cannot read the last wait in
+  its log. It names the issue under "Could not confirm", and gives neither the sentence
+  nor the command of an older wait.
+- It does not list an issue in no lane whose merge step waits for you when only the
+  planning copy has the issue.
+- When a session picked an issue up on another machine after a phase break, and both
+  machines' lists of sessions were read in part, the item stays, without commands.
+- Each item is as old as the page. An answer that you gave since the build is still
+  asked for.
+
+#### Who may see it
+
+**The page is private.** With this list it holds the text of held questions and of
+STUCK files, the names of sessions, and the last thing that a session said. That is more
+than [the lane board](lane-board.md#who-may-see-it) holds, so keep the output folder as
+private as a snapshot. The browser's history entry for the page keeps
+which parts are open, by the id of the issue, and nothing else.
 
 ### What stops confirmation
 
@@ -460,7 +710,8 @@ be read is not named here. The age of the portfolio JSON alone is no reason.
 
 Outside sample mode the page holds a script that compares the time of the
 build with the device's clock. It checks when the page loads, every minute,
-and as soon as a hidden page is shown again. The refresh interval is the one
+and as soon as a hidden page is shown again. On a page with
+[a Do list](#while-the-page-is-open) it checks every second. The refresh interval is the one
 the build wrote on the page. The first row that holds gives the doubt:
 
 | When | Reason | Banner, above the headline |
@@ -476,7 +727,7 @@ depends on the state the build wrote:
 
 | The build wrote | With no doubt | In doubt |
 |---|---|---|
-| `unchecked` | `none`: `nothing on fire` | `cannot-confirm`: `cannot confirm: <reason>` |
+| `unchecked` | `none`: `nothing on fire`, or `none-at-build` with its text | `cannot-confirm`: `cannot confirm: <reason>` |
 | `fires` | as built | `fires-unconfirmed`: `<fires>; cannot confirm the list is complete` |
 | `fires-unconfirmed` | as built | as built |
 | `cannot-confirm` | as built | the state as built, and the headline names the doubt: `cannot confirm: <reason>` |
@@ -517,14 +768,18 @@ What to expect:
 **There is no offline copy.** The page uses no service worker, no web app
 manifest and no browser storage. It holds private records, which must not
 outlive the open page on a phone, and a kept copy could say "nothing on fire"
-long after that stopped being true.
+long after that stopped being true. The page's own entry in the browser's history
+keeps which parts of the Do list are open, by the ids of their issues.
 
 ### When the page fails
 
+- When only the Do list cannot be drawn, or the lanes could not be worked out, the page is
+  written with its fires. The list says `cannot confirm: the lanes could not be worked out`,
+  and the build reports the error and exits 1.
 - When the page cannot be rendered, the build writes a fallback page in its
   place: the headline `cannot confirm: the daily page could not be built`, the
   build stamp, and no fire and no record text. The build reports the error and
-  exits 1. Outside sample mode this page checks its age and reloads itself too,
+  exits 1. It has no Do list. Outside sample mode this page checks its age and reloads itself too,
   so the next good build replaces it on an open screen. Its headline stays, in
   doubt or not: only the banner changes.
 - When `daily.html` cannot be written, the build reports it, exits 1 and leaves
@@ -551,10 +806,13 @@ same on the page and on the fallback page, unless it says otherwise.
 |---|---|
 | `data-built-at` | on `<body>`, outside sample mode only: the build time in ISO 8601, in whole seconds, with the build machine's offset |
 | `data-interval-minutes` | on `<body>`, outside sample mode only: the record's interval, else the config's |
-| `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above. The script reads a built `none` as `unchecked`, since a page saved from a browser holds the state of its last check, and leaves a state it does not know as it is |
+| `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above. The script reads a built `none` or `none-at-build` as `unchecked`, since a page saved from a browser holds the state of its last check, and leaves a state it does not know as it is |
+| `data-checked-state`, `data-checked-text` | on the `<h1>` of a page with a Do list, when it is built `unchecked`: the state and the headline to show when nothing is in doubt |
+| `<p id="do-state">` | the Do list's line, with its own `data-state`. Built `unchecked`, it has the same two attributes. Built `unchecked` or `needs`, it also has `data-oldest`, the time of the oldest snapshot in UTC, `data-limit-seconds`, and `data-late-text`, what to say when that snapshot is old. Not on a page with no Do list, nor on the fallback page |
+| `<details id="…">` | a part of the Do list that the script opens again after a reload: `running`, and `more-` with the id of its item |
 | `<p id="banner" role="alert">` | first in `<main>`; empty as built, and hidden while it is |
 | `<ul id="reasons">` | one `<li>` for each reason, in order; always on the page, and hidden while it is empty |
-| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too. The fallback page has none |
+| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`, `none-at-build`), so a script that adds a reason must set the state too. The fallback page has none |
 | the fallback page | state `cannot-confirm`, no `#reasons` and no `#reasons-head`: a page with no `#reasons` is the fallback page |
 
 The page's data block holds the value it was drawn from. It is not part of

@@ -66,7 +66,7 @@ def test_sample_issue_text_is_the_sample_file(tmp_path):
     assert issues[0].stuck is not None and issues[1].stuck is None
 
 
-def test_machine_tables_change_the_lane_board_only(tmp_path, monkeypatch):
+def test_machine_tables_change_the_lane_board_and_the_do_list_only(tmp_path, monkeypatch):
     copy = copy_samples(tmp_path)
     code, out, *printed = demo_build(tmp_path, monkeypatch, copy=copy)
     pages = written_bytes(out)
@@ -81,4 +81,6 @@ def test_machine_tables_change_the_lane_board_only(tmp_path, monkeypatch):
     without = written_bytes(out)
     # The lane plan names a machine the config no longer has, so the board has no lane; no other file reads one.
     assert without.pop("lanes.html") != pages.pop("lanes.html")
+    # The daily page has a Do list only with a machine (#296).
+    assert b'id="do"' in pages.pop("daily.html") and b'id="do"' not in without.pop("daily.html")
     assert without == pages

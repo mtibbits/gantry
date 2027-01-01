@@ -38,14 +38,21 @@ summary { display: list-item; min-height: 44px; line-height: 44px; cursor: point
 #banner:empty { display: none; }
 #reasons:empty { display: none; }
 [data-state="fires"] ~ #reasons-head, [data-state="unchecked"] ~ #reasons-head,
-[data-state="none"] ~ #reasons-head { display: none; }
+[data-state="none"] ~ #reasons-head, [data-state="none-at-build"] ~ #reasons-head { display: none; }
 #every-reason { display: none; }
 [data-state="cannot-confirm"] + #every-reason, [data-state="fires-unconfirmed"] + #every-reason { display: inline-flex; }
 
-.fires, .tasks { list-style: none; padding: 0; margin-top: 8px; }
-.fire, .task { border-top: 1px solid var(--rule); padding: 8px 0; }
+.fires, .tasks, .items, .options { list-style: none; padding: 0; margin-top: 8px; }
+.fire, .task, .item { border-top: 1px solid var(--rule); padding: 8px 0; }
 .site { font-weight: 600; margin-right: 8px; }
 .age, .note { color: var(--muted); }
+
+/* The Do list (#296). A command is the one text in this type: one tap or click selects the whole of it. */
+#do-state { font-weight: 600; }
+.said { white-space: pre-wrap; }
+.option { margin-top: 8px; }
+.command { font-family: ui-monospace, Consolas, Menlo, monospace; background: var(--bg); border: 1px solid var(--rule);
+           padding: 10px 12px; margin: 4px 0 8px; -webkit-user-select: all; user-select: all; }
 </style>
 </head>
 <body{{BODY_ATTRS}}>

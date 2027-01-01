@@ -1,15 +1,17 @@
-"""The daily page, daily.html (#34): the fires first, at phone width, what could not be confirmed, and the
-warm-up list (#33).
+"""The daily page, daily.html (#34): the fires first, at phone width, the Do list (#296), what could not be
+confirmed, and the warm-up list (#33).
 
 daily_value turns a build's fires, its warm-up list, its update record and the sites whose WBS.md is newer than
 devagent's portfolio JSON into one plain value; the page is drawn from that value alone. A build says "nothing on fire"
 only in sample mode: outside it a clear build says that the page has not checked its age, and static/daily.js, which
-only a page outside sample mode has, checks it when the page is open (#330).
-docs/daily-screen.md, "The page" and "The warm-up list", states the states, the words and the rules.
+only a page outside sample mode has, checks it when the page is open (#330). with_do adds the Do list to that value;
+without it the page has no part of the list.
+docs/daily-screen.md, "The page", "The Do list" and "The warm-up list", states the states, the words and the rules.
 """
 
 from datetime import datetime, timedelta, timezone
 
+from gantry import do_list
 from gantry.fires import OK_STATUSES
 from gantry.links import leaf_href
 from gantry.portfolio_file import WEEKDAY_NAMES
@@ -26,9 +28,10 @@ FIRST_FIRES = 5
 HEADLINES = {
     "fires": "{fires}",
     "fires-unconfirmed": "{fires}; cannot confirm the list is complete",
-    "cannot-confirm": "cannot confirm: {reason}",
-    "unchecked": "cannot confirm: this page has not checked its age",
+    "cannot-confirm": do_list.CANNOT_TEXT,
+    "unchecked": do_list.UNCHECKED_TEXT,
     "none": "nothing on fire",
+    do_list.NONE_AT_BUILD: do_list.AT_BUILD_TEXT,
 }
 FALLBACK = "cannot confirm: the daily page could not be built"
 
@@ -65,6 +68,13 @@ COUNTS = {"stuck-no-open-leaf": "{markers} on issues with no open leaf", "stuck-
 NOT_ALL_COUNTED = "not every marker could be counted"
 COUNT_SOURCE = "the STUCK files in every site's issue folders"
 WARM_UP_LABEL = f"context {THIS_MACHINE}"
+
+DO_TITLE = "Do list"
+GROUP_HEADS = {do_list.DECIDE: "Decide", do_list.QUICK: "Quick commands", do_list.START: "Start next"}
+RUNNING, UNCONFIRMED_HEAD = "{n} running without you", "Could not confirm"
+WHAT_TO_DO = "what to do"  # a fire's link to its item
+ON_MACHINE, NO_MACHINE = "on {machine}", "machine not known: only the planning copy shows it"
+LAST_SEEN, RECOMMENDED = "last seen {time}", "(recommended)"
 
 # What the page's policy gains outside sample mode, for its script's HEAD of its own address (docs/page-safety.md).
 CONNECT = Markup("; connect-src 'self'")
@@ -263,6 +273,26 @@ def daily_value(result, *, local=None) -> dict:
             "warm_up": _warm_up(result.warm_up, result.pages)}
 
 
+def with_do(value, do, fires, roots) -> dict:
+    """daily_value's `value` with the Do list (gantry/do_list.py), as a new value. `fires` are the report's, in the
+    order of the value's; `roots` are the run's. A fire that has an item names it, and the headline of a page with no
+    fire and no reason becomes what the list lets it say: in sample mode at once, and otherwise once the page's script
+    has checked the page's age."""
+    there = {item["anchor"] for group in do_list.GROUPS for item in do[group]}
+    rows = []
+    for row, fire in zip(value["fires"], fires, strict=True):
+        known = fire.site is not None and fire.issue is not None
+        anchor = do_list.anchor(roots, fire.site, fire.issue) if known else None
+        rows.append({**row, "anchor": anchor} if anchor in there else row)
+    made = {**value, "fires": rows, "do": do}
+    pair = do["at_build"] or {"state": "none", "text": HEADLINES["none"]}
+    if value["state"] == "none":
+        made.update(state=pair["state"], headline=pair["text"])
+    elif value["state"] == "unchecked":
+        made["checked"] = pair
+    return made
+
+
 # --- the page ---------------------------------------------------------------------------------
 
 
@@ -277,6 +307,8 @@ def _row(fire) -> str:
         parts.append(_leaf(fire["leaf"], fire["href"]))
     parts += [f'<p class="part">{esc(why)}</p>' for why in fire["why"]]
     parts += [f'<p class="part note">{esc(note)}</p>' for note in fire["notes"]]
+    if "anchor" in fire:
+        parts.append(f'<p class="part"><a href="#{esc(fire["anchor"])}">{WHAT_TO_DO}</a></p>')
     return f'<li class="fire" data-kind="{esc(" ".join(fire["kinds"]))}">{"".join(parts)}</li>'
 
 
@@ -312,15 +344,108 @@ def _warm_up_html(warm) -> str:
     return f'<section id="warm-up" data-status="{esc(warm["status"])}">{"".join(parts)}</section>'
 
 
-def _top(state, headline) -> str:
+def _attrs(given) -> str:
+    """The attributes that have a value, each after a space."""
+    return "".join(f' {name}="{esc(str(one))}"' for name, one in given if one is not None)
+
+
+def _state_attrs(state, checked) -> str:
+    """A state as built, and the one it has once the page's script has checked the page's age."""
+    return _attrs([("data-state", state)] + ([] if checked is None else [
+        ("data-checked-state", checked["state"]), ("data-checked-text", checked["text"])]))
+
+
+class _DoList:
+    """The Do list's section (#296). Each text of a question, a STUCK file or a session goes into prose, and each
+    command that Gantry built into an element of the class `command`."""
+
+    def __init__(self, do, zone):
+        self.do, self.zone = do, zone
+
+    def html(self) -> str:
+        do = self.do
+        clock = [] if do["oldest"] is None else [
+            ("data-oldest", do["oldest"]), ("data-limit-seconds", do["limit"]), ("data-late-text", do["late_text"])]
+        parts = [f'<h2>{DO_TITLE}</h2>', f'<p id="do-state"{_state_attrs(do["state"], do["checked"])}{_attrs(clock)}>'
+                 f'{esc(do["text"])}</p>']
+        for group, head in GROUP_HEADS.items():
+            if do[group]:
+                parts.append(f'<h3>{head}</h3><ul class="items">{"".join(map(self.item, do[group]))}</ul>')
+        if do["running"]:
+            listed = "".join(f"<li>{self.link(one)}</li>" for one in do["running"])
+            parts.append(f'<details id="running"><summary>{RUNNING.format(n=len(do["running"]))}</summary>'
+                         f"<ul>{listed}</ul></details>")
+        if do["unconfirmed"]:
+            parts.append(f'<h3>{UNCONFIRMED_HEAD}</h3><ul id="do-unconfirmed">{_items(do["unconfirmed"])}</ul>')
+        return f'<section id="do">{"".join(parts)}</section>'
+
+    @staticmethod
+    def link(one) -> str:
+        text = esc(one["text"])
+        return text if one["href"] is None else f'<a href="{esc(one["href"])}">{text}</a>'
+
+    def age(self, since) -> str:
+        if since is None:
+            return AGE_UNKNOWN
+        waited = datetime.fromisoformat(self.do["reference"]) - datetime.fromisoformat(since)
+        return age_words(max(waited, timedelta(0)), False)
+
+    def where(self, item) -> str:
+        text = NO_MACHINE if item["machine"] is None else ON_MACHINE.format(machine=item["machine"])
+        if item["seen"] is not None:
+            text += ", " + LAST_SEEN.format(time=_time(datetime.fromisoformat(item["seen"]).astimezone(self.zone)))
+        return text
+
+    def item(self, item) -> str:
+        age = f'<span class="part age">{self.age(item["since"])}</span>'
+        if item["issue"] is None:  # a machine
+            parts = [f'<span class="part site">{esc(item["title"])}</span>{age}']
+        else:
+            parts = [f'<span class="part site">{esc(item["site"])}</span><span class="part site">{esc(item["issue"])}'
+                     f"</span>{age}", _leaf(item["title"], item["href"]),
+                     f'<p class="part note">{esc(self.where(item))}</p>']
+        parts += [f'<p class="part">{esc(why)}</p>' for why in item["why"]]
+        parts += map(self.said, item["parts"])
+        if any(option["command"] is not None for option in item["options"]):
+            parts.append(f'<p class="part note">{do_list.ANY_SESSION}</p>')
+        if item["options"]:
+            parts.append(f'<ul class="options">{"".join(map(self.option, item["options"]))}</ul>')
+        for step in item["steps"]:
+            parts.append(f'<p class="part note">{esc(step["say"])}</p>{self.command(step["command"])}')
+        if item["no_command"] is not None:
+            parts.append(f'<p class="part note">{esc(item["no_command"])}</p>')
+        if item["more"]:
+            names = ", ".join(one["label"] for one in item["more"])
+            parts.append(f'<details id="more-{esc(item["anchor"])}"><summary>{names}</summary>'
+                         f'{"".join(map(self.said, item["more"]))}</details>')
+        return (f'<li class="item" id="{esc(item["anchor"])}" data-kind="{esc(item["kind"])}">'
+                f'{"".join(parts)}</li>')
+
+    @staticmethod
+    def said(one) -> str:
+        return f'<p class="part said"><b>{esc(one["label"])}:</b> {esc(one["text"])}</p>'
+
+    @staticmethod
+    def command(text) -> str:
+        return f'<p class="command">{esc(text)}</p>'
+
+    def option(self, one) -> str:
+        words = [f'<b>{esc(one["id"])}</b>', *([RECOMMENDED] if one["recommended"] else []),
+                 *(f"[{esc(tag)}]" for tag in one["tags"]), esc(one["text"])]
+        command = "" if one["command"] is None else self.command(one["command"])
+        return f'<li class="option"><p class="said">{" ".join(words)}</p>{command}</li>'
+
+
+def _top(state, headline, checked=None) -> str:
     """The banner's place and the headline, the same on the page and on the fallback page (#330)."""
-    return f'<p id="banner" role="alert"></p>\n<h1 data-state="{state}">{esc(headline)}</h1>'
+    return f'<p id="banner" role="alert"></p>\n<h1{_state_attrs(state, checked)}>{esc(headline)}</h1>'
 
 
 def _main(value) -> str:
     fires = value["fires"]
     sample = value["foot"] is None  # only a sample page has no second stamp at its foot
-    parts = [_top(value["state"], value["headline"]), f'<a id="every-reason" href="#reasons">{EVERY_REASON}</a>',
+    parts = [_top(value["state"], value["headline"], value.get("checked")),
+             f'<a id="every-reason" href="#reasons">{EVERY_REASON}</a>',
              stamp_html(value["stamp"], sample=True, from_top=True) if sample
              else f'<p class="label">{esc(value["stamp"])}</p>']
     if fires:
@@ -328,6 +453,9 @@ def _main(value) -> str:
     more = len(fires) - FIRST_FIRES
     if more > 0:
         parts.append(f'<p><a href="#all-fires">{MORE.format(n=more)}</a></p>')
+    if "do" in value:
+        zone = timezone.utc if sample else datetime.fromisoformat(value["built_at"]).tzinfo
+        parts.append(_DoList(value["do"], zone).html())
     parts.append(f'<h2 id="reasons-head">Not confirmed</h2><ul id="reasons">{_items(value["reasons"])}</ul>')
     if value["absent"]:
         parts.append(f'<h2>Nothing to read</h2><ul id="absent">{_items(value["absent"])}</ul>')
@@ -348,8 +476,7 @@ def _page(main, data, built_at, interval) -> str:
     connect = script = ""
     if interval is not None:
         connect, script = CONNECT, Markup(f'<script id="gantry-page">{_script("static/daily.js")}</script>')
-    given = (("data-built-at", built_at), ("data-interval-minutes", interval))
-    attrs = "".join(f' {name}="{esc(one)}"' for name, one in given if one is not None)
+    attrs = _attrs((("data-built-at", built_at), ("data-interval-minutes", interval)))
     return fill(asset("templates/daily.html"), TITLE=TITLE, NAV_CSS=nav.css(), BODY_ATTRS=Markup(attrs),
                 MAIN=Markup(main), DATA=embed_json(data), CONNECT=connect, SCRIPT=script)
 
