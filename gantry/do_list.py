@@ -4,7 +4,8 @@
 
 `inputs` is what the lane board is made from (gantry/lane_board.py). Whether an issue needs the operator is decided in
 gantry/lane_states.py alone: every item here is one of its needs, the next issue of an idle lane, or a machine that is
-down or away. The daily page (gantry/views/daily.py) is drawn from the value alone.
+down or away. One kind of need is left out: a merge wait that is older than one Gantry cannot read, which the lane
+board still shows. The daily page (gantry/views/daily.py) is drawn from the value alone.
 
 Every command comes from gantry/devagent_commands.py. No text of a question, a STUCK file, a session or a machine is
 ever under a `command` key, so a page can show the two differently.

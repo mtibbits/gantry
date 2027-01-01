@@ -429,10 +429,13 @@ commands for it. The page has the list only when the config has a
 rest of this section describes it.
 
 Whether an issue needs you is decided in one place, for this list and for the
-lane board alike ([What needs you](lane-board.md#what-needs-you)). The list
-adds the machines that are down or away, and the next issue of each idle lane.
-It also has the issues [in no lane](lane-board.md#an-issue-in-no-lane), which
-the lane board's page does not show.
+lane board alike ([What needs you](lane-board.md#what-needs-you)). They differ
+in one case: when Gantry cannot read the last wait at a merge step, the lane
+board still shows the wait before it, and this list says that the wait is not
+known. The list adds the machines that are down or away, and the next issue of
+each idle lane. It also has the issues
+[in no lane](lane-board.md#an-issue-in-no-lane), which the lane board's page
+does not show.
 
 The page runs no command and sends nothing. You copy a command: one tap or
 click on it selects the whole of it.
