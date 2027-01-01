@@ -1072,7 +1072,7 @@ def do_words():
            if name.isupper() and not any(hasattr(other, name) for other in (
                devagent_records, devagent_commands, lane_states, live_snapshot, machine_health, phases))}
     # No text of the page.
-    for name in ("GROUPS", "GROUP", "DECIDE", "QUICK", "START", "NO_COMMAND", "NO_LEAF", "PARTED", "REPEATED_ISSUE"):
+    for name in ("GROUPS", "GROUP", "DECIDE", "QUICK", "START", "NO_COMMAND", "NO_LEAF", "REPEATED_ISSUE"):
         del own[name]
     said = {"NO_COMMAND_WHY": devagent_commands.NO_COMMAND_WHY, "SESSION_WHY": lane_states.SESSION_WHY,
             "RECORDS_WHY": lane_states.RECORDS_WHY, "DO_TITLE": view.DO_TITLE, "WHAT_TO_DO": view.WHAT_TO_DO,

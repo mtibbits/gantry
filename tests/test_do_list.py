@@ -649,6 +649,9 @@ def test_a_parted_copy_with_a_stuck_file_is_named():
             "cannot-confirm", "needs-unconfirmed")
     got = do(h.lane(6), h.read("gannet", copy(a, b, c)), planning=[copy(a, stuck=other)])
     assert got["unconfirmed"] == []
+    got = do(h.lane(6), h.read("gannet", copy(a, b, stuck=h.STUCK)), planning=[copy(a, c, stuck=other)])
+    assert only(got)["machine"] == "gannet"
+    assert got["unconfirmed"] == ["another copy of harbor:Issue-6, on no machine, has a STUCK file"]
     # An issue that is finished needs nothing that an older copy still has.
     done = h.checklist("x pull", "x cleanup", log=(a, b, c))
     got = do(h.lane(6), h.read("gannet", h.record(6, done)), h.read("tern", copy(a, stuck=other)))

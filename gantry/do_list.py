@@ -27,7 +27,6 @@ from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE,
                                 PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY, STOPPED, STUCK, UNKNOWN,
                                 WORKING_WHY, IssueState, stuck_need)
 from gantry.links import item_anchor, leaf_href
-from gantry.live_records import PARTED
 from gantry.live_snapshot import READ
 from gantry.machine_health import AWAY, DOWN
 
@@ -529,7 +528,7 @@ class _Items:
             # An older planning copy lags until the next push, and a finished issue's older copies need nobody.
             lines += [UNUSED_STUCK.format(issue=_named(key), machine=copy.source.machine or "no machine")
                       for copy in record.unused if copy.stuck not in (None, record.stuck)
-                      and (copy.why == PARTED or copy.source.machine is not None and not finished)]
+                      and (copy in record.conflict or copy.source.machine is not None and not finished)]
         return list(dict.fromkeys(lines))
 
     @staticmethod
