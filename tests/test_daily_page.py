@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 
 import helpers_daily as h
+import helpers_lanes as hl
 import helpers_portfolio as hp
 import pytest
 from helpers_config import DOCUMENT_TIME_NS, demo_build, home_of, home_stamp, run_main, sample_build, write_site_tree
@@ -20,6 +21,7 @@ from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
 from test_build import raise_on, spy_on, view_links
+from test_do_list import ANSWER_EAST, ANSWER_WEST, NEEDS_ONE, NEXT, NOTHING, START_ONE, commands, inputs, items, texts
 from test_leaf_pane import blocks, decls, rule
 from test_leafbox import page_style
 from test_samples import ROOT
@@ -27,9 +29,10 @@ from test_week_page import children
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
-from gantry import build, cli, devagent_records, fires, refresh, stamp, warmup
+from gantry import build, cli, devagent_commands, devagent_records, do_list, fires, refresh, stamp, warmup
 from gantry.config import load_config
-from gantry.links import leaf_href
+from gantry.links import item_anchor, leaf_href
+from gantry.machine_health import AWAY, DOWN, UP
 from gantry.views import daily as view
 from gantry.views import nav, worksite
 
@@ -339,6 +342,259 @@ def test_a_count_says_when_it_is_not_whole(sources, all_counted):
     assert [line.endswith(f"{HERE}; not every marker could be counted") for line in lines] == [not all_counted] * 2
 
 
+# --- the Do list (#296) -----------------------------------------------------------------------
+
+DO_ATTRS = ("data-checked-state", "data-checked-text", "data-late-text", "data-limit-seconds", "data-oldest")
+COMFORT = ("nothing on fire", "nothing needs you", "nothing to decide", "only the fires above")
+
+
+def do_inputs(given, **parts):
+    lanes, machines = given
+    return inputs(lanes, *machines, **parts)
+
+
+def asks(issue=6, text=hl.QUESTION):
+    return hl.lane(issue), [hl.read("gannet", hl.record(issue, stuck=text))]
+
+
+def drawn(given, fires=(), **parts):
+    return tree(view.render_daily(h.value_with_do(given, fires, **parts)))
+
+
+def shown(t):
+    return " ".join("".join(t.visible).split())
+
+
+def attrs_of(t, ident):
+    return t.elements[by_id(t, ident)]["attrs"]
+
+
+def do_rows(t):
+    """{the id of an item: its element}, in the page's order."""
+    return {t.elements[i]["attrs"]["id"]: i for i in find(t, "li", ["item"])}
+
+
+def command_texts(t, i=None):
+    return [text_of(t, one) for one in find(t, None, ["command"], within=i)]
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("n", (3, 5, 7))
+def test_do_list_place(n):
+    """Straight after the first five fires and the link to the rest, and before what was not confirmed."""
+    t = drawn(do_inputs(asks()), many(n))
+    (main,) = find(t, "main")
+    there = [t.elements[i]["attrs"].get("id") for i in children(t, main)]
+    at = there.index("do")
+    assert there[at - 1 - (n > 5)] == "fires" and there[at + 1:at + 3] == ["reasons-head", "reasons"]
+    assert n <= 5 or "more" in words(t, children(t, main)[at - 1])
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_do_list_groups():
+    """Each group under its heading, an empty one left out; then what runs, and what could not be confirmed."""
+    t = drawn(inputs([hl.lane(6, 7), hl.lane(8, title="stone")], hl.read(
+        "gannet", hl.record(6, stuck=hl.STUCK), hl.record(7), hl.session("working", 7)),
+        hl.read("tern", not_read=[("sessions", "a reason")])))
+    section = by_id(t, "do")
+    assert [words(t, i) for i in find(t, "h3", within=section)] == ["Decide", "Start next", "Could not confirm"]
+    assert list(do_rows(t)) == ["item-harbor%3AIssue-6", "item-harbor%3AIssue-8"]
+    assert [words(t, i) for i in find(t, "li", within=by_id(t, "do-unconfirmed"))] == [
+        "tern: sessions not read: a reason"]
+    running = by_id(t, "running")
+    assert "open" not in t.elements[running]["attrs"]
+    assert [words(t, i) for i in children(t, running)] == ["1 running without you", "harbor:Issue-7, on gannet"]
+    empty = drawn(do_inputs(NOTHING), sample=True)
+    section = by_id(empty, "do")
+    assert [words(empty, i) for i in children(empty, section)] == ["Do list", "nothing needs you"]
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_what_an_item_shows():
+    t = drawn(inputs(hl.lane(6), hl.old("gannet", hl.record(6, stuck=hl.QUESTION))))
+    (row,) = do_rows(t).values()
+    said = [words(t, i) for i in find(t, None, ["part"], within=row)]
+    seen = hl.LONG_AGO.astimezone(h.ZONE)
+    assert said[:4] == ["harbor", "Issue-6", "3 hours", "Work Issue-6"]
+    assert f"on gannet, last seen {seen:%Y-%m-%d %H:%M} (UTC+01:00)" in said
+    assert t.elements[row]["attrs"] == {"class": "item", "id": "item-harbor%3AIssue-6", "data-kind": "question"}
+    (link,) = find(t, "a", within=row)
+    assert t.elements[link]["attrs"]["href"] == "sites/harbor.html#leaf-Issue-6"
+    (more,) = find(t, "details", within=row)
+    assert t.elements[more]["attrs"] == {"id": "more-item-harbor%3AIssue-6"}
+    assert words(t, find(t, "summary", within=more)[0]) == "Evidence"
+
+
+def test_times_of_a_sample_page_are_in_utc():
+    given = inputs(hl.lane(6), hl.old("gannet", hl.record(6, stuck=hl.STUCK)))
+    page = view.render_daily(h.value_with_do(given, sample=True))
+    assert "(UTC+00:00)" in page and " UTC" not in page and "(UTC+01:00)" not in page
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_a_machine_is_an_item():
+    t = drawn(inputs([hl.lane(6, machine="tern")], hl.missing("tern"), health=[hl.health("tern", DOWN)]))
+    ((ident, row),) = do_rows(t).items()
+    said = [words(t, i) for i in find(t, None, ["part"], within=row)]
+    assert ident == "item-tern" and said[:2] == ["tern", "age unknown"] and "the machine is down" in said
+    assert not any(one.startswith("on ") or "machine not known" in one for one in said)
+
+
+def test_an_item_of_the_planning_copy_alone_has_no_machine():
+    t = drawn(inputs(hl.lane(6), hl.missing("gannet"), planning=[hl.record(6, stuck=hl.STUCK)]))
+    (row,) = do_rows(t).values()
+    assert "machine not known: only the planning copy shows it" in words(t, row)
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("before", (0, 6))
+def test_a_fire_that_is_a_question_has_one_row_and_one_item(before):
+    """AC3: the fire's row links to the one item, which holds every option and its command."""
+    fire = h.fire("stuck", issue="Issue-6", leaf_key="Issue-6")
+    t = drawn(do_inputs(asks()), (*many(before), fire))
+    lists = ["fires", "all-fires"] if before else ["fires"]
+    linked = []
+    for ident in lists:
+        within = by_id(t, ident)
+        linked.append([t.elements[i]["attrs"]["href"] for i in find(t, "a", within=within)
+                       if words(t, i) == "what to do"])
+    target = item_anchor("harbor:Issue-6")
+    assert linked == ([[], [f"#{target}"]] if before else [[f"#{target}"]])
+    assert [el["attrs"].get("id") for el in t.elements].count(target) == 1
+    (row,) = do_rows(t).values()
+    assert command_texts(t, row) == [ANSWER_EAST, ANSWER_WEST]
+    options = [words(t, i) for i in find(t, "li", ["option"], within=row)]
+    assert len(options) == 2 and options[0].startswith("east") and options[1].startswith("west")
+    assert sum("(recommended)" in one for one in options) == 1
+
+
+def test_a_fire_with_no_item_has_no_link():
+    odd = h.fire("leaf-unknown", issue="Issue-9\udcff")
+    for fire in (h.fire("stuck"), h.fire("listed"), h.fire("listed-timed"), odd):
+        assert "what to do" not in shown(drawn(do_inputs(asks()), (fire,)))
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_no_do_list_without_a_lane_plan():
+    """I5: with no lane plan or no machine the page is as it was (#34)."""
+    for parts in ({}, {"sample": True}, {"record": "missing"}):
+        value = h.value(("stuck",), **parts)
+        page = view.render_daily(value)
+        assert not {"do", "checked"} & value.keys() and "anchor" not in value["fires"][0]
+        ids = {el["attrs"].get("id", "") for el in tree(page).elements}
+        assert not ids & {"do", "do-state", "running", "do-unconfirmed"}
+        assert not any(ident.startswith(("item-", "more-")) for ident in ids)
+        assert not [name for el in tree(page).elements for name in el["attrs"] if name in DO_ATTRS]
+
+
+PAIRS = {
+    "none": (NOTHING, (), ("none", "nothing on fire"), ("none", "nothing needs you")),
+    "can-start": (START_ONE, (), ("none", "nothing on fire"), ("can-start", "nothing to decide; 1 lane can start")),
+    "fires-only": (NOTHING, ("listed",), None, ("fires-only", "only the fires above")),
+    "none-at-build": (NEEDS_ONE, (), ("none-at-build", "nothing on fire at the last build; 1 thing needs you"), None),
+}
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("given, fires, head, do", PAIRS.values(), ids=PAIRS)
+def test_a_built_page_shows_no_comforting_text(given, fires, head, do):
+    """Outside sample mode the build says that the page has not checked its age; the words wait in attributes."""
+    t = drawn(do_inputs(given), fires)
+    assert not [one for one in COMFORT if one in shown(t)]
+    (h1,) = find(t, "h1")
+    for got, pair in ((t.elements[h1]["attrs"], head), (attrs_of(t, "do-state"), do)):
+        if pair is None:
+            assert got["data-state"] != "unchecked" and not {"data-checked-state", "data-checked-text"} & got.keys()
+        else:
+            assert (got["data-state"], got["data-checked-state"], got["data-checked-text"]) == ("unchecked", *pair)
+    state = attrs_of(t, "do-state")
+    assert (state["data-oldest"], state["data-limit-seconds"], state["data-late-text"]) == (
+        "2026-01-20T11:59:00Z", "120", "cannot confirm: gannet's snapshot is no longer current")
+
+
+def test_a_state_that_no_check_changes_carries_nothing():
+    for given in (inputs(hl.lane(6), hl.missing("gannet")), None):
+        t = drawn(given)
+        assert attrs_of(t, "do-state") == {"id": "do-state", "data-state": "cannot-confirm"}
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("given, fires, head, do", PAIRS.values(), ids=PAIRS)
+def test_sample_page_writes_its_final_state(given, fires, head, do):
+    value = h.value_with_do(do_inputs(given), fires, sample=True)
+    t = tree(view.render_daily(value))
+    (h1,) = find(t, "h1")
+    assert (t.elements[h1]["attrs"]["data-state"], words(t, h1)) == (head or ("fires", "1 fire"))
+    assert (value["state"], value["headline"]) == (head or ("fires", "1 fire"))
+    said = attrs_of(t, "do-state")["data-state"], words(t, by_id(t, "do-state"))
+    assert said == (do or ("needs", "1 thing needs you"))
+    assert not [name for el in t.elements for name in el["attrs"] if name in DO_ATTRS]
+
+
+def test_the_headline_never_hides_a_doubt():
+    """What #34 could not confirm stays the headline, whatever the Do list holds."""
+    value = h.value_with_do(do_inputs(asks()), record="missing")
+    assert (value["state"], value["headline"]) == ("cannot-confirm", f"cannot confirm: {NO_RECORD}")
+    assert "checked" not in value and value["do"]["state"] == "needs-unconfirmed"
+
+
+def command_forms():
+    """A pattern for each form of a command, with its parts' own patterns in it."""
+    forms = []
+    for form in devagent_commands.FORMS.values():
+        made = re.escape(form.template)
+        for field, part in form.parts.items():
+            made = made.replace(re.escape(f"{{{field}}}"), f"(?:{part.pattern.pattern})")
+        forms.append(re.compile(made))
+    return forms
+
+
+def hostile_do(text):
+    """Lane inputs with `text` in every place that a snapshot, a STUCK file or a session can put it."""
+    one = text.replace("\n", " ")
+    question = hl.QUESTION.replace("`east` (recommended) The", f"`east` (recommended) [berth: {one}] {one} the")
+    for planted in ("two berths fit", "Which berth?", "Two fit.", "The tide table."):
+        question = question.replace(planted, f"{planted} {one}")
+    broken = hl.QUESTION.replace("Issue-6", "Issue-7") + f"\n## Options\n\n- {one}\n{text}\n"
+    stuck = hl.stuck_text().replace("Reason:", f"Reason:      {one}", 1) + f"\n{text}\n"
+    return inputs(
+        [hl.lane(6, 7, 8, title=text), hl.lane(9, 10, title=text), hl.lane(text, title="stone"),
+         hl.lane(12, machine="tern", title=text), hl.lane(13, title=text)],
+        hl.read("gannet", hl.record(6, stuck=question), hl.record(7, stuck=broken), hl.record(8, stuck=stuck),
+                hl.record(9), hl.session("needs_operator", 9, name=text, waiting_for=text, last_said=text),
+                hl.record(10), hl.session("idle", 10, name=text, last_said=text),
+                hl.record(13), hl.session("idle", 13, name=text, last_said=text, stopped_before=hl.BREAK),
+                hl.record(text, stuck=hl.STUCK), hl.session("unknown", name=text), not_read=[("sessions", text)]),
+        hl.missing("tern", text), hl.missing("plover", text),
+        health=[hl.health("gannet", UP), hl.health("tern", DOWN), hl.health("plover", AWAY)])
+
+
+@pytest.mark.verifies("gantry:FR-42")
+@pytest.mark.parametrize("text", HOSTILE)
+def test_commands_hold_no_source_text(text):
+    """I1: each command on the page is one that Gantry built, in one of its forms."""
+    value = h.value_with_do(hostile_do(text))
+    t = tree(view.render_daily(value))
+    built = [one for item in items(value["do"]) for one in commands(item)]
+    assert command_texts(t) == built and {ANSWER_EAST, ANSWER_WEST, NEXT} <= set(built)
+    forms = command_forms()
+    assert all(any(form.fullmatch(one) for form in forms) for one in built)
+    assert not [one for one in built if "gantrypwn" in one]
+
+
+@pytest.mark.verifies("gantry:QA-5", "gantry:FR-42")
+@pytest.mark.parametrize("text", HOSTILE)
+def test_hostile_do_list_is_safe(text):
+    value = h.value_with_do(hostile_do(text))
+    page = view.render_daily(value)
+    planted = [one for one in texts(value["do"]) if "gantrypwn" in one]
+    assert assert_page_safe(page, planted) == value
+    assert_no_external_resources(page, page_name=view.PAGE)
+    kinds = {item["kind"] for item in items(value["do"])}
+    assert kinds >= {"question", "stuck", "asked", "stopped", "phase_break", "down"}
+    assert len(do_rows(tree(page))) == len(items(value["do"]))
+
+
 # --- the warm-up list (#33) -------------------------------------------------------------------
 
 LABEL = "context as seen by this build machine"
@@ -457,6 +713,9 @@ def test_page_css():
                 assert re.findall(r"[\d.]+(?:em|%|pt|vw)\b", given) == [] and min(sizes, default=16) >= 16, prelude
             if prop in ("width", "min-width"):
                 assert max(sizes, default=0) <= 320, prelude
+            if ".command" in prelude and prop == "white-space":
+                assert given in ("normal", "pre-wrap", "break-spaces"), prelude
+    assert rule(rules, ".command")["user-select"] == "all" and "monospace" in rule(rules, ".command")["font-family"]
     for selector in ("main a", "summary"):
         assert rule(rules, selector)["min-height"] == "44px"
     page = view.render_daily(h.value(many(7)))
@@ -471,7 +730,7 @@ def test_the_heading_goes_with_the_reasons():
     (hidden,) = [prelude for prelude, body in sheet() if "#reasons-head" in prelude]
     assert all(rule(sheet(), one.strip())["display"] == "none" for one in hidden.split(","))
     assert {one.strip() for one in hidden.split(",")} == {
-        f'[data-state="{state}"] ~ #reasons-head' for state in ("fires", "unchecked", "none")}
+        f'[data-state="{state}"] ~ #reasons-head' for state in ("fires", "unchecked", "none", "none-at-build")}
     assert ":has(" not in TEMPLATE.read_text(encoding="utf-8")
     t = draw()
     assert words(t, by_id(t, "reasons-head")) == "Not confirmed"
@@ -520,6 +779,12 @@ def test_the_fallback_page_holds_no_record_text():
     assert assert_page_safe(page, []) == {"fallback": True}
     said = " ".join("".join(tree(page).visible).split())
     assert said == f"Daily screen cannot confirm: the daily page could not be built {h.STAMP}"
+
+
+def test_fallback_has_no_do_list():
+    page = fallback(("stuck",))
+    ids = {el["attrs"].get("id") for el in tree(page).elements}
+    assert not ids & {"do", "do-state"} and not [name for name in DO_ATTRS if name in page.split("<script")[0]]
 
 
 def test_the_stamps():
@@ -603,10 +868,12 @@ def test_an_unescaped_string_is_found(monkeypatch):
 
 
 def test_it_draws_from_json_alone():
-    value = h.value(tuple(h.SHAPES["fires"]), record="failed", parked={"harbor": ("Issue-3",)})
-    page = view.render_daily(value)
-    assert view.render_daily(json.loads(json.dumps(value))) == page
-    assert assert_page_safe(page, []) == value
+    shapes = tuple(h.SHAPES["fires"])
+    for value in (h.value(shapes, record="failed", parked={"harbor": ("Issue-3",)}),
+                  h.value_with_do(do_inputs(asks(8)), shapes)):
+        page = view.render_daily(value)
+        assert view.render_daily(json.loads(json.dumps(value))) == page
+        assert assert_page_safe(page, []) == value
 
 
 # --- real builds, outside sample mode ---------------------------------------------------------

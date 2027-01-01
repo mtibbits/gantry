@@ -412,6 +412,13 @@ is shown as its code, such as `\udcff`, as on
 | `cannot-confirm` | `cannot confirm: <reason>` | no fire, and at least one reason: the first one is shown |
 | `unchecked` | `cannot confirm: this page has not checked its age` | no fire and no reason, outside sample mode: what the build writes, and what a page with scripts off keeps |
 | `none` | `nothing on fire` | no fire and no reason: written by the build in sample mode only, and otherwise what a fresh `unchecked` page becomes when it [checks its age](#the-page-checks-its-age) |
+| `none-at-build` | `nothing on fire at the last build; <text>` | in place of `none`, when the [Do list](#the-do-list) holds a question or another STUCK. `<text>` is how many things need the operator, such as `2 things need you` |
+
+### The Do list
+
+Below the first five fires: what the operator must do now, with the commands
+for it ([`gantry/do_list.py`](../gantry/do_list.py)). The page has it only
+when the config has a lane plan and at least one machine.
 
 ### What stops confirmation
 
@@ -554,7 +561,7 @@ same on the page and on the fallback page, unless it says otherwise.
 | `data-state` | on the page's one `<h1>`, whose whole text is the headline; one of the states above. The script reads a built `none` as `unchecked`, since a page saved from a browser holds the state of its last check, and leaves a state it does not know as it is |
 | `<p id="banner" role="alert">` | first in `<main>`; empty as built, and hidden while it is |
 | `<ul id="reasons">` | one `<li>` for each reason, in order; always on the page, and hidden while it is empty |
-| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`), so a script that adds a reason must set the state too. The fallback page has none |
+| `<h2 id="reasons-head">` | the list's heading; hidden in the states with no reason (`fires`, `unchecked`, `none`, `none-at-build`), so a script that adds a reason must set the state too. The fallback page has none |
 | the fallback page | state `cannot-confirm`, no `#reasons` and no `#reasons-head`: a page with no `#reasons` is the fallback page |
 
 The page's data block holds the value it was drawn from. It is not part of

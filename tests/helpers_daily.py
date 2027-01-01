@@ -1,4 +1,4 @@
-"""Short builders for the daily page's inputs (#34), from tests/fixtures/daily/shapes.json.
+"""Short builders for the daily page's inputs (#34, #296), from tests/fixtures/daily/shapes.json.
 
 A fire, a source and an update record are named by their shape there. A record goes through the real reader,
 and the result is a real BuildResult that holds only what the page reads.
@@ -9,10 +9,14 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import helpers_lanes
+
 from gantry.build import BuildResult
+from gantry.do_list import do_value
 from gantry.fires import Fire, FireReport, SourceStatus
 from gantry.refresh import UpdateRead, parse_update_record
-from gantry.views.daily import daily_value
+from gantry.roots import Roots
+from gantry.views.daily import daily_value, with_do
 from gantry.warmup import WarmUp, WarmUpItem
 
 SHAPES = json.loads((Path(__file__).resolve().parent / "fixtures" / "daily" / "shapes.json").read_bytes())
@@ -78,6 +82,17 @@ def result(fires=(), sources=CLEAR, record="fresh", newer=(), *, sample=False, i
 
 def value(*args, **parts):
     return daily_value(result(*args, **parts), local=ZONE)
+
+
+def value_with_do(inputs, fires=(), *, roots=Roots(()), limit=120, **parts):
+    """The page's value with the Do list of these lane inputs, built at their own reference time."""
+    now = helpers_lanes.NOW
+    parts.setdefault("record", update("fresh", last_ok_at=(now - timedelta(minutes=1)).isoformat()))
+    made = result(fires, built=now, **parts)
+    page = daily_value(made, local=ZONE)
+    do = do_value(inputs, roots=roots, pages=made.pages, fires=bool(page["fires"]), reasons=page["reasons"],
+                  limit=limit, sample=made.sample_mode)
+    return with_do(page, do, made.fires.fires, roots)
 
 
 # What `seen` gives for a fresh page of a clear build.
