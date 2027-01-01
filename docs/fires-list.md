@@ -135,11 +135,12 @@ and an indented `1.` line with no box or date are indented text, but
 `  - ` with its trailing space is an item that holds nothing. A two- or
 three-space bullet with no entry or note above it (first in the file, or
 after a heading, or a paragraph at column 0 or indented one space) is an
-unreadable entry. A two- or three-space bullet that starts with a box, a box-like pair or a date is
-always an entry, so `  - [] 2026-10-25 …` and `  - [WIP] still digging`
-under an entry are unreadable entries, not notes, and a bullet at column
-0 or indented one space is always an entry, so `- call the supplier
-back` with no box is an unreadable fire, not a note.
+unreadable entry. A two- or three-space bullet that starts with a box, a
+box-like pair or a date is always an entry, so `  - [] 2026-10-25 …` and
+`  - [WIP] still digging` under an entry are unreadable entries, not
+notes, and a bullet at column 0 or indented one space is always an
+entry, so `- call the supplier back` with no box is an unreadable fire,
+not a note.
 
 Marks before the box do not make a note either (#168). Under an entry, a
 two- or three-space bullet whose text runs, after an optional number marker
