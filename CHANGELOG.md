@@ -12,6 +12,56 @@ into its section here.
 
 New entries are files in changelog.d/; README's "Versioning & releases" says how.
 
+## [0.4.2] — 2027-01-01
+
+### Added
+
+- The lane board shows how each machine is, from the health that the
+  `[prometheus]` table gives. Each machine's line starts with `up`, `strained`,
+  `down`, `away` or `health unknown`, and why. A lane whose machine is down reads
+  `machine down`, names the issues stranded there and on any other machine of the
+  lane that is down, and stands out as much as one that needs you. A lane whose
+  machine travels and is out of reach reads `machine away`, and stands out only
+  when a session was working there. With no `[prometheus]` table the page is
+  unchanged. With a server's address in that table, each health stays unknown
+  until `gantry serve` draws the page (`live_pages`, below), since a build asks
+  nobody. From then on a lane also says when its machine answers Prometheus and
+  Gantry's service on it does not.
+- A machine can have a link of its own, such as a dashboard with its history: a
+  `[machine.<name>.link]` table with the keys and the rules of a `[[link]]`. The
+  lane board shows it beside the machine's health. A config with one is refused
+  by an older Gantry as an unknown key; no `config_version` bump
+  (docs/config.md).
+- `gantry serve` can keep the lane board current. With `live_pages = true` in the
+  `[serve]` table it draws `lanes.html` when the page is asked for, from what your
+  machines and Prometheus answer at that moment. An open page loads itself again
+  every 30 seconds while you look at it. A line at the top says when the data was
+  read. When the page cannot be drawn, you get the one from the last build with the
+  reason. The key is off by default, and with it off the server opens no connection
+  (docs/refresh-and-serve.md#the-live-lane-board).
+- With that key on, each build also writes `live-data.json` in the output folder. It
+  holds the checklists and STUCK files of your issues. `gantry serve` never sends it,
+  but do not publish a folder built with the key on. An older Gantry refuses a
+  config that has the key; no `config_version` bump (docs/config.md).
+- A checklist of more than 262,144 characters now counts as not read on the lane
+  board, with the key on or off (docs/live-snapshot.md).
+- docs/refresh-and-serve.md now says how to set up the live lane board on an
+  installation that already builds and serves its pages: what to do on each machine
+  and on the server, in which order, and how to see that each step worked
+  (docs/refresh-and-serve.md#setting-up-the-live-lane-board).
+
+### Changed
+
+- A question's fire no longer gives a finish command for an issue whose name starts with a
+  digit, and says why. Some devagent commands read such a name as an issue number. Folders
+  that devagent makes start with a prefix such as `Issue-` (docs/daily-screen.md).
+
+### Fixed
+
+- An answered question whose answer names an option that does not exist now says why
+  there is no command to finish it, also when another section of its STUCK file, such as
+  `## Evidence`, appears twice (docs/devagent-formats.md).
+
 ## [0.4.1] — 2026-12-30
 
 ### Added
