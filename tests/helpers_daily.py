@@ -34,6 +34,7 @@ STALE_BANNER = "this page is stale: built {time}, {minutes} minutes ago; the ref
 UNREADABLE_BANNER = ("this page is stale: its build time or refresh interval cannot be read; "
                      "the refresh job may have stopped")
 BEHIND_BANNER = "this page's age cannot be checked: this device's clock is behind the time the page was built"
+DAMAGED_REASON = "this page's own data cannot be read"  # the Do list's attributes (#296)
 
 
 def fire(shape, **changes):
@@ -88,7 +89,7 @@ def value_with_do(inputs, fires=(), *, roots=Roots(()), limit=120, **parts):
     """The page's value with the Do list of these lane inputs, built at their own reference time."""
     now = helpers_lanes.NOW
     parts.setdefault("record", update("fresh", last_ok_at=(now - timedelta(minutes=1)).isoformat()))
-    made = result(fires, built=now, **parts)
+    made = result(fires, **{"built": now, **parts})
     page = daily_value(made, local=ZONE)
     do = do_value(inputs, roots=roots, pages=made.pages, fires=bool(page["fires"]), reasons=page["reasons"],
                   limit=limit, sample=made.sample_mode)
