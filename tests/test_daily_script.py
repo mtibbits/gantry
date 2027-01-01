@@ -410,12 +410,20 @@ def test_a_damaged_checked_state_is_a_doubt(node, tmp_path, state):
     head, do = (f'{start} data-state="unchecked"{DO_PAIR[0]}' for start in ("<h1", '<p id="do-state"'))
     with opened(tmp_path, swap(built, do, do.replace(DO_PAIR[0], state)), hl.NOW) as page:
         assert listed(page) == DAMAGED and seen(page) == CONFIRMED
-    for broken in (swap(built, head, head.replace(DO_PAIR[0], state)), swap(built, HEAD_TEXT, "")):
-        with opened(tmp_path, broken, hl.NOW) as page:
-            assert seen(page) == (*DAMAGED, "", [h.DAMAGED_REASON])
-            assert listed(page) == ("none", "nothing needs you")
-            page.advance(31 * 60)
-            assert seen(page)[:2] == ("cannot-confirm", "cannot confirm: page is stale")
+    headline_in_doubt(tmp_path, swap(built, head, head.replace(DO_PAIR[0], state)))
+
+
+def headline_in_doubt(tmp_path, page):
+    with opened(tmp_path, page, hl.NOW) as live:
+        assert seen(live) == (*DAMAGED, "", [h.DAMAGED_REASON])
+        assert listed(live) == ("none", "nothing needs you")
+        live.advance(31 * 60)
+        assert seen(live)[:2] == ("cannot-confirm", "cannot confirm: page is stale")
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_a_headline_with_no_checked_text_is_a_doubt(node, tmp_path):
+    headline_in_doubt(tmp_path, swap(do_page(), HEAD_TEXT, ""))
     with opened(tmp_path, draw(), h.BUILT) as page:  # the control: with no Do list there is no pair to read
         assert "data-checked-state" not in page.query("h1")[0].attrs and seen(page) == CONFIRMED
 

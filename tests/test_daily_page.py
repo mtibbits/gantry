@@ -21,7 +21,8 @@ from page_script.harness import Planted, open_page
 from sample_roles import UNREADABLE as UNREADABLE_SITE
 from sample_roles import UNREADABLE_REASON
 from test_build import raise_on, spy_on, view_links
-from test_do_list import ANSWER_EAST, ANSWER_WEST, NEEDS_ONE, NEXT, NOTHING, START_ONE, commands, inputs, items, texts
+from test_do_list import ANSWER_EAST, ANSWER_WEST, NEEDS_ONE, NEXT, NOTHING, START_ONE, commands, inputs, items
+from test_index_page import data_strings
 from test_leaf_pane import blocks, decls, rule
 from test_leafbox import page_style
 from test_samples import ROOT
@@ -601,7 +602,7 @@ def test_commands_hold_no_source_text(text):
 def test_hostile_do_list_is_safe(text):
     value = h.value_with_do(hostile_do(text))
     page = view.render_daily(value)
-    planted = [one for one in texts(value["do"]) if "gantrypwn" in one]
+    planted = [one for one in data_strings(value["do"]) if "gantrypwn" in one]
     assert assert_page_safe(page, planted) == value
     assert_no_external_resources(page, page_name=view.PAGE)
     kinds = {item["kind"] for item in items(value["do"])}

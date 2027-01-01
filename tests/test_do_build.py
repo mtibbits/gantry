@@ -4,16 +4,15 @@ docs/daily-screen.md, "The Do list", states the rules. tests/test_do_list.py has
 """
 
 from datetime import timedelta
-from pathlib import Path
 
 import helpers_daily as h
 import helpers_lanes as hl
 import pytest
-from helpers_config import copy_samples, demo_build, lands, run_main
+from helpers_config import copy_samples, demo_build, lands
 from page_script.harness import open_page
-from test_daily_page import COMFORT, NOW, command_texts, daily_in, do_rows, install, shown
+from test_daily_page import COMFORT, NOW, attrs_of, command_texts, daily_in, do_rows, install, shown
 from test_daily_script import listed
-from test_do_list import ANSWERED, items
+from test_do_list import items, rows
 from test_lane_board import write_plan
 from test_nav import block
 from test_worksite_page import by_id, find, tree
@@ -184,7 +183,7 @@ def test_no_lane_plan_or_no_machine(tmp_path, parts):
 
 def do_state(page):
     t = tree(page)
-    return " ".join("".join(t.visible).split()), t.elements[by_id(t, "do-state")]["attrs"]
+    return shown(t), attrs_of(t, "do-state")
 
 
 def test_lanes_error_is_not_nothing(tmp_path, monkeypatch):
@@ -272,8 +271,7 @@ def test_the_sample_shows_the_do_list(tmp_path, monkeypatch):
     do = data["do"]
     assert do["state"] == "needs-unconfirmed" and do["text"].endswith("; cannot confirm the list is complete")
     assert any(line.startswith("plover: ") for line in do["unconfirmed"])
-    assert [(group, item["kind"], item["issue"] or item["machine"]) for group in do_list.GROUPS
-            for item in do[group]] == [
+    assert rows(do) == [
         ("decide", "stuck", "Issue-13"), ("decide", "stuck", "Issue-14"), ("decide", "question", "Issue-9"),
         ("decide", "stuck", "Issue-16"), ("decide", "down", "tern"), ("decide", "asked", "Issue-4"),
         ("decide", "stuck", "Issue-20"), ("start", "next", "Issue-7")]

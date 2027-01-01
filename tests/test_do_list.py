@@ -7,18 +7,19 @@ import itertools
 import json
 import types
 from dataclasses import replace
-from datetime import timedelta
 from pathlib import PurePath
 
 import helpers_lanes as h
 import pytest
+import test_lane_board
 import test_lane_states
 from test_devagent_commands import HOSTILE
-from test_lane_states import hostile_board, hostile_text
+from test_index_page import data_strings
+from test_lane_states import ago, hostile_board, hostile_text
 
 from gantry import devagent_commands as dc
 from gantry import do_list, lane_board, lane_plan, phases
-from gantry.lane_states import NEEDS, PERSON_RULES, STATES
+from gantry.lane_states import NEEDS, PERSON_RULES, STATES, Need
 from gantry.links import item_anchor
 from gantry.live_snapshot import BY_SERVER
 from gantry.machine_health import AWAY, DOWN, UP
@@ -42,10 +43,6 @@ def opened(issue):
     return f"DEVAGENT_ACTIVE_PROJECT=harbor DEVAGENT_ACTIVE_ISSUE={h.name(issue)} claude"
 
 
-def ago(minutes):
-    return h.NOW - timedelta(minutes=minutes)
-
-
 def question(issue, text=h.QUESTION):
     return text.replace("Issue-6", h.name(issue))
 
@@ -54,11 +51,9 @@ def inputs(lanes, *machines, health=None, sites=None, glyphs=None, **parts):
     """What read_lanes gives for these, with the sites' data that the links of loose issues come from."""
     listed = list(lanes) if isinstance(lanes, (list, tuple)) else [lanes]
     data = {"harbor": h.leaves_for(listed, glyphs or {}), "quarry": None, **(sites or {})}
-    plan, *found = h.decide_parts(listed, *machines, sites=data, **parts)
-    return lane_board.LaneInputs(
-        plan, *found, health=None if health is None else {one.machine: one for one in health}, links={},
-        answered_within=None if health is None else 90, heard_since=None, planning=types.SimpleNamespace(
-            sites={name: one and lane_board.plain_site(one) for name, one in data.items()}))
+    sites = {name: one and lane_board.plain_site(one) for name, one in data.items()}
+    return replace(test_lane_board.inputs(listed, *machines, sites=data, health=health, **parts),
+                   planning=types.SimpleNamespace(sites=sites))
 
 
 def do(*args, options=None, **parts):
@@ -83,17 +78,6 @@ def commands(item):
     """Every command of the item, in the order the page shows them."""
     return [c for c in [option["command"] for option in item["options"]] + [step["command"] for step in item["steps"]]
             if c is not None]
-
-
-def texts(given):
-    if isinstance(given, str):
-        yield given
-    elif isinstance(given, dict):
-        for one in given.values():
-            yield from texts(one)
-    elif isinstance(given, (list, tuple)):
-        for one in given:
-            yield from texts(one)
 
 
 # --- groups and order -------------------------------------------------------------------------
@@ -203,7 +187,7 @@ def test_pull_request_words(rule):
         kept = inputs(h.lane(6), h.read("gannet", h.record(6, text)))
         if rule not in PERSON_RULES:  # a rule that a later Gantry may make one that waits for a person (#371)
             (lane,) = kept.board.lanes
-            needs = (do_list.Need("merge", "harbor", "Issue-6", "gannet", None, False, rule),)
+            needs = (Need("merge", "harbor", "Issue-6", "gannet", None, False, rule),)
             kept = replace(kept, board=replace(kept.board, lanes=(replace(lane, needs=needs),)))
         return only(do_list.do_value(kept, **OPTIONS))["why"][0]
 
@@ -504,7 +488,7 @@ def test_hostile_text_never_raises():
     for board_inputs in hostile_board(build=inputs):
         value = do_list.do_value(board_inputs, **OPTIONS)
         json.dumps(value).encode("ascii")
-        assert all(one.encode("utf-8") for one in texts(value))  # a page can write each
+        assert all(one.encode("utf-8") for one in data_strings(value))  # a page can write each
         assert not any(text in command for item in items(value) for command in commands(item))
     assert item_anchor("a b") == "item-a%20b"
 

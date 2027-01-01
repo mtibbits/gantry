@@ -25,7 +25,7 @@ from gantry.lane_board import is_stranded, lane_time, public
 from gantry.lane_plan import NO_LEAF, REPEATED_ISSUE
 from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, NEED_WHY, NEEDS, NEW,
                                 PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY, STOPPED, STUCK, UNKNOWN,
-                                WORKING_WHY, IssueState, Need, stuck_need)
+                                WORKING_WHY, IssueState, stuck_need)
 from gantry.links import item_anchor, leaf_href
 from gantry.live_snapshot import READ
 from gantry.machine_health import AWAY, DOWN
@@ -134,6 +134,12 @@ def _part(label, text) -> list:
     return [] if text is None else [{"label": label, "text": text}]
 
 
+def _item(anchor, kind, title, **more) -> dict:
+    return {"anchor": anchor, "kind": kind, "site": None, "issue": None, "title": title, "href": None, "machine": None,
+            "why": [], "since": None, "seen": None, "parts": [], "more": [], "options": [], "steps": [],
+            "no_command": None, **more}
+
+
 class _Refused(Exception):
     """Why an item has no command."""
 
@@ -213,10 +219,9 @@ class _Items:
 
     def may_be_on_another(self, machine, key) -> bool:
         """Whether another issue of the project may be in progress on the machine, by its files or by a session."""
-        result, (site, issue) = self.inputs.machines.get(machine), key
-        if result is None or result.status != READ or result.snapshot.not_read:
+        if self.doubtful(machine):
             return True
-        snapshot = result.snapshot
+        snapshot, (site, issue) = self.inputs.machines[machine].snapshot, key
         if any(one.site == site and one.issue != issue and (one.issue is None or one.state != "idle")
                for one in snapshot.sessions):
             return True
@@ -226,13 +231,14 @@ class _Items:
 
     # An issue's item.
 
-    def item(self, kind, key, **more) -> dict:
+    def href(self, key) -> str | None:
         leaf, site = self.leaf(key), key[0]
-        title = leaf.title if leaf is not None and leaf.title.strip() else key[1]
-        href = leaf_href(site, leaf.key, from_top=True) if leaf is not None and site in self.pages else None
-        return {"anchor": anchor(self.roots, *key), "kind": kind, "site": site, "issue": key[1], "title": title,
-                "href": href, "machine": None, "why": [], "since": None, "seen": None, "parts": [], "more": [],
-                "options": [], "steps": [], "no_command": None, **more}
+        return leaf_href(site, leaf.key, from_top=True) if leaf is not None and site in self.pages else None
+
+    def item(self, kind, key, **more) -> dict:
+        leaf, (site, issue) = self.leaf(key), key
+        title = leaf.title if leaf is not None and leaf.title.strip() else issue
+        return _item(anchor(self.roots, *key), kind, title, site=site, issue=issue, href=self.href(key), **more)
 
     def of_needs(self, needs) -> dict:
         """The item of one issue's needs, in the order of NEEDS: the first gives its group and its commands."""
@@ -245,28 +251,22 @@ class _Items:
         for need in needs:
             self.tell(item, need)
         try:
-            self.add_commands(item, first, key, marker)
+            item["steps"] = self.add_commands(item, first, key, marker)
         except _Refused as why:
             item["no_command"] = str(why)
-            item["steps"] = []
             for option in item["options"]:
                 option["command"] = None
         return item
 
     def tell(self, item, need):
         """Add what the page says of the need, but for its commands."""
-        key = need.site, need.issue
-        if need.kind in MERGE_KINDS:
-            item["why"].append(self.merge_words(need) if need.kind == MERGE else
-                               NEED_WHY[MERGE_AGAIN].format(issue=need.issue))
-            return
-        marker = self.issues[key].state.stuck
+        words = UNFINISHED_WHY if (need.kind, item["kind"]) == (QUESTION, UNFINISHED) else NEED_WHY[need.kind]
+        item["why"].append(self.merge_words(need) if need.kind == MERGE else words.format(issue=need.issue))
         if need.kind in (QUESTION, STUCK):
-            words = UNFINISHED_WHY if getattr(marker, "answered", False) else NEED_WHY[need.kind]
-            item["why"].append(words.format(issue=need.issue))
+            marker = self.issues[need.site, need.issue].state.stuck
             (self.tell_question if need.kind == QUESTION else self.tell_stuck)(item, marker)
+        if need.kind not in (ASKED, STOPPED, PHASE_BREAK):
             return
-        item["why"].append(NEED_WHY[need.kind].format(issue=need.issue))
         one = self.session_of(need)
         if need.kind == PHASE_BREAK:
             if self.others(need.machine, need.site, one):
@@ -313,15 +313,16 @@ class _Items:
         if why is not None:
             raise _Refused(CHECKLIST_UNUSABLE.format(why=why))
 
-    def add_commands(self, item, need, key, marker):
-        site, issue = key
+    def add_commands(self, item, need, key, marker) -> list:
+        """Give each option its command, and return the item's steps."""
+        (site, issue), steps = key, []
         if need.kind == QUESTION:
             number = getattr(marker, "number", None)
             finish = _built(command("finish", project=site, issue=issue, number=number))
             if item["kind"] == UNFINISHED:
                 if QUESTION_ANSWER_DAMAGED in marker.problems:
                     raise _Refused(ANSWER_NOT_READ)
-                item["steps"] = [_step(ANY_SESSION, finish)]
+                steps = [_step(ANY_SESSION, finish)]
             else:
                 for option in item["options"]:
                     option["command"] = _built(command("answer", project=site, issue=issue, number=number,
@@ -330,22 +331,23 @@ class _Items:
                     raise _Refused(OPTIONS_NOT_READ)
             self.usable(key, need.past)
         elif need.kind == MERGE_AGAIN:
-            item["steps"] = [_step(ANY_SESSION, _built(command("mergemr", project=site, issue=issue)))]
+            steps = [_step(ANY_SESSION, _built(command("mergemr", project=site, issue=issue)))]
             self.usable(key)
         elif need.kind == PHASE_BREAK:
             _built(command("resume", project=site, issue=issue))  # the sentence below names the issue
             clear, go_on = _built(command("clear")), _built(command("next", project=site))
             if self.may_be_on_another(need.machine, key):
-                item["steps"] = [_step(CHECK_SAY.format(issue=issue), _built(command("where", project=site))),
-                                 _step(THEN, clear), _step(THEN, go_on)]
+                steps = [_step(CHECK_SAY.format(issue=issue), _built(command("where", project=site))),
+                         _step(THEN, clear), _step(THEN, go_on)]
             else:
-                item["steps"] = [_step(IN_SESSION, clear), _step(THEN, go_on)]
+                steps = [_step(IN_SESSION, clear), _step(THEN, go_on)]
             self.usable(key)
             own = self.session_of(need)
             taken = next((one for one in self.sessions if one is not own and not one.past
                           and one.session.state in BUSY and (one.session.site, one.session.issue) == key), None)
             if taken is not None:
                 raise _Refused(TAKEN_UP.format(machine=taken.machine))
+        return steps
 
     # A lane's next issue, and a machine.
 
@@ -378,14 +380,16 @@ class _Items:
         keys = []
         for planned, lane in zip(self.inputs.plan.lanes, self.inputs.board.lanes, strict=True):
             if name in {one.machine for one in lane.runs_on}:
-                keys += [(state.site, state.issue) for state in lane.issues if is_stranded(planned, lane, state, name)]
+                keys += [(state.site, state.issue) for state in lane.issues
+                         if is_stranded(state, lane.sessions, planned.machine, name)]
         for loose in self.inputs.board.loose:
-            if loose.issue.status not in (FINISHED, PARKED) and any(one.machine == name for one in loose.sessions):
+            if is_stranded(loose.issue, loose.sessions, None, name):
                 keys.append((loose.issue.site, loose.issue.issue))
         return list(dict.fromkeys(keys))
 
-    def of_machine(self, name) -> tuple[dict, list] | None:
-        """(the item of a machine that is down or away, the issues it is about), or None when it needs nobody."""
+    def of_machine(self, name) -> tuple | None:
+        """(the item of a machine that is down or away, when it was last heard from, the issues it is about), or None
+        when it needs nobody."""
         health, keys = self.health(name), []
         if health == DOWN:
             why, label, keys = DOWN_WHY, STRANDED_LABEL, self.stranded(name)
@@ -398,11 +402,10 @@ class _Items:
         else:
             return None
         snapshot = self.snapshot(name)
-        return {"anchor": item_anchor(public(name, self.roots)), "kind": health, "site": None, "issue": None,
-                "title": name, "href": None, "machine": name, "why": [why, *filter(None, [self.silent_lanes(name)])],
-                "since": None if snapshot is None else lane_time(snapshot.taken_at), "seen": None,
-                "parts": _part(label, ", ".join(map(_named, keys)) or None), "more": [], "options": [], "steps": [],
-                "no_command": None}, keys
+        since = None if snapshot is None else snapshot.taken_at
+        return _item(item_anchor(public(name, self.roots)), health, name, machine=name, since=lane_time(since),
+                     why=[why, *filter(None, [self.silent_lanes(name)])],
+                     parts=_part(label, ", ".join(map(_named, keys)) or None)), since, keys
 
     # All of them.
 
@@ -421,16 +424,14 @@ class _Items:
         """{group: its items, in order}."""
         ranked = []  # (the order within a group, the item)
         for key, needs in self.needs().items():
-            ranked.append((self.rank(key in self.holding_up, needs[0].since, self.issues[key].place, key),
+            ranked.append((self.rank(key in self.holding_up, needs[0].since, self.issues[key].place),
                            self.of_needs(needs)))
         for n, name in enumerate(self.inputs.machines):
             made = self.of_machine(name)
             if made is not None:
-                item, keys = made
-                snapshot = self.snapshot(name)
-                since = None if snapshot is None else snapshot.taken_at
+                item, since, keys = made
                 ranked.append((self.rank(not self.holding_up.isdisjoint(keys), since,
-                                         (len(self.inputs.board.lanes) + 1, n), ("", name)), item))
+                                         (len(self.inputs.board.lanes) + 1, n)), item))
         ranked.sort(key=lambda pair: pair[0])
         groups = {group: [item for _, item in ranked if GROUP[item["kind"]] == group] for group in (DECIDE, QUICK)}
         there, groups[START] = {item["anchor"] for _, item in ranked}, []
@@ -456,7 +457,7 @@ class _Items:
                 text = RUNNING_NO_ISSUE if session.site is None else RUNNING_OF
                 found[n] = {"text": text.format(site=session.site, machine=one.machine), "href": None}
             elif anchor(self.roots, *key) not in listed:
-                href = self.item(NEXT, key)["href"] if key in self.issues else None
+                href = self.href(key) if key in self.issues else None
                 text = RUNNING_TEXT.format(issue=_named(key), machine=one.machine)
                 found.setdefault(key, {"text": text, "href": href})
         return list(found.values())
@@ -555,11 +556,8 @@ class _Items:
         return min((result.snapshot.taken_at, name) for name, result in self.inputs.machines.items())
 
     @staticmethod
-    def rank(holds_up, since, place, key):
-        return not holds_up, since is None, 0 if since is None else since.timestamp(), place, key
-
-
-MERGE_KINDS = (MERGE, MERGE_AGAIN)
+    def rank(holds_up, since, place):
+        return not holds_up, since is None, 0 if since is None else since.timestamp(), place
 
 
 def _step(say, text) -> dict:

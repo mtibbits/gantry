@@ -18,14 +18,10 @@
   const headline = document.querySelector("h1");
   const banner = document.getElementById("banner");
   const reasons = document.getElementById("reasons");  // null on the fallback page
-  const list = document.getElementById("do-state");  // null on a page with no Do list
+  const list = readList(document.getElementById("do-state"));  // null on a page with no Do list
   const built = readBuilt(headline, CLEAR);
-  const builtList = list === null ? null : readBuilt(list, COMFORTING);
-  // What each says with nothing in doubt; null when the page does not say it in a form this script knows.
+  // What the headline says with nothing in doubt; null when the page does not say it in a form this script knows.
   const clear = list === null ? { state: "none", text: "nothing on fire" } : readChecked(headline, CLEAR);
-  const clearList = list === null ? null : readChecked(list, COMFORTING);
-  const oldest = list === null ? null : readTime((list.dataset.oldest || "").replace(/Z$/, "+00:00"));
-  const limit = list === null ? null : readLimit(list.dataset.limitSeconds || "");
   const builtAt = readTime(document.body.dataset.builtAt || "");
   const interval = readInterval(document.body.dataset.intervalMinutes || "");
   const reasonItem = document.createElement("li");
@@ -42,6 +38,16 @@
   function readChecked(el, known) {
     const { checkedState: state, checkedText: text } = el.dataset;
     return known.includes(state) && text ? { state, text } : null;
+  }
+
+  // `clear` is as the headline's; `oldest` and `limit` are null when they cannot be read.
+  function readList(el) {
+    if (el === null) return null;
+    return {
+      el, built: readBuilt(el, COMFORTING), clear: readChecked(el, COMFORTING), late: el.dataset.lateText,
+      oldest: readTime((el.dataset.oldest || "").replace(/Z$/, "+00:00")),
+      limit: readLimit(el.dataset.limitSeconds || ""),
+    };
   }
 
   // {at, text}, or null for a time that cannot be read. Date.parse takes February 30 as March 2.
@@ -97,20 +103,21 @@
   // Whether a snapshot is no longer current by this device's clock, or its age cannot be read. A clock that is as far
   // behind cannot tell.
   function snapshotsInDoubt() {
-    return oldest === null || limit === null || Math.abs(Date.now() - oldest.at) > limit * SECOND;
+    return list.oldest === null || list.limit === null
+      || Math.abs(Date.now() - list.oldest.at) > list.limit * SECOND;
   }
 
   // `reason` is why the page cannot trust its own age, or null.
   function checkList(reason) {
-    const late = snapshotsInDoubt();
-    if (builtList.state === "needs") {
-      if (reason === null && !late) show(list, builtList.state, builtList.text);
-      else show(list, "needs-unconfirmed", builtList.text + "; cannot confirm the list is complete");
-    } else if (builtList.state === "unchecked") {
-      if (reason !== null) show(list, "cannot-confirm", "cannot confirm: " + reason);
-      else if (clearList === null || !list.dataset.lateText) show(list, "cannot-confirm", "cannot confirm: " + DAMAGED);
-      else if (late) show(list, "cannot-confirm", list.dataset.lateText);
-      else show(list, clearList.state, clearList.text);
+    const late = snapshotsInDoubt(), { el, built, clear } = list;
+    if (built.state === "needs") {
+      if (reason === null && !late) show(el, built.state, built.text);
+      else show(el, "needs-unconfirmed", built.text + "; cannot confirm the list is complete");
+    } else if (built.state === "unchecked") {
+      if (reason !== null) show(el, "cannot-confirm", "cannot confirm: " + reason);
+      else if (clear === null || !list.late) show(el, "cannot-confirm", "cannot confirm: " + DAMAGED);
+      else if (late) show(el, "cannot-confirm", list.late);
+      else show(el, clear.state, clear.text);
     }
   }
 

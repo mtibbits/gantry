@@ -329,14 +329,15 @@ def _drawn(planned, decided) -> list:
     return sorted(left, key=lambda pair: pair[1].held_back)
 
 
-def is_stranded(planned, decided, state, name) -> bool:
-    """Whether the lane's issue is stranded on this machine, which is down."""
+def is_stranded(state, sessions, own, name) -> bool:
+    """Whether an issue is stranded on this machine, which is down. `sessions` are its lane's, and `own` is the lane's
+    machine; for an issue in no lane, those on it, and None."""
     if state.held_back or state.status in (PARKED, FINISHED):
         return False
-    on = {one.machine for one in decided.sessions
+    on = {one.machine for one in sessions
           if (one.session.site, one.session.issue) == (state.site, state.issue)}
     # One that no session holds is the own machine's. The planning copy may still call a started issue new.
-    return name in (on or {planned.machine})
+    return name in (on or {own})
 
 
 def _lane_health(planned, decided, drawn, inputs) -> dict | None:
@@ -350,7 +351,7 @@ def _lane_health(planned, decided, drawn, inputs) -> dict | None:
 
     # Each machine that is down has its own list: an outage takes several down together.
     stranded = {one.machine: [shown_issue(planned, state.site, state.issue) for _, state in drawn
-                              if is_stranded(planned, decided, state, one.machine)]
+                              if is_stranded(state, decided.sessions, planned.machine, one.machine)]
                 for one in decided.runs_on if health(one.machine) == DOWN}
 
     def rank(one):

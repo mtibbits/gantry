@@ -28,8 +28,8 @@ FIRST_FIRES = 5
 HEADLINES = {
     "fires": "{fires}",
     "fires-unconfirmed": "{fires}; cannot confirm the list is complete",
-    "cannot-confirm": "cannot confirm: {reason}",
-    "unchecked": "cannot confirm: this page has not checked its age",
+    "cannot-confirm": do_list.CANNOT_TEXT,
+    "unchecked": do_list.UNCHECKED_TEXT,
     "none": "nothing on fire",
     do_list.NONE_AT_BUILD: do_list.AT_BUILD_TEXT,
 }
