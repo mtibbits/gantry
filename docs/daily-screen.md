@@ -440,8 +440,9 @@ click on it selects the whole of it.
 #### The items
 
 An issue has one item, however many things it needs: the first row of the table
-that applies gives its group and its commands, and each other need adds a
-sentence. An empty group is left out.
+that applies gives its group, its machine and its commands, and each other need
+adds a sentence, which names its machine when that is another one: `<why> (on
+<machine>)`. An empty group is left out.
 
 | Group | Item | `data-kind` | Commands |
 |---|---|---|---|
@@ -459,7 +460,8 @@ sentence. An empty group is left out.
 
 In Decide and Quick commands, an item that another open issue waits for comes
 first; a machine counts when an issue stranded on it does. Then comes the one
-that has waited longest, with an unknown time last, then the plan's order. Start
+that has waited longest, with an unknown time last, then the plan's order. An item with
+several needs has waited as long as the one that waits longest. Start
 next is in the plan's order. An idle lane whose next issue has to wait is not in
 the list.
 
@@ -478,6 +480,7 @@ there:
 - Another STUCK file shows `Step`, `Reason` and, when it has one, its `Text`. A
   question that cannot be read in full shows its `Text` too, in the part that you
   open.
+- A session shows its name as `Session`, when the snapshot has one.
 - A waiting or stopped session shows `It waits for`, when the snapshot says it,
   and, in a part that you open, `The last thing it said`. Without that the item
   says `the machine service leaves out what sessions said` or `what it last said
@@ -529,7 +532,8 @@ a box of its own.
   another issue of the project may be in progress on the machine,
   `/devagent:where <project>` comes first, `in that session; go on only when it
   prints <issue>`.
-- **The others** work `in a session of this project`, whichever issue it is on.
+- **The others**, those that answer a question among them, work `in a session of
+  this project`, whichever issue it is on.
 
 **A pin in the project's folder wins.** When `.claude/settings.local.json` in the
 project's folder sets `DEVAGENT_ACTIVE_PROJECT` or `DEVAGENT_ACTIVE_ISSUE`, the new
@@ -599,7 +603,8 @@ issue is not known, on <machine>`, or `a session whose issue is not known, on
 | one whose checklist cannot be used | `the checklist of <issue> cannot be used: <why>` |
 | one at its merge step, when Gantry cannot read what for, or since when | `<issue> waits at its merge step, and for <what> is not known` |
 | a fault in the lane plan that may hide a lane or an issue | `the lane plan, <where>: <message>`, `the lane plan: <message>` |
-| a STUCK file in a copy of the records that was not used | `another copy of <issue>, on <machine>, has a STUCK file` |
+| a STUCK file in a machine's copy of the records that was not used, when the issue is open and the file is not the one used | `another copy of <issue>, on <machine>, has a STUCK file` |
+| one in a copy, on a machine or in the planning files, that has [parted](live-snapshot.md#the-rules) from the one used | the same |
 
 Where a fact comes from decides what it can do:
 
@@ -637,6 +642,9 @@ What is open stays open when the page reloads itself.
 
 #### What the list does not say
 
+- It does not say what a merge step waits for when Gantry cannot read the last wait in
+  its log. It names the issue under "Could not confirm", and gives neither the sentence
+  nor the command of an older wait.
 - It does not list an issue in no lane whose merge step waits for you when only the
   planning copy has the issue.
 - When a session picked an issue up on another machine after a phase break, and both
@@ -647,8 +655,9 @@ What is open stays open when the page reloads itself.
 #### Who may see it
 
 **The page is private.** With this list it holds the text of held questions and of
-STUCK files, and the last thing that a session said, so keep it as private as [the lane
-board](lane-board.md#who-may-see-it). The browser's history entry for the page keeps
+STUCK files, the names of sessions, and the last thing that a session said. That is more
+than [the lane board](lane-board.md#who-may-see-it) holds, so keep the output folder as
+private as a snapshot. The browser's history entry for the page keeps
 which parts are open, by the id of the issue, and nothing else.
 
 ### What stops confirmation

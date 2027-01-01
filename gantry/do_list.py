@@ -20,13 +20,14 @@ from gantry.actuals import leaf_issues
 from gantry.devagent_commands import NO_COMMAND_WHY, command, pull, ship_number
 from gantry.devagent_records import (MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
                                      QUESTION_OPTION_MALFORMED, QUESTION_SECTION_REPEATED, WAITING_GLYPH, KindMarker,
-                                     last_merge_wait)
+                                     last_merge_wait, merge_wait_unread)
 from gantry.lane_board import is_stranded, lane_time, public
 from gantry.lane_plan import NO_LEAF, REPEATED_ISSUE
 from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, NEED_WHY, NEEDS, NEW,
                                 PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY, STOPPED, STUCK, UNKNOWN,
                                 WORKING_WHY, IssueState, stuck_need)
 from gantry.links import item_anchor, leaf_href
+from gantry.live_records import PARTED
 from gantry.live_snapshot import READ
 from gantry.machine_health import AWAY, DOWN
 
@@ -47,6 +48,7 @@ MERGE_WHY = {
 MERGE_OTHER = "its merge step waits for you (rule {rule})"  # a rule that this table does not have yet
 PULL, ITS_PULL = "pull request {number}", "its pull request"
 REPLY = "reply in that session"
+ON_ANOTHER = "{why} (on {machine})"  # a need on another machine than its item
 SAID_LEFT_OUT = "the machine service leaves out what sessions said"
 SAID_UNKNOWN = "what it last said is not known"
 ANOTHER_SESSION = ("another session of this project is on {machine}; both work in one checkout unless the project uses "
@@ -73,7 +75,8 @@ ANY_SESSION = "in a session of this project"
 
 QUESTION_LABEL, IMPEDIMENT_LABEL, EVIDENCE_LABEL = "Question", "Impediment", "Evidence"
 STEP_LABEL, REASON_LABEL, TEXT_LABEL = "Step", "Reason", "Text"
-WAITS_LABEL, SAID_LABEL, STRANDED_LABEL = "It waits for", "The last thing it said", "Stranded on it"
+SESSION_LABEL, WAITS_LABEL, SAID_LABEL = "Session", "It waits for", "The last thing it said"
+STRANDED_LABEL = "Stranded on it"
 AT_WORK_LABEL = "At work when last heard from"
 
 # What the list as a whole says. With any of the COMFORTING states nothing was left unconfirmed; outside the sample the
@@ -109,7 +112,7 @@ BREAK_NO_ISSUE = "the session {session} on {machine} stopped at a phase break, a
 CHECKLIST_LINE = "the checklist of {issue} cannot be used: {why}"
 MERGE_WAITS = "{issue} waits at its merge step, and for {what} is not known"
 PLAN_LINE, PLAN_LINE_WHOLE = "the lane plan, {where}: {message}", "the lane plan: {message}"
-PARTED_STUCK = "another copy of {issue}, on {machine}, has a STUCK file"
+UNUSED_STUCK = "another copy of {issue}, on {machine}, has a STUCK file"
 HARMLESS_PROBLEMS = frozenset({REPEATED_ISSUE, NO_LEAF})  # they hide no lane and no issue
 
 
@@ -128,6 +131,11 @@ def anchor(roots, site, issue) -> str:
 
 def _named(key) -> str:
     return ":".join(key)
+
+
+def _since(needs):
+    """The longest wait of an item's needs, or None when no time is known."""
+    return min((need.since for need in needs if need.since is not None), default=None)
 
 
 def _part(label, text) -> list:
@@ -201,16 +209,13 @@ class _Items:
         problems = record.checklist.problems if record is not None and record.checklist is not None else ()
         return "; ".join(phases.WHY_PROBLEM[problem] for problem in problems) or None
 
-    def session_of(self, need):
-        """The session that a need is about."""
-        for one in self.sessions:
-            session = one.session
-            if ((session.site, session.issue, one.machine, one.past, session.since)
-                    == (need.site, need.issue, need.machine, need.past, need.since)
-                    and (session.state == "needs_operator" if need.kind == ASKED else
-                         session.state == "idle" if need.kind == STOPPED else session.stopped_before is not None)):
-                return one
-        raise LookupError(f"no session for a need of the kind {need.kind}")  # lane_states made it from one
+    def sessions_of(self, need) -> list:
+        """The sessions that a need is about: one, or several that wait since the same moment."""
+        return [one for one in self.sessions
+                if (one.session.site, one.session.issue, one.machine, one.past, one.session.since)
+                == (need.site, need.issue, need.machine, need.past, need.since)
+                and (one.session.state == "needs_operator" if need.kind == ASKED else
+                     one.session.state == "idle" if need.kind == STOPPED else one.session.stopped_before is not None)]
 
     def others(self, machine, site, own=None) -> bool:
         """Whether another session of the site is in the machine's current snapshot."""
@@ -245,11 +250,12 @@ class _Items:
         first, key = needs[0], (needs[0].site, needs[0].issue)
         marker = self.issues[key].state.stuck
         kind = UNFINISHED if first.kind == QUESTION and getattr(marker, "answered", False) else first.kind
-        item = self.item(kind, key, machine=first.machine, since=lane_time(first.since))
+        item = self.item(kind, key, machine=first.machine, since=lane_time(_since(needs)))
         if first.past:
             item["seen"] = lane_time(self.record(key).source.taken_at)
         for need in needs:
             self.tell(item, need)
+        item["why"] = list(dict.fromkeys(item["why"]))  # two sessions can need the same
         try:
             item["steps"] = self.add_commands(item, first, key, marker)
         except _Refused as why:
@@ -261,24 +267,28 @@ class _Items:
     def tell(self, item, need):
         """Add what the page says of the need, but for its commands."""
         words = UNFINISHED_WHY if (need.kind, item["kind"]) == (QUESTION, UNFINISHED) else NEED_WHY[need.kind]
-        item["why"].append(self.merge_words(need) if need.kind == MERGE else words.format(issue=need.issue))
+        why = self.merge_words(need) if need.kind == MERGE else words.format(issue=need.issue)
+        elsewhere = need.machine not in (None, item["machine"])
+        item["why"].append(ON_ANOTHER.format(why=why, machine=need.machine) if elsewhere else why)
         if need.kind in (QUESTION, STUCK):
             marker = self.issues[need.site, need.issue].state.stuck
             (self.tell_question if need.kind == QUESTION else self.tell_stuck)(item, marker)
         if need.kind not in (ASKED, STOPPED, PHASE_BREAK):
             return
-        one = self.session_of(need)
+        sessions = self.sessions_of(need)
         if need.kind == PHASE_BREAK:
-            if self.others(need.machine, need.site, one):
+            item["parts"] += _part(SESSION_LABEL, sessions[0].session.name)
+            if self.others(need.machine, need.site, sessions[0]):
                 item["why"].append(ANOTHER_SESSION.format(machine=need.machine))
             return
         item["why"].append(REPLY)
-        item["parts"] += _part(WAITS_LABEL, one.session.waiting_for)
-        item["more"] += _part(SAID_LABEL, one.session.last_said)
-        if one.session.last_said is None:
-            snapshot = next((s for s in (self.snapshot(need.machine), self.inputs.last_read.get(need.machine))
-                             if s is not None and one.session in s.sessions), None)
-            item["why"].append(SAID_LEFT_OUT if snapshot is not None and snapshot.text_left_out else SAID_UNKNOWN)
+        for session in (one.session for one in sessions):
+            item["parts"] += _part(SESSION_LABEL, session.name) + _part(WAITS_LABEL, session.waiting_for)
+            item["more"] += _part(SAID_LABEL, session.last_said)
+            if session.last_said is None:
+                snapshot = next((s for s in (self.snapshot(need.machine), self.inputs.last_read.get(need.machine))
+                                 if s is not None and session in s.sessions), None)
+                item["why"].append(SAID_LEFT_OUT if snapshot is not None and snapshot.text_left_out else SAID_UNKNOWN)
 
     def tell_question(self, item, marker):
         # A question that the portfolio document gives has no text of its own.
@@ -342,7 +352,7 @@ class _Items:
             else:
                 steps = [_step(IN_SESSION, clear), _step(THEN, go_on)]
             self.usable(key)
-            own = self.session_of(need)
+            own = self.sessions_of(need)[0]
             taken = next((one for one in self.sessions if one is not own and not one.past
                           and one.session.state in BUSY and (one.session.site, one.session.issue) == key), None)
             if taken is not None:
@@ -410,10 +420,13 @@ class _Items:
     # All of them.
 
     def needs(self) -> dict:
-        """{key: the needs that make its item}. What only an old snapshot says makes one for a STUCK file alone."""
+        """{key: the needs that make its item}. What only an old snapshot says makes one for a STUCK file alone, and
+        a wait at the merge step makes none when a later one cannot be read: issue_lines names it."""
         found = {}
         for one in [*self.inputs.board.lanes, *self.inputs.board.loose]:
             for need in one.needs:
+                if need.kind in (MERGE, MERGE_AGAIN) and merge_wait_unread(self.record((need.site, need.issue)).log):
+                    continue
                 if not need.past or need.kind in (QUESTION, STUCK):
                     needs = found.setdefault((need.site, need.issue), [])
                     if need not in needs:
@@ -424,7 +437,7 @@ class _Items:
         """{group: its items, in order}."""
         ranked = []  # (the order within a group, the item)
         for key, needs in self.needs().items():
-            ranked.append((self.rank(key in self.holding_up, needs[0].since, self.issues[key].place),
+            ranked.append((self.rank(key in self.holding_up, _since(needs), self.issues[key].place),
                            self.of_needs(needs)))
         for n, name in enumerate(self.inputs.machines):
             made = self.of_machine(name)
@@ -511,8 +524,12 @@ class _Items:
                 form = PLAN_LINE_WHOLE if problem.where is None else PLAN_LINE
                 lines.append(form.format(where=problem.where, message=problem.message))
         for key, record in self.inputs.records.items():
-            lines += [PARTED_STUCK.format(issue=_named(key), machine=copy.source.machine or "no machine")
-                      for copy in record.conflict if copy.stuck not in (None, record.stuck)]
+            issue = self.issues.get(key)
+            finished = issue is not None and issue.state.status == FINISHED
+            # An older planning copy lags until the next push, and a finished issue's older copies need nobody.
+            lines += [UNUSED_STUCK.format(issue=_named(key), machine=copy.source.machine or "no machine")
+                      for copy in record.unused if copy.stuck not in (None, record.stuck)
+                      and (copy.why == PARTED or copy.source.machine is not None and not finished)]
         return list(dict.fromkeys(lines))
 
     @staticmethod
@@ -545,7 +562,7 @@ class _Items:
         if step and (step.name, step.glyph) == (MERGE_STEP, WAITING_GLYPH) and not held:
             # lane_states has a need for a rule it knows, and for any other one only with a time.
             rule, at = last_merge_wait(record.log)
-            if rule is None:
+            if rule is None or merge_wait_unread(record.log):
                 lines.append(MERGE_WAITS.format(issue=shown, what="what"))
             elif rule not in PERSON_RULES and record.source.aware(at) is None:
                 lines.append(MERGE_WAITS.format(issue=shown, what="how long"))

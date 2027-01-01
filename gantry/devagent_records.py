@@ -526,6 +526,7 @@ def read_log(text: str) -> tuple[LogEntry, ...]:
 MERGE_STEP = "mergemr"
 MERGE_WAIT_RE = re.compile(r"waiting \(([0-9]{1,3}|read)\):")  # match
 MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
+MERGE_WAIT = "waiting ("  # how every wait but rule 19's starts, one whose rule cannot be read too
 
 
 def last_merge_wait(log) -> tuple[str | None, datetime | None]:
@@ -536,6 +537,13 @@ def last_merge_wait(log) -> tuple[str | None, datetime | None]:
             if match or entry.message.startswith(MERGE_ACCEPTED):
                 return match[1] if match else MERGE_ACCEPTED_RULE, entry.at
     return None, None
+
+
+def merge_wait_unread(log) -> bool:
+    """Whether the last wait of the merge step is one whose rule cannot be read, which last_merge_wait passes over."""
+    last = next((entry.message for entry in reversed(log) if entry.step == MERGE_STEP
+                 and entry.message.startswith((MERGE_WAIT, MERGE_ACCEPTED))), "")
+    return last.startswith(MERGE_WAIT) and MERGE_WAIT_RE.match(last) is None
 
 
 # --- plans -----------------------------------------------------------------------------------

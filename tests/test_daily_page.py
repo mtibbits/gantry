@@ -480,6 +480,11 @@ def test_a_fire_that_is_a_question_has_one_row_and_one_item(before):
     assert command_texts(t, row) == [ANSWER_EAST, ANSWER_WEST]
     options = [words(t, i) for i in find(t, "li", ["option"], within=row)]
     assert len(options) == 2 and options[0].startswith("east") and options[1].startswith("west")
+    assert words(t, row).count("in a session of this project") == 1
+    t = drawn(do_inputs(asks(text=hl.QUESTION.replace("- `west`", "- west"))))
+    (row,) = do_rows(t).values()
+    assert "not every option could be read" in words(t, row) and command_texts(t, row) == []
+    assert "in a session of this project" not in words(t, row)
     assert sum("(recommended)" in one for one in options) == 1
 
 
@@ -730,6 +735,7 @@ def test_page_css():
                 assert max(sizes, default=0) <= 320, prelude
             if ".command" in prelude and prop == "white-space":
                 assert given in ("normal", "pre-wrap", "break-spaces"), prelude
+    assert rule(rules, ".command")["-webkit-user-select"] == "all"  # Safari has no other
     assert rule(rules, ".command")["user-select"] == "all" and "monospace" in rule(rules, ".command")["font-family"]
     for selector in ("main a", "summary"):
         assert rule(rules, selector)["min-height"] == "44px"
@@ -1066,7 +1072,7 @@ def do_words():
            if name.isupper() and not any(hasattr(other, name) for other in (
                devagent_records, devagent_commands, lane_states, live_snapshot, machine_health, phases))}
     # No text of the page.
-    for name in ("GROUPS", "GROUP", "DECIDE", "QUICK", "START", "NO_COMMAND", "NO_LEAF", "REPEATED_ISSUE"):
+    for name in ("GROUPS", "GROUP", "DECIDE", "QUICK", "START", "NO_COMMAND", "NO_LEAF", "PARTED", "REPEATED_ISSUE"):
         del own[name]
     said = {"NO_COMMAND_WHY": devagent_commands.NO_COMMAND_WHY, "SESSION_WHY": lane_states.SESSION_WHY,
             "RECORDS_WHY": lane_states.RECORDS_WHY, "DO_TITLE": view.DO_TITLE, "WHAT_TO_DO": view.WHAT_TO_DO,

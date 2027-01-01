@@ -406,6 +406,8 @@ class _DoList:
                      f'<p class="part note">{esc(self.where(item))}</p>']
         parts += [f'<p class="part">{esc(why)}</p>' for why in item["why"]]
         parts += map(self.said, item["parts"])
+        if any(option["command"] is not None for option in item["options"]):
+            parts.append(f'<p class="part note">{do_list.ANY_SESSION}</p>')
         if item["options"]:
             parts.append(f'<ul class="options">{"".join(map(self.option, item["options"]))}</ul>')
         for step in item["steps"]:

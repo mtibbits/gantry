@@ -265,6 +265,43 @@ def test_one_item_for_an_issue_with_two_needs():
         assert item["why"] == ["Issue-6 holds a question for you", "the session on Issue-6 stopped at a phase break"]
 
 
+def test_a_need_on_another_machine_names_it():
+    """The item is on the machine of its first need; each other machine is in the sentence of its own need."""
+    asks = "the session on Issue-6 waits for you"
+    question_on_tern = h.old("tern", h.record(6, stuck=h.QUESTION))
+    item = only(do(h.lane(6), h.read("gannet", h.record(6), h.session("needs_operator", 6)), question_on_tern,
+                   last_read=[question_on_tern.snapshot]))
+    assert (item["kind"], item["machine"], item["seen"] is None) == ("question", "tern", False)
+    assert item["why"][:3] == ["Issue-6 holds a question for you", f"{asks} (on gannet)", "reply in that session"]
+    item = only(do(h.lane(6), *(h.read(name, h.record(6), h.session("needs_operator", 6, since=ago(minutes)))
+                                for name, minutes in (("gannet", 5), ("tern", 50)))))
+    others = {"gannet": "tern", "tern": "gannet"}[item["machine"]]
+    assert [why for why in item["why"] if why.startswith(asks)] == [asks, f"{asks} (on {others})"]
+
+
+@pytest.mark.parametrize("minutes", [(5, 50), (5, 5)])
+def test_two_sessions_on_one_issue_are_told_apart(minutes):
+    """Also when both wait since the same moment; what is the same for both is said once."""
+    sessions = [h.session("needs_operator", 6, since=ago(since), waiting_for=f"a {name} permit", id=name, name=name)
+                for name, since in zip(("quay", "crane"), minutes, strict=True)]
+    item = only(do(h.lane(6), h.read("gannet", h.record(6), *sessions)))
+    told = [(part["label"], part["text"]) for part in item["parts"]]
+    for name in ("quay", "crane"):
+        assert told[told.index(("Session", name)) + 1] == ("It waits for", f"a {name} permit")
+    assert len(told) == 4 and len(set(item["why"])) == len(item["why"])
+    stopped = h.session("idle", 6, stopped_before=h.BREAK, name="quay")
+    assert only(do(h.lane(6), h.read("gannet", h.record(6), stopped)))["parts"] == [{"label": "Session", "text": "quay"}]
+
+
+def test_an_item_waits_since_its_longest_wait():
+    late = h.session("needs_operator", 6, since=ago(50))
+    got = do([h.lane(6), h.lane(5, title="stone")], h.read(
+        "gannet", h.record(6), h.session("needs_operator", 6, since=ago(5)), replace(late, id="late"),
+        h.record(5), h.session("needs_operator", 5, since=ago(20))))
+    assert [(item["issue"], item["since"]) for item in got["decide"]] == [
+        ("Issue-6", "2026-01-20T11:10:00Z"), ("Issue-5", "2026-01-20T11:40:00Z")]
+
+
 # --- what comes before a command --------------------------------------------------------------
 
 
@@ -603,7 +640,20 @@ def test_a_parted_copy_with_a_stuck_file_is_named():
     got = do(h.lane(6), h.read("gannet", copy(a, b, stuck=h.STUCK)), h.read("tern", copy(a, c, stuck=other)))
     unused = {"gannet": "tern", "tern": "gannet"}[only(got)["machine"]]
     assert got["unconfirmed"] == [f"another copy of harbor:Issue-6, on {unused}, has a STUCK file"]
-    # One that is no news: the same STUCK file, or a copy that is only older.
+    # A copy that is only older, or whose log is the same, on a machine; an older planning copy lags by design.
+    for log in ((a,), (a, b)):
+        got = do(h.lane(6), h.read("gannet", copy(a, b, c) if log == (a,) else copy(a, b, stuck=h.STUCK)),
+                 h.read("tern", copy(*log, stuck=other)))
+        (line,) = got["unconfirmed"]
+        assert line.startswith("another copy of harbor:Issue-6, on ") and got["state"] in (
+            "cannot-confirm", "needs-unconfirmed")
+    got = do(h.lane(6), h.read("gannet", copy(a, b, c)), planning=[copy(a, stuck=other)])
+    assert got["unconfirmed"] == []
+    # An issue that is finished needs nothing that an older copy still has.
+    done = h.checklist("x pull", "x cleanup", log=(a, b, c))
+    got = do(h.lane(6), h.read("gannet", h.record(6, done)), h.read("tern", copy(a, stuck=other)))
+    assert got["unconfirmed"] == []
+    # One that is no news: the same STUCK file, or a copy that is only older and has none.
     got = do(h.lane(6), h.read("gannet", copy(a, b, stuck=h.STUCK)), h.read("tern", copy(a, c, stuck=h.STUCK)))
     assert got["unconfirmed"] == []
     got = do(h.lane(6), h.read("gannet", copy(a, b, c)), h.read("tern", copy(a)))
@@ -624,6 +674,24 @@ def test_a_merge_wait_that_cannot_be_read_is_named(loose):
     assert lines(CI) == []
     got = do(h.lane(6), h.missing("gannet"), planning=[h.record(6, h.merging(CI))])
     assert "harbor:Issue-6 waits at its merge step, and for how long is not known" in got["unconfirmed"]
+
+
+@pytest.mark.parametrize("loose", [False, True])
+@pytest.mark.parametrize("unread", ["waiting (gate): merge gate open: check the crane", "waiting (tide): a reason"])
+@pytest.mark.parametrize("before", [WAIT, CI])
+def test_an_older_merge_wait_never_stands_in_for_one_that_cannot_be_read(before, unread, loose):
+    """#371: the older wait's sentence and command are about something else."""
+    def got(*log):
+        content = h.record(6, h.checklist("x pull", "? mergemr", log=log))
+        return do(h.lane(h.held(1)) if loose else h.lane(6), h.read("gannet", content))
+
+    entries = [h.entry(before, 45), h.entry(unread, 5)]
+    value = got(*entries)
+    assert value["unconfirmed"] == ["harbor:Issue-6 waits at its merge step, and for what is not known"]
+    assert items(value) == [] and value["state"] == "cannot-confirm"
+    # Read again, and after an entry that is no wait.
+    assert only(got(*entries, h.entry(before, 40)))["kind"] in ("merge", "merge_again")
+    assert items(got(*entries, h.entry("merge gate met: check the crane", 4))) == []
 
 
 # --- the state --------------------------------------------------------------------------------
@@ -732,6 +800,10 @@ def generated():
         "stopped": [h.record(6), h.session("idle", 6)], "merge": [h.record(6, h.merging(WAIT))],
         "break": [h.record(6), h.session("idle", 6, stopped_before=h.BREAK)],
         "works": [h.record(6), h.session("working", 6)], "nothing": [], "done": [h.record(6, h.DONE)],
+        "gate": [h.record(6, h.checklist("x pull", "? mergemr", log=[
+            h.entry(CI, 20), h.entry("waiting (gate): a", 5)]))],
+        "newer": [h.record(6, h.checklist("x pull", "~ draft", log=[h.entry("a", 9, step="draft")])),
+                  h.session("working", 6)],
     }
     how = {"current": h.read, "part": lambda *args: h.read(*args, not_read=[("sessions", "a reason")]), "old": h.old,
            "missing": lambda name, *_: h.missing(name)}
@@ -745,14 +817,23 @@ def test_never_nothing_while_a_lane_needs_you():
     cases = [(lanes, machines, options) for lanes, machines, options, *_ in test_lane_states.ALONE.values()]
     cases += [given for _, *both in test_lane_states.PAIRS.values() for given in both]
     cases += [*generated(), (*NOTHING, {}), (*START_ONE, {})]
-    met, comforting = set(), set()
+    met, comforting, doubted = set(), set(), 0
     for lanes, machines, options in cases:
         given = inputs(lanes, *machines, **options)
         value = do_list.do_value(given, **{**OPTIONS, "sample": True})
         board = given.board
         met |= {lane.state for lane in board.lanes}
         needs = [need for one in [*board.lanes, *board.loose] for need in one.needs]
-        wanted = {(need.site, need.issue) for need in needs if not need.past or need.kind in ("question", "stuck")}
+        # What lane_states and prefer_records do not tell: a later wait that cannot be read, and a copy not used.
+        gates = {key for key, record in given.records.items() if record.log and "(gate)" in record.log[-1].message}
+        hidden = [key for key, record in given.records.items() for copy in record.unused
+                  if copy.source.machine and copy.stuck not in (None, record.stuck)]
+        open_ones = {(one.site, one.issue) for lane in board.lanes for one in lane.issues if one.status != "finished"}
+        if open_ones.intersection([*gates, *hidden]):
+            doubted += 1
+            assert value["state"] not in do_list.COMFORTING
+        wanted = {(need.site, need.issue) for need in needs if (not need.past or need.kind in ("question", "stuck"))
+                  and not (need.kind.startswith("merge") and (need.site, need.issue) in gates)}
         assert {(item["site"], item["issue"]) for item in value["decide"] + value["quick"]} == wanted
         if any(lane.state == "needs_you" for lane in board.lanes):
             assert value["state"] in ("needs", "needs-unconfirmed")
@@ -761,4 +842,4 @@ def test_never_nothing_while_a_lane_needs_you():
             assert all(one.status == "read" and not one.snapshot.not_read for one in given.machines.values())
             assert all(lane.state != "unknown" for lane in board.lanes) and not value["unconfirmed"]
         assert not (value["state"] == "none" and value["start"])
-    assert met == set(STATES) and comforting == {"none", "can-start"}
+    assert met == set(STATES) and comforting == {"none", "can-start"} and doubted > 500
