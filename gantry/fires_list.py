@@ -140,6 +140,12 @@ def _opens_fence(line):
     return m is not None and not (m["run"][0] == "`" and "`" in m["info"])
 
 
+def _continues_notes(line):
+    """Whether a prose line in a run of notes continues it (#369): indented by
+    two spaces or a tab, and neither a heading nor a fence opener."""
+    return line.startswith(("  ", "\t")) and not ATX_HEADING_RE.fullmatch(line) and not _opens_fence(line)
+
+
 def _classify(line, chain):
     """("blank" | "break" | "empty" | "note" | "entry" | "entry_like" | "prose", text)."""
     if _blank(line):
@@ -362,7 +368,7 @@ def parse_fires_list(text, site_names, reference) -> FiresList:
         if _opens_fence(line):
             report.append(FiresReportEntry(None, number, "fires_unclosed_fence", UNCLOSED_FENCE))
         kind, item = _classify(line, chain)
-        if kind == "blank":
+        if kind == "blank" or (chain and kind == "prose" and _continues_notes(line)):
             continue
         if kind in ("entry", "entry_like"):
             entry, failures = _read_entry(number, line, item, kind == "entry_like", names)
