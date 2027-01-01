@@ -130,10 +130,12 @@ text, is therefore read as a note. Any line that is not an entry, a
 note, blank or such indented text ends the run: for example a heading or
 a thematic break (up to three spaces in), a fence, an item that holds
 nothing, an entry-like line that holds nothing, or text at column 0 or
-indented one space. A two- or three-space bullet with no entry or note
-above it (first in the file, or after a heading, or a paragraph at
-column 0 or indented one space) is an unreadable entry. A two- or
-three-space bullet that starts with a box, a box-like pair or a date is
+indented one space. A bare `  -`, an empty bullet four or more spaces in
+and an indented `1.` line with no box or date are indented text, but
+`  - ` with its trailing space is an item that holds nothing. A two- or
+three-space bullet with no entry or note above it (first in the file, or
+after a heading, or a paragraph at column 0 or indented one space) is an
+unreadable entry. A two- or three-space bullet that starts with a box, a box-like pair or a date is
 always an entry, so `  - [] 2026-10-25 …` and `  - [WIP] still digging`
 under an entry are unreadable entries, not notes, and a bullet at column
 0 or indented one space is always an entry, so `- call the supplier

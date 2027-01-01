@@ -223,6 +223,10 @@ WRAPPED = {
     "entry line, two spaces": ([], "  and flooded the yard"),
     "entry line, four spaces": ([], "    and flooded the yard"),
     "bare bullet": ([N], "  -"),
+    "hash line": ([N], "    # 4471 is the ticket"),
+    "dashes": ([N], "    ---"),
+    "number item": ([N], "  1. rang the depot"),
+    "quote": ([N], "  > they said"),
 }
 
 
