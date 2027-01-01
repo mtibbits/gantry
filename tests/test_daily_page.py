@@ -29,7 +29,21 @@ from test_week_page import children
 from test_worksite_page import by_id, find, text_of, tree
 from test_worksite_print import strip_comments
 
-from gantry import build, cli, devagent_commands, devagent_records, do_list, fires, refresh, stamp, warmup
+from gantry import (
+    build,
+    cli,
+    devagent_commands,
+    devagent_records,
+    do_list,
+    fires,
+    lane_states,
+    live_snapshot,
+    machine_health,
+    phases,
+    refresh,
+    stamp,
+    warmup,
+)
 from gantry.config import load_config
 from gantry.links import item_anchor, leaf_href
 from gantry.machine_health import AWAY, DOWN, UP
@@ -1043,6 +1057,74 @@ def test_doc_states_the_page():
         assert name in text, name
     for gone in ("provisional", "does not check its own age"):
         assert gone not in text, gone
+
+
+def do_words():
+    """Every state, text and sentence of the Do list, as the document writes it, by the name of its constant."""
+    own = {name: one for name, one in vars(do_list).items()
+           if name.isupper() and not any(hasattr(other, name) for other in (
+               devagent_records, devagent_commands, lane_states, live_snapshot, machine_health, phases))}
+    # No text of the page.
+    for name in ("GROUPS", "GROUP", "DECIDE", "QUICK", "START", "NO_COMMAND", "NO_LEAF", "REPEATED_ISSUE"):
+        del own[name]
+    said = {"NO_COMMAND_WHY": devagent_commands.NO_COMMAND_WHY, "SESSION_WHY": lane_states.SESSION_WHY,
+            "RECORDS_WHY": lane_states.RECORDS_WHY, "DO_TITLE": view.DO_TITLE, "WHAT_TO_DO": view.WHAT_TO_DO,
+            "RUNNING": view.RUNNING, "UNCONFIRMED_HEAD": view.UNCONFIRMED_HEAD, "ON_MACHINE": view.ON_MACHINE,
+            "NO_MACHINE": view.NO_MACHINE, "LAST_SEEN": view.LAST_SEEN, "RECOMMENDED": view.RECOMMENDED,
+            "DAMAGED": h.DAMAGED_REASON, **{f"head {name}": one for name, one in view.GROUP_HEADS.items()}}
+    for name, one in lane_states.NEED_WHY.items():
+        if name != "merge":  # the list has its own sentences for it
+            said[f"NEED_WHY {name}"] = one
+    for name, one in own.items():
+        if isinstance(one, str):
+            said[name] = one
+        elif isinstance(one, dict):
+            said.update({f"{name} {key}": text for key, text in one.items()})
+        elif isinstance(one, tuple):
+            said.update({f"{name} {text}": f"`{text}`" for text in one})
+    return {name: in_the_doc(text) for name, text in said.items()}
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_doc_states_the_do_list():
+    """Every wording of gantry/do_list.py and of the section is in "The Do list", word for word."""
+    doc = (ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8")
+    text = " ".join(section(doc, "### The Do list").split())
+    said = do_words()
+    assert len(said) > 90
+    assert {name: one for name, one in said.items() if one not in text} == {}
+    for state in do_list.DO_STATES:
+        assert f"| `{state}` |" in text, state
+    for kind in do_list.KINDS:
+        assert f"| `{kind}` |" in text, kind
+    for source in ("read whole", "read in part", "an old one", "gave none", "only a server asks",
+                   "planning copy alone"):
+        assert source in text, source
+    for name in ("data-checked-state", "data-checked-text", "data-oldest", "data-limit-seconds", "data-late-text"):
+        assert f"`{name}`" in section(doc, "### For the page's script (#330)"), name
+
+
+@pytest.mark.verifies("gantry:FR-42")
+def test_doc_states_the_pin_and_its_check():
+    """The last criterion of #296: a pin in the project's folder wins, and how to see it."""
+    doc = (ROOT / "docs" / "daily-screen.md").read_bytes().decode("utf-8")
+    text = " ".join(section(doc, "#### The commands").split())
+    pin = text[text.index("**A pin in the project's folder wins.**"):]
+    for name in (".claude/settings.local.json", "DEVAGENT_ACTIVE_PROJECT", "DEVAGENT_ACTIVE_ISSUE",
+                 "`/devagent:where <project>`"):
+        assert name in pin, name
+    assert pin.index("/devagent:where") < pin.index("/devagent:next")
+    assert "devagent-formats.md#the-commands-gantry-shows" in text
+
+
+def test_no_stale_296_claim_left():
+    """No document or module still calls the Do list a later thing."""
+    files = [ROOT / "README.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "gantry").rglob("*.py")]
+    assert len(files) > 40
+    for path in files:
+        text = " ".join(path.read_bytes().decode("utf-8").split())
+        for gone in ("no Do list yet", "the Do list (#296) will", "Until it has one", "provisional until #296"):
+            assert gone not in text, (path.name, gone)
 
 
 def test_doc_states_the_warm_up_list():

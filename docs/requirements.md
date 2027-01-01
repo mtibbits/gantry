@@ -231,8 +231,9 @@ acknowledging a security report within seven days (BRule-6).
 - FR-10: The daily screen lists fires first: open P0 leaves, stuck markers
   on open issues that are not parked, questions held for the operator on
   open issues, parked or not, and fires-list entries. It says "nothing on
-  fire" only when every source was read and the page is fresh.
-  {refines: SR-6}
+  fire" only when every source was read and the page is fresh. While the
+  operator must decide something that is no fire, it says so in the same
+  headline. {refines: SR-6}
 - FR-11: The warm-up list shows today's planned tasks in order, each with
   its site, its estimate and context from the issue's records: the
   checklist's next step and the plan's next task. {refines: SR-1}
