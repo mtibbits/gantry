@@ -272,6 +272,15 @@ def test_wait_reports_a_lasting_refusal(tmp_path, monkeypatch, kind):
         f"built_sample_history: {name} could not be read in 0.3 s (PermissionError: Permission denied)")
 
 
+def test_wait_forgets_a_refusal_that_passed(tmp_path, monkeypatch):
+    assert par.claim(tmp_path, "built_sample_history", "gw1")
+    refused = refuse_reads(monkeypatch, "built_sample_history.done", 1)
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "built_sample_history", timeout=0.3)
+    assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 0.3 s"
+    assert len(refused) == 1
+
+
 def test_won_claim_builds_and_publishes(tmp_path):
     calls = []
 
