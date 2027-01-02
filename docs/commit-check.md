@@ -242,11 +242,12 @@ matches file paths as well as contents. Before matching it removes:
   one constant, `AUTHORSHIP_FIELDS`, in the tool; an issue that adds an
   authorship field extends it.
 
-`names` reports its matches as a **count only**: `names: <N> matches`. `--where` adds each
-match's file and line, never the matched text or the entry (a match inside a
-printed path shows as `<match>`). Modes: `--staged`, `--message <file>`,
-`--all` (every tracked file at `HEAD`, for an issue's closing record) and
-`--text <file>` (a pull-request or issue body before it is posted).
+`names` reports its matches as a **count only**: `names: <N> matches`.
+`--where` adds each match's file and line, never the matched text or the entry
+(a match inside a printed path shows as `<match>`). Modes: `--staged`,
+`--message <file>`, `--all` (every tracked file at `HEAD`, for an issue's
+closing record) and `--text <file>` (a pull-request or issue body before it is
+posted).
 `--denylist <file>` overrides the recorded path.
 
 `--text` also applies the path rule (rule 3), to the text as it stands, `#`-led

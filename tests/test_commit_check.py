@@ -424,6 +424,7 @@ def test_private_formats_are_refused_outside_samples(repo, mode):
         "my-lanes.toml": plan,
         "tests/fixtures/x/lanes.toml": plan,
         "samples/other/lanes.toml": plan,
+        "samples-real/lanes.toml": plan,
         "my-snapshot.json": shot,
         "tests/fixtures/x/shot.json": shot,
         "samples/other/shot.json": shot,
@@ -439,6 +440,7 @@ def test_private_formats_are_refused_outside_samples(repo, mode):
         "SHOT.JSON: live-snapshot (outside samples/)",
         "my-lanes.toml: lane-plan (outside samples/)",
         "my-snapshot.json: live-snapshot (outside samples/)",
+        "samples-real/lanes.toml: lane-plan (outside samples/)",
         "tests/fixtures/x/lanes.toml: lane-plan (outside samples/)",
         "tests/fixtures/x/shot.json: live-snapshot (outside samples/)",
     ]
@@ -1207,9 +1209,6 @@ def test_names_message_and_text(repo, denylist, tmp_path):
     assert names(repo, denylist, "--text", str(body))[0] == 1
 
 
-PLACEHOLDERS = ("<start>", "<clone>", "<home>", "<cc>", "<cc-config>", "<cc-home>")
-
-
 def text_body(tmp_path, *lines):
     path = tmp_path / "body.md"
     path.write_bytes("".join(f"{line}\n" for line in lines).encode("utf-8"))
@@ -1255,18 +1254,24 @@ def test_names_text_counts_names_apart_from_paths(repo, denylist, tmp_path):
 
 @needs_git
 def test_names_text_passes_the_readme_placeholders(repo, denylist, tmp_path):
-    body = text_body(tmp_path, *(f"built in {p}/gantry" for p in PLACEHOLDERS))
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    rule = readme.split("writes every local path as", 1)[1].split("must pass", 1)[0]
+    placeholders = re.findall(r"`(<[^`]+>)`", rule)
+    assert "<home>" in placeholders
+    body = text_body(tmp_path, *(f"built in {p}/gantry" for p in placeholders))
     _, out, _ = names(repo, denylist, "--text", body)
     assert out.splitlines() == ["names: 0 matches"]
 
 
 @needs_git
-def test_names_message_and_staged_have_no_path_rule(repo, denylist, tmp_path):
+def test_other_names_modes_have_no_path_rule(repo, denylist, tmp_path):
     body = text_body(tmp_path, f"in {HOME}x")
     stage(repo, "notes.md", f"in {HOME}x\n")
     for args in (["--message", body], ["--staged"]):
         _, out, _ = names(repo, denylist, *args)
         assert out.splitlines() == ["names: 0 matches"], args
+    commit(repo)
+    assert names(repo, denylist, "--all")[1].splitlines() == ["names: 0 matches"]
 
 
 @needs_git
