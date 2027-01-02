@@ -82,5 +82,9 @@ and how to try the demo.
 - [commit-check.md](commit-check.md): the commit check that checks what is
   committed here for real pages, configs, local paths and private names, and
   what it can and cannot catch.
+- [runner-suite.md](runner-suite.md): how a locked-down Linux host with no
+  network runs the whole test suite: the directory an administrator fills, the
+  command and its exit codes, the host's entry for it, the skips it allows, and
+  what to do after a pin change.
 - [page-safety.md](page-safety.md): how a page's tests check it is safe to
   open, with no injected markup and nothing loaded from outside it.
