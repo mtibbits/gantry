@@ -997,13 +997,21 @@ def test_doc_lists_the_states_needs_and_fields():
         assert tables[f"`{kind.__name__}`"] == [field.name for field in dataclasses.fields(kind)]
 
 
+def test_formats_doc_names_the_gate_rule():
+    """With the devagent commit that writes it first, since no release does yet."""
+    text = " ".join(markdown_text(DOC.with_name("devagent-formats.md")).split())
+    assert "a number, `read` or `gate`" in text and "0dc06392" in text
+
+
 def test_doc_states_the_rules():
     text = " ".join(markdown_text(DOC).split())
     for phrase in (
             "The first row that applies gives the state",
             "a machine is **current** when",
             "30 minutes or more after",
-            "2, 5, 6 and 8 wait for a person",
+            "2, 5, 6, 8 and `gate` wait for a person",
+            "or a merge gate that you must settle",
+            "A rule that Gantry does not know is treated the same",
             "finished when its leaf or its checklist is",
             "An issue with no leaf counts as open, and is never the next issue",
             "It never decides the state",
