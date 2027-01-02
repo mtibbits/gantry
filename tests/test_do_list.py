@@ -185,7 +185,7 @@ def test_pull_request_words(rule):
     def said(*log):
         text = h.checklist("x pull", "? mergemr", log=[*log, h.entry(f"waiting ({rule}): a reason")])
         kept = inputs(h.lane(6), h.read("gannet", h.record(6, text)))
-        if rule not in PERSON_RULES:  # a rule that a later Gantry may make one that waits for a person (#371)
+        if rule not in PERSON_RULES:  # a rule that a later Gantry may make one that waits for a person
             (lane,) = kept.board.lanes
             needs = (Need("merge", "harbor", "Issue-6", "gannet", None, False, rule),)
             kept = replace(kept, board=replace(kept.board, lanes=(replace(lane, needs=needs),)))
@@ -195,6 +195,7 @@ def test_pull_request_words(rule):
              "5": "merge {pull}: it is a draft, so make it ready first",
              "6": "merge {pull}: it is stacked on another branch, so that one comes first",
              "8": "merge {pull}: devagent waits for you to do it",
+             "gate": "settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again",
              "9": "its merge step waits for you (rule 9)"}
     assert said(SHIPPED) == words[rule].format(pull="pull request 41")
     assert said() == words[rule].format(pull="its pull request")
@@ -665,14 +666,14 @@ def test_a_parted_copy_with_a_stuck_file_is_named():
 
 @pytest.mark.parametrize("loose", [False, True])
 def test_a_merge_wait_that_cannot_be_read_is_named(loose):
-    """#371: devagent's `waiting (gate)` has no need, so nothing else would tell of it."""
+    """#371: the lane board has no need for one of less than 30 minutes, so nothing else would tell of it."""
     def lines(*messages, minutes=5):
         content = h.record(6, h.merging(*messages, minutes=minutes))
         lane = h.lane(h.held(1)) if loose else h.lane(6)
         return do(lane, h.read("gannet", content))["unconfirmed"]
 
-    assert lines("waiting (gate): merge gate open: check the crane") == [
-        "harbor:Issue-6 waits at its merge step, and for what is not known"]
+    for message in ("waiting (tide): a reason", "waiting (two words): a reason", "waiting (22): a reason"):
+        assert lines(message) == ["harbor:Issue-6 waits at its merge step, and for what is not known"]
     assert lines() == ["harbor:Issue-6 waits at its merge step, and for what is not known"]
     assert lines(CI) == []
     got = do(h.lane(6), h.missing("gannet"), planning=[h.record(6, h.merging(CI))])
@@ -680,7 +681,8 @@ def test_a_merge_wait_that_cannot_be_read_is_named(loose):
 
 
 @pytest.mark.parametrize("loose", [False, True])
-@pytest.mark.parametrize("unread", ["waiting (gate): merge gate open: check the crane", "waiting (tide): a reason"])
+@pytest.mark.parametrize("unread", ["waiting (tide): a reason", "waiting (two words): a reason",
+                                    "waiting (1234): a reason"])
 @pytest.mark.parametrize("before", [WAIT, CI])
 def test_an_older_merge_wait_never_stands_in_for_one_that_cannot_be_read(before, unread, loose):
     """#371: the older wait's sentence and command are about something else."""
@@ -695,6 +697,31 @@ def test_an_older_merge_wait_never_stands_in_for_one_that_cannot_be_read(before,
     # Read again, and after an entry that is no wait.
     assert only(got(*entries, h.entry(before, 40)))["kind"] in ("merge", "merge_again")
     assert items(got(*entries, h.entry("merge gate met: check the crane", 4))) == []
+
+
+@pytest.mark.parametrize("loose", [False, True])
+@pytest.mark.parametrize("before", [[h.entry(WAIT, 45)], [h.entry(CI, 45)], []])
+def test_a_merge_gate_is_a_thing_to_settle(before, loose):
+    """#371: the merge comes later, and the gate's own text is not shown."""
+    log = [SHIPPED, *before, h.entry("waiting (gate): merge gate open: check the crane", 5)]
+    content = h.record(6, h.checklist("x pull", "? mergemr", log=log))
+    value = do(h.lane(h.held(1)) if loose else h.lane(6), h.read("gannet", content))
+    item = only(value)
+    assert item["kind"] == "merge" and value["unconfirmed"] == []
+    assert item["why"] == [
+        "settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again"]
+    assert commands(item) == [] and item["no_command"] is None
+    shown = json.dumps(item)
+    assert "check the crane" not in shown and "pull request" not in shown
+
+
+@pytest.mark.parametrize("message", ["waiting (two words): a", "waiting (tide): a"])
+def test_a_merge_wait_by_an_unknown_rule_is_run_again_after_30_minutes(message):
+    content = h.record(6, h.checklist("x pull", "? mergemr", log=[h.entry(WAIT, 45), h.entry(message, 30)]))
+    value = do(h.lane(6), h.read("gannet", content))
+    item = only(value)
+    assert item["kind"] == "merge_again" and "/devagent:mergemr harbor Issue-6" in commands(item)
+    assert value["unconfirmed"] == ["harbor:Issue-6 waits at its merge step, and for what is not known"]
 
 
 # --- the state --------------------------------------------------------------------------------
@@ -803,8 +830,10 @@ def generated():
         "stopped": [h.record(6), h.session("idle", 6)], "merge": [h.record(6, h.merging(WAIT))],
         "break": [h.record(6), h.session("idle", 6, stopped_before=h.BREAK)],
         "works": [h.record(6), h.session("working", 6)], "nothing": [], "done": [h.record(6, h.DONE)],
-        "gate": [h.record(6, h.checklist("x pull", "? mergemr", log=[
-            h.entry(CI, 20), h.entry("waiting (gate): a", 5)]))],
+        "unread": [h.record(6, h.checklist("x pull", "? mergemr", log=[
+            h.entry(WAIT, 20), h.entry("waiting (two words): a", 5)]))],
+        "unknown": [h.record(6, h.checklist("x pull", "? mergemr", log=[
+            h.entry(WAIT, 20), h.entry("waiting (tide): a", 5)]))],
         "newer": [h.record(6, h.checklist("x pull", "~ draft", log=[h.entry("a", 9, step="draft")])),
                   h.session("working", 6)],
     }
@@ -827,16 +856,16 @@ def test_never_nothing_while_a_lane_needs_you():
         board = given.board
         met |= {lane.state for lane in board.lanes}
         needs = [need for one in [*board.lanes, *board.loose] for need in one.needs]
-        # What lane_states and prefer_records do not tell: a later wait that cannot be read, and a copy not used.
-        gates = {key for key, record in given.records.items() if record.log and "(gate)" in record.log[-1].message}
+        # What lane_states and prefer_records do not tell: a wait by a rule that is not known, and a copy not used.
+        unread = {key for key, record in given.records.items()
+                  if record.log and record.log[-1].message.startswith(("waiting (two words)", "waiting (tide)"))}
         hidden = [key for key, record in given.records.items() for copy in record.unused
                   if copy.source.machine and copy.stuck not in (None, record.stuck)]
         open_ones = {(one.site, one.issue) for lane in board.lanes for one in lane.issues if one.status != "finished"}
-        if open_ones.intersection([*gates, *hidden]):
+        if open_ones.intersection([*unread, *hidden]):
             doubted += 1
             assert value["state"] not in do_list.COMFORTING
-        wanted = {(need.site, need.issue) for need in needs if (not need.past or need.kind in ("question", "stuck"))
-                  and not (need.kind.startswith("merge") and (need.site, need.issue) in gates)}
+        wanted = {(need.site, need.issue) for need in needs if not need.past or need.kind in ("question", "stuck")}
         assert {(item["site"], item["issue"]) for item in value["decide"] + value["quick"]} == wanted
         if any(lane.state == "needs_you" for lane in board.lanes):
             assert value["state"] in ("needs", "needs-unconfirmed")

@@ -4,8 +4,7 @@
 
 `inputs` is what the lane board is made from (gantry/lane_board.py). Whether an issue needs the operator is decided in
 gantry/lane_states.py alone: every item here is one of its needs, the next issue of an idle lane, or a machine that is
-down or away. One kind of need is left out: a merge wait that is older than one Gantry cannot read, which the lane
-board still shows. The daily page (gantry/views/daily.py) is drawn from the value alone.
+down or away. The daily page (gantry/views/daily.py) is drawn from the value alone.
 
 Every command comes from gantry/devagent_commands.py. No text of a question, a STUCK file, a session or a machine is
 ever under a `command` key, so a page can show the two differently.
@@ -19,9 +18,9 @@ from typing import NamedTuple
 from gantry import phases
 from gantry.actuals import leaf_issues
 from gantry.devagent_commands import NO_COMMAND_WHY, command, pull, ship_number
-from gantry.devagent_records import (MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
+from gantry.devagent_records import (MERGE_RULES, MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
                                      QUESTION_OPTION_MALFORMED, QUESTION_SECTION_REPEATED, WAITING_GLYPH, KindMarker,
-                                     last_merge_wait, merge_wait_unread)
+                                     last_merge_wait)
 from gantry.lane_board import is_stranded, lane_time, public
 from gantry.lane_plan import NO_LEAF, REPEATED_ISSUE
 from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, NEED_WHY, NEEDS, NEW,
@@ -44,6 +43,7 @@ MERGE_WHY = {
     "5": "merge {pull}: it is a draft, so make it ready first",
     "6": "merge {pull}: it is stacked on another branch, so that one comes first",
     "8": "merge {pull}: devagent waits for you to do it",
+    "gate": "settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again",
 }
 MERGE_OTHER = "its merge step waits for you (rule {rule})"  # a rule that this table does not have yet
 PULL, ITS_PULL = "pull request {number}", "its pull request"
@@ -420,13 +420,10 @@ class _Items:
     # All of them.
 
     def needs(self) -> dict:
-        """{key: the needs that make its item}. What only an old snapshot says makes one for a STUCK file alone, and
-        a wait at the merge step makes none when a later one cannot be read: issue_lines names it."""
+        """{key: the needs that make its item}. What only an old snapshot says makes one for a STUCK file alone."""
         found = {}
         for one in [*self.inputs.board.lanes, *self.inputs.board.loose]:
             for need in one.needs:
-                if need.kind in (MERGE, MERGE_AGAIN) and merge_wait_unread(self.record((need.site, need.issue)).log):
-                    continue
                 if not need.past or need.kind in (QUESTION, STUCK):
                     needs = found.setdefault((need.site, need.issue), [])
                     if need not in needs:
@@ -560,9 +557,10 @@ class _Items:
         step = checklist and checklist.next_step
         held = state.stuck is not None and stuck_need(state.stuck) == QUESTION
         if step and (step.name, step.glyph) == (MERGE_STEP, WAITING_GLYPH) and not held:
-            # lane_states has a need for a rule it knows, and for any other one only with a time.
+            # lane_states has a need at once for a rule that waits for a person, and for any other one only 30 minutes
+            # after a time that is known. What a rule that Gantry does not know waits for may be the operator.
             rule, at = last_merge_wait(record.log)
-            if rule is None or merge_wait_unread(record.log):
+            if rule not in MERGE_RULES:
                 lines.append(MERGE_WAITS.format(issue=shown, what="what"))
             elif rule not in PERSON_RULES and record.source.aware(at) is None:
                 lines.append(MERGE_WAITS.format(issue=shown, what="how long"))
