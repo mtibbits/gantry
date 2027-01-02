@@ -16,7 +16,8 @@ with one, and
 plan, and shows it on the [lane board](lane-board.md#the-page).
 
 **A snapshot holds private text**, what sessions said included. Keep it out of
-public places, and never commit one. The two in
+public places, and never commit one. `tools/commit_check.py` refuses a snapshot
+outside `samples/` ([commit-check.md](commit-check.md#rules)). The two in
 [`samples/live/`](../samples/README.md) are made up, as is every name below.
 
 ```json

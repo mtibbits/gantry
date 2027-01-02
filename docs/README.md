@@ -80,8 +80,8 @@ and how to try the demo.
 - [demo.md](demo.md): the public demo built from the fictional samples, how it
   is checked, and how its Pages deploy is guarded.
 - [commit-check.md](commit-check.md): the commit check that checks what is
-  committed here for real pages, configs, local paths and private names, and
-  what it can and cannot catch.
+  committed here for real pages, configs, lane plans, snapshots, local paths and
+  private names, and what it can and cannot catch.
 - [runner-suite.md](runner-suite.md): how a locked-down Linux host with no
   network runs the whole test suite: the directory an administrator fills, the
   command and its exit codes, the host's entry for it, the skips it allows, and

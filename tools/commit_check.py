@@ -4,7 +4,8 @@ One standard-library tool holds every rule, and every mode routes through the
 same functions:
 
 1. generated output, anywhere in the tree;
-2. installation-config files outside samples/ and self-contained fixtures;
+2. installation-config files outside samples/ and self-contained fixtures, and
+   lane plans and live snapshots outside samples/;
 3. absolute local paths, in files and in commit messages;
 4. the ignore rules.
 
@@ -304,11 +305,16 @@ def ignore_rule(repo, rev):
     return findings
 
 
-# --- rules 1 and 2: generated output and installation configs ---------------------
+# --- rules 1 and 2: generated output and private files --------------------------
 
 GENERATED_NAMES = {"week-plan.json", "build.json", "update.json", "rtm.csv", "live-data.json"}
 HTML_HOMES = ("gantry/templates/", "tests/page_script/known_bad/")
 FIXTURE_ROOT = "tests/fixtures/"
+# (extension, top-level key, kind) of each private file known by one key.
+PRIVATE_FORMATS = (
+    (".toml", "lane_plan_version", "lane-plan"),
+    (".json", "snapshot_version", "live-snapshot"),
+)
 
 
 def generated_output(path):
@@ -430,6 +436,22 @@ def installation_config(path, data):
     return None
 
 
+def private_format(path, data):
+    """Rule 2: the kind of private file the content shows outside samples/, or None."""
+    if path.startswith(SAMPLE_ROOT + SEP):
+        return None
+    for extension, key, kind in PRIVATE_FORMATS:
+        if not path.lower().endswith(extension):
+            continue
+        text = decode_blob(data)
+        try:
+            doc = parse_doc(path, text) if text is not None else None
+        except (ValueError, RecursionError):  # does not parse, or nested too deep
+            return None
+        return kind if isinstance(doc, dict) and key in doc else None
+    return None
+
+
 def absolute_path_hits(path, text, exemptions):
     """Rule 3: [(line number, form, matched text)] for each hit in text not exempt."""
     if path == EXEMPT_PATH:  # read as the list, never scanned
@@ -452,6 +474,9 @@ def check_file(path, data, exemptions):
     if refused:
         why, line = refused
         findings.append(f"{path}{f':{line}' if line else ''}: installation-config ({why})")
+    kind = private_format(path, data)
+    if kind:
+        findings.append(f"{path}: {kind} (outside samples/)")
     for lineno, form, _ in absolute_path_hits(path, decode_blob(data) or "", exemptions):
         findings.append(f"{path}:{lineno}: absolute-path ({form})")
     return findings

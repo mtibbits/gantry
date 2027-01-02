@@ -26,7 +26,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    file under a folder named `out`, in any letter case. Why: a page or data file built from real
    data holds private project content. None is committed, not even from samples
    or fixtures.
-2. **Installation-config files.** Refused: a `.toml` file that parses and has a
+2. **Installation configs, lane plans and live snapshots.**
+   Refused: a `.toml` file that parses and has a
    top-level `config_version` together with `devagent_config` or `output_dir`,
    unless it is under `samples/`, or under `tests/fixtures/` as a
    self-contained fixture (see below). Any file named `*.local.toml` is refused
@@ -35,6 +36,14 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    value, never its key, because a key can be a private project name and
    Actions logs on a public repo are public. When the tool cannot determine the
    line, the finding names only the file.
+   Also refused, everywhere outside `samples/` and so under `tests/fixtures/`
+   too: a `.toml` file with a top-level `lane_plan_version` (a
+   [lane plan](lane-plan.md)), and a `.json` file with a top-level
+   `snapshot_version` (a saved [live snapshot](live-snapshot.md)). Why: a lane
+   plan names the operator's machines and says what they work on and when, and a
+   snapshot holds session names and what sessions said. The finding gives the
+   file and its kind, nothing from inside it. A test builds its plan or snapshot
+   in code.
 3. **Absolute local paths**, in every tracked text file and in commit messages:
    a drive-letter path (`<drive>:\…` or with a forward slash), a UNC path
    (`\\<server>\<share>`), a rooted path under a home, Users, root or mnt
@@ -253,6 +262,8 @@ CI sees only what needs no private data. It does not catch:
   copied in under an ordinary name: every CI rule passes it. Only the local
   hook's names list can catch a name inside one, and only where the operator
   installed it;
+- a lane plan or a live snapshot saved under another extension, or one that does
+  not parse;
 - names and hostnames at all: they are the hook's, and the denylist never
   reaches CI;
 - a UTF-16 file without a byte-order mark: its NUL bytes make it read as

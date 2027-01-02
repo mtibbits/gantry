@@ -410,6 +410,106 @@ def test_rule2_line_is_the_values_own(repo, body, where):
     assert finding_lines(out) == [f"tests/fixtures/own/gantry.toml{where}: {NOT_SELF_CONTAINED}"]
 
 
+def sample_bytes(rel):
+    return (ROOT / "samples" / rel).read_bytes().replace(b"\r\n", b"\n")
+
+
+def run_mode(repo, mode):
+    """`staged` on the index as it is, or `tree` on a commit of it."""
+    if mode == "tree":
+        commit(repo)
+    return tool(repo, mode)
+
+
+@pytest.mark.verifies("gantry:CON-3")
+@needs_git
+@pytest.mark.parametrize("mode", ["staged", "tree"])
+def test_private_formats_are_refused_outside_samples(repo, mode):
+    plan, shot = sample_bytes("lane-plan.toml"), sample_bytes("live/gannet.json")
+    stage_all(repo, {
+        "my-lanes.toml": plan,
+        "tests/fixtures/x/lanes.toml": plan,
+        "samples/other/lanes.toml": plan,
+        "my-snapshot.json": shot,
+        "tests/fixtures/x/shot.json": shot,
+        "samples/other/shot.json": shot,
+    })
+    assert not {"my-snapshot.json", "shot.json"} & commit_check.GENERATED_NAMES
+    rc, out, err = run_mode(repo, mode)
+    assert rc == 1, (out, err)
+    assert sorted(finding_lines(out)) == [
+        "my-lanes.toml: lane-plan (outside samples/)",
+        "my-snapshot.json: live-snapshot (outside samples/)",
+        "tests/fixtures/x/lanes.toml: lane-plan (outside samples/)",
+        "tests/fixtures/x/shot.json: live-snapshot (outside samples/)",
+    ]
+
+
+@needs_git
+def test_private_format_findings_hold_no_content(repo):
+    stage_all(repo, {
+        "a.toml": (
+            'lane_plan_version = 1\n[[lane]]\nname = "zork lane"\nmachine = "zorkbox"\n'
+            'sites = ["zorksite"]\n[[lane.issue]]\nproject = "zorkproject"\nissue = "Issue-1"\n'
+        ),
+        "b.json": json.dumps({
+            "snapshot_version": 1, "machine": "zorkbox", "projects": ["zorkproject"],
+            "sessions": [{"name": "zork session", "last_said": "zork spoke"}],
+        }),
+    })
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert sorted(finding_lines(out)) == [
+        "a.toml: lane-plan (outside samples/)",
+        "b.json: live-snapshot (outside samples/)",
+    ]
+    assert "zork" not in out + err
+
+
+@needs_git
+@pytest.mark.parametrize("mode", ["staged", "tree"])
+def test_json_that_is_no_snapshot_passes(repo, mode):
+    stage_all(repo, {
+        "cut.json": '{"snapshot_version": 1,',
+        "list.json": '["snapshot_version"]',
+        "string.json": '"snapshot_version"',
+        "number.json": "1",
+        "inner.json": '{"a": {"snapshot_version": 1}}',
+        # a plain ValueError, not a JSONDecodeError
+        "long.json": '{"snapshot_version": 1, "a": ' + "9" * 5000 + "}",
+    })
+    rc, out, err = run_mode(repo, mode)
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+
+
+@needs_git
+def test_json_nested_too_deep_passes(in_process, repo, capsys):
+    # The depth at which the parser gives up depends on the Python version and
+    # on the stack, so the error is raised here and not provoked.
+    parse_doc, seen = commit_check.parse_doc, []
+
+    def too_deep(path, text):
+        if path != "deep.json":
+            return parse_doc(path, text)
+        seen.append(path)
+        raise RecursionError
+
+    stage(repo, "deep.json", '{"snapshot_version": 1}')
+    in_process.setattr(commit_check, "parse_doc", too_deep)
+    rc = commit_check.main(["staged"])
+    out, err = capsys.readouterr()
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+    assert seen == ["deep.json"]
+
+
+@needs_git
+def test_private_format_in_utf16_and_upper_case_extension(repo):
+    # Windows PowerShell's `>` writes UTF-16 with a byte-order mark.
+    stage(repo, "SHOT.JSON", b"\xff\xfe" + '{"snapshot_version": 1}'.encode("utf-16-le"))
+    rc, out, err = tool(repo, "staged")
+    assert (rc, finding_lines(out)) == (1, ["SHOT.JSON: live-snapshot (outside samples/)"]), (out, err)
+
+
 @pytest.mark.parametrize("path,why", [
     ("docs/Out/x.txt", "under an out/ folder"),
     ("OUT/x", "under an out/ folder"),
@@ -1442,6 +1542,16 @@ NAMES_HEADING = "## The local hook: names and hostnames"
                     "its message"),
 ])
 def test_docs_state_issue_120_behaviors(heading, statement):
+    assert statement in " ".join(docs_section(heading).split())
+
+
+@pytest.mark.parametrize("heading,statement", [
+    (RULES_HEADING, "a `.toml` file with a top-level `lane_plan_version`"),
+    (RULES_HEADING, "a `.json` file with a top-level `snapshot_version`"),
+    (LIMITS_HEADING, "a lane plan or a live snapshot saved under another extension, or one that "
+                     "does not parse"),
+])
+def test_docs_state_the_private_formats(heading, statement):
     assert statement in " ".join(docs_section(heading).split())
 
 

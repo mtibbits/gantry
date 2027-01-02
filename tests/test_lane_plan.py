@@ -649,7 +649,7 @@ def test_doc_lists_every_key_and_problem():
 def test_doc_states_the_operators_part():
     text = " ".join(markdown_text(DOC).split())
     assert "`gantry build` draws the lanes on a page of their own" in text and "**A lane plan is private.**" in text
-    assert "`tools/commit_check.py` does not look for one" in text
+    assert "`tools/commit_check.py` refuses a lane plan outside `samples/`" in text
     assert "Only a complete lane may be called empty." in text
     assert "A plan with no lanes may be called empty only when it has no problems." in text
     assert "A hold protects an issue only when the reader can tell which issue it is." in text
