@@ -44,7 +44,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    snapshot holds session names and what sessions said. The finding gives the
    file and its kind, nothing from inside it. A test builds its plan or snapshot
    in code.
-3. **Absolute local paths**, in every tracked text file and in commit messages:
+3. **Absolute local paths**, in every tracked text file, in commit messages and
+   in text about to be posted (`names --text`):
    a drive-letter path (`<drive>:\…` or with a forward slash), a UNC path
    (`\\<server>\<share>`), a rooted path under a home, Users, root or mnt
    folder (`<home>/...`), an MSYS drive root (`/<letter>/`), a tilde
@@ -85,7 +86,7 @@ scan loop, `absolute_path_hits`.
 | `staged` | what the commit adds or changes (the index against `HEAD`), and rule 4 | pre-commit hook |
 | `message <file>` | rule 3 on a commit message file | commit-msg hook |
 | `ci` | `tree`, plus `range` over the commits the GitHub event names | the commit-check workflow |
-| `names` | denylist names and hostnames, as a count | the local hook, by hand |
+| `names` | denylist names and hostnames, as a count; with `--text`, rule 3 too | the local hook, by hand |
 | `install-hook --denylist <file>` | writes the hooks | once per clone |
 
 `range` diffs each commit against its first parent (a root commit against the
@@ -241,12 +242,20 @@ matches file paths as well as contents. Before matching it removes:
   one constant, `AUTHORSHIP_FIELDS`, in the tool; an issue that adds an
   authorship field extends it.
 
-`names` reports a **count only**: `names: <N> matches`. `--where` adds each
+`names` reports its matches as a **count only**: `names: <N> matches`. `--where` adds each
 match's file and line, never the matched text or the entry (a match inside a
 printed path shows as `<match>`). Modes: `--staged`, `--message <file>`,
 `--all` (every tracked file at `HEAD`, for an issue's closing record) and
 `--text <file>` (a pull-request or issue body before it is posted).
 `--denylist <file>` overrides the recorded path.
+
+`--text` also applies the path rule (rule 3), to the text as it stands, `#`-led
+lines included. Each local path gives a line `text:<line>: absolute-path
+(<form>)`, with or without `--where`, and exit code 1. `names: <N> matches`
+still counts the denylist matches alone. `--message` does not apply it, because
+the commit-msg hook runs `message` first. A file saved as UTF-16 without a
+byte-order mark reads as binary, so nothing in it is checked: save the text as
+UTF-8.
 
 **Fail closed.** A recorded denylist that cannot be read (moved or deleted)
 stops the commit and names `gantry.denylist`; an interpreter that no longer

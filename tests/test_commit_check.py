@@ -1217,6 +1217,72 @@ def test_names_message_and_text(repo, denylist, tmp_path):
     assert names(repo, denylist, "--text", str(body))[0] == 1
 
 
+PLACEHOLDERS = ("<start>", "<clone>", "<home>", "<cc>", "<cc-config>", "<cc-home>")
+
+
+def text_body(tmp_path, *lines):
+    path = tmp_path / "body.md"
+    path.write_bytes("".join(f"{line}\n" for line in lines).encode("utf-8"))
+    return str(path)
+
+
+@needs_git
+@pytest.mark.parametrize("form,sample", PATH_FORM_CONTROLS)
+def test_names_text_reports_each_path_form(in_process, denylist, tmp_path, capsys, form, sample):
+    body = text_body(tmp_path, "first line", f"# built in {sample} today")
+    for where in ([], ["--where"]):
+        rc = commit_check.main(["names", "--denylist", str(denylist), "--text", body, *where])
+        out, err = capsys.readouterr()
+        assert (rc, out.splitlines()) == (
+            1, [f"text:2: absolute-path ({form})", "names: 0 matches"]), (where, out, err)
+        assert sample not in out + err
+
+
+@needs_git
+def test_names_text_keeps_hash_led_lines_under_strip(repo, denylist, tmp_path):
+    run_git(repo, "config", "commit.cleanup", "strip")
+    body = text_body(tmp_path, f"# built in {HOME}x", "done")
+    rc, out, err = tool(repo, "names", "--denylist", str(denylist), "--text", body)
+    assert (rc, out.splitlines()) == (
+        1, ["text:1: absolute-path (posix_home)", "names: 0 matches"]), (out, err)
+    # `message` blanks the line, so the setting is in force
+    rc, out, err = tool(repo, "message", body)
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+
+
+@needs_git
+def test_names_text_counts_names_apart_from_paths(repo, denylist, tmp_path):
+    body = text_body(tmp_path, f"for {ENTRY}", f"in {HOME}x", f"{ENTRY} in {HOME}x")
+    rc, out, err = tool(repo, "names", "--denylist", str(denylist), "--text", body, "--where")
+    assert (rc, out.splitlines()) == (1, [
+        "names: text:1",
+        "names: text:3",
+        "text:2: absolute-path (posix_home)",
+        "text:3: absolute-path (posix_home)",
+        "names: 2 matches",
+    ]), (out, err)
+
+
+@needs_git
+def test_names_text_names_only_and_placeholders(repo, denylist, tmp_path):
+    for lines, expected in (
+        ([f"a pull request body for {ENTRY}"], (1, ["names: 1 match"])),
+        ([f"built in {p}/gantry" for p in PLACEHOLDERS], (0, ["names: 0 matches"])),
+    ):
+        body = text_body(tmp_path, *lines)
+        rc, out, err = tool(repo, "names", "--denylist", str(denylist), "--text", body)
+        assert (rc, out.splitlines()) == expected, (out, err)
+
+
+@needs_git
+def test_names_message_and_staged_have_no_path_rule(repo, denylist, tmp_path):
+    body = text_body(tmp_path, f"in {HOME}x")
+    stage(repo, "notes.md", f"in {HOME}x\n")
+    for args in (["--message", body], ["--staged"]):
+        rc, out, err = tool(repo, "names", "--denylist", str(denylist), *args)
+        assert (rc, out.splitlines()) == (0, ["names: 0 matches"]), (args, out, err)
+
+
 @needs_git
 def test_names_where_prints_location_not_text(repo, denylist):
     stage_all(repo, {
@@ -1553,6 +1619,10 @@ def test_docs_state_issue_120_behaviors(heading, statement):
 ])
 def test_docs_state_the_private_formats(heading, statement):
     assert statement in " ".join(docs_section(heading).split())
+
+
+def test_docs_state_the_path_rule_for_posts():
+    assert "`--text` also applies the path rule (rule 3)" in " ".join(docs_section(NAMES_HEADING).split())
 
 
 @needs_git

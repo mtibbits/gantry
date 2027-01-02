@@ -402,6 +402,7 @@ RELEASE_LINES = (
     'git -C "<clone>/samples" rev-parse --show-toplevel',
     "/gantry:build <clone>/samples/gantry.sample.toml",
     'python3 tools/commit_check.py names --text "<file>"',
+    "The command checks for local paths as well as names.",
     "python3 tools/changelog.py release <version> <date>",
     "python3 tools/changelog.py preview",
     # Only the history-less sample site loses its history with <clone>/.git.

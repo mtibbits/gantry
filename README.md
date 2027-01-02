@@ -813,6 +813,9 @@ Run these while `main` is still at the tag.
   python3 tools/commit_check.py names --text "<file>"
   ```
 
+  The command checks for local paths as well as names.
+  It prints the line and the form of each path, never the path.
+
 ## Support
 
 Gantry has one maintainer and is offered as is, under the MIT license. It

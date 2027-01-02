@@ -6,12 +6,14 @@ same functions:
 1. generated output, anywhere in the tree;
 2. installation-config files outside samples/ and self-contained fixtures, and
    lane plans and live snapshots outside samples/;
-3. absolute local paths, in files and in commit messages;
+3. absolute local paths, in files, in commit messages and in text about to be
+   posted (`names --text`);
 4. the ignore rules.
 
 `names` checks names and hostnames against a private denylist kept outside the
-repo, and reports a count only. Content is read from git objects, never from
-the work tree. See docs/commit-check.md.
+repo, and reports them as a count only; its `--text` applies rule 3 too.
+Content is read from git objects, never from the work tree. See
+docs/commit-check.md.
 
 The pattern literals below are assembled from pieces, so this file passes its
 own rule 3.
@@ -564,9 +566,9 @@ def check_blobs(repo, files, exemptions):
 # --- commits and messages ------------------------------------------------------
 
 
-def check_message(text):
-    """Rule 3 over a commit message: finding lines `message:<line>: …`."""
-    return [f"message:{lineno}: absolute-path ({form})" for lineno, form, _, _ in line_hits(text)]
+def check_message(text, label="message"):
+    """Rule 3 over a commit message or a post: finding lines `<label>:<line>: …`."""
+    return [f"{label}:{lineno}: absolute-path ({form})" for lineno, form, _, _ in line_hits(text)]
 
 
 def comment_string(repo):
@@ -910,7 +912,7 @@ def cmd_names(repo, args):
     matcher = match_re(denylist_entries(repo, args.denylist))
     identity = identity_res(repo)
     mask = lambda s: matcher.sub("<match>", s)
-    where = []
+    where, paths = [], []
     if args.staged or args.all:
         files = staged_files(repo) if args.staged else tree_files(repo, "HEAD")
         for (_, _, path), data in zip(files, read_listed_blobs(repo, files)):
@@ -925,13 +927,17 @@ def cmd_names(repo, args):
         label = "message" if args.message else "text"
         if args.message:
             text = clean_message(text, comment_string(repo), cleanup_mode(repo))
+        else:
+            paths = check_message(text, label)
         where += [f"names: {label}:{i}" for i in names_lines(text, identity, matcher)]
     if args.where:
         for line in where:
             print(line)
+    for line in paths:
+        print(line)
     n = len(where)
     print(f"names: {n} match" + ("" if n == 1 else "es"))
-    return 1 if n else 0
+    return 1 if n or paths else 0
 
 
 # --- install-hook ---------------------------------------------------------------
@@ -1018,7 +1024,8 @@ def build_parser():
     scope.add_argument("--staged", action="store_true", help="what the commit adds or changes")
     scope.add_argument("--all", action="store_true", help="every tracked file at HEAD")
     scope.add_argument("--message", metavar="FILE", help="a commit message file (cleaned)")
-    scope.add_argument("--text", metavar="FILE", help="any text, such as a pull-request body")
+    scope.add_argument("--text", metavar="FILE",
+                       help="any text, such as a pull-request body; also checked for local paths (rule 3)")
     p = sub.add_parser("install-hook", help="write the pre-commit and commit-msg hooks")
     p.add_argument("--denylist", required=True, help="the private denylist, outside the repo")
     return parser
