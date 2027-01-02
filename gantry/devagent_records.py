@@ -524,26 +524,20 @@ def read_log(text: str) -> tuple[LogEntry, ...]:
 
 # What the merge step logs when it leaves its row at WAITING_GLYPH: its rule, or a line of its own for rule 19.
 MERGE_STEP = "mergemr"
-MERGE_WAIT_RE = re.compile(r"waiting \(([0-9]{1,3}|read)\):")  # match
+# Every entry that starts `waiting (` is a wait: one whose rule is in another form than these matches with no rule.
+MERGE_WAIT_RE = re.compile(r"waiting \((?:([0-9]{1,3}|[a-z]{1,20})\):)?")  # match
 MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
-MERGE_WAIT = "waiting ("  # how every wait but rule 19's starts, one whose rule cannot be read too
 
 
 def last_merge_wait(log) -> tuple[str | None, datetime | None]:
-    """(rule, time as written) of the last run that left the merge step waiting; None for what is not known."""
+    """(rule, time as written) of the last run that left the merge step waiting; None for what is not known. A
+    rule that cannot be read is None too, and no older entry stands in for it."""
     for entry in reversed(log):
         if entry.step == MERGE_STEP:
             match = MERGE_WAIT_RE.match(entry.message)
             if match or entry.message.startswith(MERGE_ACCEPTED):
                 return match[1] if match else MERGE_ACCEPTED_RULE, entry.at
     return None, None
-
-
-def merge_wait_unread(log) -> bool:
-    """Whether the last wait of the merge step is one whose rule cannot be read, which last_merge_wait passes over."""
-    last = next((entry.message for entry in reversed(log) if entry.step == MERGE_STEP
-                 and entry.message.startswith((MERGE_WAIT, MERGE_ACCEPTED))), "")
-    return last.startswith(MERGE_WAIT) and MERGE_WAIT_RE.match(last) is None
 
 
 # --- plans -----------------------------------------------------------------------------------

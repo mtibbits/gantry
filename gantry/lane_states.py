@@ -12,8 +12,8 @@ from datetime import datetime, timedelta
 
 from gantry.actuals import leaf_issues
 from gantry.deps import classify, inside, issue_holders, open_sources, passed_over, refs
-from gantry.devagent_records import (MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked, last_merge_wait,
-                                     stuck_kind)
+from gantry.devagent_records import (MERGE_ACCEPTED_RULE, MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked,
+                                     last_merge_wait, stuck_kind)
 from gantry.lane_plan import Lane, LaneIssue
 from gantry.live_snapshot import PARTS, READ, Session, lists_sessions
 from gantry.model import Row
@@ -22,7 +22,7 @@ UNKNOWN, NEEDS_YOU, WORKING, WAITING = "unknown", "needs_you", "working", "waiti
 IDLE, BLOCKED, EMPTY = "idle", "blocked", "empty"
 STATES = (UNKNOWN, NEEDS_YOU, WORKING, WAITING, IDLE, BLOCKED, EMPTY)
 # What needs the operator, the first thing first: a held question, another STUCK file, a session that asks, one
-# that stopped, one that stopped at a phase break, a pull request to merge, a merge step to run again.
+# that stopped, one that stopped at a phase break, a merge (or its gate to settle), a merge step to run again.
 STUCK, ASKED, STOPPED, PHASE_BREAK = "stuck", "asked", "stopped", "phase_break"
 MERGE, MERGE_AGAIN = "merge", "merge_again"
 NEEDS = (QUESTION, STUCK, ASKED, STOPPED, PHASE_BREAK, MERGE, MERGE_AGAIN)
@@ -34,7 +34,9 @@ SESSION_ORDER = ("working", "waiting_on_job", "needs_operator", "idle", "unknown
 BUSY = ("working", "waiting_on_job", "unknown")  # the states of a session that is, or may be, at work
 STARTED_STATES = frozenset({"in_progress", "stuck", "blocked_external"})  # Leaf.state of a leaf that was started
 
-PERSON_RULES = frozenset({"2", "5", "6", "8"})  # the merge step's rules that wait for a person
+MERGE_GATE = "gate"  # the rule of a merge gate: a check that only the operator can make before the merge
+PERSON_RULES = frozenset({"2", "5", "6", "8", MERGE_GATE})  # the merge step's rules that wait for a person
+MERGE_RULES = PERSON_RULES | {"7", "12", "13", "16", MERGE_ACCEPTED_RULE, "read"}  # every rule that Gantry knows
 MERGE_AGAIN_AFTER = timedelta(minutes=30)  # devagent does not check again by itself
 
 NO_SNAPSHOT_WHY = "{machine} gives no current snapshot: {reason}"
@@ -53,6 +55,7 @@ NEED_WHY = {
     MERGE_AGAIN: "{issue} has waited at its merge step for 30 minutes or more, and nothing checks again by itself: "
                  "run the step again",
 }
+GATE_WHY = "{issue} has a merge gate that is open or cannot be read, and only you can settle it"  # MERGE, by MERGE_GATE
 WORKING_WHY = {"working": "a session is working on {issue}",
                "waiting_on_job": "a session on {issue} waits for its own background job"}
 PAST_WHY = "only an old snapshot of {machine} has them"
@@ -115,7 +118,7 @@ class Need:
     machine: str | None  # where to act; None when only the planning copy says so
     since: datetime | None  # aware
     past: bool  # from an old snapshot: it does not decide the state
-    rule: str | None  # the merge step's rule, for MERGE and MERGE_AGAIN
+    rule: str | None  # the merge step's rule, for MERGE and MERGE_AGAIN; None too when it cannot be read
 
 
 @dataclass(frozen=True)
@@ -511,7 +514,8 @@ class _Lane:
             return UNKNOWN, *self.silence(silent[0])
         if need:
             name = self.name((need.site, need.issue), need.machine)
-            return NEEDS_YOU, NEED_WHY[need.kind].format(issue=name, rule=need.rule), need.since
+            why = GATE_WHY if need.rule == MERGE_GATE else NEED_WHY[need.kind]
+            return NEEDS_YOU, why.format(issue=name, rule=need.rule), need.since
         for one in self.live:
             if one.session.state in WORKING_WHY:
                 reason = WORKING_WHY[one.session.state].format(issue=self.name(self.key(one), one.machine))

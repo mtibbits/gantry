@@ -429,11 +429,9 @@ commands for it. The page has the list only when the config has a
 rest of this section describes it.
 
 Whether an issue needs you is decided in one place, for this list and for the
-lane board alike ([What needs you](lane-board.md#what-needs-you)). They differ
-in one case: when Gantry cannot read the last wait at a merge step, the lane
-board still shows the wait before it, and this list says that the wait is not
-known. The list adds the machines that are down or away, and the next issue of
-each idle lane. It also has the issues
+lane board alike ([What needs you](lane-board.md#what-needs-you)). The list adds
+the machines that are down or away, and the next issue of each idle lane. It also
+has the issues
 [in no lane](lane-board.md#an-issue-in-no-lane), which the lane board's page
 does not show.
 
@@ -457,7 +455,7 @@ adds a sentence, which names its machine when that is another one: `<why> (on
 | Decide | a machine that is away, when a session was working there | `away` | none |
 | Quick commands | a question whose answer stopped part way | `unfinished` | the one that finishes the answer |
 | Quick commands | a session that stopped at a phase break | `phase_break` | `/clear`, then the one that goes on |
-| Quick commands | a pull request that you must merge | `merge` | none: the sentence names the pull request |
+| Quick commands | a pull request that you must merge, or a merge gate that you must settle | `merge` | none: the sentence says what to do |
 | Quick commands | a merge step to run again | `merge_again` | the one that runs it |
 | Start next | the next issue of an idle lane | `next` | the line that opens a session for the issue, then the ones that start it or go on with it |
 
@@ -503,6 +501,7 @@ there:
 | rule 5 | `merge <pull>: it is a draft, so make it ready first` |
 | rule 6 | `merge <pull>: it is stacked on another branch, so that one comes first` |
 | rule 8 | `merge <pull>: devagent waits for you to do it` |
+| rule `gate`, a merge gate | `settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again` |
 | any other rule that needs a person | `its merge step waits for you (rule <rule>)` |
 | a merge step to run again | `<issue> has waited at its merge step for 30 minutes or more, and nothing checks again by itself: run the step again` |
 | the next issue, a new one | `no session is working in the lane <lane>, and <issue> could start` |
@@ -604,7 +603,7 @@ issue is not known, on <machine>`, or `a session whose issue is not known, on
 | one at a phase break, with no known issue | `the session <session> on <machine> stopped at a phase break, and its issue is not known` |
 | an open issue whose records are not known | `the records of <issue> are not known: <why>` |
 | one whose checklist cannot be used | `the checklist of <issue> cannot be used: <why>` |
-| one at its merge step, when Gantry cannot read what for, or since when | `<issue> waits at its merge step, and for <what> is not known` |
+| one at its merge step, when Gantry does not know what for, or since when | `<issue> waits at its merge step, and for <what> is not known` |
 | a fault in the lane plan that may hide a lane or an issue | `the lane plan, <where>: <message>`, `the lane plan: <message>` |
 | a STUCK file in a machine's copy of the records that was not used, when the issue is open and the file is not the one used | `another copy of <issue>, on <machine>, has a STUCK file` |
 | one in a copy, on a machine or in the planning files, that has [parted](live-snapshot.md#the-rules) from the one used | the same |
@@ -645,9 +644,12 @@ What is open stays open when the page reloads itself.
 
 #### What the list does not say
 
-- It does not say what a merge step waits for when Gantry cannot read the last wait in
-  its log. It names the issue under "Could not confirm", and gives neither the sentence
-  nor the command of an older wait.
+- It does not say what a merge step waits for when the last wait in its log is by a rule
+  that Gantry does not know or cannot read. It names the issue under "Could not confirm",
+  and never gives the sentence of an older wait. 30 minutes after that last wait the issue
+  is an item too, to run the step again.
+- A merge gate that you settled is still asked for until the merge step has run again:
+  Gantry does not read `mr.md`, and shows none of the gate's text.
 - It does not list an issue in no lane whose merge step waits for you when only the
   planning copy has the issue.
 - When a session picked an issue up on another machine after a phase break, and both

@@ -6,8 +6,8 @@ lane, what state it is in, whether it needs you, which issue it is on and which
 comes next. `decide_lanes` in `gantry/lane_states.py` applies the rules. The
 lane board, `lanes.html`, shows its result, and
 [the Do list](daily-screen.md#the-do-list) of the daily page asks it too, so that
-they agree, but for one merge wait that the list calls not known. `gantry build`
-writes [the page](#the-page) when the installation config names a lane plan.
+they agree. `gantry build` writes [the page](#the-page) when the installation
+config names a lane plan.
 
 ```
 decide_lanes(plan, records, machines, reference, last_read=..., sites=...)
@@ -80,7 +80,7 @@ Each thing is returned, in this order, and the first one gives the reason.
 | `asked` | a session asked something |
 | `stopped` | a session is idle on an open issue that is not parked and does not wait, and nothing else about the issue needs you |
 | `phase_break` | a session's chain stopped at a phase break, its issue is neither finished nor parked, and no other session carried it on |
-| `merge` | an open issue has a pull request that you must merge |
+| `merge` | an open issue has a pull request that you must merge, or a merge gate that you must settle |
 | `merge_again` | an open issue's merge step has to be run again |
 
 - A question comes before a working session in the same lane, since another
@@ -101,13 +101,19 @@ A need from an old snapshot, or from the last one read, is marked `past`. It
 never decides the state. It tells you what the lane was doing then.
 
 **The merge step.** devagent leaves its merge step at `?` when it cannot merge
-yet, and logs why with a rule's number ([the
-log](devagent-formats.md#the-log)). The last such entry counts. Rules 2, 5, 6
-and 8 wait for a person: that is `merge`, on a parked or held-back issue too.
-For any other rule the issue waits, but devagent does not check again by
-itself. So it becomes `merge_again` when it is 30 minutes or more after the
-entry, no session of the lane is working or unknown, and the issue waits for no
-other lane. A session that is past counts here only when the lane has no other.
+yet, and logs why with a rule's number or a word ([the
+log](devagent-formats.md#the-log)). The last such entry counts. Rules 2, 5, 6, 8
+and `gate` wait for a person: that is `merge`, on a parked or held-back issue too.
+`gate` is a merge gate, a check that only you can make before the merge: it is
+open, or devagent cannot read it. Gantry does not read the gate, so the need stays
+until the step has run again after you settled it.
+
+For any other rule the issue waits, but devagent does not check again by itself.
+So it becomes `merge_again` when it is 30 minutes or more after the entry, no
+session of the lane is working or unknown, and the issue waits for no other lane.
+A session that is past counts here only when the lane has no other. A rule that
+Gantry does not know is treated the same, and so is one that it cannot read: an
+older entry never stands in for it.
 
 ### An issue in no lane
 
@@ -210,7 +216,7 @@ question, a STUCK file's reason or what a session said: those are in the fields.
 | `machine` | where to act, or `None` when only the planning copy says so |
 | `since` | since when, or `None` when that is not known |
 | `past` | whether it comes from an old snapshot |
-| `rule` | the merge step's rule, for `merge` and `merge_again` |
+| `rule` | the merge step's rule, for `merge` and `merge_again`; `None` also when it cannot be read |
 
 | `IssueState` | |
 |---|---|

@@ -21,13 +21,14 @@ from test_samples import md_tables
 
 from gantry import devagent_records as dr
 from gantry import lane_states as ls
-from gantry.lane_states import NEEDS, STATES, STATUSES
+from gantry.lane_states import NEEDS, STATES, STATUSES, Need
 from gantry.model import STATE_GLYPHS
 
 pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-13")
 
 NINE = datetime(2026, 1, 20, 9, 0, tzinfo=timezone.utc)  # h.STUCK's and h.QUESTION's time
 CI = "waiting (16): tests: pending"
+WAIT = "waiting (8): waiting for merge"
 UNTIMED = "- 2026-02-30 11:00  mergemr: " + CI
 
 
@@ -311,6 +312,60 @@ def test_a_merge_that_waits_for_something_else(rule):
         "waiting", f"Issue-6 waits at its merge step (rule {rule})", ())
     assert (late.state, [(n.kind, n.rule, n.since) for n in late.needs]) == (
         "needs_you", [("merge_again", rule, ago(30))])
+
+
+# Written by hand, as devagent commit 0dc06392 (#911) logs them: no pinned release does.
+GATE_TEXT = "check the crane"
+GATE = f"waiting (gate): merge gate open: {GATE_TEXT}"
+GATE_UNREAD = "waiting (gate): merge gate unreadable: cannot read mr.md"
+
+
+def merge_log(*entries):
+    """(last_merge_wait's answer, the lane) for a merge step with each (message, minutes ago) in its log."""
+    text = h.checklist("x pull", "? mergemr", log=[h.entry(message, minutes) for message, minutes in entries])
+    return dr.last_merge_wait(dr.read_log(text)), h.one(h.lane(6), h.read("gannet", h.record(6, text)))
+
+
+def logged(minutes):
+    """The time that an entry written `minutes` before NOW shows."""
+    return ago(minutes).replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("before", [[(WAIT, 45)], [(CI, 45)], []])
+def test_an_open_merge_gate_needs_you_at_once(before):
+    wait, got = merge_log(*before, (GATE, 5))
+    assert wait == ("gate", logged(5))
+    assert got.state == "needs_you" and got.since == ago(5)
+    assert got.needs == (Need("merge", "harbor", "Issue-6", "gannet", ago(5), False, "gate"),)
+
+
+@pytest.mark.parametrize("message", [GATE, GATE_UNREAD])
+def test_the_reason_of_a_merge_gate(message):
+    """Its text is devagent's or the operator's own, and no lane shows it; nor is there a merge to do yet."""
+    got = at_merge(message, minutes=5)
+    assert got.reason == "Issue-6 has a merge gate that is open or cannot be read, and only you can settle it"
+    assert "pull request" not in got.reason and message.partition(": ")[2] not in got.reason
+    assert GATE_TEXT not in got.reason
+
+
+@pytest.mark.parametrize("message, rule", [
+    ("waiting (tide): a reason", "tide"), ("waiting (two words): a reason", None),
+    ("waiting (1234): a reason", None), ("waiting (8) a reason", None)])
+def test_an_older_rule_never_stands_in_for_one_that_is_not_known(message, rule):
+    wait, got = merge_log((WAIT, 45), (message, 29))
+    assert wait == (rule, logged(29))
+    assert (got.state, got.needs, got.since) == ("waiting", (), ago(29))
+    assert got.reason == "Issue-6 waits at its merge step" + (f" (rule {rule})" if rule else "")
+    wait, got = merge_log((WAIT, 45), (message, 30))
+    assert wait == (rule, logged(30)) and got.state == "needs_you"
+    assert got.needs == (Need("merge_again", "harbor", "Issue-6", "gannet", ago(30), False, rule),)
+
+
+@pytest.mark.parametrize("word", ["met", "waived"])
+def test_a_settled_gate_is_no_wait(word):
+    wait, got = merge_log((GATE, 9), (f"merge gate {word}: {GATE_TEXT}", 5))
+    assert wait == ("gate", logged(9))
+    assert [(need.kind, need.rule, need.since) for need in got.needs] == [("merge", "gate", ago(9))]
 
 
 def test_the_last_merge_entry_counts():
@@ -899,13 +954,25 @@ def test_the_result_can_be_written_as_json():
 # --- devagent's own text ----------------------------------------------------------------------
 
 
+# A call of devagent's `_wait`, with its rule, its reason and its own message; and each line that has one.
+WAIT_CALL_RE = re.compile(r'(?<![\w#])_wait ([0-9]+|[a-z]+) +"((?:[^"\\]|\\.)*)"(?: +"((?:[^"\\]|\\.)*)")?')
+WAIT_LINE_RE = re.compile(r"^(?!#)(?!_wait\(\)).*?\b_wait [0-9a-z]", re.M)
+
+
+def test_a_wait_call_whose_rule_is_a_word_is_found():
+    """devagent #911 added `_wait gate`: a pin that moves to it must not leave the next test green unread."""
+    line = '_wait gate "a reason"'
+    assert WAIT_CALL_RE.findall(line) == [("gate", "a reason", "")]
+    assert len(WAIT_LINE_RE.findall(line)) == 1
+
+
 @pytest.mark.parametrize("pin", ["floor", "latest"])
 def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
     text = (require_devagent(pin=pin) / "scripts" / "mergemr.sh").read_text(encoding="utf-8").replace("\\\n", " ")
     assert 'local line="waiting ($1): $2" msg="${3:-waiting ($1): $2}"' in text
-    calls = re.findall(r'(?<![\w#])_wait ([0-9]+|read) +"((?:[^"\\]|\\.)*)"(?: +"((?:[^"\\]|\\.)*)")?', text)
-    assert {rule for rule, _, _ in calls} == {"2", "5", "6", "7", "8", "12", "13", "16", "19", "read"}
-    assert len(calls) == len(re.findall(r"^(?!#)(?!_wait\(\)).*?\b_wait (?:[0-9]|read)", text, re.M))
+    calls = WAIT_CALL_RE.findall(text)
+    assert {rule for rule, _, _ in calls} == ls.MERGE_RULES - {ls.MERGE_GATE}  # no pinned release writes `gate` yet
+    assert len(calls) == len(WAIT_LINE_RE.findall(text))
     for rule, reason, own in calls:
         logged = own or f"waiting ({rule}): {reason}"
         assert dr.last_merge_wait(dr.read_log(h.merging(logged)))[0] == rule
@@ -929,13 +996,21 @@ def test_doc_lists_the_states_needs_and_fields():
         assert tables[f"`{kind.__name__}`"] == [field.name for field in dataclasses.fields(kind)]
 
 
+def test_formats_doc_names_the_gate_rule():
+    """With the devagent release and commit that first write it."""
+    text = " ".join(markdown_text(DOC.with_name("devagent-formats.md")).split())
+    assert "a number, `read` or `gate`" in text and "since 7.0.0 (commit 0dc06392" in text
+
+
 def test_doc_states_the_rules():
     text = " ".join(markdown_text(DOC).split())
     for phrase in (
             "The first row that applies gives the state",
             "a machine is **current** when",
             "30 minutes or more after",
-            "2, 5, 6 and 8 wait for a person",
+            "2, 5, 6, 8 and `gate` wait for a person",
+            "or a merge gate that you must settle",
+            "A rule that Gantry does not know is treated the same",
             "finished when its leaf or its checklist is",
             "An issue with no leaf counts as open, and is never the next issue",
             "It never decides the state",
