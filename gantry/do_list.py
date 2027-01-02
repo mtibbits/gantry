@@ -18,14 +18,14 @@ from typing import NamedTuple
 from gantry import phases
 from gantry.actuals import leaf_issues
 from gantry.devagent_commands import NO_COMMAND_WHY, command, pull, ship_number
-from gantry.devagent_records import (MERGE_RULES, MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
+from gantry.devagent_records import (MERGE_STEP, QUESTION, QUESTION_ANSWER_DAMAGED, QUESTION_NO_OPTIONS,
                                      QUESTION_OPTION_MALFORMED, QUESTION_SECTION_REPEATED, WAITING_GLYPH, KindMarker,
                                      last_merge_wait)
 from gantry.lane_board import is_stranded, lane_time, public
 from gantry.lane_plan import NO_LEAF, REPEATED_ISSUE
-from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, NEED_WHY, NEEDS, NEW,
-                                PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY, STOPPED, STUCK, UNKNOWN,
-                                WORKING_WHY, IssueState, stuck_need)
+from gantry.lane_states import (ASKED, BUSY, FINISHED, IDLE, IN_PROGRESS, MERGE, MERGE_AGAIN, MERGE_GATE, MERGE_RULES,
+                                NEED_WHY, NEEDS, NEW, PARKED, PERSON_RULES, PHASE_BREAK, RECORDS_WHY, SESSION_WHY,
+                                STOPPED, STUCK, UNKNOWN, WORKING_WHY, IssueState, stuck_need)
 from gantry.links import item_anchor, leaf_href
 from gantry.live_snapshot import READ
 from gantry.machine_health import AWAY, DOWN
@@ -43,7 +43,7 @@ MERGE_WHY = {
     "5": "merge {pull}: it is a draft, so make it ready first",
     "6": "merge {pull}: it is stacked on another branch, so that one comes first",
     "8": "merge {pull}: devagent waits for you to do it",
-    "gate": "settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again",
+    MERGE_GATE: "settle its merge gate in mr.md (it is open or cannot be read), then run the merge step again",
 }
 MERGE_OTHER = "its merge step waits for you (rule {rule})"  # a rule that this table does not have yet
 PULL, ITS_PULL = "pull request {number}", "its pull request"

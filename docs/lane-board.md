@@ -106,12 +106,14 @@ log](devagent-formats.md#the-log)). The last such entry counts. Rules 2, 5, 6, 8
 and `gate` wait for a person: that is `merge`, on a parked or held-back issue too.
 `gate` is a merge gate, a check that only you can make before the merge: it is
 open, or devagent cannot read it. Gantry does not read the gate, so the need stays
-until the step has run again after you settled it. For any other rule the issue waits, but devagent does not check again by
-itself. So it becomes `merge_again` when it is 30 minutes or more after the
-entry, no session of the lane is working or unknown, and the issue waits for no
-other lane. A session that is past counts here only when the lane has no other.
-A rule that Gantry does not know is treated the same, and so is one that it cannot
-read: an older entry never stands in for it.
+until the step has run again after you settled it.
+
+For any other rule the issue waits, but devagent does not check again by itself.
+So it becomes `merge_again` when it is 30 minutes or more after the entry, no
+session of the lane is working or unknown, and the issue waits for no other lane.
+A session that is past counts here only when the lane has no other. A rule that
+Gantry does not know is treated the same, and so is one that it cannot read: an
+older entry never stands in for it.
 
 ### An issue in no lane
 

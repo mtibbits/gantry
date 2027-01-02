@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from gantry.actuals import leaf_issues
 from gantry.deps import classify, inside, issue_holders, open_sources, passed_over, refs
-from gantry.devagent_records import (MERGE_GATE, MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked,
+from gantry.devagent_records import (MERGE_ACCEPTED_RULE, MERGE_STEP, QUESTION, WAITING_GLYPH, StuckMarker, is_parked,
                                      last_merge_wait, stuck_kind)
 from gantry.lane_plan import Lane, LaneIssue
 from gantry.live_snapshot import PARTS, READ, Session, lists_sessions
@@ -34,7 +34,9 @@ SESSION_ORDER = ("working", "waiting_on_job", "needs_operator", "idle", "unknown
 BUSY = ("working", "waiting_on_job", "unknown")  # the states of a session that is, or may be, at work
 STARTED_STATES = frozenset({"in_progress", "stuck", "blocked_external"})  # Leaf.state of a leaf that was started
 
+MERGE_GATE = "gate"  # the rule of a merge gate: a check that only the operator can make before the merge
 PERSON_RULES = frozenset({"2", "5", "6", "8", MERGE_GATE})  # the merge step's rules that wait for a person
+MERGE_RULES = PERSON_RULES | {"7", "12", "13", "16", MERGE_ACCEPTED_RULE, "read"}  # every rule that Gantry knows
 MERGE_AGAIN_AFTER = timedelta(minutes=30)  # devagent does not check again by itself
 
 NO_SNAPSHOT_WHY = "{machine} gives no current snapshot: {reason}"

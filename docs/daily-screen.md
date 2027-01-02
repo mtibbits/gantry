@@ -429,10 +429,9 @@ commands for it. The page has the list only when the config has a
 rest of this section describes it.
 
 Whether an issue needs you is decided in one place, for this list and for the
-lane board alike ([What needs you](lane-board.md#what-needs-you)). When a merge
-step waits by a rule that Gantry does not know, this list also says, under "Could
-not confirm", that what it waits for is not known. The list adds the machines that
-are down or away, and the next issue of each idle lane. It also has the issues
+lane board alike ([What needs you](lane-board.md#what-needs-you)). The list adds
+the machines that are down or away, and the next issue of each idle lane. It also
+has the issues
 [in no lane](lane-board.md#an-issue-in-no-lane), which the lane board's page
 does not show.
 

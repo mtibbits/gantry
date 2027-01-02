@@ -527,8 +527,6 @@ MERGE_STEP = "mergemr"
 # Every entry that starts `waiting (` is a wait: one whose rule is in another form than these matches with no rule.
 MERGE_WAIT_RE = re.compile(r"waiting \((?:([0-9]{1,3}|[a-z]{1,20})\):)?")  # match
 MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
-MERGE_GATE = "gate"  # the rule of a merge gate: a check that only the operator can make before the merge
-MERGE_RULES = frozenset({"2", "5", "6", "7", "8", "12", "13", "16", "19", "read", MERGE_GATE})  # those Gantry knows
 
 
 def last_merge_wait(log) -> tuple[str | None, datetime | None]:

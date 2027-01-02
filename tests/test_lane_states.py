@@ -28,6 +28,7 @@ pytestmark = pytest.mark.verifies("gantry:EI-12", "gantry:EI-13")
 
 NINE = datetime(2026, 1, 20, 9, 0, tzinfo=timezone.utc)  # h.STUCK's and h.QUESTION's time
 CI = "waiting (16): tests: pending"
+WAIT = "waiting (8): waiting for merge"
 UNTIMED = "- 2026-02-30 11:00  mergemr: " + CI
 
 
@@ -330,7 +331,7 @@ def logged(minutes):
     return ago(minutes).replace(tzinfo=None)
 
 
-@pytest.mark.parametrize("before", [[("waiting (8): waiting for merge", 45)], [(CI, 45)], []])
+@pytest.mark.parametrize("before", [[(WAIT, 45)], [(CI, 45)], []])
 def test_an_open_merge_gate_needs_you_at_once(before):
     wait, got = merge_log(*before, (GATE, 5))
     assert wait == ("gate", logged(5))
@@ -341,7 +342,7 @@ def test_an_open_merge_gate_needs_you_at_once(before):
 @pytest.mark.parametrize("message", [GATE, GATE_UNREAD])
 def test_the_reason_of_a_merge_gate(message):
     """Its text is devagent's or the operator's own, and no lane shows it; nor is there a merge to do yet."""
-    _, got = merge_log((message, 5))
+    got = at_merge(message, minutes=5)
     assert got.reason == "Issue-6 has a merge gate that is open or cannot be read, and only you can settle it"
     assert "pull request" not in got.reason and message.partition(": ")[2] not in got.reason
     assert GATE_TEXT not in got.reason
@@ -351,11 +352,11 @@ def test_the_reason_of_a_merge_gate(message):
     ("waiting (tide): a reason", "tide"), ("waiting (two words): a reason", None),
     ("waiting (1234): a reason", None), ("waiting (8) a reason", None)])
 def test_an_older_rule_never_stands_in_for_one_that_is_not_known(message, rule):
-    wait, got = merge_log(("waiting (8): waiting for merge", 45), (message, 29))
+    wait, got = merge_log((WAIT, 45), (message, 29))
     assert wait == (rule, logged(29))
     assert (got.state, got.needs, got.since) == ("waiting", (), ago(29))
     assert got.reason == "Issue-6 waits at its merge step" + (f" (rule {rule})" if rule else "")
-    wait, got = merge_log(("waiting (8): waiting for merge", 45), (message, 30))
+    wait, got = merge_log((WAIT, 45), (message, 30))
     assert wait == (rule, logged(30)) and got.state == "needs_you"
     assert got.needs == (Need("merge_again", "harbor", "Issue-6", "gannet", ago(30), False, rule),)
 
@@ -970,9 +971,7 @@ def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
     text = (require_devagent(pin=pin) / "scripts" / "mergemr.sh").read_text(encoding="utf-8").replace("\\\n", " ")
     assert 'local line="waiting ($1): $2" msg="${3:-waiting ($1): $2}"' in text
     calls = WAIT_CALL_RE.findall(text)
-    rules = {"2", "5", "6", "7", "8", "12", "13", "16", "19", "read"}
-    assert {rule for rule, _, _ in calls} == rules
-    assert dr.MERGE_RULES == rules | {"gate"}  # no pinned release writes `gate` yet
+    assert {rule for rule, _, _ in calls} == ls.MERGE_RULES - {ls.MERGE_GATE}  # no pinned release writes `gate` yet
     assert len(calls) == len(WAIT_LINE_RE.findall(text))
     for rule, reason, own in calls:
         logged = own or f"waiting ({rule}): {reason}"
