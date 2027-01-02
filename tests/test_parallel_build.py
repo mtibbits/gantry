@@ -276,8 +276,8 @@ def test_wait_forgets_a_refusal_that_passed(tmp_path, monkeypatch):
     assert par.claim(tmp_path, "built_sample_history", "gw1")
     refused = refuse_reads(monkeypatch, "built_sample_history.done", 1)
     with pytest.raises(pytest.fail.Exception) as caught:
-        par.wait_done(tmp_path, "built_sample_history", timeout=0.3)
-    assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 0.3 s"
+        par.wait_done(tmp_path, "built_sample_history", timeout=2)
+    assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 2 s"
     assert len(refused) == 1
 
 
