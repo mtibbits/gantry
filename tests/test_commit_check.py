@@ -46,6 +46,11 @@ def run_git(repo, *args, input=None):
     return decode_bytes(result.stdout)
 
 
+def lf_bytes(rel):
+    """A file of this repo as git stores it."""
+    return (ROOT / rel).read_bytes().replace(b"\r\n", b"\n")
+
+
 def stage(repo, rel, data):
     """Write bytes at rel (LF untouched) and force-add them."""
     path = Path(repo) / rel
@@ -77,7 +82,7 @@ def template_repo(tmp_path_factory):
     repo.mkdir()
     run_git(repo, "init", "-q", "-b", "main")
     for rel in TEMPLATE_FILES:
-        stage(repo, rel, (ROOT / rel).read_bytes().replace(b"\r\n", b"\n"))
+        stage(repo, rel, lf_bytes(rel))
     commit(repo, "initial")
     return repo
 
@@ -408,6 +413,93 @@ def test_rule2_line_is_the_values_own(repo, body, where):
     rc, out, err = tool(repo, "staged")
     assert rc == 1, (out, err)
     assert finding_lines(out) == [f"tests/fixtures/own/gantry.toml{where}: {NOT_SELF_CONTAINED}"]
+
+
+@pytest.mark.verifies("gantry:CON-3")
+@needs_git
+@pytest.mark.parametrize("mode", ["staged", "tree"])
+def test_private_formats_are_refused_outside_samples(repo, mode):
+    plan, shot = lf_bytes("samples/lane-plan.toml"), lf_bytes("samples/live/gannet.json")
+    stage_all(repo, {
+        "my-lanes.toml": plan,
+        "tests/fixtures/x/lanes.toml": plan,
+        "samples/other/lanes.toml": plan,
+        "samples-real/lanes.toml": plan,
+        "my-snapshot.json": shot,
+        "tests/fixtures/x/shot.json": shot,
+        "samples/other/shot.json": shot,
+        # Windows PowerShell's `>` writes UTF-16 with a byte-order mark
+        "SHOT.JSON": b"\xff\xfe" + shot.decode("utf-8").encode("utf-16-le"),
+    })
+    assert not {"my-snapshot.json", "shot.json"} & commit_check.GENERATED_NAMES
+    if mode == "tree":
+        commit(repo)
+    rc, out, err = tool(repo, mode)
+    assert rc == 1, (out, err)
+    assert sorted(finding_lines(out)) == [
+        "SHOT.JSON: live-snapshot (outside samples/)",
+        "my-lanes.toml: lane-plan (outside samples/)",
+        "my-snapshot.json: live-snapshot (outside samples/)",
+        "samples-real/lanes.toml: lane-plan (outside samples/)",
+        "tests/fixtures/x/lanes.toml: lane-plan (outside samples/)",
+        "tests/fixtures/x/shot.json: live-snapshot (outside samples/)",
+    ]
+
+
+@needs_git
+def test_private_format_findings_hold_no_content(repo):
+    stage_all(repo, {
+        "a.toml": (
+            'lane_plan_version = 1\n[[lane]]\nname = "zork lane"\nmachine = "zorkbox"\n'
+            'sites = ["zorksite"]\n[[lane.issue]]\nproject = "zorkproject"\nissue = "Issue-1"\n'
+        ),
+        "b.json": json.dumps({
+            "snapshot_version": 1, "machine": "zorkbox", "projects": ["zorkproject"],
+            "sessions": [{"name": "zork session", "last_said": "zork spoke"}],
+        }),
+    })
+    rc, out, err = tool(repo, "staged")
+    assert rc == 1, (out, err)
+    assert sorted(finding_lines(out)) == [
+        "a.toml: lane-plan (outside samples/)",
+        "b.json: live-snapshot (outside samples/)",
+    ]
+    assert "zork" not in out + err
+
+
+@needs_git
+def test_json_that_is_no_snapshot_passes(repo):
+    stage_all(repo, {
+        "cut.json": '{"snapshot_version": 1,',
+        "list.json": '["snapshot_version"]',
+        "string.json": '"snapshot_version"',
+        "number.json": "1",
+        "inner.json": '{"a": {"snapshot_version": 1}}',
+        # a plain ValueError, not a JSONDecodeError
+        "long.json": '{"snapshot_version": 1, "a": ' + "9" * 5000 + "}",
+    })
+    rc, out, err = tool(repo, "staged")
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+
+
+@needs_git
+def test_json_nested_too_deep_passes(in_process, repo, capsys):
+    # The depth at which the parser gives up depends on the Python version and
+    # on the stack, so the error is raised here and not provoked.
+    parse_doc, seen = commit_check.parse_doc, []
+
+    def too_deep(path, text):
+        if path != "deep.json":
+            return parse_doc(path, text)
+        seen.append(path)
+        raise RecursionError
+
+    stage(repo, "deep.json", '{"snapshot_version": 1}')
+    in_process.setattr(commit_check, "parse_doc", too_deep)
+    rc = commit_check.main(["staged"])
+    out, err = capsys.readouterr()
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+    assert seen == ["deep.json"]
 
 
 @pytest.mark.parametrize("path,why", [
@@ -1117,6 +1209,71 @@ def test_names_message_and_text(repo, denylist, tmp_path):
     assert names(repo, denylist, "--text", str(body))[0] == 1
 
 
+def text_body(tmp_path, *lines):
+    path = tmp_path / "body.md"
+    path.write_bytes("".join(f"{line}\n" for line in lines).encode("utf-8"))
+    return str(path)
+
+
+@needs_git
+def test_names_text_reports_each_path_form(in_process, denylist, tmp_path, capsys):
+    assert {form for form, _ in PATH_FORM_CONTROLS} == set(commit_check.PATH_FORMS)
+    body = text_body(tmp_path, "first line", *(f"# built in {s} today" for _, s in PATH_FORM_CONTROLS))
+    expected = [f"text:{i}: absolute-path ({form})" for i, (form, _) in enumerate(PATH_FORM_CONTROLS, 2)]
+    for where in ([], ["--where"]):
+        rc = commit_check.main(["names", "--denylist", str(denylist), "--text", body, *where])
+        out, err = capsys.readouterr()
+        assert (rc, out.splitlines()) == (1, [*expected, "names: 0 matches"]), (where, out, err)
+        assert not [s for _, s in PATH_FORM_CONTROLS if s in out + err]
+
+
+@needs_git
+def test_names_text_keeps_hash_led_lines_under_strip(repo, denylist, tmp_path):
+    run_git(repo, "config", "commit.cleanup", "strip")
+    body = text_body(tmp_path, f"# built in {HOME}x", "done")
+    rc, out, err = tool(repo, "names", "--denylist", str(denylist), "--text", body)
+    assert (rc, out.splitlines()) == (
+        1, ["text:1: absolute-path (posix_home)", "names: 0 matches"]), (out, err)
+    # `message` blanks the line, so the setting is in force
+    rc, out, err = tool(repo, "message", body)
+    assert (rc, finding_lines(out)) == (0, []), (out, err)
+
+
+@needs_git
+def test_names_text_counts_names_apart_from_paths(repo, denylist, tmp_path):
+    body = text_body(tmp_path, f"for {ENTRY}", f"in {HOME}x", f"{ENTRY} in {HOME}x")
+    rc, out, err = tool(repo, "names", "--denylist", str(denylist), "--text", body, "--where")
+    assert (rc, out.splitlines()) == (1, [
+        "names: text:1",
+        "names: text:3",
+        "text:2: absolute-path (posix_home)",
+        "text:3: absolute-path (posix_home)",
+        "names: 2 matches",
+    ]), (out, err)
+
+
+@needs_git
+def test_names_text_passes_the_readme_placeholders(repo, denylist, tmp_path):
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    rule = readme.split("writes every local path as", 1)[1].split("must pass", 1)[0]
+    placeholders = re.findall(r"`(<[^`]+>)`", rule)
+    assert "<home>" in placeholders
+    body = text_body(tmp_path, *(f"built in {p}/gantry" for p in placeholders))
+    _, out, _ = names(repo, denylist, "--text", body)
+    assert out.splitlines() == ["names: 0 matches"]
+
+
+@needs_git
+def test_other_names_modes_have_no_path_rule(repo, denylist, tmp_path):
+    body = text_body(tmp_path, f"in {HOME}x")
+    stage(repo, "notes.md", f"in {HOME}x\n")
+    for args in (["--message", body], ["--staged"]):
+        _, out, _ = names(repo, denylist, *args)
+        assert out.splitlines() == ["names: 0 matches"], args
+    commit(repo)
+    assert names(repo, denylist, "--all")[1].splitlines() == ["names: 0 matches"]
+
+
 @needs_git
 def test_names_where_prints_location_not_text(repo, denylist):
     stage_all(repo, {
@@ -1440,8 +1597,13 @@ NAMES_HEADING = "## The local hook: names and hostnames"
     (RULES_HEADING, "gives the line of one such value, never its key"),
     (MODES_HEADING, "An internal error prints one line with the error's type and withholds "
                     "its message"),
+    (RULES_HEADING, "a `.toml` file with a top-level `lane_plan_version`"),
+    (RULES_HEADING, "a `.json` file with a top-level `snapshot_version`"),
+    (LIMITS_HEADING, "a lane plan or a live snapshot saved under another extension, or one that "
+                     "does not parse"),
+    (NAMES_HEADING, "`--text` also applies the path rule (rule 3)"),
 ])
-def test_docs_state_issue_120_behaviors(heading, statement):
+def test_docs_state_each_behavior(heading, statement):
     assert statement in " ".join(docs_section(heading).split())
 
 

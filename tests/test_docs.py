@@ -1317,6 +1317,11 @@ def test_readme_and_index_list_snapshot():
     assert "`gantry snapshot`" in contract
 
 
+def test_snapshot_doc_says_the_commit_check_refuses_one():
+    assert ("`tools/commit_check.py` refuses a snapshot outside `samples/`"
+            in _flat(markdown_text(SNAPSHOT_DOC)))
+
+
 def test_snapshot_doc_commands_parse():
     import shlex
 

@@ -4,13 +4,16 @@ One standard-library tool holds every rule, and every mode routes through the
 same functions:
 
 1. generated output, anywhere in the tree;
-2. installation-config files outside samples/ and self-contained fixtures;
-3. absolute local paths, in files and in commit messages;
+2. installation-config files outside samples/ and self-contained fixtures, and
+   lane plans and live snapshots outside samples/;
+3. absolute local paths, in files, in commit messages and in text about to be
+   posted (`names --text`);
 4. the ignore rules.
 
 `names` checks names and hostnames against a private denylist kept outside the
-repo, and reports a count only. Content is read from git objects, never from
-the work tree. See docs/commit-check.md.
+repo, and reports them as a count only; its `--text` applies rule 3 too.
+Content is read from git objects, never from the work tree. See
+docs/commit-check.md.
 
 The pattern literals below are assembled from pieces, so this file passes its
 own rule 3.
@@ -304,11 +307,16 @@ def ignore_rule(repo, rev):
     return findings
 
 
-# --- rules 1 and 2: generated output and installation configs ---------------------
+# --- rules 1 and 2: generated output and private files --------------------------
 
 GENERATED_NAMES = {"week-plan.json", "build.json", "update.json", "rtm.csv", "live-data.json"}
 HTML_HOMES = ("gantry/templates/", "tests/page_script/known_bad/")
 FIXTURE_ROOT = "tests/fixtures/"
+# (extension, top-level key, kind) of each private file known by one key.
+PRIVATE_FORMATS = (
+    (".toml", "lane_plan_version", "lane-plan"),
+    (".json", "snapshot_version", "live-snapshot"),
+)
 
 
 def generated_output(path):
@@ -430,6 +438,21 @@ def installation_config(path, data):
     return None
 
 
+def private_format(path, data):
+    """Rule 2: the kind of private file the content shows outside samples/, or None."""
+    if path.startswith(SAMPLE_ROOT + SEP):
+        return None
+    for extension, key, kind in PRIVATE_FORMATS:
+        if not path.lower().endswith(extension):
+            continue
+        try:
+            doc = parse_doc(path, decode_blob(data) or "")
+        except (ValueError, RecursionError):  # does not parse, or nested too deep
+            return None
+        return kind if isinstance(doc, dict) and key in doc else None
+    return None
+
+
 def absolute_path_hits(path, text, exemptions):
     """Rule 3: [(line number, form, matched text)] for each hit in text not exempt."""
     if path == EXEMPT_PATH:  # read as the list, never scanned
@@ -452,6 +475,9 @@ def check_file(path, data, exemptions):
     if refused:
         why, line = refused
         findings.append(f"{path}{f':{line}' if line else ''}: installation-config ({why})")
+    kind = private_format(path, data)
+    if kind:
+        findings.append(f"{path}: {kind} (outside samples/)")
     for lineno, form, _ in absolute_path_hits(path, decode_blob(data) or "", exemptions):
         findings.append(f"{path}:{lineno}: absolute-path ({form})")
     return findings
@@ -539,9 +565,9 @@ def check_blobs(repo, files, exemptions):
 # --- commits and messages ------------------------------------------------------
 
 
-def check_message(text):
-    """Rule 3 over a commit message: finding lines `message:<line>: …`."""
-    return [f"message:{lineno}: absolute-path ({form})" for lineno, form, _, _ in line_hits(text)]
+def check_message(text, label="message"):
+    """Rule 3 over a commit message or a post: finding lines `<label>:<line>: …`."""
+    return [f"{label}:{lineno}: absolute-path ({form})" for lineno, form, _, _ in line_hits(text)]
 
 
 def comment_string(repo):
@@ -885,7 +911,7 @@ def cmd_names(repo, args):
     matcher = match_re(denylist_entries(repo, args.denylist))
     identity = identity_res(repo)
     mask = lambda s: matcher.sub("<match>", s)
-    where = []
+    where, paths = [], []
     if args.staged or args.all:
         files = staged_files(repo) if args.staged else tree_files(repo, "HEAD")
         for (_, _, path), data in zip(files, read_listed_blobs(repo, files)):
@@ -897,16 +923,21 @@ def cmd_names(repo, args):
                 where += [f"names: {shown}:{i}" for i in names_lines(text, identity, matcher, spans)]
     else:
         text = read_text_file(args.message or args.text)
-        label = "message" if args.message else "text"
         if args.message:
+            label = "message"
             text = clean_message(text, comment_string(repo), cleanup_mode(repo))
+        else:
+            label = "text"
+            paths = check_message(text, label)
         where += [f"names: {label}:{i}" for i in names_lines(text, identity, matcher)]
     if args.where:
         for line in where:
             print(line)
+    for line in paths:
+        print(line)
     n = len(where)
     print(f"names: {n} match" + ("" if n == 1 else "es"))
-    return 1 if n else 0
+    return 1 if n or paths else 0
 
 
 # --- install-hook ---------------------------------------------------------------
@@ -993,7 +1024,8 @@ def build_parser():
     scope.add_argument("--staged", action="store_true", help="what the commit adds or changes")
     scope.add_argument("--all", action="store_true", help="every tracked file at HEAD")
     scope.add_argument("--message", metavar="FILE", help="a commit message file (cleaned)")
-    scope.add_argument("--text", metavar="FILE", help="any text, such as a pull-request body")
+    scope.add_argument("--text", metavar="FILE",
+                       help="any text, such as a pull-request body; also checked for local paths (rule 3)")
     p = sub.add_parser("install-hook", help="write the pre-commit and commit-msg hooks")
     p.add_argument("--denylist", required=True, help="the private denylist, outside the repo")
     return parser

@@ -363,8 +363,8 @@ holds only the tool, its documentation and made-up sample data.
   `gantry snapshot` and `gantry machine-serve` run `claude agents --json`, which
   may connect as Claude Code does, and open no connection of their own.
 - A commit check, in CI and as an optional local hook, checks what is
-  committed here for real pages, configs, local paths and, in the local
-  hook, private names; what it can and cannot catch is in
+  committed here for real pages, configs, lane plans, snapshots, local paths
+  and, in the local hook, private names; what it can and cannot catch is in
   [docs/commit-check.md](docs/commit-check.md).
 
 ## Documentation
@@ -812,6 +812,8 @@ Run these while `main` is still at the tag.
   ```
   python3 tools/commit_check.py names --text "<file>"
   ```
+
+  The command checks for local paths as well as names.
 
 ## Support
 

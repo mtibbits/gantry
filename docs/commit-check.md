@@ -26,7 +26,8 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    file under a folder named `out`, in any letter case. Why: a page or data file built from real
    data holds private project content. None is committed, not even from samples
    or fixtures.
-2. **Installation-config files.** Refused: a `.toml` file that parses and has a
+2. **Installation configs, lane plans and live snapshots.**
+   Refused: a `.toml` file that parses and has a
    top-level `config_version` together with `devagent_config` or `output_dir`,
    unless it is under `samples/`, or under `tests/fixtures/` as a
    self-contained fixture (see below). Any file named `*.local.toml` is refused
@@ -35,7 +36,16 @@ Rules 1 to 4 need no private data. CI and the hook both run them.
    value, never its key, because a key can be a private project name and
    Actions logs on a public repo are public. When the tool cannot determine the
    line, the finding names only the file.
-3. **Absolute local paths**, in every tracked text file and in commit messages:
+   Also refused, everywhere outside `samples/` and so under `tests/fixtures/`
+   too: a `.toml` file with a top-level `lane_plan_version` (a
+   [lane plan](lane-plan.md)), and a `.json` file with a top-level
+   `snapshot_version` (a saved [live snapshot](live-snapshot.md)). Why: a lane
+   plan names the operator's machines and says what they work on and when, and a
+   snapshot holds session names and what sessions said. The finding gives the
+   file and its kind, nothing from inside it. A test builds its plan or snapshot
+   in code.
+3. **Absolute local paths**, in every tracked text file, in commit messages and
+   in text about to be posted (`names --text`):
    a drive-letter path (`<drive>:\…` or with a forward slash), a UNC path
    (`\\<server>\<share>`), a rooted path under a home, Users, root or mnt
    folder (`<home>/...`), an MSYS drive root (`/<letter>/`), a tilde
@@ -76,7 +86,7 @@ scan loop, `absolute_path_hits`.
 | `staged` | what the commit adds or changes (the index against `HEAD`), and rule 4 | pre-commit hook |
 | `message <file>` | rule 3 on a commit message file | commit-msg hook |
 | `ci` | `tree`, plus `range` over the commits the GitHub event names | the commit-check workflow |
-| `names` | denylist names and hostnames, as a count | the local hook, by hand |
+| `names` | denylist names and hostnames, as a count; with `--text`, rule 3 too | the local hook, by hand |
 | `install-hook --denylist <file>` | writes the hooks | once per clone |
 
 `range` diffs each commit against its first parent (a root commit against the
@@ -232,12 +242,20 @@ matches file paths as well as contents. Before matching it removes:
   one constant, `AUTHORSHIP_FIELDS`, in the tool; an issue that adds an
   authorship field extends it.
 
-`names` reports a **count only**: `names: <N> matches`. `--where` adds each
-match's file and line, never the matched text or the entry (a match inside a
-printed path shows as `<match>`). Modes: `--staged`, `--message <file>`,
-`--all` (every tracked file at `HEAD`, for an issue's closing record) and
-`--text <file>` (a pull-request or issue body before it is posted).
+`names` reports its matches as a **count only**: `names: <N> matches`.
+`--where` adds each match's file and line, never the matched text or the entry
+(a match inside a printed path shows as `<match>`). Modes: `--staged`,
+`--message <file>`, `--all` (every tracked file at `HEAD`, for an issue's
+closing record) and `--text <file>` (a pull-request or issue body before it is
+posted).
 `--denylist <file>` overrides the recorded path.
+
+`--text` also applies the path rule (rule 3), to the text as it stands, `#`-led
+lines included. Each local path gives a line `text:<line>: absolute-path
+(<form>)`, with or without `--where`, and exit code 1. `names: <N> matches`
+still counts the denylist matches alone. `--message` does not apply it, because
+the commit-msg hook runs `message` first. Save the text as UTF-8: a file that
+rule 3 skips as binary is not checked at all.
 
 **Fail closed.** A recorded denylist that cannot be read (moved or deleted)
 stops the commit and names `gantry.denylist`; an interpreter that no longer
@@ -253,6 +271,8 @@ CI sees only what needs no private data. It does not catch:
   copied in under an ordinary name: every CI rule passes it. Only the local
   hook's names list can catch a name inside one, and only where the operator
   installed it;
+- a lane plan or a live snapshot saved under another extension, or one that does
+  not parse;
 - names and hostnames at all: they are the hook's, and the denylist never
   reaches CI;
 - a UTF-16 file without a byte-order mark: its NUL bytes make it read as

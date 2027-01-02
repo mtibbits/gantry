@@ -16,9 +16,9 @@ These lanes are not the agent lanes the week plan schedules
 ([week-plan.md](week-plan.md)), which are a number and have no names.
 
 **A lane plan is private.** It names your machines and says what you work on
-and when. Keep it out of public places. `tools/commit_check.py` does not look
-for one. The one in [`samples/`](../samples/README.md) is made up, as is every
-name below.
+and when. Keep it out of public places. `tools/commit_check.py` refuses a lane
+plan outside `samples/` ([commit-check.md](commit-check.md#rules)). The one in
+[`samples/`](../samples/README.md) is made up, as is every name below.
 
 ```toml
 lane_plan_version = 1
