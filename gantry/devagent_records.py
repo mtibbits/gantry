@@ -530,8 +530,8 @@ MERGE_ACCEPTED, MERGE_ACCEPTED_RULE = "merge accepted ", "19"
 
 
 def last_merge_wait(log) -> tuple[str | None, datetime | None]:
-    """(rule, time as written) of the last run that left the merge step waiting; None for what is not known, a rule
-    that cannot be read too: an older entry never stands in for it."""
+    """(rule, time as written) of the last run that left the merge step waiting; None for what is not known. A
+    rule that cannot be read is None too, and no older entry stands in for it."""
     for entry in reversed(log):
         if entry.step == MERGE_STEP:
             match = MERGE_WAIT_RE.match(entry.message)

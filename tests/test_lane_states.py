@@ -997,9 +997,9 @@ def test_doc_lists_the_states_needs_and_fields():
 
 
 def test_formats_doc_names_the_gate_rule():
-    """With the devagent commit that writes it first, since no release does yet."""
+    """With the devagent release and commit that first write it."""
     text = " ".join(markdown_text(DOC.with_name("devagent-formats.md")).split())
-    assert "a number, `read` or `gate`" in text and "0dc06392" in text
+    assert "a number, `read` or `gate`" in text and "since 7.0.0 (commit 0dc06392" in text
 
 
 def test_doc_states_the_rules():

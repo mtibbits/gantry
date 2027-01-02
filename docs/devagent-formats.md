@@ -426,10 +426,10 @@ its row at `?` and logs why, in one of two forms: `waiting (<rule>): <reason>`
 (`scripts/mergemr.sh:143`), whose rule is a number, `read` or `gate`, or, when the
 merge was accepted and the pull request is still open, `merge accepted <url> ...`
 (`scripts/mergemr.sh:741-742`), which is rule 19. `gate` is a merge gate that is
-open or that devagent cannot read. devagent writes it since commit 0dc06392
-(mtibbits/devagent#911), which is in no release up to 6.0.0. It logs a repeated
-wait only when the text changes. [lane-board.md](lane-board.md#what-needs-you) says which
-rules wait for a person.
+open or that devagent cannot read; devagent writes it since 7.0.0 (commit
+0dc06392, mtibbits/devagent#911). The step logs a repeated wait only when the
+text changes. [lane-board.md](lane-board.md#what-needs-you) says which rules wait
+for a person.
 
 **The pull request's number.** devagent's ship step logs `ship: MR <address>`,
 with ` — <note>` after it when it was given one (`scripts/ship.sh:359`).
