@@ -899,13 +899,25 @@ def test_the_result_can_be_written_as_json():
 # --- devagent's own text ----------------------------------------------------------------------
 
 
+# A call of devagent's `_wait`, with its rule, its reason and its own message; and each line that has one.
+WAIT_CALL_RE = re.compile(r'(?<![\w#])_wait ([0-9]+|[a-z]+) +"((?:[^"\\]|\\.)*)"(?: +"((?:[^"\\]|\\.)*)")?')
+WAIT_LINE_RE = re.compile(r"^(?!#)(?!_wait\(\)).*?\b_wait [0-9a-z]", re.M)
+
+
+def test_a_wait_call_whose_rule_is_a_word_is_found():
+    """devagent #911 added `_wait gate`: a pin that moves to it must not leave the next test green unread."""
+    line = '_wait gate "a reason"'
+    assert WAIT_CALL_RE.findall(line) == [("gate", "a reason", "")]
+    assert len(WAIT_LINE_RE.findall(line)) == 1
+
+
 @pytest.mark.parametrize("pin", ["floor", "latest"])
 def test_devagent_logs_each_wait_in_a_form_that_is_read(pin):
     text = (require_devagent(pin=pin) / "scripts" / "mergemr.sh").read_text(encoding="utf-8").replace("\\\n", " ")
     assert 'local line="waiting ($1): $2" msg="${3:-waiting ($1): $2}"' in text
-    calls = re.findall(r'(?<![\w#])_wait ([0-9]+|read) +"((?:[^"\\]|\\.)*)"(?: +"((?:[^"\\]|\\.)*)")?', text)
+    calls = WAIT_CALL_RE.findall(text)
     assert {rule for rule, _, _ in calls} == {"2", "5", "6", "7", "8", "12", "13", "16", "19", "read"}
-    assert len(calls) == len(re.findall(r"^(?!#)(?!_wait\(\)).*?\b_wait (?:[0-9]|read)", text, re.M))
+    assert len(calls) == len(WAIT_LINE_RE.findall(text))
     for rule, reason, own in calls:
         logged = own or f"waiting ({rule}): {reason}"
         assert dr.last_merge_wait(dr.read_log(h.merging(logged)))[0] == rule
