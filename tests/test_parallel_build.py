@@ -10,6 +10,7 @@ built each shared output, and what each reader saw.
 """
 
 import ast
+import errno
 import functools
 import importlib.util
 import inspect
@@ -222,6 +223,62 @@ def test_wait_times_out(tmp_path):
         par.wait_done(tmp_path, "built_sample_history", timeout=0.3)
     assert time.monotonic() - started >= 0.3
     assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 0.3 s"
+
+
+def refuse_reads(monkeypatch, name, times) -> list:
+    """Make the first `times` reads (None: every read) of a file called `name` raise a
+    PermissionError, as Windows can while the file is renamed into place. The returned
+    list grows by one per refusal."""
+    real, refused = Path.read_bytes, []
+
+    def read_bytes(self):
+        if self.name == name and (times is None or len(refused) < times):
+            refused.append(1)
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(par, "POLL", 0.01)
+    return refused
+
+
+def test_wait_reads_past_a_refused_done_file(tmp_path, monkeypatch):
+    (tmp_path / "built_sample_history.done").write_bytes(b"samples/history/out")
+    refused = refuse_reads(monkeypatch, "built_sample_history.done", 2)
+    assert par.wait_done(tmp_path, "built_sample_history", timeout=10) == "samples/history/out"
+    assert len(refused) == 2
+
+
+def test_wait_reads_past_a_refused_failed_file(tmp_path, monkeypatch):
+    (tmp_path / "built_sample_history.failed").write_bytes(b"Refused gw1\n")
+    refused = refuse_reads(monkeypatch, "built_sample_history.failed", 2)
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "built_sample_history", timeout=10)
+    assert str(caught.value) == "built_sample_history: the build failed in worker gw1 (Refused)"
+    assert len(refused) == 2
+
+
+@pytest.mark.parametrize("kind", ["done", "failed"])
+def test_wait_reports_a_lasting_refusal(tmp_path, monkeypatch, kind):
+    name = f"built_sample_history.{kind}"
+    (tmp_path / name).write_bytes(b"Refused gw1\n")
+    assert par.claim(tmp_path, "built_sample_history", "gw1")
+    refuse_reads(monkeypatch, name, None)
+    started = time.monotonic()
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "built_sample_history", timeout=0.3)
+    assert time.monotonic() - started >= 0.3
+    assert str(caught.value) == (
+        f"built_sample_history: {name} could not be read in 0.3 s (PermissionError: Permission denied)")
+
+
+def test_wait_forgets_a_refusal_that_passed(tmp_path, monkeypatch):
+    assert par.claim(tmp_path, "built_sample_history", "gw1")
+    refused = refuse_reads(monkeypatch, "built_sample_history.done", 1)
+    with pytest.raises(pytest.fail.Exception) as caught:
+        par.wait_done(tmp_path, "built_sample_history", timeout=2)
+    assert str(caught.value) == "built_sample_history: worker gw1 claimed the build and has not finished in 2 s"
+    assert len(refused) == 1
 
 
 def test_won_claim_builds_and_publishes(tmp_path):

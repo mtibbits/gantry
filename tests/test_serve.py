@@ -378,12 +378,25 @@ def exchange_to(address, data: bytes, deadline=None) -> bytes:
             sock.settimeout(deadline.left())
             try:
                 chunk = sock.recv(65536)
-            except ConnectionResetError:
+            except (ConnectionResetError, ConnectionAbortedError):
                 break
             if not chunk:
                 break
             chunks.append(chunk)
     return b"".join(chunks)
+
+
+def seconds_until_closed(sock, deadline) -> float:
+    """Read until the server closes the connection; how long that took."""
+    start = time.monotonic()
+    while True:
+        sock.settimeout(deadline.left())
+        try:
+            if sock.recv(1024) == b"":
+                break
+        except (ConnectionResetError, ConnectionAbortedError):
+            break
+    return time.monotonic() - start
 
 
 def exchange(server, data: bytes, deadline=None) -> bytes:
@@ -879,19 +892,9 @@ def test_idle_connections_time_out(site):
             sock = socket.create_connection((host, port), timeout=deadline.left())
             return sock
 
-        def closed_after(sock) -> float:
-            start = time.monotonic()
-            while True:
-                sock.settimeout(deadline.left())
-                try:
-                    if sock.recv(1024) == b"":
-                        return time.monotonic() - start
-                except ConnectionResetError:
-                    return time.monotonic() - start
-
         one = idle()
         try:
-            assert 0.5 < closed_after(one) < 5  # the 1 s given, not the 10 s default
+            assert 0.5 < seconds_until_closed(one, deadline) < 5  # the 1 s given, not the 10 s default
         finally:
             one.close()
     with running(site.config, read_timeout=3) as server:
@@ -903,12 +906,68 @@ def test_idle_connections_time_out(site):
             closed, _, _ = select.select(many, [], [], 0)
             assert closed == [], f"{len(closed)} of 50 idle connections were already closed"
             for sock in many:
-                closed_after(sock)
+                seconds_until_closed(sock, deadline)
         finally:
             for sock in many:
                 sock.close()
     with running(site.config) as server:
         assert server.RequestHandlerClass.timeout == serve.READ_TIMEOUT_SECONDS == 10
+
+
+class ScriptedSocket:
+    """A connected socket whose recv walks a script of byte strings and exceptions."""
+
+    def __init__(self, *script):
+        self.script = list(script)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *unused):
+        return None
+
+    def sendall(self, data):
+        pass
+
+    def settimeout(self, seconds):
+        pass
+
+    def recv(self, size):
+        if not self.script:
+            raise AssertionError("recv was called after the script ran out")
+        step = self.script.pop(0)
+        if isinstance(step, BaseException):
+            raise step
+        return step
+
+
+ENDED = [ConnectionResetError, ConnectionAbortedError]
+
+
+@pytest.mark.parametrize("error", ENDED)
+def test_exchange_takes_an_ended_connection_as_the_end(monkeypatch, error):
+    sock = ScriptedSocket(b"part", error())
+    monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: sock)
+    assert exchange_to(("127.0.0.1", 1), b"x") == b"part"
+
+
+@pytest.mark.parametrize("error", ENDED)
+def test_seconds_until_closed_takes_an_ended_connection_as_closed(error):
+    sock = ScriptedSocket(b"x", error())
+    assert seconds_until_closed(sock, Deadline()) >= 0
+    assert sock.script == []
+
+
+def test_a_timeout_still_raises_in_exchange(monkeypatch):
+    sock = ScriptedSocket(TimeoutError())
+    monkeypatch.setattr(socket, "create_connection", lambda *args, **kwargs: sock)
+    with pytest.raises(TimeoutError):
+        exchange_to(("127.0.0.1", 1), b"x")
+
+
+def test_a_timeout_still_raises_in_seconds_until_closed():
+    with pytest.raises(TimeoutError):
+        seconds_until_closed(ScriptedSocket(TimeoutError()), Deadline())
 
 
 @CON_3

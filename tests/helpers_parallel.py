@@ -52,6 +52,7 @@ SHARED_WAIT = 60
 NO_SHARED = "{fixture}: this xdist worker was given no shared folder (tests/conftest.py pytest_configure_node)"
 BUILD_FAILED = "{fixture}: the build failed in worker {holder} ({type})"
 BUILD_STALLED = "{fixture}: worker {holder} claimed the build and has not finished in {timeout:g} s"
+BUILD_REFUSED = "{fixture}: {name} could not be read in {timeout:g} s (PermissionError: {reason})"
 USED_FOLDER = f"{OPTION}: the folder exists and is not empty; give a new or empty folder"
 # The --dist mode of a parallel run. It keeps every test of one file on one worker, so a
 # module-scoped fixture that hold_alone guards has one writer.
@@ -181,19 +182,41 @@ def _publish(shared, name, text, workerid):
     os.replace(temporary, Path(shared) / name)
 
 
+def _read(path) -> str | None:
+    """The UTF-8 text of `path`; None when there is no such file."""
+    try:
+        return path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return None
+
+
 def wait_done(shared, fixture, timeout=SHARED_WAIT) -> str:
     """Wait for the claim holder's build: the text of <fixture>.done. A <fixture>.failed, or
-    neither within `timeout` seconds, fails the test that asked."""
+    neither within `timeout` seconds, fails the test that asked. Windows can refuse a read
+    for a moment while the file is renamed into place, so a refused read is tried again
+    until the time limit."""
     shared = Path(shared)
     done, failed = shared / f"{fixture}.done", shared / f"{fixture}.failed"
     deadline = time.monotonic() + timeout
     while True:
-        if done.is_file():
-            return done.read_bytes().decode("utf-8")
-        if failed.is_file():
-            kind, _, holder = failed.read_bytes().decode("utf-8").strip().partition(" ")
-            pytest.fail(BUILD_FAILED.format(fixture=fixture, holder=holder, type=kind), pytrace=False)
+        refusal = None
+        try:
+            path = done
+            text = _read(path)
+            if text is not None:
+                return text
+            path = failed
+            text = _read(path)
+            if text is not None:
+                kind, _, holder = text.strip().partition(" ")
+                pytest.fail(BUILD_FAILED.format(fixture=fixture, holder=holder, type=kind), pytrace=False)
+        except PermissionError as error:
+            refusal = path.name, error.strerror
         if time.monotonic() >= deadline:
+            if refusal:
+                name, reason = refusal
+                pytest.fail(BUILD_REFUSED.format(fixture=fixture, name=name, timeout=timeout, reason=reason),
+                            pytrace=False)
             holder = _holder(shared, fixture)
             pytest.fail(BUILD_STALLED.format(fixture=fixture, holder=holder, timeout=timeout), pytrace=False)
         time.sleep(POLL)
