@@ -445,9 +445,8 @@ def private_format(path, data):
     for extension, key, kind in PRIVATE_FORMATS:
         if not path.lower().endswith(extension):
             continue
-        text = decode_blob(data)
         try:
-            doc = parse_doc(path, text) if text is not None else None
+            doc = parse_doc(path, decode_blob(data) or "")
         except (ValueError, RecursionError):  # does not parse, or nested too deep
             return None
         return kind if isinstance(doc, dict) and key in doc else None
@@ -924,10 +923,11 @@ def cmd_names(repo, args):
                 where += [f"names: {shown}:{i}" for i in names_lines(text, identity, matcher, spans)]
     else:
         text = read_text_file(args.message or args.text)
-        label = "message" if args.message else "text"
         if args.message:
+            label = "message"
             text = clean_message(text, comment_string(repo), cleanup_mode(repo))
         else:
+            label = "text"
             paths = check_message(text, label)
         where += [f"names: {label}:{i}" for i in names_lines(text, identity, matcher)]
     if args.where:

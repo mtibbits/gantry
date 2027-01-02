@@ -814,7 +814,6 @@ Run these while `main` is still at the tag.
   ```
 
   The command checks for local paths as well as names.
-  It prints the line and the form of each path, never the path.
 
 ## Support
 

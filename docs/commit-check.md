@@ -253,9 +253,8 @@ printed path shows as `<match>`). Modes: `--staged`, `--message <file>`,
 lines included. Each local path gives a line `text:<line>: absolute-path
 (<form>)`, with or without `--where`, and exit code 1. `names: <N> matches`
 still counts the denylist matches alone. `--message` does not apply it, because
-the commit-msg hook runs `message` first. A file saved as UTF-16 without a
-byte-order mark reads as binary, so nothing in it is checked: save the text as
-UTF-8.
+the commit-msg hook runs `message` first. Save the text as UTF-8: a file that
+rule 3 skips as binary is not checked at all.
 
 **Fail closed.** A recorded denylist that cannot be read (moved or deleted)
 stops the commit and names `gantry.denylist`; an interpreter that no longer
